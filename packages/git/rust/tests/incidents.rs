@@ -749,7 +749,8 @@ fn interrupt_worktree_create_as(f: &Fixture, id: &str, writer: &str) -> PathBuf 
 }
 
 #[test]
-fn a_worktree_create_of_a_dead_writer_is_settled_by_recover_and_stops_blocking_the_operation_scan() {
+fn a_worktree_create_of_a_dead_writer_is_settled_by_recover_and_stops_blocking_the_operation_scan()
+{
     let f = Fixture::new();
     let path = interrupt_worktree_create_as(&f, "dead-create", "dead-session");
     let blocked = |f: &Fixture| {
@@ -767,14 +768,16 @@ fn a_worktree_create_of_a_dead_writer_is_settled_by_recover_and_stops_blocking_t
     assert_eq!(blocked(&f), 1);
 
     let recovered = recover_proving(&f, &|w| w == "dead-session");
-    assert_eq!(recovered["recovered"], json!(["dead-create"]), "{recovered}");
+    assert_eq!(
+        recovered["recovered"],
+        json!(["dead-create"]),
+        "{recovered}"
+    );
     assert_eq!(recovered["kept"], json!([]));
     assert_eq!(blocked(&f), 0);
-    assert!(!path.exists(), "recovery made no checkout the operation never made");
-    assert_eq!(
-        status(&f)["journal"]["pendingCount"],
-        0,
-        "{}",
-        status(&f)
+    assert!(
+        !path.exists(),
+        "recovery made no checkout the operation never made"
     );
+    assert_eq!(status(&f)["journal"]["pendingCount"], 0, "{}", status(&f));
 }
