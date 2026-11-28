@@ -577,12 +577,9 @@ fn malformed_unmeasured_and_missing_definition_rows_are_counted_not_raised() {
     // A row the queue itself would refuse (an empty subject) is dropped here on its own too, so one
     // broken definition cannot refuse the whole tick's batch and silence every other wake.
     let refused = row("c", "", "tc");
-    w.rows.borrow_mut().extend([
-        no_ts,
-        unmeasured,
-        refused,
-        row("good", "p9", "t9"),
-    ]);
+    w.rows
+        .borrow_mut()
+        .extend([no_ts, unmeasured, refused, row("good", "p9", "t9")]);
     w.missing.borrow_mut().push("absent.json".into());
     let mut s = settings(Action::WakeSupervisor);
     s.definitions.push("absent.json".into());

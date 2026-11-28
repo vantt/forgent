@@ -3060,7 +3060,9 @@ fn raise_event(
         .map_err(queue_refusal)?
         .pop()
     else {
-        return Err(CategorisedRefusal::unexpected("queue-raise-answered-nothing"));
+        return Err(CategorisedRefusal::unexpected(
+            "queue-raise-answered-nothing",
+        ));
     };
     let outcome = match raised {
         Raised::New => "raised",
