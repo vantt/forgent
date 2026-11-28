@@ -197,33 +197,7 @@ flowchart LR
   end
 ```
 
-### Hand-off draft (superseded by the hand-off block at the top, marks confirmed D6)
-
-- **Outcome:** no head waits on a person to be stopped or woken: `fgos session stop` ends any head it can see, and every
-  timed sleep, settled discussion, new owner question and yielded lane wakes the right head on the next watcher tick.
-- **Acceptance criteria (proposed marks):**
-  1. `[core]` A head whose supervisor lives but whose request socket is unbound is ended by `fgos session stop`
-     (`{stopped: true}`), and a stop whose wait times out ends through `end-dead-attempt`;
-     `node --test test/session-host/head-stop.test.mjs`.
-  2. `[core]` A sleep record past its `until` starts a successor on the next keeper run; a record not yet due starts
-     nobody; `cargo test -p fgos-supervision --test keeper`.
-  3. `[core]` A sleeping lead's committed-unlanded and uncommitted changes survive a land and cleanup and are its
-     again on waking (`cargo test -p fgos --test sleeping_lead_worktree`).
-  4. `[core]` A settled discussion whose event was dropped still yields one planner start on the next tick; landing a
-     plan naming it closes the record (`--test discussion_source`).
-  5. `[core]` A new owner question makes the secretary's record actionable within one watcher interval.
-  6. `[core]` A running plan whose remaining phases are all parked, with no live lead, is reported parked and not
-     offered for restart.
-  7. `[core]` Live, on fg-server2: a lead slept with `--wake-at` two minutes ahead is woken by the watcher with no
-     person acting; recorded in a report.
-  8. `[core]` `npm test` and `cargo test --workspace` green.
-  9. `[debt-ok]` Phase 17 resume of the kept transcript (fresh with handoff is the working fallback).
-  10. `[debt-ok]` Written diagnosis of lost request sockets (needs an unconfined session).
-  11. `[debt-ok]` Cause of the secretary's silent tick generations (the event wake of 5 makes the tick a fallback).
-  12. `[debt-ok]` Urgent yield: an urgent item is never given to a busy lead; a yield sleeps it on `lane-freed` and the
-      keeper restarts it.
-- **Non-goals:** the rest of 1125 (webhook signal entry, tool player, plan contract, records port, lead in case); a
-  confined head passing `--wake-at` (p-i3wtdpfeyk); re-attaching a supervisor to a running agent.
+Outcome, constraints, non-goals and acceptance criteria: the hand-off block at the top (single copy).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
