@@ -29,3 +29,12 @@ pendingCount drop to 0; no checkout is made). `cargo test -p fgos-git --test inc
 Spec `docs/platform/git/spec.md` (recovery bullet), changelog fragment, mutation census regenerated.
 The command description strings in the registry/manifests still say "Land, ScopedCommit and
 remote-transfer"; left as is (generated contracts).
+
+## Live finding (dev host against the main repository)
+The live op is `worktree-ef8cca90f0351e345f508291de639873`: a create of
+`/home/vantt/projects/forgent-worktrees/261127-1535-plan-claim-who-and-where-p05` (branch
+`plan-claim-who-and-where/p05`), registered and complete. With the first fix alone, `recover` reached it and kept it
+with `worktree-create-strip-incomplete`: the checkout still has `.fgos` (the create was killed before its strip step
+and a lead has worked in it since). The repair now records such a create as not completed and leaves the checkout
+alone (test `a_dead_writers_registered_create_with_worker_state_is_settled_and_its_checkout_kept`, red before the
+change). The final run of the live `recover` with this change was not done; run it after landing.
