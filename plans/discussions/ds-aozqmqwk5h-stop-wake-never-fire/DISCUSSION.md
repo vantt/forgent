@@ -26,25 +26,18 @@ in the source backlog rows. Seven rows, one plan. The release chain p-755psfxpmh
 
 ## 1. Trạng thái hiện tại
 
-Round 1 (2026-11-28, shaper head `stop-wake-never-fire`). The seven source rows were scouted against current code
-(evidence in §2 and §3). Three findings shape everything:
+Round 2 (2026-11-28, shaper head `stop-wake-never-fire`). **Q1 answered by the owner, live in this chat: A** — phases
+6, 7 and 17 of draft plan `261125-1125-orchestration-skeleton-players` move into this discussion's plan unchanged
+(their decisions OS-D18, OS-D19 and D1-D3 of `ds-6psli4i4xl` stand); 1125 keeps its other phases and stays on Wait.
+`q-swo2q2gvol` was cancelled in the store with that reason (answered outside the store).
 
-- **Already partly fixed by landed plans.** `261127-0016` (run supervisor in its own systemd scope, `session-gone` on a
-  dead supervisor) and `261127-0018` (`session stop` ends a head whose supervisor is dead) cover the OOM cause and the
-  dead-supervisor case of rows p-tep6reiuef and p-nyhaakrsvz. What remains there is the case *supervisor alive, socket
-  gone or loop stuck*.
-- **Three rows already have an owner in a draft plan on Wait.** Plan `261125-1125-orchestration-skeleton-players`
-  (draft; listed under "Wait" in the 16:30 report, no reason written) owns phase 6 (sleep and wake of players, sleeping
-  lead keeps its worktree, secretary woken on new owner input), phase 7 (settled discussion -> planner record from the
-  keeper) and phase 17 (wake resumes the session). These are rows p-g6heszkdc7, p-xuazywhh56 and the event half of
-  p-dgs2lsfudr. Building them here beside 1125 breaks L10.
-- **The wake really never fires today.** `session stop --reason sleep --wake-at` writes `wakeAt`
-  (`src/session-host/head-stop.mjs:116-171`) and the keeper raises `until-expired` once
-  (`packages/supervision/rust/src/keeper.rs:212-232`), but nothing starts a head from it: no watcher definition, no
-  supervisor skill line, and the keeper branch never falls through to `Start`. 1125 phase 6 step 3 assumes it does.
+Decided by the shaper this round, inside the approved goal (reported, not asked): the missing start on `until-expired`
+joins the moved phase 6 (R1); stop decides from socket state (R2 proposal kept); R7 stays out (non-goal, reason in §3);
+an urgent yield reuses phase 6's sleep with reason `yield` (R5). Draft acceptance criteria with proposed
+`core` / `debt-ok` marks are in the hand-off draft (§6); the owner marks them at settle.
 
-Open: Q1 (`q-swo2q2gvol`, §3 row R1) — move 1125 phases 6, 7, 17 into this plan, lift the Wait on 1125, or skip those rows.
-Shaping of the four rows 1125 does not own (R2-R5) goes on meanwhile.
+Open: the owner's `core` / `debt-ok` marks (asked live, Q2); R8 (is the watcher timer running on each machine) is a
+host step for the planner, not a question.
 
 ## 2. Mục tiêu & đề bài
 
@@ -63,14 +56,15 @@ existing watcher/keeper tick, or is refused visibly — never left to a person n
 
 | # | Row | State in code today (evidence) | What remains | Status |
 |---|---|---|---|---|
-| R1 | p-g6heszkdc7, p-xuazywhh56, p-dgs2lsfudr (event half) | Owned by draft plan 261125-1125 phases 6, 7, 17 (`plans/261125-1125-orchestration-skeleton-players/plan.md:207-212`). `wakeAt` written (`head-stop.mjs:116-171`), read back as `waitingOn.until` (`packages/supervision/rust/src/sources.rs:31-40`), `until-expired` raised (`keeper.rs:212-232`) but nothing starts a head. `discussion-settled.query.json` is a one-shot flip, no standing form like `plan-ready-waiting`. Nothing wakes the secretary on `questions.asked`; `question-answered` wakes only the asker (`supervisor.rs:188-205`). | Who builds it: Q1. Whichever plan does must add the missing start on `until-expired`. | open — Q1 `q-swo2q2gvol` |
+| R1 | p-g6heszkdc7, p-xuazywhh56, p-dgs2lsfudr (event half) | Owned by draft plan 261125-1125 phases 6, 7, 17 (`plans/261125-1125-orchestration-skeleton-players/plan.md:207-212`). `wakeAt` written (`head-stop.mjs:116-171`), read back as `waitingOn.until` (`packages/supervision/rust/src/sources.rs:31-40`), `until-expired` raised (`keeper.rs:212-232`) but nothing starts a head. `discussion-settled.query.json` is a one-shot flip, no standing form like `plan-ready-waiting`. Nothing wakes the secretary on `questions.asked`; `question-answered` wakes only the asker (`supervisor.rs:188-205`). | This plan, by moving 1125 phases 6, 7, 17 (owner, Q1 = A). Phase 6 also gets the missing start: a record whose `until` passed becomes actionable and falls through to `Start` instead of only raising `until-expired`. | settled by owner (Q1 = A); D-ID at next round |
 | R2 | p-nyhaakrsvz | Dead-supervisor branch landed (`head-stop.mjs:175`, `defaultSupervisorAlive` `:53-67`, pid + start identity only). The request socket `<16hex>.sock` under `$XDG_RUNTIME_DIR/fgos` is served inside the supervisor's `tick()` (`packages/run-supervisor/rust/src/supervise/terminal.rs:800-818`). With the supervisor alive but the socket gone or the loop stuck, stop writes `cancel-requested.json`, nobody reads it, and stop ends `stop-not-ended` (`head-stop.mjs:183`). | Stop must decide from the socket's real state too, and end such a head through the existing end-attempt door. | proposal below, not yet stable |
 | R3 | p-tep6reiuef | One cause proven: kernel OOM kills of the watcher cgroup on 2026-11-26 17:00-19:37 took down several heads' supervisors (`plans/discussions/ds-rig5dsai5l-head-run-own-failure-domain/DISCUSSION.md:80-88`); fixed by 0016. The ds-que32ftgg6 shaper's loss (2026-11-26 evening) falls in that window but is not tied to it by evidence. Candidate second cause, from code only: the orphan sweep `remove_orphan_attempt_sockets` (`packages/run-supervisor/rust/src/controller/runtime_dir.rs:152-198`, called from every `fgos run` via `unit_run/machine_reads.rs:21`) unlinks any `<16hex>.sock` not in `/proc/net/unix`; the request socket has that name shape. Confined heads see `/run/user/1000/fgos` read-only, so only unconfined callers can sweep. | Written diagnosis: was 2026-11-26 all OOM; can the sweep or a stuck loop remove a live socket; which heads. Fix only after cause. | open |
 | R4 | p-6csvjy3oqv | Plan and phase statuses share one list `draft, ready, running, done, withdrawn` (`packages/supervision/contracts/plan-vocabulary.v1.json:3`); `scripts/plan-contract-check.mjs:195` refuses others. `leadLive` comes from identity only (`supervisor.rs:133-143`). A park exists only as an event and skill prose (`core/skills/fgos-lead/SKILL.md:20`, `fgos-supervisor/SKILL.md:62-65`). | A `parked` phase status (reason, who lifts it) read by `supervisor plans`, so restart skips a plan whose remaining phases are all parked. Note: 1125 phase 12/13 also edit `plan-contract-check.mjs` — shared-file collision for the planner. | open |
-| R5 | p-fel4zoytbn | No pause, yield, urgent or preempt logic anywhere (`keeper.rs`, `packages/supervision/rust/src/*`, lead and supervisor skills); "lane" exists only as a ceiling and `lane-freed`. | Whole mechanism: pause request to a busy lead, safe pause mid-phase (worktree, unlanded work), yield record, resume. Overlaps R1's sleep record (a paused lead is a sleeping lead with a reason). | open |
-| R6 | p-dgs2lsfudr (tick half) | Tick armed only by `/loop 15m` inside the secretary's own session (`core/skills/fgos-secretary/SKILL.md:29-37`); no managed timer backs it. Relay record is a `fgos.coordination.question-relayed` metric written only when she relays (`SKILL.md:137-144`). | Cause of the silent generations needs the secretary's transcripts (unconfined). If R1 lands the event wake (1125 phase 6 step 5), the tick stops being the only path. | open |
-| R7 | p-i3wtdpfeyk (not a source row) | A confined `session stop` forwards only persona, name, reason (`apps/fgos/src/routing.rs:783-789`), dropping `--wake-at`, `--plan`, `--phase`. Every head is confined, so no head can sleep itself with a wake time today. | Probably belongs in this plan: without it R1's sleep cannot be written by the sleeping head. To confirm next round. | open |
-| R8 | watcher live state | `core/config-standard/watcher.yaml:6` has `enabled: false`; the project config sets only `actions.session-idle`. Whether the watcher timer runs on fg-server / fg-server2 could not be checked from the confined shaper (no user bus). Every wake in R1 rides the watcher tick. | Confirm live; if off on a machine, every "wake" here is moot there. | open — fact to check |
+| R5 | p-fel4zoytbn | No pause, yield, urgent or preempt logic anywhere (`keeper.rs`, `packages/supervision/rust/src/*`, lead and supervisor skills); "lane" exists only as a ceiling and `lane-freed`. | Proposal round 2: the supervisor never hands an urgent item to a busy lead; to take its lane it stops that lead through the phase 6 sleep with reason `yield` and a wait on the lane (`lane-freed`) instead of a time, then starts a separate lead on the urgent item. The worktree is safe the same way a sleeping lead's is (checkout door refusals, phase 6 hand-off f); on `lane-freed` the keeper starts the yielded lead again (phase 17 picks resume or fresh). No second pause mechanism. | proposal, not yet stable |
+| R6 | p-dgs2lsfudr (tick half) | Tick armed only by `/loop 15m` inside the secretary's own session (`core/skills/fgos-secretary/SKILL.md:29-37`); no managed timer backs it. Relay record is a `fgos.coordination.question-relayed` metric written only when she relays (`SKILL.md:137-144`). | With Q1 = A this plan carries the event wake (moved phase 6 step 5), so the tick becomes the slow fallback. The cause of the silent generations still needs the secretary's transcripts (unconfined session); proposed `debt-ok`. | open, mark pending |
+| R7 | p-i3wtdpfeyk (not a source row) | A confined `session stop` forwards only persona, name, reason (`apps/fgos/src/routing.rs:783-789`), dropping `--wake-at`, `--plan`, `--phase`. Every head is confined, so no head can sleep itself with a wake time today. | Out of this plan (non-goal). Phase 6 puts heads to sleep from the keeper, whose `HostStop` adapter (`apps/fgos/src/wiring/supervision.rs:958,1110`) runs in the watcher tick, not inside a confined head; so no step here needs a confined head to pass `--wake-at`. The row stays its own item. | decided round 2 |
+| R9 | shared files | Moved phase 17 edits `src/session-host/head-start.mjs` and `test/session-host/head-start.test.mjs`, which running plan `261128-0942-session-type-submits-enter` phase 4 holds in its footprint (`plan.md:38-39,133`). Moved phase 12/13 are not moved, but 1125 phase 12/13 and R4 both edit `scripts/plan-contract-check.mjs`. | Planner orders phase 17 after 0942 lands; R4 edits the vocabulary file and the check in one phase. | note for planner |
+| R8 | watcher live state | `core/config-standard/watcher.yaml:6` has `enabled: false`; the project config sets only `actions.session-idle`. Whether the watcher timer runs on fg-server / fg-server2 could not be checked from the confined shaper (no user bus). Every wake in R1 rides the watcher tick. | Host step for the planner: confirm with `fgos watcher status` (or doctor) on fg-server and fg-server2 from an unconfined executor; the live acceptance check fails anyway if it is off. | host step |
 
 **Proposal for R2 (round 1, not settled).** Stop keeps one decision, made from OS state: the supervisor is alive *and*
 its request socket is bound (in the bound-socket table the sweep already reads, `fgos_process::facts::bound_unix_socket_paths`)
@@ -94,53 +88,120 @@ None yet: no point has held across more than one round.
   missing start on `until-expired`. Asked Q1 `q-swo2q2gvol` (move / lift Wait / skip; recommended A, move). Recorded R2 proposal, R3 hypothesis, R7 and R8 as
   new points.
 
+- 2026-11-28, round 2. Owner (live in shaper chat): "A, move phases 6, 7, 17 into this plan". Cancelled
+  `q-swo2q2gvol` with that reason. Read 1125 phases 6 and 17 in full. Shaper decisions inside the goal: until-expired
+  start joins phase 6; R7 out (keeper stops from the watcher tick); R5 reuses phase 6 sleep with reason `yield`; found
+  R9 (head-start.mjs held by running plan 0942). Asked Q2 live: confirm the proposed core / debt-ok marks.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Not yet settled. Working shape after round 1, for orientation only:
+Not settled yet (no D-IDs); this is the shape after round 2, written for a stranger.
+
+**One rule for both halves.** A stop decides from OS state and ends through the existing end-attempt door. A wake
+reads durable state on the existing watcher tick through the keeper and starts heads through the existing start door.
+Nothing new runs in the background, and no in-session cron is the only path.
+
+**Stop (R2).** `stopHeadSession` keeps one decision: supervisor alive (pid + start identity, as today) *and* its
+request socket bound (the bound-socket table the orphan sweep already reads, never a connect) → request and wait;
+otherwise, or when the wait times out, the `end-dead-attempt` op that plan 0018 added ends only that attempt's scope.
+`stop-not-ended` is no longer an answer for a head the door can see. Diagnosis of *why* sockets go (R3: OOM proven, the
+orphan sweep a code-read candidate) is a written report; a sweep fix follows only if the report proves it.
+
+**Wake (R1, moved phases 6, 7, 17).** Phase 6: the keeper puts an idle head whose records all wait to sleep through
+`HostStop` (`session stop --reason sleep --wake-at`); a record whose `until` has passed becomes actionable and falls
+through to `Start` (the gap found in round 1); a sleeping lead's worktree is kept by the checkout door's refusals and
+reused by name `<plan dir>-p<NN>`; a new owner question or mail makes the secretary's record actionable. Phase 7: a
+settled discussion that no plan's `source` names is a standing planner record of the discussion source, so a lost
+`discussion-settled` event no longer loses the planner. Phase 17: the woken head resumes its kept transcript when below
+soft and same provider, else fresh with the handoff.
+
+**Not a wake (R4).** A phase can be `parked` (reason, who lifts it) in the plan vocabulary; `supervisor plans` reports a
+running plan whose remaining phases are all parked as parked, and the restart rule skips it.
+
+**Urgent yield (R5).** The supervisor never hands an urgent item to a busy lead: it sleeps that lead with reason
+`yield` and a wait on `lane-freed`, starts a separate lead on the urgent item, and the keeper restarts the yielded lead
+when the lane frees.
 
 ```mermaid
 flowchart LR
   subgraph Stop
-    S[fgos session stop] --> J{supervisor alive AND socket bound?}
+    S[fgos session stop] --> J{supervisor alive AND request socket bound?}
     J -- yes --> W[request and wait]
     W -- closed --> E[ended]
     W -- timeout --> X[end-dead-attempt op]
     J -- no --> X
     X --> E
   end
-  subgraph Wake
-    R[durable record: sleep wakeAt / settled discussion / parked phase / owner question] --> T[watcher tick -> keeper]
-    T -- due or actionable --> ST[start door: fresh head]
-    T -- parked --> SK[skip, report parked]
+  subgraph Wake [watcher tick -> keeper]
+    R1[sleep record: until passed] --> A[record actionable]
+    R2[settled discussion, no plan names it] --> A
+    R3[new owner question or mail] --> A
+    R4[yielded lead: lane-freed] --> A
+    A --> ST[start door: resume or fresh, phase 17]
+    P[remaining phases all parked] --> SK[skip restart, report parked]
   end
 ```
 
-Every wake reads durable state on the existing watcher/keeper tick (no new process, no in-session cron as the only
-path); every stop decides from OS state and ends through the existing end-attempt door.
+### Hand-off draft (marks proposed, owner confirms at settle)
+
+- **Outcome:** no head waits on a person to be stopped or woken: `fgos session stop` ends any head it can see, and every
+  timed sleep, settled discussion, new owner question and yielded lane wakes the right head on the next watcher tick.
+- **Acceptance criteria (proposed marks):**
+  1. `[core]` A head whose supervisor lives but whose request socket is unbound is ended by `fgos session stop`
+     (`{stopped: true}`), and a stop whose wait times out ends through `end-dead-attempt`;
+     `node --test test/session-host/head-stop.test.mjs`.
+  2. `[core]` A sleep record past its `until` starts a successor on the next keeper run; a record not yet due starts
+     nobody; `cargo test -p fgos-supervision --test keeper`.
+  3. `[core]` A sleeping lead's committed-unlanded and uncommitted changes survive a land and cleanup and are its
+     again on waking (`cargo test -p fgos --test sleeping_lead_worktree`).
+  4. `[core]` A settled discussion whose event was dropped still yields one planner start on the next tick; landing a
+     plan naming it closes the record (`--test discussion_source`).
+  5. `[core]` A new owner question makes the secretary's record actionable within one watcher interval.
+  6. `[core]` A running plan whose remaining phases are all parked, with no live lead, is reported parked and not
+     offered for restart.
+  7. `[core]` Live, on fg-server2: a lead slept with `--wake-at` two minutes ahead is woken by the watcher with no
+     person acting; recorded in a report.
+  8. `[core]` `npm test` and `cargo test --workspace` green.
+  9. `[debt-ok]` Phase 17 resume of the kept transcript (fresh with handoff is the working fallback).
+  10. `[debt-ok]` Written diagnosis of lost request sockets (needs an unconfined session).
+  11. `[debt-ok]` Cause of the secretary's silent tick generations (the event wake of 5 makes the tick a fallback).
+  12. `[debt-ok]` Urgent yield: an urgent item is never given to a busy lead; a yield sleeps it on `lane-freed` and the
+      keeper restarts it.
+- **Non-goals:** the rest of 1125 (webhook signal entry, tool player, plan contract, records port, lead in case); a
+  confined head passing `--wake-at` (p-i3wtdpfeyk); re-attaching a supervisor to a running agent.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Draft candidates, to firm up once Q1 is answered.
-
 ### Stop ends a head whose socket is gone or whose loop is stuck {#task-stop-lost-socket}
 
-Goal: R2. D-IDs: none yet. Verify draft: `node --test test/session-host/head-stop.test.mjs` with a fixture whose
-supervisor lives and whose request socket is removed -> `{stopped: true}`.
+Goal: R2, criterion 1. Footprint guess: `src/session-host/head-stop.mjs`, its test. Reuses 0018's `end-dead-attempt`.
 
 ### Diagnose lost request sockets {#task-socket-loss-diagnosis}
 
-Goal: R3, written report naming the cause with evidence before any fix; needs an unconfined session for logs and
-`journalctl`. Sibling of task-stop-lost-socket (the stop fix is needed whatever the cause).
+Goal: R3, criterion 10. Report only; a sweep fix is a follow-up row if proven. Needs an unconfined executor.
+
+### Sleep and wake of players (moved 1125 phase 6, plus the until start) {#task-sleep-wake}
+
+Goal: R1, criteria 2, 3, 5. Source text: `plans/261125-1125-orchestration-skeleton-players/phase-06-sleep-and-wake.md`.
+Depends on task-wake-resume.
+
+### Settled discussion as a standing planner record (moved 1125 phase 7) {#task-discussion-record}
+
+Goal: R1, criterion 4. Source: `phase-07-handoff-records.md`. Depends on task-sleep-wake.
+
+### Wake resumes or opens fresh (moved 1125 phase 17) {#task-wake-resume}
+
+Goal: R1, criterion 9. Source: `phase-17-wake-resume.md`. After plan 0942 lands (R9).
 
 ### Parked phase status {#task-parked-phase}
 
-Goal: R4. Verify draft: one owning test — a running plan whose remaining phases are parked and with no live lead is not
-offered for restart.
+Goal: R4, criterion 6. Footprint guess: `packages/supervision/contracts/plan-vocabulary.v1.json`,
+`scripts/plan-contract-check.mjs`, `packages/supervision/rust/src/supervisor.rs`, `portfolio.rs`.
 
-### Urgent item takes a lane by pause and yield {#task-urgent-yield}
+### Urgent item takes a lane by yield {#task-urgent-yield}
 
-Goal: R5. Design open; likely reuses R1's sleep record with reason `yield`.
+Goal: R5, criterion 12. Depends on task-sleep-wake.
 
-### Sleep, timed wake, settled-discussion planner, secretary wake {#task-wake}
+### Live check and integration {#task-live}
 
-Goal: R1 (+ R7). Owner: depends on Q1.
+Goal: criteria 7, 8, R8 (watcher running per machine).
