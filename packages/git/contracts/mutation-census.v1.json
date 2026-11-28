@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "88a34f50dc291b859e175722e612faeeafc2389d9072aa0c93f17b9168c0e2d9",
+  "payloadDigest": "7535cf21cb059e779297a24889ec2a9855019046572f6b351013c1e3ba13a80b",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1319,7 +1319,7 @@
     "packages/supervision/rust/src/lib.rs": "b4d55ee63b573112e6902280e15daf2d745aa148c24e156a830b4595f88e413c",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
     "packages/supervision/rust/src/portfolio.rs": "7471a2aea7fa091c78925fdb34b8739193d16b68aa4e1bbce75af8e0061b5fad",
-    "packages/supervision/rust/src/queue.rs": "a60d3383c8472269d99a5aa501b27bbdc4fb6cc018d571292b49ed6218c10e2a",
+    "packages/supervision/rust/src/queue.rs": "4655255afa0a1e25f9ae0a06c4838ea41fb8a0f595ce1bc5b173af622fd2515b",
     "packages/supervision/rust/src/sources.rs": "ec6b2dcf8bac21dcf89b9dbad9d4228e4473d67e25988a541079e4d97b636252",
     "packages/supervision/rust/src/supervisor.rs": "188bbabd60bd28219b9a767ccf7ba96d2341b49e7d2e2c9da63719c7fa44cd60",
     "packages/supervision/rust/src/wake.rs": "1296e6cf6005fe3936204f0c14aae133359dca48eadb947395ee84a49078a5bd",
@@ -1329,7 +1329,7 @@
     "packages/supervision/rust/tests/keeper.rs": "bc7359fea3a26518d56906aaaa2df3f5085113f3aa992e157199be2e81650c72",
     "packages/supervision/rust/tests/land.rs": "ff9f696072b344e89f1b13d188a8bbb1fe47da7e9c25d7b7908250f0379d545b",
     "packages/supervision/rust/tests/portfolio.rs": "8ef5293fb8f240f3798fb25ff4cf09b7e1ddf54881460d27b20f8ee23cc6a797",
-    "packages/supervision/rust/tests/queue.rs": "a6319fb8a14b881f924bb5e0606d8bcfb84ce42664054936e70d20ed026e659e",
+    "packages/supervision/rust/tests/queue.rs": "379d35d304f458e54e8d8a0a3a880ae4d7f385fb5b266c149d5d30fdf5f4f381",
     "packages/supervision/rust/tests/sources.rs": "ea50ed4f0a880b14e375f703398a72340af16d28451c97bc60ca364a2ec30c87",
     "packages/supervision/rust/tests/wake.rs": "667881894bd0edd05e400daf048d218c5c43b01232e570628746bd736184672b",
     "packages/supervision/rust/tests/watcher.rs": "8ce5a4a08505d42bbb4d3f139ac1104b35b314c1fdf3940592973902a407f5b4",

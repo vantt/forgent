@@ -467,6 +467,69 @@ fn a_batch_answers_one_verdict_per_event_and_appends_only_the_new_ids_once_each(
 }
 
 #[test]
+fn a_checkpoint_file_of_garbage_bytes_still_answers_the_events_raised() {
+    let w = World::new();
+    let c = w.clone("a", "machine-aa");
+    let cache = c.layout.common_dir.parent().unwrap().join(".fgos/cache");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(
+        cache.join("supervision-queue-history.json"),
+        b"not a checkpoint\n",
+    )
+    .unwrap();
+    let q = c.queue();
+    assert_eq!(
+        raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
+        Raised::New
+    );
+    let ids: Vec<_> = q.unhandled().unwrap().into_iter().map(|e| e.id).collect();
+    assert_eq!(
+        ids,
+        [A],
+        "a file the store cannot read never hides an event"
+    );
+}
+
+#[test]
+fn a_fresh_queue_sees_an_event_another_queue_appended_after_its_checkpoint() {
+    let w = World::new();
+    let c = w.clone("a", "machine-aa");
+    let first = c.queue();
+    assert_eq!(
+        raise_one(&first, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
+        Raised::New
+    );
+    c.sync();
+    assert_eq!(c.queue().unhandled_count().unwrap(), 1);
+    let checkpoint = c
+        .layout
+        .common_dir
+        .parent()
+        .unwrap()
+        .join(".fgos/cache/supervision-queue-history.json");
+    assert!(
+        checkpoint.is_file(),
+        "the fold leaves its checkpoint behind for the next process"
+    );
+    assert_eq!(
+        raise_one(&c.queue(), event(B, "2026-11-18T02:00:00.000Z")).unwrap(),
+        Raised::New
+    );
+    let ids: Vec<_> = c
+        .queue()
+        .unhandled()
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(
+        ids,
+        [A, B],
+        "a queue opened after the appends sees both events"
+    );
+}
+
+#[test]
 fn an_empty_batch_writes_nothing() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
