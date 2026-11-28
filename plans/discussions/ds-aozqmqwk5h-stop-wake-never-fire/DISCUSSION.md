@@ -1,7 +1,7 @@
 ---
 id: ds-aozqmqwk5h
 title: "Session stop and wake that never fire"
-status: open
+status: settled
 source:
   - p-nyhaakrsvz
   - p-tep6reiuef
@@ -13,9 +13,64 @@ source:
 created: 2026-11-28
 ---
 
-discussion: open
+discussion: settled
 
 # Session stop and wake that never fire
+
+## Hand-off to the planner
+
+- **Outcome:** no head waits on a person to be stopped or woken. `fgos session stop` ends any head it can see, and
+  every timed sleep, settled discussion, new owner question and yielded lane wakes the right head on the next watcher
+  tick (D1-D7).
+- **Constraints:**
+  - Phases 6, 7 and 17 of draft plan `261125-1125-orchestration-skeleton-players` move into this plan unchanged, with
+    their decisions (OS-D18, OS-D19, D1-D3 of `ds-6psli4i4xl`); the planner edits 1125 to drop them and re-points its
+    phase 14/15 dependencies. 1125 keeps its other phases and stays on Wait (D1).
+  - Moved phase 6 also closes the gap found here: a record whose `until` passed becomes actionable and falls through
+    to `Start` in `keeper.rs` (today it only raises `until-expired`, `keeper.rs:212-232`) (D2).
+  - Stop decides from OS state: supervisor alive (pid + start identity) *and* request socket bound (bound-socket table,
+    never a connect) -> request and wait; otherwise or on wait timeout -> the `end-dead-attempt` op of plan 0018. No new
+    stop path (D3).
+  - Urgent yield reuses phase 6's sleep (reason `yield`, waiting on `lane-freed`); no second pause mechanism (D4).
+  - `parked` is a phase status in `packages/supervision/contracts/plan-vocabulary.v1.json`, read by
+    `supervisor plans`; no new store (D5).
+  - Every wake rides the existing watcher tick and keeper; every start goes through the existing start door.
+  - Authority: owners are existing rows — `session-host` (stop), `supervision/scheduling-record.v1` (keeper records),
+    the supervision plan vocabulary (parked). No `fgos authority declare` needed.
+  - Shared files: phase 17 edits `src/session-host/head-start.mjs` and its test, held by running plan
+    `261128-0942-session-type-submits-enter` phase 4 -> order after 0942 lands; the parked status and 1125 phases 12/13
+    both touch `scripts/plan-contract-check.mjs` (§3 R9).
+  - Host steps: confirming the watcher timer runs on fg-server and fg-server2, the socket-loss diagnosis and the
+    secretary transcripts need an unconfined executor (§3 R3, R6, R8).
+- **Non-goals:** the rest of 1125 (signal entry, tool player, plan contract, records port, lead in case); a confined
+  head passing `--wake-at` (p-i3wtdpfeyk, own row); re-attaching a supervisor to a running agent; a sweep fix unless the
+  diagnosis proves the sweep.
+- **Acceptance criteria (marks by the owner, D6):**
+  1. `[core]` A head whose supervisor lives but whose request socket is unbound is ended by `fgos session stop`
+     (`{stopped: true}`), and a stop whose wait times out ends through `end-dead-attempt`;
+     `node --test test/session-host/head-stop.test.mjs`.
+  2. `[core]` A sleep record past its `until` starts a successor on the next keeper run; one not yet due starts nobody;
+     `cargo test -p fgos-supervision --test keeper`.
+  3. `[core]` A sleeping lead's committed-unlanded and uncommitted changes survive a land and cleanup and are its again
+     on waking; `cargo test -p fgos --test sleeping_lead_worktree`.
+  4. `[core]` A settled discussion whose event was dropped still yields one planner start on the next tick; landing a
+     plan naming it closes the record; `cargo test -p fgos-supervision --test discussion_source`.
+  5. `[core]` A new owner question makes the secretary's record actionable within one watcher interval.
+  6. `[core]` A running plan whose remaining phases are all parked, with no live lead, is reported parked (reason, who
+     lifts it) and not offered for restart.
+  7. `[core]` Live, on fg-server2: a lead slept with `--wake-at` two minutes ahead is woken by the watcher with no
+     person acting; recorded in a report.
+  8. `[core]` `npm test` and `cargo test --workspace` green.
+  9. `[debt-ok]` Phase 17 resume of the kept transcript (fresh with handoff is the working fallback).
+  10. `[debt-ok]` Written diagnosis of lost request sockets (OOM proven; orphan sweep and stuck loop to confirm or rule
+      out).
+  11. `[debt-ok]` Cause of the secretary's silent tick generations and the missing relay records.
+  12. `[debt-ok]` Urgent yield: an urgent item is never given to a busy lead; a yield sleeps it on `lane-freed` and the
+      keeper restarts it.
+- **Open points blocking only some parts:** none.
+- **Source ids:** p-nyhaakrsvz, p-tep6reiuef, p-6csvjy3oqv, p-xuazywhh56, p-fel4zoytbn, p-g6heszkdc7, p-dgs2lsfudr;
+  moved phases from `plans/261125-1125-orchestration-skeleton-players/` (06, 07, 17).
+- discussion: settled
 
 ## Why open
 
@@ -26,18 +81,9 @@ in the source backlog rows. Seven rows, one plan. The release chain p-755psfxpmh
 
 ## 1. Trạng thái hiện tại
 
-Round 2 (2026-11-28, shaper head `stop-wake-never-fire`). **Q1 answered by the owner, live in this chat: A** — phases
-6, 7 and 17 of draft plan `261125-1125-orchestration-skeleton-players` move into this discussion's plan unchanged
-(their decisions OS-D18, OS-D19 and D1-D3 of `ds-6psli4i4xl` stand); 1125 keeps its other phases and stays on Wait.
-`q-swo2q2gvol` was cancelled in the store with that reason (answered outside the store).
-
-Decided by the shaper this round, inside the approved goal (reported, not asked): the missing start on `until-expired`
-joins the moved phase 6 (R1); stop decides from socket state (R2 proposal kept); R7 stays out (non-goal, reason in §3);
-an urgent yield reuses phase 6's sleep with reason `yield` (R5). Draft acceptance criteria with proposed
-`core` / `debt-ok` marks are in the hand-off draft (§6); the owner marks them at settle.
-
-Open: the owner's `core` / `debt-ok` marks (asked live, Q2); R8 (is the watcher timer running on each machine) is a
-host step for the planner, not a question.
+Settled, round 3 (2026-11-28). The owner answered Q1 = A (move 1125 phases 6, 7, 17 here) and Q2 = A (criteria 1-8
+`core`, 9-12 `debt-ok`), both live in this chat. The round 1-2 proposals for stop (R2), until start (R1) and urgent yield
+(R5) held unrevised across rounds and are minted D1-D7. Hand-off at the top; next is a planner run.
 
 ## 2. Mục tiêu & đề bài
 
@@ -77,8 +123,13 @@ instant of binding; mitigated by requiring the attempt to be older than its star
 
 | ID | Decision | Rounds held | Source |
 |---|---|---|---|
-
-None yet: no point has held across more than one round.
+| D1 | 1125 phases 6, 7, 17 move into this plan unchanged; 1125 keeps the rest and stays on Wait. | 2-3 | Owner, Q1 = A (`q-swo2q2gvol`, answered live, cancelled in store with that reason) |
+| D2 | A sleep record whose `until` passed becomes actionable and starts a successor; `until-expired` alone is not a wake. | 1-3 | Shaper, from `keeper.rs:212-232` |
+| D3 | Stop: supervisor alive and request socket bound -> request and wait; else or on timeout -> `end-dead-attempt`. | 1-3 | Shaper, from `head-stop.mjs:53-67,175-183`, `runtime_dir.rs:150-198` |
+| D4 | Urgent yield is phase 6's sleep with reason `yield`, waiting on `lane-freed`. | 2-3 | Shaper; owner rule of 2026-11-21 in p-fel4zoytbn |
+| D5 | `parked` is a phase status in the plan vocabulary, read by `supervisor plans`; restart skips all-parked plans. | 1-3 | p-6csvjy3oqv done-when; `plan-vocabulary.v1.json:3` |
+| D6 | Acceptance criteria 1-8 `core`, 9-12 `debt-ok`. | 2-3 | Owner, Q2 = A (live) |
+| D7 | A confined head passing `--wake-at` (p-i3wtdpfeyk) is not in this plan. | 2-3 | Shaper; keeper's `HostStop` runs in the watcher tick (`supervision.rs:958,1110`) |
 
 ## 5. Q&A log
 
@@ -93,9 +144,13 @@ None yet: no point has held across more than one round.
   start joins phase 6; R7 out (keeper stops from the watcher tick); R5 reuses phase 6 sleep with reason `yield`; found
   R9 (head-start.mjs held by running plan 0942). Asked Q2 live: confirm the proposed core / debt-ok marks.
 
+- 2026-11-28, round 3. Owner (live): "A, 1-8 core, 9-12 debt-ok". Authority located: session-host,
+  supervision/scheduling-record.v1, supervision plan vocabulary; no declare needed. Minted D1-D7, wrote the hand-off,
+  set `discussion: settled`.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Not settled yet (no D-IDs); this is the shape after round 2, written for a stranger.
+Settled shape (D1-D7), written for a stranger.
 
 **One rule for both halves.** A stop decides from OS state and ends through the existing end-attempt door. A wake
 reads durable state on the existing watcher tick through the keeper and starts heads through the existing start door.
@@ -142,7 +197,7 @@ flowchart LR
   end
 ```
 
-### Hand-off draft (marks proposed, owner confirms at settle)
+### Hand-off draft (superseded by the hand-off block at the top, marks confirmed D6)
 
 - **Outcome:** no head waits on a person to be stopped or woken: `fgos session stop` ends any head it can see, and every
   timed sleep, settled discussion, new owner question and yielded lane wakes the right head on the next watcher tick.
