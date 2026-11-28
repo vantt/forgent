@@ -176,7 +176,7 @@ impl Raise for Queue {
         let seconds = u64::try_from(now).map_err(|_| "keeper-invalid-now")?;
         Queue::raise(
             self,
-            RaisedEvent {
+            vec![RaisedEvent {
                 // Keep domain IDs containing ':' distinct even when their logical display keys match.
                 id: crate::watcher::event_id(
                     "keeper",
@@ -189,7 +189,7 @@ impl Raise for Queue {
                 ts: fgos_identity::text::iso_utc(seconds, 0),
                 reason: decision.reason.clone(),
                 next_command: String::new(),
-            },
+            }],
         )
         .map(|_| ())
         .map_err(|e| format!("{}: {}", e.code, e.detail))

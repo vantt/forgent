@@ -3054,7 +3054,16 @@ fn raise_event(
     )
     .map_err(queue_refusal)?;
     let id = event.id.clone();
-    let raised = open_queue(root)?.raise(event).map_err(queue_refusal)?;
+    // The door raises one event, so the batch of one answers exactly once.
+    let Some(raised) = open_queue(root)?
+        .raise(vec![event])
+        .map_err(queue_refusal)?
+        .pop()
+    else {
+        return Err(CategorisedRefusal::unexpected(
+            "queue-raise-answered-nothing",
+        ));
+    };
     let outcome = match raised {
         Raised::New => "raised",
         Raised::Duplicate => "duplicate",

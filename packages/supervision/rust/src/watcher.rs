@@ -120,15 +120,17 @@ pub trait TickState {
     fn load(&self) -> Result<State, String>;
     fn save(&self, state: State) -> Result<(), String>;
 }
-/// The event queue as the tick sees it; `Queue` is the real one.
+/// The event queue as the tick sees it; `Queue` is the real one. `raise` takes the whole tick's
+/// rows in one call so the queue folds its stream once per tick, and answers one verdict per event
+/// in input order.
 pub trait EventSink {
-    fn raise(&self, event: RaisedEvent) -> Result<Raised, QueueError>;
+    fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError>;
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError>;
     fn review_handled(&self, id: &str) -> Result<(), QueueError>;
 }
 impl EventSink for Queue {
-    fn raise(&self, event: RaisedEvent) -> Result<Raised, QueueError> {
-        Queue::raise(self, event)
+    fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
+        Queue::raise(self, events)
     }
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Queue::unhandled(self)
@@ -385,9 +387,11 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         }
     };
 
-    // A tick wakes at most once, with the oldest event that routed to a wake.
+    // A tick wakes at most once, with the oldest event that routed to a wake. Every row becomes an
+    // event first, so the queue sees the whole tick in one raise and folds its stream once.
     let mut wake_with: Option<RaisedEvent> = None;
     let mut stuck_subject: Option<String> = None;
+    let mut events = Vec::new();
     for row in rows {
         if row.unmeasured {
             r.unmeasured += 1;
@@ -406,51 +410,73 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             ));
             continue;
         };
-        if row.kind == STUCK_KIND {
-            stuck_subject.get_or_insert_with(|| subject.clone());
-        }
         let event = RaisedEvent {
             id: event_id(&row.kind, &subject, &ts),
-            kind: row.kind.clone(),
+            kind: row.kind,
             subject,
             ts,
-            reason: row.reason.clone(),
-            next_command: row.next_command.clone(),
+            reason: row.reason,
+            next_command: row.next_command,
         };
-        match ports.queue.raise(event.clone()) {
-            Ok(Raised::New) => {
-                r.raised += 1;
-                if run_action(
-                    ports,
-                    settings,
-                    &event,
-                    &mut r,
-                    &mut state,
-                    settled_this_tick,
-                    now,
-                ) && wake_with.as_ref().is_none_or(|w| event.ts < w.ts)
-                {
-                    wake_with = Some(event);
-                }
-            }
-            Ok(Raised::Duplicate) => {
-                r.duplicate += 1;
-                // A failed review has no done record. Its level row must retry, unlike edge actions,
-                // once any in-flight attempt has expired.
-                if action(settings, &event.kind) == Action::StartReview {
-                    run_action(
-                        ports,
-                        settings,
-                        &event,
-                        &mut r,
-                        &mut state,
-                        settled_this_tick,
-                        now,
-                    );
-                }
-            }
-            Err(_) => r.errors += 1,
+        // One definition's broken row must not refuse the whole tick's batch, so the row the queue
+        // would reject is dropped here, counted and named, exactly as an incomplete row is.
+        if let Err(e) = event.validate() {
+            r.errors += 1;
+            r.problems.push(format!(
+                "definition {} answered a row the queue refuses ({}); the row was dropped",
+                event.kind, e.detail
+            ));
+            continue;
         }
+        if event.kind == STUCK_KIND {
+            stuck_subject.get_or_insert_with(|| event.subject.clone());
+        }
+        events.push(event);
+    }
+    let answers = ports.queue.raise(events.clone());
+    match answers {
+        // A batch answered with a different number of answers is as unusable as a refused one.
+        Ok(answers) if answers.len() != events.len() => r.errors += events.len() as u64,
+        Ok(answers) => {
+            for (event, answer) in events.iter().zip(answers) {
+                match answer {
+                    Raised::New => {
+                        r.raised += 1;
+                        if run_action(
+                            ports,
+                            settings,
+                            event,
+                            &mut r,
+                            &mut state,
+                            settled_this_tick,
+                            now,
+                        ) && wake_with.as_ref().is_none_or(|w| event.ts < w.ts)
+                        {
+                            wake_with = Some(event.clone());
+                        }
+                    }
+                    Raised::Duplicate => {
+                        r.duplicate += 1;
+                        // A failed review has no done record. Its level row must retry, unlike edge
+                        // actions, once any in-flight attempt has expired.
+                        if action(settings, &event.kind) == Action::StartReview {
+                            run_action(
+                                ports,
+                                settings,
+                                event,
+                                &mut r,
+                                &mut state,
+                                settled_this_tick,
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // The whole batch was refused, so no row was recorded: one error per row, as the per-row
+        // raise counted them, and no action runs.
+        Err(_) => r.errors += events.len() as u64,
     }
 
     // The stuck row stays while the queue is not shrinking, so a busy head is asked again next tick.
