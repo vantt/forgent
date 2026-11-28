@@ -15,6 +15,7 @@ footprint:
   - docs/platform/supervision/spec.md
   - changelog.d/261128-2236-watcher-tick-reads-queue-once.md
   - packages/supervision/rust/src/wake.rs
+  - apps/fgos/tests/supervision_verbs.rs
 source:
   - plans/discussions/ds-r42bvbzode-watcher-tick-cpu/DISCUSSION.md
   - p-q3kmkcn2kk
@@ -86,7 +87,7 @@ its event-store stream"` on 2026-11-28 (`supervision` and `event-store`, matched
 | 1 | [Measure one live tick before the change](phase-01-measure-before.md) | - | plans/261128-2236-watcher-tick-reads-queue-once/reports/measure-before.md | 1 | done |
 | 2 | [Batch raise with one fold](phase-02-batch-raise.md) | 1 | packages/supervision/rust/src/queue.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/queue.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, docs/platform/supervision/spec.md, changelog.d/261128-2236-watcher-tick-reads-queue-once.md, `packages/supervision/rust/src/wake.rs` | 2 | done |
 | 3 | [The fold reads through the checkpointed read](phase-03-checkpointed-fold.md) | 2 | packages/supervision/rust/src/queue.rs, packages/supervision/rust/tests/queue.rs | 3 | done |
-| 4 | [Integrate, release and measure live](phase-04-integrate-release-measure.md) | 2, 3 | plans/261128-2236-watcher-tick-reads-queue-once/reports/measure-after.md | 4 | draft |
+| 4 | [Integrate, release and measure live](phase-04-integrate-release-measure.md) | 2, 3 | plans/261128-2236-watcher-tick-reads-queue-once/reports/measure-after.md, `apps/fgos/tests/supervision_verbs.rs` | 4 | draft |
 
 The phases are serial. Phases 2 and 3 both write `queue.rs`, and phase 3 changes the fold that phase 2's batch
 raise calls, so a parallel split would be a hot-file collision with nothing to gain: each phase is a few hours. Phase 3
