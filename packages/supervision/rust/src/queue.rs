@@ -23,11 +23,11 @@ use std::{
 const RAISED: &str = "supervision.event-raised";
 const HANDLED: &str = "supervision.event-handled";
 const STREAM: &str = "project";
-/// The fold's checkpoint file, in the main checkout's `.fgos/cache/`. Not `event-history.json`:
-/// that file belongs to the Node work-state read, which asks for the `project` stream with
-/// `project: false`, and a checkpoint whose project flag differs from the request is refused, so
-/// sharing the file would leave both readers rebuilding it for each other. One query, one file.
-const CHECKPOINT_FILE: &str = "supervision-queue-history.json";
+/// The fold's checkpoint file, in the main checkout's `.fgos/cache/`. It is also the file the Node
+/// work-state read keeps: both ask the same query (the `project` stream, project order, this store
+/// as origin), so both readers continue from and refresh one history instead of rebuilding a file
+/// for each other, and a Node seal advances it for the fold too.
+const CHECKPOINT_FILE: &str = "event-history.json";
 const STALE: &str = "stale-view";
 const MAX_ATTEMPTS: usize = 8;
 
