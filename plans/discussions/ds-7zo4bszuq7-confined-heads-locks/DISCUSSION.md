@@ -131,6 +131,9 @@ class is closed rather than one more instance patched.
 - 2026-11-29 (round 4, shaper, at land): found the secretary's untracked seed in the main checkout (sources
   p-5a6z5fuoq2, p-dbh2oykqk5). Folded both in as criterion 8. E12: `functions fgos` in this head shows the shell
   integration sets `has_dir=1` when `FGOS_HEAD_REQUEST_SOCKET` is set, so `--dir` is no longer appended here.
+  E13: this shaper's `fgos supervisor raise --kind coordination-help` was refused `host-output-unreadable`: the
+  worktree "is a linked worktree whose .fgos/ ... is a real but disconnected snapshot" (the worktree holds an
+  untracked `.fgos/installation` since its start). The land blocker went to the secretary by mail (a3bfbbbf954af678).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -195,7 +198,8 @@ disk-space and `git recover` incidents (q-kmo7m6h2ga, q-yd6y7264jj); widening an
 7. [core] The head skills tell a head what to do with each code, and none sends a lock refusal to the owner.
 8. [core] From a freshly started head, a plain `fgos <verb>` reaches the window with no injected `--dir`
    (p-5a6z5fuoq2) and a lead's `supervisor raise` and `friction record` are accepted (p-dbh2oykqk5); each row is
-   closed with that evidence, or fixed with one test if it still reproduces. Evidence so far (E12): this head's
+   closed with that evidence, or fixed with one test if it still reproduces. A head whose worktree carries an
+   untracked `.fgos/installation` still runs `supervisor raise` (E13). Evidence so far (E12): this head's
    shell `fgos` function already skips `--dir` when `FGOS_HEAD_REQUEST_SOCKET` is set.
 
 ## 7. Danh mục hạng mục / task {#tasks}
