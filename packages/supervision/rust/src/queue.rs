@@ -1,23 +1,33 @@
 //! The supervisor's event queue: Event Store truth on the `project` stream. The watcher raises an
 //! event once, the supervisor drains it. Raised minus handled, folded across every machine's
-//! mirror, is the queue; nothing is cached and nothing else touches the stream.
+//! mirror, is the queue; the fold continues from a checkpoint file that the store overrides when
+//! it does not match, and nothing else touches the stream.
 use fgos_event_store::{
     append::{append, AppendRequest, EventInput},
+    checkpoint::Checkpoint,
     cursor::Cursor,
     errors::ErrorCode,
     identity::StoreIdentity,
     layout::{Layout, StreamId},
-    read::{read, ReadRequest},
+    read::{read, read_checkpointed, ReadRequest},
     registry::Registry,
 };
 use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_identity::text::iso_utc_now;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
 const RAISED: &str = "supervision.event-raised";
 const HANDLED: &str = "supervision.event-handled";
 const STREAM: &str = "project";
+/// The fold's checkpoint file, in the main checkout's `.fgos/cache/`. Not `event-history.json`:
+/// that file belongs to the Node work-state read, which asks for the `project` stream with
+/// `project: false`, and a checkpoint whose project flag differs from the request is refused, so
+/// sharing the file would leave both readers rebuilding it for each other. One query, one file.
+const CHECKPOINT_FILE: &str = "supervision-queue-history.json";
 const STALE: &str = "stale-view";
 const MAX_ATTEMPTS: usize = 8;
 
@@ -356,6 +366,19 @@ impl Queue {
         Ok((next, own))
     }
 
+    /// `<main checkout>/.fgos/cache/<CHECKPOINT_FILE>`. The common directory is the main
+    /// checkout's `.git`, so its parent is that checkout. `None` when the common directory has no
+    /// parent: the fold then reads from zero and caches nothing.
+    fn checkpoint_file(&self) -> Option<PathBuf> {
+        Some(
+            self.layout
+                .common_dir
+                .parent()?
+                .join(".fgos/cache")
+                .join(CHECKPOINT_FILE),
+        )
+    }
+
     fn fold(&self) -> Result<(Folded, String), QueueError> {
         let origin = match std::fs::symlink_metadata(self.layout.store()) {
             Ok(_) => {
@@ -367,19 +390,26 @@ impl Queue {
             Err(e) => return Err(unavailable(e)),
         };
         let stream = Self::stream()?;
-        let result = read(
-            &self.driver,
-            &self.repo,
-            ReadRequest {
-                machine: &self.machine,
-                layout: &self.layout,
-                origin: &origin,
-                streams: std::slice::from_ref(&stream),
-                cursor: &Cursor::default(),
-                folded: &[],
-                project: true,
-            },
-        )
+        let request = ReadRequest {
+            machine: &self.machine,
+            layout: &self.layout,
+            origin: &origin,
+            streams: std::slice::from_ref(&stream),
+            cursor: &Cursor::default(),
+            folded: &[],
+            project: true,
+        };
+        let result = match self.checkpoint_file() {
+            Some(path) => read_checkpointed(
+                &self.driver,
+                &self.repo,
+                request,
+                None,
+                &Checkpoint { path, reuse: true },
+                None,
+            ),
+            None => read(&self.driver, &self.repo, request),
+        }
         .map_err(unavailable)?;
         if let Some(skipped) = result.skipped_mirrors.first() {
             return Err(unavailable(format!(
