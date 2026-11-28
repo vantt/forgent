@@ -1,12 +1,41 @@
 ---
-discussion: open
 id: ds-7zo4bszuq7
-slug: confined-heads-locks
+title: "Confined heads never need the owner because of a lock or a read-only state path"
+status: settled
 domain: coding
+source:
+  - p-btxvtb34u3
+  - p-mqflawmhp6
+  - q-l3ofaoidii
+  - q-n3ewcrasqv
 created: 2026-11-28
 ---
 
+discussion: settled
+
 # Confined heads and locks
+
+## Hand-off to the planner
+
+- **Outcome:** a confined head never needs the owner because of a lock or a read-only state path. Every lock or
+  state-write problem ends without the owner: it waits and goes on (busy), it gets a refusal naming the real cause
+  (broken), or it does not happen (no state write inside the cage). Full shape: §6.
+- **Where:** holder-lock (`packages/holder-lock/rust/src/scope.rs`, `port.rs`), land (`packages/supervision/rust/src/land.rs`,
+  `src/runner/merge.mjs`), head request socket (`packages/run-supervisor/rust/src/head_request.rs`),
+  session write publish (`apps/fgos/src/wiring/session_write_publish.rs`), question-store read path, head skills
+  (supervisor, lead, secretary, shaper). Owning authority not located (`fgos authority locate` gave no strong row):
+  the planner confirms whether a `fgos authority declare` is needed (R5).
+- **Constraints:** the cage only narrows, never a new writable path; no persona gains verbs beyond the socket move;
+  waiting is bounded by one stated ceiling; cage bind code (`src/runner/dispatch/confinement/**`) belongs to draft
+  plan 261124-1853-confinement-to-rust, never a second owner.
+- **Non-goals:** making main less busy; reaching `lead:SUPERVISOR` (p-ti6npmvown); disk-space and `git recover`
+  incidents; widening persona permission rows.
+- **Acceptance criteria:** §6 list, marks confirmed by the owner in round 4 (1, 2, 3, 5, 6, 7 `[core]`; 4 `[debt-ok]`).
+- **Open points that block only part:** R8 (cause of `write-git-unavailable`) is a diagnosis step inside
+  task-write-git; R5 authority row; R6 sequencing of AC4 with plan 261124-1853.
+- **Tasks:** §7.
+
+discussion: settled
 
 ## 1. Trạng thái hiện tại
 
@@ -22,6 +51,9 @@ until it holds another round, then D-ID). Diagnosis of R3 split the "lock" refus
    `session write` publish when `GitDriver::new` fails (E9). That runs outside the cage; its cause is not recorded.
 3. **Real in-cage write.** Read verbs that write state inside the cage: the question-store cache view (R4, seen this
    session) and `.fgos/locks/.hot.tmp-*` for `fgos answer` (p-btxvtb34u3).
+
+Round 4 (2026-11-29): SETTLED. Owner confirmed the acceptance criteria marks (A); D1-D4 minted; §6 is final;
+handed to a planner.
 
 Round 3 (2026-11-29): draft design and acceptance criteria written in §6, tasks in §7. Found that land's abandon
 step takes a lock with no wait and so turns a clean failure into a lock error (E10), and that draft plan
@@ -63,7 +95,10 @@ class is closed rather than one more instance patched.
 
 | D-ID | Decision | Rounds held | Source |
 | --- | --- | --- | --- |
-| (none yet) | | | |
+| D1 | Close the whole class: no routine verb of a confined head needs the owner because of a lock or a read-only state path | rounds 2-4 | owner, round 2 (A) |
+| D2 | State is written only through the request socket; read verbs never write inside the cage; the cage gains no writable path, and the mailbox binds move behind the socket | rounds 2-4 | shaper, reported round 2, held |
+| D3 | Busy and broken are two named refusals; a busy lock waits on the request ticket up to one ceiling, cleanup steps included | rounds 3-4 | shaper, round 3, accepted with the criteria |
+| D4 | Acceptance marks: criteria 1, 2, 3, 5, 6, 7 `[core]`; 4 `[debt-ok]` (waits on plan 261124-1853) | round 3-4 | owner, round 4 (A) |
 
 ## 5. Q&A log
 
@@ -83,10 +118,12 @@ class is closed rather than one more instance patched.
   - E10 (round 3): `packages/supervision/rust/src/land.rs:1250-1263` `abandon` calls `acknowledge_land` and maps its error to `release abandoned attempt`; the traced lead land failed there with `Timeout { waited_ms: 0 }`. Busy waits elsewhere already exist (`session_write_publish.rs`: 30 s, retries of 5 s up to ~60 s; `merge.mjs` waits by default), but they are shorter than a land holding the slot through its gates.
   - E11 (round 3): plan 261124-1853-confinement-to-rust (draft, blocked) has `src/runner/dispatch/confinement/**` in its footprint.
   - Not reachable from this cage: other heads' transcripts (their confinement homes are under each head's own `/tmp`), so the exact widen refusal text of q-l3ofaoidii stays unquoted.
+- 2026-11-29 (round 3, shaper): draft design, criteria and marks put to the owner.
+- 2026-11-29 (round 4, owner): "A, chốt đi". Settled.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Draft (round 3), not yet settled; becomes settled once the owner confirms the acceptance criteria marks.
+Settled round 4 (D1-D4).
 
 **Outcome.** A confined head never needs the owner because of a lock or a read-only state path. Every lock or
 state-write problem a head meets ends one of three ways, each without the owner: it waits and goes on (busy), it
@@ -130,7 +167,7 @@ the bind removal lands there or after it, never as a second owner (R6).
 **Non-goals.** Making main less busy (rule writes-to-main owns that); reaching `lead:SUPERVISOR` (p-ti6npmvown);
 disk-space and `git recover` incidents (q-kmo7m6h2ga, q-yd6y7264jj); widening any persona's permission rows.
 
-**Acceptance criteria (draft marks, owner to confirm).**
+**Acceptance criteria (marks confirmed by the owner, D4).**
 
 1. [core] Every lock refusal a head can receive names busy or unavailable with its cause; `lock-acquire-unavailable`
    as one catch-all is gone.
