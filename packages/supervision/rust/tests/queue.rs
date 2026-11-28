@@ -472,11 +472,7 @@ fn a_checkpoint_file_of_garbage_bytes_still_answers_the_events_raised() {
     let c = w.clone("a", "machine-aa");
     let cache = c.layout.common_dir.parent().unwrap().join(".fgos/cache");
     fs::create_dir_all(&cache).unwrap();
-    fs::write(
-        cache.join("supervision-queue-history.json"),
-        b"not a checkpoint\n",
-    )
-    .unwrap();
+    fs::write(cache.join("event-history.json"), b"not a checkpoint\n").unwrap();
     let q = c.queue();
     assert_eq!(
         raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
@@ -506,7 +502,7 @@ fn a_fresh_queue_sees_an_event_another_queue_appended_after_its_checkpoint() {
         .common_dir
         .parent()
         .unwrap()
-        .join(".fgos/cache/supervision-queue-history.json");
+        .join(".fgos/cache/event-history.json");
     assert!(
         checkpoint.is_file(),
         "the fold leaves its checkpoint behind for the next process"

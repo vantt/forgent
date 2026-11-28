@@ -208,7 +208,7 @@ impl Scene {
         // The fixture files the verbs read are not changes a landing should find in the main checkout.
         fs::write(
             project.join(".git/info/exclude"),
-            "defs/\ncore/\n.fgos/config.yaml\n.fgos/locks/\n.fgos/runtime/\n.fgos/observe/\n",
+            "defs/\ncore/\n.fgos/config.yaml\n.fgos/locks/\n.fgos/runtime/\n.fgos/observe/\n.fgos/cache/\n",
         )
         .unwrap();
     }
