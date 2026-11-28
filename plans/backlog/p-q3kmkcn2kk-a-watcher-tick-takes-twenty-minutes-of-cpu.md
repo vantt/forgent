@@ -1,7 +1,7 @@
 ---
 id: p-q3kmkcn2kk
 title: "A watcher tick takes about 21-23 minutes of CPU instead of seconds, so the 60 s watcher runs every ~22 minutes and events reach the supervisor late (supervision/watcher, priority P1; source: lead:SUPERVISOR on fg-server2, owner order 2026-11-28)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-28
