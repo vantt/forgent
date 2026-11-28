@@ -1,13 +1,65 @@
 ---
 id: ds-ikrebviq4h
 title: "Landing load and a dirty main checkout"
-status: open
+status: settled
 source:
   - p-oq4hnkqyai p-6sd4fslxv7 p-l57a7tjhu7 p-l54vuzupa5
 created: 2026-11-28
 ---
 
-discussion: open
+discussion: settled
+
+## Hand-off {#handoff}
+
+**To:** a planner, as one new plan (owner answer A, 2026-11-28). Source: this discussion; backlog rows p-oq4hnkqyai,
+p-l54vuzupa5, and the new row for local edits to tracked main-checkout files (O2, opened by the secretary).
+
+**Outcome.** Lands no longer stall on leftovers of earlier lands and no host session has to step in: the land door
+settles, rolls back or frees its own leftovers on its normal path; catch-up refuses before main's ref moves, never
+after; the main checkout needs no local edit to tracked files; the test helper keeps one mutation checkout.
+`fgos git recover` remains only for a case still ambiguous after the door has looked (remote unreachable).
+
+**Constraints.** No new verb, door or doctor repair (L10, RUL104, install-setup-doctor gate: repair on the
+component's own path). Reuse existing proofs: a read of the remote target ref (never a re-push; git spec "no blind
+re-effect"), Identity's `session_proven_dead` as `recover` uses it, the worktree door for removal. A live writer's
+chain is never touched. A follow-on land never fails because a best-effort free failed. One owning proof per
+behaviour at the lowest layer (design principle 8). Items 1-4 share `packages/git/rust/src/land.rs` and
+`packages/supervision/rust/src/land.rs`: do not run them as parallel phases on those files; items 5-6 are disjoint.
+The `upgrade --from` change updates `docs/platform/packaging-distribution/spec.md` (line ~755) in the same change.
+
+**Non-goals.** Commit volume on main (done: plan 261128-0105, rule writes-to-main); untracked files in the main
+checkout; reaping cargo targets outside worktrees (p-ces4w7vbsi); build-once land gates (ds-e6j4mqobei); the
+machine-specific `statusLine` path in tracked `.claude/settings.json`; squash lands keeping their worktree.
+
+**Acceptance criteria** (marks approved by the owner, answer A):
+
+1. **[core]** A branch land and a paths land whose push answers unknown each settle as delivered when the remote
+   holds the candidate, and roll back (abandon + settle; `undo_commit`) when it does not; only an unreachable remote
+   leaves `fgos git recover`. (§7 `#task-unknown-push-settles`, D1)
+2. **[core]** Catch-up, holding the merge slot, settles a pending Land chain whose writer Identity proves dead and
+   then lands; a live writer's pending chain still refuses with its code. (`#task-dead-writer-pending-settled`, D2)
+3. **[core]** First, an unconfined `fgos git status --json` read classifies why the 15 retained chains in
+   `.fgos/runtime/git-candidates` were kept (F18). Then a delivered land whose candidate free was deferred is freed
+   by a later land on its normal path; a fixture shows the retained count back to zero after the next land.
+   (`#task-deferred-frees-retried`, D3)
+4. **[core]** A locally edited tracked `.fgos/` file (e.g. `.fgos/config.yaml`) that incoming commits change refuses
+   `main-checkout-dirty-overlap` with main's ref unmoved; untracked store bytes under `.fgos/` still never refuse.
+   F11 is reproduced in the owning test before the fix. (`#task-gate-tracked-fgos`, D4)
+5. **[core]** `fgctl upgrade --from <local build>` leaves `.fgos/distribution.json` unchanged and records the local
+   release in activation, as `--override-pin` does; an upgrade without `--from` still writes the pin.
+   (`#task-no-local-tracked-edits`, D5)
+6. **[debt-ok]** After two full runs from two worktrees there is one mutation checkout, outside every worktree's
+   cargo target (or none, removed at run end). (`#task-one-mutation-checkout`, D6)
+
+**Host steps (not code, for the plan's Unattended run section).** Move the local `permissions.allow` block of the
+main checkout's `.claude/settings.json` into the ignored `.claude/settings.local.json`, and restore or land the
+digest-only pin in `.fgos/distribution.json` once criterion 5 lands. The planner names the executor via `fgos can-i`.
+
+**Portfolio actions for the secretary (O2).** Close p-6sd4fslxv7 (fixed by `49c4081c54`) and p-l57a7tjhu7 (fixed by
+`9d8e1c2412`, `27ca79a371`) as done; open one row "no local edit to tracked main-checkout files" pointing here.
+
+**Open points.** None block the plan. F11 (inferred) and F18 (cause of retention) are the first steps of criteria 4
+and 3.
 
 ## Why open
 
@@ -34,9 +86,10 @@ different from the seed in four places (details in §3):
 - **Landing load from commit volume** is already handled by plan 261128-0105 (backlog index generated, done) and
   rule writes-to-main; it is a non-goal here.
 
-Proposed shape (provisional, §6): **the land door cleans up after itself on its normal path; `fgos git recover`
-stays only for a case that is still ambiguous after the door has looked.** Open: one batched owner question
-(**q-hwp7c4zlxo**, §3 row O1) asking to approve the shape and the core/debt-ok marks of §7. Nothing else blocks.
+Round 2 (2026-11-28, owner in the shaper session): owner answered **A** to q-hwp7c4zlxo: approve the shape and the
+§7 marks as proposed, and hand off to a planner. The shape held from round 1 to round 2 unrevised, so D1-D6 are
+minted (§4). **Settled**; hand-off block at the top. q-hwp7c4zlxo was cancelled in the store because the answer came
+in chat (reason recorded there).
 
 ## 2. Mục tiêu & đề bài
 
@@ -76,14 +129,19 @@ ref, a main checkout that needs no local edit to tracked files, and a test helpe
 | F19 | Mutation checkout lives at `$CARGO_TARGET_DIR/mutation-checkout`, "kept warm", never removed; one copy per target dir | clear (still true) | `scripts/test-select-mutate.mjs:165-171`; 13G at `/home/vantt/projects/forgent/target/mutation-checkout` |
 | F20 | Root disk 92% (36G free); worktrees 172G in 101 entries | clear (measured) | `df -h /`, 2026-11-28 |
 | F21 | Commit volume on main (backlog row per commit) | done elsewhere | plan 261128-0105 (done), rule writes-to-main |
-| O1 | Owner approval of the shape (§6) and of the core/debt-ok marks (§7) | **open — q-hwp7c4zlxo** | Marks are the owner's per rule ready-plan-runs-unattended |
-| O2 | Backlog bookkeeping: close p-6sd4fslxv7 and p-l57a7tjhu7 as done (cite F15, F7); open a row for "no local edit to tracked main-checkout files" | for the secretary | A shaper never writes `plans/backlog.md` |
+| O1 | Owner approval of the shape (§6) and of the core/debt-ok marks (§7) | **settled — A (D1-D6)** | Marks are the owner's per rule ready-plan-runs-unattended |
+| O2 | Backlog bookkeeping: close p-6sd4fslxv7 and p-l57a7tjhu7 as done (cite F15, F7); open a row for "no local edit to tracked main-checkout files" | for the secretary (in hand-off) | A shaper never writes `plans/backlog.md` |
 
 ## 4. Quyết định đã chốt
 
 | D-ID | Decision | Rounds held | Source |
 |------|----------|-------------|--------|
-| | (none yet — every point above is one round old) | | |
+| D1 | An unknown push outcome is settled by one read of the remote target ref: delivered if it holds the candidate, rolled back if not; only an unreachable remote leaves `recover` | 1-2 | §6.1; owner A |
+| D2 | Catch-up settles a dead writer's pending Land with `recover`'s Identity proof; a live writer's chain still refuses | 1-2 | §6.2; owner A |
+| D3 | A later land retries deferred candidate frees (own or proven-dead writer), best-effort; the cause of today's 15 retained chains is classified first | 1-2 | §6.3; owner A |
+| D4 | The catch-up dirty gate checks tracked `.fgos/` files the move changes and refuses before the ref moves; untracked store bytes stay skipped | 1-2 | §6.4; owner A |
+| D5 | `fgctl upgrade --from <local>` records the release in activation and leaves the tracked pin unchanged; local Claude permissions live in the ignored `settings.local.json` | 1-2 | §6.5; owner A (pin item core, not debt-ok) |
+| D6 | One mutation checkout outside every worktree target; criterion marked debt-ok | 1-2 | §6.6; owner A |
 
 ## 5. Q&A log
 
@@ -93,10 +151,13 @@ ref, a main checkout that needs no local edit to tracked files, and a test helpe
   `git-candidates` listing. Findings F1-F21. `fgos authority locate` returned only weak meaning matches; owners
   taken from the area specs: git (`docs/platform/git/spec.md`), supervision (`docs/platform/supervision/spec.md`),
   packaging-distribution (`docs/platform/packaging-distribution/spec.md`). No new component or decision kind.
+  Asked q-hwp7c4zlxo (approve shape + marks; A/B/C, recommended A).
+- 2026-11-28 — Round 2, owner (in the shaper session): "A, go ahead and hand off to planner". Recorded as D1-D6;
+  q-hwp7c4zlxo cancelled in the store with that reason; discussion settled.
 
 ## 6. Thiết kế đã chốt {#design}
 
-*Provisional (round 1). Becomes settled once O1 is answered.*
+*Settled 2026-11-28 (owner answer A; D1-D6).*
 
 **One idea:** the land door finishes or undoes its own leftovers on its normal path, using proofs the git
 component already owns; `fgos git recover` remains for what is still ambiguous after the door has looked. No new
@@ -141,7 +202,7 @@ flowchart TD
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Proposed marks (owner confirms in O1). Files 1-4 share `packages/git/rust/src/land.rs` and
+Marks approved by the owner (answer A). Files 1-4 share `packages/git/rust/src/land.rs` and
 `packages/supervision/rust/src/land.rs`, so the planner should not run them as parallel phases on those files;
 5 and 6 are disjoint and can run beside them.
 
