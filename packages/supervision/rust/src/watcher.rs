@@ -410,20 +410,33 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             ));
             continue;
         };
-        if row.kind == STUCK_KIND {
-            stuck_subject.get_or_insert_with(|| subject.clone());
-        }
-        events.push(RaisedEvent {
+        let event = RaisedEvent {
             id: event_id(&row.kind, &subject, &ts),
             kind: row.kind,
             subject,
             ts,
             reason: row.reason,
             next_command: row.next_command,
-        });
+        };
+        // One definition's broken row must not refuse the whole tick's batch, so the row the queue
+        // would reject is dropped here, counted and named, exactly as an incomplete row is.
+        if let Err(e) = event.validate() {
+            r.errors += 1;
+            r.problems.push(format!(
+                "definition {} answered a row the queue refuses ({}); the row was dropped",
+                event.kind, e.detail
+            ));
+            continue;
+        }
+        if event.kind == STUCK_KIND {
+            stuck_subject.get_or_insert_with(|| event.subject.clone());
+        }
+        events.push(event);
     }
     let answers = ports.queue.raise(events.clone());
     match answers {
+        // A batch answered with a different number of answers is as unusable as a refused one.
+        Ok(answers) if answers.len() != events.len() => r.errors += events.len() as u64,
         Ok(answers) => {
             for (event, answer) in events.iter().zip(answers) {
                 match answer {

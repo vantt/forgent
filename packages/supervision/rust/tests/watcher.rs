@@ -574,16 +574,38 @@ fn malformed_unmeasured_and_missing_definition_rows_are_counted_not_raised() {
     no_ts.ts = None;
     let mut unmeasured = row("b", "2", "t");
     unmeasured.unmeasured = true;
-    w.rows.borrow_mut().extend([no_ts, unmeasured]);
+    // A row the queue itself would refuse (an empty subject) is dropped here on its own too, so one
+    // broken definition cannot refuse the whole tick's batch and silence every other wake.
+    let refused = row("c", "", "tc");
+    w.rows.borrow_mut().extend([
+        no_ts,
+        unmeasured,
+        refused,
+        row("good", "p9", "t9"),
+    ]);
     w.missing.borrow_mut().push("absent.json".into());
-    let mut s = settings(Action::None);
+    let mut s = settings(Action::WakeSupervisor);
     s.definitions.push("absent.json".into());
     let report = run(&w, None, &s);
-    assert_eq!((report.raised, report.errors, report.unmeasured), (0, 1, 2));
+    assert_eq!((report.raised, report.errors, report.unmeasured), (1, 2, 2));
     assert_eq!(
         report.problems,
-        vec!["definition a answered a row with no ts; the row was dropped".to_owned()],
-        "a dropped row is named, with the definition and the missing field"
+        vec![
+            "definition a answered a row with no ts; the row was dropped".to_owned(),
+            "definition c answered a row the queue refuses (ref is empty); the row was dropped"
+                .to_owned(),
+        ],
+        "a dropped row is named, with the definition and the reason it was dropped"
+    );
+    assert_eq!(
+        *w.raise_calls.borrow(),
+        vec![vec![event_id("good", "p9", "t9")]],
+        "the dropped rows never reach the queue; the good row goes in the same one raise"
+    );
+    assert_eq!(
+        *w.wakes.borrow(),
+        vec!["good p9".to_owned()],
+        "the good row still raises and wakes despite the broken rows beside it"
     );
     let spans = w.spans.borrow();
     let problem = spans

@@ -136,6 +136,7 @@ fn event(id: &str, ts: &str) -> RaisedEvent {
 }
 const A: &str = "00000000000000aa";
 const B: &str = "00000000000000bb";
+const C: &str = "00000000000000cc";
 
 /// One event through the batch form, which is what every other caller now uses: the batch of one
 /// answers exactly once, for that event.
@@ -428,7 +429,8 @@ fn caller_coordination_event_raise_once_raise_twice_and_handled_leaves_queue() {
     }
 }
 
-// One tear of a tick: the batch answers per event, in input order, and appends only what is new.
+// One tick's worth of rows: the batch answers per event, in input order, and appends only what is
+// new.
 // "One fold per batch" is not observable here (the real store exposes no read counter); the
 // watcher test `a_tick_with_many_answered_rows_raises_them_in_one_queue_call` owns that property.
 #[test]
@@ -442,16 +444,26 @@ fn a_batch_answers_one_verdict_per_event_and_appends_only_the_new_ids_once_each(
             event(B, "2026-11-18T01:00:00.000Z"),
             event(A, "2026-11-18T01:00:00.000Z"),
             event(B, "2026-11-18T02:00:00.000Z"),
+            event(C, "2026-11-18T03:00:00.000Z"),
         ])
         .unwrap();
     assert_eq!(
         answers,
-        vec![Raised::New, Raised::Duplicate, Raised::Duplicate],
-        "input order, one verdict each: the id raised before and the id twice in this batch both say duplicate"
+        vec![
+            Raised::New,
+            Raised::Duplicate,
+            Raised::Duplicate,
+            Raised::New
+        ],
+        "input order, one verdict each: the id raised before and the id twice in this batch both say duplicate, and the second new id still says new"
     );
     let ids: Vec<_> = q.unhandled().unwrap().into_iter().map(|e| e.id).collect();
-    assert_eq!(ids, [A, B], "the repeated id was appended once");
-    assert_eq!(q.unhandled_count().unwrap(), 2);
+    assert_eq!(
+        ids,
+        [A, B, C],
+        "the repeated id was appended once; both new payloads came through"
+    );
+    assert_eq!(q.unhandled_count().unwrap(), 3);
 }
 
 #[test]
