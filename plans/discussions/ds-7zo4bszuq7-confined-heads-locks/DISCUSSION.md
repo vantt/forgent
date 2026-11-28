@@ -10,20 +10,21 @@ created: 2026-11-28
 
 ## 1. Trạng thái hiện tại
 
-Round 1 (2026-11-28). Opened with no seed text: the topic is named only by its slug. Framing drawn from the
-portfolio: confined head sessions (supervisor, lead, secretary, shaper) keep hitting lock and read-only-write
-refusals on routine verbs, and each refusal becomes an owner question (four of the 15 open questions today).
-Scouted the cage, the request socket and the evidence; no point is settled yet.
+Round 2 (2026-11-28). The owner chose outcome A: close the whole class, not single failures (R1; provisional
+until it holds another round, then D-ID). Diagnosis of R3 split the "lock" refusals into three different causes:
 
-Open now:
-- **First question to the owner (in conversation, not yet in the store):** is the outcome "no routine verb of a
-  confined head ever needs the owner because of a lock" — or a narrower fix of the named failures? (§3 row R1)
-- **Diagnosis gap (blocks design):** a head's `fgos` already goes through its request socket, and forwarded verbs
-  run unconfined (§2 evidence E3, E4), yet `supervisor widen` was reported refused on a read-only merge-slot lock.
-  Which verbs really run inside the sandbox, and which fail for another reason (contention, git dir), is not
-  proven. (§3 row R3)
+1. **Busy, misnamed.** `lock-acquire-unavailable` is the holder-lock's prefix for every non-acquired outcome
+   (`Held`, `Timeout`, `Unavailable`; E7). The traced lead `land` was `Timeout { waited_ms: 0 }`, a busy merge slot,
+   and supervisor run logs show `session write` refused `merge-slot-busy` again and again (E8). The claim in
+   q-l3ofaoidii that the merge-slot lock is read-only in the cage is not supported: the forwarded widen runs
+   unconfined (E4). Heads cannot tell busy from broken, so they escalate a wait as an owner question.
+2. **Unconfined host failure.** `write-git-unavailable` (q-n3ewcrasqv) is raised by the run supervisor's own
+   `session write` publish when `GitDriver::new` fails (E9). That runs outside the cage; its cause is not recorded.
+3. **Real in-cage write.** Read verbs that write state inside the cage: the question-store cache view (R4, seen this
+   session) and `.fgos/locks/.hot.tmp-*` for `fgos answer` (p-btxvtb34u3).
 
-No owner question parked yet.
+Open now: R2 (mechanism for cause 3), the waiting rule for cause 1 (R7), cause 2's root (R8). No owner question
+parked yet.
 
 ## 2. Mục tiêu & đề bài
 
@@ -47,7 +48,9 @@ class is closed rather than one more instance patched.
 
 | Row | Point | State | Evidence / blocks |
 | --- | --- | --- | --- |
-| R1 | Outcome scope: close the class (no routine head verb needs the owner because of a lock or a read-only state path) vs. fix the listed failures one by one | open, asked in conversation round 1 | Four open owner questions are this class: q-l3ofaoidii, q-n3ewcrasqv, q-ftnqwtc2hn (relay because lead:SUPERVISOR cannot be reached), q-kmo7m6h2ga/q-yd6y7264jj partly |
+| R1 | Outcome scope: close the class (no routine head verb needs the owner because of a lock or a read-only state path) vs. fix the listed failures one by one | answered round 2: close the class (owner, A); provisional until it holds another round | Four open owner questions are this class: q-l3ofaoidii, q-n3ewcrasqv, q-ftnqwtc2hn (relay because lead:SUPERVISOR cannot be reached), q-kmo7m6h2ga/q-yd6y7264jj partly |
+| R7 | Busy lock: a head verb that meets a held lock should wait or queue for it, and the refusal must name busy apart from broken, so a head never turns a wait into an owner question | open, shaper leaning yes (inside the approved goal) | E7, E8. Merge slot is hot: main took ~21 commits/hour on 2026-11-25 (rule writes-to-main) |
+| R8 | `write-git-unavailable` from the run supervisor's `session write` publish: why `GitDriver::new` fails outside the cage | open, needs diagnosis | E9; the cause string is not in q-n3ewcrasqv |
 | R2 | Mechanism per lock: (a) every state write a head needs goes through the request socket, run unconfined after the permission-table check; (b) bind the specific lock file or store writable into the cage, as was done for `mailbox.lock` | open, not yet asked | E1 shows (b) already used for the mailbox; E3/E4 show (a) is the default door. Trade-off: (b) widens the cage per path (a trust-boundary change, owner question per the ready-plan rule); (a) keeps the cage but every caller must use the socket |
 | R3 | Diagnosis: which reported refusals are really in-cage writes, and which are unconfined verbs failing for another reason | open, needs a diagnosis unit | E4: forwarded verbs run unconfined with `FGOS_CONFINED` removed, so a widen forwarded by a supervisor head should not see a read-only lock; E5: the lead `land` failure is a zero-wait timeout (contention), not EROFS; E6: no head ticket exists for a forwarded widen (only `node` verbs write tickets), so the widen refusals are not yet traceable |
 | R4 | Read verbs that try to write (question-store cache view, `.hot.tmp`) | open | p-mqflawmhp6, p-btxvtb34u3; this session's `fgos questions` printed `questions.json: durable install failed ... Read-only file system` |
@@ -70,6 +73,12 @@ class is closed rather than one more instance patched.
   - E5: `.fgos/runtime/head-tickets/lead-forgent-261127-1003-h2-ste-f47e4/c-34146-1795804104821.json`: a lead `land` failed `release abandoned attempt: lock-acquire-unavailable: Timeout { waited_ms: 0 }` (2026-11-27 18:30).
   - E6: head tickets are written only for `node`-policy verbs; no ticket records a forwarded `supervisor widen`.
   - Question put to the owner in conversation: R1.
+- 2026-11-28 (round 2, owner): "A, close the whole class".
+- 2026-11-28 (round 2, shaper): diagnosis of R3.
+  - E7: `packages/holder-lock/rust/src/scope.rs` prints every `Acquire` failure as `lock-acquire-unavailable: {a:?}`; `Acquire` (`packages/holder-lock/rust/src/port.rs`) has `Held`, `Timeout`, `Unavailable`. `src/runner/merge.mjs` maps the prefix to a lock-held error.
+  - E8: supervisor head run logs (`.fgos/assignments/head-supervisor-forgent-873|877/runs/01/supervisor.log`): `session write refused write-busy: merge-slot-busy` three times, and a backlog publish `not published merge-slot-busy`.
+  - E9: `apps/fgos/src/wiring/session_write_publish.rs:164`: `write-git-unavailable` is the refusal when `GitDriver::new` or `resolve_repo` fails, in the run supervisor (outside the cage).
+  - Not reachable from this cage: other heads' transcripts (their confinement homes are under each head's own `/tmp`), so the exact widen refusal text of q-l3ofaoidii stays unquoted.
 
 ## 6. Thiết kế đã chốt {#design}
 
