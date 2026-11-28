@@ -84,11 +84,14 @@ const ALLOW = () => [codexRelease(), path.dirname(path.dirname(process.execPath)
 
 /**
  * One base (under /tmp) with a private release of the host under test, a planted login home (scratch
- * bytes, never a real login), a planted secret, a planted host file and a sibling run.
+ * bytes, never a real login), a planted secret, a planted host file and a sibling run. The base holds a
+ * private copy of the host binary (hundreds of MB for a debug build), so the test removes it when it ends:
+ * left to the runner's per-run root, a full suite holds every copy at once and exhausts a tmpfs user quota.
  */
-function world() {
+function world(t) {
   // Under /tmp, as the live base is: the driver's private /tmp hides it unless bound back.
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mbx-confined-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host && fs.existsSync(host), 'the test runner names the host binary under test (FGOS_HOST_BIN)');
   const release = path.join(base, 'release');
@@ -160,7 +163,7 @@ function readTargets(w, runId) {
 
 test('a confined run writes its own run directory and nothing else', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const before = sha256(w.planted);
   const targets = writeTargets(w, 'run-write');
   const { stdout } = await runConfined(w, 'run-write', process.execPath, nodeProbe(WRITE_PROBE), { env: { PROBE: JSON.stringify(targets) } });
@@ -175,7 +178,7 @@ test('a confined run writes its own run directory and nothing else', async (t) =
 
 test('a confined run cannot read a real login store or a project secret, and reads its own login copy', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const targets = readTargets(w, 'run-read');
   const { stdout } = await runConfined(w, 'run-read', process.execPath, nodeProbe(READ_PROBE), { env: { PROBE: JSON.stringify(targets) }, login: { cli: 'claude', home: w.loginHome } });
   const seen = JSON.parse(stdout);
@@ -193,8 +196,8 @@ test('a confined run cannot read a real login store or a project secret, and rea
   }
 });
 
-test('the falsifier: the same probes without the confined launch write the planted host file and read the planted secret', () => {
-  const w = world();
+test('the falsifier: the same probes without the confined launch write the planted host file and read the planted secret', (t) => {
+  const w = world(t);
   const before = sha256(w.planted);
   const write = cp.spawnSync(process.execPath, nodeProbe(WRITE_PROBE), { env: baseEnv({ PROBE: JSON.stringify({ planted: w.planted }) }), encoding: 'utf8' });
   assert.equal(JSON.parse(write.stdout).planted, 'ok');
@@ -205,7 +208,7 @@ test('the falsifier: the same probes without the confined launch write the plant
 
 test('a confined run holds a copy of its login, never a link', (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const prepared = prepareConfinedRun({ base: w.base, runId: 'run-copy', command: 'true', env: baseEnv(), login: { cli: 'claude', home: w.loginHome }, masks: w.masks });
   const stat = fs.lstatSync(prepared.copy);
   assert.equal(stat.isFile(), true);
@@ -246,7 +249,7 @@ const claudeTexts = (home) => {
 
 test('a send from outside reaches a head registered inside the sandbox; a send before registration is refused as an unknown name', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const runId = 'run-send';
   const settings = path.join(w.base, 'settings', `${runId}.json`);
   const prompt = '1. Run: ls\n2. Run: until [ -f go1.txt ]; do sleep 0.2; done\n';
@@ -277,7 +280,7 @@ test('a send from outside reaches a head registered inside the sandbox; a send b
 
 test('ending a confined run leaves no process, whether it ignores SIGTERM or forked a setsid child', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   for (const [runId, script] of [['run-trap', "trap '' TERM; while :; do sleep 1; done"], ['run-setsid', 'setsid sleep 600 & sleep 600']]) {
     const prepared = prepareConfinedRun({ base: w.base, runId, command: 'sh', args: ['-c', script], env: baseEnv(), masks: w.masks });
     const run = startConfinedRun(prepared);
@@ -293,7 +296,7 @@ test('ending a confined run leaves no process, whether it ignores SIGTERM or for
 
 test('the orphan sweep kills a run the harness did not finish, even one whose launch facts were never written, and records it as an error before a new run starts', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const harness = `
     const C = await import(${JSON.stringify(MODULE)});
     const entries = [];
@@ -342,7 +345,7 @@ test('the orphan sweep kills a run the harness did not finish, even one whose la
 
 test('an orphan whose processes survive the kill still has its login copy settled, stays open and refuses runs until a later sweep ends it, settling a copy written since', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const prepared = prepareConfinedRun({ base: w.base, runId: 'run-survivor', command: 'true', env: baseEnv(), masks: w.masks, login: { cli: 'claude', home: w.loginHome } });
   const run = startConfinedRun(prepared);
   await run.exited;
@@ -376,7 +379,7 @@ test('an orphan whose processes survive the kill still has its login copy settle
 
 test('a login copy the sweep cannot set aside, because one is set aside there already, is reported unsettled and refuses runs', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const prepared = prepareConfinedRun({ base: w.base, runId: 'run-unsettled', command: 'true', env: baseEnv(), masks: w.masks, login: { cli: 'claude', home: w.loginHome } });
   const run = startConfinedRun(prepared);
   await run.exited;
@@ -389,7 +392,7 @@ test('a login copy the sweep cannot set aside, because one is set aside there al
 
 test('two heads in two sandboxes share one record, and each receives the other\'s frame', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const workspace = path.join(w.base, 'pair');
   fs.mkdirSync(workspace);
   const ws = path.join(workspace, 'ws');
@@ -445,7 +448,7 @@ test('two heads in two sandboxes share one record, and each receives the other\'
 
 test('a changed login copy is set aside, never deleted, keeps its run directory and stops the batch', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  const w = world(t);
   const source = fs.readFileSync(w.login);
   const { prepared, exit } = await runConfined(w, 'run-rotate', 'sh', ['-c', 'printf CHANGED >> "$HOME/.claude/.credentials.json"'], { login: { cli: 'claude', home: w.loginHome } });
   assert.equal(exit.code, 0);
