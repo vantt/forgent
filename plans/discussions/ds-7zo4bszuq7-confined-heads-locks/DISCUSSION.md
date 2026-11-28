@@ -6,6 +6,8 @@ domain: coding
 source:
   - p-btxvtb34u3
   - p-mqflawmhp6
+  - p-5a6z5fuoq2
+  - p-dbh2oykqk5
   - q-l3ofaoidii
   - q-n3ewcrasqv
 created: 2026-11-28
@@ -31,6 +33,12 @@ discussion: settled
 - **Non-goals:** making main less busy; reaching `lead:SUPERVISOR` (p-ti6npmvown); disk-space and `git recover`
   incidents; widening persona permission rows.
 - **Acceptance criteria:** §6 list, marks confirmed by the owner in round 4 (1, 2, 3, 5, 6, 7 `[core]`; 4 `[debt-ok]`).
+  Criterion 8 (`[core]`, same class "a head cannot run its own granted verb") was added from the secretary's seed
+  after the owner's round-4 answer; it only re-proves and closes two rows, so it does not change the approved goal.
+- **Seed:** the secretary seeded this discussion in the main checkout (untracked, 2026-11-28 19:27) from owner order
+  `plans/reports/secretary-261128-1630-priority-order-autonomy-and-landing.md` item 1: "one narrow plan, one root;
+  not the big plan 261124-1853". This shaper did not see the seed until the land; the owner widened the scope in
+  round 2 (D1, close the whole class), and the plan stays separate from 261124-1853 as the seed asked.
 - **Open points that block only part:** R8 (cause of `write-git-unavailable`) is a diagnosis step inside
   task-write-git; R5 authority row; R6 sequencing of AC4 with plan 261124-1853.
 - **Tasks:** §7.
@@ -120,6 +128,9 @@ class is closed rather than one more instance patched.
   - Not reachable from this cage: other heads' transcripts (their confinement homes are under each head's own `/tmp`), so the exact widen refusal text of q-l3ofaoidii stays unquoted.
 - 2026-11-29 (round 3, shaper): draft design, criteria and marks put to the owner.
 - 2026-11-29 (round 4, owner): "A, chốt đi". Settled.
+- 2026-11-29 (round 4, shaper, at land): found the secretary's untracked seed in the main checkout (sources
+  p-5a6z5fuoq2, p-dbh2oykqk5). Folded both in as criterion 8. E12: `functions fgos` in this head shows the shell
+  integration sets `has_dir=1` when `FGOS_HEAD_REQUEST_SOCKET` is set, so `--dir` is no longer appended here.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -182,6 +193,10 @@ disk-space and `git recover` incidents (q-kmo7m6h2ga, q-yd6y7264jj); widening an
 6. [core] One live check from a real confined head per cause passes: a write against a held merge slot waits and
    lands; a read verb under read-only `.fgos` writes nothing; `fgos answer` from a confined secretary records.
 7. [core] The head skills tell a head what to do with each code, and none sends a lock refusal to the owner.
+8. [core] From a freshly started head, a plain `fgos <verb>` reaches the window with no injected `--dir`
+   (p-5a6z5fuoq2) and a lead's `supervisor raise` and `friction record` are accepted (p-dbh2oykqk5); each row is
+   closed with that evidence, or fixed with one test if it still reproduces. Evidence so far (E12): this head's
+   shell `fgos` function already skips `--dir` when `FGOS_HEAD_REQUEST_SOCKET` is set.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
@@ -203,6 +218,9 @@ Goal: AC4. Sequenced after or inside plan 261124-1853 (R6).
 
 ### Diagnose write-git-unavailable {#task-write-git}
 Goal: AC5 (R8). Starts with a reproduction from the run supervisor of a head; independent.
+
+### Re-prove the head's own verbs {#task-own-verbs}
+Goal: AC8. Independent, small: run both from a fresh lead head; close or fix p-5a6z5fuoq2 and p-dbh2oykqk5.
 
 ### Head skills and live check {#task-skills-live}
 Goal: AC6, AC7. Integration phase, last.
