@@ -23,8 +23,10 @@ until it holds another round, then D-ID). Diagnosis of R3 split the "lock" refus
 3. **Real in-cage write.** Read verbs that write state inside the cage: the question-store cache view (R4, seen this
    session) and `.fgos/locks/.hot.tmp-*` for `fgos answer` (p-btxvtb34u3).
 
-Open now: R2 (mechanism for cause 3), the waiting rule for cause 1 (R7), cause 2's root (R8). No owner question
-parked yet.
+Round 3 (2026-11-29): draft design and acceptance criteria written in §6, tasks in §7. Found that land's abandon
+step takes a lock with no wait and so turns a clean failure into a lock error (E10), and that draft plan
+261124-1853-confinement-to-rust owns the cage bind code (R6). Waiting on the owner: confirm the [core]/[debt-ok]
+marks of §6's acceptance criteria (asked in conversation, round 3); then the discussion settles and goes to a planner.
 
 ## 2. Mục tiêu & đề bài
 
@@ -78,13 +80,92 @@ class is closed rather than one more instance patched.
   - E7: `packages/holder-lock/rust/src/scope.rs` prints every `Acquire` failure as `lock-acquire-unavailable: {a:?}`; `Acquire` (`packages/holder-lock/rust/src/port.rs`) has `Held`, `Timeout`, `Unavailable`. `src/runner/merge.mjs` maps the prefix to a lock-held error.
   - E8: supervisor head run logs (`.fgos/assignments/head-supervisor-forgent-873|877/runs/01/supervisor.log`): `session write refused write-busy: merge-slot-busy` three times, and a backlog publish `not published merge-slot-busy`.
   - E9: `apps/fgos/src/wiring/session_write_publish.rs:164`: `write-git-unavailable` is the refusal when `GitDriver::new` or `resolve_repo` fails, in the run supervisor (outside the cage).
+  - E10 (round 3): `packages/supervision/rust/src/land.rs:1250-1263` `abandon` calls `acknowledge_land` and maps its error to `release abandoned attempt`; the traced lead land failed there with `Timeout { waited_ms: 0 }`. Busy waits elsewhere already exist (`session_write_publish.rs`: 30 s, retries of 5 s up to ~60 s; `merge.mjs` waits by default), but they are shorter than a land holding the slot through its gates.
+  - E11 (round 3): plan 261124-1853-confinement-to-rust (draft, blocked) has `src/runner/dispatch/confinement/**` in its footprint.
   - Not reachable from this cage: other heads' transcripts (their confinement homes are under each head's own `/tmp`), so the exact widen refusal text of q-l3ofaoidii stays unquoted.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Nothing settled yet. Regenerated in full once R1-R3 settle.
+Draft (round 3), not yet settled; becomes settled once the owner confirms the acceptance criteria marks.
+
+**Outcome.** A confined head never needs the owner because of a lock or a read-only state path. Every lock or
+state-write problem a head meets ends one of three ways, each without the owner: it waits and goes on (busy), it
+gets a refusal that names the real cause and the verb that repairs it (broken), or it never happens (no in-cage
+writes).
+
+**Shape.**
+
+1. *Busy is named apart from broken.* The holder-lock's `Acquire` outcomes reach callers as two codes, not one
+   prefix: `lock-busy` (`Held`/`Timeout`, with the lock name, holder pid and holder verb when known) and
+   `lock-unavailable` (`Unavailable`, with its reason, e.g. read-only). The catch-all `lock-acquire-unavailable`
+   text is retired in the same change (L10).
+2. *Busy waits on the ticket, not in the head.* A head's lock-taking verb (land, session write publish, widen,
+   answer) already goes through the request socket and runs outside the cage. When the lock is busy, the request's
+   ticket stays `running` and keeps waiting up to one stated ceiling; the head reads it with `request result`.
+   Cleanup paths (land's abandon step) wait like any other step and never fail a run on a zero-wait try.
+3. *State is written only through the socket.* Inside the cage `.fgos` stays read-only; a read verb writes
+   nothing (no cache-view install, no `.hot.tmp`), and a write verb goes through the socket. The writable
+   `mailbox.lock` and `runtime/mailbox` binds move behind the socket too, so the cage has one door for state.
+4. *Host-side failures carry their cause.* `write-git-unavailable` and the like report the underlying error, and
+   its present root (R8) is diagnosed and fixed.
+5. *Skills say what to do.* Supervisor, lead, secretary and shaper skills treat `lock-busy` as "wait / read the
+   ticket" and `lock-unavailable` as "raise coordination-help with the reason", never as an owner question.
+
+```mermaid
+flowchart LR
+  H[confined head] -- read verb --> R[reads only, no write]
+  H -- write / lock verb --> S[request socket]
+  S --> RS[run supervisor, outside the cage]
+  RS --> L{lock}
+  L -- acquired --> OK[done]
+  L -- lock-busy --> W[ticket waits up to ceiling] --> L
+  L -- lock-unavailable + reason --> C[head raises coordination-help]
+```
+
+**Constraints.** No new writable path in the cage (the cage only narrows). No change to which verbs a persona may
+run, beyond what the socket move needs. Waiting is bounded by one stated ceiling. Sequencing with draft plan
+261124-1853-confinement-to-rust, which owns `src/runner/dispatch/confinement/**` (where the mailbox binds live):
+the bind removal lands there or after it, never as a second owner (R6).
+
+**Non-goals.** Making main less busy (rule writes-to-main owns that); reaching `lead:SUPERVISOR` (p-ti6npmvown);
+disk-space and `git recover` incidents (q-kmo7m6h2ga, q-yd6y7264jj); widening any persona's permission rows.
+
+**Acceptance criteria (draft marks, owner to confirm).**
+
+1. [core] Every lock refusal a head can receive names busy or unavailable with its cause; `lock-acquire-unavailable`
+   as one catch-all is gone.
+2. [core] A head verb that meets a busy lock waits on its ticket up to the ceiling and then succeeds or says
+   `lock-busy` with the holder; land's abandon step never fails on a zero-wait try.
+3. [core] With `.fgos` read-only, every read verb of the head permission table runs without a write and without a
+   warning (question-store cache view, `.hot.tmp`).
+4. [debt-ok] The cage's writable `mailbox.lock` and `runtime/mailbox` binds are removed and mail goes through the
+   socket (debt-ok because it waits on plan 261124-1853's footprint).
+5. [core] The root of `write-git-unavailable` on `session write` publish is found and fixed, and the refusal carries
+   the cause.
+6. [core] One live check from a real confined head per cause passes: a write against a held merge slot waits and
+   lands; a read verb under read-only `.fgos` writes nothing; `fgos answer` from a confined secretary records.
+7. [core] The head skills tell a head what to do with each code, and none sends a lock refusal to the owner.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Not yet: the shape is not concrete. A likely first entry is a diagnosis task for R3 (reproduce each reported
-refusal from a confined head and name where it really fails), because the design in R2 depends on it.
+### Name busy apart from broken {#task-lock-codes}
+Goal: shape item 1. D-IDs: none yet. Siblings: feeds task-busy-waits and task-skills. Verify draft:
+`cargo test -p fgos-holder-lock` plus the merge.mjs lock-held route test.
+
+### Busy waits on the ticket {#task-busy-waits}
+Goal: shape item 2, incl. land's abandon step (`packages/supervision/rust/src/land.rs:1263`). Needs task-lock-codes.
+Verify draft: a supervision land test with a held merge slot during abandon; a head-request ticket test that
+waits then succeeds.
+
+### No state writes in the cage {#task-read-only-reads}
+Goal: shape item 3 (reads) and AC3. Independent. Verify draft: run each `read: true` / read-only verb of the head
+table against a read-only `.fgos` fixture; no write, no warning.
+
+### Mailbox behind the socket {#task-mailbox-socket}
+Goal: AC4. Sequenced after or inside plan 261124-1853 (R6).
+
+### Diagnose write-git-unavailable {#task-write-git}
+Goal: AC5 (R8). Starts with a reproduction from the run supervisor of a head; independent.
+
+### Head skills and live check {#task-skills-live}
+Goal: AC6, AC7. Integration phase, last.
