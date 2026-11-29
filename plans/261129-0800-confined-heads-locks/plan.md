@@ -56,6 +56,7 @@ footprint:
   - src/cli/command-registry.mjs
   - packages/host-runtime/contracts/command-manifest.json
   - apps/fgos/src/wiring/supervision.rs
+  - .agents/skills/fgos-supervisor/**
 base: 80c8e5026739da810e158773f4b51f16a843496c
 source:
   - plans/discussions/ds-7zo4bszuq7-confined-heads-locks/DISCUSSION.md
@@ -167,7 +168,7 @@ Definition of done (L5): `npm test` and `cargo test --workspace` green on the in
 | 4 | [Re-prove the head's own verbs](phase-04-own-verbs.md) | - | scripts/fgos-shell-integration.sh, test/scripts/fgos-shell-integration.test.mjs, src/session-host/head-grants.mjs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 1 | done |
 | 5 | [Busy waits on the ticket](phase-05-busy-waits.md) | 1, 3, 4 | packages/holder-lock/rust/src/lib.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/rust/src/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, docs/platform/run-supervisor/spec.md, `apps/fgos/src/wiring/supervision.rs` | 2 | done |
 | 6 | [Mailbox behind the socket](phase-06-mailbox-socket.md) | - | src/runner/dispatch/confinement/**, packages/mailbox/rust/store/src/hook/**, packages/session-host/contracts/head-permissions.v1.json, docs/platform/agent-confinement/spec.md | 1 | done |
-| 7 | [Head skills, integration and live check](phase-07-skills-live.md) | 1, 2, 3, 4, 5, 6 | core/skills/fgos-supervisor/**, core/skills/fgos-lead/**, core/skills/fgos-secretary/**, core/skills/fgos-shaping/**, changelog.d/261129-0800-confined-heads-locks.md | 3 | draft |
+| 7 | [Head skills, integration and live check](phase-07-skills-live.md) | 1, 2, 3, 4, 5, 6 | core/skills/fgos-supervisor/**, core/skills/fgos-lead/**, core/skills/fgos-secretary/**, core/skills/fgos-shaping/**, changelog.d/261129-0800-confined-heads-locks.md, `.agents/skills/fgos-supervisor/**` | 3 | draft |
 
 Lead's change during the run: phase 4 also writes `packages/run-supervisor/rust/src/head_request.rs` and its test, because E13's root is there (forwarded state verbs ran with the head's worktree as cwd; `reports/own-verbs.md`), so phase 5 now depends on phase 4.
 
