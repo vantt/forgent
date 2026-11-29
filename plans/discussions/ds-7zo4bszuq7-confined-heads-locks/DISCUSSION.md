@@ -8,8 +8,6 @@ source:
   - p-mqflawmhp6
   - p-5a6z5fuoq2
   - p-dbh2oykqk5
-  - q-l3ofaoidii
-  - q-n3ewcrasqv
 created: 2026-11-28
 ---
 
@@ -35,6 +33,7 @@ discussion: settled
 - **Acceptance criteria:** §6 list, marks confirmed by the owner in round 4 (1, 2, 3, 5, 6, 7 `[core]`; 4 `[debt-ok]`).
   Criterion 8 (`[core]`, same class "a head cannot run its own granted verb") was added from the secretary's seed
   after the owner's round-4 answer; it only re-proves and closes two rows, so it does not change the approved goal.
+- **Owner questions this closes (cited, not sources):** q-l3ofaoidii, q-n3ewcrasqv.
 - **Seed:** the secretary seeded this discussion in the main checkout (untracked, 2026-11-28 19:27) from owner order
   `plans/reports/secretary-261128-1630-priority-order-autonomy-and-landing.md` item 1: "one narrow plan, one root;
   not the big plan 261124-1853". This shaper did not see the seed until the land; the owner widened the scope in
