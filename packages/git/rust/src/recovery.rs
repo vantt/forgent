@@ -1,5 +1,4 @@
 //! One recovery dispatch door. Resource authority remains with each owning port.
-use crate::driver::Policy;
 use crate::{
     wal::{self, OperationKind, Wal},
     *,
