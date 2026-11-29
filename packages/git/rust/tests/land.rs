@@ -289,6 +289,7 @@ fn a_held_merge_slot_excludes_a_land_of_its_target_and_a_live_land_excludes_the_
         .err()
         .unwrap();
     assert_eq!(busy.cause, "merge-slot-busy");
+    assert_eq!(busy.code, fgos_git::ResultCode::Busy);
     assert!(
         busy.retryable,
         "a busy merge slot is retryable like worktree-admin-held"

@@ -258,7 +258,7 @@ fn with_run_lock<T>(
         .map_err(|error| CategorisedRefusal::unexpected(error.to_string()))?;
     match scope.acquire("recovery", &params, Wait::Ms(0)) {
         Ok(_) => {}
-        Err(ScopeError::Acquire(why))
+        Err(ScopeError::Acquire { acquire: why, .. })
             if matches!(*why, Acquire::Held { .. } | Acquire::Timeout { .. }) =>
         {
             let path = lock_path("recovery", &params)

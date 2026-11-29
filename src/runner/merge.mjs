@@ -403,8 +403,18 @@ function landedPaths(repoRoot, branch, target, after) {
  * the kernel shows, and how long the wait lasted.
  */
 export function toMergeLockError(err, details = {}) {
-  if (err?.code !== 'lock-held' || err instanceof MergeError) return err;
-  const named = String(err.message).replace(/^holder-lock \(lock-held\): /, '');
+  if (err instanceof MergeError) return err;
+  const cause = String(err?.message);
+  if (cause.startsWith('lock-busy:')) {
+    return new MergeError(`cannot merge${details.branch ? ` "${details.branch}"` : ''}${details.targetRef ? ` into "${details.targetRef}"` : ''}: ${cause}`, {
+      ...details,
+      code: 'lock-held', retryable: true,
+      lock: cause.match(/\block=([^,\s]+)/)?.[1],
+      holders: [...cause.matchAll(/, pid=(\d+)/g)].map((match) => Number(match[1])),
+    });
+  }
+  if (err?.code !== 'lock-held') return err;
+  const named = cause.replace(/^holder-lock \(lock-held\): /, '');
   const into = details.targetRef ? ` into "${details.targetRef}"` : '';
   return new MergeError(`cannot merge${details.branch ? ` "${details.branch}"` : ''}${into}: ${named}.`, {
     ...details,
@@ -873,7 +883,7 @@ export async function landRunnerItem(repoRoot, item, {
     const listed = lockHolders(lock, params);
     const holders = listed.kind === 'list' ? listed.holders.map((h) => h.pid) : [];
     return new MergeError(`cannot merge "${branch}" into "${target}": ${label} is held by another process${holders.length ? ` (pid ${holders.join(', ')})` : ''}.`, {
-      branch, targetRef: target, code: 'lock-held', holders, lock,
+      branch, targetRef: target, code: 'lock-held', retryable: true, holders, lock,
     });
   };
   // No-wait refuses a held slot before any read; Land's own try stays the decision.
@@ -992,9 +1002,13 @@ export async function landRunnerItem(repoRoot, item, {
         branch, targetRef: target, code: cause,
       });
     }
-    if (typeof cause === 'string' && cause.startsWith('lock-acquire-unavailable')) {
-      // Land waits for its own full-ref slot at prepare and for main at publish.
-      throw lockHeld(phase === 'prepare' ? mergeSlot : ['main-checkout', { fgosDir }, 'main checkout (land)']);
+    if (typeof cause === 'string' && cause.startsWith('lock-unavailable:')) {
+      throw new MergeError(`cannot merge "${branch}" into "${target}": ${cause}`, {
+        branch, targetRef: target, code: 'lock-unavailable', reason: cause, retryable: false,
+      });
+    }
+    if (typeof cause === 'string' && cause.startsWith('lock-busy:')) {
+      throw toMergeLockError(new Error(cause), { branch, targetRef: target });
     }
     // Land takes worktree-admin itself at prepare and at publish; a busy one
     // is refused before any effect, so it is a retryable lock-held in both.

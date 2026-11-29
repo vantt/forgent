@@ -92,6 +92,7 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
     let root = common::temp_dir("scope-acquire");
     let params = BTreeMap::from([("fgosDir".into(), root.to_str().unwrap().into())]);
     let resource = Resource::new("worktree-admin", root.join("locks/worktree-admin.lock"));
+    let busy_error;
     {
         let mut scope = LockScope::seeded(vec![]).unwrap();
         scope.acquire("worktree-admin", &params, Wait::Try).unwrap();
@@ -106,12 +107,82 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
         ));
         // Another scope sees no process-wide ranks, only kernel exclusion.
         let mut other = LockScope::seeded(vec![]).unwrap();
-        assert!(matches!(
-            other.acquire("worktree-admin", &params, Wait::Try),
-            Err(ScopeError::Acquire(_))
-        ));
+        let error = other
+            .acquire("worktree-admin", &params, Wait::Try)
+            .unwrap_err();
+        assert!(matches!(&error, ScopeError::Acquire { name, .. } if name == "worktree-admin"));
+        let text = error.to_string();
+        assert!(text.starts_with("lock-busy: lock=worktree-admin"), "{text}");
+        assert!(text.contains("waited_ms="), "{text}");
+        assert!(text.contains("kernel-lock-held"), "{text}");
+        assert!(
+            !text.contains("domain="),
+            "absent domain must be omitted: {text}"
+        );
+        #[cfg(target_os = "linux")]
+        {
+            assert!(
+                text.contains(&format!("pid={} verb=", std::process::id())),
+                "{text}"
+            );
+            let verb = text.split(" verb=").nth(1).unwrap();
+            assert!(!verb.is_empty() && verb.chars().count() <= 80, "{text}");
+            assert!(
+                !text.contains("cmdline:") && !text.contains("ProcId("),
+                "{text}"
+            );
+        }
+        let error = other
+            .acquire("worktree-admin", &params, Wait::Ms(5))
+            .unwrap_err();
+        assert!(matches!(&error, ScopeError::Acquire { acquire, .. }
+            if matches!(acquire.as_ref(), Acquire::Timeout { waited_ms } if *waited_ms >= 5)));
+        let text = error.to_string();
+        assert!(text.starts_with("lock-busy: lock=worktree-admin"), "{text}");
+        #[cfg(target_os = "linux")]
+        assert!(
+            text.contains(&format!("pid={} verb=", std::process::id())),
+            "{text}"
+        );
+        busy_error = error;
     }
     assert_eq!(probe(&resource).unwrap(), Probe::Free);
+    // Diagnostics observe reporting time, not a saved process scan from acquisition.
+    assert!(!busy_error.to_string().contains("pid="));
+    // A directory in place of a lock file fails at open, not by contention.
+    std::fs::remove_file(&resource.path).unwrap();
+    std::fs::create_dir(&resource.path).unwrap();
+    let mut unavailable = LockScope::seeded(vec![]).unwrap();
+    let error = unavailable
+        .acquire("worktree-admin", &params, Wait::Try)
+        .unwrap_err();
+    let text = error.to_string();
+    assert!(
+        text.starts_with("lock-unavailable: lock=worktree-admin, reason=io-error, detail="),
+        "{text}"
+    );
+    // Failure to create the lock directory also uses the unavailable code.
+    let obstructed = root.join("not-a-directory");
+    std::fs::write(&obstructed, b"").unwrap();
+    let obstructed_params =
+        BTreeMap::from([("fgosDir".into(), obstructed.to_str().unwrap().into())]);
+    let text = unavailable
+        .acquire("worktree-admin", &obstructed_params, Wait::Try)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        text.starts_with("lock-unavailable: lock=worktree-admin, reason=io-error, detail="),
+        "{text}"
+    );
+    // Acquire is public: even an acquired answer must be safe to format.
+    let acquired = ScopeError::Acquire {
+        name: "main-checkout".into(),
+        acquire: Box::new(Acquire::Acquired(held(&root, "main-checkout"))),
+        waited_ms: 0,
+        resource: Resource::new("main-checkout", root.join("main-checkout.lock")),
+    };
+    assert_eq!(acquired.to_string(), "lock-acquired: lock=main-checkout");
+    drop(acquired);
     let owner = held(&root, "main-checkout");
     let mut scope = LockScope::seeded(vec![BorrowedHandle::new(&owner).unwrap()]).unwrap();
     let absent = root.join("must-not-create");
@@ -128,6 +199,64 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
     );
     release(owner);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+// The live holder proof uses this test binary, not an interpreter script.
+#[test]
+fn holder_verb_keeps_the_subcommand_after_long_interpreter_script_paths() {
+    let argv = |parts: &[&str]| parts.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        fgos_holder_lock::scope::holder_verb(&argv(&[
+            "/usr/bin/node",
+            "/long/path/legacy-node/bin/fgos.mjs",
+            "land",
+            "--json",
+        ])),
+        "node fgos.mjs land"
+    );
+    for interpreter in ["bash", "sh"] {
+        assert_eq!(
+            fgos_holder_lock::scope::holder_verb(&argv(&[
+                interpreter,
+                "/long/path/fgos.sh",
+                "--json",
+                "land",
+            ])),
+            format!("{interpreter} fgos.sh land")
+        );
+    }
+    assert_eq!(
+        fgos_holder_lock::scope::holder_verb(&argv(&["/usr/bin/fgos", "--json", "land",])),
+        "fgos land"
+    );
+    let long = "界".repeat(100);
+    assert_eq!(
+        fgos_holder_lock::scope::holder_verb(&argv(&["fgos", &long]))
+            .chars()
+            .count(),
+        80
+    );
+}
+
+// The real lock holder proof has no predecessor domain to print.
+#[test]
+fn busy_predecessor_domain_is_compact_json_not_rust_debug() {
+    let domain = serde_json::json!({"domainKind": "linux-gate", "domainId": {"pid": 123}});
+    let error = ScopeError::Acquire {
+        name: "main-checkout".into(),
+        acquire: Box::new(Acquire::Held {
+            reason: fgos_holder_lock::HeldReason::PredecessorDomainNotEmpty,
+            domain: Some(domain.clone()),
+        }),
+        waited_ms: 7,
+        resource: Resource::new(
+            "main-checkout",
+            std::env::temp_dir().join("absent-domain-diagnostic.lock"),
+        ),
+    };
+    assert_eq!(error.to_string(), format!(
+        "lock-busy: lock=main-checkout, waited_ms=7, reason=predecessor-domain-not-empty, domain={domain}"
+    ));
 }
 
 // Reads the registry through `node` on PATH, which only the Unix test jobs provide.

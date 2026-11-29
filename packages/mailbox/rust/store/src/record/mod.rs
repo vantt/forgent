@@ -273,7 +273,7 @@ impl RecordError {
 
     fn from_scope(error: ScopeError) -> Self {
         match error {
-            ScopeError::Acquire(acquire) => match *acquire {
+            ScopeError::Acquire { acquire, .. } => match *acquire {
                 Acquire::Held { .. } => Self::LockBusy { waited_ms: None },
                 Acquire::Timeout { waited_ms } => Self::LockBusy {
                     waited_ms: Some(waited_ms),

@@ -1,6 +1,7 @@
 //! Explicit transaction-local lock order, from the same registry Node reads.
 use crate::{
-    acquire, validate, Acquire, BorrowedHandle, Handle, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS,
+    acquire, holders, validate, Acquire, BorrowedHandle, Handle, HoldersList, Mode, Resource,
+    UnavailableReason, Wait, DEFAULT_KILL_WAIT_MS,
 };
 use std::{collections::BTreeMap, path::PathBuf, sync::OnceLock};
 
@@ -17,7 +18,12 @@ pub enum ScopeError {
         held: Vec<HeldLock>,
         acquiring: HeldLock,
     },
-    Acquire(Box<Acquire>),
+    Acquire {
+        name: String,
+        acquire: Box<Acquire>,
+        waited_ms: u64,
+        resource: Resource,
+    },
 }
 impl std::fmt::Display for ScopeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -28,11 +34,80 @@ impl std::fmt::Display for ScopeError {
                 f,
                 "lock-order-violation: held={held:?}, acquiring={acquiring:?}"
             ),
-            Self::Acquire(a) => write!(f, "lock-acquire-unavailable: {a:?}"),
+            Self::Acquire {
+                name,
+                acquire,
+                waited_ms,
+                resource,
+            } => {
+                match acquire.as_ref() {
+                    Acquire::Held { reason, domain } => {
+                        write!(
+                            f,
+                            "lock-busy: lock={name}, waited_ms={waited_ms}, reason={}",
+                            reason.as_str()
+                        )?;
+                        if let Some(domain) = domain {
+                            write!(f, ", domain={domain}")?;
+                        }
+                    }
+                    Acquire::Timeout { waited_ms } => {
+                        write!(f, "lock-busy: lock={name}, waited_ms={waited_ms}")?
+                    }
+                    Acquire::Unavailable { reason, detail } => {
+                        return write!(
+                            f,
+                            "lock-unavailable: lock={name}, reason={}, detail={detail}",
+                            reason.as_str()
+                        )
+                    }
+                    Acquire::Acquired(_) => return write!(f, "lock-acquired: lock={name}"),
+                }
+                // Pollers inspect the refusal without paying for diagnostic process scans.
+                // Observe holders only when someone actually reports this busy refusal.
+                if let Ok(HoldersList::List(tuples)) = holders(resource) {
+                    for holder in tuples {
+                        let view = fgos_process::facts::view_of(
+                            holder.pid,
+                            &fgos_process::facts::ScanFilter {
+                                env_keys: vec![],
+                                include_self: true,
+                            },
+                        );
+                        let verb = view
+                            .and_then(|v| v.cmdline)
+                            .map(|argv| holder_verb(&argv))
+                            .unwrap_or_else(|| "<unreadable>".into());
+                        write!(f, ", pid={} verb={verb}", holder.pid.0)?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 }
 impl std::error::Error for ScopeError {}
+
+/// A bounded diagnostic verb, not the holder's command line.
+pub fn holder_verb(argv: &[String]) -> String {
+    let basename = |arg: &str| arg.rsplit(['/', '\\']).next().unwrap_or(arg).to_owned();
+    let Some(program) = argv.first() else {
+        return "<unreadable>".into();
+    };
+    let program = basename(program);
+    let interpreter = matches!(program.as_str(), "node" | "bash" | "sh");
+    let mut parts = vec![program];
+    let mut rest = argv.iter().skip(1);
+    if interpreter {
+        if let Some(script) = rest.next() {
+            parts.push(basename(script));
+        }
+    }
+    if let Some(verb) = rest.find(|arg| !arg.starts_with('-')) {
+        parts.push(verb.to_owned());
+    }
+    parts.join(" ").chars().take(80).collect()
+}
 
 /// The lock registry, parsed once from the embedded contract file.
 pub(crate) fn registry() -> &'static serde_json::Value {
@@ -175,18 +250,35 @@ impl<'a> LockScope<'a> {
             ));
         }
         let path = lock_path(name, params)?;
+        let resource = Resource::new(name, path);
+        let started = std::time::Instant::now();
+        let refusal = |answer: Acquire| {
+            let waited_ms = started.elapsed().as_millis() as u64;
+            ScopeError::Acquire {
+                name: name.into(),
+                acquire: Box::new(answer),
+                waited_ms,
+                resource: resource.clone(),
+            }
+        };
         std::fs::create_dir_all(
-            path.parent()
+            resource
+                .path
+                .parent()
                 .ok_or_else(|| ScopeError::Registry("lock parent missing".into()))?,
         )
-        .map_err(|e| ScopeError::Registry(e.to_string()))?;
-        let resource = Resource::new(name, path);
+        .map_err(|e| {
+            refusal(Acquire::Unavailable {
+                reason: UnavailableReason::IoError,
+                detail: e.to_string(),
+            })
+        })?;
         match acquire(&resource, Mode::Ex, wait, DEFAULT_KILL_WAIT_MS) {
             Acquire::Acquired(handle) => {
                 self.acquired.push(handle);
                 Ok(self.acquired.last().expect("just acquired"))
             }
-            other => Err(ScopeError::Acquire(Box::new(other))),
+            other => Err(refusal(other)),
         }
     }
 }

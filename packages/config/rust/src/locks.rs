@@ -35,7 +35,7 @@ pub(crate) fn hold(
     let mut scope = LockScope::seeded(Vec::new()).map_err(|e| other(&e))?;
     match scope.acquire(lock, &scope_params(fgos_dir, lock_root), Wait::Ms(wait_ms)) {
         Ok(_) => Ok(scope),
-        Err(ScopeError::Acquire(why))
+        Err(ScopeError::Acquire { acquire: why, .. })
             if matches!(*why, Acquire::Held { .. } | Acquire::Timeout { .. }) =>
         {
             let mut refusal = ConfigRefusal::new("config-write-conflict");
