@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Confined heads never need the owner because of a lock or a read-only state path"
-status: running
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -175,13 +175,15 @@ Definition of done (L5): `npm test` and `cargo test --workspace` green on the in
 | 4 | [Re-prove the head's own verbs](phase-04-own-verbs.md) | - | scripts/fgos-shell-integration.sh, test/scripts/fgos-shell-integration.test.mjs, src/session-host/head-grants.mjs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 1 | done |
 | 5 | [Busy waits on the ticket](phase-05-busy-waits.md) | 1, 3, 4 | packages/holder-lock/rust/src/lib.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/rust/src/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, docs/platform/run-supervisor/spec.md, `apps/fgos/src/wiring/supervision.rs` | 2 | done |
 | 6 | [Mailbox behind the socket](phase-06-mailbox-socket.md) | - | src/runner/dispatch/confinement/**, packages/mailbox/rust/store/src/hook/**, packages/session-host/contracts/head-permissions.v1.json, docs/platform/agent-confinement/spec.md | 1 | done |
-| 7 | [Head skills, integration and live check](phase-07-skills-live.md) | 1, 2, 3, 4, 5, 6 | core/skills/fgos-supervisor/**, core/skills/fgos-lead/**, core/skills/fgos-secretary/**, core/skills/fgos-shaping/**, changelog.d/261129-0800-confined-heads-locks.md, `.agents/skills/fgos-supervisor/**`, `.agents/skills/fgos-lead/**`, `.agents/skills/fgos-secretary/**`, `.agents/skills/fgos-shaping/**`, `plugins/fgOS/skills/fgos-supervisor/**`, `plugins/fgOS/skills/fgos-lead/**`, `plugins/fgOS/skills/fgos-secretary/**`, `plugins/fgOS/skills/fgos-shaping/**` | 3 | draft |
+| 7 | [Head skills, integration and live check](phase-07-skills-live.md) | 1, 2, 3, 4, 5, 6 | core/skills/fgos-supervisor/**, core/skills/fgos-lead/**, core/skills/fgos-secretary/**, core/skills/fgos-shaping/**, changelog.d/261129-0800-confined-heads-locks.md, `.agents/skills/fgos-supervisor/**`, `.agents/skills/fgos-lead/**`, `.agents/skills/fgos-secretary/**`, `.agents/skills/fgos-shaping/**`, `plugins/fgOS/skills/fgos-supervisor/**`, `plugins/fgOS/skills/fgos-lead/**`, `plugins/fgOS/skills/fgos-secretary/**`, `plugins/fgOS/skills/fgos-shaping/**` | 3 | done |
 
 Lead's change during the run: phase 4 also writes `packages/run-supervisor/rust/src/head_request.rs` and its test, because E13's root is there (forwarded state verbs ran with the head's worktree as cwd; `reports/own-verbs.md`), so phase 5 now depends on phase 4.
 
 Phase 6 closed as named debt (its gate: plan 261124-1853 is not `done`): [reports/mailbox-socket-debt.md](reports/mailbox-socket-debt.md).
 
 Phase 5 done (land 293a28a86b): busy `session write` waits on its ticket up to `BUSY_CEILING_MS`; a land waits up to the ceiling for the merge slot at its start (a widen's inner land and a wake admission keep 30 s); abandon waits to the ceiling, delivered cleanup stays zero-wait (recorded deviation). Detail and test results: [reports/busy-waits.md](reports/busy-waits.md). Deferred to the closing report as named debt: `questions answer` meets the event-store lock as `event-store-lock-timeout` after 5 s, neither ticketed nor named busy (packages/event-store, outside this footprint); a `session write` whose publish-time slot wait (30 s) expires leaves its file written and the next write refused `write-path-dirty` (predates this plan).
+
+Phase 7 done: skills landed (`38194f5c48`, `d41f2d74fc`), live check passed ([reports/live-check.md](reports/live-check.md)), full gate green on `5e317646fd` (ticket `c-1757-1795946611520`). Plan closed: [reports/lead-261129-1729-confined-heads-locks-closing.md](reports/lead-261129-1729-confined-heads-locks-closing.md).
 
 Planner's reading of the table: phases in one wave share no path (phase 1 and phase 5 both write
 `packages/git/rust/src/land.rs`, and phases 3 and 5 both write `session_write_publish.rs`, but in waves 1 and 2,

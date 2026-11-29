@@ -1,7 +1,7 @@
 ---
 id: p-btxvtb34u3
 title: "`fgos answer` from the confined secretary head fails EROFS opening `.fgos/locks/.hot.tmp-*` (agent confinement, priority high; source: secretary via the supervision queue, 2026-11-21)"
-status: proposed
+status: done
 priority: P1
 area: agent-confinement
 created: 2026-11-21
