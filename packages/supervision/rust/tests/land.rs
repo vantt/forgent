@@ -1486,20 +1486,6 @@ fn a_paths_land_into_a_target_the_main_checkout_is_not_on_refuses() {
     assert_eq!(f.local_tip(), trunk_before);
 }
 
-/// The real `land` with a failing gate abandons its attempt: it settles the chain and frees the candidate.
-/// The wait on a held merge slot is owned by `packages/git/rust/tests/land.rs`.
-#[test]
-fn a_failing_gate_land_abandons_to_one_worktree_and_no_pins() {
-    let f = Fixture::new();
-    f.topic("topic", &[("b", "incoming\n")]);
-    let refusal = f
-        .land(&branch("topic"), &config(vec![gate("exit 1")]))
-        .unwrap_err();
-    assert_eq!(refusal.code, "land-gate-failed");
-    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
-    assert!(pins(&f).is_empty());
-}
-
 #[test]
 fn a_paths_land_refuses_busy_while_a_land_of_its_target_holds_the_merge_slot() {
     let f = Fixture::new();

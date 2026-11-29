@@ -8,7 +8,9 @@ The first attempt's commit was cut off mid-edit, so every part was re-read. Veri
 - `wait_busy` in `packages/run-supervisor/rust/src/head_request.rs` writes the ticket (`state: running`, `code: lock-busy`,
   holder in `message`), answers `{ticket, state: running, code: lock-busy}`, and retries detached (backoff 500 ms doubling
   to 4 s) until success or the ceiling. It settles `done` with the result or `failed` with the last code and holder.
-  The fast path is untouched; `request result` is answered while a retry runs.
+  The fast path is untouched; `request result` takes no busy flag and is answered at any time, including while a retry runs.
+  A panic inside the retry loop, or a failing final ticket write, never leaves the ticket `running`: the loop runs under
+  `catch_unwind` and settles `failed` with `verb-failed` (see Review fixes 3).
 - The session write publish busy budget (`BUSY_BUDGET`, `BUSY_ATTEMPT_WAIT_MS`, backoff constants, `retry_busy`,
   `catch_up_main_within`) is gone; the publisher makes one attempt. The `write-busy` code is gone from the contract,
   the contract-code test and the code comment.
@@ -40,8 +42,8 @@ later `fgos git recover`; abandoning an attempt (`recover_land_within`, `acknowl
 `settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_once_with_no_wait` leaves a prepared land
 to abandon, holds the merge slot on another thread, and asserts both calls answer `merge-slot-busy` at once with wait 0
 (the delivered-cleanup path), and with a 10 s wait block until the slot is released, then leave no candidate, no pins
-and one worktree. The supervision test `a_failing_gate_land_abandons_to_one_worktree_and_no_pins` only proves the real
-land with a failing gate returns `land-gate-failed` and leaves one worktree and no pins.
+and one worktree. `Lander::abandon` passing `BUSY_CEILING_MS` is one line of wiring to that proven git behaviour and
+has no separate proof of its own.
 
 Contention is not staged through `land`: the land under test holds the trunk merge slot while its own gate runs, and
 `abandon` drops the session (freeing the slot) and re-acquires it inside `recover_land_within`, so no outside holder can
@@ -73,6 +75,45 @@ relative, numeric and empty root (each builds a server). The contract and spec d
   longer retried (its route never answers `lock-busy`), so the behaviour was removed.
 - Replaced: `abandoned_land_cleanup_waits_for_a_held_merge_slot_...` by the real-`land` abandon test named above.
 - Added: the busy write expiry and backoff test named above.
+- Retired: `a_failing_gate_land_abandons_to_one_worktree_and_no_pins` (supervision `tests/land.rs`). Its behaviour
+  is owned by `a_failing_gate_that_leaves_ignored_bytes_names_the_gate_first_and_leaves_no_candidate` (a failing gate
+  leaves no candidate and one worktree) and `a_failing_gate_names_its_failing_test_keeps_the_full_log_and_settles_its_own_operation`
+  (the real land with a failing gate settles its own operation), both in the same file.
+- Added: `a_retry_that_panics_settles_its_ticket_failed` (`tests/head_request.rs`), see Review fixes (3).
+
+## Review fixes
+
+1. **Spec decision history corrected.** The 2026-11-29 entry in `docs/platform/run-supervisor/spec.md` said both
+   `session write` and `questions answer` are retried, and that land's cleanup paths (abandon, acknowledge, recovery)
+   wait to the ceiling. Both were wrong against the code: `busyTickets.verbs` is `["session write"]`, and
+   `acknowledge_land` / `fgos git recover` pass 0. The entry now says only `session write` is retried, only the
+   abandon path (`recover_land_within`, `acknowledge_land_within`, whose ceiling `Lander::abandon` supplies) waits,
+   and delivered cleanup and recover stay zero-wait.
+2. **`request result`'s exemption stated.** `decide` in `packages/run-supervisor/rust/src/head_request.rs` (~line 1518)
+   serves `request result` before the busy flag is taken, so "at most one request runs at a time" never applies to it.
+   `head-request.v1.json` `order[busy]`, the `busy` refusal code and `busyTickets.safety`, and the spec's section 5.1
+   paragraph and "Busy head verbs wait on a ticket" paragraph, now name the exemption in place of the narrower
+   "stays answerable while a retry runs".
+3. **A panicking retry no longer leaves a `running` ticket.** The retry thread's loop runs inside
+   `std::panic::catch_unwind(AssertUnwindSafe(..))`; a panic settles the ticket `failed` with `verb-failed` and the
+   panic message in `message` (also one `supervisor.log` line), and a failing final `write_ticket` is retried once and
+   logged. Proof: `a_retry_that_panics_settles_its_ticket_failed` in `tests/head_request.rs`. The seam is the existing
+   `Config` ports: `catch_up` answers `lock-busy` on the first attempt (which opens the ticket) and panics on every
+   attempt the retry makes, so the panic happens on the detached thread; the test then reads the settled ticket and
+   asserts `failed` / `verb-failed` / the panic text and that the file was not written.
+4. **Duplicate supervision land test removed.** See "Tests retired or changed". Recorded here as the brief asks:
+   `settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_once_with_no_wait`
+   (`packages/git/rust/tests/land.rs`) owns the held-slot wait; `Lander::abandon` passing `BUSY_CEILING_MS` is one line
+   of wiring with no separate proof; and the delivered-path `acknowledge_land` staying zero-wait is a recorded
+   deviation from brief step 2 — a deferred cleanup never fails a land, and a 15-minute wait after publish would delay
+   the land's own result for a cleanup that `fgos git recover` can do later.
+
+### Verify after the review fixes
+
+| command | result |
+|---|---|
+| `cargo test -p fgos-run-supervisor --test head_request` | 71 passed (`-p fgos --bin fgos` and `-p fgos-run-supervisor --example internal_harness` built first; without them two unrelated tests fail on a missing binary) |
+| `cargo test -p fgos-supervision --test land` | 91 passed (one test retired) |
 
 ## Verify (each run piped through tail)
 

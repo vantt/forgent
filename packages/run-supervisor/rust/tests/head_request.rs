@@ -14,7 +14,7 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -2765,6 +2765,72 @@ fn a_busy_write_that_never_frees_settles_failed_with_the_last_holder_after_the_b
     assert_eq!(
         fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
         "old\n"
+    );
+}
+
+/// The detached retry runs where nothing catches it: a panic inside it (a port, the loop) must still settle the
+/// ticket, or the head reads `running` for good and waits on a wait that ended. `catch_up` is a `Config` port, so
+/// the panic goes where a real port's own bug would: the first attempt refuses busy (which is what opens the
+/// ticket), and every attempt the retry makes panics.
+#[test]
+fn a_retry_that_panics_settles_its_ticket_failed() {
+    // An atomic, not a mutex: the panic inside the port must not poison the count the assertion reads.
+    let attempts = Arc::new(AtomicU32::new(0));
+    let seen = attempts.clone();
+    let served = serve_config(
+        "busy-panic",
+        DONE_LINE,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(10),
+        move |mut cfg| {
+            cfg.catch_up = Box::new(move |_| {
+                if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return Err(CatchUpRefusal::Busy {
+                        code: "merge-slot-busy".into(),
+                        detail: "held by another head".into(),
+                    });
+                }
+                panic!("the catch-up port lost its state");
+            });
+            cfg
+        },
+    );
+    fs::create_dir_all(served.dir.join("docs")).unwrap();
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+    let reply = request(
+        &served.socket,
+        &json!({"type":"REQUEST", "id":"p1", "verb":WRITE_VERB,
+        "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+    );
+    assert_eq!(
+        reply["data"],
+        json!({"ticket":"p1", "state":"running", "code":"lock-busy"}),
+        "{reply}"
+    );
+    let ticket = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/p1.json"),
+    );
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert_eq!(ticket["code"], "verb-failed", "{ticket}");
+    assert!(
+        ticket["message"]
+            .as_str()
+            .unwrap()
+            .contains("the catch-up port lost its state"),
+        "{ticket}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n",
+        "nothing was written"
+    );
+    assert!(
+        attempts.load(Ordering::SeqCst) >= 2,
+        "the panic happened inside the retry, not the first attempt"
     );
 }
 

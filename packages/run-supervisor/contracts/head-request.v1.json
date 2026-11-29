@@ -244,7 +244,7 @@
     "reply": {"ticket": "request id", "state": "running", "code": "lock-busy"},
     "ceiling": "fgos_holder_lock::BUSY_CEILING_MS (900000 ms), one retry budget; backoff doubles from 500 ms to 4000 ms",
     "ticket": "the existing .fgos/runtime/head-tickets/<role>/<id>.json layout, runner the supervisor's process identity, code lock-busy and message the latest holder detail while running; request result reads done with result or failed with code and message",
-    "safety": "the fast path stays synchronous. Retried writes keep the original blob base, including when omitted by the request; role ownership is checked on every retry, and each attempt uses the ordinary request slot. request result remains available during retry execution. Land and supervisor widen retain their route-owned tickets"
+    "safety": "the fast path stays synchronous. Retried writes keep the original blob base, including when omitted by the request; role ownership is checked on every retry, and each attempt uses the ordinary request slot. request result takes no busy flag and stays answerable throughout retry execution. Land and supervisor widen retain their route-owned tickets"
   },
   "questionsRoute": {
     "argv": "`<hostBin> internal head-questions --run-dir <attemptDir>`, one request on stdin, `{\"v\":1,\"verb\":\"questions ask|ack|cancel|answer\",\"args\":{...}}`",
@@ -258,7 +258,7 @@
     "role: Identity resolves the role to the live session it names and that session must be this attempt's own (role-not-held otherwise, including when Identity cannot answer: the request fails closed; role-pending-rotation instead when the live holder is this head's own earlier generation; a read row of the permission table or `can-i` from such a successor is answered instead, from the same Identity fact and nothing in the request, while every other verb keeps role-pending-rotation). For `session answered`, `session restore role` and `session bind session` the step is instead: this attempt's own session is registered and live (session-not-registered, failing closed the same way)",
     "verb: a policy verb must be a `node` or `native` row the persona's rules allow (verb-not-granted); `fgos` and `can-i` ask the table about the argv instead (argv-not-allowed, asked)",
     "peer (session write and session save): the connecting process runs under the gate (caller-not-under-gate)",
-    "busy: at most one request runs at a time (busy)",
+    "busy: at most one request runs at a time (busy). `request result` is exempt: it is served before the busy flag is taken, so a head reads a running ticket while the retry it names still runs",
     "run: `<hostBin> internal head-request --protocol 1 --run-dir <attemptDir>`, request on stdin; `session bind session`, `session write`, `session save`, `fgos` and `can-i` are answered by the supervisor itself instead"
   ],
   "run": {
@@ -278,7 +278,7 @@
     "recipient-not-allowed": "fgos only: a `mailbox send` whose `--to` lies outside the values of the persona's `mailbox send` row; detail is the reason",
     "argv-not-allowed": "fgos only:the argv is refused: a flag that moves the root, the cwd or the environment, a first word that is not an fgos verb, a config patch that is not the exact shape or touches a protected config path, a row that denies it, a verb that belongs to a policy frame, a flag value outside the row's `args` or `limits`, a session target that is not a plain role, handle or slot key, or a persona the table does not name; detail is the reason",
     "asked": "fgos only: no row decides the argv, so one owner question carrying it was filed and nothing ran; detail is the question id",
-    "busy": "another request is running, or another large request (over maxReplyBytes) is being read or run",
+    "busy": "another request is running, or another large request (over maxReplyBytes) is being read or run; `request result` is never refused this way, since it is served before the busy flag is taken",
     "session-not-registered": "session answered only: Identity does not list this attempt's own session as live; when Identity could not answer the detail is its refusal code only",
     "session-bind-failed": "session bind session only: Identity refused to bind the session; detail is its code",
     "bad-args": "the args of a verb break its contract shape: for session write not {path, content} and optionally base, all strings, or a base that is not a 40 or 64 digit lowercase hex blob id; for session save not non-empty string paths array and non-empty string message; for any other verb a missing, unknown or mistyped key, or a string that becomes a host argv token and starts with '-'",

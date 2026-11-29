@@ -2439,60 +2439,85 @@ fn wait_busy(
         .name("head-lock-wait".into())
         .spawn(move || {
             let wait = &cfg.busy_wait;
-            let deadline = (wait.now)() + wait.ceiling;
-            let mut pause = wait.first_pause;
-            let mut outcome = outcome;
-            loop {
-                let left = deadline.saturating_duration_since((wait.now)());
-                if left.is_zero() {
-                    break;
-                }
-                (wait.sleep)(pause.min(left));
-                if (wait.now)() >= deadline {
-                    break;
-                }
-                if busy
-                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                    .is_err()
-                {
-                    pause = (pause * 2).min(wait.max_pause);
-                    continue;
-                }
-                let _slot = Busy(&busy);
-                outcome = match (cfg.holds_role)() {
-                    Ok(true) => write_and_publish(&cfg, &request.args, &mut expected_base),
-                    _ => refused("role-not-held"),
-                };
-                if let Some(detail) = busy_detail(&outcome) {
-                    ticket["message"] = json!(detail);
-                    if let Err(e) = write_ticket(&file, &ticket, false) {
-                        (cfg.log)(&format!("head-request busy ticket: {e}"));
+            // A panic in the loop or in one of its ports must not leave the ticket `running` for good: a reader
+            // treats a ticket that never settles as a wait that never ends, so the ticket is settled either way.
+            let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let deadline = (wait.now)() + wait.ceiling;
+                let mut pause = wait.first_pause;
+                let mut outcome = outcome;
+                loop {
+                    let left = deadline.saturating_duration_since((wait.now)());
+                    if left.is_zero() {
+                        break;
                     }
-                } else {
-                    break;
+                    (wait.sleep)(pause.min(left));
+                    if (wait.now)() >= deadline {
+                        break;
+                    }
+                    if busy
+                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                        .is_err()
+                    {
+                        pause = (pause * 2).min(wait.max_pause);
+                        continue;
+                    }
+                    let _slot = Busy(&busy);
+                    outcome = match (cfg.holds_role)() {
+                        Ok(true) => write_and_publish(&cfg, &request.args, &mut expected_base),
+                        _ => refused("role-not-held"),
+                    };
+                    if let Some(detail) = busy_detail(&outcome) {
+                        ticket["message"] = json!(detail);
+                        if let Err(e) = write_ticket(&file, &ticket, false) {
+                            (cfg.log)(&format!("head-request busy ticket: {e}"));
+                        }
+                    } else {
+                        break;
+                    }
+                    pause = (pause * 2).min(wait.max_pause);
                 }
-                pause = (pause * 2).min(wait.max_pause);
-            }
+                outcome
+            }));
             ticket["state"] = json!("failed");
             ticket["endedAt"] = json!(utc_now_iso());
-            match outcome {
-                Outcome::Done(data) => {
+            match settled {
+                Ok(Outcome::Done(data)) => {
                     ticket["state"] = json!("done");
                     ticket["result"] = data;
                     ticket.as_object_mut().unwrap().remove("code");
                     ticket.as_object_mut().unwrap().remove("message");
                 }
-                Outcome::Refused { code, detail } => {
+                Ok(Outcome::Refused { code, detail }) => {
                     ticket["code"] = json!(code);
                     ticket["message"] = json!(detail);
                 }
-                Outcome::RouteRefused { code, message } => {
+                Ok(Outcome::RouteRefused { code, message }) => {
                     ticket["code"] = json!(code);
                     ticket["message"] = json!(message);
+                }
+                Err(panicked) => {
+                    let why = panicked
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| panicked.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "no message".to_string());
+                    (cfg.log)(&format!(
+                        "head-request busy ticket: the retry panicked: {}",
+                        loggable_detail(&why)
+                    ));
+                    ticket["code"] = json!("verb-failed");
+                    ticket["message"] = json!(format!(
+                        "the retry panicked: {}",
+                        loggable_detail(&why)
+                    ));
                 }
             }
             if let Err(e) = write_ticket(&file, &ticket, false) {
                 (cfg.log)(&format!("head-request busy ticket: {e}"));
+                // One retry: the settled ticket is the only thing that ends the head's wait.
+                if let Err(again) = write_ticket(&file, &ticket, false) {
+                    (cfg.log)(&format!("head-request busy ticket: {again}"));
+                }
             }
         });
     if let Err(e) = spawned {
