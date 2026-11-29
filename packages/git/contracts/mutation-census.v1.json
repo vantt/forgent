@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "b72dc4e8dd03a24247e7d1df64c7f98b61810ebff6a5d95e0e0b08f78d65b64a",
+  "payloadDigest": "76625dde4c5f521553a82a69a34790c08e7be57bdb2b314147b8b7316917772d",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1458,7 +1458,7 @@
     "scripts/lib/full-suite-queue.mjs": "da176b9ad8a796ec13ede755dd2c2b12e6e29d5b5b12874ca8e6ae06803e3aba",
     "scripts/lib/git-addon-stage.mjs": "3844d3d8b57fc5c1d5ddd26e051109fb590cf1210639c220f8195508713da977",
     "scripts/lib/git-dir-layout.mjs": "20ca3557d024f47fcf2eec4ce0c7aadc684fa5e234cbcb232265d1352bdd4849",
-    "scripts/lib/git-ports.mjs": "2050baedb9873aa02de331465cb110fff9bf942a3666dbaca6438770998d6fc0",
+    "scripts/lib/git-ports.mjs": "92437a918786d9d5bc902c557ae2993e36167ab2e866afca0395d107e247a0b2",
     "scripts/lib/git-spawn-match.mjs": "45403263d2d8bbd51068f6db07866fe3cb15efd6bbf61bccb4a074322dfbceae",
     "scripts/lib/is-main-module.mjs": "e39f98fb73a497be73b7d92f0335d9f0c88eb627a77f2ab964f9c7034f711a45",
     "scripts/lib/js-source-lexer.mjs": "3effa44590fde482bbc593d49fa46fac7f5519198232fe56c704f09508a071a4",
@@ -1479,7 +1479,7 @@
     "scripts/lib/rust-source.mjs": "c4b3e57b99f377e182742d1540c9f88e3a028863e005485d0485fdf830edb7bf",
     "scripts/lib/sandbox-git.mjs": "c45bc75afc8e5666e13d70f9ea65c6ff4e79243aeca7bae5046d4ea3e914088f",
     "scripts/lib/test-file-cpu.mjs": "f54eb34a6f6f01607c123fbeb04d1a8be61805c7fe687f7887a0adac2068e4a7",
-    "scripts/lib/test-file-watchdog.mjs": "e7f70bb461d858ea2546596af2af1584286ae65f4d491b76e071d4a9c46d00c8",
+    "scripts/lib/test-file-watchdog.mjs": "3d7922b6c5f2ecc8fa6ca528e4f84ed99ee766ae31a624d77a7878547d2f787d",
     "scripts/lib/test-git-config-guard.mjs": "e9bc333d889985d94b847fd80fbfed7e6dcfa1e9b2ffffc97a14e7be326153d1",
     "scripts/lib/test-shards.mjs": "040e5c6eb57759c52db91e3afe74cad04693a12a4d7da8ac66139f357f711976",
     "scripts/list-doc-anchors.mjs": "fe4d901d266dc9d93e8a405051b618210f17808cc10f29663d48ad55a13e253f",
@@ -1499,7 +1499,7 @@
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
     "scripts/run-rust-dev-host.mjs": "4f2e65268fe8302d51e43be84d9d00a022595c7143275bde6b045dd7f367de35",
     "scripts/run-test-canary.mjs": "ef25e2f8237ffefddbf707c68289c0fe00ee95bd10da6a51a80fd965b30c42ba",
-    "scripts/run-tests.mjs": "9c078b489772c7414664b6f1779a1c28e2d2da52277094b30c7a012b1279d2c9",
+    "scripts/run-tests.mjs": "873607cf381b4f44663153ba7a241fbabd2440ccf9ac562477b86b7edd9e6ed1",
     "scripts/stress-test-files.mjs": "1c9298587bae21b5971c2e1eba5effd3c2a0c85ba94372936fa5e0c1d70d4f4e",
     "scripts/test-ownership-lint.mjs": "1917bcc0ec0387e43d4e09dc3bc1e6a5923e30b4c3848cf480df9eb0c2c042e2",
     "scripts/test-proof-inventory.mjs": "fb8d24de073f628cd1cea540af8d39b55ec55d4199543ddf9cb062941a243e70",
@@ -1621,7 +1621,7 @@
     "src/runner/loop.mjs": "63c6e05d3f22bd14eed991cef303e830e30a8f666d39b33c29d6ec41b7303707",
     "src/runner/main-checkout-activity.mjs": "d6f7169033c1fbdd46280d2075700aeda87f447ecc6fdb2da516be6ca3c0011f",
     "src/runner/main-checkout-reset-guard.mjs": "24989beae13b117626bee3375c6266532cac9638156902d5b02feeb04bc2a610",
-    "src/runner/merge.mjs": "525eb5a94f47287f4019bbd165558fba30a1cd12efe3d9d41c146257df5077ef",
+    "src/runner/merge.mjs": "5c3a90935d3a0f11b7878912bfceb2a77c8ed56dfdcdee644ec8451c5bc8a68b",
     "src/runner/operation-capability.mjs": "09112f85fe94e2786d5f5a1d5cf1639e718ffe537413bb2a990185f6f5054a9f",
     "src/runner/operation-choice.mjs": "1a6a0bff1f17ab732ae345763759a12c19ef5bf6babfa38f970e47f7ff28dcbf",
     "src/runner/paths.mjs": "81afadcf35a2f9411b190e53897a79ea119ec6797908f8884a461640603c9d7d",
@@ -1629,7 +1629,7 @@
     "src/runner/promote-preflight.mjs": "26db2c2670fc445a4c170af18880ead88e13c4ff1545846b5c8cf760fbd34e54",
     "src/runner/prompt-templates.mjs": "fd027de3376fbdfe654f2a2b8599a384d88f9b5383a0161b0b9df7bca9de39b9",
     "src/runner/recovery.mjs": "b83d037274cbe72f56a2b141a0ab7be085eec8f3cc1dbfdb55116c7c426d29a9",
-    "src/runner/repo-locks.mjs": "90158e4dcc7c841369fa770854c15bdba0a1ba87cbc9afe07a2627f3275492a7",
+    "src/runner/repo-locks.mjs": "df580bad664e6517f44178d831e7055fd904594f42d084f48a88de9074b61b83",
     "src/runner/rigor.mjs": "f85eabe784dd24de1e2431f16cccecd6634da8a6ca6be128dc9a87a3c91258c0",
     "src/runner/root-affinity.mjs": "0e074df4c61d29f60a2ce43fb62830ec2a2eaebe0e1998fec0cbacb4cd15e871",
     "src/runner/stray-writes.mjs": "dc597eac4e667dddeef96a8adba939ab301da9d3ed276b3021312bde93307f78",
@@ -1766,7 +1766,7 @@
     "src/workflow/seats.mjs": "2784e5261e6d77d0a378ea1c431b904eae96f118f0eb858baeba8d2da989f488",
     "src/workflow/steps.mjs": "20e4aae949a5ec3483cc4c104953fcc390866198fde73b43d112a3a15f5eb272",
     "src/workflow/store.mjs": "91fbf26c7db7db2cf7ef52da45716cd6d171709c5ff23c90dfd5f67632332a3e",
-    "src/workflow/unit-handoff.mjs": "392a8b552e60644b8367cc3c63686b0652d08fd8e1effe428ec64ed5e83b28b9",
+    "src/workflow/unit-handoff.mjs": "2bf7d7f9a99eb701bd0494aefed722282349d3d909e5e0419ded4e0b5894417a",
     "src/workflow/units-source.mjs": "0441a2cd2c2cd8ae37d20b6b5bdd0988e919cb6652defe9a9c104a26f6b2dd4e",
     "scripts/lib/git-one-door-declarations.v1.json": "81255a361023e7f7e7992f3e311f570f815d50626352815b77ded93b5c2f572d"
   },
@@ -4794,6 +4794,14 @@
       "function": "versions"
     },
     {
+      "path": "src/git/worktree.mjs",
+      "line": 9,
+      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
+      "binary": "param loaderOptions",
+      "class": "uncalled-wrapper",
+      "function": "createGitWorktree"
+    },
+    {
       "path": "src/holder-lock/index.mjs",
       "line": 283,
       "spawn": "acquireHoldSync -> src/holder-lock/index.mjs:293",
@@ -4905,14 +4913,14 @@
     },
     {
       "path": "src/runner/merge.mjs",
-      "line": 962,
+      "line": 959,
       "spawn": "runInvariantChecks -> src/runner/goal-check.mjs:180",
       "binary": "(config door value (readConfig({ projectRoot: repoRoot, sections: ['invariantChecks'] }).value.invariantChecks?.commands))",
       "class": "configured-binary"
     },
     {
       "path": "src/runner/merge.mjs",
-      "line": 992,
+      "line": 989,
       "spawn": "runInvariantChecks -> src/runner/goal-check.mjs:180",
       "binary": "(config door value (readConfig({ projectRoot: repoRoot, sections: ['invariantChecks'] }).value.invariantChecks?.commands))",
       "class": "configured-binary"

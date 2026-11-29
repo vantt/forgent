@@ -40,7 +40,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { branchNameFor, branchExists, reclaimOrphanedCheckout, detectTrunk, inspectGit, resolveRefSha, checkoutPathForBranch, provisionDependencies, runWorktreeSetupCommands, createVerifyCheckout, removeWorktree, deleteBranchRef, gitWorktrees, realpathOrSelf } from './worktree.mjs';
+import { branchNameFor, branchExists, reclaimOrphanedCheckout, detectTrunk, inspectGit, resolveRefSha, checkoutPathForBranch, provisionDependencies, runWorktreeSetupCommands, createVerifyCheckout, createCheckout, removeWorktree, deleteBranchRef, gitWorktrees, realpathOrSelf } from './worktree.mjs';
 import { runGoalCheck, runInvariantChecks, invariantFailureAsCheck } from './goal-check.mjs';
 import { readConfig } from '../config/facade.mjs';
 import { normalizePath } from '../util/normalize-path.mjs';
@@ -57,7 +57,6 @@ import { createGitRecovery } from '../git/recovery.mjs';
 import { gitPortOptions } from '../git/inspect.mjs';
 import { createGitSync } from '../git/sync.mjs';
 import { nativeError } from '../git/native.mjs';
-import { createGitWorktree } from '../git/worktree.mjs';
 
 /** Wait budget for the target's merge slot and the main checkout when the caller gave no `--wait <ms>`:
  * waiting is the default, `--no-wait` (`lockWaitMs: 0`) is the opt-out. Other holders keep these locks
@@ -682,14 +681,13 @@ export async function performCatchUp(repoRoot, id, item, target, timeoutMs) {
     for (const p of merged) files.set(p, { path: p, bytes: mergedBytes.get(p) === null ? null : [...mergedBytes.get(p)] });
   }
   const options = gitPortOptions(repoRoot, { mutation: true });
-  const worktrees = createGitWorktree(options);
   let checkout = checkoutPathForBranch(repoRoot, ownBranch);
   const created = !checkout;
   if (!checkout) {
     const parent = path.join(fgosDirFromRoot(options.trustedMain), 'runtime', 'git-catchups');
     fs.mkdirSync(parent, { recursive: true });
     checkout = path.join(parent, crypto.randomUUID());
-    worktrees.create({ path: checkout, branch: ownBranch, base: resolveRefSha(repoRoot, ownBranch), operationId: crypto.randomUUID() });
+    createCheckout(repoRoot, { path: checkout, branch: ownBranch, base: resolveRefSha(repoRoot, ownBranch), provision: 'none' });
   }
   const custody = acquireSync(createLockScope('catchup-source'), 'dispatch-cwd', {
     fgosDir: fgosDirFromRoot(options.trustedMain), cwd: checkout,
@@ -739,8 +737,7 @@ export async function performCatchUp(repoRoot, id, item, target, timeoutMs) {
   } finally {
     if (created) {
       try {
-        const tip = resolveRefSha(checkout, 'HEAD');
-        worktrees.remove({ path: checkout, expectedTip: tip, deliveredTo: resolveRefSha(repoRoot, ownBranch), evidenceDigest: crypto.createHash('sha256').update(JSON.stringify({ operationId, tip })).digest('hex'), operationId: crypto.randomUUID() }, held);
+        removeWorktree(repoRoot, checkout, { deliveredTo: resolveRefSha(repoRoot, ownBranch), custody: custody.handle });
       } catch (err) {
         process.stderr.write(`fgos: catchup checkout retained at "${checkout}": ${err.message}\n`);
       }

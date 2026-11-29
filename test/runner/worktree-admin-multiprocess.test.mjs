@@ -8,8 +8,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createLockScope, probe } from '../../src/holder-lock/index.mjs';
-import { withMainCheckout, addWorktree, addWorktreeSync } from '../../src/runner/repo-locks.mjs';
-import { createClaimWorktree, createWorktree, removeWorktree } from '../../src/runner/worktree.mjs';
+import { withMainCheckout } from '../../src/runner/repo-locks.mjs';
+import { createCheckout, createClaimWorktree, createWorktree, removeWorktree } from '../../src/runner/worktree.mjs';
 import { createWorkflowWorktree } from '../../src/workflow/unit-handoff.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
@@ -18,7 +18,7 @@ import { HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
 // processes, with no checkpoint adapter anywhere.
 
 const skip = HOOK_TEST_SKIP;
-const REPO_LOCKS = fileURLToPath(new URL('../../src/runner/repo-locks.mjs', import.meta.url));
+const WORKTREE_DOOR = fileURLToPath(new URL('../../src/runner/worktree.mjs', import.meta.url));
 const HOLDER = fileURLToPath(new URL('../../src/holder-lock/index.mjs', import.meta.url));
 
 function tempRepo() {
@@ -35,10 +35,10 @@ function tempRepo() {
 function addingChild(root, base, tag, count, children) {
   const script = `
     import { createLockScope } from ${JSON.stringify(HOLDER)};
-    import { addWorktreeSync } from ${JSON.stringify(REPO_LOCKS)};
+    import { createCheckout } from ${JSON.stringify(WORKTREE_DOOR)};
     for (let i = 0; i < ${count}; i += 1) {
       const dir = ${JSON.stringify(base)} + '/${tag}-' + i;
-      addWorktreeSync(createLockScope('child'), ${JSON.stringify(root)}, ['-b', 'fgw/${tag}-' + i, dir], { waitMs: ${CHILD_WAIT_MS} });
+      createCheckout(${JSON.stringify(root)}, { path: dir, branch: 'fgw/${tag}-' + i, waitMs: ${CHILD_WAIT_MS}, scope: createLockScope('child') });
     }
   `;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -71,12 +71,12 @@ test(`8 processes adding worktrees for ${ROUNDS} rounds leave every worktree reg
   assert.equal(git('branch', '--list', 'fgw/*').stdout.trim().split('\n').length, 8 * ROUNDS);
 });
 
-test('a process holding main does not block addWorktree, and worktree-admin does not block main', { skip }, async () => {
+test('a process holding main does not block createCheckout, and worktree-admin does not block main', { skip }, async () => {
   const { root, fgosDir, git } = tempRepo();
   const mainHolder = await holdLockInChild('main-checkout', { fgosDir });
   try {
     const target = path.join(root, 'wt-while-main-held');
-    await addWorktree(createLockScope('add-while-main'), root, ['-b', 'fgw/a', target], { waitMs: 2000 });
+    createCheckout(root, { path: target, branch: 'fgw/a', waitMs: 2000, scope: createLockScope('add-while-main') });
     assert.equal(fs.existsSync(target), true);
     assert.equal(git('worktree', 'list').status, 0);
   } finally {
@@ -94,35 +94,14 @@ test('a process holding main does not block addWorktree, and worktree-admin does
   }
 });
 
-test('addWorktree while the scope holds main is a lock-order-violation, nothing is created', { skip }, async () => {
+test('createCheckout while the scope holds main is a lock-order-violation, nothing is created', { skip }, async () => {
   const { root, fgosDir } = tempRepo();
   const scope = createLockScope('holds-main');
   await withMainCheckout(scope, 'claim', async () => {
     const target = path.join(root, 'wt-under-main');
-    await assert.rejects(addWorktree(scope, root, ['-b', 'fgw/x', target]), (err) => err.code === 'lock-order-violation');
-    assert.throws(() => addWorktreeSync(scope, root, ['-b', 'fgw/y', target]), (err) => err.code === 'lock-order-violation');
+    assert.throws(() => createCheckout(root, { path: target, branch: 'fgw/y', scope }), (err) => err.code === 'lock-order-violation');
     assert.equal(fs.existsSync(target), false);
   }, { fgosDir });
-  assert.equal(probe('worktree-admin', { fgosDir }).result, 'free');
-});
-
-test('addWorktreeSync waits for a holder and fails with lock-held past waitMs', { skip }, async () => {
-  const { root, fgosDir } = tempRepo();
-  const holder = await holdLockInChild('worktree-admin', { fgosDir });
-  try {
-    const target = path.join(root, 'wt-blocked');
-    assert.throws(
-      () => addWorktreeSync(createLockScope('sync-blocked'), root, ['-b', 'fgw/b', target], { waitMs: 200 }),
-      (err) => err.code === 'lock-held' && err.timedOut === true && err.holders.includes(holder.child.pid),
-    );
-    assert.equal(fs.existsSync(target), false);
-  } finally {
-    holder.child.kill('SIGKILL');
-    await holder.exited;
-  }
-  const target = path.join(root, 'wt-after');
-  addWorktreeSync(createLockScope('sync-after'), root, ['-b', 'fgw/c', target], { waitMs: 2000 });
-  assert.equal(fs.existsSync(target), true);
   assert.equal(probe('worktree-admin', { fgosDir }).result, 'free');
 });
 

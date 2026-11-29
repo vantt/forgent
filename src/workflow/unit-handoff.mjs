@@ -9,8 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createGitInspect, gitPortOptions } from '../git/inspect.mjs';
-import { createWorktreeCheckoutSync } from '../runner/repo-locks.mjs';
-import { removeWorktree, deleteBranchRef } from '../runner/worktree.mjs';
+import { createCheckout, removeWorktree, deleteBranchRef } from '../runner/worktree.mjs';
 
 import { RunnerConfigError, worktreeAdminScopeName, unitRunFacts, foldRunSetting, seatKeyOf, anonymousInputName, reportDigest, handoffRef, executionVocabulary } from '../native/execution-door.mjs';
 import { createLockScope } from '../holder-lock/index.mjs';
@@ -338,9 +337,8 @@ export function resolveIntegrationTarget({ repoRoot } = {}) {
 export function createWorkflowWorktree({ repoRoot, branch, baseRef = 'HEAD', worktreeDir }) {
   if (!repoRoot || !branch) throw new RunnerConfigError('createWorkflowWorktree requires repoRoot and branch');
   const worktreePath = path.resolve(worktreeDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-wf-wt-')));
-  const inspect = workflowInspect(repoRoot);
-  const existing = inspect.resolveRef({ name: `refs/heads/${branch}` });
-  createWorktreeCheckoutSync(createLockScope(worktreeAdminScopeName()), repoRoot, { path: worktreePath, branch, base: existing.kind === 'direct' ? existing.oid : baseRef }, { inspect });
+  const existing = workflowInspect(repoRoot).resolveRef({ name: `refs/heads/${branch}` });
+  createCheckout(repoRoot, { path: worktreePath, branch, base: existing.kind === 'direct' ? existing.oid : baseRef, provision: 'none', scope: createLockScope(worktreeAdminScopeName()) });
   return { worktreePath: fs.realpathSync(worktreePath), branch };
 }
 

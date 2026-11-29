@@ -28,7 +28,7 @@ import { activateGitFixture } from './worktree-native-fixture.helper.mjs';
 import { resolveFgosFile, FGOS_FILE } from '../../src/util/fgos-file-registry.mjs';
 import { createLockScope, probe } from '../../src/holder-lock/index.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
-import { withMainCheckout, withWorktreeAdmin } from '../../src/runner/repo-locks.mjs';
+import { withMainCheckout } from '../../src/runner/repo-locks.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 
 // Every test here creates its own disposable git repo (mirrors
