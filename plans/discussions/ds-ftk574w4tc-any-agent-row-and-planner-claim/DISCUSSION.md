@@ -1,25 +1,50 @@
 ---
 id: ds-ftk574w4tc
 title: "Any head creates its own backlog row through one door; a settled discussion's planner is claimed on origin before it starts"
-status: open
+status: settled
 source:
   - p-f75u7xnkp5
   - p-w2ixr4lyqh
 created: 2026-11-28
 ---
 
-discussion: open
+discussion: settled
+
+## Hand-off to the planner
+
+- **Outcome.** (1) Every head records a backlog row itself through one host verb, `fgos backlog add`, with no mail
+  to the secretary: id minted, row file written and checked, near duplicate refused, one file landed, index regenerated
+  by the land door in the same commit (D1-D5). (2) A settled discussion's planner is started only after its claim
+  (`planner`, `host`) reached origin, so exactly one machine plans one topic (D6-D8).
+- **Constraints.**
+  - Owning components: the portfolio wiring (`apps/fgos/src/wiring/portfolio.rs`, contract
+    `portfolio/backlog-item.schema.v1`) for the row door; `admission` (`fgos authority locate`) and the paths land in
+    `packages/supervision/rust/src/land.rs` for the planner claim. No new component or decision kind.
+  - Reuse, do not copy: `create_item` / `format_backlog_item` / `check_body_sections`, `fgos identity mint backlog`,
+    the context engine's `nearest` check, and plan 261127-1535's rejection-undo admission commit. No new lock and no
+    new push mechanism (L10, RUL104).
+  - One door for creation (L10): supervisor and secretary create rows through `backlog add` too; their
+    `session write` on `plans/backlog/*` stays only for edits.
+  - Text from the caller is untrusted input: passed as one file, never spliced into a shell; `createdBy` comes from
+    the request envelope only.
+  - The only grant change is one `backlog add` row in the base `head` persona of
+    `packages/session-host/contracts/head-permissions.v1.json`.
+- **Non-goals.** Editing or closing rows through the new door; rows from unit workers (RUL45 discovery reports stay
+  their path); an agent raising a row above P1; the plan inheriting the planning machine as its `host` (admission
+  stays as plan 261127-1535 decided); taking over a gone planner's claim automatically.
+- **Acceptance criteria.** §7, `#task-backlog-add` criteria 1-7 and `#task-planner-claim` criteria 1-5, with the
+  `[core]` / `[debt-ok]` marks approved by the owner (q-qohzndl7cb, option A).
+- **Open points.** None.
+- **Sources.** p-f75u7xnkp5, p-w2ixr4lyqh; owner answer A to q-qohzndl7cb (shaper chat, 2026-11-29).
+- **Split.** Two independent tasks; they may be one plan with two parallel phases or two plans (planner's choice).
 
 ## 1. Trạng thái hiện tại
 
-Round 1 (2026-11-28, shaper). Two backlog rows, one discussion, two independent tasks:
-`#task-backlog-add` (p-f75u7xnkp5) and `#task-planner-claim` (p-w2ixr4lyqh). Scout done (§3 cites the code). The
-shape of both is proposed in §6 with `[core]` / `[debt-ok]` marks on every criterion in §7.
-
-Settled: nothing yet (no D-ID; a point needs more than one round).
-Open, waiting on the owner: **q-qohzndl7cb** — approve the proposed shape and marks, and pick the near-duplicate
-behaviour when the search is unavailable (§3 rows O1, O2). Nothing else is blocked: the two tasks do not depend on
-each other.
+Round 2 (2026-11-29). **Settled.** The owner answered A to q-qohzndl7cb in the shaper chat: the shape proposed in
+round 1 (P1-P8) holds unchanged, the `[core]` / `[debt-ok]` marks in §7 are approved, and when the near-duplicate
+search is unavailable the row is created with a `dup-check-skipped` warning. Recorded as D1-D8 (§4). No open point.
+Two independent tasks, `#task-backlog-add` (p-f75u7xnkp5) and `#task-planner-claim` (p-w2ixr4lyqh), handed to a
+planner.
 
 ## 2. Mục tiêu & đề bài
 
@@ -48,31 +73,41 @@ the same "origin is the lock" mechanism, so a second machine sees the claim and 
 | C7 | The planner-start guard today is local only: "unless a plan's `source` already names the discussion or that planner is live" — live means live on this machine | clear | `core/skills/fgos-supervisor/SKILL.md:121`; spec line 178, PS-23 |
 | C8 | Placement mechanism to reuse: one `land --paths` commit that reaches origin or is undone; the loser restores its bytes and reads the winner's claim; Identity machine id, never a hostname | clear | plan 261127-1535 (done), spec line 74 |
 | C9 | Owning components: `admission` (authority locate score 3001) for the planner claim; the row door has no strong owner row (best: contract `portfolio/backlog-item.schema.v1`) — it is a portfolio write, wired in `apps/fgos/src/wiring/portfolio.rs` | clear | `fgos authority locate`, 2026-11-28 |
-| P1 | Row door name and shape: `fgos backlog add --input <file\|->` (JSON: title, why, doneWhen, notes, area, priority); the door mints the id, stamps `created` (today, UTC) and `createdBy` (from the request envelope, never from the caller's text), writes `status: proposed`, checks, lands `--paths` that one file | proposed | §6 |
-| P2 | One door for creation (design principle 1, L10): supervisor and secretary also create through `backlog add`; their `session write` on `plans/backlog/*` stays for edits only | proposed | C3 |
-| P3 | Priority: any persona advises P1-P3; P0 is accepted only from the secretary (who relays the owner) and is refused `priority-owner-only` from everyone else | proposed | row text "nobody but the owner raises a row above P1" |
-| P4 | Untrusted input and caps: text is data passed as one file to the host, never into a shell; title ≤ 200 chars, each section ≤ 8 KiB, file ≤ 24 KiB; all three sections non-empty | proposed | rule untrusted-input; RUL45 caps |
-| P5 | Near-duplicate corpus: rows not `done`/`withdrawn`, scored by the same `nearest` engine and threshold as rules; a refusal names the nearest row and says "extend it with session write / mail its owner" | proposed | C5 |
-| P6 | Planner claim record: the settled `DISCUSSION.md` gets frontmatter `planner: <head name>` and `host: <machine id>`, written by the supervisor in one `land --paths` commit **before** `session start planner`; the commit reaches origin or is undone (C8) | proposed | §6; the discussion is already settled and final, so only frontmatter is added, never the marker |
-| P7 | Who honours the claim: a supervisor never starts a planner for a discussion whose `host` is another machine (`held-other-machine:<host>`), and on its own machine only when no planner is live (existing guard). A claim whose planner is gone is never taken over automatically; it is raised, and the secretary or supervisor changes `host` by hand (same as `host-unnamed`) | proposed | C7, C8 |
-| P8 | The plan the planner writes does **not** inherit the planning host: admission stays as 1535 decided (unpinned plan, first push wins). "Do not admit the same topic" is met because only one plan is written | proposed | 1535 criterion 6, non-goal "forcing every plan to name a machine" |
-| O1 | Near-duplicate when the search is unavailable (no model, pkm broken): refuse like the rule writer, or create with a warning | open, **q-qohzndl7cb** | C5; machines without the embedding model exist (q-okdzvolti3) |
-| O2 | Owner approval of the proposed shape (P1-P8) and the `[core]`/`[debt-ok]` marks in §7 | open, **q-qohzndl7cb** | ready-plan-runs-unattended: marks are the owner's |
+| P1 | Row door name and shape: `fgos backlog add --input <file\|->` (JSON: title, why, doneWhen, notes, area, priority); the door mints the id, stamps `created` (today, UTC) and `createdBy` (from the request envelope, never from the caller's text), writes `status: proposed`, checks, lands `--paths` that one file | settled (D1) | §6 |
+| P2 | One door for creation (design principle 1, L10): supervisor and secretary also create through `backlog add`; their `session write` on `plans/backlog/*` stays for edits only | settled (D2) | C3 |
+| P3 | Priority: any persona advises P1-P3; P0 is accepted only from the secretary (who relays the owner) and is refused `priority-owner-only` from everyone else | settled (D3) | row text "nobody but the owner raises a row above P1" |
+| P4 | Untrusted input and caps: text is data passed as one file to the host, never into a shell; title ≤ 200 chars, each section ≤ 8 KiB, file ≤ 24 KiB; all three sections non-empty | settled (D4) | rule untrusted-input; RUL45 caps |
+| P5 | Near-duplicate corpus: rows not `done`/`withdrawn`, scored by the same `nearest` engine and threshold as rules; a refusal names the nearest row and says "extend it with session write / mail its owner" | settled (D5) | C5 |
+| P6 | Planner claim record: the settled `DISCUSSION.md` gets frontmatter `planner: <head name>` and `host: <machine id>`, written by the supervisor in one `land --paths` commit **before** `session start planner`; the commit reaches origin or is undone (C8) | settled (D6) | §6; the discussion is already settled and final, so only frontmatter is added, never the marker |
+| P7 | Who honours the claim: a supervisor never starts a planner for a discussion whose `host` is another machine (`held-other-machine:<host>`), and on its own machine only when no planner is live (existing guard). A claim whose planner is gone is never taken over automatically; it is raised, and the secretary or supervisor changes `host` by hand (same as `host-unnamed`) | settled (D7) | C7, C8 |
+| P8 | The plan the planner writes does **not** inherit the planning host: admission stays as 1535 decided (unpinned plan, first push wins). "Do not admit the same topic" is met because only one plan is written | settled (D8) | 1535 criterion 6, non-goal "forcing every plan to name a machine" |
+| O1 | Near-duplicate when the search is unavailable (no model, pkm broken): refuse like the rule writer, or create with a warning | settled (D5), owner A on q-qohzndl7cb | C5; machines without the embedding model exist (q-okdzvolti3) |
+| O2 | Owner approval of the proposed shape (P1-P8) and the `[core]`/`[debt-ok]` marks in §7 | settled, owner A on q-qohzndl7cb | ready-plan-runs-unattended: marks are the owner's |
 
 ## 4. Quyết định đã chốt
 
 | D-ID | Decision | Date | Source |
 |---|---|---|---|
+| D1 | One host verb `fgos backlog add --input <file\|->` in the base `head` persona creates a row end to end: caps and checks the text, near-duplicate check, `fgos identity mint backlog`, `create_item` with `status: proposed`, `created` = today and `createdBy` from the envelope, then `land --paths` of that one file | 2026-11-29 | P1; owner A, q-qohzndl7cb |
+| D2 | Creation has one door for every persona; supervisor and secretary keep `session write` on `plans/backlog/*` for edits only | 2026-11-29 | P2; owner A |
+| D3 | Priority is the creator's advice, P1-P3; P0 only from the secretary (relaying the owner), else refused `priority-owner-only` | 2026-11-29 | P3; owner A |
+| D4 | Caps: title ≤ 200 chars, each section ≤ 8 KiB, file ≤ 24 KiB; three non-empty sections; text never reaches a shell | 2026-11-29 | P4; owner A |
+| D5 | Near duplicate: same `nearest` engine and threshold as the rule writer over rows not `done`/`withdrawn`, refusal names the row; when the search is unavailable the row is created and the answer carries a `dup-check-skipped` warning (the secretary sweeps those) | 2026-11-29 | P5, O1; owner A |
+| D6 | Before `session start planner`, the supervisor lands `planner` and `host` (Identity machine id) in the settled discussion's frontmatter in one `land --paths` commit that reaches origin or is undone; marker and body untouched | 2026-11-29 | P6; owner A |
+| D7 | A discussion claimed by another machine gets no planner here (`held-other-machine:<host>`); a gone planner's claim is raised, never taken over; a person changes `host` | 2026-11-29 | P7; owner A |
+| D8 | The plan does not inherit the planning host; admission stays as plan 261127-1535 decided | 2026-11-29 | P8; owner A |
 
 ## 5. Q&A log
 
 - 2026-11-28 ~13:00 (shaper, round 1). Opened from backlog rows p-f75u7xnkp5 and p-w2ixr4lyqh. Scouted the row
   writer, the head permission table, the rule writer's near-duplicate check, the discussion source and plan 1535's
   placement rules (§3 C1-C9). Proposed P1-P8; asked the owner one batched question (O1, O2).
+- 2026-11-29 (owner, shaper chat). Answer to q-qohzndl7cb: "A" — approve shape and marks; dup search down = create
+  with warning. P1-P8 held unchanged across rounds 1-2; minted D1-D8; discussion settled.
 
 ## 6. Thiết kế đã chốt {#design}
 
-*Proposed, not settled: waiting on q-qohzndl7cb.*
+*Settled 2026-11-29 (D1-D8).*
 
 **Row door.** `fgos backlog add --input <file|->` is one host verb in the base `head` persona, so every head
 (secretary, supervisor, lead, planner, shaper, and any later persona) may call it through its request socket,
@@ -80,7 +115,7 @@ confined or not. The caller hands over its text as one JSON file (title, why, do
 priority). On the host the door: (1) caps and checks the text (sizes, three non-empty sections, one title, priority
 P1-P3, or P0 from the secretary only); (2) runs the near-duplicate check against every row not `done` or
 `withdrawn`, with the engine and threshold the rule writer uses, and refuses `near-duplicate` naming the row to
-extend; (3) mints the id with `fgos identity mint backlog`; (4) writes the file with the existing `create_item`,
+extend (when the search is unavailable it creates the row and warns `dup-check-skipped`); (3) mints the id with `fgos identity mint backlog`; (4) writes the file with the existing `create_item`,
 stamping `status: proposed`, `created` (today) and `createdBy` (the caller's role and handle from the envelope);
 (5) lands that one path with `land --paths`, and the land door regenerates the index in the same commit. The answer
 is the id and the commit, or one refusal code. Creation has one door for every persona; editing a row's status or
@@ -114,12 +149,13 @@ sequenceDiagram
 
 ### Any head creates a backlog row through one door {#task-backlog-add}
 
-- Goal: p-f75u7xnkp5. §6 "Row door". Proposals P1-P5, open O1.
-- Acceptance criteria (proposed marks):
+- Goal: p-f75u7xnkp5. §6 "Row door". D1-D5.
+- Acceptance criteria (marks approved by the owner, q-qohzndl7cb):
   1. `[core]` `fgos backlog add` exists as a `head` row (every persona) and creates, checks and lands one row file;
      the index changes in the same commit; the `created` default bug (C1) is gone.
   2. `[core]` Refusals: missing or empty section, over-cap text, status other than `proposed`, P0 from a
-     non-secretary, near duplicate (naming the row); each with its own code.
+     non-secretary, near duplicate (naming the row); each with its own code. With the search unavailable the row is
+     created and the answer carries `dup-check-skipped`.
   3. `[core]` `createdBy` comes from the envelope, never the caller's text; the text never reaches a shell.
   4. `[core]` A test shows a confined head (shaper or lead) creating a row without the secretary.
   5. `[core]` Supervisor and secretary create rows through the same door; their skills stop telling them to write
@@ -134,8 +170,8 @@ sequenceDiagram
 
 ### A settled discussion's planner is claimed on origin first {#task-planner-claim}
 
-- Goal: p-w2ixr4lyqh. §6 "Planner claim". Proposals P6-P8.
-- Acceptance criteria (proposed marks):
+- Goal: p-w2ixr4lyqh. §6 "Planner claim". D6-D8.
+- Acceptance criteria (marks approved by the owner, q-qohzndl7cb):
   1. `[core]` Before `session start planner`, one `land --paths` commit writes `planner` and `host` into the settled
      discussion's frontmatter; it reaches origin or is undone.
   2. `[core]` Two clones of one bare remote handling the same `discussion-settled` end with one claim on origin and
