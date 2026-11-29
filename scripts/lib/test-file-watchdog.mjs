@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { worktreeRegistrationsUnder } from './git-dir-layout.mjs';
-import { pruneMissingCheckouts } from './git-ports.mjs';
+import { pruneGoneCheckouts } from './git-ports.mjs';
 import { judge, observe, scan, signalByIdentity } from '../../src/native/process-identity.mjs';
 import { stopProcessesInside } from '../../src/native/stop-processes-inside.mjs';
 
@@ -125,7 +125,7 @@ export function reapRunDirs(dirs, { repo = null, prune = undefined } = {}) {
   for (const dir of dirs) {
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
   }
-  return registrations.length ? pruneMissingCheckouts(repo, registrations, { prune }) : [];
+  return registrations.length ? pruneGoneCheckouts(repo, registrations, { prune }) : [];
 }
 
 function snapshot() {

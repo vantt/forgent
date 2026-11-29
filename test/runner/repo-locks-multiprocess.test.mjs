@@ -1,14 +1,13 @@
 import '../helpers/process-tmp-root.mjs';
-import { activateGitFixture } from './worktree-native-fixture.helper.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createLockScope, probe, HolderLockError } from '../../src/holder-lock/index.mjs';
-import { withMainCheckout, addWorktree } from '../../src/runner/repo-locks.mjs';
+import { withMainCheckout } from '../../src/runner/repo-locks.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
 
@@ -90,21 +89,4 @@ test('the handle is released when fn throws', { skip }, async () => {
   const { fgosDir } = tempProject();
   await assert.rejects(withMainCheckout(createLockScope('thrower'), 'boom', () => { throw new Error('boom'); }, { fgosDir }), /boom/);
   assert.equal(probe('main-checkout', { fgosDir }).result, 'free');
-});
-
-test('addWorktree runs git worktree add under the worktree-admin lock', { skip }, async () => {
-  const { root, fgosDir } = tempProject();
-  const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-  git('init', '-q', '-b', 'main');
-  git('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'seed');
-  activateGitFixture(root);
-  const holder = await holdLockInChild('worktree-admin', { fgosDir });
-  const target = path.join(root, 'wt');
-  await assert.rejects(addWorktree(createLockScope('wt-blocked'), root, ['-b', 'fgw/wt', target]), (err) => err.code === 'lock-held');
-  assert.equal(fs.existsSync(target), false);
-  holder.child.kill('SIGKILL');
-  await holder.exited;
-  await addWorktree(createLockScope('wt'), root, ['-b', 'fgw/wt', target], { waitMs: 2000 });
-  assert.equal(fs.existsSync(target), true);
-  await assert.rejects(addWorktree(createLockScope('wt-bad'), root, ['-b', 'fgw/wt', target]), /git worktree add .* failed/);
 });

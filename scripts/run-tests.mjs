@@ -24,7 +24,7 @@ import { ensureOrtStatic } from './ort-static.mjs';
 import { CPU_LOG_ENV, readTestFileCpu, waitedCpuSeconds } from './lib/test-file-cpu.mjs';
 import { acquireFullSuiteQueue, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV } from './lib/full-suite-queue.mjs';
 import { configEntries, repositoryDirs, worktreeRegistrationsUnder } from './lib/git-dir-layout.mjs';
-import { pruneMissingCheckouts } from './lib/git-ports.mjs';
+import { pruneGoneCheckouts } from './lib/git-ports.mjs';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
 import { loadNativeAddon, nativeDoor } from '../src/native/door.mjs';
@@ -611,7 +611,7 @@ export function runSelectedTests(files, {
     }
     // A registration whose checkout went with the run's dirs blocks every later worktree add on this
     // machine; take it back now, as the stray processes above are stopped. The run still fails.
-    if (strayWorktrees.length) strayWorktrees = pruneMissingCheckouts(cwd, strayWorktrees, { env, prune: pruneCheckout });
+    if (strayWorktrees.length) strayWorktrees = pruneGoneCheckouts(cwd, strayWorktrees, { env, prune: pruneCheckout });
   }
 
   result.timedOut = timedOut;
