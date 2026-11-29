@@ -879,7 +879,7 @@ fn open_granted(
 }
 
 /// [`WRITE_VERB`] in full, in contract order: the argument and grant checks, the catch-up of the main checkout to its
-/// remote tip (`write-branch-ahead`, `write-busy`, `write-catch-up-refused`), the path has no uncommitted change
+/// remote tip (`write-branch-ahead`, `write-catch-up-refused`; a busy catch-up becomes a `lock-busy` ticket), the path has no uncommitted change
 /// (`write-path-dirty`), the base check (`write-base-stale`), the atomic write, then the publish; every refusal before the write leaves nothing written. A
 /// publish refusal is a reply that names it beside the bytes written, not a refusal of the request.
 fn write_and_publish(

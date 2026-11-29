@@ -1706,6 +1706,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "caller-not-under-gate",
             "footprint-change-refused",
             "land-branch-lead-only",
+            "lock-busy",
             "not-a-file",
             "path-invalid",
             "path-not-granted",
@@ -1731,7 +1732,6 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "verb-timeout",
             "write-base-stale",
             "write-branch-ahead",
-            "write-busy",
             "write-catch-up-refused",
             "write-failed",
             "write-outside-footprint",
@@ -2619,6 +2619,24 @@ fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a
             assert_eq!(fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(), "new\n");
         }
     }
+}
+
+/// The question answer's route child refuses `lock-busy` before it appends anything, so the ticket retries it:
+/// the first reply is a running ticket and the lock frees on the second call, which settles the ticket `done`.
+/// The ticket reader itself is proven by the busy write test.
+#[test]
+fn a_busy_questions_answer_answers_a_ticket_and_settles_done_once_the_lock_is_free() {
+    let body = r#"cat > /dev/null; n=$(cat "$OUT/n" 2>/dev/null || echo 0); echo $((n+1)) > "$OUT/n"; if [ "$n" -lt 1 ]; then echo '{"result":"error","code":"lock-busy","message":"held by pid 7"}'; exit 70; fi; echo '{"v":1,"protocol":1,"result":"done","data":{"answered":"q-1"}}'"#;
+    let served = serve("busy-answer", body, Ok(true), &[], Duration::from_secs(10));
+    let reply = request(
+        &served.socket,
+        &json!({"type":"REQUEST", "id":"a1", "verb":"questions answer", "args":{"id":"q-1", "answer":"yes"}}),
+    );
+    assert_eq!(reply["data"], json!({"ticket":"a1", "state":"running", "code":"lock-busy"}), "{reply}");
+    let ticket = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/secretary-miu/a1.json"));
+    assert_eq!(ticket["state"], "done", "{ticket}");
+    assert_eq!(ticket["result"]["answered"], "q-1", "{ticket}");
+    assert_eq!(fs::read_to_string(served.dir.join("n")).unwrap().trim(), "2");
 }
 
 #[test]
