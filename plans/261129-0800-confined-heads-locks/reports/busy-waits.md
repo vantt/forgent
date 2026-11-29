@@ -18,7 +18,7 @@ The first attempt's commit was cut off mid-edit, so every part was re-read. Veri
 | verb | where lock-busy comes from | before any effect? | retried by the head ticket |
 |---|---|---|---|
 | `session write` | `CatchUpRefusal::Busy` from the catch-up, mapped to `lock-busy` in `write_and_publish` before the clean check, the base check and the file install | yes (proved by the busy-write test: file still `old` while busy) | yes; the retry keeps the first blob base, so a file changed meanwhile ends `write-base-stale` and is never overwritten. A publish refusal after the install is never retried |
-| `questions answer` | the route child's own `lock-busy` line (`RouteRefused`), taken before the append | by construction (the append is the effect) | yes, but see the concern: no production code in this tree emits that code for it today, so the retry path is wired and proved with a stand-in route child only |
+| `questions answer` | none: its route never answers `lock-busy` (the refusal code is the last `[code]` of the question use case's message, `internal` for a store failure) | n/a | no: removed from the retried set; contract `busyTickets.verbs` is `["session write"]` |
 | `land` | `acquire_or_busy` in `packages/git/rust/src/land.rs`: merge slot at prepare (before the candidate exists), and at publish/recovery/cleanup paths after earlier steps | merge-slot at prepare yes; the later sites follow effects | no: land keeps its route-owned ticket (`startTicket`) and its own busy handling; the ticket runs the host verb once |
 | `supervisor widen` | same route-owned ticket (`widenVerb` -> `startTicket` in `src/session-host/head-request.mjs`) | not proved here | no |
 
@@ -27,16 +27,18 @@ The first attempt's commit was cut off mid-edit, so every part was re-read. Veri
 Every `.acquire(...).map_err(failure)` site in `packages/git/rust/src/land.rs` now goes through `acquire_or_busy`: held or
 timed-out gives `Busy` (`retryable: true`) with the holder in the diagnostic; any other acquire error stays a refusal.
 `rg "\.acquire\(" packages/git/rust/src/land.rs` shows only the helper's own call. The merge-slot and recovery tries of
-`push_land_candidate` recovery, `release_land_worktree` callers and `acknowledge_land` wait up to `BUSY_CEILING_MS`;
-the main-checkout tries keep their 5 s wait and now report `main-checkout-busy`.
+`push_land_candidate` recovery, `release_land_worktree` callers and `acknowledge_land` take an explicit wait: the cleanup
+after a delivered land and CLI recovery (`recover_land`, `acknowledge_land`) are zero-wait and leave a busy slot for a
+later `fgos git recover`; abandoning an attempt (`recover_land_within`, `acknowledge_land_within`) waits up to
+`BUSY_CEILING_MS` (15 min). The main-checkout tries keep their 5 s wait and now report `main-checkout-busy`.
 
 ## Abandon waits on a held slot (carry d)
 
-`Lander::abandon` in `packages/supervision/rust/src/land.rs` only calls `recover_land` and `acknowledge_land`, so the wait is
-in the Git door and `abandon` needed no source change. Owning proof (`packages/supervision/rust/tests/land.rs`):
-`abandoned_land_cleanup_waits_for_a_held_merge_slot_then_settles_and_releases_its_candidate` holds the slot, sees the
-cleanup wait (no refusal), releases it, and sees the cleanup settle and the candidate worktree and pins go. It runs the
-same two Git calls as `abandon` because `abandon` is private.
+`Lander::abandon` in `packages/supervision/rust/src/land.rs` passes `fgos_holder_lock::BUSY_CEILING_MS` to
+`recover_land_within` and `acknowledge_land_within`. Owning proof (`packages/supervision/rust/tests/land.rs`):
+`an_abandoned_land_waits_for_a_merge_slot_held_by_another_land_then_settles_and_frees_its_candidate` runs the real
+`land` with a failing gate, has another land take the merge slot while the gate runs and keep it 1.5 s after the gate
+fails, and asserts the land returned `land-gate-failed` only after the slot was released, with one worktree and no pins left.
 
 ## projectRoot fallback (carry b)
 
@@ -52,14 +54,18 @@ relative, numeric and empty root (each builds a server). The contract and spec d
   behaviour moved to the ticket). Owners now: `a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base`
   (retry until the lock frees, settle `done`, frozen base) in `tests/head_request.rs`; "a non-busy refusal is not retried"
   is owned by the existing refusal tests there (`head_write_whose_catch_up_is_refused_is_refused_by_name_before_the_clean_check`)
-  plus `busy_detail`, which admits only `lock-busy`. Backoff doubling and the cap are no longer asserted by a test (the
-  schedule lives in `wait_busy`); that is the one assertion that has no owner and is named as a gap.
+  plus `busy_detail`, which admits only `lock-busy`. The ceiling and the backoff clock are the `BusyWait` parameter of the
+  head request `Config`; `a_busy_write_that_never_frees_settles_failed_with_the_last_holder_after_the_backed_off_schedule`
+  owns expiry and the schedule (pauses 500, 1000, 2000, 4000, then 2500 cut to the ceiling).
 - `a_held_worktree_admin_is_waited_out_or_answered_busy` (a step of the scene test) now asserts one attempt answers Busy
   naming `worktree-admin-held` with the checkout untouched, then that the next attempt catches up; it still proves the
   real Git boundary.
 - The `resource-busy` -> `write-busy` row of the catch-up refusal table in `head_request.rs` was removed: the `write-busy`
   behaviour is gone; the busy write test owns the replacement.
-- Added: `a_busy_questions_answer_answers_a_ticket_and_settles_done_once_the_lock_is_free`.
+- Retired: `a_busy_questions_answer_answers_a_ticket_and_settles_done_once_the_lock_is_free`: `questions answer` is no
+  longer retried (its route never answers `lock-busy`), so the behaviour was removed.
+- Replaced: `abandoned_land_cleanup_waits_for_a_held_merge_slot_...` by the real-`land` abandon test named above.
+- Added: the busy write expiry and backoff test named above.
 
 ## Verify (each run piped through tail)
 
@@ -74,6 +80,4 @@ relative, numeric and empty root (each builds a server). The contract and spec d
 ## Concerns
 
 - The holder-lock failure above needs a rerun with `env -u FGOS_STATE_ROOT`.
-- `questions answer` has no production emitter of `lock-busy` yet (the event-store append reports its own errors); the
-  ticket path is ready for it but unproved against real contention.
 - `fgos land` and `supervisor widen` are not covered by the head-ticket retry; their pre-effect proof was read from code only.

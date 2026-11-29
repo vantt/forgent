@@ -1250,15 +1250,17 @@ impl Lander<'_> {
     fn abandon(&self, session: fgos_git::LandSession, id: &str) -> Result<(), LandRefusal> {
         drop(session);
         let (git, repo, writer) = (self.ports.git, self.ports.repo, self.ports.writer);
-        git.recover_land(repo, vec![], writer, id)
+        let wait = fgos_holder_lock::BUSY_CEILING_MS;
+        git.recover_land_within(repo, vec![], writer, id, wait)
             .map_err(at("settle abandoned attempt"))?;
         let deferred = git
-            .acknowledge_land(
+            .acknowledge_land_within(
                 repo,
                 writer,
                 id,
                 "supervision-land-abandoned",
                 &wal::OsFileSystem,
+                wait,
             )
             .map_err(at("release abandoned attempt"))?;
         if deferred.is_empty() {

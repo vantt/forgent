@@ -24,8 +24,8 @@ use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
-    CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher, BIND_VERB,
-    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
+    BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher,
+    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -208,6 +208,7 @@ fn serve_config(
         role: "head:secretary-miu".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
         verb_timeout: timeout,
+        busy_wait: BusyWait::real(),
         holds_role: Box::new(move || {
             holds.clone().map_err(|code| HoldError {
                 code,
@@ -1952,8 +1953,12 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
         "head permission table",
     );
     for root in [Value::Null, json!("relative/project"), json!(42), json!("")] {
-        assert!(build(&|e| e["session"]["projectRoot"] = root.clone()).unwrap().is_some(),
-            "an unusable projectRoot falls back to cwd: {root}");
+        assert!(
+            build(&|e| e["session"]["projectRoot"] = root.clone())
+                .unwrap()
+                .is_some(),
+            "an unusable projectRoot falls back to cwd: {root}"
+        );
     }
     invalid(
         build(&|e| e["session"]["writes"] = json!("docs/backlog.md")),
@@ -2257,6 +2262,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         role: role.to_string(),
         writes: Vec::new(),
         verb_timeout: Duration::from_secs(5),
+        busy_wait: BusyWait::real(),
         holds_role: Box::new(move || identity_holds(&r1, role, "att-bind", Some(&g1))),
         pending_rotation: Box::new(|| Ok(None)),
         registered: Box::new(move || identity_registered(&r2, "att-bind", Some(&g2))),
@@ -2564,25 +2570,43 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
 fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
     for stale in [false, true] {
         let module = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../src/session-host/head-request.mjs").canonicalize().unwrap();
+            .join("../../../src/session-host/head-request.mjs")
+            .canonicalize()
+            .unwrap();
         let script = format!(
             "node --input-type=module -e 'import {{requestResult}} from \"{}\"; const data = await requestResult({{projectRoot:process.env.OUT,role:\"head:secretary-miu\",id:\"w1\"}}); console.log(JSON.stringify({{result:\"done\",data}}));' 2> \"$OUT/node-error\"", 
             module.display()
         );
         let served = serve_config(
-            if stale { "busy-write-stale" } else { "busy-write-done" },
-            &script, Ok(true), Identity::default(), &[], Duration::from_secs(30),
+            if stale {
+                "busy-write-stale"
+            } else {
+                "busy-write-done"
+            },
+            &script,
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(30),
             |mut cfg| {
-                cfg.env.insert("PATH".into(), std::env::var("PATH").unwrap());
+                cfg.env
+                    .insert("PATH".into(), std::env::var("PATH").unwrap());
                 cfg.catch_up = Box::new(|root| {
                     let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
                     let params = BTreeMap::from([
-                        ("fgosDir".into(), root.join(".fgos").to_string_lossy().into_owned()),
+                        (
+                            "fgosDir".into(),
+                            root.join(".fgos").to_string_lossy().into_owned(),
+                        ),
                         ("ref".into(), "refs%2Fheads%2Fmain".into()),
                     ]);
-                    scope.acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
+                    scope
+                        .acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
                         .map(|_| ())
-                        .map_err(|e| CatchUpRefusal::Busy { code: "merge-slot-busy".into(), detail: e.to_string() })
+                        .map_err(|e| CatchUpRefusal::Busy {
+                            code: "merge-slot-busy".into(),
+                            detail: e.to_string(),
+                        })
                 });
                 cfg
             },
@@ -2591,52 +2615,157 @@ fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a
         fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
         let mut holder = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
         let params = BTreeMap::from([
-            ("fgosDir".into(), served.dir.join(".fgos").to_string_lossy().into_owned()),
+            (
+                "fgosDir".into(),
+                served.dir.join(".fgos").to_string_lossy().into_owned(),
+            ),
             ("ref".into(), "refs%2Fheads%2Fmain".into()),
         ]);
-        holder.acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0)).unwrap();
-        let reply = request(&served.socket, &json!({"type":"REQUEST", "id":"w1", "verb":WRITE_VERB,
-            "args":{"path":"docs/backlog.md", "content":"new\n"}}));
-        assert_eq!(reply["data"], json!({"ticket":"w1", "state":"running", "code":"lock-busy"}), "{reply}");
-        assert_eq!(fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(), "old\n");
-        let running: Value = serde_json::from_str(&fs::read_to_string(served.dir.join(".fgos/runtime/head-tickets/secretary-miu/w1.json")).unwrap()).unwrap();
+        holder
+            .acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
+            .unwrap();
+        let reply = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"w1", "verb":WRITE_VERB,
+            "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+        );
+        assert_eq!(
+            reply["data"],
+            json!({"ticket":"w1", "state":"running", "code":"lock-busy"}),
+            "{reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+            "old\n"
+        );
+        let running: Value = serde_json::from_str(
+            &fs::read_to_string(
+                served
+                    .dir
+                    .join(".fgos/runtime/head-tickets/secretary-miu/w1.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
         assert_eq!(running["state"], "running");
         assert_eq!(running["code"], "lock-busy");
         assert!(running["message"].as_str().unwrap().contains("merge-slot"));
-        let available = request(&served.socket, &json!({"type":"REQUEST", "id":"can1", "verb":"can-i", "args":{"argv":["questions"]}}));
+        let available = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"can1", "verb":"can-i", "args":{"argv":["questions"]}}),
+        );
         assert_eq!(available["result"], "done", "{available}");
-        if stale { fs::write(served.dir.join("docs/backlog.md"), "newer\n").unwrap(); }
+        if stale {
+            fs::write(served.dir.join("docs/backlog.md"), "newer\n").unwrap();
+        }
         drop(holder);
-        let ticket = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/secretary-miu/w1.json"));
-        let read = request(&served.socket, &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}));
+        let ticket = settled_ticket(
+            &served
+                .dir
+                .join(".fgos/runtime/head-tickets/secretary-miu/w1.json"),
+        );
+        let read = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}),
+        );
         if stale {
             assert_eq!(ticket["code"], "write-base-stale", "{ticket}");
             assert_eq!(read["data"]["state"], "failed", "{read}");
-            assert_eq!(fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(), "newer\n");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+                "newer\n"
+            );
         } else {
             assert_eq!(ticket["state"], "done", "{ticket}");
             assert_eq!(read["data"]["result"]["commit"], "c0ffee", "{read}");
-            assert_eq!(fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(), "new\n");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+                "new\n"
+            );
         }
     }
 }
 
-/// The question answer's route child refuses `lock-busy` before it appends anything, so the ticket retries it:
-/// the first reply is a running ticket and the lock frees on the second call, which settles the ticket `done`.
-/// The ticket reader itself is proven by the busy write test.
+/// A holder that never goes away: with the clock and the ceiling passed in, the ticket settles `failed` with
+/// `lock-busy` and the last holder, and the pauses between attempts follow the doubling schedule up to the cap
+/// and are cut to what is left of the ceiling. Owns the backoff schedule and the expiry.
 #[test]
-fn a_busy_questions_answer_answers_a_ticket_and_settles_done_once_the_lock_is_free() {
-    let body = r#"cat > /dev/null; n=$(cat "$OUT/n" 2>/dev/null || echo 0); echo $((n+1)) > "$OUT/n"; if [ "$n" -lt 1 ]; then echo '{"result":"error","code":"lock-busy","message":"held by pid 7"}'; exit 70; fi; echo '{"v":1,"protocol":1,"result":"done","data":{"answered":"q-1"}}'"#;
-    let served = serve("busy-answer", body, Ok(true), &[], Duration::from_secs(10));
+fn a_busy_write_that_never_frees_settles_failed_with_the_last_holder_after_the_backed_off_schedule()
+{
+    let pauses = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let attempts = Arc::new(Mutex::new(0u32));
+    let served = serve_config(
+        "busy-expiry",
+        DONE_LINE,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(10),
+        |mut cfg| {
+            let base = Instant::now();
+            let elapsed = Arc::new(Mutex::new(Duration::ZERO));
+            let (now_elapsed, sleep_elapsed, sleep_pauses) =
+                (elapsed.clone(), elapsed, pauses.clone());
+            cfg.busy_wait = BusyWait {
+                ceiling: Duration::from_secs(10),
+                first_pause: Duration::from_millis(500),
+                max_pause: Duration::from_secs(4),
+                now: Box::new(move || base + *now_elapsed.lock().unwrap()),
+                sleep: Box::new(move |pause| {
+                    sleep_pauses.lock().unwrap().push(pause);
+                    *sleep_elapsed.lock().unwrap() += pause;
+                }),
+            };
+            let counted = attempts.clone();
+            cfg.catch_up = Box::new(move |_| {
+                let mut n = counted.lock().unwrap();
+                *n += 1;
+                Err(CatchUpRefusal::Busy {
+                    code: "merge-slot-busy".into(),
+                    detail: format!("held by attempt {n}"),
+                })
+            });
+            cfg
+        },
+    );
+    fs::create_dir_all(served.dir.join("docs")).unwrap();
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
     let reply = request(
         &served.socket,
-        &json!({"type":"REQUEST", "id":"a1", "verb":"questions answer", "args":{"id":"q-1", "answer":"yes"}}),
+        &json!({"type":"REQUEST", "id":"x1", "verb":WRITE_VERB,
+        "args":{"path":"docs/backlog.md", "content":"new\n"}}),
     );
-    assert_eq!(reply["data"], json!({"ticket":"a1", "state":"running", "code":"lock-busy"}), "{reply}");
-    let ticket = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/secretary-miu/a1.json"));
-    assert_eq!(ticket["state"], "done", "{ticket}");
-    assert_eq!(ticket["result"]["answered"], "q-1", "{ticket}");
-    assert_eq!(fs::read_to_string(served.dir.join("n")).unwrap().trim(), "2");
+    assert_eq!(
+        reply["data"],
+        json!({"ticket":"x1", "state":"running", "code":"lock-busy"}),
+        "{reply}"
+    );
+    let ticket = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/x1.json"),
+    );
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert_eq!(ticket["code"], "lock-busy", "{ticket}");
+    assert!(
+        ticket["message"]
+            .as_str()
+            .unwrap()
+            .contains("held by attempt 5"),
+        "{ticket}"
+    );
+    assert_eq!(*attempts.lock().unwrap(), 5);
+    let ms: Vec<u128> = pauses
+        .lock()
+        .unwrap()
+        .iter()
+        .map(Duration::as_millis)
+        .collect();
+    assert_eq!(ms, [500, 1000, 2000, 4000, 2500]);
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n"
+    );
 }
 
 #[test]

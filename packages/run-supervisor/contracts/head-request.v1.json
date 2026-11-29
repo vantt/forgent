@@ -239,8 +239,8 @@
     }
   },
   "busyTickets": {
-    "verbs": ["session write", "questions answer"],
-    "when": "only an explicit pre-effect lock-busy refusal; session write maps CatchUpRefusal::Busy to this code before installing content. A publish refusal after installation is never retried",
+    "verbs": ["session write"],
+    "when": "only an explicit pre-effect lock-busy refusal; session write maps CatchUpRefusal::Busy to this code before installing content. A publish refusal after installation is never retried. questions answer is not retried: its route emits no lock-busy",
     "reply": {"ticket": "request id", "state": "running", "code": "lock-busy"},
     "ceiling": "fgos_holder_lock::BUSY_CEILING_MS (900000 ms), one retry budget; backoff doubles from 500 ms to 4000 ms",
     "ticket": "the existing .fgos/runtime/head-tickets/<role>/<id>.json layout, runner the supervisor's process identity, code lock-busy and message the latest holder detail while running; request result reads done with result or failed with code and message",
@@ -288,7 +288,7 @@
     "not-a-file": "session write only: the granted path does not exist or is not a regular file (a granted directory is written in the sandbox, not here)",
     "caller-not-under-gate": "session write and session save: the connecting process is not the attempt's gate nor one of its descendants; detail is Identity's code (caller-not-under-head, head-not-live) or gate-unknown, peer-unknown",
     "write-branch-ahead": "session write only: the main checkout's branch has commits its remote lacks (an earlier write was committed but not pushed); nothing was written; detail names both tips",
-    "lock-busy": "a pre-effect lock refusal of session write or questions answer becomes a running busy ticket; the final failed ticket names lock-busy and the last holder detail when the ceiling expires",
+    "lock-busy": "a pre-effect lock refusal of session write becomes a running busy ticket; the final failed ticket names lock-busy and the last holder detail when the ceiling expires",
     "write-catch-up-refused": "session write only: the main checkout could not be fast-forwarded to its remote tip; nothing was written; detail is `<land refusal code>: <detail>`, e.g. main-checkout-catch-up-refused, resource-recovery-required, land-remote-outcome-unknown",
     "write-base-stale": "session write only: the file is not the content the write was based on (the request's base, else what the file held when the request arrived, which the catch-up may have moved); nothing was written; detail names the current and the given blob id; read the file again, redo the edit, write again",
     "write-path-dirty": "session write only: the path already has an uncommitted change in the main checkout; nothing was written",

@@ -1486,41 +1486,62 @@ fn a_paths_land_into_a_target_the_main_checkout_is_not_on_refuses() {
     assert_eq!(f.local_tip(), trunk_before);
 }
 
-/// The gate-failure proof owns abandon's outcome; this owns the actual Git cleanup
-/// sequence used by abandon when another land takes the slot after its session drops.
+/// The real `land` with a failing gate abandons its attempt: it settles the chain and frees the candidate.
+/// Another land takes the merge slot while the gate runs and keeps it for a good second after the gate has
+/// failed, so abandon has to wait for the slot; it settles only after the slot is released.
 #[test]
-fn abandoned_land_cleanup_waits_for_a_held_merge_slot_then_settles_and_releases_its_candidate() {
+fn an_abandoned_land_waits_for_a_merge_slot_held_by_another_land_then_settles_and_frees_its_candidate(
+) {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
     let f = Fixture::new();
     f.topic("topic", &[("b", "incoming\n")]);
-    let request = fgos_git::LandRequest {
-        source: git(&f.main, &["rev-parse", "refs/heads/topic"]),
-        target: f.local_tip(), destination: "refs/heads/trunk".into(),
-        message: "branch land".into(), squash: false, footprint: None, subtree: None, files: vec![],
-    };
-    let session = f.env.driver.prepare_land(&f.env.repo, vec![], &request, "fixture", "abandoned",
-        &fgos_git::wal::OsFileSystem, 0).unwrap();
-    let candidate = session.candidate().unwrap().worktree.clone();
-    drop(session);
-    let slot = f.env.driver.acquire_merge_slot(&f.env.repo,
-        &fgos_git::RefName::parse("refs/heads/trunk").unwrap(), 0).unwrap();
-    let (sent, received) = std::sync::mpsc::channel();
-    std::thread::scope(|scope| {
-        let cleanup = scope.spawn(|| {
-            // The same settle/release sequence as Lander::abandon, without its already-dropped session.
-            let result = f.env.driver.recover_land(&f.env.repo, vec![], "fixture", "abandoned")
-                .and_then(|_| f.env.driver.acknowledge_land(&f.env.repo, "fixture", "abandoned",
-                    "test-abandoned", &fgos_git::wal::OsFileSystem));
-            sent.send(result).unwrap();
+    let (ready, go) = (f.temp.join("gate-ready"), f.temp.join("gate-go"));
+    let gate_run = format!(
+        "touch {r}; while [ ! -f {g} ]; do sleep 0.05; done; exit 1",
+        r = ready.display(),
+        g = go.display()
+    );
+    let released_at = std::sync::Mutex::new(None::<Instant>);
+    let finished = AtomicBool::new(false);
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let started = Instant::now();
+            while !ready.exists() {
+                if finished.load(Ordering::SeqCst) || started.elapsed() > Duration::from_secs(60) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let slot = f
+                .env
+                .driver
+                .acquire_merge_slot(
+                    &f.env.repo,
+                    &fgos_git::RefName::parse("refs/heads/trunk").unwrap(),
+                    5_000,
+                )
+                .unwrap();
+            fs::write(&go, "go").unwrap();
+            std::thread::sleep(Duration::from_millis(1_500));
+            *released_at.lock().unwrap() = Some(Instant::now());
+            drop(slot);
         });
-        assert!(matches!(received.recv_timeout(std::time::Duration::from_millis(150)),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout)), "cleanup must wait, not refuse");
-        assert!(candidate.exists());
-        drop(slot);
-        let deferred = received.recv_timeout(std::time::Duration::from_secs(15)).unwrap().unwrap();
-        assert!(deferred.is_empty(), "{deferred:?}");
-        cleanup.join().unwrap();
+        let result = f.land(&branch("topic"), &config(vec![gate(&gate_run)]));
+        finished.store(true, Ordering::SeqCst);
+        result
     });
-    assert!(!candidate.exists());
+    let returned_at = Instant::now();
+    assert_eq!(result.unwrap_err().code, "land-gate-failed");
+    let released_at = released_at
+        .lock()
+        .unwrap()
+        .expect("the other land released the slot");
+    assert!(
+        returned_at >= released_at,
+        "abandon returned before the slot was released"
+    );
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
     assert!(pins(&f).is_empty());
 }
 
