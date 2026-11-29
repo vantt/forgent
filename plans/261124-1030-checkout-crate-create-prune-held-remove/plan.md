@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "The checkout crate creates at any branch, path and base, prunes a missing checkout and removes under a held custody handle; the four Node checkout copies move onto it"
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: b0fb7c69f052d78594e9de9fdd760d99b74b0505
+base: 78e49f83e880e6d0ea94d19aca749887f3d587ba
 footprint:
   - plans/261124-1030-checkout-crate-create-prune-held-remove/**
   - packages/execution/checkout/src/**
@@ -36,6 +36,8 @@ source:
   - plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md
   - plans/discussions/ds-pe5urfwk2i-checkout-crate-revalidate/DISCUSSION.md
 created: 2026-11-24
+lead: head:lead-forgent-261124-1030-checko-2c960
+host: fg-server2-jdp2bv
 ---
 
 # Checkout crate: create at branch/path/base, prune a missing checkout, remove under held custody
