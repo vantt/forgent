@@ -7,8 +7,6 @@ created: 2026-11-29
 source:
   - p-nwife3i4kc
   - p-fdkdy26tba
-  - plans/261124-1030-checkout-crate-create-prune-held-remove/plan.md
-  - plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md
 ---
 
 discussion: settled
