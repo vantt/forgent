@@ -45,7 +45,8 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    (git keys the worktree by it) and is named from the plan and phase: `<plan dir name>-p<NN>`. The branch is
    `<plan slug>/p<NN>`.
    A refusal: Rule: driver-discipline (in AGENTS.md; set in .fgos/instructions/effective/rules.json). A refused verb is reported in the plan file or with
-   `fgos questions ask`; never investigate it in the host's source.
+   `fgos questions ask`; never investigate it in the host's source. A lock refusal is neither of those: `lock-busy` is
+   read on its ticket and `lock-unavailable` is raised as coordination-help (Land refusals, below).
 2. Decide first (Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json); an `out-of-process` answer runs through
    `fgos run "<prompt naming the phase file>" [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths>`
    (only these flags pass), with `--writes` inside the plan footprint and `--provider` naming the executor `decide`
@@ -53,7 +54,8 @@ For each phase of the wave whose footprint is disjoint from the others in it:
 3. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 50). A failed ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind.
    Never end your turn while a `run` or `land` ticket of yours is `running`: nothing wakes you when it settles. Repeat
    `fgos request result <id> --wait 50` until it leaves `running`, then continue (review, land). If it is still
-   `running` after 12 waits, park the phase as an event naming the ticket id and that reason.
+   `running` after 18 waits, park the phase as an event naming the ticket id and that reason: a ticket may wait a
+   lock to the 15-minute busy ceiling (`BUSY_CEILING_MS`), which is 18 waits of 50 seconds.
 4. Review each result with a `code-reviewer` subagent on `git diff origin/main...HEAD` of the branch, with the phase
    file as the spec. Fix blocking findings through another unit (reusing the phase worktree).
 5. Land with `fgos land <branch> [--test <path>...]` (name the tests the phase file lists). After a successful branch
@@ -82,6 +84,8 @@ never SIGKILL a test run.
 | `land-outside-footprint` | the branch changed a path outside the footprint: fix the branch; if the path is needed to meet the plan's acceptance, widen it with `fgos supervisor widen` as above, never the owner |
 | `land-conflict-aborted` | rebase onto the trunk tip, resolve, land again |
 | `land-recovery-required` | raise it for the supervisor, which holds `fgos git recover` |
+| `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
+| `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen` as above; a change beyond approved acceptance criteria goes to the owner in the five-part form |
 
 ## Never

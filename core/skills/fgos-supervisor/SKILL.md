@@ -43,6 +43,14 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    woken again (nothing types into a live pane), so events queued behind it would be stranded. If `done` refuses,
    handle the events it names and call it again. On an empty queue it ends this session.
 
+## Lock refusals
+
+A `lock-busy` refusal means the request is waiting on its ticket, not broken: read it with
+`fgos request result <id> --wait 50` (a busy `session write` and a land waiting for the merge slot at its start
+wait up to the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means the lock cannot be
+taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan or head> --reason "lock-unavailable
+<lock>: <reason and cause>"`. Neither is ever an owner question.
+
 ## Admission judgement only
 
 The wake door admits ready plans in portfolio order, enforces `supervisor.maxLeads` and the lane ceiling, publishes
