@@ -2506,10 +2506,8 @@ fn wait_busy(
                         loggable_detail(&why)
                     ));
                     ticket["code"] = json!("verb-failed");
-                    ticket["message"] = json!(format!(
-                        "the retry panicked: {}",
-                        loggable_detail(&why)
-                    ));
+                    ticket["message"] =
+                        json!(format!("the retry panicked: {}", loggable_detail(&why)));
                 }
             }
             if let Err(e) = write_ticket(&file, &ticket, false) {
