@@ -228,6 +228,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-11-29 — Owner: "chỉ một engine thôi." D21.
 - 2026-11-29 — Owner: does the engine manage the item or the workflow; read the code on guide and workflow, improve, do not invent; the guide is the soul, the workflow the hardware. Read D-ADR0070, D-ADR0073, D-ADR0076, workflow spec §10, feature.yaml: §3 row 40.
 - 2026-11-29 — Owner confirmed the reading (one workflow file holds frame and soul; coding's soul part unread until cutover) and added: standardise component-authority along the way. §3 row 41.
+- 2026-11-29 — Owner asked what structure A was (row 32 said it was never written down). Recovered from the previous session's transcript (2026-11-28 09:17-09:21): the first council's option A, "one base set" (one generic machine status set for every domain; category fixed per status by the platform; domains and workTypes give names only; a new generic status only through a gate), chosen by all three seats over B (a set per domain, the machine reads only category) and C (shared spine, domain-defined middle). Every point of A is now carried by settled decisions: D9/D13 and §6 (one set, category fixed per status, `statusLabels` retired, G6 gate), D14/D17 (`paused`), D20 (`delivered` in `completed`; Retrospective and Cleanup as optional stages), `notBefore` as a fact (§6). One point of A was replaced: "domain words live at step" gave way to L20 (layer c is its own stored field). Item closed; nothing left to restate.
 
 ## 6. Thiết kế đã chốt {#design}
 
