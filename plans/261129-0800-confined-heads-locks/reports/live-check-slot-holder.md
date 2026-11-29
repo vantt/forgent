@@ -1,4 +1,4 @@
 # Live check slot holder
 
-Landed by the supervisor on 2026-11-29 to hold the merge slot while the probe lead writes (phase 7 step 4a).
-- second hold, landed while the probe lead writes
+Scratch file landed to hold the merge slot while the probe's write (`fgos land --paths reports/live-check.md`) runs
+at the same time (phase 7 step 4a). Kept as evidence per the plan's Cleanup section.
