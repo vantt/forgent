@@ -402,6 +402,34 @@ fn a_config_patch_changed_after_the_window_read_it_does_not_reach_the_host() {
     );
 }
 
+// No existing test checks the lead's friction record at this window boundary.
+#[test]
+fn a_leads_friction_record_is_forwarded_not_asked() {
+    let argv = json!([
+        "friction",
+        "record",
+        "--kind",
+        "bug",
+        "--layer",
+        "session-host",
+        "--error-class",
+        "request-refused",
+        "--detail",
+        "request was refused"
+    ]);
+    let mut expected: Vec<String> = argv
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_str().unwrap().to_owned())
+        .collect();
+    expected.push("--json".into());
+    assert_eq!(
+        run("lead", argv, Path::new("/p")).unwrap(),
+        Planned::Run(expected)
+    );
+}
+
 #[test]
 fn a_raise_names_only_the_coordination_event_kinds() {
     for persona in ["lead", "supervisor"] {
@@ -410,21 +438,27 @@ fn a_raise_names_only_the_coordination_event_kinds() {
             "coordination-handoff",
             "coordination-chore",
         ] {
-            assert!(run(
-                persona,
-                json!([
-                    "supervisor",
-                    "raise",
-                    "--kind",
-                    kind,
-                    "--ref",
-                    "plan:x",
-                    "--reason",
-                    "r"
-                ]),
-                Path::new("/p")
-            )
-            .is_ok());
+            let argv = json!([
+                "supervisor",
+                "raise",
+                "--kind",
+                kind,
+                "--ref",
+                "plan:x",
+                "--reason",
+                "r"
+            ]);
+            let mut expected: Vec<String> = argv
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|word| word.as_str().unwrap().to_owned())
+                .collect();
+            expected.push("--json".into());
+            assert_eq!(
+                run(persona, argv, Path::new("/p")).unwrap(),
+                Planned::Run(expected)
+            );
         }
         for kind in [
             "head-gone",

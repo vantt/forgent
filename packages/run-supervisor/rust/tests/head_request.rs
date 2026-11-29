@@ -202,6 +202,7 @@ fn serve_config(
         host_bin: script.to_string_lossy().into_owned(),
         request_host_bin: None,
         cwd: dir.clone(),
+        project_root: dir.clone(),
         env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
         persona: "secretary".to_string(),
         role: "head:secretary-miu".to_string(),
@@ -1481,6 +1482,160 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
     assert_eq!(fs::read_to_string(served.dir.join("argv")).unwrap(), before);
 }
 
+// The argv-window proof above uses a script host and cannot observe store admission or topology.
+// This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
+#[test]
+fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched() {
+    // Like the suite's harness artifacts, the host is built before the tests, never inside one.
+    let host = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("fgos");
+    assert!(
+        host.is_file(),
+        "build the host first: cargo build -p fgos --bin fgos"
+    );
+    for nested in [false, true] {
+        let served = serve(
+            if nested {
+                "forward-nested-project-store"
+            } else {
+                "forward-project-store"
+            },
+            DONE_LINE,
+            Ok(true),
+            &[],
+            Duration::from_secs(30),
+        );
+        let main = &served.dir;
+        commit_in(main);
+        fs::create_dir_all(main.join(".git/fgos/events/locks")).unwrap();
+        for path in [".git/fgos", ".git/fgos/events/locks"] {
+            fs::set_permissions(main.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let worktree = main.join("linked");
+        let added = std::process::Command::new("git")
+            .args(["worktree", "add", "-q", "--detach"])
+            .arg(&worktree)
+            .current_dir(main)
+            .output()
+            .unwrap();
+        assert!(
+            added.status.success(),
+            "{}",
+            String::from_utf8_lossy(&added.stderr)
+        );
+        fs::create_dir_all(worktree.join(".fgos/installation")).unwrap();
+        fs::write(
+            worktree.join(".fgos/installation/snapshot.json"),
+            "untouched\n",
+        )
+        .unwrap();
+        let project = if nested {
+            main.join("project")
+        } else {
+            main.clone()
+        };
+        fs::create_dir_all(project.join(".fgos")).unwrap();
+        if nested {
+            assert!(!main.join(".fgos").exists());
+        }
+        let state = main.join("state");
+        fgos_identity::machine::mint_here(&state).unwrap();
+        // Observe cwd at the real-host boundary: both nested and top-level projects share
+        // Git's event log, so the event alone cannot distinguish their invocation roots.
+        let launcher = main.join("real-host.sh");
+        fs::write(
+            &launcher,
+            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nexec \"$REAL_HOST\" \"$@\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+        let cwd_record = main.join("host-cwd");
+        // Exercise the real envelope reader, not a test-only root override.
+        let mut envelope = session_envelope(&worktree, &launcher);
+        envelope["session"]["projectRoot"] = json!(project);
+        envelope["session"]["role"] = json!("head:lead-store-proof");
+        envelope["session"]["persona"] = json!("lead");
+        envelope["steps"] = json!([{"env": {
+            "PATH": std::env::var("PATH").unwrap(), "HOME": main, "FGOS_STATE_ROOT": state,
+            "REAL_HOST": host, "CWD_RECORD": cwd_record
+        }}]);
+        register(&state, "att-own", &["head:lead-store-proof"]);
+        let (_, server) = HeadRequests::from_envelope(&envelope, main, &state, &no_publisher())
+            .unwrap()
+            .unwrap();
+        let socket = main.join("project.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let worktree = served.dir.join("linked");
+        let snapshot = worktree.join(".fgos");
+        let before = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(before.status.success());
+        assert!(
+            String::from_utf8_lossy(&before.stdout).contains("?? .fgos/installation/snapshot.json")
+        );
+        let client = std::thread::spawn(move || {
+            ask_argv(
+                &socket,
+                &[
+                    "supervisor",
+                    "raise",
+                    "--kind",
+                    "coordination-help",
+                    "--ref",
+                    "plan:store-proof",
+                    "--reason",
+                    "linked checkout needs coordination",
+                ],
+            )
+        });
+        while !client.is_finished() {
+            server.poll(&listener);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let reply = client.join().unwrap();
+        assert_eq!(reply["result"], "done", "nested={nested}: {reply}");
+        assert_eq!(
+            fs::read_to_string(&cwd_record).unwrap().trim(),
+            project.to_str().unwrap()
+        );
+        let events =
+            fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
+        assert!(events.contains("plan:store-proof"), "{events}");
+        assert!(
+            events.contains("linked checkout needs coordination"),
+            "{events}"
+        );
+        assert_eq!(
+            fs::read_to_string(snapshot.join("installation/snapshot.json")).unwrap(),
+            "untouched\n"
+        );
+        assert_eq!(fs::read_dir(&snapshot).unwrap().count(), 1);
+        assert_eq!(
+            fs::read_dir(snapshot.join("installation")).unwrap().count(),
+            1
+        );
+        let after = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(after.status.success());
+        assert_eq!(
+            before.stdout, after.stdout,
+            "the worktree snapshot must not change"
+        );
+    }
+}
+
 #[test]
 fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
     let served = serve_config(
@@ -1797,6 +1952,10 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
         "head permission table",
     );
     invalid(
+        build(&|e| e["session"]["projectRoot"] = json!("relative/project")),
+        "session.projectRoot must be absolute",
+    );
+    invalid(
         build(&|e| e["session"]["writes"] = json!("docs/backlog.md")),
         "session.writes is not an array",
     );
@@ -2092,6 +2251,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         host_bin: "/bin/false".into(),
         request_host_bin: None,
         cwd: dir.clone(),
+        project_root: dir.clone(),
         env: BTreeMap::new(),
         persona: "planner".to_string(),
         role: role.to_string(),
