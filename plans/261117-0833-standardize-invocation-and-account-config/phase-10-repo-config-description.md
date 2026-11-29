@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "Repo config: drop the stale xai description"
-status: ready
+status: done
 capability: code:implement
 ---
 
