@@ -1364,7 +1364,7 @@ for a in "$@"; do
 done
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 case "$cmd:$mode" in
-  push:after) REAL "$@" >/dev/null 2>&1; exit 1 ;;
+  push:after) REAL "$@" >/dev/null 2>&1; [ -f "$dir/after-push" ] && sh "$dir/after-push" >/dev/null 2>&1; exit 1 ;;
   push:before) : > "$dir/fault-ls-once"; exit 1 ;;
   push:unreadable) REAL "$@" >/dev/null 2>&1; : > "$dir/fault-ls-all"; exit 1 ;;
   ls-remote:*)
@@ -1395,6 +1395,103 @@ fn a_branch_land_whose_push_answer_is_lost_after_the_remote_moved_settles_as_del
     assert_ne!(f.remote_tip(), before);
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(pins(&f), "", "no pending Land and no kept candidate");
+}
+
+/// Runs `script` right after the next lost-answer push reached the remote, to move the remote on.
+fn after_push(f: &Fixture, script: &str) {
+    fs::write(f.temp.join("after-push"), script).unwrap();
+}
+
+/// A commit on top of the remote trunk, pushed from the other clone; `fetch` also brings it into
+/// the main checkout so that repository knows the object.
+fn descendant_script(f: &Fixture, fetch: bool) -> String {
+    let mut s = format!(
+        "set -e\ngit -C {o} pull -q --ff-only origin trunk\necho more > {o}/d\ngit -C {o} add d\ngit -C {o} commit -qm more\ngit -C {o} push -q origin trunk\n",
+        o = f.other.display()
+    );
+    if fetch {
+        s.push_str(&format!(
+            "git -C {} fetch -q origin trunk\n",
+            f.main.display()
+        ));
+    }
+    s
+}
+
+/// Owns the delivered decision for a remote tip that descends from the candidate: another push
+/// landed on top of it, so the land settles as delivered.
+#[test]
+fn a_branch_land_whose_remote_tip_descends_from_the_candidate_settles_as_delivered() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "after");
+    after_push(&f, &descendant_script(&f, true));
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(pins(&f), "", "no pending Land and no kept candidate");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    assert!(git_ok(
+        &f.main,
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &out.main_sha,
+            &f.remote_tip()
+        ]
+    ));
+}
+
+/// Owns the cannot-decide case: the remote tip is an object this repository does not have, so the
+/// land is never rolled back and keeps the recovery refusal.
+#[test]
+fn a_branch_land_whose_remote_tip_is_unknown_locally_stays_for_recover_and_is_not_rolled_back() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "after");
+    after_push(&f, &descendant_script(&f, false));
+    let refusal = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert!(
+        refusal.code.ends_with("remote-outcome-unknown"),
+        "{refusal:?}"
+    );
+    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
+    assert!(!refusal.retryable);
+    assert!(!pins(&f).is_empty(), "the operation stays for recovery");
+}
+
+/// Owns the delivered path when the push record cannot close: a recovery already running holds its
+/// lock, yet the remote holds the candidate, so the land still publishes locally.
+#[test]
+fn a_delivered_branch_land_publishes_even_when_the_push_record_cannot_be_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "after");
+    let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+    let run_dir = f.main.join(".git/fgos/git");
+    fs::create_dir_all(&run_dir).unwrap();
+    for dir in [f.main.join(".git/fgos"), run_dir.clone()] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    scope
+        .acquire(
+            "recovery",
+            &std::collections::BTreeMap::from([(
+                "runDir".to_string(),
+                run_dir.to_string_lossy().into_owned(),
+            )]),
+            fgos_holder_lock::Wait::Ms(0),
+        )
+        .unwrap();
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    drop(scope);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip(), "published locally");
 }
 
 /// Owns the unknown push outcome of a branch land whose push never reached the remote: the attempt
@@ -1442,9 +1539,7 @@ fn a_paths_land_whose_push_answer_is_lost_after_the_remote_moved_settles_as_deli
     let f = Fixture::new();
     fs::write(f.main.join("a"), "landed\n").unwrap();
     lose_push_answer(&f, "after");
-    let out = f
-        .land(&paths(&["a"]), &config(vec![gate("true")]))
-        .unwrap();
+    let out = f.land(&paths(&["a"]), &config(vec![gate("true")])).unwrap();
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(f.local_tip(), f.remote_tip());
     assert_eq!(pins(&f), "");
@@ -1478,6 +1573,7 @@ fn a_paths_land_whose_push_answer_is_lost_and_remote_unreadable_keeps_the_commit
         .land(&paths(&["a"]), &config(vec![gate("true")]))
         .unwrap_err();
     assert_eq!(refusal.code, "remote-outcome-unknown", "{refusal:?}");
+    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
     assert_ne!(f.local_tip(), local, "the commit stays for the next sync");
 }
 

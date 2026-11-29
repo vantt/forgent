@@ -617,6 +617,17 @@ fn is_unknown_outcome(refusal: &LandRefusal) -> bool {
     )
 }
 
+/// A refusal for a push or publish whose result is not settled: it names `fgos git recover`.
+fn name_recovery(mut refusal: LandRefusal) -> LandRefusal {
+    if !refusal.detail.contains("fgos git recover") {
+        refusal.detail = format!(
+            "{}; the push or publish may have happened: run `fgos git recover`",
+            refusal.detail
+        );
+    }
+    refusal
+}
+
 /// Files the land door writes into the main checkout itself, each remembered with the bytes it held so a
 /// refused or unpublished land leaves the checkout as it found it.
 struct DoorWrites<'r> {
@@ -1405,13 +1416,7 @@ impl Lander<'_> {
         // After a push or publish was tried the answer is recovery, never busy: a retry would only
         // meet the pending operation again.
         refusal.retryable = false;
-        if !refusal.detail.contains("fgos git recover") {
-            refusal.detail = format!(
-                "{}; the push or publish may have happened: run `fgos git recover`",
-                refusal.detail
-            );
-        }
-        refusal
+        name_recovery(refusal)
     }
 
     /// Everything after prepare: regenerate, gate, push, publish. `live` holds the session until
@@ -1527,7 +1532,11 @@ impl Lander<'_> {
                 // Never a second push; a read that cannot decide keeps the recovery refusal.
                 let push_id = format!("{session_id}-push");
                 match self.read_delivery(vec![], target_branch, &candidate_oid, target) {
-                    Delivery::Delivered => self.close_push(&push_id, vec![])?,
+                    // The remote already holds the candidate: a push record that will not close
+                    // (a concurrent recover holds its lock) must not stop the local publish.
+                    Delivery::Delivered => {
+                        let _ = self.close_push(&push_id, vec![]);
+                    }
                     Delivery::NotDelivered => {
                         self.close_push(&push_id, vec![])?;
                         let (session, id) = live.take().ok_or_else(no_candidate)?;
@@ -1542,7 +1551,7 @@ impl Lander<'_> {
             }
             Err(refusal) => return Err(self.unsettled(live, refusal)),
         }
-        let digest =Sha256::digest(format!("{}\n{}", candidate.candidate, gates_run.join("\n")));
+        let digest = Sha256::digest(format!("{}\n{}", candidate.candidate, gates_run.join("\n")));
         let evidence = LandEvidence {
             source: candidate.source.clone(),
             target: candidate.target.clone(),
@@ -2169,8 +2178,6 @@ impl Lander<'_> {
         Ok(())
     }
 
-    /// Push the session's candidate to the remote target branch from inside the live session;
-    /// `false` when the remote moved.
     /// Read the remote target ref once, after a push whose outcome is unknown. The remote holds the
     /// candidate when its tip is the candidate or descends from it, checked by object id; it does not
     /// when the tip is the base the push started from, or a commit this repository knows that does
@@ -2187,9 +2194,9 @@ impl Lander<'_> {
         let Ok(name) = ref_name(&format!("refs/heads/{target_branch}")) else {
             return Delivery::Undecided;
         };
-        let Ok(advertised) = p
-            .git
-            .inspect_remote(p.repo, held, p.remote, std::slice::from_ref(&name))
+        let Ok(advertised) =
+            p.git
+                .inspect_remote(p.repo, held, p.remote, std::slice::from_ref(&name))
         else {
             return Delivery::Undecided;
         };
@@ -2224,6 +2231,8 @@ impl Lander<'_> {
             .map_err(at("settle push record"))
     }
 
+    /// Push the session's candidate to the remote target branch from inside the live session;
+    /// `false` when the remote moved.
     fn push_candidate(
         &self,
         session: &fgos_git::LandSession,
@@ -2871,8 +2880,9 @@ impl Lander<'_> {
         // With the slot held no Land of this machine can move the remote; a rejection is another
         // machine or an outside push. Nothing was published, so the commit is undone and the caller
         // retries from a fresh sync.
-        // A push that failed without an answer may have reached the remote: that commit stays, named,
-        // for the next land's sync to find on origin or for a person.
+        // A push that failed without an answer may have reached the remote: one read of the remote
+        // settles it as delivered or undone; only an unreadable remote leaves the commit for
+        // `fgos git recover`.
         // A push the door refused before sending anything left the remote untouched: undo it too.
         let push_id = self.id();
         let pushed = match self.push_local_door(target, held()?, &push_id) {
@@ -2883,7 +2893,9 @@ impl Lander<'_> {
             Err((_, refusal)) => match self.read_delivery(held()?, target, &commit, tip) {
                 // The remote holds the commit: the land is delivered whatever the push answered.
                 Delivery::Delivered => {
-                    self.close_push(&push_id, held()?)?;
+                    if let Ok(held) = held() {
+                        let _ = self.close_push(&push_id, held);
+                    }
                     true
                 }
                 Delivery::NotDelivered => {
@@ -2893,7 +2905,7 @@ impl Lander<'_> {
                         ..refusal
                     }));
                 }
-                Delivery::Undecided => return Err(refusal),
+                Delivery::Undecided => return Err(name_recovery(refusal)),
             },
         };
         if !pushed {
