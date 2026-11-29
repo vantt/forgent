@@ -18,6 +18,7 @@ footprint:
   - docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
   - .fgos/config.yaml
   - test
+  - .fgos/config.yaml
 base: 6e6d7e618cba71ba4463e92d5fcbb844fb3f61f1
 host: fg-server2-jdp2bv
 source:
