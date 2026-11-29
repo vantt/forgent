@@ -102,6 +102,7 @@ impl Fixture {
             branch: None,
             base: None,
             provision,
+            wait_ms: None,
             disposable: false,
         }
     }
