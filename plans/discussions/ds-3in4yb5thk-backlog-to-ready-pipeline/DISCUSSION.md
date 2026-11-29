@@ -288,7 +288,7 @@ Trạng thái: đang hình thành. Đã chốt D9, D10, D12, D13, D14. Phần ng
 | `awaiting-human` | Đứng yên, chờ một người trả lời (người đó có thể ở ngoài) | in-progress |
 | `awaiting-approval` | Việc đã xong, chờ người duyệt | review |
 | `blocked` | Lỗi hệ thống, khởi động việc sửa lỗi | in-progress |
-| `paused` | Người chủ động dừng, không hẹn ngày. Không kéo việc, không báo lỗi, chỉ chạy lại khi có người bảo | còn mở |
+| `paused` | Người chủ động dừng, không hẹn ngày. Không kéo việc, không báo lỗi, chỉ chạy lại khi có người bảo | in-progress (D17) |
 | `wontfix` | Đã bỏ | canceled |
 | `done` | Đã xong hẳn | completed |
 
