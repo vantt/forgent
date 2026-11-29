@@ -1,7 +1,7 @@
 ---
 id: p-nwife3i4kc
 title: "The checkout crate gains create at branch/path/base, prune of a missing checkout and remove under held custody, retiring the four checkout copies (git/checkout, priority P1; source: owner answer B to q-lnjt5zzbfq, 2026-11-23 23:18, relayed by the doors lead)"
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-11-23

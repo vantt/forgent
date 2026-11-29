@@ -1,7 +1,7 @@
 ---
 id: p-fdkdy26tba
 title: "A second worktree creator beside the checkout door (git/checkout, priority P2; source: shaper of ds-6psli4i4xl, 2026-11-23)"
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-23
