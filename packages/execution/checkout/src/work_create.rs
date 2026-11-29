@@ -11,7 +11,7 @@ use crate::orphan::relocate_orphaned_checkout;
 use crate::record::realpath_or_self;
 use crate::work_remove::{remove_worktree, WorkRemove};
 use crate::{git, provision, Error, ErrorKind, Result};
-use fgos_git::{RefName, WorktreeCreate};
+use fgos_git::{RefName, WorktreeCreate, WorktreeHandle};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -67,18 +67,27 @@ fn make_temp_dir(base: &Path, prefix: &str) -> Result<PathBuf> {
     ))
 }
 
-/// Register the checkout at `path` (an empty placeholder the caller allocated) under the admin hold.
-fn register(
+/// Where a new checkout's base is read from: the repository of `cwd`, and the literal `base` (its `HEAD` when
+/// `None`).
+pub(crate) struct BaseFrom<'a> {
+    pub cwd: &'a Path,
+    pub base: Option<&'a str>,
+}
+
+/// Register the checkout at `path` (an empty placeholder the caller allocated) under the admin hold. The one
+/// registration path: `create` and every Work creator go through it.
+pub(crate) fn register(
     ctx: &Context,
     wait_ms: u64,
     path: &Path,
     branch: Option<&str>,
-    base: Option<&str>,
-) -> Result<()> {
+    from: BaseFrom<'_>,
+) -> Result<WorktreeHandle> {
     let driver = ctx.driver()?;
     let main = ctx.main(&driver)?;
+    let source = git::open(&driver, from.cwd, &ctx.repo_root)?;
     let base = driver
-        .resolve_worktree_base(&main, base)
+        .resolve_worktree_base(&source, from.base)
         .map_err(Error::git)?;
     let branch = branch
         .map(|name| {
@@ -104,7 +113,6 @@ fn register(
                 &ctx.writer,
                 &git::operation_id("worktree"),
             )
-            .map(|_| ())
             .map_err(Error::git)
     })
 }
@@ -166,7 +174,18 @@ pub fn create_worktree(request: &WorkCreate) -> Result<WorkCreated> {
                 .clone()
                 .or_else(|| request.start_sha.clone())
         };
-        register(ctx, wait_ms, &path, Some(&branch), base.as_deref()).map_err(fail)?;
+        register(
+            ctx,
+            wait_ms,
+            &path,
+            Some(&branch),
+            BaseFrom {
+                cwd: &ctx.repo_root,
+                base: base.as_deref(),
+            },
+        )
+        .map(|_| ())
+        .map_err(fail)?;
     }
     if let Err(error) = provision::provision(&path, &ctx.repo_root, &ctx.state_root, false) {
         // Registered by now: only a forced removal leaves no dangling administrative entry.
@@ -233,7 +252,16 @@ pub fn create_claim_worktree(request: &WorkCreate) -> Result<WorkCreated> {
 /// for verifying a tree no checkout holds. The caller removes it with `remove_worktree`. Its path is not resolved.
 pub fn create_verify_checkout(ctx: &Context, commit: &str) -> Result<PathBuf> {
     let path = make_temp_dir(&default_base_dir(), "verify-")?;
-    if let Err(error) = register(ctx, DEFAULT_ADMIN_WAIT_MS, &path, None, Some(commit)) {
+    if let Err(error) = register(
+        ctx,
+        DEFAULT_ADMIN_WAIT_MS,
+        &path,
+        None,
+        BaseFrom {
+            cwd: &ctx.repo_root,
+            base: Some(commit),
+        },
+    ) {
         let _ = fs::remove_dir(&path);
         if error.kind == ErrorKind::LockHeld {
             return Err(error);

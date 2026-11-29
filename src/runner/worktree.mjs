@@ -14,6 +14,7 @@ import { createLockScope, HolderLockError, acquireSync } from '../holder-lock/in
 import crypto from 'node:crypto';
 import { nativeDoor } from '../native/door.mjs';
 import { gitPortOptions, createGitInspect, worktreeDoor, NO_GIT_DOOR_CODES } from '../git/inspect.mjs';
+import { withNativeLocks } from '../git/native.mjs';
 import { createGitRefs } from '../git/refs.mjs';
 import { createGitRemote } from '../git/remote.mjs';
 import { createGitSafeRestore } from '../git/restore.mjs';
@@ -375,9 +376,9 @@ function checkoutError(err) {
 }
 
 /** One call into the checkout door; a refusal comes back as the Node error class its kind maps to. */
-function checkoutCall(entry, request) {
+function checkoutCall(entry, request, loans) {
   const door = nativeDoor().checkout;
-  try { return door[entry](request); } catch (err) { throw checkoutError(err); }
+  try { return loans ? door[entry](request, loans) : door[entry](request); } catch (err) { throw checkoutError(err); }
 }
 
 /** The create entries: a held worktree-admin lock of this scope's order is refused here, as the Node creators always did. */
@@ -425,7 +426,25 @@ export function createVerifyCheckout(repoRoot, commit) {
  * `{ retainedRef, snapshot }` when a HEAD was pinned, else `undefined`.
  */
 export function removeWorktree(repoRoot, worktreePath, opts = {}) {
-  return checkoutCall('removeWorktree', { ctx: checkoutContext(repoRoot), path: worktreePath, deliveredTo: opts.deliveredTo ?? null, retainTo: opts.retainTo ?? null }) ?? undefined;
+  const request = { ctx: checkoutContext(repoRoot), path: worktreePath, deliveredTo: opts.deliveredTo ?? null, retainTo: opts.retainTo ?? null };
+  // A caller that already holds the checkout's custody passes it: the crate then never takes the lease a second time.
+  if (opts.custody) return withNativeLocks(nativeDoor(), [opts.custody], loans => checkoutCall('removeWorktreeHeld', request, loans)) ?? undefined;
+  return checkoutCall('removeWorktree', request) ?? undefined;
+}
+
+/**
+ * Make a checkout at `path` (absolute, absent or an empty placeholder) on new branch `branch` (detached when
+ * absent) from `base` (default `HEAD`). `provision` is `'none'` (default) or `'full'`; `waitMs` bounds the wait for
+ * the worktree-admin lock (30 s default). Returns `{ path, branch }`.
+ */
+export function createCheckout(repoRoot, { path: checkoutPath, branch = null, base = null, provision = 'none', waitMs = null, scope } = {}) {
+  (scope ?? createLockScope('worktree')).assertCanAcquire(WORKTREE_ADMIN, WORKTREE_ADMIN_RANK);
+  return checkoutCall('createCheckout', { ctx: checkoutContext(repoRoot), path: checkoutPath, branch, base, provision, waitMs });
+}
+
+/** Prune the registration of the checkout at `worktreePath`, whose directory is gone. Throws the port's refusal. */
+export function pruneMissingCheckout(repoRoot, worktreePath) {
+  checkoutCall('pruneMissingCheckout', { ctx: checkoutContext(repoRoot), path: worktreePath });
 }
 
 /** Cleanup half of the dispatch pair: never throws; a cleanup that cannot finish is reported through `log`. */

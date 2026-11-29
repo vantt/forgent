@@ -41,6 +41,59 @@ fn a_branch_a_detached_head_and_a_literal_base_each_make_a_checkout() {
 }
 
 #[test]
+fn a_create_waits_for_the_callers_wait_on_a_held_admin_then_replaces_an_empty_placeholder() {
+    use fgos_holder_lock::{LockScope, Wait};
+    let f = Fixture::new();
+    git(&f.repo, &["branch", "other"]);
+    fs::write(f.repo.join("README"), "two\n").unwrap();
+    git(&f.repo, &["commit", "-qam", "second"]);
+    let other = git(&f.repo, &["rev-parse", "other"]);
+    let mut scope = LockScope::seeded(Vec::new()).unwrap();
+    let params = std::collections::BTreeMap::from([(
+        "fgosDir".to_owned(),
+        f.repo.join(".fgos").to_string_lossy().into_owned(),
+    )]);
+    scope.acquire("worktree-admin", &params, Wait::Try).unwrap();
+
+    let mut request = f.request("placed", Provision::None);
+    request.branch = Some("feature/y".into());
+    request.base = Some("other".into());
+    request.wait_ms = Some(150);
+    fs::create_dir(&request.path).unwrap();
+    let error = create(&request).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::LockHeld, "{error}");
+    assert_eq!(error.details["timedOut"], true);
+    assert_eq!(error.details["lock"], "worktree-admin");
+    drop(scope);
+
+    let created = create(&request).unwrap();
+    assert_eq!(
+        created.handle.branch.as_deref(),
+        Some("refs/heads/feature/y")
+    );
+    assert!(f.registered(&created.handle.path));
+    assert_eq!(git(&created.handle.path, &["rev-parse", "HEAD"]), other);
+}
+
+#[test]
+fn a_create_without_a_base_from_a_linked_checkout_bases_on_that_checkouts_head() {
+    let f = Fixture::new();
+    git(&f.repo, &["branch", "older"]);
+    let older = git(&f.repo, &["rev-parse", "older"]);
+    fs::write(f.repo.join("README"), "two\n").unwrap();
+    git(&f.repo, &["commit", "-qam", "second"]);
+    let mut first = f.request("linked", Provision::None);
+    first.base = Some("older".into());
+    let linked = create(&first).unwrap();
+
+    let mut request = f.request("from-linked", Provision::None);
+    request.cwd = linked.handle.path.clone();
+    let created = create(&request).unwrap();
+    assert_eq!(git(&created.handle.path, &["rev-parse", "HEAD"]), older);
+    assert_ne!(git(&f.repo, &["rev-parse", "HEAD"]), older);
+}
+
+#[test]
 fn bare_makes_the_checkout_and_places_nothing() {
     let f = Fixture::new();
     f.setup_commands(&["touch ran"]);

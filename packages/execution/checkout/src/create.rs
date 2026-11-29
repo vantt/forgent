@@ -1,5 +1,8 @@
-use crate::{git, provision, Error, Result};
-use fgos_git::{RefName, WorktreeCreate, WorktreeHandle};
+use crate::admin::DEFAULT_ADMIN_WAIT_MS;
+use crate::context::Context;
+use crate::work_create::{register, BaseFrom};
+use crate::{provision, Result};
+use fgos_git::WorktreeHandle;
 use std::path::PathBuf;
 
 /// Whether a new checkout is provisioned.
@@ -27,6 +30,8 @@ pub struct CreateRequest {
     /// Literal base (`HEAD` when `None`).
     pub base: Option<String>,
     pub provision: Provision,
+    /// How long to wait for the worktree-admin lock; `DEFAULT_ADMIN_WAIT_MS` when `None`.
+    pub wait_ms: Option<u64>,
     /// A checkout made only to run a check in (see `provision`).
     pub disposable: bool,
 }
@@ -40,33 +45,21 @@ pub struct Created {
 /// Make the checkout, then provision it unless asked not to. The Git port returns and releases its holds before
 /// any setup command runs. A provisioning failure leaves the created checkout in place: the error names its path.
 pub fn create(request: &CreateRequest) -> Result<Created> {
-    let driver = git::driver(&request.state_root)?;
-    let repo = git::open(&driver, &request.cwd, &request.repo_root)?;
-    let base = driver
-        .resolve_worktree_base(&repo, request.base.as_deref())
-        .map_err(Error::git)?;
-    let branch = request
-        .branch
-        .as_deref()
-        .map(|name| {
-            RefName::parse(&format!("refs/heads/{name}"))
-                .map_err(|e| Error::invalid(format!("invalid branch: {e:?}")))
-        })
-        .transpose()?;
-    let handle = driver
-        .create_worktree(
-            &repo,
-            vec![],
-            &WorktreeCreate {
-                path: request.path.clone(),
-                branch,
-                base,
-                session_id: None,
-            },
-            &request.writer,
-            &git::operation_id("worktree"),
-        )
-        .map_err(Error::git)?;
+    let ctx = Context {
+        repo_root: request.repo_root.clone(),
+        state_root: request.state_root.clone(),
+        writer: request.writer.clone(),
+    };
+    let handle = register(
+        &ctx,
+        request.wait_ms.unwrap_or(DEFAULT_ADMIN_WAIT_MS),
+        &request.path,
+        request.branch.as_deref(),
+        BaseFrom {
+            cwd: &request.cwd,
+            base: request.base.as_deref(),
+        },
+    )?;
     let provisioned = request.provision == Provision::Full;
     if provisioned {
         provision::provision(

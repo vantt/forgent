@@ -55,21 +55,27 @@ fn prune_failed(branch: &str, orphan: &Path, cause: &str) -> Error {
     .detail("orphanPath", orphan.display().to_string())
 }
 
-fn prune_missing(
+/// Prune the registration of a checkout whose directory is gone, through the Git port.
+pub fn prune_missing_checkout(ctx: &Context, path: &Path) -> Result<()> {
+    let driver = ctx.driver()?;
+    let main = ctx.main(&driver)?;
+    prune_with(ctx, &driver, &main, path).map_err(Error::git)
+}
+
+/// The body of `prune_missing_checkout` for callers that already hold the driver and the main checkout.
+fn prune_with(
     ctx: &Context,
     driver: &GitDriver,
     main: &RepoHandle,
-    orphan: &Path,
-) -> std::result::Result<(), String> {
-    driver
-        .prune_missing_worktree(
-            main,
-            vec![],
-            orphan,
-            &ctx.writer,
-            &git::operation_id("worktree"),
-        )
-        .map_err(|e| e.cause)
+    path: &Path,
+) -> std::result::Result<(), fgos_git::OperationError> {
+    driver.prune_missing_worktree(
+        main,
+        vec![],
+        path,
+        &ctx.writer,
+        &git::operation_id("worktree"),
+    )
 }
 
 fn listing(
@@ -142,8 +148,8 @@ pub fn reclaim_orphaned_checkout(
             .detail("orphanPath", orphan_text.clone())
         })?;
     } else {
-        prune_missing(ctx, &driver, &main, &orphan)
-            .map_err(|cause| prune_failed(branch, &orphan, &cause))?;
+        prune_with(ctx, &driver, &main, &orphan)
+            .map_err(|e| prune_failed(branch, &orphan, &e.cause))?;
     }
     Ok(Reclaimed {
         reclaimed: true,
@@ -165,8 +171,8 @@ pub(crate) fn relocate_orphaned_checkout(
         return Ok(false);
     };
     if !orphan.exists() {
-        prune_missing(ctx, &driver, &main, &orphan)
-            .map_err(|cause| prune_failed(branch, &orphan, &cause))?;
+        prune_with(ctx, &driver, &main, &orphan)
+            .map_err(|e| prune_failed(branch, &orphan, &e.cause))?;
         return Ok(false);
     }
     let checkout = ctx.at(&driver, &orphan);

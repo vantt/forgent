@@ -5,6 +5,7 @@ use crate::context::Context;
 use crate::remove::around_removal;
 use crate::{git, Error, Result};
 use fgos_git::{IgnoredBytes, Oid, RestoreRequest, WorktreeDelivery};
+use fgos_holder_lock::{BorrowedHandle, Handle};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -38,9 +39,37 @@ fn is_object_id(value: &str) -> bool {
 /// "<path>": <cause>`, with `retainedRef` and `snapshot` when the HEAD was already pinned. A failed prune
 /// afterwards is not an error: the removal already happened.
 pub fn remove_worktree(request: &WorkRemove) -> Result<Option<Retained>> {
+    remove_with(request, None)
+}
+
+/// `remove_worktree` for a caller that already holds this checkout's custody: `custody` goes to the Git port
+/// instead of a second lease.
+pub fn remove_worktree_held(
+    request: &WorkRemove,
+    custody: BorrowedHandle<'_>,
+) -> Result<Option<Retained>> {
+    remove_with(request, Some(custody))
+}
+
+/// Whose lease the removal runs under.
+enum Custody<'a> {
+    Held(BorrowedHandle<'a>),
+    Own(Handle),
+}
+
+impl Custody<'_> {
+    fn borrow(&self) -> Result<BorrowedHandle<'_>> {
+        match self {
+            Custody::Held(held) => git::borrow(held.as_ref()),
+            Custody::Own(lease) => git::borrow(lease),
+        }
+    }
+}
+
+fn remove_with(request: &WorkRemove, held: Option<BorrowedHandle<'_>>) -> Result<Option<Retained>> {
     let operation = git::operation_id("worktree");
     let mut retained: Option<Retained> = None;
-    let outcome = remove_under_custody(request, &operation, &mut retained);
+    let outcome = remove_under_custody(request, held, &operation, &mut retained);
     if let Err(error) = outcome {
         let shown = request.path.display().to_string();
         let kept = retained
@@ -74,6 +103,7 @@ pub fn remove_worktree(request: &WorkRemove) -> Result<Option<Retained>> {
 
 fn remove_under_custody(
     request: &WorkRemove,
+    held: Option<BorrowedHandle<'_>>,
     operation: &str,
     retained: &mut Option<Retained>,
 ) -> Result<()> {
@@ -85,8 +115,11 @@ fn remove_under_custody(
             .map_err(|e| Error::invalid(format!("{}: {e}", request.path.display())))?,
     );
     let checkout = ctx.at(&driver, &target)?;
-    let lease = git::custody(&checkout, &target)?;
-    let borrowed = || git::borrow(&lease);
+    let custody = match held {
+        Some(held) => Custody::Held(held),
+        None => Custody::Own(git::custody(&checkout, &target)?),
+    };
+    let borrowed = || custody.borrow();
     let mut expected_tip = git::resolve_commit(&driver, &checkout, "HEAD")?;
     if let Some(retain_to) = &request.retain_to {
         if expected_tip.as_str() != retain_to {
