@@ -402,6 +402,48 @@ fn a_config_patch_changed_after_the_window_read_it_does_not_reach_the_host() {
     );
 }
 
+// The existing raise-kind proof checks restrictions, not that the lead gets Run rather than Ask.
+// No existing test checks the lead's friction record at this window boundary.
+#[test]
+fn a_leads_coordination_help_and_friction_record_are_forwarded_not_asked() {
+    for argv in [
+        json!([
+            "supervisor",
+            "raise",
+            "--kind",
+            "coordination-help",
+            "--ref",
+            "plan:example",
+            "--reason",
+            "need coordination"
+        ]),
+        json!([
+            "friction",
+            "record",
+            "--kind",
+            "bug",
+            "--layer",
+            "session-host",
+            "--error-class",
+            "request-refused",
+            "--detail",
+            "request was refused"
+        ]),
+    ] {
+        let mut expected: Vec<String> = argv
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|word| word.as_str().unwrap().to_owned())
+            .collect();
+        expected.push("--json".into());
+        assert_eq!(
+            run("lead", argv, Path::new("/p")).unwrap(),
+            Planned::Run(expected)
+        );
+    }
+}
+
 #[test]
 fn a_raise_names_only_the_coordination_event_kinds() {
     for persona in ["lead", "supervisor"] {

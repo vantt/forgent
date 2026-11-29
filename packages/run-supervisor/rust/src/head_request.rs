@@ -2495,11 +2495,18 @@ fn run_verb(
         }
         None => PathBuf::from(&cfg.host_bin),
     };
+    // The envelope cwd is the head's working checkout, not its state authority. Resolve the
+    // registered main checkout through Git's disk-only topology door; never let request argv
+    // select a root or bypass store admission. Non-repository projects keep their own cwd.
+    // Session save and release checks use cfg.cwd separately and retain worktree semantics.
+    let project_root = fgos_git::main_checkout_root(&cfg.cwd)
+        .map_err(|why| io::Error::new(io::ErrorKind::InvalidInput, format!("{why:?}")))?
+        .unwrap_or_else(|| cfg.cwd.clone());
     let mut cmd = Command::new(&host);
     cmd.args(words)
         .env_clear()
         .envs(cfg.env.iter())
-        .current_dir(&cfg.cwd);
+        .current_dir(project_root);
     if let Some(caller) = mail_caller {
         for name in ENV_ORDER {
             cmd.env_remove(name);

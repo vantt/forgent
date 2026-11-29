@@ -1481,6 +1481,137 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
     assert_eq!(fs::read_to_string(served.dir.join("argv")).unwrap(), before);
 }
 
+// The argv-window proof above uses a script host and cannot observe store admission or topology.
+// This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
+#[test]
+fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched() {
+    // Build the real host, not an installed release (which may predate the behavior under test).
+    // Cargo releases its build lock before running tests; the JSON artifact gives the exact host path.
+    let build = std::process::Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "-p",
+            "fgos",
+            "--bin",
+            "fgos",
+            "--message-format=json",
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let host = String::from_utf8_lossy(&build.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|artifact| {
+            (artifact["target"]["name"] == "fgos")
+                .then(|| artifact["executable"].as_str().map(PathBuf::from))
+                .flatten()
+        })
+        .expect("Cargo reported the built fgos executable");
+    let served = serve_config(
+        "forward-project-store",
+        DONE_LINE,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(30),
+        |mut cfg| {
+            commit_in(&cfg.cwd);
+            fs::create_dir_all(cfg.cwd.join(".git/fgos/events/locks")).unwrap();
+            for path in [".git/fgos", ".git/fgos/events/locks"] {
+                fs::set_permissions(cfg.cwd.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let worktree = cfg.cwd.join("linked");
+            let added = std::process::Command::new("git")
+                .args(["worktree", "add", "-q", "--detach"])
+                .arg(&worktree)
+                .current_dir(&cfg.cwd)
+                .output()
+                .unwrap();
+            assert!(
+                added.status.success(),
+                "{}",
+                String::from_utf8_lossy(&added.stderr)
+            );
+            fs::create_dir_all(worktree.join(".fgos/installation")).unwrap();
+            fs::write(
+                worktree.join(".fgos/installation/snapshot.json"),
+                "untouched\n",
+            )
+            .unwrap();
+            cfg.host_bin = host.to_string_lossy().into_owned();
+            cfg.env
+                .insert("PATH".into(), std::env::var("PATH").unwrap());
+            cfg.env
+                .insert("HOME".into(), cfg.run_dir.to_string_lossy().into_owned());
+            let state = cfg.run_dir.join("state");
+            fgos_identity::machine::mint_here(&state).unwrap();
+            cfg.env.insert(
+                "FGOS_STATE_ROOT".into(),
+                state.to_string_lossy().into_owned(),
+            );
+            cfg.cwd = worktree;
+            cfg.persona = "lead".into();
+            cfg.role = "head:lead-store-proof".into();
+            cfg
+        },
+    );
+    let worktree = served.dir.join("linked");
+    let snapshot = worktree.join(".fgos");
+    let before = std::process::Command::new("git")
+        .args(["status", "--porcelain", "--untracked-files=all"])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert!(before.status.success());
+    assert!(String::from_utf8_lossy(&before.stdout).contains("?? .fgos/installation/snapshot.json"));
+    let reply = ask_argv(
+        &served.socket,
+        &[
+            "supervisor",
+            "raise",
+            "--kind",
+            "coordination-help",
+            "--ref",
+            "plan:store-proof",
+            "--reason",
+            "linked checkout needs coordination",
+        ],
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let events =
+        fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
+    assert!(events.contains("plan:store-proof"), "{events}");
+    assert!(
+        events.contains("linked checkout needs coordination"),
+        "{events}"
+    );
+    assert_eq!(
+        fs::read_to_string(snapshot.join("installation/snapshot.json")).unwrap(),
+        "untouched\n"
+    );
+    assert_eq!(fs::read_dir(&snapshot).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(snapshot.join("installation")).unwrap().count(),
+        1
+    );
+    let after = std::process::Command::new("git")
+        .args(["status", "--porcelain", "--untracked-files=all"])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert!(after.status.success());
+    assert_eq!(
+        before.stdout, after.stdout,
+        "the worktree snapshot must not change"
+    );
+}
+
 #[test]
 fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
     let served = serve_config(
