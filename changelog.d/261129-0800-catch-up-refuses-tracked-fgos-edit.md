@@ -1,0 +1,1 @@
+- Fixed: catch-up refuses a locally edited tracked .fgos/ file that incoming commits change before main moves, instead of leaving the main checkout behind its ref.
