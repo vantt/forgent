@@ -203,6 +203,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-11-29 — Owner: tentatively agrees; restated the hierarchy; layer c belongs to the work-item layer or a separate mapping layer, not the workflow ("workflow là enzym"). §3 row 34 (L18): S2 revised to store facts, derive names.
 - 2026-11-29 — Owner: worried the generic set is not enough for every domain, about author confusion, and c→b→a versus both onto a. §3 row 35 (L19); fit test proposed.
 - 2026-11-29 — Owner: a separate domain field is still needed for layer c; asked for proof. No proof exists; counterexample from the marketing approval gate; L18 withdrawn, L20 stores c in its own field. §3 row 36.
+- 2026-11-29 — Owner restated: machine state rests wholly on stage and step; all three layers are derived by the mapping component from domain/workType/workflow/stage/step. Shaper corrected two points (row 36 kept): the machine state is stage + step + generic status (+ park reason), and the generic status is not derived from position (the same step can be `todo`, `doing`, `awaiting-human` or `blocked`); c is stored, defaulted by the mapping from position and chosen by the actor where several are legal; b is read from c, category from the generic status.
 
 ## 6. Thiết kế đã chốt {#design}
 
