@@ -776,7 +776,7 @@ fn list_counts_what_waits_for_the_owner_and_filters_by_state() {
 }
 
 #[test]
-fn the_view_is_rewritten_after_every_write_and_every_read() {
+fn writes_refresh_the_view_but_reads_fold_remote_events_without_writing() {
     let (log, checkout) = (MemLog::default(), checkout());
     let view = checkout.cache.join("questions.json");
     let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
@@ -790,20 +790,26 @@ fn the_view_is_rewritten_after_every_write_and_every_read() {
         .answer(&id, Some("A"), None, None)
         .unwrap();
     assert_eq!(read()["questions"][0]["state"], "answered");
-    // A read refreshes it too: an event another machine wrote reaches the view.
+    // An event from another machine reaches reads without rewriting the local view.
     log.events
         .borrow_mut()
         .push(fgos_questions::store::LoggedEvent {
             event_type: "questions.acked".into(),
             payload: json!({ "id": id, "by": "x", "at": "2026-11-18T00:00:00.000Z" }),
         });
-    q.list(Which::Open).unwrap();
-    assert_eq!(read()["questions"][0]["state"], "acked");
-    // The cache directory that cannot be written is a warning, not a failed verb.
+    assert!(q.list(Which::Open).unwrap().value.questions.is_empty());
+    assert_eq!(q.show(&id).unwrap().value.state, State::Acked);
+    assert_eq!(read()["questions"][0]["state"], "answered");
+    // Even an unusable cache is irrelevant to reads, while writes retain their warning.
     std::fs::remove_dir_all(&checkout.cache).unwrap();
     std::fs::write(&checkout.cache, "a file").unwrap();
     let done = q.list(Which::All).unwrap();
-    assert!(done.warning.is_some());
+    assert!(done.warning.is_none());
+    assert_eq!(done.value.questions[0].state, State::Acked);
+    assert!(q.show(&id).unwrap().warning.is_none());
+    let written = q.ask(&input("plan:p")).unwrap();
+    assert!(written.warning.is_some());
+    assert!(q.show(&written.value).is_ok());
 }
 
 #[test]

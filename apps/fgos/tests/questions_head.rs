@@ -274,6 +274,161 @@ fn a_role_no_session_holds_has_no_asker_and_an_unknown_verb_or_missing_envelope_
     );
 }
 
+/// Read-only CLI behavior is not covered by the socket wiring proofs: the host must not try to refresh a cache.
+#[test]
+fn read_verbs_leave_read_only_state_unchanged_without_warnings() {
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files.extend(tree(&path));
+            } else {
+                files.insert(path.clone(), fs::read(path).unwrap());
+            }
+        }
+        files
+    }
+    fn permissions(dir: &Path, mode: u32) {
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                permissions(&path, mode);
+            } else {
+                fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o666)).unwrap();
+            }
+        }
+    }
+
+    let scene = Scene::new("read-only");
+    let init = scene.fgos(&["identity", "project", "--init", "--json"], b"");
+    assert!(init.status.success(), "{init:?}");
+    let head = scene.head("head:supervisor-bob", "supervisor");
+    let (exit, asked) = scene.ask(&head, json!({}));
+    assert_eq!(exit, 0, "{asked}");
+    let id = asked["data"]["id"].as_str().unwrap();
+    let state = scene.project().join(".fgos");
+    // Use the real checkout payload for the read verb that still lives in Node, not a stub CLI.
+    use sha2::{Digest, Sha256};
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let digest = format!(
+        "sha256:{:x}",
+        Sha256::digest(fs::read(repo.join("bin/fgos.mjs")).unwrap())
+    );
+    let mut manifest = json!({
+        "schemaVersion": 1,
+        "entries": { "fgos": "target/debug/fgos" },
+        "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest } },
+        "requires": { "node": ">=18" },
+        "target": { "os": "linux", "arch": "x64" },
+        "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
+        "files": [{ "path": "bin/fgos.mjs", "kind": "file", "digest": digest, "mode": "755", "class": "legacy-node" }],
+    });
+    let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
+    manifest["artifactDigest"] =
+        json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
+    let manifest_path = scene.root.join("manifest.json");
+    fs::write(&manifest_path, manifest.to_string()).unwrap();
+    let before = tree(&state);
+    permissions(&state, 0o555);
+    let calls: Vec<Vec<&str>> = vec![
+        vec!["questions", "--json"],
+        vec!["questions", "list", "--all", "--json"],
+        vec!["questions", "show", id, "--json"],
+        vec!["session", "list", "--json"],
+        vec!["session", "read", "head:supervisor-bob", "--json"],
+        vec!["supervisor", "queue", "--json"],
+        vec!["supervisor", "plans", "--json"],
+        vec!["slots", "--json"],
+    ];
+    let outputs: Vec<_> = calls
+        .iter()
+        .map(|args| {
+            scene.fgos_with(
+                args,
+                b"",
+                &[
+                    ("FGOS_ACTIVE_RELEASE_PATH", &repo),
+                    ("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path),
+                ],
+            )
+        })
+        .collect();
+    let after = tree(&state);
+    permissions(&state, 0o755);
+    assert_eq!(before, after, "read verbs changed .fgos");
+    for (args, out) in calls.iter().zip(&outputs) {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        eprintln!(
+            "fgos {}: exit {:?}, stderr: {stderr}",
+            args.join(" "),
+            out.status.code()
+        );
+        assert!(
+            !stderr.contains("warning")
+                && !stderr.contains("Read-only")
+                && !stderr.contains("Permission denied"),
+            "{args:?}: {out:?}"
+        );
+        if args[0] == "session" && args[1] == "read" {
+            assert!(
+                !out.status.success(),
+                "fixture has no terminal pane: {out:?}"
+            );
+            assert!(stderr.contains("[session-has-no-pane]"), "{out:?}");
+        } else {
+            assert!(out.status.success(), "{args:?}: {out:?}");
+        }
+    }
+}
+
+/// The hook's fold freshness rule is owned by the crate's remote-event proof; this proves the real hook
+/// is wired to that fold rather than to an out-of-date view left by a local writer before a sync.
+#[test]
+fn the_receipt_hook_reads_the_stream_even_when_the_local_view_has_no_answer() {
+    let scene = Scene::new("hook-fold");
+    let shaper = scene.head("head:shaper-bob", "shaper");
+    let secretary = scene.head("head:secretary-miu", "secretary");
+    let (exit, asked) = scene.ask(&shaper, json!({}));
+    assert_eq!(exit, 0, "{asked}");
+    let id = asked["data"]["id"].as_str().unwrap();
+    let view = scene.project().join(".fgos/cache/questions.json");
+    let stale = fs::read(&view).unwrap();
+    let (exit, answered) = scene.request(
+        &secretary,
+        "questions answer",
+        json!({ "id": id, "option": "A" }),
+    );
+    assert_eq!(exit, 0, "{answered}");
+    fs::write(&view, &stale).unwrap();
+    let hook = || {
+        scene.fgos_with(
+            &["hook", "questions", "--event", "user-prompt-submit"],
+            b"",
+            &[("FGOS_SESSION_ID", Path::new("att-shaper"))],
+        )
+    };
+    let out = hook();
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains(&format!("owner answered {id}")),
+        "{out:?}"
+    );
+    assert_eq!(fs::read(&view).unwrap(), stale);
+    fs::remove_file(&view).unwrap();
+    let out = hook();
+    assert!(String::from_utf8_lossy(&out.stdout).contains(id), "{out:?}");
+    assert!(!view.exists(), "hook must not rebuild a missing view");
+}
+
 /// Serves the request frames of `head-request.v1.json` on a socket: one connection per reply, the replies in order.
 /// Returns the requests it saw once every reply was sent.
 fn stub_socket(socket: &Path, replies: Vec<Value>) -> std::thread::JoinHandle<Vec<Value>> {

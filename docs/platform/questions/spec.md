@@ -88,9 +88,11 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 - **Cross-machine conflict rule.** `answer` refuses a second answer with `question-already-answered` against the local
   read. When two machines answer before they sync, the fold keeps the first answer in the Event Store's causal order
   (the reader's order, never a wall clock) and shows the other as a conflict on `show`.
-- **Per-machine view** `.fgos/cache/questions.json` holds the fold. The verb rewrites it after every write and every
-  read of the stream, and `fgos events sync` makes any `questions` call refresh it. The hook reads only this file, which
-  a confined head can read; when it is missing, the hook prints nothing. Nothing else is cached.
+- **Per-machine view** `.fgos/cache/questions.json` holds the fold after a successful write verb (`ask`, `answer`,
+  `ack`, `cancel`). Only the write completion refreshes it; a refresh failure is a warning because the event is already
+  durable. Read verbs (`list`, `show`) fold the stream without writing any file or warning about an unwritable cache.
+  After `fgos events sync`, reads and the receipt hook see remote events directly through the crate's fold; no local
+  write or cache refresh is needed. The view has no causal watermark, so its file timestamp cannot certify freshness.
 - **Linux only.** The Event Store runs on Linux only (`docs/platform/event-store/spec.md`, section 22). On every other
   platform each `fgos questions` verb refuses with `event-store-unsupported-platform`. This is an owner question, not a
   silent limit.
@@ -120,8 +122,8 @@ asker's raw recommendation string. The dashboard shows the same letters, order, 
 and `questions cancel` for every head, `questions answer` for the secretary only. They are declared in
 `packages/run-supervisor/contracts/head-request.v1.json` and served by the host's internal route, which reads the
 trusted envelope itself; the asker comes from the envelope and cannot be forged. Inside a head, the CLI forwards write
-sub-verbs through the existing head client, retrying a `busy` answer up to 3 times, 1 s apart. Reads go straight to
-the store.
+sub-verbs through the existing head client, retrying a `busy` answer up to 3 times, 1 s apart. The list goes through
+the head's argv window; `show` currently reads the store directly. Both read verbs fold without refreshing the view.
 
 ## 5. Who may answer, ack and cancel
 
@@ -171,7 +173,10 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 ## 8. Hook
 
-`fgos hook questions` writes nothing and exits 0 always. It reads the per-machine view only.
+`fgos hook questions` writes nothing and exits 0 always. In a repository it reads the questions crate's event
+fold, not the potentially stale per-machine view. This includes answers received from another machine, even when no
+local write has refreshed the view or the view is missing. Outside a repository it may read an existing per-machine
+view; on a failed stream read it prints nothing rather than delivering stale notices.
 
 - `UserPromptSubmit`: one context line for each answered question of this session that has no ack.
 - `Stop`: only when `stop_hook_active` is false, it blocks once, listing only answered questions whose notice is not
