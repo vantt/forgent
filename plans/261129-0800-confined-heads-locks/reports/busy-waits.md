@@ -185,3 +185,34 @@ which is why the Concerns line about land not being covered by the ticket is gon
 | `cargo test -p fgos --test session_write_publish` | 5 passed (one new test) |
 | `cargo test -p fgos-run-supervisor --test head_request` | 71 passed |
 | `cargo build -p fgos` | finished, no errors |
+
+## Recheck fixes
+
+A recheck of commit `21adefd6ef` found two races its longer waits made worse. Both are bound values in
+`apps/fgos/src/wiring/supervision.rs`; no new test.
+
+1. **A widen's inner land no longer waits to the ceiling.** `run_land` (~line 2787) takes a `slot_wait_ms: u64`
+   parameter and passes it as `LandPorts.slot_wait_ms`. The `fgos land` route (~line 3600) passes
+   `fgos_holder_lock::BUSY_CEILING_MS`. `run_widen` (~line 2874) writes `plans/<dir>/plan.md` into the main checkout
+   and then lands it; with the ceiling there, the land could sit on a held merge slot while that edit stayed
+   uncommitted, so a land queued meanwhile that touched the same `plan.md` failed `main-checkout-dirty-overlap` after
+   its push and needed recovery. The inner land now passes `30_000`, the wait every land had before this phase, with
+   a one-line comment saying why. `run_widen`'s own catch-up before the write keeps `BUSY_CEILING_MS`: nothing is
+   written yet at that point, so the slot is the only lock it holds.
+2. **A supervisor wake's admission catch-up stays inside the forwarder bound.** `HostAdmission::admit` (~line 866)
+   called `catch_up_main_within` with `BUSY_CEILING_MS`, but a confined supervisor reaches `supervisor wake` through
+   the head-request forwarder, which kills the child after 60 s (`VERB_TIMEOUT` in
+   `packages/run-supervisor/rust/src/head_request.rs`). A catch-up waiting up to 15 minutes could therefore be killed
+   mid-publish and leave `plan.md` uncommitted. It now passes `30_000`, with a one-line comment naming the 60 s
+   forwarder bound.
+
+Both are bound values on wiring whose waiting behaviour is already proven:
+`a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_released` owns the catch-up wait and its
+release, and the git land merge-slot tests own the land slot wait itself.
+
+### Verify after the recheck fixes
+
+| command | result |
+|---|---|
+| `cargo build -p fgos` | finished, no errors |
+| `cargo test -p fgos --test session_write_publish` | 5 passed |
