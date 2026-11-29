@@ -9,6 +9,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+#[derive(Default)]
+struct CandidatePins {
+    direct: std::collections::HashSet<String>,
+    symbolic: std::collections::HashSet<String>,
+}
+
 /// Acquire only after the interrupted operation's complete resource authority.
 pub(crate) fn leaf(scope: &mut LockScope<'_>, repo: &RepoHandle) -> Result<()> {
     scope
@@ -97,34 +103,32 @@ impl GitDriver {
         }
         Ok(json!({"operations":operations,"complete":scan.complete}))
     }
-    /// Every direct candidate pin under the operations namespace, read in one
-    /// `for-each-ref`. A symbolic pin is refused, as a single-ref read would.
-    fn candidate_pin_names(&self, repo: &RepoHandle) -> Result<std::collections::HashSet<String>> {
-        let out = self.checked(
-            repo,
-            &[
-                "for-each-ref",
-                "--format=%(refname)%00%(symref)",
-                "refs/fgos/git-operations/",
-            ],
-            Policy::Inspect,
-        )?;
-        let mut names = std::collections::HashSet::new();
-        for l in out.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-            let fields: Vec<_> = l.split(|b| *b == 0).collect();
-            if fields.len() != 2 {
-                return Err(failure("invalid-ref-observation"));
+    /// Every candidate pin under the operations namespace, read through the
+    /// shared ref reader: the direct ones, and separately the symbolic ones, so
+    /// the caller refuses only a symbolic pin that belongs to a chain it reports.
+    fn candidate_pin_names(&self, repo: &RepoHandle) -> Result<CandidatePins> {
+        let prefix =
+            RefPrefix::parse("refs/fgos/git-operations/").map_err(|_| failure("invalid-ref"))?;
+        let mut pins = CandidatePins::default();
+        let mut cursor = None;
+        loop {
+            let page = self.list_refs(repo, std::slice::from_ref(&prefix), cursor, 4096)?;
+            for entry in page.entries {
+                let name = entry.name.as_str();
+                if !name.ends_with("/candidate") {
+                    continue;
+                }
+                match entry.value {
+                    RefValue::Symbolic(_) => pins.symbolic.insert(name.to_owned()),
+                    _ => pins.direct.insert(name.to_owned()),
+                };
             }
-            let name = std::str::from_utf8(fields[0]).map_err(|_| failure("non-utf8-ref-name"))?;
-            if !name.ends_with("/candidate") {
-                continue;
+            if page.complete {
+                break;
             }
-            if !fields[1].is_empty() {
-                return Err(failure("symbolic-ref-refused"));
-            }
-            names.insert(name.to_owned());
+            cursor = page.next_cursor;
         }
-        Ok(names)
+        Ok(pins)
     }
     /// Land chains that finished (delivered, abandoned or lost) but whose
     /// candidate worktree and pins are still held: the consumer has not yet
@@ -162,7 +166,7 @@ impl GitDriver {
             };
             // Land holds up to three pins; report those actually present, and
             // skip a chain whose worktree and pins are all already gone.
-            let pins: Vec<String> = ["", "/source", "/target"]
+            let names: Vec<String> = ["", "/source", "/target"]
                 .iter()
                 .map(|suffix| {
                     format!(
@@ -170,7 +174,16 @@ impl GitDriver {
                         e.operation_id
                     )
                 })
-                .filter(|name| present_pins.contains(name))
+                .collect();
+            if names
+                .iter()
+                .any(|name| present_pins.symbolic.contains(name))
+            {
+                return Err(failure("symbolic-ref-refused"));
+            }
+            let pins: Vec<String> = names
+                .into_iter()
+                .filter(|name| present_pins.direct.contains(name))
                 .collect();
             let worktree_present = land.candidate.worktree.exists();
             if !worktree_present && pins.is_empty() {

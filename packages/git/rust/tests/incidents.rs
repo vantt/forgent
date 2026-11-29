@@ -285,6 +285,28 @@ fn recovery_keeps_the_finished_land_of_a_writer_not_proven_dead() {
 }
 
 #[test]
+fn a_stray_symbolic_candidate_ref_of_a_chain_that_is_not_retained_does_not_stop_the_listing() {
+    let f = Fixture::new();
+    finished_land_as(&f, "kept-chain", "live-session");
+    git(
+        &f.main,
+        &[
+            "symbolic-ref",
+            "refs/fgos/git-operations/stray-chain/candidate",
+            "refs/heads/main",
+        ],
+    );
+    let listed = f.driver.list_retained_land(&f.repo, 100).unwrap();
+    let ids: Vec<&str> = listed["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["operationId"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["kept-chain"], "{listed}");
+}
+
+#[test]
 fn recovery_never_touches_the_candidate_of_an_attempted_land_even_when_its_writer_is_dead() {
     let f = Fixture::new();
     let mut x = f
