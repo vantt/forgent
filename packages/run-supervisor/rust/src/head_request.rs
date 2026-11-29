@@ -323,16 +323,11 @@ impl HeadRequests {
             _ => None,
         };
         let cwd = PathBuf::from(text(&envelope["cwd"], "cwd")?);
-        let project_root = match &session["projectRoot"] {
-            Value::Null => cwd.clone(),
-            value => {
-                let root = PathBuf::from(text(value, "session.projectRoot")?);
-                if !root.is_absolute() {
-                    return Err(invalid("session.projectRoot must be absolute"));
-                }
-                root
-            }
-        };
+        let project_root = session["projectRoot"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .unwrap_or_else(|| cwd.clone());
         let step_env = envelope["steps"]
             .as_array()
             .into_iter()
@@ -887,7 +882,11 @@ fn open_granted(
 /// remote tip (`write-branch-ahead`, `write-busy`, `write-catch-up-refused`), the path has no uncommitted change
 /// (`write-path-dirty`), the base check (`write-base-stale`), the atomic write, then the publish; every refusal before the write leaves nothing written. A
 /// publish refusal is a reply that names it beside the bytes written, not a refusal of the request.
-fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
+fn write_and_publish(
+    cfg: &Config,
+    args: &Value,
+    expected_base: &mut Option<Option<String>>,
+) -> Outcome {
     let refuse_with = |why: WriteRefusal| Outcome::Refused {
         code: why.code,
         detail: why.detail,
@@ -914,7 +913,9 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
     // The content the writer read: its own `base`, else what the file held when the request arrived, which the
     // catch-up below may move.
     let read_oid = || (cfg.path_oid)(&cfg.cwd, rel);
-    let expected = match (existed, base) {
+    let expected = if let Some(expected) = expected_base.as_ref() {
+        expected.clone()
+    } else { match (existed, base) {
         (false, Some(_)) => {
             return Outcome::Refused {
                 code: "write-base-stale",
@@ -929,7 +930,8 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
             Ok(oid) => Some(oid),
             Err(why) => return unreadable(why),
         },
-    };
+    }};
+    *expected_base = Some(expected.clone());
     match (cfg.catch_up)(&cfg.cwd) {
         Ok(()) => {}
         Err(CatchUpRefusal::BranchAhead(detail)) => {
@@ -938,10 +940,10 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
                 detail: Some(detail),
             }
         }
-        // A catch-up that stayed Busy to the end of its retries: retryable, never a refusal of the catch-up itself.
+        // Before the file write: the ticket may retry this catch-up, keeping the original base.
         Err(CatchUpRefusal::Busy { code, detail }) => {
             return Outcome::Refused {
-                code: "write-busy",
+                code: "lock-busy",
                 detail: Some(format!("{code}: {detail}")),
             }
         }
@@ -1163,7 +1165,7 @@ impl Drop for Busy<'_> {
     }
 }
 
-fn serve(cfg: &Arc<Config>, busy: &AtomicBool, large: &AtomicBool, mut stream: UnixStream) {
+fn serve(cfg: &Arc<Config>, busy: &Arc<AtomicBool>, large: &AtomicBool, mut stream: UnixStream) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_write_timeout(Some(READ_DEADLINE));
     // SAFETY: getuid has no failure mode.
@@ -1246,6 +1248,7 @@ fn serve(cfg: &Arc<Config>, busy: &AtomicBool, large: &AtomicBool, mut stream: U
     ));
 }
 
+#[derive(Clone)]
 struct Request {
     id: String,
     verb: String,
@@ -1415,7 +1418,7 @@ impl<'de> serde::de::Visitor<'de> for Bounded<'_> {
 }
 
 /// The checks in contract order, then the verb.
-fn decide(cfg: &Arc<Config>, busy: &AtomicBool, request: &Request, peer: Option<u32>) -> Outcome {
+fn decide(cfg: &Arc<Config>, busy: &Arc<AtomicBool>, request: &Request, peer: Option<u32>) -> Outcome {
     let moves = role_move(&request.verb);
     let binds = request.verb == BIND_VERB;
     let window = request.verb == FGOS_VERB || request.verb == CAN_I_VERB;
@@ -1478,6 +1481,10 @@ fn decide(cfg: &Arc<Config>, busy: &AtomicBool, request: &Request, peer: Option<
             };
         }
     }
+    // Ticket reads must stay available while a detached retry is running.
+    if request.verb == "request result" {
+        return route_request(cfg, request);
+    }
     if busy
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -1501,7 +1508,9 @@ fn decide(cfg: &Arc<Config>, busy: &AtomicBool, request: &Request, peer: Option<
         };
     }
     if request.verb == WRITE_VERB {
-        return write_and_publish(cfg, &request.args);
+        let mut expected_base = None;
+        let outcome = write_and_publish(cfg, &request.args, &mut expected_base);
+        return wait_busy(cfg, busy, request, outcome, expected_base);
     }
     if request.verb == SAVE_VERB {
         return save_paths(cfg, &request.args);
@@ -1516,6 +1525,11 @@ fn decide(cfg: &Arc<Config>, busy: &AtomicBool, request: &Request, peer: Option<
         return release_check(cfg, request);
     }
     let outcome = route_request(cfg, request);
+    let outcome = if request.verb == "questions answer" {
+        wait_busy(cfg, busy, request, outcome, None)
+    } else {
+        outcome
+    };
     if let (Some(take), Outcome::Done(_)) = (moves, &outcome) {
         if let Err(why) = (cfg.take_role)(take) {
             (cfg.log)(&format!(
@@ -2329,6 +2343,114 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
         };
     }
     Outcome::Done(json!({"ticket": request.id, "state": "running"}))
+}
+
+/// A retry is admitted only by the verb's explicit pre-effect busy refusal, never by matching text
+/// in a post-effect error or a successful write's publish refusal.
+fn busy_detail(outcome: &Outcome) -> Option<&str> {
+    match outcome {
+        Outcome::Refused { code: "lock-busy", detail } => detail.as_deref(),
+        Outcome::RouteRefused { code, message } if code == "lock-busy" => {
+            Some(message.as_deref().unwrap_or("lock-busy"))
+        }
+        _ => None,
+    }
+}
+
+/// Reuse the release ticket layout. Only the pre-write catch-up and the question answer's
+/// pre-append lock refusal are safe here; land and widen already have a route-owned ticket runner.
+fn wait_busy(
+    cfg: &Arc<Config>,
+    busy: &Arc<AtomicBool>,
+    request: &Request,
+    outcome: Outcome,
+    mut expected_base: Option<Option<String>>,
+) -> Outcome {
+    let Some(detail) = busy_detail(&outcome) else { return outcome };
+    let name = match head_role_name(cfg) {
+        Ok(name) => name,
+        Err(why) => return why,
+    };
+    let Some(runner) = fgos_process::facts::self_identity().map(|t| t.to_record().to_json()) else {
+        return refused("verb-failed");
+    };
+    let dir = cfg.project_root.join(".fgos/runtime/head-tickets").join(name);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return Outcome::Refused { code: "verb-failed", detail: Some(e.to_string()) };
+    }
+    let file = dir.join(format!("{}.json", request.id));
+    let mut ticket = json!({
+        "id": request.id, "verb": request.verb, "state": "running", "code": "lock-busy",
+        "message": detail, "runner": runner, "startedAt": utc_now_iso(), "cwd": cfg.project_root,
+    });
+    if let Err(e) = write_ticket(&file, &ticket, true) {
+        return if e.kind() == io::ErrorKind::AlreadyExists { refused("ticket-used") }
+        else { Outcome::Refused { code: "verb-failed", detail: Some(e.to_string()) } };
+    }
+    let (cfg, busy, request) = (cfg.clone(), busy.clone(), request.clone());
+    let reply = json!({"ticket": request.id, "state": "running", "code": "lock-busy"});
+    let failure_file = file.clone();
+    let failure_ticket = ticket.clone();
+    let spawned = std::thread::Builder::new().name("head-lock-wait".into()).spawn(move || {
+        let deadline = Instant::now() + Duration::from_millis(fgos_holder_lock::BUSY_CEILING_MS);
+        let mut pause = Duration::from_millis(500);
+        let mut outcome = outcome;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() { break; }
+            std::thread::sleep(pause.min(left));
+            if Instant::now() >= deadline { break; }
+            if busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                pause = (pause * 2).min(Duration::from_secs(4));
+                continue;
+            }
+            let _slot = Busy(&busy);
+            outcome = match (cfg.holds_role)() {
+                Ok(true) if request.verb == WRITE_VERB => {
+                    write_and_publish(&cfg, &request.args, &mut expected_base)
+                }
+                Ok(true) => route_request(&cfg, &request),
+                _ => refused("role-not-held"),
+            };
+            if let Some(detail) = busy_detail(&outcome) {
+                ticket["message"] = json!(detail);
+                if let Err(e) = write_ticket(&file, &ticket, false) {
+                    (cfg.log)(&format!("head-request busy ticket: {e}"));
+                }
+            } else { break; }
+            pause = (pause * 2).min(Duration::from_secs(4));
+        }
+        ticket["state"] = json!("failed");
+        ticket["endedAt"] = json!(utc_now_iso());
+        match outcome {
+            Outcome::Done(data) => {
+                ticket["state"] = json!("done");
+                ticket["result"] = data;
+                ticket.as_object_mut().unwrap().remove("code");
+                ticket.as_object_mut().unwrap().remove("message");
+            }
+            Outcome::Refused { code, detail } => {
+                ticket["code"] = json!(code);
+                ticket["message"] = json!(detail);
+            }
+            Outcome::RouteRefused { code, message } => {
+                ticket["code"] = json!(code);
+                ticket["message"] = json!(message);
+            }
+        }
+        if let Err(e) = write_ticket(&file, &ticket, false) {
+            (cfg.log)(&format!("head-request busy ticket: {e}"));
+        }
+    });
+    if let Err(e) = spawned {
+        let mut failed = failure_ticket;
+        failed["state"] = json!("failed");
+        failed["code"] = json!("verb-failed");
+        failed["message"] = json!(e.to_string());
+        let _ = write_ticket(&failure_file, &failed, false);
+        return refused("verb-failed");
+    }
+    Outcome::Done(reply)
 }
 
 /// The name of the head the socket serves (the folder of its tickets), or the refusal when the role is not one.

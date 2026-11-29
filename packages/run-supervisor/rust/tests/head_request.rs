@@ -1951,10 +1951,10 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
         build(&|e| e["session"]["role"] = json!("head:nobody-x")),
         "head permission table",
     );
-    invalid(
-        build(&|e| e["session"]["projectRoot"] = json!("relative/project")),
-        "session.projectRoot must be absolute",
-    );
+    for root in [Value::Null, json!("relative/project"), json!(42), json!("")] {
+        assert!(build(&|e| e["session"]["projectRoot"] = root.clone()).unwrap().is_some(),
+            "an unusable projectRoot falls back to cwd: {root}");
+    }
     invalid(
         build(&|e| e["session"]["writes"] = json!("docs/backlog.md")),
         "session.writes is not an array",
@@ -2558,6 +2558,69 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
     );
 }
 
+/// Existing write tests own synchronous refusals; this owns the detached lock wait and its
+/// frozen base. A real registry lock gates catch-up; the real Node ticket reader reads the result.
+#[test]
+fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
+    for stale in [false, true] {
+        let module = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../src/session-host/head-request.mjs").canonicalize().unwrap();
+        let script = format!(
+            "node --input-type=module -e 'import {{requestResult}} from \"{}\"; const data = await requestResult({{projectRoot:process.env.OUT,role:\"head:secretary-miu\",id:\"w1\"}}); console.log(JSON.stringify({{result:\"done\",data}}));' 2> \"$OUT/node-error\"", 
+            module.display()
+        );
+        let served = serve_config(
+            if stale { "busy-write-stale" } else { "busy-write-done" },
+            &script, Ok(true), Identity::default(), &[], Duration::from_secs(30),
+            |mut cfg| {
+                cfg.env.insert("PATH".into(), std::env::var("PATH").unwrap());
+                cfg.catch_up = Box::new(|root| {
+                    let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+                    let params = BTreeMap::from([
+                        ("fgosDir".into(), root.join(".fgos").to_string_lossy().into_owned()),
+                        ("ref".into(), "refs%2Fheads%2Fmain".into()),
+                    ]);
+                    scope.acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
+                        .map(|_| ())
+                        .map_err(|e| CatchUpRefusal::Busy { code: "merge-slot-busy".into(), detail: e.to_string() })
+                });
+                cfg
+            },
+        );
+        fs::create_dir_all(served.dir.join("docs")).unwrap();
+        fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+        let mut holder = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+        let params = BTreeMap::from([
+            ("fgosDir".into(), served.dir.join(".fgos").to_string_lossy().into_owned()),
+            ("ref".into(), "refs%2Fheads%2Fmain".into()),
+        ]);
+        holder.acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0)).unwrap();
+        let reply = request(&served.socket, &json!({"type":"REQUEST", "id":"w1", "verb":WRITE_VERB,
+            "args":{"path":"docs/backlog.md", "content":"new\n"}}));
+        assert_eq!(reply["data"], json!({"ticket":"w1", "state":"running", "code":"lock-busy"}), "{reply}");
+        assert_eq!(fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(), "old\n");
+        let running: Value = serde_json::from_str(&fs::read_to_string(served.dir.join(".fgos/runtime/head-tickets/secretary-miu/w1.json")).unwrap()).unwrap();
+        assert_eq!(running["state"], "running");
+        assert_eq!(running["code"], "lock-busy");
+        assert!(running["message"].as_str().unwrap().contains("merge-slot"));
+        let available = request(&served.socket, &json!({"type":"REQUEST", "id":"can1", "verb":"can-i", "args":{"argv":["questions"]}}));
+        assert_eq!(available["result"], "done", "{available}");
+        if stale { fs::write(served.dir.join("docs/backlog.md"), "newer\n").unwrap(); }
+        drop(holder);
+        let ticket = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/secretary-miu/w1.json"));
+        let read = request(&served.socket, &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}));
+        if stale {
+            assert_eq!(ticket["code"], "write-base-stale", "{ticket}");
+            assert_eq!(read["data"]["state"], "failed", "{read}");
+            assert_eq!(fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(), "newer\n");
+        } else {
+            assert_eq!(ticket["state"], "done", "{ticket}");
+            assert_eq!(read["data"]["result"]["commit"], "c0ffee", "{read}");
+            assert_eq!(fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(), "new\n");
+        }
+    }
+}
+
 #[test]
 fn head_write_of_a_path_with_an_uncommitted_change_is_refused_and_writes_and_publishes_nothing() {
     let publish = Publish {
@@ -2597,14 +2660,6 @@ fn head_write_whose_catch_up_is_refused_is_refused_by_name_before_the_clean_chec
             CatchUpRefusal::Refused(refusal("main-checkout-catch-up-refused", "dirty")),
             "write-catch-up-refused",
             "main-checkout-catch-up-refused: dirty",
-        ),
-        (
-            CatchUpRefusal::Busy {
-                code: "resource-busy".into(),
-                detail: "fetch op-1 pending".into(),
-            },
-            "write-busy",
-            "resource-busy: fetch op-1 pending",
         ),
     ] {
         let publish = Publish {

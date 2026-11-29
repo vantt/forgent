@@ -1486,6 +1486,44 @@ fn a_paths_land_into_a_target_the_main_checkout_is_not_on_refuses() {
     assert_eq!(f.local_tip(), trunk_before);
 }
 
+/// The gate-failure proof owns abandon's outcome; this owns the actual Git cleanup
+/// sequence used by abandon when another land takes the slot after its session drops.
+#[test]
+fn abandoned_land_cleanup_waits_for_a_held_merge_slot_then_settles_and_releases_its_candidate() {
+    let f = Fixture::new();
+    f.topic("topic", &[("b", "incoming\n")]);
+    let request = fgos_git::LandRequest {
+        source: git(&f.main, &["rev-parse", "refs/heads/topic"]),
+        target: f.local_tip(), destination: "refs/heads/trunk".into(),
+        message: "branch land".into(), squash: false, footprint: None, subtree: None, files: vec![],
+    };
+    let session = f.env.driver.prepare_land(&f.env.repo, vec![], &request, "fixture", "abandoned",
+        &fgos_git::wal::OsFileSystem, 0).unwrap();
+    let candidate = session.candidate().unwrap().worktree.clone();
+    drop(session);
+    let slot = f.env.driver.acquire_merge_slot(&f.env.repo,
+        &fgos_git::RefName::parse("refs/heads/trunk").unwrap(), 0).unwrap();
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let cleanup = scope.spawn(|| {
+            // The same settle/release sequence as Lander::abandon, without its already-dropped session.
+            let result = f.env.driver.recover_land(&f.env.repo, vec![], "fixture", "abandoned")
+                .and_then(|_| f.env.driver.acknowledge_land(&f.env.repo, "fixture", "abandoned",
+                    "test-abandoned", &fgos_git::wal::OsFileSystem));
+            sent.send(result).unwrap();
+        });
+        assert!(matches!(received.recv_timeout(std::time::Duration::from_millis(150)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)), "cleanup must wait, not refuse");
+        assert!(candidate.exists());
+        drop(slot);
+        let deferred = received.recv_timeout(std::time::Duration::from_secs(15)).unwrap().unwrap();
+        assert!(deferred.is_empty(), "{deferred:?}");
+        cleanup.join().unwrap();
+    });
+    assert!(!candidate.exists());
+    assert!(pins(&f).is_empty());
+}
+
 #[test]
 fn a_paths_land_refuses_busy_while_a_land_of_its_target_holds_the_merge_slot() {
     let f = Fixture::new();

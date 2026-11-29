@@ -14,6 +14,9 @@
 //! `route`. Contracts, lock registry and shared vectors:
 //! `packages/holder-lock/contracts/`.
 
+/// One ceiling for a head's lock wait, including detached ticket retries (15 minutes).
+pub const BUSY_CEILING_MS: u64 = 15 * 60 * 1000;
+
 pub mod borrow_vectors;
 #[cfg(windows)]
 mod borrow_windows;
