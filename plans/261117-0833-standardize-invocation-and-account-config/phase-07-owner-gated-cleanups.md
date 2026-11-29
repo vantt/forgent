@@ -1,49 +1,58 @@
 ---
 phase: 7
-title: "Owner-gated cleanups"
-status: pending
-priority: P3
-effort: 1h
-depends_on: [P3; step 4 after the P4 release is activated in every workspace]
-touches: global and project config descriptions, provider-capacity state (through its verb)
+title: "fg-server2 global cleanup: redundant invocation lists and provider shells"
+status: ready
+capability: execute
 ---
 
-# Phase 7: Owner-gated cleanups
+# Phase 7: fg-server2 global cleanup
+
+Rewritten 2026-11-29 from the earlier "Owner-gated cleanups" phase. Its old step 1 (mucdong
+quarantine) moved to phase 12, its global-description step is already done (F12: fg-server2's global
+config carries no agent executor description), its project-description step is phase 10, and its
+`runner.executor` part is phase 11. What stays is D4 (owner, 2026-11-17: unset the global lists once
+every activated workspace runs the new standard) and the empty `runner.providers` shells (D3).
+Allowed by q-w6mxu4h26o (A): these writes, on fg-server2 only, with a backup first.
+
+## Inputs
+
+- `plans/discussions/ds-wa4uh5fx2k-invocation-account-config-revalidate/DISCUSSION.md` §3 F8, F10, §7 task-machine-cleanup
+- `decisions.md` D3, D4 in this plan directory
+- `~/.fgos/config.yaml` on fg-server2 (`runner.providers` near line 344; `runner.executors.claude|gemini.invocations`)
+
+## Files it may write
+
+- `~/.fgos/config.yaml` on fg-server2, only through the three argvs below
+- the backup under `.fgos/runtime/tmp/invocation-cleanup/` (untracked)
+- `plans/261117-0833-standardize-invocation-and-account-config/reports/phase-07-fg-server2-cleanup.md`
 
 ## Steps
 
-1. **gemini/mucdong quarantine (D7, state write).** A manual-clear `auth-token` quarantine dated
-   2026-10-09 sits in `~/.fgos/runtime/provider-capacity/state.json`. First run the direct leg
-   (owner-gated, quota): `fgos dispatch probe-account --provider gemini --account mucdong --leg direct`.
-   If it answers `ok`, clear the quarantine through its own door, `fgos dispatch reconcile` (the
-   provider-capacity quarantine door; check `fgos dispatch reconcile --help` for the exact flags) or
-   `probe-account --record`, which lifts a login lock on an answer. Never edit `state.json` by hand.
-2. **Stale descriptions, global** (`~/.fgos/config.yaml`): the gemini description (line 115) still
-   describes `agy-cli-mucdong`/`agy-herdr-mucdong`. The xai description (line 142) describes the
-   pinned `xai-vantt` profile, and the deepseek one (line 333) the account-dir design. Rewrite each
-   to state the generic forms and "the account comes from the lease". Use
-   `fgos config set --global runner.executors.<e>.description "<text>" --reason ...`.
-3. **Stale descriptions, project** (`.fgos/config.yaml`): line 44 (`fgos-coding-implement` mentions
-   `omp-gemini-tetcu72`), line 155 (gemini via omp) and line 160 (xai profile). Set them through
-   `fgos config set` (project file), or unset them so the standard's text applies after P4. Then
-   commit `.fgos/config.yaml` alone with a pathspec. Check `git diff` first: the file is already
-   modified in the working tree by another change, so stage only these hunks, or ask.
-4. **Global lists that equal the standard (D4, after the P4 release is activated in forgentX,
-   momentry and mcp-skill-hub).** `fgos config check` reports `config-redundant-value` for each
-   executor's `invocations` that now equals the standard. Unset each with `--global
-   --acknowledge-comment-loss --reason "equals the standard"`. Re-run explain and doctor.
-5. If the P1 stopgap (D6) was applied, revert it once the P1 release is activated.
+1. Confirm the machine: `fgos identity machine` answers `fg-server2-jdp2bv`; on another machine, stop
+   and record it for phase 13.
+2. Confirm D4's condition again: every `~/projects/*/.fgos/installation/activation.json` names a
+   release that ships the current standard (F10 found only `forgent` and `doors-audit-fixture`).
+3. Baseline, no writes: `fgos config check --json` (save the finding codes and paths), and `fgos
+   dispatch explain --for <cap>` for `review`, `code:implement`, `code:review`, `code:test`, `advise`
+   (save executor and invocation of each).
+4. Back up: copy `~/.fgos/config.yaml` to `.fgos/runtime/tmp/invocation-cleanup/config.yaml.<UTC
+   stamp>` in the main checkout and record its sha256 in the report. If the lead's sandbox cannot
+   write there, raise `fgos supervisor raise --kind coordination-chore` naming the copy, and wait for
+   it before step 5.
+5. `fgos config unset --global runner.executors.claude.invocations --acknowledge-comment-loss --reason "equals the standard"`
+6. `fgos config unset --global runner.executors.gemini.invocations --acknowledge-comment-loss --reason "equals the standard"`
+7. `fgos doctor --fix --only remove-empty-provider-accounts`
+8. Re-run step 3's reads. Each binding must equal the baseline. On any difference, restore the backup
+   (copy it back), re-run `fgos config check`, and record the difference in the report instead of
+   going on.
 
-## Validation
+## Verify
 
-`fgos config check` shows no stale-description findings (manual read) and no redundant lists.
-Doctor passes.
-
-## Risk
-
-A low-impact text-only change, except step 1 (state) and step 4 (inheritance). Both are gated on
-explicit owner yes.
+`fgos config check --json` has no `config-redundant-value` on either invocations path and no finding
+under `runner.providers`; `grep -n "^  providers:" ~/.fgos/config.yaml` prints nothing; the five
+`explain` bindings equal the baseline and each names a generic invocation (`-bwrap` where confined).
+The report lists before/after for each.
 
 ## Rollback
 
-Restore from the backup taken before each write, or re-set the value.
+Copy the step-4 backup back over `~/.fgos/config.yaml`, then `fgos config check`.
