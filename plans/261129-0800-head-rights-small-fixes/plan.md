@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Head rights small fixes: the supervisor and the secretary cancel moot owner questions, the confined supervisor mails refused work to lead:SUPERVISOR, and the cause of Miu's low activity is proven"
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: bc3b12d2f6d8dfa8dbd7f8dd9ea9617370d08ec9
@@ -114,7 +114,7 @@ the supervisor persona already holds (`questions cancel`, `mailbox send` in
 | 1 | [The supervisor and the secretary may cancel a question they did not ask](phase-01-cancel-moot-question.md) | - | packages/questions/rust/src/usecase.rs, packages/questions/rust/tests/store_usecases.rs, packages/questions/contracts/refusals.v1.json, packages/run-supervisor/contracts/head-request.v1.json, docs/platform/questions/spec.md | 1 | done |
 | 2 | [Supervisor skill: drain moot questions, mail refused work to lead:SUPERVISOR](phase-02-supervisor-skill.md) | - | core/skills/fgos-supervisor/SKILL.md, plans/261129-0800-head-rights-small-fixes/reports/live-mail-check.md | 1 | done |
 | 3 | [Prove why Miu acts less, and fix a charter or skill cause](phase-03-miu-activity.md) | - | plans/261129-0800-head-rights-small-fixes/reports/miu-activity-evidence.md, core/skills/fgos-secretary/SKILL.md, core/agents/secretary.yaml | 1 | done |
-| 4 | [Integration](phase-04-integration.md) | 1, 2, 3 | changelog.d/261129-0800-head-rights-small-fixes.md, .agents/skills/, plugins/fgOS/skills/, .claude/skills/, plans/261129-0800-head-rights-small-fixes/plan.md | 2 | ready |
+| 4 | [Integration](phase-04-integration.md) | 1, 2, 3 | changelog.d/261129-0800-head-rights-small-fixes.md, .agents/skills/, plugins/fgOS/skills/, .claude/skills/, plans/261129-0800-head-rights-small-fixes/plan.md | 2 | done |
 
 The three wave-1 phases have disjoint footprints. Generated skill surfaces are rebuilt once, by `npm run build:skills`
 in phase 4 (and again by the land door's `land.regenerate`). Cross-plan overlap: plan `261129-0719-stop-wake-never-fire`

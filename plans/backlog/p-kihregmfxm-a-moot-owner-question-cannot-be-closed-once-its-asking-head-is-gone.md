@@ -1,7 +1,7 @@
 ---
 id: p-kihregmfxm
 title: "A moot owner question cannot be closed once its asking head has ended, so it stays open for the owner (questions, priority high; source: lead:SUPERVISOR and the secretary, 2026-11-22)"
-status: proposed
+status: done
 priority: P1
 area: questions
 created: 2026-11-22

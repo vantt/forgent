@@ -1,7 +1,7 @@
 ---
 id: p-7yffe3obap
 title: "The secretary (Miu) acts far less than the supervisor, although both hold the same powers by design (secretary, priority P1; source: owner order 2026-11-26 13:56 +07, relayed from discussion ds-jxoz3h2qgk)"
-status: proposed
+status: done
 priority: P1
 area: secretary
 created: 2026-11-26
