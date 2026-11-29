@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Head rights small fixes: the supervisor and the secretary cancel moot owner questions, the confined supervisor mails refused work to lead:SUPERVISOR, and the cause of Miu's low activity is proven"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: b0fb7c69f052d78594e9de9fdd760d99b74b0505
@@ -50,23 +50,23 @@ Fewer owner questions come from a head that cannot finish a job it owns.
 
 Marks proposed by the shaper in the discussion's hand-off; unchanged.
 
-1. `[core]` `fgos questions cancel <id> --reason <r>` succeeds for a session holding the `supervisor` or `secretary`
+1. [core] `fgos questions cancel <id> --reason <r>` succeeds for a session holding the `supervisor` or `secretary`
    head role on a question it did not ask, including one whose asker session has ended. The cancelled record names that
    caller and the reason, and no `questions.answered` event is written. One owning test in the questions crate:
    `cargo test -p fgos-questions --test store_usecases` (phase 1).
-2. `[core]` `fgos questions ack` keeps today's rule: a supervisor or secretary that did not ask is still refused
+2. [core] `fgos questions ack` keeps today's rule: a supervisor or secretary that did not ask is still refused
    `not-asker`. Covered by extending the same owning test, not by a new one (phase 1).
-3. `[debt-ok]` The supervisor skill's wake drain lists open questions whose `ref` plan is `done` and cancels each with
+3. [debt-ok] The supervisor skill's wake drain lists open questions whose `ref` plan is `done` and cancels each with
    a reason naming the plan: the step is in `core/skills/fgos-supervisor/SKILL.md` (phase 2).
-4. `[core]` `core/skills/fgos-supervisor/SKILL.md` names `fgos mailbox send --to lead:SUPERVISOR` as the route for
+4. [core] `core/skills/fgos-supervisor/SKILL.md` names `fgos mailbox send --to lead:SUPERVISOR` as the route for
    refused work, in place of SendMessage, with the owner question as the fallback when the session is not live. Proven
    by one live send from a confined supervisor head that `lead:SUPERVISOR` receives, recorded in
    `reports/live-mail-check.md` (phase 2). If the mail does not reach `lead:SUPERVISOR`, the criterion falls back to the
    discussion's settled alternative: the skill names the owner question as the only route and stops trying the others.
-5. `[core]` A read-only evidence note compares the secretary's and the supervisor's wakes, ticks and acts over one
+5. [core] A read-only evidence note compares the secretary's and the supervisor's wakes, ticks and acts over one
    window and names the cause of Miu's low activity: `reports/miu-activity-evidence.md` (phase 3). A tick or wake cause
    is handed off; a charter or skill cause is fixed in phase 3.
-6. `[core]` `npm test` and `cargo test --workspace` green on the integrated tree, through
+6. [core] `npm test` and `cargo test --workspace` green on the integrated tree, through
    `fgos release check --worktree <path>` (phase 4).
 
 ## Non-goals
