@@ -95,8 +95,11 @@ fn write_local_build(root: &std::path::Path) {
     std::fs::create_dir_all(root.join("libexec/legacy-node/bin")).unwrap();
     let host: &[u8] = b"#!/bin/sh\nexit 0\n";
     std::fs::write(root.join("bin/fgos"), host).unwrap();
-    std::fs::set_permissions(root.join("bin/fgos"), std::fs::Permissions::from_mode(0o755))
-        .unwrap();
+    std::fs::set_permissions(
+        root.join("bin/fgos"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     let legacy: &[u8] = b"console.log('legacy');\n";
     std::fs::write(root.join("libexec/legacy-node/bin/fgos.mjs"), legacy).unwrap();
     let mut manifest = json!({
@@ -175,7 +178,11 @@ fn a_local_build_upgrade_never_writes_the_pin_whether_it_is_present_or_absent() 
             &std::fs::read(ws.join(".fgos/installation/activation.json")).unwrap(),
         )
         .unwrap();
-        assert_ne!(activation["artifactDigest"], json!("sha256:older"), "not upgraded");
+        assert_ne!(
+            activation["artifactDigest"],
+            json!("sha256:older"),
+            "not upgraded"
+        );
         assert_eq!(activation["previousArtifactDigest"], json!("sha256:older"));
         assert_eq!(
             activation["pinOverrideReason"],
