@@ -1,10 +1,15 @@
 ---
-discussion: settled
 id: ds-5uimz4g5yu
-domain: coding
-source: plans/reports/secretary-261128-1630-priority-order-autonomy-and-landing.md (wave 1, item 6 "Cheap rights fixes")
-rows: p-kihregmfxm, p-ti6npmvown, p-7yffe3obap
+title: "Small rights fixes for the secretary and supervisor heads"
+status: settled
+source:
+  - p-kihregmfxm
+  - p-7yffe3obap
+  - p-ti6npmvown
+created: 2026-11-28
 ---
+
+Origin: `plans/reports/secretary-261128-1630-priority-order-autonomy-and-landing.md`, wave 1 item 6 ("Cheap rights fixes").
 
 # Head rights: small fixes
 
