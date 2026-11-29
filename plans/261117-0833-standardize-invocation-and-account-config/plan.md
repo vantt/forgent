@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Standardize agent CLI invocations and provider account config: the remaining cleanup"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 footprint:
