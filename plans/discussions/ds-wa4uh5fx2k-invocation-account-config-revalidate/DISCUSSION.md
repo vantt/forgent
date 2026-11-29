@@ -15,7 +15,7 @@ discussion: settled
 topic: draft plan plans/261117-0833-standardize-invocation-and-account-config (rank 2, supervisor-261129-0242-wake-drain)
 shaper: head:shaper-invocation-account-config (fg-server2), 2026-11-29
 domain: coding (domains/coding/AGENTS.md); owning component: config (fgos authority locate)
-open owner questions: q-w6mxu4h26o (blocks only the global writes and probes; default: A marks, writes and probes parked)
+open owner questions: none; q-w6mxu4h26o answered A by the owner in this session 2026-11-29 (store record via the secretary)
 ```
 
 ## Hand-off cho planner
@@ -23,19 +23,19 @@ open owner questions: q-w6mxu4h26o (blocks only the global writes and probes; de
 - **Outcome.** Kết thúc plan 261117-0833 bằng phần còn lại thật, không làm lại phần đã landed: trên mỗi máy fgOS chạy (fg-server, fg-server2, design-lap) config global và project không còn một hình dạng cũ nào cho invocation và account (không còn shell `runner.providers`, không còn trường launch ở `runner.executor`, không còn danh sách invocation global trùng standard, không còn description nói về hình dạng đã xoá); `runner.executor` mặc định thành một invocation để runner chỉ có một hình dạng executor trong bộ nhớ (p-w7ycay7zhm); hai bằng chứng sống còn treo (pool `gemini-lite` của mucdong ở tier thấp, quarantine mucdong) được chạy hoặc ghi thành nợ có tên.
 - **Constraints.** Plan cũ giữ nguyên thư mục và `decisions.md` (lịch sử); planner viết lại `plan.md` thành phần còn lại, đánh dấu P0-P6 và P8 (phần config) là `done` kèm commit làm bằng chứng (§3 F1-F9), không mở lại chúng. Mọi ghi global qua `fgos config set|unset|patch --global --reason`, có backup trước, mỗi máy một lần, là host step có argv và executor tên rõ (ready-plan-runs-unattended). Mỗi lần probe tốn quota. Code mới (p-w7ycay7zhm) theo L10: chuyển mọi caller, xoá đường cũ cùng đợt; không thêm khoá config mới (RUL104). Không chạm `ak`/`ck`/`rtk`. Một proof sở hữu cho mỗi hành vi (design principle 8).
 - **Non-goals.** Không đổi tên invocation nữa (D-ADR0077 đã chốt `<cli>-<transport>[-bwrap]`). Không đổi thuật toán lease, xếp hạng hay quarantine (RUL106). Không thêm `default: true` hay hàng lint đặt tên mới (mục Ideas của plan cũ; hàng guard id shape đã có ở `dadf298533`). Không xử lý p-v2x355vbgr (decide và seat binding lệch về gemini), p-l342hyqutt (pin tên invocation chưa khai) hay p-sozeraj6zq/p-wrmq4pnasu (ghế mặc định của head): đều là hàng riêng, xem §7. Không xoá twin Node `credentialStoreOf`/`providerAccountInventory` (authority ghi lý do giữ: mailbox lane và head start).
-- **Acceptance criteria** (đề xuất mark, chờ owner xác nhận ở câu hỏi §1; không trả lời thì giữ như dưới):
+- **Acceptance criteria** (mark do owner chốt: q-w6mxu4h26o trả lời A, 2026-11-29):
   1. `[core]` Trên fg-server2: `fgos config check` không còn `config-redundant-value` cho `runner.executors.{claude,gemini}.invocations`, không còn khoá `runner.providers` (đã chạy repair `remove-empty-provider-accounts` của doctor), và `fgos dispatch explain --for review` / `--for code:implement` vẫn bind invocation `-bwrap` generic.
   2. `[core]` `runner.executor` mặc định được nạp thành một invocation; `runner.executor.command|args` không còn được đọc như trường launch, config global của fg-server2 không còn khai chúng; `npm test` và `cargo test --workspace` xanh (p-w7ycay7zhm).
   3. `[core]` `.fgos/config.yaml` của repo: description `xai` không còn nói profile `xai-vantt` hay `providers.xai`; không description executor nào nêu invocation hay hình dạng account đã xoá.
   4. `[debt-ok]` Cùng tiêu chí 1 trên fg-server và design-lap (máy khác, cần phiên ở máy đó; ghi nợ có tên nếu không tới được trong plan).
   5. `[debt-ok]` Một probe harness thành công cho `gemini-lite/mucdong` ở tier thấp; quarantine thủ công của mucdong (nếu còn) được gỡ qua cửa của nó sau probe direct `ok`, không sửa `state.json` tay.
   6. `[debt-ok]` `agy-cli-bwrap` (standard và global) có hay không `--new-project`: một lần chạy writer thật qua `agy-cli-bwrap` sửa được file trong worktree; nếu không, thêm cờ vào standard và một proof.
-- **Open points that block only some parts.** Câu hỏi owner q-w6mxu4h26o chặn chỉ các ghi global (tiêu chí 1, 4) và các probe tốn quota (tiêu chí 5, 6); tiêu chí 2 và 3 (code và config repo) chạy ngay.
+- **Open points that block only some parts.** Không còn. q-w6mxu4h26o = A: lead được ghi global trên fg-server2 (chỉ ba việc dọn của task-machine-cleanup, backup trước, `fgos config --global --reason`) và chạy tối đa 3 probe harness/direct trên account gemini. Câu trả lời này là câu hỏi "beyond the rule" của plan; planner ghi id này vào mục Unattended run, không hỏi lại.
 - **Source ids.** plan 261117-0833 (P0-P8, `decisions.md` D1-D9); D-ADR0077 (tên invocation); RUL102, RUL105, RUL106 (`docs/platform/runner/subcomponents/h-6979005beaf7/spec.md`); p-w7ycay7zhm; p-ag76llwilb (done).
 
 ## 1. Trạng thái hiện tại
 
-Revalidate xong ngày 2026-11-29 trên fg-server2, đối chiếu main `7f280bbc08`. **Phần lớn plan đã landed trong hai ngày 2026-11-17/18**, qua plan này (P3, P5, P8 trên design-lap) và qua S5 `execution-read-door` (đã `done`): sửa brief agy (P1), luật tên `-bwrap` (P4, D-ADR0077), gemini qua agy, xoá suy luận `resourceBindings`, xoá trường launch ở executor và env `FGOS_HERDR_PROMPT_DELIVERY` (P6), đọc `llmAccounts` một mình và từ chối `runner.providers.<p>.accounts` theo tên (D3). Còn lại là dọn dẹp per-máy (P7, phần đuôi của P5), một mảnh code mà S5 để lại thành hàng p-w7ycay7zhm (đuôi của D5), và hai bằng chứng sống (P8, D7). P2 coi như đã trả lời (F6). Đã quyết hướng: planner viết lại `plan.md` cũ thành phần còn lại thay vì rút plan và mở plan mới (D-R2). Một câu hỏi owner đã gửi: q-w6mxu4h26o (xác nhận mark, cho phép ghi global trên fg-server2 và tối đa 3 probe; mặc định: dùng mark A, ghi global và probe chờ).
+Revalidate xong ngày 2026-11-29 trên fg-server2, đối chiếu main `7f280bbc08`. **Phần lớn plan đã landed trong hai ngày 2026-11-17/18**, qua plan này (P3, P5, P8 trên design-lap) và qua S5 `execution-read-door` (đã `done`): sửa brief agy (P1), luật tên `-bwrap` (P4, D-ADR0077), gemini qua agy, xoá suy luận `resourceBindings`, xoá trường launch ở executor và env `FGOS_HERDR_PROMPT_DELIVERY` (P6), đọc `llmAccounts` một mình và từ chối `runner.providers.<p>.accounts` theo tên (D3). Còn lại là dọn dẹp per-máy (P7, phần đuôi của P5), một mảnh code mà S5 để lại thành hàng p-w7ycay7zhm (đuôi của D5), và hai bằng chứng sống (P8, D7). P2 coi như đã trả lời (F6). Đã quyết hướng: planner viết lại `plan.md` cũ thành phần còn lại thay vì rút plan và mở plan mới (D-R2). Owner đã trả lời q-w6mxu4h26o = A (2026-11-29): mark core/debt-ok như hand-off, cho phép ghi global trên fg-server2 và tối đa 3 probe. Không còn điểm mở.
 
 ## 2. Mục tiêu & đề bài
 
@@ -69,6 +69,7 @@ Owner muốn chuẩn hoá và đơn giản hoá cách config invocation CLI và 
 | D-R1 | Giữ nguyên các quyết định owner đã trả lời của plan cũ (D1 A, D2 A, D3 A, D4 A, D5 A, D8, Q-A, Q-B); không hỏi lại | `decisions.md` của plan 261117-0833 (owner 2026-11-17); D1 đã thành D-ADR0077 |
 | D-R2 | Planner viết lại `plan.md` của 261117-0833 thành phần còn lại (P0-P6, P8-config đánh `done` kèm commit), không rút plan và mở plan mới: giữ lịch sử và `decisions.md` ở một chỗ, ít file hơn | phân tích §3; RUL11 (gom trong phạm vi) |
 | D-R3 | Đuôi D5 (p-w7ycay7zhm, `runner.executor` thành invocation) vào phạm vi plan này: owner đã chọn D5 A ngày 2026-11-17, S5 chỉ hoãn nó thành hàng | `decisions.md` D5; F11 |
+| D-R5 | Mark tiêu chí: 1-3 core, 4-6 debt-ok; lead được ghi global trên fg-server2 (ba việc dọn, có backup) và tối đa 3 probe gemini; không khoá mới, không đổi tên, không ghi máy khác, không sửa state.json tay | owner trả lời A cho q-w6mxu4h26o, 2026-11-29 |
 | D-R4 | P2 đóng như đã trả lời bằng `--settings` (F6); chỉ giữ lại câu hỏi `--new-project` dưới dạng tiêu chí debt-ok có bằng chứng sống | F6 |
 
 D-R1 đến D-R4 là quyết định nguồn đã có sẵn (distill) hoặc suy thẳng từ nó, không phải quyết định mới từ một câu trả lời.
@@ -76,6 +77,7 @@ D-R1 đến D-R4 là quyết định nguồn đã có sẵn (distill) hoặc suy
 ## 5. Q&A log
 
 - **2026-11-29 (distill/revalidate).** Nguồn: `plans/261117-0833-standardize-invocation-and-account-config/{plan,decisions,phase-0*}.md`, đối chiếu `git log --since=2026-11-17` trên `src/runner/dispatch/*`, `core/config-standard/runner.yaml`, `packages/agent-protocol/rust/src/terminal/agy.rs`, `src/runner/dispatch/assignment-runner.mjs`; config global fg-server2; `fgos config check`; `fgos dispatch explain --for review`; backlog. Rút ra: F1-F16, D-R1-D-R4, hand-off. Gửi q-w6mxu4h26o (mark + ghi global + probe).
+- **2026-11-29.** Owner trả lời q-w6mxu4h26o trực tiếp trong phiên shaper: "A". Ghi vào §4 (D-R5) và hand-off; nhờ secretary ghi câu trả lời vào question store (shaper không có quyền answer).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -110,11 +112,11 @@ flowchart LR
 
 ### task-machine-cleanup {#task-machine-cleanup}
 - Goal: trên mỗi máy, backup rồi `fgos config unset --global runner.executors.{claude,gemini}.invocations --acknowledge-comment-loss --reason "equals the standard"`; `fgos doctor --fix` cho `remove-empty-provider-accounts`; sau task-executor-default, bỏ `runner.executor` launch fields global.
-- D-IDs: D-R1 (D4). Chặn bởi q-w6mxu4h26o. fg-server, design-lap: debt-ok.
+- D-IDs: D-R1 (D4). Được phép theo D-R5 (q-w6mxu4h26o = A). fg-server, design-lap: debt-ok.
 - Verify nháp: `fgos config check --json` không còn `config-redundant-value` cho invocations, không còn `runner.providers`; `fgos dispatch explain --for review` vẫn `agy-*-bwrap` hoặc claude generic.
 
 ### task-live-proofs {#task-live-proofs}
 - Goal: `fgos dispatch probe-account --provider gemini --account mucdong --leg harness` ở tier thấp; quarantine mucdong gỡ qua cửa nếu còn; một writer thật qua `agy-cli-bwrap` (F6).
-- D-IDs: D-R4. Tốn quota, chặn bởi q-w6mxu4h26o. Mọi tiêu chí debt-ok.
+- D-IDs: D-R4. Tốn quota, được phép tối đa 3 probe theo D-R5. Mọi tiêu chí debt-ok.
 
 Hàng liên quan nhưng ngoài phạm vi (không gom): p-v2x355vbgr (decide và seat binding lệch về gemini), p-l342hyqutt (pin tên invocation chưa khai không bị từ chối lúc nạp), p-sozeraj6zq và p-wrmq4pnasu (ghế mặc định của head), p-n7k252st2o (fallback code:implement sang deepseek lỗi refresh).
