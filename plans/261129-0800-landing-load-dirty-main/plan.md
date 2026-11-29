@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Lands settle their own leftovers, catch-up refuses before main moves, and the main checkout needs no local edit"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: b0fb7c69f052d78594e9de9fdd760d99b74b0505
