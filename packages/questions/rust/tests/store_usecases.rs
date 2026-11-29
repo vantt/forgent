@@ -645,8 +645,7 @@ fn open_question(asker: fgos_questions::caller::Caller) -> (MemLog, Checkout, St
 }
 
 #[test]
-fn the_asker_the_same_head_role_and_a_supervisor_or_secretary_head_may_ack_or_cancel_and_any_other_head_may_not(
-) {
+fn who_may_ack_and_who_may_cancel_a_supervisor_or_secretary_head_cancels_but_does_not_ack() {
     let (log, c, id) = closing(head("m-1/a", "head:coder-x"), false);
     assert!(
         !can_ack(&log, &c, &id, head("m-1/z", "head:coder-y")),
@@ -724,10 +723,13 @@ fn the_asker_the_same_head_role_and_a_supervisor_or_secretary_head_may_ack_or_ca
             can_cancel(&log, &c, &id, caller_of()),
             "{closer} on an answered one"
         );
-        assert_eq!(
-            log.events.borrow().last().unwrap().event_type,
-            "questions.cancelled"
-        );
+        let events = log.events.borrow();
+        let last = events.last().unwrap();
+        assert_eq!(last.event_type, "questions.cancelled", "{closer}");
+        assert_eq!(last.payload["id"], id);
+        assert_eq!(last.payload["by"], "m-1/s-handle", "{closer} names itself");
+        assert_eq!(last.payload["reason"], "moot", "{closer} keeps the reason");
+        drop(events);
 
         // `ack` keeps today's rule: those two roles reach it only as the asker or the asker's own role.
         let (log, c, id) = closing(head("m-1/a", "head:coder-x"), false);

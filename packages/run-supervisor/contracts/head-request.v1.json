@@ -80,7 +80,7 @@
       "does": "as questions ask: cancels an open or answered question the head may close: its own, its role's, or any as supervisor or secretary",
       "data": "{id, state: cancelled}",
       "identity": "held",
-      "rule": "same refusals as questions ack"
+      "rule": "same refusal codes as questions ack; admission is the cancel rule (questions spec section 5)"
     },
     "questions answer": {
       "args": { "id": "string, required", "option": "string, optional: the label of one of the question's options", "text": "string, optional; one of option and text is required" },

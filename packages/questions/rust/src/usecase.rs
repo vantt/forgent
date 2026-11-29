@@ -22,8 +22,9 @@ pub const VIEW_FILE: &str = "questions.json";
 
 /// The one owner. `by` of every answer.
 const OWNER: &str = "owner";
-/// The two head roles that keep the owner's queue honest: a session holding one of them cancels a question it did
-/// not ask, so a question whose asker has ended does not sit open forever.
+/// With `SECRETARY_ROLE`, the head role prefixes that may cancel a question they did not ask (`may_cancel`): a
+/// session holding one keeps the owner's queue honest, so a question whose asker has ended does not sit open
+/// forever.
 const SUPERVISOR_ROLE: &str = "head:supervisor";
 const SECRETARY_ROLE: &str = "head:secretary";
 
