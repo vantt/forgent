@@ -58,6 +58,14 @@ fn commit_ahead(f: &Fixture, branch: &str, file: &str) -> String {
     git(&f.main, &["checkout", "-q", "trunk"]);
     tip
 }
+/// A tracked store file on trunk, so an incoming commit can change it; answers trunk's new tip.
+fn track_store_file(f: &Fixture, body: &str) -> String {
+    fs::create_dir_all(f.main.join(".fgos")).unwrap();
+    fs::write(f.main.join(".fgos/config.yaml"), body).unwrap();
+    git(&f.main, &["add", "--force", ".fgos/config.yaml"]);
+    git(&f.main, &["commit", "-qm", "tracked store"]);
+    git(&f.main, &["rev-parse", "HEAD"])
+}
 fn catch_up(f: &Fixture, old: &str, id: &str) -> Result<Receipt> {
     catch_up_with(f, old, id, &wal::OsFileSystem)
 }
@@ -329,6 +337,118 @@ fn catch_up_refuses_a_dirty_path_the_move_changes() {
     assert_eq!(
         fs::read_to_string(f.main.join("c")).unwrap(),
         "local edit\n"
+    );
+}
+
+#[test]
+fn catch_up_refuses_a_dirty_tracked_store_path_the_move_changes() {
+    let f = Fixture::new();
+    // `.fgos/config.yaml` is tracked and upstream changes it (F11).
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", ".fgos/config.yaml");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::write(f.main.join(".fgos/config.yaml"), "mode: local\n").unwrap();
+    let error = catch_up(&f, &base, "dirty-store").unwrap_err();
+    assert_eq!(error.cause, "main-checkout-dirty-overlap");
+    assert!(
+        format!("{error:?}").contains(".fgos/config.yaml"),
+        "the refusal names the store path: {error:?}"
+    );
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        base,
+        "main's ref does not move before the refusal"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), base);
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "mode: local\n"
+    );
+    assert_eq!(
+        git(
+            &f.main,
+            &["status", "--porcelain", "--", ".fgos/config.yaml"]
+        ),
+        "M .fgos/config.yaml",
+        "the local edit is left as it was"
+    );
+}
+
+#[test]
+fn catch_up_lands_over_untracked_store_bytes_beside_a_changed_tracked_store_path() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", ".fgos/config.yaml");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::create_dir_all(f.main.join(".fgos/runtime")).unwrap();
+    fs::write(f.main.join(".fgos/runtime/scratch.json"), "{}\n").unwrap();
+    let receipt = catch_up(&f, &base, "untracked-store").unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "ahead\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/runtime/scratch.json")).unwrap(),
+        "{}\n",
+        "untracked store bytes ride through untouched"
+    );
+}
+
+#[test]
+fn catch_up_lands_over_a_dirty_tracked_store_path_the_move_leaves_alone() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::write(f.main.join(".fgos/config.yaml"), "mode: local\n").unwrap();
+    let receipt = catch_up(&f, &base, "store-untouched").unwrap();
+    assert!(
+        matches!(receipt.checkout, Checkout::Pending),
+        "a tracked store edit counts as dirt like any tracked path"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(fs::read_to_string(f.main.join("c")).unwrap(), "ahead\n");
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "mode: local\n"
+    );
+}
+
+#[test]
+fn catch_up_does_not_need_recovery_for_a_staged_tracked_store_edit_the_move_leaves_alone() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::write(f.main.join(".fgos/config.yaml"), "mode: staged\n").unwrap();
+    git(&f.main, &["add", "--force", ".fgos/config.yaml"]);
+    let receipt = catch_up(&f, &base, "store-staged").unwrap();
+    assert!(
+        matches!(receipt.checkout, Checkout::Pending),
+        "a staged tracked store edit gets what other tracked staged paths get"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "mode: staged\n"
+    );
+}
+
+#[test]
+fn catch_up_refuses_a_deleted_tracked_store_path_the_move_changes() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", ".fgos/config.yaml");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::remove_file(f.main.join(".fgos/config.yaml")).unwrap();
+    let error = catch_up(&f, &base, "deleted-store").unwrap_err();
+    assert_eq!(error.cause, "main-checkout-dirty-overlap");
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        base,
+        "main's ref does not move before the refusal"
     );
 }
 

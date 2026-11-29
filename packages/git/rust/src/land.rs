@@ -307,6 +307,11 @@ impl GitDriver {
     /// differs between the target tip and the candidate, or one in the declared
     /// footprint. Every other dirty path stays untouched through the two-tree
     /// `read-tree -m -u`. Land and catch-up share this one rule.
+    ///
+    /// Store paths are skipped only while they are untracked bytes. A tracked
+    /// `.fgos/` file its move changes is a path like any other: judging it here is
+    /// what turns `read-tree -m -u`'s "Entry not uptodate" — refused only after the
+    /// ref already moved — into a refusal before the compare-and-swap.
     fn land_gate(
         &self,
         repo: &RepoHandle,
@@ -347,7 +352,7 @@ impl GitDriver {
             )?;
             for entry in page.entries {
                 let p = fgos_write_scope::path_text(&entry.path).map_err(failure)?;
-                if is_store_path(p) {
+                if entry.untracked && is_store_path(p) {
                     continue;
                 }
                 dirty = true;
