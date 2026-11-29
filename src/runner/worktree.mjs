@@ -342,7 +342,7 @@ export function createBranchRef(repoRoot, id, opts = {}) {
 // and removing a checkout live in the crate.
 // ---------------------------------------------------------------------------
 
-// The lock-order rank of the worktree-admin mutex (repo-locks.mjs owns the lock itself).
+// The lock-order rank of the worktree-admin mutex (the checkout door owns the lock itself).
 const WORKTREE_ADMIN = 'worktree-admin';
 const WORKTREE_ADMIN_RANK = 40;
 
@@ -439,7 +439,7 @@ export function removeWorktree(repoRoot, worktreePath, opts = {}) {
  */
 export function createCheckout(repoRoot, { path: checkoutPath, branch = null, base = null, provision = 'none', waitMs = null, scope } = {}) {
   (scope ?? createLockScope('worktree')).assertCanAcquire(WORKTREE_ADMIN, WORKTREE_ADMIN_RANK);
-  return checkoutCall('createCheckout', { ctx: checkoutContext(repoRoot), path: checkoutPath, branch, base, provision, waitMs });
+  return checkoutCall('createCheckout', { ctx: checkoutContext(repoRoot), path: checkoutPath, branch, base, provision, waitMs, cwd: repoRoot });
 }
 
 /** Prune the registration of the checkout at `worktreePath`, whose directory is gone. Throws the port's refusal. */

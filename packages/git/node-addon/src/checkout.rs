@@ -77,6 +77,8 @@ struct CheckoutRequest {
     base: Option<String>,
     provision: ProvisionMode,
     wait_ms: Option<u64>,
+    /// The caller's own directory: a checkout made without a base bases on that checkout's HEAD.
+    cwd: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -310,7 +312,7 @@ pub fn create_checkout_entry(request: Value) -> Result<Value> {
         let request: CheckoutRequest = parse(request)?;
         let ctx: Context = request.ctx.into();
         create(&CheckoutCreate {
-            cwd: ctx.repo_root.clone(),
+            cwd: request.cwd.unwrap_or_else(|| ctx.repo_root.clone()),
             repo_root: ctx.repo_root,
             state_root: ctx.state_root,
             writer: ctx.writer,
