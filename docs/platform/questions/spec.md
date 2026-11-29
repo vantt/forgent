@@ -173,10 +173,13 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 ## 8. Hook
 
-`fgos hook questions` writes nothing and exits 0 always. In a repository it reads the questions crate's event
-fold, not the potentially stale per-machine view. This includes answers received from another machine, even when no
-local write has refreshed the view or the view is missing. Outside a repository it may read an existing per-machine
-view; on a failed stream read it prints nothing rather than delivering stale notices.
+`fgos hook questions` writes no project state (it may initialize machine Git state) and exits 0 always. In a
+repository it folds the questions stream through the Event Store's checkpointed reader, not a write door or the
+potentially stale per-machine view. Its rebuildable history checkpoint lives in machine state, keyed by the clone's
+common Git directory; unchanged sealed history is reused across hook processes. This includes answers received from
+another machine, even when no local write has refreshed the view or the view is missing. Outside a repository or
+when the stream read fails (including Git/floor access failures in a confined head), it falls back to the existing
+bounded per-machine view reader. That fallback may deliver a stale notice; an unreadable or invalid view is silent.
 
 - `UserPromptSubmit`: one context line for each answered question of this session that has no ack.
 - `Stop`: only when `stop_hook_active` is false, it blocks once, listing only answered questions whose notice is not

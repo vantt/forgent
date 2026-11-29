@@ -1,5 +1,47 @@
 # Read verbs are read-only
 
+## Review fixes: checkpointed receipt reads and view fallback
+
+Assignment `unit-run-1795918293222-fc45facb/producer/1` completes the three requested review fixes only;
+step 5 routing remains out of scope. No lifecycle verbs, staging or commits were run.
+
+- The hook **folds the stream (the chosen door)** rather than relying on a write door to refresh the view.
+  `questions::receipt_fold` reuses the existing `event_store_clone::open`, Event Store `read_checkpointed`, and
+  questions crate `fold`; the previous hook's `HostLogOpener::reader` walked history from zero. The checkpoint is
+  rebuildable, verified by the store, and stored under `<machine state>/cache/questions/<common-dir SHA-256>.json`,
+  not in project state. Worktrees share their clone's checkpoint. Missing, invalid or unwritable checkpoints retain
+  the Event Store's normal read semantics; an unwritable checkpoint is not a stream-read failure.
+- Successful stream reads remain authoritative even when a stale view exists. Any stream-open/read failure,
+  including topology/Git/floor failure or incomplete history, now uses the existing bounded 4 MiB view reader.
+  It may be stale, intentionally preserving the former hook's ability to deliver cached answers inside a cage.
+  Neither the view nor any other project file is refreshed. The hook may initialize machine Git state and write
+  its machine checkpoint; the module doc and questions spec section 8 now say **no project state writes**.
+- Extended the existing owning host proof
+  `the_receipt_hook_reads_the_stream_even_when_the_local_view_has_no_answer`, rather than adding a competing proof.
+  It now reads 2,002 real sealed events (1,000 historical asked/cancelled pairs plus the answered question), verifies
+  the machine checkpoint contains them, and runs a fresh hook process with the view removed. Unchanged checkpoint
+  bytes and inode show the second read continued the checkpoint without replacing it after a walk from zero.
+  Corrupting the store identity then proves a stream-read failure still delivers the cached answer with exit 0,
+  empty stderr and unchanged view. An invalid oversized fallback remains silent. Event Store checkpoint tests own
+  cursor/ref validation; this is the hook wiring proof, not another implementation of those checks.
+- **Measured timing:** the warm, fresh-process `UserPromptSubmit` hook took **252.951589 ms** against that 2,002-event,
+  **1,458,815-byte checkpoint** fixture (debug build, this host), including process startup, store read, fold and
+  notice generation. Command: `cargo test -p fgos --test questions_head the_receipt_hook -- --nocapture 2>&1 | tail -10`.
+  This is below the hook's 10 s timeout. Checkpointing avoids repeatedly walking certified sealed Git history;
+  parsing/folding retained envelopes still scales with their size, so this is not a claim of constant total cost.
+- Required checks, all with `set -o pipefail` and capped output: `cargo test -p fgos-questions 2>&1 | tail -15` PASS;
+  `cargo test -p fgos --test questions_head --test questions_hook --test questions_verb 2>&1 | tail -20` PASS
+  (11 + 4 + 5 reported tests); `cargo test -p fgos --bin fgos wiring::questions_hook 2>&1 | tail -10` PASS (5 tests).
+  `git diff --check` PASS. Existing bwrap limitations and third-party arraydeque compiler warnings below still apply.
+  Full workspace/npm/release gates were not rerun for these bounded review fixes.
+- Documentation locate was rerun against this existing report; the existing questions spec remains the owning surface.
+  Impact-analysis remains degraded: dispatch reports GitNexus configured but missing (`tool.missing`). Manual review
+  confirms only the early receipt-hook path uses the new fold adapter; verb list/show/write behavior is unchanged.
+  MDView preview was attempted for both updated markdown files but refused with `attempt to write a readonly database`;
+  no preview URL is available. No new config, dependency, permission grant or runtime incident class was added.
+  No out-of-scope write is needed
+  for these review fixes; historical widening requests below remain integration concerns, not this unit's requests.
+
 ## Reapplication verification
 
 Assignment `unit-run-1795917119940-9b50eca7/producer/1` applied the supplied patch with plain `git apply`.
@@ -32,7 +74,8 @@ was added, and no commit or lifecycle transition was made.
   even one written after a sync, cannot certify a timestamp-based watermark for remote event contents.
 - The hook does not repair or refresh the view. Outside a repository it retains the existing bounded view reader;
   disk-only `GitDriver::topology_at` avoids initializing Git machine state merely to discover there is no repository.
-  A failed repository stream read stays silent rather than delivering a stale cached answer.
+  The original silent-on-stream-failure choice is superseded by the review fix above: stream failures now use
+  the bounded, possibly stale view fallback.
 - Host wiring proof `the_receipt_hook_reads_the_stream_even_when_the_local_view_has_no_answer` runs the real hook
   against a real event stream with an obsolete open view, and again with no view. It gets the answer without
   changing/recreating the view. This simulates an out-of-date local projection, not a live two-machine sync.

@@ -407,6 +407,77 @@ fn the_receipt_hook_reads_the_stream_even_when_the_local_view_has_no_answer() {
         json!({ "id": id, "option": "A" }),
     );
     assert_eq!(exit, 0, "{answered}");
+    let answered_view = fs::read(&view).unwrap();
+    // A sizeable sealed history exercises the checkpoint across fresh hook processes. The store's
+    // checkpoint proofs own cursor validation; this boundary proof owns the hook's use of that door.
+    {
+        use fgos_event_store::{
+            append::{append, AppendRequest, EventInput},
+            layout::{Layout, StreamId},
+            registry::Registry,
+            seal::{seal_checkpointed, SealRequest},
+        };
+        use fgos_git::{GitDriver, ResolveRepo};
+        let driver = GitDriver::new(&scene.root.join("state")).unwrap();
+        let repo = match driver
+            .resolve_repo(&scene.project(), &scene.project())
+            .unwrap()
+        {
+            ResolveRepo::Repository(repo) => repo,
+            _ => panic!("fixture repository"),
+        };
+        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+        let stream = StreamId::parse("project:questions").unwrap();
+        let question: Value = serde_json::from_slice(&answered_view).unwrap();
+        let mut events = Vec::new();
+        for n in 0..1000 {
+            let id = format!("q-history{n:04}");
+            let mut asked = question["questions"][0]["asked"].clone();
+            asked["id"] = json!(id);
+            for (event_type, payload) in [
+                ("questions.asked", asked),
+                (
+                    "questions.cancelled",
+                    json!({ "id": id, "by": "fixture", "reason": "closed", "at": "2026-11-29T00:00:00.000Z" }),
+                ),
+            ] {
+                events.push(EventInput {
+                    event_type: event_type.into(),
+                    schema_version: 1,
+                    payload,
+                    ts: "2026-11-29T00:00:00.000Z".into(),
+                });
+            }
+        }
+        append(
+            &layout,
+            &Registry::shipped().unwrap(),
+            AppendRequest {
+                stream: &stream,
+                events: &events,
+                cursor: &Default::default(),
+                writer: "fixture",
+                machine: "m-test",
+                held_ranks: &[],
+            },
+        )
+        .unwrap();
+        seal_checkpointed(
+            &driver,
+            &repo,
+            SealRequest {
+                layout: &layout,
+                machine: "m-test",
+                stream: &stream,
+                held_ranks: &[],
+                hot_lock_depth: 0,
+                opportunistic: false,
+            },
+            &fgos_event_store::fsio::OsFileSystem,
+            None,
+        )
+        .unwrap();
+    }
     fs::write(&view, &stale).unwrap();
     let hook = || {
         scene.fgos_with(
@@ -423,10 +494,50 @@ fn the_receipt_hook_reads_the_stream_even_when_the_local_view_has_no_answer() {
         "{out:?}"
     );
     assert_eq!(fs::read(&view).unwrap(), stale);
+    let checkpoint = fs::read_dir(scene.root.join("state/cache/questions"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    use std::os::unix::fs::MetadataExt;
+    let checkpoint_inode = fs::metadata(&checkpoint).unwrap().ino();
+    let checkpoint_bytes = fs::read(&checkpoint).unwrap();
+    let cached: Value = serde_json::from_slice(&checkpoint_bytes).unwrap();
+    assert_eq!(cached["events"].as_array().unwrap().len(), 2002);
     fs::remove_file(&view).unwrap();
+    let started = Instant::now();
     let out = hook();
+    eprintln!(
+        "checkpointed receipt hook: 2,002 events, {} checkpoint bytes, {:?}",
+        checkpoint_bytes.len(),
+        started.elapsed()
+    );
+    assert_eq!(fs::read(&checkpoint).unwrap(), checkpoint_bytes);
+    assert_eq!(fs::metadata(&checkpoint).unwrap().ino(), checkpoint_inode,
+        "an unchanged sealed history must continue its checkpoint, not replace it after a walk from zero");
     assert!(String::from_utf8_lossy(&out.stdout).contains(id), "{out:?}");
     assert!(!view.exists(), "hook must not rebuild a missing view");
+
+    // A confined head may not be able to open Git or the stream. Preserve the old bounded
+    // view path in that case, rather than losing a notice that is already cached.
+    fs::write(&view, &answered_view).unwrap();
+    fs::write(
+        scene.project().join(".git/fgos/events/store.json"),
+        b"unreadable store identity",
+    )
+    .unwrap();
+    let out = hook();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains(id), "{out:?}");
+    assert_eq!(fs::read(&view).unwrap(), answered_view);
+    // The same failure without a usable fallback remains fail-open and silent.
+    fs::write(&view, vec![b' '; 4 * 1024 * 1024 + 1]).unwrap();
+    let out = hook();
+    assert!(
+        out.status.success() && out.stderr.is_empty() && out.stdout.is_empty(),
+        "{out:?}"
+    );
 }
 
 /// Serves the request frames of `head-request.v1.json` on a socket: one connection per reply, the replies in order.

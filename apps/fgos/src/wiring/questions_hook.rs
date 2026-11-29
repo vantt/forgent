@@ -1,8 +1,9 @@
 //! `fgos hook questions [--cli <claude|codex>] --event <user-prompt-submit|stop>`: the receipt hook, served natively before the composition
 //! root (the route table's `native_subcommands` of `hook`).
 //!
-//! It tells a session that the owner answered its question. It writes nothing: it reads the questions crate's
-//! stream fold and, on a stop, the session's transcript. Outside a repository it can read the per-machine view
+//! It tells a session that the owner answered its question. It writes no project state (it may initialize machine
+//! Git state and cache a stream checkpoint): it reads the questions crate's stream fold and, on a stop, the session's
+//! transcript. Outside a repository or when the stream cannot be read it can read the bounded per-machine view
 //! `.fgos/cache/questions.json`. A question belongs to
 //! this session when the asker is this session or holds one of the `head:` roles of this session, which covers a
 //! rotated successor. The hook prints nothing when the caller, the view or the event does not resolve, and ends with
@@ -16,7 +17,6 @@
 //!   the payload names (`CODEX_THREAD_ID`), the key a Codex tool process holds.
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_questions::caller::{Caller, CallerSource, IdentityCaller, PayloadKeyCaller};
-use fgos_questions::store::{fold, LogOpener};
 use fgos_questions::usecase::VIEW_FILE;
 use serde_json::Value;
 use std::ffi::OsString;
@@ -194,17 +194,17 @@ fn view_path(claude_project_dir: Option<&std::ffi::OsStr>, cwd: &Path) -> PathBu
 
 /// Read the authoritative fold whenever a repository is available. No cache watermark describes the
 /// stream's causal contents, so even a newer local view cannot certify it contains a remote answer.
-/// The view remains a read-only fallback outside a repository, not on a failed stream read.
+/// Outside a repository or on any stream-read failure, retain the bounded, possibly stale view fallback.
 fn receipt_view(path: &Path) -> Option<Value> {
-    let project = path.parent()?.parent()?.parent()?;
-    // Topology discovery is disk-only: outside a repository, do not initialize the Git driver's
-    // machine state merely to discover that there is no stream to read.
-    if fgos_git::GitDriver::topology_at(project).ok()?.is_none() {
-        return read_head(path, MAX_VIEW).and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    }
-    let log = super::questions::HostLogOpener::reader().open(project).ok()??;
-    let folded = fold(&log.read().ok()?);
-    Some(serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }))
+    let stream = || {
+        let project = path.parent()?.parent()?.parent()?;
+        // Disk-only discovery avoids initializing machine Git state outside a repository.
+        fgos_git::GitDriver::topology_at(project).ok()??;
+        let folded = super::questions::receipt_fold(project)?;
+        Some(serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }))
+    };
+    stream()
+        .or_else(|| read_head(path, MAX_VIEW).and_then(|bytes| serde_json::from_slice(&bytes).ok()))
 }
 
 /// The caller of this hook call: for Codex the thread its payload names, else this process as Identity knows it.
