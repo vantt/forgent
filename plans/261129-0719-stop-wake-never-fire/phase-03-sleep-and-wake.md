@@ -1,5 +1,11 @@
 # Phase 6: Sleep and wake of players
 
+> **Moved here** from `plans/261125-1125-orchestration-skeleton-players/phase-06-sleep-and-wake.md` (D1 of
+> `plans/discussions/ds-aozqmqwk5h-stop-wake-never-fire/DISCUSSION.md`). The text below is unchanged; the old plan's
+> "phase 17" is phase 2 of this plan, and phases 5 and 16 of the keeper plan are done. Two amendments follow at the end
+> (D2 and the secretary's source); where they and the text differ, the amendments win. Acceptance criteria 2, 3 and 5
+> of this plan.
+
 Depends on phase 17, and on phases 5 and 16 of plan `261122-0056-orchestration-skeleton` (the keeper plan, done before this plan starts). Decisions: OS-D18 (sleep ends the session by default; a head talking with a person
 may sit in its pane and be woken by mailbox or wake, up to a configured limit, then falls back to the default). The
 limit is decided in plan.md: `watcher.conversationSleepMaxSec`, default 43200. Amended 2026-11-23 by the settled
@@ -71,3 +77,39 @@ in the same worktree.
 ## Rollback
 
 Revert the phase commit; heads then stay in their panes as today and the lead skill creates worktrees as before.
+
+## Amendments from ds-aozqmqwk5h (this plan)
+
+### A1. A passed `until` starts a successor (D2)
+
+Today `keeper::decide` (`packages/supervision/rust/src/keeper.rs`, the `waiting_on` branch) only raises
+`until-expired` once and never starts anybody, so step 3 above has no path. Change: a record whose `waitingOn.until`
+has passed is treated as no longer waiting and falls through to the `needs` branch (same round cap, `actor-live` wake,
+`identity-unknown` hold and start caps as any actionable record), so a not-live actor gets `Start`. The
+`until-expired` raise is dropped in the same commit (L10): it was a signal with no consumer of its own; check
+`core/watcher/definitions/` and `apps/fgos/src/wiring/supervision.rs` for a reader of the `until-expired` kind with
+`rg -n until-expired` and move any reader to the start. A record whose `until` is not yet due still yields nothing.
+
+### A2. The secretary's record comes from the question store (step 5 made concrete)
+
+`watcher.schedulingSources` lists `plans` and `workflow-cases` only (`core/config-standard/watcher.yaml`), so step 5's
+widening is needed. Add one source, `questions`, in `packages/supervision/rust/src/sources.rs` beside `Plans` and
+`WorkflowCases`: one record `item: secretary`, `step: owner-input`, `needs: { kind: role, ref: <the secretary's
+role> }`, with no `waitingOn` while an open owner question (or unread mail to the secretary) exists that the
+secretary has not seen since her last start, and no record otherwise. Its facts come through a port the wiring fills
+from the question store's door (`fgos questions` list read) and the mailbox door, never by reading their files. Add
+`questions` to the default `schedulingSources`, and read it in the wiring's source switch
+(`apps/fgos/src/wiring/supervision.rs`, the `match name.as_str()` over sources). The 15-minute `/loop` tick inside the
+secretary session stays as the slow fallback. Owning proof: one case in `packages/supervision/rust/tests/sources.rs`
+(an open question unseen -> one actionable record; none -> no record) and one keeper case (that record with the
+secretary not live -> `Start`).
+
+### Footprint (this plan)
+
+The footprint above, plus `packages/supervision/rust/src/sources.rs`, `packages/supervision/rust/tests/sources.rs`.
+
+### Verify (this plan)
+
+`cargo test -p fgos-supervision --test keeper --test sources` and `cargo test -p fgos --test sleeping_lead_worktree`.
+Pass: as above, plus: a sleep record past its `until` starts a successor on the next keeper run and one not yet due
+starts nobody (criterion 2); an unseen open owner question makes the secretary's record actionable (criterion 5).

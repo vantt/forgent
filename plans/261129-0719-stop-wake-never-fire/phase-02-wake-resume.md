@@ -1,5 +1,12 @@
 # Phase 17: A woken head resumes its kept transcript, or opens fresh with the handoff
 
+> **Moved here unchanged** from `plans/261125-1125-orchestration-skeleton-players/phase-17-wake-resume.md` (D1 of
+> `plans/discussions/ds-aozqmqwk5h-stop-wake-never-fire/DISCUSSION.md`). Phase numbers in the text below are the old
+> plan's: its "phase 6" is phase 3 of this plan; "phase 16 of the keeper plan" is done (plan `261122-0056` is
+> `done`). The shared-file wait on plan `261128-0942-session-type-submits-enter` is over: that plan is `done`, so this
+> phase starts in wave 1. Acceptance criterion 9 (`[debt-ok]`) of this plan; fresh start with the handoff is the
+> working fallback if the resume cannot be proven.
+
 Depends on phase 16 of plan `261122-0056-orchestration-skeleton` (the keeper plan, done before this plan starts). Decision: D3 of the settled discussion
 `ds-6psli4i4xl-workspace-ownership-survey-for-sleeping-leads` (§4, owner 15:56): on wake, resume the kept transcript
 in the new launch's private home when the context was below `sessionRotation` soft and the same provider binds, with a
