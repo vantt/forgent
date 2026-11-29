@@ -7,13 +7,6 @@ blockedBy:
   - 261122-0056-orchestration-skeleton
 footprint:
   - plans/261125-1125-orchestration-skeleton-players/**
-  - packages/supervision/rust/src/keeper.rs
-  - packages/supervision/rust/src/sources.rs
-  - packages/supervision/rust/src/discussion_source.rs
-  - packages/supervision/rust/src/supervisor.rs
-  - packages/supervision/rust/tests/keeper.rs
-  - packages/supervision/rust/tests/sources.rs
-  - packages/supervision/rust/tests/discussion_source.rs
   - packages/execution/rust/src/tools.rs
   - packages/execution/rust/src/bind.rs
   - packages/execution/rust/src/executor_model.rs
@@ -25,8 +18,6 @@ footprint:
   - packages/execution/contracts/bind.v1.json
   - packages/execution/rust/tests/tool_job.rs
   - packages/execution/rust/tests/run_request_case.rs
-  - packages/execution/engine/src/transport_round/session_attempt.rs
-  - packages/execution/engine/tests/transport_round.rs
   - packages/distribution/contracts/doctor-registry.v1.json
   - packages/host-runtime/contracts/command-manifest.json
   - packages/host-runtime/contracts/command-routes.json
@@ -35,23 +26,14 @@ footprint:
   - apps/fgos/src/wiring/questions.rs
   - apps/fgos/src/wiring/scheduling.rs
   - apps/fgos/src/wiring/mod.rs
-  - apps/fgos/src/wiring/unit_run_host/session_attempt.rs
-  - apps/fgos/src/wiring/unit_run_host/tests/session_attempt.rs
   - apps/fgos/src/routing.rs
   - apps/fgos/src/cli_projector.rs
   - apps/fgos/tests/scheduling_records.rs
-  - apps/fgos/tests/sleeping_lead_worktree.rs
   - apps/fgos-gateway/src/gateway.rs
   - apps/fgos-gateway/src/webhook.rs
   - apps/fgos-gateway/src/lib.rs
-  - core/config-standard/watcher.yaml
   - core/config-standard/gateway.yaml
-  - core/config-standard/runner.yaml
-  - core/config-schema/watcher.schema.yaml
   - core/config-schema/gateway.schema.yaml
-  - core/config-schema/runner.schema.yaml
-  - core/watcher/definitions/discussion-settled.query.json
-  - core/skills/fgos-supervisor/SKILL.md
   - core/skills/fgos-lead/SKILL.md
   - core/skills/_shared/plan-contract.md
   - scripts/plan-contract-check.mjs
@@ -64,10 +46,6 @@ footprint:
   - src/workflow/case-frame.mjs
   - test/workflow/propose.test.mjs
   - test/workflow/propose-frame.test.mjs
-  - src/session-host/head-start.mjs
-  - test/session-host/head-start.test.mjs
-  - src/runner/dispatch/confinement/authority-twin.mjs
-  - src/runner/dispatch/provider-capacity.mjs
   - docs/platform/supervision/spec.md
   - docs/platform/questions/spec.md
   - docs/platform/workflow/spec.md
@@ -95,6 +73,11 @@ phase file names but this table does not (1, 3, 4, 5, 9, 10, 16) is a phase of t
 lands before this plan starts (`blockedBy`). Choices cite the decisions of `ds-yb4uz2p6hz-orchestration-skeleton`
 §4 (SR-D6 to SR-D10, OS-D1 to OS-D21) and D1 to D3 of `ds-6psli4i4xl-workspace-ownership-survey-for-sleeping-leads`.
 No locked decision is reopened.
+
+Phases 6, 7 and 17 moved on 2026-11-29, text unchanged, to plan
+[`261129-0719-stop-wake-never-fire`](../261129-0719-stop-wake-never-fire/plan.md) (D1 of
+`ds-aozqmqwk5h-stop-wake-never-fire`); its acceptance criteria 2, 3, 4 and 9 now own what this plan's criteria 2 and 3
+said about them. Phase 15 no longer depends on them. This plan stays on Wait.
 
 ## Outcome
 
@@ -125,11 +108,12 @@ Each criterion names the owning proof given in its phase file.
    A signed answer from the asked party becomes `questions.answered`, and one from another party is refused:
    `cargo test -p fgos-gateway webhook` (phase 2).
 2. A lead slept with an unlanded change survives a land and a cleanup, and finds the change in the same worktree on
-   waking: `cargo test -p fgos --test sleeping_lead_worktree` (phase 6). A light sleep resumes; a heavy sleep and a
-   refused resume get the handoff: `node --test test/session-host/head-start.test.mjs` (phase 17).
+   waking: `cargo test -p fgos --test sleeping_lead_worktree` (moved: plan 261129-0719 phase 3). A light sleep resumes; a
+   heavy sleep and a refused resume get the handoff: `node --test test/session-host/head-start.test.mjs` (moved: plan
+   261129-0719 phase 2).
 3. A settled discussion yields one planner record and one start, and landing the plan that names it closes the
    record. A coordination handoff closes one record and opens the next:
-   `cargo test -p fgos-supervision --test sources --test discussion_source` (phase 7).
+   `cargo test -p fgos-supervision --test sources --test discussion_source` (moved: phase 4 of plan 261129-0719).
 4. The CLI JSON lists records from both sources with decisions, and the gateway route returns the same document:
    `cargo test -p fgos --test scheduling_records` (phase 8).
 5. A Unit whose `capability` binds to a tool with a job invocation runs and settles through `fgos run`.
@@ -204,18 +188,15 @@ Carried over unchanged from the plan before the split; each was decided by the p
 | 2 | [Signal entry: wake reasons and the signed webhook route](phase-02-signal-entry.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos-gateway/src/gateway.rs, apps/fgos-gateway/src/webhook.rs, apps/fgos-gateway/src/lib.rs, core/config-standard/gateway.yaml, core/config-schema/gateway.schema.yaml, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json | 1 | ready |
 | 11 | [Tool as a player through fgos run](phase-11-tool-player.md) | - | packages/execution/rust/src/tools.rs, packages/execution/rust/src/bind.rs, packages/execution/rust/src/executor_model.rs, packages/execution/rust/src/executor_config.rs, packages/execution/rust/src/unit/, packages/execution/rust/src/loops/, packages/execution/contracts/executor-model.v1.json, packages/execution/contracts/bind.v1.json, packages/execution/rust/tests/tool_job.rs | 1 | ready |
 | 12 | [General plan contract, wave optional](phase-12-plan-contract-wave.md) | - | core/skills/_shared/plan-contract.md, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs | 1 | ready |
-| 17 | [Wake resumes the kept transcript or opens fresh with the handoff](phase-17-wake-resume.md) | - | src/session-host/head-start.mjs, src/runner/dispatch/confinement/authority-twin.mjs, src/runner/dispatch/provider-capacity.mjs, packages/execution/engine/src/transport_round/session_attempt.rs, packages/execution/engine/tests/transport_round.rs, apps/fgos/src/wiring/unit_run_host/session_attempt.rs, apps/fgos/src/wiring/unit_run_host/tests/session_attempt.rs, core/config-standard/runner.yaml, core/config-schema/runner.schema.yaml, test/session-host/head-start.test.mjs | 1 | ready |
 | 13 | [Contract check at takeover; frame intent](phase-13-takeover-check-frame-intent.md) | 12 | src/portfolio/plan-contract.mjs, scripts/plan-contract-check.mjs, src/workflow/propose.mjs, src/workflow/propose-validate.mjs, src/workflow/propose-frame.mjs, src/workflow/case-frame.mjs, test/workflow/propose.test.mjs, test/workflow/propose-frame.test.mjs, test/portfolio/plan-contract.test.mjs | 2 | ready |
 | 8 | [Scheduling records read port and command port](phase-08-records-read-port.md) | 2 | apps/fgos/src/wiring/scheduling.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/scheduling_records.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-route-annotations.json, apps/fgos-gateway/src/gateway.rs | 2 | ready |
-| 6 | [Sleep and wake of players](phase-06-sleep-and-wake.md) | 17 | packages/supervision/rust/src/keeper.rs, packages/supervision/rust/tests/keeper.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, apps/fgos/src/wiring/supervision.rs, core/skills/fgos-lead/SKILL.md, apps/fgos/tests/sleeping_lead_worktree.rs | 2 | ready |
 | 14 | [Lead runs phases inside cases; one harness](phase-14-lead-in-case.md) | 13 | packages/execution/rust/src/run_request/, packages/execution/rust/tests/run_request_case.rs, core/skills/fgos-lead/SKILL.md | 3 | ready |
-| 7 | [Handoff as close one record, open the next](phase-07-handoff-records.md) | 6 | packages/supervision/rust/src/sources.rs, packages/supervision/rust/src/discussion_source.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/tests/sources.rs, packages/supervision/rust/tests/discussion_source.rs, core/watcher/definitions/discussion-settled.query.json, core/skills/fgos-supervisor/SKILL.md, apps/fgos/src/wiring/supervision.rs | 3 | ready |
-| 15 | [Integration](phase-15-integration.md) | 2, 6, 7, 8, 11, 12, 13, 14, 17 | docs/platform/supervision/spec.md, docs/platform/questions/spec.md, docs/platform/workflow/spec.md, docs/platform/runner/spec.md, docs/platform/runner/contracts/routing-handoff.md, docs/platform/session-host/spec.md, CHANGELOG.md, .agents/skills/, plugins/fgOS/skills/, .claude/skills/, plans/261125-1125-orchestration-skeleton-players/ | 4 | ready |
+| 15 | [Integration](phase-15-integration.md) | 2, 8, 11, 12, 13, 14 | docs/platform/supervision/spec.md, docs/platform/questions/spec.md, docs/platform/workflow/spec.md, docs/platform/runner/spec.md, docs/platform/runner/contracts/routing-handoff.md, docs/platform/session-host/spec.md, CHANGELOG.md, .agents/skills/, plugins/fgOS/skills/, .claude/skills/, plans/261125-1125-orchestration-skeleton-players/ | 4 | ready |
 
-Hot files and their single writer per wave: `apps/fgos/src/wiring/supervision.rs` (waves 1, 2, 3: phases 2, 6, 7),
+Hot files and their single writer per wave: `apps/fgos/src/wiring/supervision.rs` (wave 1: phase 2),
 `packages/host-runtime/contracts/command-manifest.json` and `apps/fgos-gateway/src/gateway.rs` (waves 1, 2: phases
-2, 8), `scripts/plan-contract-check.mjs` (waves 1, 2: phases 12, 13), `core/skills/fgos-lead/SKILL.md` (waves 2, 3:
-phases 6, 14). Generated skill surfaces are regenerated once, by `npm run build:skills` in phase 15; specs and
+2, 8), `scripts/plan-contract-check.mjs` (waves 1, 2: phases 12, 13), `core/skills/fgos-lead/SKILL.md` (wave 3:
+phase 14). Generated skill surfaces are regenerated once, by `npm run build:skills` in phase 15; specs and
 `CHANGELOG.md` are written only in phase 15.
 
 The plan stays `draft` until the keeper plan is done; it then turns `ready` once the contract check passes at a fresh
@@ -228,9 +209,9 @@ supervisor order of 2026-11-25; the keeper plan's "Owner questions" holds the ea
 
 ## Risks and rollback
 
-- A slept lead's work is lost if any remover skips the checkout door. Proof point: phase 6's `sleeping_lead_worktree`
+- A slept lead's work is lost if any remover skips the checkout door. Proof point (moved to plan 261129-0719, phase 3): `sleeping_lead_worktree`
   drives a real land and cleanup against a slept lead's dirty and undelivered worktree.
-- A resume replays a transcript the new account cannot accept (signed thinking blocks, unverified). Phase 17 never
+- A resume replays a transcript the new account cannot accept (signed thinking blocks, unverified); moved to plan 261129-0719 phase 2, which never
   assumes the replay: a refused resume falls back to the handoff in the same start, and its owning test uses a
   refusing fake CLI. Proof point for validating: one real resume of a Claude head across two accounts of the same
   pool, recorded as evidence, not as a gate.

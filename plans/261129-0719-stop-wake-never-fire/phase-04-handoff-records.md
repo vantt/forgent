@@ -1,5 +1,12 @@
 # Phase 7: Handoff as close one record, open the next
 
+> **Moved here unchanged** from `plans/261125-1125-orchestration-skeleton-players/phase-07-handoff-records.md` (D1 of
+> `plans/discussions/ds-aozqmqwk5h-stop-wake-never-fire/DISCUSSION.md`). The old plan's "phase 6" is phase 3 of this
+> plan; phase 5 of the keeper plan is done. Acceptance criterion 4 of this plan: a settled discussion whose
+> `discussion-settled` event was dropped still yields one planner start on the next tick, because the record is
+> standing (computed from the trunk's discussions and plans each tick), not one-shot. The verify line below adds one
+> case for that: no event in the queue, one settled discussion with no plan naming it -> one planner `Start`.
+
 Owner confirmed OS-D12 and OS-D19 as final on 2026-11-22 (`q-e2bpqz65c2`). Depends on phase 6, and on phase 5 of plan `261122-0056-orchestration-skeleton` (the keeper plan, done before this plan starts). Decision: OS-D19 (a
 handoff between steps closes one record with `outcome: done` and the domain opens the next with `needs`; the payload
 and trust boundary stay per `routing-handoff.md`). The three paths of today converge on this shape.
