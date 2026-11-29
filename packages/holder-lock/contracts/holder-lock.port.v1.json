@@ -135,7 +135,7 @@
   "results": {
     "scope-acquire-error": {
       "shape": "ScopeError::Acquire carries name, acquire outcome, waited_ms and available holder diagnostics",
-      "lock-busy": "Held or Timeout: lock name, waited milliseconds, held reason and predecessor domain when present, holder pid and command line when listable; contention may be retried before an effect",
+      "lock-busy": "Held or Timeout: lock name, waited milliseconds, held reason and compact JSON predecessor domain when present (omitted when absent), holder pid and a short verb (at most 80 characters, not the command line) when listable; verb names the executable basename, script basename for node/bash/sh, and first following non-flag argument; contention may be retried before an effect",
       "lock-unavailable": "Unavailable (including lock-directory creation failure): lock name, named reason and detail; not retryable contention",
       "otherErrors": "Registry, InvalidHandle and Order retain lock-registry-invalid, lock-handle-invalid and lock-order-violation",
       "callers": "A caller may preserve a more specific busy code such as merge-slot-busy; it must not classify unavailable as busy"

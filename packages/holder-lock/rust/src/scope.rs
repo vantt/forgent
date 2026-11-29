@@ -41,36 +41,44 @@ impl std::fmt::Display for ScopeError {
                 resource,
             } => {
                 match acquire.as_ref() {
-                    Acquire::Held { reason, domain } => write!(
-                        f,
-                        "lock-busy: lock={name}, waited_ms={waited_ms}, reason={}, domain={domain:?}",
-                        reason.as_str()
-                    )?,
-                    Acquire::Timeout { waited_ms } => write!(
-                        f,
-                        "lock-busy: lock={name}, waited_ms={waited_ms}"
-                    )?,
-                    Acquire::Unavailable { reason, detail } => return write!(
-                        f,
-                        "lock-unavailable: lock={name}, reason={}, detail={detail}",
-                        reason.as_str()
-                    ),
+                    Acquire::Held { reason, domain } => {
+                        write!(
+                            f,
+                            "lock-busy: lock={name}, waited_ms={waited_ms}, reason={}",
+                            reason.as_str()
+                        )?;
+                        if let Some(domain) = domain {
+                            write!(f, ", domain={domain}")?;
+                        }
+                    }
+                    Acquire::Timeout { waited_ms } => {
+                        write!(f, "lock-busy: lock={name}, waited_ms={waited_ms}")?
+                    }
+                    Acquire::Unavailable { reason, detail } => {
+                        return write!(
+                            f,
+                            "lock-unavailable: lock={name}, reason={}, detail={detail}",
+                            reason.as_str()
+                        )
+                    }
                     Acquire::Acquired(_) => return write!(f, "lock-acquired: lock={name}"),
                 }
                 // Pollers inspect the refusal without paying for diagnostic process scans.
                 // Observe holders only when someone actually reports this busy refusal.
                 if let Ok(HoldersList::List(tuples)) = holders(resource) {
-                    for holder in crate::origin::describe(tuples, name, &crate::state_root().0) {
-                        let verb: String = holder
-                            .cmdline
-                            .split_whitespace()
-                            .take(3)
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                            .chars()
-                            .take(80)
-                            .collect();
-                        write!(f, ", pid={} verb={verb}", holder.tuple.pid.0)?;
+                    for holder in tuples {
+                        let view = fgos_process::facts::view_of(
+                            holder.pid,
+                            &fgos_process::facts::ScanFilter {
+                                env_keys: vec![],
+                                include_self: true,
+                            },
+                        );
+                        let verb = view
+                            .and_then(|v| v.cmdline)
+                            .map(|argv| holder_verb(&argv))
+                            .unwrap_or_else(|| "<unreadable>".into());
+                        write!(f, ", pid={} verb={verb}", holder.pid.0)?;
                     }
                 }
                 Ok(())
@@ -79,6 +87,27 @@ impl std::fmt::Display for ScopeError {
     }
 }
 impl std::error::Error for ScopeError {}
+
+/// A bounded diagnostic verb, not the holder's command line.
+pub fn holder_verb(argv: &[String]) -> String {
+    let basename = |arg: &str| arg.rsplit(['/', '\\']).next().unwrap_or(arg).to_owned();
+    let Some(program) = argv.first() else {
+        return "<unreadable>".into();
+    };
+    let program = basename(program);
+    let interpreter = matches!(program.as_str(), "node" | "bash" | "sh");
+    let mut parts = vec![program];
+    let mut rest = argv.iter().skip(1);
+    if interpreter {
+        if let Some(script) = rest.next() {
+            parts.push(basename(script));
+        }
+    }
+    if let Some(verb) = rest.find(|arg| !arg.starts_with('-')) {
+        parts.push(verb.to_owned());
+    }
+    parts.join(" ").chars().take(80).collect()
+}
 
 /// The lock registry, parsed once from the embedded contract file.
 pub(crate) fn registry() -> &'static serde_json::Value {

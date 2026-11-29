@@ -115,6 +115,10 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
         assert!(text.starts_with("lock-busy: lock=worktree-admin"), "{text}");
         assert!(text.contains("waited_ms="), "{text}");
         assert!(text.contains("kernel-lock-held"), "{text}");
+        assert!(
+            !text.contains("domain="),
+            "absent domain must be omitted: {text}"
+        );
         #[cfg(target_os = "linux")]
         {
             assert!(
@@ -195,6 +199,64 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
     );
     release(owner);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+// The live holder proof uses this test binary, not an interpreter script.
+#[test]
+fn holder_verb_keeps_the_subcommand_after_long_interpreter_script_paths() {
+    let argv = |parts: &[&str]| parts.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        fgos_holder_lock::scope::holder_verb(&argv(&[
+            "/usr/bin/node",
+            "/long/path/legacy-node/bin/fgos.mjs",
+            "land",
+            "--json",
+        ])),
+        "node fgos.mjs land"
+    );
+    for interpreter in ["bash", "sh"] {
+        assert_eq!(
+            fgos_holder_lock::scope::holder_verb(&argv(&[
+                interpreter,
+                "/long/path/fgos.sh",
+                "--json",
+                "land",
+            ])),
+            format!("{interpreter} fgos.sh land")
+        );
+    }
+    assert_eq!(
+        fgos_holder_lock::scope::holder_verb(&argv(&["/usr/bin/fgos", "--json", "land",])),
+        "fgos land"
+    );
+    let long = "界".repeat(100);
+    assert_eq!(
+        fgos_holder_lock::scope::holder_verb(&argv(&["fgos", &long]))
+            .chars()
+            .count(),
+        80
+    );
+}
+
+// The real lock holder proof has no predecessor domain to print.
+#[test]
+fn busy_predecessor_domain_is_compact_json_not_rust_debug() {
+    let domain = serde_json::json!({"domainKind": "linux-gate", "domainId": {"pid": 123}});
+    let error = ScopeError::Acquire {
+        name: "main-checkout".into(),
+        acquire: Box::new(Acquire::Held {
+            reason: fgos_holder_lock::HeldReason::PredecessorDomainNotEmpty,
+            domain: Some(domain.clone()),
+        }),
+        waited_ms: 7,
+        resource: Resource::new(
+            "main-checkout",
+            std::env::temp_dir().join("absent-domain-diagnostic.lock"),
+        ),
+    };
+    assert_eq!(error.to_string(), format!(
+        "lock-busy: lock=main-checkout, waited_ms=7, reason=predecessor-domain-not-empty, domain={domain}"
+    ));
 }
 
 // Reads the registry through `node` on PATH, which only the Unix test jobs provide.

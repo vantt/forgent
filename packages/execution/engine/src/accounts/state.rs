@@ -353,15 +353,20 @@ impl<'h> Accounts<'h> {
         let mut scope = LockScope::seeded(Vec::new()).map_err(io)?;
         match scope.acquire(name, &params, wait) {
             Ok(_) => Ok(Some(scope)),
-            Err(ScopeError::Acquire { acquire: why, .. }) => match *why {
-                Acquire::Held { .. } | Acquire::Timeout { .. } => {
+            Err(error @ ScopeError::Acquire { .. }) => match &error {
+                ScopeError::Acquire { acquire, .. }
+                    if matches!(
+                        acquire.as_ref(),
+                        Acquire::Held { .. } | Acquire::Timeout { .. }
+                    ) =>
+                {
                     if matches!(wait, Wait::Try) {
                         Ok(None)
                     } else {
                         Err(self.busy(name, path, &text))
                     }
                 }
-                other => Err(io(format!("lock {name} unavailable: {other:?}"))),
+                _ => Err(io(error)),
             },
             Err(other) => Err(io(other)),
         }
