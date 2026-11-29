@@ -103,9 +103,19 @@ fn candidate(root: &Path, wal: bool) {
     fs::write(path, serde_json::to_vec(&m).unwrap()).unwrap();
 }
 fn controller(ws: &Path, state: &Path, verb: &str, from: &Path) -> std::process::Output {
+    controller_with(ws, state, verb, from, &[])
+}
+fn controller_with(
+    ws: &Path,
+    state: &Path,
+    verb: &str,
+    from: &Path,
+    extra: &[&str],
+) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_fgctl"))
         .args([verb, "--from"])
         .arg(from)
+        .args(extra)
         .current_dir(ws)
         .env("FGOS_STATE_ROOT", state)
         .output()
@@ -357,11 +367,16 @@ fn controller_publication_and_idempotent_paths_enforce_wal_and_keep_the_fence() 
         "activation",
         "fgos git"
     ));
-    // init verifies the release against the pin, which still names `old`, so it
-    // runs against `old`; upgrade runs against the release it activated.
-    for (verb, from) in [("init", &old), ("upgrade", &new)] {
+    // The fence is written only by activating a WAL-capable release (`new`).
+    // The pin still names `old` after the local upgrade, so plain `init --from
+    // new` would refuse with a pin mismatch; init takes the documented recovery
+    // path `--override-pin` (new is staged by the upgrade), upgrade needs none.
+    for (verb, extra) in [
+        ("init", &["--override-pin", "prove the init fence"][..]),
+        ("upgrade", &[][..]),
+    ] {
         fs::remove_dir_all(&fence).unwrap(); // Simulate activation by a pre-C5 controller.
-        success(controller(&ws, &state, verb, from));
+        success(controller_with(&ws, &state, verb, &new, extra));
         assert!(fgos_holder_lock::tombstone::is_tombstone(
             &fence,
             "activation",
