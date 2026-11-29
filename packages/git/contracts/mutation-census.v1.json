@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "b9141b1650648724f8ca50adae512332d04bafe688d08e1e2b863441a23120d4",
+  "payloadDigest": "90635e8f22dad5c5c92e9112ff6ea84622b329464f49d9e6b3322825336aa6be",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -81,7 +81,7 @@
     "apps/fgctl/src/main.rs": "fd34140a0bfb75f15f617ca4dad811bc49136970f7b15cd4f6b608e9fb759921",
     "apps/fgctl/tests/cli_surface.rs": "8a6a59d003f0047289840a8cecc5ab101e724d41b2d322d6253c605671a255c5",
     "apps/fgctl/tests/fixtures/stand_in_host.rs": "89f5e04dbcdadb8602874be447b9aa24ff23ae10dfd3cd46b2caa5e8a8766a9a",
-    "apps/fgctl/tests/git_wal_activation_gate.rs": "455c228a2e9ab6ec941e879ad0c0e4ba214bc197f886f2ed3be4e5a5f902ce58",
+    "apps/fgctl/tests/git_wal_activation_gate.rs": "aaaef04b9d2db5e7af34c34dab95936083af6deba39487cb087b5e5b6b1662da",
     "apps/fgctl/tests/uninstall_surface.rs": "6881f1095b974ad90827dafe35ef948186bf20c9f13e8df4bc1448fb56557112",
     "apps/fgctl/tests/windows_holder_lock_gate.rs": "c1bfc1a2b6992cfe70c59acf9350a6da5fcce08033bb76fc1720d2c5df1091fa",
     "apps/fgos-gateway/build.rs": "0109e37c64e9474009c71bb3f3220496fad07dfd77b28c796f1f828c9d2d5671",
@@ -841,7 +841,7 @@
     "packages/git/rust/src/native_lock.rs": "72c75000c4846ff1efc5244df431492fbad13f5fddcc5e139cd9ac02260336c1",
     "packages/git/rust/src/objects.rs": "835dcdc093cbbdad82eb25b82fd28df9de6942789751a57b571f24e389cf23ec",
     "packages/git/rust/src/publication.rs": "bfea800a3145c981a2ec7bad6b8a82d4d5e05e85465f06dbe14ac660823c2be4",
-    "packages/git/rust/src/recovery.rs": "d6de7ad5534f803926e22fe8d2d24099697ce00b9763a989a582f5f56f26b0bd",
+    "packages/git/rust/src/recovery.rs": "90b4b513c6b73c099505acb5ea9b8fa5b29411c48be7d8ae5b5aec9486f60d74",
     "packages/git/rust/src/refs.rs": "21e5f4c55dbda5ca8e50b53a36445a67478cf2862fe19788d99805c5b34abbc8",
     "packages/git/rust/src/remote.rs": "fc6209016dda580dd412c6e9da8b25d32276457a5a72f3bc4026dab2cfd3bbef",
     "packages/git/rust/src/repository_config.rs": "dd0518dc6cf10437ff19a5662ef45bf124fe746870472901460d424ac33253f1",
@@ -2304,28 +2304,28 @@
     },
     {
       "path": "apps/fgctl/tests/git_wal_activation_gate.rs",
-      "line": 406,
+      "line": 412,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgctl/tests/git_wal_activation_gate.rs",
-      "line": 434,
+      "line": 440,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "apps/fgctl/tests/git_wal_activation_gate.rs",
-      "line": 461,
+      "line": 467,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgctl/tests/git_wal_activation_gate.rs",
-      "line": 504,
+      "line": 510,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

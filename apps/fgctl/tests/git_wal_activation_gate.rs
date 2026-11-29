@@ -329,6 +329,8 @@ fn controller_publication_and_idempotent_paths_enforce_wal_and_keep_the_fence() 
         .as_array()
         .cloned()
         .unwrap_or_default();
+    let pin_path = ws.join(".fgos/distribution.json");
+    let pin_before = fs::read(&pin_path).unwrap();
     let activated = controller(&ws, &state, "upgrade", &new);
     unrelated.kill().unwrap();
     unrelated.wait().unwrap();
@@ -347,15 +349,19 @@ fn controller_publication_and_idempotent_paths_enforce_wal_and_keep_the_fence() 
         return;
     }
     success(activated);
+    // A local upgrade records the release in the activation and keeps the pin.
+    assert_eq!(fs::read(&pin_path).unwrap(), pin_before);
     let fence = ws.join(".fgos/locks/activation.lock");
     assert!(fgos_holder_lock::tombstone::is_tombstone(
         &fence,
         "activation",
         "fgos git"
     ));
-    for verb in ["init", "upgrade"] {
+    // init verifies the release against the pin, which still names `old`, so it
+    // runs against `old`; upgrade runs against the release it activated.
+    for (verb, from) in [("init", &old), ("upgrade", &new)] {
         fs::remove_dir_all(&fence).unwrap(); // Simulate activation by a pre-C5 controller.
-        success(controller(&ws, &state, verb, &new));
+        success(controller(&ws, &state, verb, from));
         assert!(fgos_holder_lock::tombstone::is_tombstone(
             &fence,
             "activation",
