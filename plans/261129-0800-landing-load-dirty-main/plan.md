@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "Lands settle their own leftovers, catch-up refuses before main moves, and the main checkout needs no local edit"
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: b0fb7c69f052d78594e9de9fdd760d99b74b0505
+base: ac4141cd9b2577affb6f9d5bef16646a0fca6dba
 footprint:
   - plans/261129-0800-landing-load-dirty-main/**
   - packages/supervision/rust/src/land.rs
@@ -37,6 +37,8 @@ source:
   - p-oq4hnkqyai
   - p-l54vuzupa5
 created: 2026-11-29
+lead: head:lead-forgent-261129-0800-landin-73b87
+host: fg-server2-jdp2bv
 ---
 
 # Lands settle their own leftovers; the main checkout needs no local edit
