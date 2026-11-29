@@ -2883,6 +2883,9 @@ fn run_land(
     if let Some(warning) = &landed.push_record_warning {
         outcome_json["pushRecordWarning"] = json!(warning);
     }
+    if let Some(note) = &landed.retained_note {
+        outcome_json["retainedNote"] = json!(note);
+    }
     Ok(outcome_json)
 }
 

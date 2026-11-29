@@ -103,6 +103,9 @@ pub struct LandOutcome {
     /// Set when the land delivered but its push record stayed open; names the record and the
     /// recovery verb. The land itself is not failed.
     pub push_record_warning: Option<String>,
+    /// What the closing free of earlier lands' finished candidates did, when it freed or kept any or could
+    /// not run. Never a refusal.
+    pub retained_note: Option<String>,
 }
 
 fn open_push_warning(push_id: &str, cause: &str) -> String {
@@ -360,7 +363,7 @@ pub fn land(
     } else {
         Vec::new()
     };
-    match (&command.branch, &command.paths) {
+    let result = match (&command.branch, &command.paths) {
         (Some(branch), None) => Lander {
             ports,
             config,
@@ -373,10 +376,47 @@ pub fn land(
             regen_files,
         }
         .land_paths(command, paths),
-        _ => Err(refuse(
-            "land-request-invalid",
-            "give exactly one of a branch or a set of paths",
-        )),
+        _ => {
+            return Err(refuse(
+                "land-request-invalid",
+                "give exactly one of a branch or a set of paths",
+            ))
+        }
+    };
+    // The closing step runs after every settled land, delivered or refused: what it frees belongs to
+    // earlier lands, so this land's own outcome never depends on it.
+    let note = free_retained_candidates(ports);
+    result.map(|mut outcome| {
+        outcome.retained_note = note;
+        outcome
+    })
+}
+
+/// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort.
+/// A listing that fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
+fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
+    let dead = |writer: &str| ports.runner.writer_is_dead(writer);
+    match ports
+        .git
+        .free_retained_land_chains(ports.repo, ports.writer, &dead)
+    {
+        Err(cause) => Some(format!("freeing earlier candidates failed: {cause}")),
+        Ok(done) if done.freed.is_empty() && done.kept.is_empty() => None,
+        Ok(done) => {
+            let mut parts = Vec::new();
+            if !done.freed.is_empty() {
+                parts.push(format!("freed {}", done.freed.join(", ")));
+            }
+            if !done.kept.is_empty() {
+                let kept: Vec<String> = done
+                    .kept
+                    .iter()
+                    .map(|(id, cause)| format!("{id}: {cause}"))
+                    .collect();
+                parts.push(format!("kept {}", kept.join("; ")));
+            }
+            Some(parts.join("; "))
+        }
     }
 }
 
@@ -1618,6 +1658,7 @@ impl Lander<'_> {
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
             push_record_warning,
+            retained_note: None,
         }))
     }
 
@@ -2976,6 +3017,7 @@ impl Lander<'_> {
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
             push_record_warning,
+            retained_note: None,
         }))
     }
 

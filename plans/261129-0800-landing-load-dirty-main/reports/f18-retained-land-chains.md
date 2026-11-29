@@ -32,3 +32,30 @@ D3 says the next land frees finished chains a previous land left behind, for its
 delivered or abandoned, so reusing it covers the real class. Criterion 3's fixture therefore includes an abandoned
 attempt whose candidate was kept, not only a delivered one. The 389 pins-only chains hold no worktree (bytes in
 `.git`, not in `git-candidates`) and are freed by the same path for own or dead writers.
+
+## Per-chain cause (phase 3, step 1)
+
+**Not read per chain.** The producer's sandbox could not run `fgos git status --json` (the command needs an approval
+that a non-interactive run cannot give), and no journal file may be read raw, so none of the 15 chains' journal
+entries were seen. No per-chain fact is claimed here. The classification below comes from the code paths only:
+
+- **Deferred abandon release.** `abandon` settles the chain, then calls `acknowledge_land_within`; when that returns a
+  non-empty deferred list (merge slot busy, checkout still reconciling) it refuses `land-recovery-required` and the
+  chain stays finished with its candidate kept. This is the only path in the door that ends a surviving attempt with
+  a kept candidate while the writer is alive.
+- **Abandon error.** The refusal from `abandon` is not swallowed: the call sites that follow a land refusal fold it
+  into the refusal's `cleanup_note`, the others return it. It is visible to the caller but leaves the same kept chain.
+- **Killed writer.** A writer killed between prepare and settle leaves a pending chain, not a finished one; catch-up
+  (phase 2) settles it, and that settle leaves the finished chain with its candidate until a free runs.
+
+All three end as a finished chain with a kept candidate, which the closing free of every land now releases for the
+caller's writer and for a writer proven dead. No door bug was found that needs a separate fix: the deferred release is
+by design, and its leftover was only waiting for `recover`.
+
+## After phase 3
+
+Proof: `packages/supervision/rust/tests/land.rs`, `a_land_frees_finished_candidates_of_dead_writers_and_keeps_a_live_writers`.
+With the closing free disabled the fixture keeps all three chains (two dead writers', one live writer's); with it, the
+dead writers' two are freed and the live writer's stays. The fixture uses finished abandoned attempts for both dead
+writers; a delivered chain whose free was deferred is the same journal state for this function (finished, not
+acknowledged) and was not built separately.

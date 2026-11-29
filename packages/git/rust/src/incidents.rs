@@ -601,7 +601,7 @@ pub(crate) fn settle_pending_chain(
 /// its pins. A finished chain of another writer loses only its worktree, and only when `writer_is_dead` proves that
 /// writer gone; otherwise it is named with its writer and left alone. A chain still pending never appears in the
 /// listing.
-fn free_retained_land(
+pub(crate) fn free_retained_land(
     driver: &GitDriver,
     repo: &RepoHandle,
     own_writer: &dyn Fn() -> String,
@@ -653,6 +653,43 @@ fn free_retained_land(
         }
     }
     Ok(freed)
+}
+
+/// What one pass over the finished Land chains an earlier land left behind did: the operations whose candidate
+/// worktree was released, and the ones kept with why.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RetainedFreed {
+    pub freed: Vec<String>,
+    pub kept: Vec<(String, String)>,
+}
+
+impl GitDriver {
+    /// The land door's closing step: frees every finished Land chain whose writer is `own_writer`, or another
+    /// writer `writer_is_dead` proves gone, with the same rules and the same function `recover` uses. A chain of
+    /// a writer not proven dead is named and left alone. `Err` is the cause the listing could not be read.
+    pub fn free_retained_land_chains(
+        &self,
+        repo: &RepoHandle,
+        own_writer: &str,
+        writer_is_dead: &dyn Fn(&str) -> bool,
+    ) -> Result<RetainedFreed, String> {
+        let mut kept = Vec::new();
+        let freed = free_retained_land(
+            self,
+            repo,
+            &|| own_writer.to_owned(),
+            writer_is_dead,
+            &mut kept,
+        )
+        .map_err(|error| error.cause().to_owned())?;
+        Ok(RetainedFreed {
+            freed,
+            kept: kept
+                .into_iter()
+                .map(|k| (k.operation_id, k.cause))
+                .collect(),
+        })
+    }
 }
 
 /// A main-checkout catch-up journals as `RefUpdate` under its own binding; it is settled here too, since no other
