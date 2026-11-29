@@ -31,9 +31,14 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    `question-answered`, and `discussion-settled`). For each event, do the action below, and only after the action
    is done run `fgos supervisor handled <id>`. A crash mid-drain leaves the event unhandled, so the next wake redoes
    it; make every action safe to redo (check before you start a session).
-2. Inspect all running plans, even when the queue is empty; close and restart work as below. Admission and hard caps
+2. `fgos questions --json` drains the owner questions that went moot on their own: for each open question whose `ref`
+   is `plan:<dir>` (with or without a `#phase-<nn>` suffix) and whose plan's `status` is `done` (its frontmatter, or the
+   row in `fgos supervisor plans --json`), run `fgos questions cancel <id> --reason "plan <dir> is done"`. Read a
+   refusal and record it in your wake report; never retry it blind. Nothing else is cancelled by this step: a question
+   whose plan is not `done`, or whose `ref` is not a plan, stays open.
+3. Inspect all running plans, even when the queue is empty; close and restart work as below. Admission and hard caps
    belong to the wake door, not this session.
-3. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. Handle every
+4. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. Handle every
    event first: mark handled what needs no further action. Except for the `session-idle` check below, a still-running
    ticket or lead is not a reason to stay or to leave the event open: the next wake reads `fgos request result` and the plan state. An idle open session is never
    woken again (nothing types into a live pane), so events queued behind it would be stranded. If `done` refuses,
@@ -135,7 +140,8 @@ finish the event without step 4:
    `fgos session start <persona> --name <name> --for-question <question id>`. Gone: only the start. The successor holds
    the asker's `head:` role, writes the answer back where the question was asked and runs `fgos questions ack|cancel <id>`.
    An idle asker left running stays blocked: its answer never reaches it, so do not skip the stop and the start.
-4. `fgos supervisor handled <event id>`. The supervisor never acks or cancels a question.
+4. `fgos supervisor handled <event id>`. The supervisor never acks a question and cancels one only in the drain step
+   above.
 
 ## Help queue (coordination-help)
 
@@ -164,9 +170,10 @@ past `secretary.help.staleMinutes` makes the secretary take the work over.
 - Reach a session by mailbox (`../_shared/head-mail.md`), SendMessage (peers), or, for a stuck one, the pane.
 - Work your confinement refuses (an account probe, a full-suite run, a host build, a read of a private store) goes to
   the unconfined `lead:SUPERVISOR` session on the same machine: find it with `fgos identity resolve lead:SUPERVISOR`
-  and send one SendMessage naming the event, the exact command and where to put the result; record that in your report
-  and leave the event open until the result is back. Never leave such an event unanswered for a second wake. When no
-  `lead:SUPERVISOR` is live, ask the owner once with `fgos questions ask`.
+  and send one `fgos mailbox send --to lead:SUPERVISOR "<event, exact command, where to put the result>"` (`--wake` for
+  an idle session; answers and refusals in `../_shared/head-mail.md`); record the delivery answer in your wake report
+  and leave the event open until the result is back. Never leave such an event unanswered for a second wake. When the
+  send is refused or no `lead:SUPERVISOR` is live, ask the owner once with `fgos questions ask`.
 
 ## Never
 
