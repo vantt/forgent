@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { removeWorktree } from '../../src/runner/worktree.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
-import { classifyMutant, classifyOneMutant, relatedFilesForRule, runNightlyMutations, runRelatedCaptured as realRunRelated, symlinkSharedDirs, headCheckouts, checkoutCargoTarget } from '../../scripts/test-select-mutate.mjs';
+import { classifyMutant, classifyOneMutant, relatedFilesForRule, runNightlyMutations, runRelatedCaptured as realRunRelated, symlinkSharedDirs, headCheckouts, mutationRunsParent, createMutationRunDir } from '../../scripts/test-select-mutate.mjs';
 
 test('symlinkSharedDirs: symlinks node_modules always, target only when the repo root has one', () => {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'symlink-shared-repo-'));
@@ -264,11 +264,91 @@ test('classifyOneMutant: invalid when the mutant find string is not present in t
   assert.equal(classification, 'invalid');
 });
 
-test('a throwaway checkout builds into a Cargo target of its own, never the one the checkout under test uses', () => {
-  assert.equal(checkoutCargoTarget({ CARGO_TARGET_DIR: '/shared/target' }), path.join('/shared/target', 'mutation-checkout'));
-  const repoTarget = path.join(process.cwd(), 'target');
-  assert.notEqual(checkoutCargoTarget({}), repoTarget);
-  assert.equal(path.dirname(checkoutCargoTarget({})), repoTarget, 'kept beside it, so it stays warm across runs');
+test('runs from two worktrees with different cargo targets get distinct directories under one parent, outside both targets', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-mutate-target-'));
+  try {
+    const main = path.join(root, 'main');
+    fs.mkdirSync(path.join(main, '.git'), { recursive: true });
+    const worktree = (name) => {
+      const dir = path.join(root, name);
+      const gitDir = path.join(main, '.git', 'worktrees', name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(gitDir, { recursive: true });
+      fs.writeFileSync(path.join(dir, '.git'), `gitdir: ${gitDir}\n`);
+      fs.writeFileSync(path.join(gitDir, 'commondir'), '../..\n');
+      return dir;
+    };
+    const a = worktree('wt-a');
+    const b = worktree('wt-b');
+    const targetA = path.join(root, 'cargo-a');
+    const targetB = path.join(root, 'cargo-b');
+    const parent = mutationRunsParent({ CARGO_TARGET_DIR: targetA }, a);
+    assert.equal(parent, mutationRunsParent({ CARGO_TARGET_DIR: targetB }, b), 'both worktrees resolve one parent');
+    const dirA = createMutationRunDir({ CARGO_TARGET_DIR: targetA }, a);
+    const dirB = createMutationRunDir({ CARGO_TARGET_DIR: targetB }, b);
+    assert.notEqual(dirA, dirB, 'two runs never share a directory');
+    for (const dir of [dirA, dirB]) {
+      assert.equal(path.dirname(dir), parent);
+      assert.ok(fs.statSync(dir).isDirectory());
+      for (const targetDir of [targetA, targetB, path.join(a, 'target'), path.join(b, 'target')]) {
+        assert.ok(!dir.startsWith(targetDir + path.sep), `${dir} must not sit inside ${targetDir}`);
+      }
+    }
+
+    // A git dir that cannot hold the shared parent (here: `fgos` is a file) falls back to the tree's own target.
+    const locked = path.join(root, 'locked');
+    fs.mkdirSync(path.join(locked, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(locked, '.git', 'fgos'), '');
+    assert.equal(mutationRunsParent({ CARGO_TARGET_DIR: targetA }, locked), path.join(targetA, 'mutation-runs'));
+    assert.equal(mutationRunsParent({}, locked), path.join(locked, 'target', 'mutation-runs'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runNightlyMutations builds in its own run directory and removes it at the end, also when the run throws', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-mutate-run-'));
+  try {
+    const env = { CARGO_TARGET_DIR: path.join(root, 'cargo') };
+    // A stub layout whose git dir cannot hold the shared parent (`fgos` is a file), so the run falls back to the
+    // tree's own target whatever repository the temp directory happens to sit in.
+    const repoRoot = path.join(root, 'stub-repo');
+    fs.mkdirSync(path.join(repoRoot, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, '.git', 'fgos'), '');
+    const manifest = [{ id: 'fake-rule', pattern: 'src/fake.mjs', directTests: ['test/fake.test.mjs'], boundaryTests: [] }];
+    const mutants = [{ id: 'm-a', ruleId: 'fake-rule', file: 'src/fake.mjs', boundary: 'b', find: 'ORIGINAL', replace: 'MUTATED' }];
+    const seen = [];
+    const run = () => runNightlyMutations({
+      env, repoRoot, manifest, mutants, ledgerOut: path.join(root, 'ledger.json'),
+      checkouts: {
+        create: () => {
+          const wt = fs.mkdtempSync(path.join(root, 'wt-'));
+          fs.mkdirSync(path.join(wt, 'src'));
+          fs.writeFileSync(path.join(wt, 'src/fake.mjs'), 'const x = "ORIGINAL";\n');
+          return wt;
+        },
+        remove: () => {},
+      },
+      runRelated: (files, opts) => {
+        fs.writeFileSync(path.join(opts.cargoTarget, 'artifact'), 'built');
+        seen.push(opts.cargoTarget);
+        return { status: 1, signal: null, stderr: '' };
+      },
+    });
+    run();
+    assert.equal(seen.length, 1);
+    assert.equal(fs.existsSync(seen[0]), false, 'the run directory is removed after the run');
+    assert.ok(seen[0].startsWith(env.CARGO_TARGET_DIR + path.sep), 'built under the resolved parent');
+
+    // A failure at the checkout door (not classified as a mutant outcome) escapes the run.
+    assert.throws(() => runNightlyMutations({
+      env, repoRoot, manifest, mutants, ledgerOut: path.join(root, 'ledger.json'),
+      checkouts: { create: () => { throw new Error('boom'); }, remove: () => {} },
+    }), /boom/);
+    assert.deepEqual(fs.readdirSync(path.join(env.CARGO_TARGET_DIR, 'mutation-runs')), [], 'no run directory is left after a run that threw');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('relatedFilesForRule dedupes directTests + boundaryTests and returns [] for a missing rule', () => {
@@ -313,10 +393,12 @@ test('integration: a real mutant (m-edit-1) is applied and classified inside a r
     // and any real classification outcome is accepted below.
     let relatedRuns = 0;
     const requested = [];
+    const cargoTarget = fs.mkdtempSync(path.join(os.tmpdir(), 'mutate-cargo-'));
+    t.after(() => fs.rmSync(cargoTarget, { recursive: true, force: true }));
     const runRelated = (files, opts) => {
       relatedRuns++;
       requested.push(...files.map((f) => path.relative(worktreePath, f)));
-      return realRunRelated([path.join(worktreePath, 'test/state/work-size-rigor.test.mjs')], opts);
+      return realRunRelated([path.join(worktreePath, 'test/state/work-size-rigor.test.mjs')], { ...opts, cargoTarget });
     };
     const { classification } = classifyOneMutant({
       mutant, rule, worktreePath, runRelated,
@@ -368,7 +450,12 @@ test('runNightlyMutations: the full-suite baseline runs once on a clean HEAD and
     return { ran: true, failed };
   };
   const ledgerOut = path.join(tmpWorktree(), 'ledger.json');
+  const runRoot = tmpWorktree();
+  const runRepo = path.join(runRoot, 'stub-repo');
+  fs.mkdirSync(path.join(runRepo, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(runRepo, '.git', 'fgos'), '');
   const ledger = runNightlyMutations({
+    env: { CARGO_TARGET_DIR: path.join(runRoot, 'cargo') }, repoRoot: runRepo,
     manifest, mutants: fakeMutants, ledgerOut, checkouts,
     runRelated: () => ({ status: 0, signal: null, stderr: '' }),
     runFull,
