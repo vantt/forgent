@@ -13,6 +13,15 @@ source:
 
 discussion: settled
 
+## Why open
+
+Owner order (2026-11-29, via the supervisor ranking in plans/reports/supervisor-261129-0242-wake-drain.md): draft plan `plans/261124-1030-checkout-crate-create-prune-held-remove` cannot go ready because a planner binds only to a discussion. Revalidate the draft against main as it is now (what has changed or landed since it was written, what is still needed), then shape it to a settled hand-off (outcome, constraints, non-goals, acceptance criteria marked core or debt-ok) so the supervisor can start a planner. Rank 1: it carries wave-2 disk and worktree work; its source discussion ds-wqsrwmiier is on hold with plan 261124-1026, so check whether that hold still applies.
+
+**Answer to the hold check (§3 R12):** the hold no longer applies to this plan. ds-wqsrwmiier is `settled`; what it
+waited on was O7 (doors `261121-2110` closed, `261122-2108` landed), and both plans are now `done`. That gate was
+also only ever on HARDEN's phase 0. This plan is the D26 "debt repaid alone" track and never waited on
+`261124-1026`. The only HARDEN link left is the D26 stop rule (§ Constraints below).
+
 ## Hand-off to the planner
 
 **Outcome.** Unchanged from backlog row `p-nwife3i4kc` and the draft plan's own Outcome:
@@ -32,8 +41,9 @@ plan: its scope, phases, acceptance criteria and risks still match the code (see
 3. Add the `## Unattended run` section (Host steps, Cleanup, Beyond the rule, Split) that the ready-plan rule now
    requires. The host steps are the plan's own land, activate, doctor and smoke on this machine (D11 of ds-wqsrwmiier),
    each written as an exact `fgos` argv with its executor and checked with `fgos can-i`.
-4. Mark each acceptance criterion. The owner gave no marks, so every criterion counts as `[core]` (ready-plan rule);
-   write `[core]` on all six.
+4. Mark each acceptance criterion `[core]`, all six. The owner order asked for core/debt-ok marks. None qualifies as
+   `debt-ok`: criteria 1–5 are the debt itself, and criterion 6 (the close report on this machine) is the proof the
+   repayment did not grow the system (RUL104). An unmarked criterion counts as `core` anyway.
 5. Record the footprint collision with `261125-2137-domain-agnostic-item-component` phase 9, which writes
    `src/runner/merge.mjs` and `test/runner/merge.test.mjs`. Both plans are `draft`. Use the plan's existing order rule:
    whichever turns `ready` first runs first, and the other adds it to `blockedBy` when it flips.
@@ -86,6 +96,7 @@ plan's premises still hold, so a planner can flip it without re-planning from sc
 | R8 | Footprint paths exist | clear: every non-glob footprint path and `test/setup/git-mutation-census.test.mjs` exist | file check, 2026-11-29 |
 | R9 | Plan contract shape | stale: no `## Unattended run` section, no `[core]`/`[debt-ok]` marks (both now required by the ready-plan rule); the contract check could not run from this confinement (addon build on a read-only FS) | `core/instructions/ready-plan-runs-unattended.md`; draft `plan.md` |
 | R10 | New collisions | clear, one: `261125-2137-domain-agnostic-item-component` (draft) phase 9 writes `src/runner/merge.mjs` and `test/runner/merge.test.mjs`. Other non-done plans that mention the files only read or cite them (`261024-2008` U2 cites `unit-handoff.mjs` loop names; `261030-1029` cites `stepSubjectDigest`; `261106-1216`'s merge.mjs phase 04 landed 11-08 `85e081b59`) | `plans/*/plan.md` grep, 2026-11-29 |
+| R12 | Does the ds-wqsrwmiier hold (owner order's question) still apply? | clear: no. Its pause was O7 (doors closed, `261122-2108` landed), both `done`; the discussion is `settled`; its O7 gate was on HARDEN phase 0 only, and this plan runs alone under D26 | `plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md:10,28-29,74` |
 | R11 | Where does a D26 stop wait? | clear: HARDEN next round `261124-1026` is `draft`, so a stop would wait open-ended. Not a reason to change scope, only a risk-row note | `plans/261124-1026-harden-next-round/plan.md` |
 
 ## 4. Quyết định đã chốt
@@ -100,6 +111,10 @@ unchanged.
   crate's public entries, the door row and guard, the footprint history since base, and other plans' footprints.
   Result: premises hold, paperwork stale (§3 R9, R10). No owner question needed: nothing changes the approved goal,
   and unmarked criteria already count as `core`. Settled and handed to a planner.
+- 2026-11-29 07:2x, shaper: the first land was refused `land-conflict-aborted`. Main holds the secretary's seed of this
+  file (`ebf6587a09`, the owner order), and this branch was cut one commit before it. Folded the seed's "Why open"
+  text in verbatim and answered its hold question (§3 R12). The branch merge with main goes through the supervisor
+  because the shaper's git is read-only.
 
 ## 6. Thiết kế đã chốt {#design}
 
