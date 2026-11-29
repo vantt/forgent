@@ -1487,60 +1487,15 @@ fn a_paths_land_into_a_target_the_main_checkout_is_not_on_refuses() {
 }
 
 /// The real `land` with a failing gate abandons its attempt: it settles the chain and frees the candidate.
-/// Another land takes the merge slot while the gate runs and keeps it for a good second after the gate has
-/// failed, so abandon has to wait for the slot; it settles only after the slot is released.
+/// The wait on a held merge slot is owned by `packages/git/rust/tests/land.rs`.
 #[test]
-fn an_abandoned_land_waits_for_a_merge_slot_held_by_another_land_then_settles_and_frees_its_candidate(
-) {
-    use std::sync::atomic::AtomicBool;
-    use std::time::{Duration, Instant};
+fn a_failing_gate_land_abandons_to_one_worktree_and_no_pins() {
     let f = Fixture::new();
     f.topic("topic", &[("b", "incoming\n")]);
-    let (ready, go) = (f.temp.join("gate-ready"), f.temp.join("gate-go"));
-    let gate_run = format!(
-        "touch {r}; while [ ! -f {g} ]; do sleep 0.05; done; exit 1",
-        r = ready.display(),
-        g = go.display()
-    );
-    let released_at = std::sync::Mutex::new(None::<Instant>);
-    let finished = AtomicBool::new(false);
-    let result = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            let started = Instant::now();
-            while !ready.exists() {
-                if finished.load(Ordering::SeqCst) || started.elapsed() > Duration::from_secs(60) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            let slot = f
-                .env
-                .driver
-                .acquire_merge_slot(
-                    &f.env.repo,
-                    &fgos_git::RefName::parse("refs/heads/trunk").unwrap(),
-                    5_000,
-                )
-                .unwrap();
-            fs::write(&go, "go").unwrap();
-            std::thread::sleep(Duration::from_millis(1_500));
-            *released_at.lock().unwrap() = Some(Instant::now());
-            drop(slot);
-        });
-        let result = f.land(&branch("topic"), &config(vec![gate(&gate_run)]));
-        finished.store(true, Ordering::SeqCst);
-        result
-    });
-    let returned_at = Instant::now();
-    assert_eq!(result.unwrap_err().code, "land-gate-failed");
-    let released_at = released_at
-        .lock()
-        .unwrap()
-        .expect("the other land released the slot");
-    assert!(
-        returned_at >= released_at,
-        "abandon returned before the slot was released"
-    );
+    let refusal = f
+        .land(&branch("topic"), &config(vec![gate("exit 1")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
     assert!(pins(&f).is_empty());
 }

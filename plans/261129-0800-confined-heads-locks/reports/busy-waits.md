@@ -34,11 +34,18 @@ later `fgos git recover`; abandoning an attempt (`recover_land_within`, `acknowl
 
 ## Abandon waits on a held slot (carry d)
 
-`Lander::abandon` in `packages/supervision/rust/src/land.rs` passes `fgos_holder_lock::BUSY_CEILING_MS` to
-`recover_land_within` and `acknowledge_land_within`. Owning proof (`packages/supervision/rust/tests/land.rs`):
-`an_abandoned_land_waits_for_a_merge_slot_held_by_another_land_then_settles_and_frees_its_candidate` runs the real
-`land` with a failing gate, has another land take the merge slot while the gate runs and keep it 1.5 s after the gate
-fails, and asserts the land returned `land-gate-failed` only after the slot was released, with one worktree and no pins left.
+`Lander::abandon` (`packages/supervision/rust/src/land.rs:1250`) passes `fgos_holder_lock::BUSY_CEILING_MS` to
+`recover_land_within` and `acknowledge_land_within`. The held-slot wait is owned at the git level, in
+`packages/git/rust/tests/land.rs`:
+`settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_once_with_no_wait` leaves a prepared land
+to abandon, holds the merge slot on another thread, and asserts both calls answer `merge-slot-busy` at once with wait 0
+(the delivered-cleanup path), and with a 10 s wait block until the slot is released, then leave no candidate, no pins
+and one worktree. The supervision test `a_failing_gate_land_abandons_to_one_worktree_and_no_pins` only proves the real
+land with a failing gate returns `land-gate-failed` and leaves one worktree and no pins.
+
+Contention is not staged through `land`: the land under test holds the trunk merge slot while its own gate runs, and
+`abandon` drops the session (freeing the slot) and re-acquires it inside `recover_land_within`, so no outside holder can
+be placed deterministically between the two. An earlier test that tried this panicked in its helper thread and hung.
 
 ## projectRoot fallback (carry b)
 
