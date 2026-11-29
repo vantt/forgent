@@ -161,8 +161,10 @@ Definition of done (L5): `npm test` and `cargo test --workspace` green on the in
 | 3 | [Diagnose and fix write-git-unavailable](phase-03-write-git-cause.md) | - | apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/git/rust/src/driver.rs | 1 | draft |
 | 4 | [Re-prove the head's own verbs](phase-04-own-verbs.md) | - | scripts/fgos-shell-integration.sh, test/scripts/fgos-shell-integration.test.mjs, src/session-host/head-grants.mjs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs | 1 | draft |
 | 5 | [Busy waits on the ticket](phase-05-busy-waits.md) | 1, 3 | packages/holder-lock/rust/src/lib.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/rust/src/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, docs/platform/run-supervisor/spec.md | 2 | draft |
-| 6 | [Mailbox behind the socket](phase-06-mailbox-socket.md) | - | src/runner/dispatch/confinement/**, packages/mailbox/rust/store/src/hook/**, packages/session-host/contracts/head-permissions.v1.json, docs/platform/agent-confinement/spec.md | 1 | draft |
+| 6 | [Mailbox behind the socket](phase-06-mailbox-socket.md) | - | src/runner/dispatch/confinement/**, packages/mailbox/rust/store/src/hook/**, packages/session-host/contracts/head-permissions.v1.json, docs/platform/agent-confinement/spec.md | 1 | done |
 | 7 | [Head skills, integration and live check](phase-07-skills-live.md) | 1, 2, 3, 4, 5, 6 | core/skills/fgos-supervisor/**, core/skills/fgos-lead/**, core/skills/fgos-secretary/**, core/skills/fgos-shaping/**, changelog.d/261129-0800-confined-heads-locks.md | 3 | draft |
+
+Phase 6 closed as named debt (its gate: plan 261124-1853 is not `done`): [reports/mailbox-socket-debt.md](reports/mailbox-socket-debt.md).
 
 Planner's reading of the table: phases in one wave share no path (phase 1 and phase 5 both write
 `packages/git/rust/src/land.rs`, and phases 3 and 5 both write `session_write_publish.rs`, but in waves 1 and 2,
