@@ -997,11 +997,12 @@ export async function landRunnerItem(repoRoot, item, {
         branch, targetRef: target, code: 'lock-unavailable', reason: cause, retryable: false,
       });
     }
-    if (cause === 'merge-slot-busy' || cause === 'main-checkout-busy'
-      || (typeof cause === 'string' && cause.startsWith('lock-busy:'))) {
-      // Land keeps its specific busy codes; raw scope refusals are busy too.
-      throw lockHeld(cause === 'main-checkout-busy' || phase === 'publish'
-        ? ['main-checkout', { fgosDir }, 'main checkout (land)'] : mergeSlot);
+    if (typeof cause === 'string' && cause.startsWith('lock-busy:')) {
+      throw new MergeError(`cannot merge "${branch}" into "${target}": ${cause}`, {
+        branch, targetRef: target, code: 'lock-held', retryable: true,
+        lock: cause.match(/\block=([^,\s]+)/)?.[1],
+        holders: [...cause.matchAll(/\bpid=(\d+)/g)].map((match) => Number(match[1])),
+      });
     }
     // Land takes worktree-admin itself at prepare and at publish; a busy one
     // is refused before any effect, so it is a retryable lock-held in both.

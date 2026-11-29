@@ -22,7 +22,7 @@ pub enum ScopeError {
         name: String,
         acquire: Box<Acquire>,
         waited_ms: u64,
-        holders: Vec<crate::origin::Holder>,
+        resource: Resource,
     },
 }
 impl std::fmt::Display for ScopeError {
@@ -34,23 +34,47 @@ impl std::fmt::Display for ScopeError {
                 f,
                 "lock-order-violation: held={held:?}, acquiring={acquiring:?}"
             ),
-            Self::Acquire { name, acquire, waited_ms, holders } => match acquire.as_ref() {
-                Acquire::Held { reason, domain } => write!(
-                    f,
-                    "lock-busy: lock={name}, waited_ms={waited_ms}, reason={}, domain={domain:?}, holders={holders:?}",
-                    reason.as_str()
-                ),
-                Acquire::Timeout { waited_ms } => write!(
-                    f,
-                    "lock-busy: lock={name}, waited_ms={waited_ms}, holders={holders:?}"
-                ),
-                Acquire::Unavailable { reason, detail } => write!(
-                    f,
-                    "lock-unavailable: lock={name}, reason={}, detail={detail}",
-                    reason.as_str()
-                ),
-                Acquire::Acquired(_) => unreachable!("acquired handle is not a scope error"),
-            },
+            Self::Acquire {
+                name,
+                acquire,
+                waited_ms,
+                resource,
+            } => {
+                match acquire.as_ref() {
+                    Acquire::Held { reason, domain } => write!(
+                        f,
+                        "lock-busy: lock={name}, waited_ms={waited_ms}, reason={}, domain={domain:?}",
+                        reason.as_str()
+                    )?,
+                    Acquire::Timeout { waited_ms } => write!(
+                        f,
+                        "lock-busy: lock={name}, waited_ms={waited_ms}"
+                    )?,
+                    Acquire::Unavailable { reason, detail } => return write!(
+                        f,
+                        "lock-unavailable: lock={name}, reason={}, detail={detail}",
+                        reason.as_str()
+                    ),
+                    Acquire::Acquired(_) => return write!(f, "lock-acquired: lock={name}"),
+                }
+                // Pollers inspect the refusal without paying for diagnostic process scans.
+                // Observe holders only when someone actually reports this busy refusal.
+                if let Ok(HoldersList::List(tuples)) = holders(resource) {
+                    for holder in crate::origin::describe(tuples, name, &crate::state_root().0) {
+                        let verb: String = holder
+                            .cmdline
+                            .split_whitespace()
+                            .take(3)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .chars()
+                            .take(80)
+                            .collect();
+                        write!(f, ", pid={} verb={verb}", holder.tuple.pid.0)?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -201,21 +225,11 @@ impl<'a> LockScope<'a> {
         let started = std::time::Instant::now();
         let refusal = |answer: Acquire| {
             let waited_ms = started.elapsed().as_millis() as u64;
-            let listed = if matches!(answer, Acquire::Held { .. } | Acquire::Timeout { .. }) {
-                match holders(&resource) {
-                    Ok(HoldersList::List(tuples)) => {
-                        crate::origin::describe(tuples, name, &crate::state_root().0)
-                    }
-                    _ => Vec::new(),
-                }
-            } else {
-                Vec::new()
-            };
             ScopeError::Acquire {
                 name: name.into(),
                 acquire: Box::new(answer),
                 waited_ms,
-                holders: listed,
+                resource: resource.clone(),
             }
         };
         std::fs::create_dir_all(

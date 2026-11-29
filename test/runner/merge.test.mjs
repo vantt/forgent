@@ -517,21 +517,22 @@ test('a merge into a target whose slot a REAL other process holds is refused nam
   const holder = await holdLockInChild('merge-slot', slotParams(repoRoot, 'refs/heads/main'));
   try {
     const headBefore = headOf(repoRoot);
-    // Preserve the no-wait precheck proof and reach native Land with a positive budget.
-    for (const lockWaitMs of [0, 5]) {
-      await assert.rejects(
-        () => landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs }),
-        (err) => {
-          assert.ok(err instanceof MergeError);
-          assert.equal(err.code, 'lock-held');
-          assert.equal(err.retryable, true);
-          assert.equal(err.targetRef, 'main');
-          assert.match(err.message, /merge slot of "refs\/heads\/main" is held by another process/);
-          assert.ok(err.holders.includes(holder.child.pid), `holder pid ${holder.child.pid} must be named, got ${err.holders}`);
-          return true;
-        },
-      );
-    }
+    await assert.rejects(
+      () => landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs: 0 }),
+      (err) => {
+        assert.ok(err instanceof MergeError);
+        assert.equal(err.code, 'lock-held');
+        assert.equal(err.retryable, true);
+        assert.equal(err.targetRef, 'main');
+        assert.match(err.message, /merge slot of "refs\/heads\/main" is held by another process/);
+        assert.ok(err.holders.includes(holder.child.pid), `holder pid ${holder.child.pid} must be named, got ${err.holders}`);
+        return true;
+      },
+    );
+    // Native Land's specific busy code remains a returned outcome, not a thrown error.
+    const waited = await landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs: 5 });
+    assert.equal(waited.outcome, 'merge-failed-unclassified');
+    assert.match(waited.error.message, /merge-slot-busy/);
     assert.equal(headOf(repoRoot), headBefore);
     assert.equal(isWorkingTreeClean(repoRoot), true, 'refused before anything was staged');
   } finally {

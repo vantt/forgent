@@ -92,6 +92,7 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
     let root = common::temp_dir("scope-acquire");
     let params = BTreeMap::from([("fgosDir".into(), root.to_str().unwrap().into())]);
     let resource = Resource::new("worktree-admin", root.join("locks/worktree-admin.lock"));
+    let busy_error;
     {
         let mut scope = LockScope::seeded(vec![]).unwrap();
         scope.acquire("worktree-admin", &params, Wait::Try).unwrap();
@@ -117,21 +118,33 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
         #[cfg(target_os = "linux")]
         {
             assert!(
-                text.contains(&format!("pid: ProcId({})", std::process::id())),
+                text.contains(&format!("pid={} verb=", std::process::id())),
                 "{text}"
             );
-            assert!(text.contains("cmdline:"), "{text}");
+            let verb = text.split(" verb=").nth(1).unwrap();
+            assert!(!verb.is_empty() && verb.chars().count() <= 80, "{text}");
+            assert!(
+                !text.contains("cmdline:") && !text.contains("ProcId("),
+                "{text}"
+            );
         }
         let error = other
             .acquire("worktree-admin", &params, Wait::Ms(5))
             .unwrap_err();
         assert!(matches!(&error, ScopeError::Acquire { acquire, .. }
             if matches!(acquire.as_ref(), Acquire::Timeout { waited_ms } if *waited_ms >= 5)));
-        assert!(error
-            .to_string()
-            .starts_with("lock-busy: lock=worktree-admin"));
+        let text = error.to_string();
+        assert!(text.starts_with("lock-busy: lock=worktree-admin"), "{text}");
+        #[cfg(target_os = "linux")]
+        assert!(
+            text.contains(&format!("pid={} verb=", std::process::id())),
+            "{text}"
+        );
+        busy_error = error;
     }
     assert_eq!(probe(&resource).unwrap(), Probe::Free);
+    // Diagnostics observe reporting time, not a saved process scan from acquisition.
+    assert!(!busy_error.to_string().contains("pid="));
     // A directory in place of a lock file fails at open, not by contention.
     std::fs::remove_file(&resource.path).unwrap();
     std::fs::create_dir(&resource.path).unwrap();
@@ -157,6 +170,15 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
         text.starts_with("lock-unavailable: lock=worktree-admin, reason=io-error, detail="),
         "{text}"
     );
+    // Acquire is public: even an acquired answer must be safe to format.
+    let acquired = ScopeError::Acquire {
+        name: "main-checkout".into(),
+        acquire: Box::new(Acquire::Acquired(held(&root, "main-checkout"))),
+        waited_ms: 0,
+        resource: Resource::new("main-checkout", root.join("main-checkout.lock")),
+    };
+    assert_eq!(acquired.to_string(), "lock-acquired: lock=main-checkout");
+    drop(acquired);
     let owner = held(&root, "main-checkout");
     let mut scope = LockScope::seeded(vec![BorrowedHandle::new(&owner).unwrap()]).unwrap();
     let absent = root.join("must-not-create");
