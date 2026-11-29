@@ -2850,6 +2850,9 @@ fn run_land(root: &Path, command: &LandCommand) -> Result<Value, CategorisedRefu
     if let Some(err) = &landed.worktree_list_error {
         outcome_json["worktreeListError"] = json!(err);
     }
+    if let Some(warning) = &landed.push_record_warning {
+        outcome_json["pushRecordWarning"] = json!(warning);
+    }
     Ok(outcome_json)
 }
 
