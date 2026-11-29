@@ -2537,7 +2537,11 @@ impl GitDriver {
         if let Some(c) = wal.compacted(id)? {
             let intent = compact_land_intent(&wal, &c, repo, writer)?;
             let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
-            let p = merge_slot_params(repo, intent.resource_set.first().unwrap());
+            let destination = intent
+                .resource_set
+                .first()
+                .ok_or_else(|| failure("land-compaction-intent-incomplete"))?;
+            let p = merge_slot_params(repo, destination);
             acquire_or_busy(&mut slot, "merge-slot", &p, wait_ms, "merge-slot-busy")?;
             let scope = crate::refs::acquire_worktree_admin(
                 repo,
@@ -2642,13 +2646,10 @@ impl GitDriver {
                     .map_err(failure)?;
             }
             let terminal = wal.inspect(id)?;
-            crate::refs::release_pin(
-                self,
-                repo,
-                scope.handle("worktree-admin").unwrap(),
-                &wal,
-                &terminal,
-            )?;
+            let admin = scope
+                .handle("worktree-admin")
+                .ok_or_else(|| failure("land-worktree-admin-missing"))?;
+            crate::refs::release_pin(self, repo, admin, &wal, &terminal)?;
             let terminal = wal.inspect(id)?;
             let authority = Authority {
                 scope: &scope,

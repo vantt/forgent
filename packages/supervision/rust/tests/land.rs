@@ -3092,20 +3092,36 @@ impl fgos_supervision::land::CommandRunner for ProvesAllDead {
 /// An attempt of `writer` that ended with its candidate kept: prepared, settled as abandoned, never
 /// acknowledged, so the chain is finished and its candidate worktree is still on disk.
 fn leave_kept_attempt(f: &Fixture, writer: &str, id: &str, topic: &str) {
+    let session = prepare_for(f, writer, id, topic, "refs/heads/trunk", f.local_tip());
+    drop(session);
+    f.env
+        .driver
+        .recover_land_within(&f.env.repo, vec![], writer, id, 0)
+        .unwrap();
+}
+
+/// Prepares a candidate for `writer` merging a fresh topic into `destination`.
+fn prepare_for(
+    f: &Fixture,
+    writer: &str,
+    id: &str,
+    topic: &str,
+    destination: &str,
+    target: String,
+) -> fgos_git::LandSession {
     use fgos_git::{wal, LandRequest};
     f.topic(topic, &[("b", topic)]);
     let request = LandRequest {
         source: git(&f.main, &["rev-parse", &format!("refs/heads/{topic}")]),
-        target: f.local_tip(),
-        destination: "refs/heads/trunk".into(),
+        target,
+        destination: destination.into(),
         message: format!("{topic} kept"),
         squash: false,
         footprint: Some(vec![]),
         subtree: None,
         files: vec![],
     };
-    let session = f
-        .env
+    f.env
         .driver
         .prepare_land(
             &f.env.repo,
@@ -3116,12 +3132,31 @@ fn leave_kept_attempt(f: &Fixture, writer: &str, id: &str, topic: &str) {
             &wal::OsFileSystem,
             0,
         )
-        .unwrap();
-    drop(session);
+        .unwrap()
+}
+
+/// A delivered land of `writer` (journal ends in a Land outcome) whose consumer never acknowledged it, so
+/// its candidate worktree and pins are still held. It lands on a side branch so the trunk stays put.
+fn leave_delivered_chain(f: &Fixture, writer: &str, id: &str, topic: &str) {
+    use fgos_git::{wal, LandEvidence};
+    let side = format!("side-{id}");
+    git(&f.main, &["branch", &side, &f.local_tip()]);
+    let target = git(&f.main, &["rev-parse", &format!("refs/heads/{side}")]);
+    let mut session = prepare_for(f, writer, id, topic, &format!("refs/heads/{side}"), target);
+    let c = session.candidate().unwrap().clone();
+    let evidence = LandEvidence {
+        source: c.source,
+        target: c.target,
+        candidate: c.candidate,
+        tree_digest: c.tree_digest,
+        evidence_digest: "fixture-run".into(),
+    };
     f.env
         .driver
-        .recover_land_within(&f.env.repo, vec![], writer, id, 0)
+        .publish_land(&f.env.repo, &mut session, &evidence, &wal::OsFileSystem, 0)
         .unwrap();
+    drop(session);
+    git(&f.main, &["checkout", "-q", "trunk"]);
 }
 
 /// The retained chains whose candidate worktree is still on disk.
@@ -3138,15 +3173,33 @@ fn retained_with_worktree(f: &Fixture) -> Vec<String> {
     ids
 }
 
-/// Owns the land door's closing step: a land frees the finished candidates earlier lands left for a
-/// writer proven dead, keeps a writer not proven dead, and itself succeeds.
+/// Owns the land door's closing step: a land frees the finished candidates earlier lands left, whether the
+/// chain was delivered or abandoned and whether its writer is proven dead or is the caller itself, keeps a
+/// writer not proven dead, and itself succeeds.
 #[test]
-fn a_land_frees_finished_candidates_of_dead_writers_and_keeps_a_live_writers() {
+fn a_land_frees_finished_candidates_of_dead_writers_and_its_own_and_keeps_a_live_writers() {
     let f = Fixture::new();
-    leave_kept_attempt(&f, "dead-one", "kept-dead-one", "left-one");
-    leave_kept_attempt(&f, "dead-two", "kept-dead-two", "left-two");
+    leave_delivered_chain(&f, "dead-one", "kept-dead-delivered", "left-delivered");
+    leave_kept_attempt(&f, "dead-two", "kept-dead-abandoned", "left-abandoned");
+    leave_kept_attempt(&f, "fixture", "kept-own", "left-own");
     leave_kept_attempt(&f, "live-other", "kept-live", "left-live");
-    assert_eq!(retained_with_worktree(&f).len(), 3);
+    assert_eq!(retained_with_worktree(&f).len(), 4);
+    let listing = f.env.driver.list_retained_land(&f.env.repo, 4096).unwrap();
+    let live_row = listing["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["operationId"] == "kept-live")
+        .unwrap();
+    assert_eq!(
+        live_row["pins"],
+        serde_json::json!([
+            "refs/fgos/git-operations/kept-live/candidate",
+            "refs/fgos/git-operations/kept-live/source/candidate",
+            "refs/fgos/git-operations/kept-live/target/candidate"
+        ]),
+        "the listing names every pin a chain holds"
+    );
     f.topic("incoming", &[("a", "incoming\n")]);
 
     let runner = ProvesAllDead(&["dead-one", "dead-two"]);
@@ -3158,8 +3211,14 @@ fn a_land_frees_finished_candidates_of_dead_writers_and_keeps_a_live_writers() {
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(retained_with_worktree(&f), vec!["kept-live".to_string()]);
     let note = out.retained_note.expect("the closing step reports");
-    assert!(note.contains("kept-dead-one"), "{note}");
-    assert!(note.contains("kept-live"), "{note}");
+    for id in [
+        "kept-dead-delivered",
+        "kept-dead-abandoned",
+        "kept-own",
+        "kept-live",
+    ] {
+        assert!(note.contains(id), "{note}");
+    }
 }
 
 /// Owns the best-effort rule: when no writer is proven dead the closing step frees nothing, names what
