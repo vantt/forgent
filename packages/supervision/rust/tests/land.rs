@@ -80,6 +80,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::PermissionsExt;
+        install_git_shim();
         let temp = std::env::temp_dir().join(format!(
             "fgos-sup-land-{}-{}",
             std::process::id(),
@@ -1330,6 +1331,154 @@ fn a_paths_land_whose_push_is_rejected_undoes_its_commit_and_lands_on_the_retry(
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(f.local_tip(), f.remote_tip());
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "landed\n");
+}
+
+/// Loses the answer of the next push to the fixture remote, the way a dropped connection does. The
+/// Git door runs the `git` found first on PATH when the process first resolves it, so a shim ahead
+/// of it is the transport: `after` sends the push and answers nothing, `before` sends nothing and
+/// answers nothing, `unreadable` sends the push and then cannot read the remote at all. The shim
+/// passes every other call, and every fixture without a mode file, straight to the real git.
+fn lose_push_answer(f: &Fixture, mode: &str) {
+    fs::write(f.temp.join("fault-mode"), mode).unwrap();
+}
+
+fn install_git_shim() {
+    use std::os::unix::fs::PermissionsExt;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let real = path
+            .split(':')
+            .map(|d| Path::new(d).join("git"))
+            .find(|c| c.is_file())
+            .expect("git on PATH");
+        let dir = std::env::temp_dir().join(format!("fgos-sup-land-shim-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let script = r#"#!/bin/sh
+cmd=''; dir=''
+for a in "$@"; do
+  case "$a" in
+    push|ls-remote) [ -z "$cmd" ] && cmd=$a ;;
+    */remote.git) dir=$(dirname "$a") ;;
+  esac
+done
+mode=$(cat "$dir/fault-mode" 2>/dev/null)
+case "$cmd:$mode" in
+  push:after) REAL "$@" >/dev/null 2>&1; exit 1 ;;
+  push:before) : > "$dir/fault-ls-once"; exit 1 ;;
+  push:unreadable) REAL "$@" >/dev/null 2>&1; : > "$dir/fault-ls-all"; exit 1 ;;
+  ls-remote:*)
+    if [ -e "$dir/fault-ls-once" ]; then rm -f "$dir/fault-ls-once"; exit 128; fi
+    if [ -e "$dir/fault-ls-all" ]; then exit 128; fi ;;
+esac
+exec REAL "$@"
+"#
+        .replace("REAL", &format!("'{}'", real.display()));
+        let shim = dir.join("git");
+        fs::write(&shim, script).unwrap();
+        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("PATH", format!("{}:{path}", dir.display()));
+    });
+}
+
+/// Owns the unknown push outcome of a branch land: the remote holds the candidate, so the land
+/// settles as delivered with nothing pending and its candidate freed.
+#[test]
+fn a_branch_land_whose_push_answer_is_lost_after_the_remote_moved_settles_as_delivered() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let before = f.remote_tip();
+    lose_push_answer(&f, "after");
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_ne!(f.remote_tip(), before);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(pins(&f), "", "no pending Land and no kept candidate");
+}
+
+/// Owns the unknown push outcome of a branch land whose push never reached the remote: the attempt
+/// is abandoned and settled, and the refusal is retryable with the push's own code.
+#[test]
+fn a_branch_land_whose_push_answer_is_lost_before_the_remote_moved_is_abandoned_and_retryable() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let before = f.remote_tip();
+    lose_push_answer(&f, "before");
+    let refusal = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert!(refusal.retryable, "{refusal:?}");
+    assert!(!refusal.detail.contains("fgos git recover"), "{refusal:?}");
+    assert_eq!(f.remote_tip(), before);
+    assert_eq!(pins(&f), "", "the abandoned attempt is settled");
+    fs::remove_file(f.temp.join("fault-mode")).unwrap();
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+/// Owns the unknown push outcome of a branch land whose remote cannot be read: today's refusal that
+/// names `fgos git recover` and leaves the operation pending.
+#[test]
+fn a_branch_land_whose_push_answer_is_lost_and_remote_unreadable_names_recover() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "unreadable");
+    let refusal = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "remote-outcome-unknown", "{refusal:?}");
+    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
+    assert!(!refusal.retryable);
+    assert!(!pins(&f).is_empty(), "the operation stays for recovery");
+}
+
+/// Owns the unknown push outcome of a paths land: the remote holds the commit, so the commit stays
+/// and the land is delivered.
+#[test]
+fn a_paths_land_whose_push_answer_is_lost_after_the_remote_moved_settles_as_delivered() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    lose_push_answer(&f, "after");
+    let out = f
+        .land(&paths(&["a"]), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert_eq!(pins(&f), "");
+}
+
+/// Owns the unknown push outcome of a paths land whose push never reached the remote: the commit is
+/// undone, local main is back, and the bytes stay.
+#[test]
+fn a_paths_land_whose_push_answer_is_lost_before_the_remote_moved_undoes_its_commit() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    let (local, remote) = (f.local_tip(), f.remote_tip());
+    lose_push_answer(&f, "before");
+    let refusal = f
+        .land(&paths(&["a"]), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert!(refusal.retryable, "{refusal:?}");
+    assert_eq!(f.remote_tip(), remote);
+    assert_eq!(f.local_tip(), local, "local main is back where it was");
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
+}
+
+/// Owns the unknown push outcome of a paths land whose remote cannot be read: today's refusal.
+#[test]
+fn a_paths_land_whose_push_answer_is_lost_and_remote_unreadable_keeps_the_commit_for_recover() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    let local = f.local_tip();
+    lose_push_answer(&f, "unreadable");
+    let refusal = f
+        .land(&paths(&["a"]), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "remote-outcome-unknown", "{refusal:?}");
+    assert_ne!(f.local_tip(), local, "the commit stays for the next sync");
 }
 
 #[test]
