@@ -3074,7 +3074,9 @@ mod tests {
         let restore = Restore(t.0.clone(), fs::metadata(&t.0).unwrap().permissions());
         fs::set_permissions(&t.0, fs::Permissions::from_mode(0o500)).unwrap();
         assert_eq!(
-            fs::create_dir(t.0.join("unwritable")).unwrap_err().raw_os_error(),
+            fs::create_dir(t.0.join("unwritable"))
+                .unwrap_err()
+                .raw_os_error(),
             Some(libc::EACCES)
         );
         let (verdict, persistent) = driver.probe_floor().unwrap();
@@ -3085,9 +3087,11 @@ mod tests {
         driver.record_floor(Some(&key), &verdict, persistent);
         assert!(!t.0.join(FLOOR_RECORD).exists());
         driver.record_floor(Some(&key), &verdict, true);
-        assert!(read_floor_record(&t.0.join(FLOOR_RECORD), &key)
-            .unwrap()
-            .supported);
+        assert!(
+            read_floor_record(&t.0.join(FLOOR_RECORD), &key)
+                .unwrap()
+                .supported
+        );
     }
 
     /// Floor-record tests never exercise scratch-name collisions.
@@ -3100,7 +3104,11 @@ mod tests {
         let scratch = create_probe_directory(&t.0, "probe").unwrap();
         assert_ne!(scratch, occupied);
         assert_eq!(scratch.parent(), Some(t.0.as_path()));
-        assert!(scratch.file_name().unwrap().to_string_lossy().starts_with("probe-"));
+        assert!(scratch
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("probe-"));
         assert_eq!(
             fs::read_to_string(occupied.join("keep")).unwrap(),
             "foreign"

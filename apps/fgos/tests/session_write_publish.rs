@@ -267,8 +267,12 @@ fn a_write_with_a_read_only_prepared_state_root_probes_git_and_publishes() {
             .env(CHILD, "1")
             .output()
             .unwrap();
-        assert!(output.status.success(), "{}\n{}",
-            String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert!(
             String::from_utf8_lossy(&output.stdout).contains("1 passed"),
             "{}",
@@ -287,7 +291,9 @@ fn a_write_with_a_read_only_prepared_state_root_probes_git_and_publishes() {
     fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
     // Prove the fallback is needed, while state/locks remains writable for publication.
     assert_eq!(
-        fs::create_dir(state.join("scratch-denied")).unwrap_err().raw_os_error(),
+        fs::create_dir(state.join("scratch-denied"))
+            .unwrap_err()
+            .raw_os_error(),
         Some(libc::EACCES)
     );
     fs::write(state.join("locks/writable"), "lock storage is writable").unwrap();
@@ -411,7 +417,10 @@ fn git_open_refusals_name_the_step_and_underlying_code(scene: &Scene) {
     fs::set_permissions(hooks.parent().unwrap(), fs::Permissions::from_mode(0o500)).unwrap();
     assert_eq!(driver["result"], "refused", "{driver}");
     let detail = driver["detail"].as_str().unwrap();
-    assert!(detail.contains("write-git-unavailable: driver: refused:"), "{driver}");
+    assert!(
+        detail.contains("write-git-unavailable: driver: refused:"),
+        "{driver}"
+    );
     assert!(detail.contains("trusted-hooks-not-empty"), "{driver}");
 
     git(&scene.project, &["config", "core.sshCommand", "false"]);
@@ -419,10 +428,19 @@ fn git_open_refusals_name_the_step_and_underlying_code(scene: &Scene) {
     git(&scene.project, &["config", "--unset", "core.sshCommand"]);
     assert_eq!(resolve["result"], "refused", "{resolve}");
     let detail = resolve["detail"].as_str().unwrap();
-    assert!(detail.contains("write-git-unavailable: resolve-repo: refused:"), "{resolve}");
-    assert!(detail.contains("repository-config-untrusted: core.sshcommand"), "{resolve}");
+    assert!(
+        detail.contains("write-git-unavailable: resolve-repo: refused:"),
+        "{resolve}"
+    );
+    assert!(
+        detail.contains("repository-config-untrusted: core.sshcommand"),
+        "{resolve}"
+    );
     assert_eq!(scene.remote_tip(), before);
-    assert_eq!(fs::read_to_string(scene.project.join("docs/note.md")).unwrap(), "old\n");
+    assert_eq!(
+        fs::read_to_string(scene.project.join("docs/note.md")).unwrap(),
+        "old\n"
+    );
 }
 
 #[test]
