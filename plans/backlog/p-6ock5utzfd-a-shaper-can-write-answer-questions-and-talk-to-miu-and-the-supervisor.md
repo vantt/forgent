@@ -14,10 +14,10 @@ Owner order 2026-11-29: give the shaper the right to write and answer questions,
 # Done when
 
 1. A shaper can land its own settled discussion branch, including the footprint its own directory needs, without an unconfined session.
-2. A shaper can write the files of its own discussion and record an owner answer given to it through the answer door, and an answer given in its pane is never lost.
+2. A shaper holds the grant to record the owner's answer to a question of its own discussion through the answer door, so an answer the owner gives in its pane reaches the store and is never lost; it can also write the files of its own discussion.
 3. A shaper can send mail to Miu and to the supervisor and be read at the next tool call, and a refusal names the missing grant.
 4. One owning proof per behaviour, plus one live probe from a confined shaper.
 
 # Notes
 
-Related: p-7voq66pfrn (no head can create a discussion), p-5nma4otpmf (a branch land refuses on an untracked plan file it does not touch), p-nnaksnxtwu (every head can speak up; done). Check what p-nnaksnxtwu already delivered for shapers before planning, and reuse it. Her verbs and the shaper's grants are the rows of GRANTS in src/session-host/head-grants.mjs. "Answer questions" is read as: record an owner's answer through the answer door and answer a peer's question; letting a shaper answer an owner question on its own judgment would change who decides, so it needs the owner's explicit choice.
+Related: p-7voq66pfrn (no head can create a discussion), p-5nma4otpmf (a branch land refuses on an untracked plan file it does not touch), p-nnaksnxtwu (every head can speak up; done). Check what p-nnaksnxtwu already delivered for shapers before planning, and reuse it. Her verbs and the shaper's grants are the rows of GRANTS in src/session-host/head-grants.mjs. The owner confirmed 2026-11-29: the shaper needs the grant to record the owner's answer. Recording what the owner said is not the shaper deciding for the owner.
