@@ -52,10 +52,26 @@ All three end as a finished chain with a kept candidate, which the closing free 
 caller's writer and for a writer proven dead. No door bug was found that needs a separate fix: the deferred release is
 by design, and its leftover was only waiting for `recover`.
 
+### Per-chain evidence the lead could read (2026-11-29 13:30)
+
+The supervisor ran `fgos git status --json` unconfined (saved to `.fgos/runtime/tmp/landing-load-gitstatus.json`).
+It still lists the same 15 candidates with `worktreePresent: true` (421 retained in total). Its `journal` part gives
+totals only (`retainedChains` 19631, `pendingCount` 3), no entries per chain, and no `fgos` verb reads one chain's
+journal. The land door's own per-attempt log (`.fgos/runtime/land/<operation id>.log`) adds this:
+
+| Chains | Evidence | Reading |
+|---|---|---|
+| 6 (`land-4047780-…`, `land-2267602-…`, `land-805433-…`, `land-1242781-…`, `land-100818-…`, `land-455858-…`) | log ends right after the regenerate step's one-door census scan; no refusal code, no settle line | the attempt stopped after regenerate and before settle: a writer that died there (all six writers are dead), or a deferred release that logged nothing |
+| 9 (`land-2122657-…`, `land-479983-…`, `land-4113271-…`, `land-569189-…`, `land-1724812-…`, `land-1905484-…`, `land-2017062-…`, `land-2134217-…`, `land-2528311-…`) | no land log on disk | cause not readable |
+
+So per-chain journal causes stay unread. None of the evidence points to a door bug beyond the three code paths
+above, and the closing free releases all three kinds.
+
 ## After phase 3
 
 Proof: `packages/supervision/rust/tests/land.rs`, `a_land_frees_finished_candidates_of_dead_writers_and_keeps_a_live_writers`.
-With the closing free disabled the fixture keeps all three chains (two dead writers', one live writer's); with it, the
-dead writers' two are freed and the live writer's stays. The fixture uses finished abandoned attempts for both dead
-writers; a delivered chain whose free was deferred is the same journal state for this function (finished, not
-acknowledged) and was not built separately.
+The fixture holds four chains: a delivered chain of a dead writer whose free was deferred (journal ends in
+`Outcome::Land`, so the delivered branch of `release_dead_writer_land` runs), an abandoned attempt of a dead writer,
+a finished chain of the caller's own writer, and a live other writer's chain. With the closing free disabled all four
+stay; with it, the first three are freed and the live writer's stays. The listing now reads all candidate pins through
+the one ref reader (`list_refs`) instead of three `for-each-ref` calls per chain.
