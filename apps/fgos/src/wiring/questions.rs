@@ -259,10 +259,8 @@ pub(super) fn receipt_fold(dir: &Path) -> Option<fgos_questions::store::Fold> {
         None,
     )
     .ok()?;
-    if !result.deferred.is_empty()
-        || !result.missing.is_empty()
-        || !result.skipped_mirrors.is_empty()
-    {
+    // The verbs refuse only deferred or missing history; a skipped mirror is read as they read it.
+    if !result.deferred.is_empty() || !result.missing.is_empty() {
         return None;
     }
     let events: Vec<_> = result

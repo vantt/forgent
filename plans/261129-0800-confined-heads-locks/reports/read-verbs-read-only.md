@@ -106,7 +106,23 @@ refuses namespace creation. Its existing non-CI skip remains unchanged; the perm
 Snapshots concern project `.fgos`, not all machine state: the shared Git adapter may initialize machine-level
 readiness/cache state on cold reads. This report does not certify zero writes anywhere on the host.
 
-## Step 5: request-socket assumption is false
+## Step 5: fixed, with test
+
+`confined_head_call` (`apps/fgos/src/routing.rs`) now sends a head's plain Work `answer`, `session list` and
+`questions show` through the head request socket as window frames, so the session-host permission table decides them
+(the secretary has no `answer` row: ask/deny there, never run in the cage). No grant was added and
+`head-permissions.v1.json` is untouched. A confined worker without a socket keeps its local route. Owning proofs:
+routing unit test `a_confined_questions_list_is_one_window_frame_and_the_other_sub_commands_are_left_alone`, and the
+host test `a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally`
+(`questions_head.rs`), which shows the three frames reaching the socket and `.fgos` byte-identical afterwards. The hook
+description in `command-registry.mjs` and `command-manifest.json` now names the checkpoint read, the view fallback and
+"no project state". The hook wiring proof moved to `questions_hook.rs` and also covers an answer that exists only as hot,
+unsealed local events on a reused checkpoint (it passes: local events are always read on top of the checkpoint).
+`receipt_fold` now refuses only deferred or missing history, like the verbs. Not done: reusing the one store-origin
+lookup (`identity_log.rs` `read_stream`) in `receipt_fold` needs a shared helper in `identity_log.rs` or
+`event_store_clone.rs`, both outside this unit's write scope.
+
+### Original finding (historical): request-socket assumption was false
 
 Source evidence:
 
