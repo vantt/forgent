@@ -106,12 +106,57 @@ fn scope_acquires_exact_template_refuses_before_io_and_closes_before_return() {
         ));
         // Another scope sees no process-wide ranks, only kernel exclusion.
         let mut other = LockScope::seeded(vec![]).unwrap();
-        assert!(matches!(
-            other.acquire("worktree-admin", &params, Wait::Try),
-            Err(ScopeError::Acquire(_))
-        ));
+        let error = other
+            .acquire("worktree-admin", &params, Wait::Try)
+            .unwrap_err();
+        assert!(matches!(&error, ScopeError::Acquire { name, .. } if name == "worktree-admin"));
+        let text = error.to_string();
+        assert!(text.starts_with("lock-busy: lock=worktree-admin"), "{text}");
+        assert!(text.contains("waited_ms="), "{text}");
+        assert!(text.contains("kernel-lock-held"), "{text}");
+        #[cfg(target_os = "linux")]
+        {
+            assert!(
+                text.contains(&format!("pid: ProcId({})", std::process::id())),
+                "{text}"
+            );
+            assert!(text.contains("cmdline:"), "{text}");
+        }
+        let error = other
+            .acquire("worktree-admin", &params, Wait::Ms(5))
+            .unwrap_err();
+        assert!(matches!(&error, ScopeError::Acquire { acquire, .. }
+            if matches!(acquire.as_ref(), Acquire::Timeout { waited_ms } if *waited_ms >= 5)));
+        assert!(error
+            .to_string()
+            .starts_with("lock-busy: lock=worktree-admin"));
     }
     assert_eq!(probe(&resource).unwrap(), Probe::Free);
+    // A directory in place of a lock file fails at open, not by contention.
+    std::fs::remove_file(&resource.path).unwrap();
+    std::fs::create_dir(&resource.path).unwrap();
+    let mut unavailable = LockScope::seeded(vec![]).unwrap();
+    let error = unavailable
+        .acquire("worktree-admin", &params, Wait::Try)
+        .unwrap_err();
+    let text = error.to_string();
+    assert!(
+        text.starts_with("lock-unavailable: lock=worktree-admin, reason=io-error, detail="),
+        "{text}"
+    );
+    // Failure to create the lock directory also uses the unavailable code.
+    let obstructed = root.join("not-a-directory");
+    std::fs::write(&obstructed, b"").unwrap();
+    let obstructed_params =
+        BTreeMap::from([("fgosDir".into(), obstructed.to_str().unwrap().into())]);
+    let text = unavailable
+        .acquire("worktree-admin", &obstructed_params, Wait::Try)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        text.starts_with("lock-unavailable: lock=worktree-admin, reason=io-error, detail="),
+        "{text}"
+    );
     let owner = held(&root, "main-checkout");
     let mut scope = LockScope::seeded(vec![BorrowedHandle::new(&owner).unwrap()]).unwrap();
     let absent = root.join("must-not-create");

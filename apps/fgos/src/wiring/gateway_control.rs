@@ -257,7 +257,9 @@ pub fn acquire_gateway_lock(
         .map(drop);
     match acquired {
         Ok(()) => Ok(GatewayLock { _scope: scope }),
-        Err(ScopeError::Acquire(answer)) => Err(not_acquired(&fgos_dir, timeout_ms, *answer)),
+        Err(ScopeError::Acquire {
+            acquire: answer, ..
+        }) => Err(not_acquired(&fgos_dir, timeout_ms, *answer)),
         Err(other) => Err(GatewayRefusal::new(other.to_string())),
     }
 }

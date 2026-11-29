@@ -873,7 +873,7 @@ export async function landRunnerItem(repoRoot, item, {
     const listed = lockHolders(lock, params);
     const holders = listed.kind === 'list' ? listed.holders.map((h) => h.pid) : [];
     return new MergeError(`cannot merge "${branch}" into "${target}": ${label} is held by another process${holders.length ? ` (pid ${holders.join(', ')})` : ''}.`, {
-      branch, targetRef: target, code: 'lock-held', holders, lock,
+      branch, targetRef: target, code: 'lock-held', retryable: true, holders, lock,
     });
   };
   // No-wait refuses a held slot before any read; Land's own try stays the decision.
@@ -992,9 +992,16 @@ export async function landRunnerItem(repoRoot, item, {
         branch, targetRef: target, code: cause,
       });
     }
-    if (typeof cause === 'string' && cause.startsWith('lock-acquire-unavailable')) {
-      // Land waits for its own full-ref slot at prepare and for main at publish.
-      throw lockHeld(phase === 'prepare' ? mergeSlot : ['main-checkout', { fgosDir }, 'main checkout (land)']);
+    if (typeof cause === 'string' && cause.startsWith('lock-unavailable:')) {
+      throw new MergeError(`cannot merge "${branch}" into "${target}": ${cause}`, {
+        branch, targetRef: target, code: 'lock-unavailable', reason: cause, retryable: false,
+      });
+    }
+    if (cause === 'merge-slot-busy' || cause === 'main-checkout-busy'
+      || (typeof cause === 'string' && cause.startsWith('lock-busy:'))) {
+      // Land keeps its specific busy codes; raw scope refusals are busy too.
+      throw lockHeld(cause === 'main-checkout-busy' || phase === 'publish'
+        ? ['main-checkout', { fgosDir }, 'main checkout (land)'] : mergeSlot);
     }
     // Land takes worktree-admin itself at prepare and at publish; a busy one
     // is refused before any effect, so it is a retryable lock-held in both.

@@ -46,7 +46,7 @@ test('dirty candidate cleanup is deferred with a warning and preserves successfu
 test('live session and higher held rank exclude recovery', async () => {
   const f = fixture(); try {
     const p = f.port(); await p.prepare({ operationId: 'live', request: f.request });
-    await assert.rejects(async () => f.port().recover({ operationId: 'live' }), /lock-acquire-unavailable/); p.close();
+    await assert.rejects(async () => f.port().recover({ operationId: 'live' }), /lock-busy: lock=merge-slot/); p.close();
     const lease = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: path.join(f.repo, '.fgos'), cwd: f.repo });
     try { await assert.rejects(async () => f.port().recover({ operationId: 'live' }, [lease.handle]), /lock-order-violation/); }
     finally { lease.handle.release(); }

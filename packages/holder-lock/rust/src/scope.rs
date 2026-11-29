@@ -1,6 +1,7 @@
 //! Explicit transaction-local lock order, from the same registry Node reads.
 use crate::{
-    acquire, validate, Acquire, BorrowedHandle, Handle, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS,
+    acquire, holders, validate, Acquire, BorrowedHandle, Handle, HoldersList, Mode, Resource,
+    UnavailableReason, Wait, DEFAULT_KILL_WAIT_MS,
 };
 use std::{collections::BTreeMap, path::PathBuf, sync::OnceLock};
 
@@ -17,7 +18,12 @@ pub enum ScopeError {
         held: Vec<HeldLock>,
         acquiring: HeldLock,
     },
-    Acquire(Box<Acquire>),
+    Acquire {
+        name: String,
+        acquire: Box<Acquire>,
+        waited_ms: u64,
+        holders: Vec<crate::origin::Holder>,
+    },
 }
 impl std::fmt::Display for ScopeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -28,7 +34,23 @@ impl std::fmt::Display for ScopeError {
                 f,
                 "lock-order-violation: held={held:?}, acquiring={acquiring:?}"
             ),
-            Self::Acquire(a) => write!(f, "lock-acquire-unavailable: {a:?}"),
+            Self::Acquire { name, acquire, waited_ms, holders } => match acquire.as_ref() {
+                Acquire::Held { reason, domain } => write!(
+                    f,
+                    "lock-busy: lock={name}, waited_ms={waited_ms}, reason={}, domain={domain:?}, holders={holders:?}",
+                    reason.as_str()
+                ),
+                Acquire::Timeout { waited_ms } => write!(
+                    f,
+                    "lock-busy: lock={name}, waited_ms={waited_ms}, holders={holders:?}"
+                ),
+                Acquire::Unavailable { reason, detail } => write!(
+                    f,
+                    "lock-unavailable: lock={name}, reason={}, detail={detail}",
+                    reason.as_str()
+                ),
+                Acquire::Acquired(_) => unreachable!("acquired handle is not a scope error"),
+            },
         }
     }
 }
@@ -175,18 +197,45 @@ impl<'a> LockScope<'a> {
             ));
         }
         let path = lock_path(name, params)?;
+        let resource = Resource::new(name, path);
+        let started = std::time::Instant::now();
+        let refusal = |answer: Acquire| {
+            let waited_ms = started.elapsed().as_millis() as u64;
+            let listed = if matches!(answer, Acquire::Held { .. } | Acquire::Timeout { .. }) {
+                match holders(&resource) {
+                    Ok(HoldersList::List(tuples)) => {
+                        crate::origin::describe(tuples, name, &crate::state_root().0)
+                    }
+                    _ => Vec::new(),
+                }
+            } else {
+                Vec::new()
+            };
+            ScopeError::Acquire {
+                name: name.into(),
+                acquire: Box::new(answer),
+                waited_ms,
+                holders: listed,
+            }
+        };
         std::fs::create_dir_all(
-            path.parent()
+            resource
+                .path
+                .parent()
                 .ok_or_else(|| ScopeError::Registry("lock parent missing".into()))?,
         )
-        .map_err(|e| ScopeError::Registry(e.to_string()))?;
-        let resource = Resource::new(name, path);
+        .map_err(|e| {
+            refusal(Acquire::Unavailable {
+                reason: UnavailableReason::IoError,
+                detail: e.to_string(),
+            })
+        })?;
         match acquire(&resource, Mode::Ex, wait, DEFAULT_KILL_WAIT_MS) {
             Acquire::Acquired(handle) => {
                 self.acquired.push(handle);
                 Ok(self.acquired.last().expect("just acquired"))
             }
-            other => Err(ScopeError::Acquire(Box::new(other))),
+            other => Err(refusal(other)),
         }
     }
 }

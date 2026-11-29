@@ -248,6 +248,13 @@ The door is a capability. `holderLock.take()` hands one registration per worker 
 
 `LockScope` is an object passed explicitly through calls; every parallel `claimAndDispatch` in the runner has its own. Inside one scope a lock may be acquired only at a rank higher than every rank the scope holds; two locks of the same rank in one scope are forbidden. A violation throws `lock-order-violation` with `{held, acquiring}` at once. There is no trace-then-warn release and no environment switch: the full test suite and dogfood expose a wrong order, and the phase that caused it fixes it. Exclusion between two scopes of one process is the kernel's job (two descriptions), so no process-wide rank set exists. Across processes (hook, helper) no order check is needed: the hook tries once and never waits, the helper holds nothing after it exits.
 
+Rust `LockScope::acquire` keeps the registry lock name in `ScopeError::Acquire` and distinguishes contention from a broken lock door:
+
+- `lock-busy`: `Held` or `Timeout`, with the lock name and waited milliseconds; the held reason and predecessor domain are included when present. Available holder diagnostics name the pid and command line (including the holder's verb). An unlistable or vanished holder does not change the kernel's busy decision.
+- `lock-unavailable`: `Unavailable`, including failure to create the lock directory, with the lock name, named reason (for example `io-error`) and detail (for example a read-only filesystem). This is not retryable contention.
+
+Registry, invalid-handle and order refusals keep their existing codes. Callers may retain a more specific busy code (`merge-slot-busy` for Git land); they must not classify unavailable as busy. The runner maps busy to its retryable `lock-held` error and carries unavailable as a non-retryable `lock-unavailable` error with its cause. The owning proofs are `packages/holder-lock/rust/tests/scope_rank.rs`, `packages/git/rust/tests/land.rs`, `test/runner/merge.test.mjs` and `test/git/land-recovery.test.mjs`.
+
 ## 10. Internal routes
 
 The routes live in `apps/fgos/src/main.rs` as the earliest branch of `main()` (before any composition, provider or spawn, so no child can inherit fd 3). They are not in `command-routes.json` and not in help. Every lock route (`lock-fd`, `lock-hold`, `lock-borrow-vectors`) requires `--protocol 2` and answers `v` and `protocol` 2; absent or different, the answer is `host-version-mismatch` (one release, one protocol). `quiesce-scan` is the one exception and stays on protocol 1. Each prints one JSON line on stdout (`{v, protocol, ...}`, both 2 for a lock route and both 1 for `quiesce-scan`); stderr is for people and never parsed.

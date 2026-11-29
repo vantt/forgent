@@ -21,7 +21,7 @@ fn acquire_or_busy(
 ) -> Result<()> {
     match scope.acquire(name, params, Wait::Ms(wait_ms)) {
         Ok(_) => Ok(()),
-        Err(fgos_holder_lock::ScopeError::Acquire(acquire))
+        Err(fgos_holder_lock::ScopeError::Acquire { acquire, .. })
             if matches!(
                 *acquire,
                 fgos_holder_lock::Acquire::Held { .. } | fgos_holder_lock::Acquire::Timeout { .. }

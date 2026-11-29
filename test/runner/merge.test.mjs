@@ -517,22 +517,49 @@ test('a merge into a target whose slot a REAL other process holds is refused nam
   const holder = await holdLockInChild('merge-slot', slotParams(repoRoot, 'refs/heads/main'));
   try {
     const headBefore = headOf(repoRoot);
-    await assert.rejects(
-      () => landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs: 0 }),
-      (err) => {
-        assert.ok(err instanceof MergeError);
-        assert.equal(err.code, 'lock-held');
-        assert.equal(err.targetRef, 'main');
-        assert.match(err.message, /merge slot of "refs\/heads\/main" is held by another process/);
-        assert.ok(err.holders.includes(holder.child.pid), `holder pid ${holder.child.pid} must be named, got ${err.holders}`);
-        return true;
-      },
-    );
+    // Preserve the no-wait precheck proof and reach native Land with a positive budget.
+    for (const lockWaitMs of [0, 5]) {
+      await assert.rejects(
+        () => landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs }),
+        (err) => {
+          assert.ok(err instanceof MergeError);
+          assert.equal(err.code, 'lock-held');
+          assert.equal(err.retryable, true);
+          assert.equal(err.targetRef, 'main');
+          assert.match(err.message, /merge slot of "refs\/heads\/main" is held by another process/);
+          assert.ok(err.holders.includes(holder.child.pid), `holder pid ${holder.child.pid} must be named, got ${err.holders}`);
+          return true;
+        },
+      );
+    }
     assert.equal(headOf(repoRoot), headBefore);
     assert.equal(isWorkingTreeClean(repoRoot), true, 'refused before anything was staged');
   } finally {
     await killHolder(holder);
   }
+});
+
+// The held-lock proof cannot distinguish driver/open failure from contention.
+// Exercise a real failed open through native Land, without a mocked lock port.
+test('an unavailable merge slot names its I/O cause and is never a retryable lock-held error', async () => {
+  const repoRoot = initRepo();
+  makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'produced.txt', 'ok\n');
+  const slot = path.join(repoRoot, '.fgos', 'locks', `merge-slot--${encodeURIComponent('refs/heads/main')}.lock`);
+  fs.mkdirSync(slot, { recursive: true });
+  const headBefore = headOf(repoRoot);
+  await assert.rejects(
+    () => landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs: 5 }),
+    (err) => {
+      assert.ok(err instanceof MergeError);
+      assert.equal(err.code, 'lock-unavailable');
+      assert.equal(err.retryable, false);
+      assert.match(err.reason, /lock-unavailable: lock=merge-slot, reason=io-error, detail=/);
+      assert.match(err.message, /reason=io-error/);
+      return true;
+    },
+  );
+  assert.equal(headOf(repoRoot), headBefore);
+  assert.equal(isWorkingTreeClean(repoRoot), true);
 });
 
 test('a REAL other process holding the main checkout mutex refuses the merge at once without a wait budget, and nothing was staged', async () => {
