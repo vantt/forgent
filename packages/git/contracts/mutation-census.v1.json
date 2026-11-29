@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "96620ea6fb098e58b47bdb2f9840105ef2ca0c382669fe2edd2fa3b4a12df21a",
+  "payloadDigest": "d28aecb180b047df1733cc237c2d83a28541b77ca34678e16bd83621f97a9b69",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -77,7 +77,7 @@
     ".agents/skills/instruction-audit/scripts/instruction-audit.mjs": "d634de90f1b9835d00d13c059c2a439c18b4aa6fbd3a97fcc4763435845df490",
     ".githooks/pre-commit": "2e7a4e49d3238fa10aa76193feede2ea6e6a4ab78850e7f33aae79b4fab40b86",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
-    "apps/fgctl/src/help.rs": "0db8f6f2eb8f0f4be4fd86f92bfa011eaf866704f6f75a264094e58da48f97fd",
+    "apps/fgctl/src/help.rs": "2788a5d35e7def8031a8c3b5555cdaa0e9844ce44be190069dd2dfb510ab22d2",
     "apps/fgctl/src/main.rs": "fd34140a0bfb75f15f617ca4dad811bc49136970f7b15cd4f6b608e9fb759921",
     "apps/fgctl/tests/cli_surface.rs": "8a6a59d003f0047289840a8cecc5ab101e724d41b2d322d6253c605671a255c5",
     "apps/fgctl/tests/fixtures/stand_in_host.rs": "89f5e04dbcdadb8602874be447b9aa24ff23ae10dfd3cd46b2caa5e8a8766a9a",
@@ -438,7 +438,7 @@
     "packages/distribution/rust/src/fetch.rs": "0de7abcd5b6057fcc4632637e34c0aafcde121ebbb9dc878682b68bb9c984573",
     "packages/distribution/rust/src/fgctl_refresh.rs": "36fd15b0c6159e9b9541fbadb2ea5a05f61c9ced1364216e6cbce45170aa4c5a",
     "packages/distribution/rust/src/git_gate.rs": "e175402205c9e7efa4ef8058f9cf55bcbe84ded4fd77b685ccf1bc6cc9020d6a",
-    "packages/distribution/rust/src/init.rs": "efbabc2a02a3380912b1e00cbaa8fcda47e537ffa395edee6c56a06c77e94e0a",
+    "packages/distribution/rust/src/init.rs": "9fc7436e04de5fb7ff61314da8c095ca98c479a104e61e88dc7a45825ed490bb",
     "packages/distribution/rust/src/launcher.rs": "2f8aee81e01eab8ae7ae01953e8c8c032aa6320eac137aab54a6d3f822f5100c",
     "packages/distribution/rust/src/launcher.sh": "d4657c0876d13351a5fc50158e5846ce040c4dd9a089b9cc8575751fbe6b8760",
     "packages/distribution/rust/src/lib.rs": "3830033b1e2fd083468d50883b27b6f60663b3d16e52168182bfaf7a6961e995",
@@ -461,7 +461,7 @@
     "packages/distribution/rust/tests/fetch_download.rs": "781764dcb50b2143d578f42282f5e4f3a61ad96fce0e861d8cfe6f2529dbf170",
     "packages/distribution/rust/tests/install_lock_multiprocess.rs": "790f1617f49d0a1efea555767705dba32c036e30bd897e0b01b09206342088cb",
     "packages/distribution/rust/tests/native_addon.rs": "75674228ce4be59091bfba562d4e3f884b4a743d167cc22874c1bcea6e3060a5",
-    "packages/distribution/rust/tests/pin_drift.rs": "16fde0d240a0c482bd3cce19602b1d9d009b5fa806bcff997949f324ba02dca2",
+    "packages/distribution/rust/tests/pin_drift.rs": "d950a100664be99378f503bd97db917f068e95c099062c8ce77ede1402e60bd9",
     "packages/distribution/rust/tests/schema_golden.rs": "5a819124370a21a3dea2590dddd03b7bc8285fc3031f4920025688378d77c2cf",
     "packages/documentation/rust/src/lib.rs": "17f4a20afcb6d3c5e7de0d3d57dea13683a26c0ce203e78cf20904921ec98715",
     "packages/documentation/rust/src/locate.rs": "050d20b1362b729635e1fc65c2e7a2bf9f8761aa89e631395b207b9c09e9d2fa",
@@ -2937,7 +2937,7 @@
       "spawn": "Command::new",
       "binary": "bin",
       "class": "argv-runner",
-      "resolvedAt": "packages/distribution/rust/src/init.rs:1957"
+      "resolvedAt": "packages/distribution/rust/src/init.rs:1982"
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
@@ -2945,7 +2945,7 @@
       "spawn": "Command::new",
       "binary": "fgos",
       "class": "argv-runner",
-      "resolvedAt": "packages/distribution/rust/src/init.rs:1957"
+      "resolvedAt": "packages/distribution/rust/src/init.rs:1982"
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
@@ -2958,7 +2958,7 @@
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
-      "line": 2871,
+      "line": 2905,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
@@ -3064,6 +3064,13 @@
     {
       "path": "packages/distribution/rust/src/workspace.rs",
       "line": 116,
+      "spawn": "Command::new",
+      "binary": "git",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/distribution/rust/tests/pin_drift.rs",
+      "line": 139,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
