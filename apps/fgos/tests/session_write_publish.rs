@@ -650,4 +650,3 @@ fn a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(scene: &Sce
     assert!(committed.contains("p-fghij23456"), "{committed}");
     assert!(!committed.contains("p-stray23456"), "{committed}");
 }
-
