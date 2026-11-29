@@ -521,17 +521,20 @@ pub fn recover_git_operations(
             let chain_writer = operation["intent"]["writerIdentity"]
                 .as_str()
                 .unwrap_or_default();
-            let is_other_writer = !chain_writer.is_empty() && chain_writer != caller_writer;
-            let dead = is_other_writer && writer_is_dead(chain_writer);
-            let auth = if is_other_writer && dead {
-                crate::recovery::RecoveryAuthority::recovered_by(chain_writer, &caller_writer)
-            } else {
-                crate::recovery::RecoveryAuthority::direct(&caller_writer)
-            };
-            match driver.reconcile_operation(&repo, Vec::new(), auth, id, None) {
+            let attempt = settle_pending_chain(
+                &driver,
+                &repo,
+                Vec::new(),
+                id,
+                chain_writer,
+                &caller_writer,
+                writer_is_dead,
+            );
+            let dead = attempt.dead;
+            match attempt.result {
                 Ok(_) => {
                     settled.push(id.to_owned());
-                    if is_other_writer && dead {
+                    if dead {
                         settled_messages.push(format!(
                             "{id} (recovered by {caller_writer} for dead writer {chain_writer})"
                         ));
@@ -558,6 +561,39 @@ pub fn recover_git_operations(
         kept,
         merge_head(&driver, &repo),
     ))
+}
+
+/// What settling one pending chain found: whether its writer is proven dead (another writer than the caller, and
+/// `writer_is_dead` holds) and the driver's answer.
+pub(crate) struct ChainSettle {
+    pub dead: bool,
+    pub result: Result<Value, OperationError>,
+}
+
+/// The one door that settles a pending chain on behalf of the caller: a chain of the caller's own writer is settled
+/// directly, a chain of another writer proven dead by `writer_is_dead` is settled as recovered by the caller, and a
+/// chain of any other writer goes to the driver as the caller's own, which refuses it by its authority code. `held`
+/// lends locks the caller already holds. `recover` and a land's catch-up both settle through here.
+pub(crate) fn settle_pending_chain(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    held: Vec<fgos_holder_lock::BorrowedHandle<'_>>,
+    id: &str,
+    chain_writer: &str,
+    caller_writer: &str,
+    writer_is_dead: &dyn Fn(&str) -> bool,
+) -> ChainSettle {
+    let is_other_writer = !chain_writer.is_empty() && chain_writer != caller_writer;
+    let dead = is_other_writer && writer_is_dead(chain_writer);
+    let authority = if dead {
+        crate::recovery::RecoveryAuthority::recovered_by(chain_writer, caller_writer)
+    } else {
+        crate::recovery::RecoveryAuthority::direct(caller_writer)
+    };
+    ChainSettle {
+        dead,
+        result: driver.reconcile_operation(repo, held, authority, id, None),
+    }
 }
 
 /// Releases the candidate worktree and pins of every finished Land chain the caller's writer started, the same
