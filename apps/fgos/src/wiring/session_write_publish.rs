@@ -140,7 +140,12 @@ fn refusal(code: &str, detail: impl Into<String>) -> PublishRefusal {
 
 /// Keep the failing boundary and Git's own classification/cause in the reply, including structured diagnostics.
 fn git_unavailable(step: &str, error: fgos_git::OperationError) -> PublishRefusal {
-    let mut detail = format!("{step}: {:?}: {}", error.code, error.cause);
+    let code = serde_json::to_value(error.code).expect("Git result code serializes");
+    let mut detail = format!(
+        "{step}: {}: {}",
+        code.as_str().expect("Git result code is a token"),
+        error.cause
+    );
     if let Some(diagnostic) = error.detail {
         detail.push_str(&format!("; {diagnostic}"));
     }

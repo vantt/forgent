@@ -4,9 +4,11 @@
 
 The Git feature-floor probe required write access to the state-root directory even for repository inspection. `GitDriver::probe_floor` created its disposable `git-floor-<pid>-<serial>` repository under `self.state_root`. With a prepared but read-only state root and a cold floor verdict, `resolve_repo` triggered that probe and failed creating its scratch directory with EACCES. `GitDriver::new` alone did not warm the floor verdict.
 
-The fix puts only disposable probe scratch under the canonical OS temporary directory. The existing private directory creation, feature checks and cleanup remain unchanged. The optional persistent floor-verdict record stays in the state root; `recorded_floor` already treats failure to write that record as a performance cost, not an operation failure. No mutation authority, repository trust check, lock or floor check is bypassed.
+Scratch now stays under the verified state root by default. Only scratch creation failing with EACCES or EROFS falls back to the canonical OS temporary directory; other errors still fail. An AlreadyExists collision retries with a random suffix (at most four exclusive creation attempts per root), never reusing or deleting the pre-existing entry. The existing private directory permissions, feature checks and cleanup remain unchanged.
 
-The publisher now preserves the failing step (`driver`, `resolve-repo`, or `hash-object`), the underlying Git result code, cause and optional structured diagnostic. The existing outer request refusal code remains unchanged.
+The noexec trade-off is explicit: temp storage may have different mount/execution permissions, so its hook or transport controls may fail even when the normal state filesystem supports them. Such a verdict remains only in the process-global cache, whether supported or unsupported; it is never persisted to the state root. An unwritable TMPDIR can still fail that fallback invocation, but cannot poison later processes. Ordinary writable-state-root probing does not consult TMPDIR. The optional persistent floor-verdict record stays in the state root, and inability to write it remains a performance cost, not an operation failure. No mutation authority, repository trust check, lock or floor check is bypassed.
+
+The publisher now preserves the failing step (`driver`, `resolve-repo`, or `hash-object`), the underlying Git result code as its serde wire token (for example `refused`, not Rust Debug's `Refused`), cause and optional structured diagnostic. The existing outer request refusal code remains unchanged.
 
 ## Red/green evidence
 
@@ -23,16 +25,20 @@ Exit 101, expected failure. The real supervisor request socket returned:
 write-path-unreadable: write-git-unavailable: resolve-repo: Refused: git-floor-probe-failed: git-driver-io: Permission denied (os error 13)
 ```
 
-The test expected `done` and received `refused`. Its child process guarantees a cold process-global floor cache. The fixture prepares hooks and writable lock storage before making the state-root directory mode 0500, then restores permissions before asserting. This isolates scratch-directory creation from lock initialization and avoids relying on test ordering.
+The test expected `done` and received `refused`. Its child process guarantees a cold process-global floor cache. The fixture prepares hooks and writable lock storage before making the state-root directory mode 0500. This isolates scratch-directory creation from lock initialization and avoids relying on test ordering.
 
-Restored the temp-directory fix and ran:
+That initial red/green run used unconditional temp scratch. Review identified the noexec/persisted-verdict hazard above; the revised repair uses state scratch first and temp only on EACCES/EROFS. The reproduction now explicitly verifies that scratch creation in the state root fails with EACCES, keeps `state/locks` writable (and proves a write there succeeds), publishes through the real socket, and asserts no persistent floor record appears. A Drop guard restores the original chmod even on panic. The parent also asserts its re-executed child's stdout contains `1 passed`.
+
+The driver-level owning proof `a_floor_probed_in_temp_is_not_recorded_even_if_the_state_root_becomes_writable` computes a real fallback verdict, restores write permission before invoking the persistence door, and verifies that no record is written. Its control then permits persistence and reads the record back, so absence is proved by policy, not by a write failing. `probe_scratch_retries_a_precreated_name_without_touching_it` proves collision retry and preservation of the foreign entry. The existing feature-floor proof also asserts that a writable state root produces a persistable verdict.
+
+After the review repair, ran with `pipefail`:
 
 ```sh
-cargo test -p fgos --test session_write_publish 2>&1 | tail -30
-cargo test -p fgos-git 2>&1 | tail -30
+cargo test -p fgos --test session_write_publish 2>&1 | tail -20
+cargo test -p fgos-git 2>&1 | tail -20
 ```
 
-Both exit 0 (pipeline statuses checked with `pipefail` and `PIPESTATUS`). Publisher suite: 7 passed, including the read-only-state-root case and real driver/resolve-repo diagnostic assertions. Git crate: all test binaries and doc tests completed successfully. The first publisher-suite run exposed a stale new assertion expecting `hooks-directory-not-empty`; corrected it to the production cause `trusted-hooks-not-empty`, then reran both suites successfully. Existing third-party `arraydeque` lifetime warnings remain unrelated. `git diff --check` passes.
+Both exit 0 (`pipefail` enabled). Publisher suite: 7 passed, including the read-only-state-root case and real driver/resolve-repo diagnostic assertions. Git crate: all test binaries and doc tests completed successfully. The first publisher-suite run exposed a stale new assertion expecting `hooks-directory-not-empty`; corrected it to the production cause `trusted-hooks-not-empty`, then reran both suites successfully. Existing third-party `arraydeque` lifetime warnings remain unrelated. `git diff --check` passes.
 
 ## Supervisor log evidence and its limit
 
