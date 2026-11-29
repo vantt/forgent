@@ -259,7 +259,7 @@ Dated 2026-11-18, from [the plan](../../../plans/261118-1045-project-supervisor/
 - PS-19: gates run branch code unconfined as the owner; the boundary is review (section 7).
 - PS-20: a confined caller reaches every new socket verb through one host rule (section 4).
 - PS-21: detection survives late commits, other machines and lost state (section 6).
-- 2026-11-29 — Amends the unknown-push rule (discussion ds-ikrebviq4h, D1): the land door reads the remote target ref once after a push whose answer was lost and settles delivered or rolled back by object id; an unreadable remote stays for `fgos git recover`. Why: every unknown outcome used to need a person, though the remote answers it in one read.
+- 2026-11-29 — Amends the unknown-push rule (discussion ds-ikrebviq4h): the land door reads the remote target ref once after a push whose answer was lost and settles delivered or rolled back by object id; an unreadable remote stays for `fgos git recover`. Why: every unknown outcome used to need a person, though the remote answers it in one read.
 - PS-22: pace definitions are never raised; doctor row `supervision-pace` reads them, because a stopped watcher cannot report itself.
 - PS-23: one planner starter per settled discussion, the supervisor; the secretary hands over by reporting.
 - PS-24: owner answer Q1 = (A): the lead's sandbox writes only its plan dir; the plan's footprint bounds `run --writes` and the branch diff of `land`. The plan first waited on Q1; the owner answered it the same day. Amended 2026-11-27: the lead widens that footprint only through `supervisor widen` (section 4.2, entry below).
