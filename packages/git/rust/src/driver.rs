@@ -1599,7 +1599,9 @@ impl GitDriver {
         if numeric < minimum {
             return Ok(verdict);
         }
-        let dir = self.state_root.join(format!(
+        // Feature probes are disposable scratch, not state. A prepared state root may be read-only (and its
+        // optional verdict record absent or stale); that must not turn a Git read into a state-write failure.
+        let dir = fs::canonicalize(std::env::temp_dir()).map_err(io)?.join(format!(
             "git-floor-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
