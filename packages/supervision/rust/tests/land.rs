@@ -1466,10 +1466,24 @@ fn a_branch_land_whose_remote_tip_is_unknown_locally_stays_for_recover_and_is_no
 /// lock, yet the remote holds the candidate, so the land still publishes locally.
 #[test]
 fn a_delivered_branch_land_publishes_even_when_the_push_record_cannot_be_closed() {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
     lose_push_answer(&f, "after");
+    let scope = hold_recovery_lock(&f);
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    drop(scope);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip(), "published locally");
+    let warning = out.push_record_warning.expect("open push record is warned");
+    assert!(warning.contains("-push"), "{warning}");
+    assert!(warning.contains("fgos git recover"), "{warning}");
+}
+
+/// A recovery already running holds the recovery lock, so a push record cannot be closed.
+fn hold_recovery_lock(f: &Fixture) -> fgos_holder_lock::LockScope {
+    use std::os::unix::fs::PermissionsExt;
     let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
     let run_dir = f.main.join(".git/fgos/git");
     fs::create_dir_all(&run_dir).unwrap();
@@ -1486,12 +1500,23 @@ fn a_delivered_branch_land_publishes_even_when_the_push_record_cannot_be_closed(
             fgos_holder_lock::Wait::Ms(0),
         )
         .unwrap();
-    let out = f
-        .land(&branch("topic"), &config(vec![gate("true")]))
-        .unwrap();
+    scope
+}
+
+/// Owns the delivered paths land whose push record cannot close: the commit is kept, the land
+/// settles as delivered, and the open record is warned about.
+#[test]
+fn a_delivered_paths_land_keeps_its_commit_and_warns_when_the_push_record_cannot_be_closed() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    lose_push_answer(&f, "after");
+    let scope = hold_recovery_lock(&f);
+    let out = f.land(&paths(&["a"]), &config(vec![gate("true")])).unwrap();
     drop(scope);
     assert_eq!(out.main_sha, f.remote_tip());
-    assert_eq!(f.local_tip(), f.remote_tip(), "published locally");
+    assert_eq!(f.local_tip(), f.remote_tip(), "the commit is kept");
+    let warning = out.push_record_warning.expect("open push record is warned");
+    assert!(warning.contains("fgos git recover"), "{warning}");
 }
 
 /// Owns the unknown push outcome of a branch land whose push never reached the remote: the attempt
@@ -2927,6 +2952,7 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         worktrees_removed: Vec::new(),
         worktrees_kept: Vec::new(),
         worktree_list_error: None,
+        push_record_warning: None,
     };
 
     clean_landed_worktree(&ports, "topic-fail-list", "trunk", &mut outcome);

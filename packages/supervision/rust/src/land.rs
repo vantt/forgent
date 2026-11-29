@@ -100,6 +100,16 @@ pub struct LandOutcome {
     pub worktrees_removed: Vec<String>,
     pub worktrees_kept: Vec<KeptWorktree>,
     pub worktree_list_error: Option<String>,
+    /// Set when the land delivered but its push record stayed open; names the record and the
+    /// recovery verb. The land itself is not failed.
+    pub push_record_warning: Option<String>,
+}
+
+fn open_push_warning(push_id: &str, cause: &str) -> String {
+    format!(
+        "the land is delivered, but its push record {push_id} stayed open ({cause}); \
+         run `fgos git recover` to settle it"
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -1517,6 +1527,7 @@ impl Lander<'_> {
         // candidate: refuse before anything reaches the remote.
         self.require_clean_candidate(&candidate)?;
 
+        let mut push_record_warning: Option<String> = None;
         // Once the push was attempted, only a clean rejection proves nothing was published; any
         // other outcome leaves the session unsettled for `fgos git recover`.
         match self.push_candidate(session, target_branch) {
@@ -1535,7 +1546,10 @@ impl Lander<'_> {
                     // The remote already holds the candidate: a push record that will not close
                     // (a concurrent recover holds its lock) must not stop the local publish.
                     Delivery::Delivered => {
-                        let _ = self.close_push(&push_id, vec![]);
+                        push_record_warning = self
+                            .close_push(&push_id, vec![])
+                            .err()
+                            .map(|e| open_push_warning(&push_id, &e.detail));
                     }
                     Delivery::NotDelivered => {
                         self.close_push(&push_id, vec![])?;
@@ -1583,6 +1597,7 @@ impl Lander<'_> {
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
+            push_record_warning,
         }))
     }
 
@@ -2885,6 +2900,7 @@ impl Lander<'_> {
         // `fgos git recover`.
         // A push the door refused before sending anything left the remote untouched: undo it too.
         let push_id = self.id();
+        let mut push_record_warning: Option<String> = None;
         let pushed = match self.push_local_door(target, held()?, &push_id) {
             Ok(pushed) => pushed,
             Err((code, refusal)) if code != ResultCode::RemoteOutcomeUnknown => {
@@ -2893,9 +2909,13 @@ impl Lander<'_> {
             Err((_, refusal)) => match self.read_delivery(held()?, target, &commit, tip) {
                 // The remote holds the commit: the land is delivered whatever the push answered.
                 Delivery::Delivered => {
-                    if let Ok(held) = held() {
-                        let _ = self.close_push(&push_id, held);
-                    }
+                    push_record_warning = match held() {
+                        Ok(held) => self
+                            .close_push(&push_id, held)
+                            .err()
+                            .map(|e| open_push_warning(&push_id, &e.detail)),
+                        Err(e) => Some(open_push_warning(&push_id, &e.detail)),
+                    };
                     true
                 }
                 Delivery::NotDelivered => {
@@ -2935,6 +2955,7 @@ impl Lander<'_> {
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
+            push_record_warning,
         }))
     }
 
