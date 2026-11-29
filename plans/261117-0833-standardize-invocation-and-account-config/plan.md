@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Standardize agent CLI invocations and provider account config: the remaining cleanup"
-status: ready
+status: running
 priority: P1
 blockedBy: []
 footprint:
@@ -18,12 +18,13 @@ footprint:
   - docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
   - .fgos/config.yaml
   - test
-base: 5e76d9b89d99de497946521d20f54c393183a1aa
+base: 6e6d7e618cba71ba4463e92d5fcbb844fb3f61f1
 host: fg-server2-jdp2bv
 source:
   - plans/discussions/ds-wa4uh5fx2k-invocation-account-config-revalidate/DISCUSSION.md
   - p-w7ycay7zhm
 created: 2026-11-17
+lead: head:lead-forgent-261117-0833-standa-323fc
 ---
 
 # Standardize agent CLI invocations and provider account config: the remaining cleanup
