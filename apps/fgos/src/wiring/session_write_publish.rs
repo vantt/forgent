@@ -138,6 +138,20 @@ fn refusal(code: &str, detail: impl Into<String>) -> PublishRefusal {
     }
 }
 
+/// Keep the failing boundary and Git's own classification/cause in the reply, including structured diagnostics.
+fn git_unavailable(step: &str, error: fgos_git::OperationError) -> PublishRefusal {
+    let code = serde_json::to_value(error.code).expect("Git result code serializes");
+    let mut detail = format!(
+        "{step}: {}: {}",
+        code.as_str().expect("Git result code is a token"),
+        error.cause
+    );
+    if let Some(diagnostic) = error.detail {
+        detail.push_str(&format!("; {diagnostic}"));
+    }
+    refusal("write-git-unavailable", detail)
+}
+
 struct Checkout {
     driver: GitDriver,
     repo: RepoHandle,
@@ -161,10 +175,10 @@ fn open(root: &Path) -> Result<Checkout, PublishRefusal> {
         ));
     }
     let (state, _) = fgos_holder_lock::state_root();
-    let driver = GitDriver::new(&state).map_err(|e| refusal("write-git-unavailable", e.cause))?;
+    let driver = GitDriver::new(&state).map_err(|e| git_unavailable("driver", e))?;
     let repo = match driver
         .resolve_repo(&main, &main)
-        .map_err(|e| refusal("write-git-unavailable", e.cause))?
+        .map_err(|e| git_unavailable("resolve-repo", e))?
     {
         ResolveRepo::Repository(repo) => repo,
         ResolveRepo::NotARepository => {
@@ -231,7 +245,7 @@ fn path_oid(root: &Path, path: &str) -> Result<String, PublishRefusal> {
         .driver
         .hash_object(&checkout.repo, fgos_git::ObjectType::Blob, &bytes)
         .map(|oid| oid.as_str().to_owned())
-        .map_err(|e| refusal("write-git-unavailable", e.cause))
+        .map_err(|e| git_unavailable("hash-object", e))
 }
 
 /// The project's `land.gates` and `land.regenerate` through the config door: project over global over the standard.

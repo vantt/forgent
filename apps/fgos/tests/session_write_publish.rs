@@ -241,6 +241,76 @@ impl Drop for Scene {
     }
 }
 
+struct RestorePermissions {
+    path: PathBuf,
+    permissions: fs::Permissions,
+}
+
+impl Drop for RestorePermissions {
+    fn drop(&mut self) {
+        fs::set_permissions(&self.path, self.permissions.clone()).unwrap();
+    }
+}
+
+/// A fresh supervisor process must probe Git even when its prepared state-root directory is read-only.
+/// The existing scene cannot prove this: the Git floor is cached once per process, and another test can warm it.
+#[test]
+fn a_write_with_a_read_only_prepared_state_root_probes_git_and_publishes() {
+    const CHILD: &str = "FGOS_TEST_READ_ONLY_PUBLISH";
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_write_with_a_read_only_prepared_state_root_probes_git_and_publishes",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+    let scene = Scene::new();
+    let state = scene.root.join("state");
+    fgos_git::GitDriver::new(&state).unwrap(); // Prepare hooks, but do not warm the floor verdict.
+    fs::create_dir_all(state.join("locks")).unwrap();
+    let restore = RestorePermissions {
+        path: state.clone(),
+        permissions: fs::metadata(&state).unwrap().permissions(),
+    };
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o500)).unwrap();
+    // Prove the fallback is needed, while state/locks remains writable for publication.
+    assert_eq!(
+        fs::create_dir(state.join("scratch-denied"))
+            .unwrap_err()
+            .raw_os_error(),
+        Some(libc::EACCES)
+    );
+    fs::write(state.join("locks/writable"), "lock storage is writable").unwrap();
+    assert!(
+        !state.join("git-floor-verdict.json").exists(),
+        "a cold persistent cache"
+    );
+    let reply = scene.write("docs/note.md", "published with a cold floor\n");
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert_eq!(reply["data"]["commit"], scene.remote_tip());
+    assert!(
+        !state.join("git-floor-verdict.json").exists(),
+        "temp scratch is process-only"
+    );
+    drop(restore);
+}
+
 #[test]
 fn land_config_reads_gates_with_and_without_when_and_a_regenerate() {
     let config = json!({"land": {
@@ -335,10 +405,49 @@ fn a_held_worktree_admin_is_waited_out_or_answered_busy(scene: &Scene) {
     assert!(scene.project.join("busy-never.md").exists());
 }
 
+/// The socket's real publisher must expose both opening boundaries; stub-port tests cannot prove these causes.
+fn git_open_refusals_name_the_step_and_underlying_code(scene: &Scene) {
+    let before = scene.remote_tip();
+    fgos_git::GitDriver::new(&scene.root.join("state")).unwrap();
+    let hooks = scene.root.join("state/git-empty-hooks/foreign");
+    fs::set_permissions(hooks.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(&hooks, "not empty").unwrap();
+    let driver = scene.write("docs/note.md", "must not be written\n");
+    fs::remove_file(&hooks).unwrap();
+    fs::set_permissions(hooks.parent().unwrap(), fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(driver["result"], "refused", "{driver}");
+    let detail = driver["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("write-git-unavailable: driver: refused:"),
+        "{driver}"
+    );
+    assert!(detail.contains("trusted-hooks-not-empty"), "{driver}");
+
+    git(&scene.project, &["config", "core.sshCommand", "false"]);
+    let resolve = scene.write("docs/note.md", "must not be written\n");
+    git(&scene.project, &["config", "--unset", "core.sshCommand"]);
+    assert_eq!(resolve["result"], "refused", "{resolve}");
+    let detail = resolve["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("write-git-unavailable: resolve-repo: refused:"),
+        "{resolve}"
+    );
+    assert!(
+        detail.contains("repository-config-untrusted: core.sshcommand"),
+        "{resolve}"
+    );
+    assert_eq!(scene.remote_tip(), before);
+    assert_eq!(
+        fs::read_to_string(scene.project.join("docs/note.md")).unwrap(),
+        "old\n"
+    );
+}
+
 #[test]
 fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_forced_or_silently_lost(
 ) {
     let scene = Scene::new();
+    git_open_refusals_name_the_step_and_underlying_code(&scene);
     a_stale_base_is_refused_and_the_current_one_written(&scene);
     a_held_worktree_admin_is_waited_out_or_answered_busy(&scene);
 
