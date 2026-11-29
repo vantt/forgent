@@ -73,6 +73,13 @@ went stale is only the paperwork: `blockedBy`, `base:`, the missing `## Unattend
 and a new footprint collision with draft plan `261125-2137`. Handed to a planner for that refresh. No open owner
 question; no open point.
 
+**Land blocked (not a shaping point):** `fgos land` refused `land-conflict-aborted` (ticket `c-2177-1795910750529`).
+This branch was cut at `342aee191e`, one commit before the secretary's seed `ebf6587a09` added this same file. The
+branch copy holds the seed text verbatim, so the fix is to merge main into the branch keeping the branch side of this
+file, then land. The shaper's git is read-only, and `fgos supervisor raise --kind coordination-help` is refused from
+this head with `host-output-unreadable` (the worktree's `.fgos` counts as a disconnected snapshot). The supervisor or
+secretary has to do the merge and land.
+
 ## 2. Mục tiêu & đề bài
 
 Backlog row `p-nwife3i4kc` (P1, git) comes from the owner's answer B to q-lnjt5zzbfq (2026-11-23). It kept the four
