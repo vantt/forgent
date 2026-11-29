@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The checkout crate creates at any branch, path and base, prunes a missing checkout and removes under a held custody handle; the four Node checkout copies move onto it"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: b0fb7c69f052d78594e9de9fdd760d99b74b0505
@@ -122,9 +122,9 @@ held custody hold.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Facts and baseline](phase-01-facts-and-baseline.md) | - | plans/261124-1030-checkout-crate-create-prune-held-remove/reports/facts.md | 1 | ready |
-| 2 | [Crate and addon entries](phase-02-crate-and-addon.md) | 1 | packages/execution/checkout/src/**, packages/execution/checkout/tests/**, packages/git/node-addon/src/checkout.rs, src/runner/worktree.mjs, test/runner/worktree-ports.test.mjs, test/runner/worktree.test.mjs | 2 | draft |
-| 3 | [Move the four callers and delete the copies](phase-03-move-callers.md) | 2 | src/runner/repo-locks.mjs, src/workflow/unit-handoff.mjs, src/runner/merge.mjs, scripts/lib/git-ports.mjs, scripts/run-tests.mjs, scripts/lib/test-file-watchdog.mjs, test/workflow/unit-handoff.test.mjs, test/runner/repo-locks-multiprocess.test.mjs, test/runner/merge.test.mjs, test/runner/merge-land.test.mjs, test/scripts/run-tests.test.mjs, packages/component-authority/model/doors/checkout-make-provision-remove.yaml, test/architecture.test.mjs, packages/git/contracts/mutation-census.v1.json, test/suite-baseline.json, docs/platform/git/spec.md, docs/platform/runner/spec.md | 3 | draft |
-| 4 | [Integration, land, activate and close](phase-04-integration-and-close.md) | 3 | plans/261124-1030-checkout-crate-create-prune-held-remove/reports/close.md | 4 | draft |
+| 2 | [Crate and addon entries](phase-02-crate-and-addon.md) | 1 | packages/execution/checkout/src/**, packages/execution/checkout/tests/**, packages/git/node-addon/src/checkout.rs, src/runner/worktree.mjs, test/runner/worktree-ports.test.mjs, test/runner/worktree.test.mjs | 2 | ready |
+| 3 | [Move the four callers and delete the copies](phase-03-move-callers.md) | 2 | src/runner/repo-locks.mjs, src/workflow/unit-handoff.mjs, src/runner/merge.mjs, scripts/lib/git-ports.mjs, scripts/run-tests.mjs, scripts/lib/test-file-watchdog.mjs, test/workflow/unit-handoff.test.mjs, test/runner/repo-locks-multiprocess.test.mjs, test/runner/merge.test.mjs, test/runner/merge-land.test.mjs, test/scripts/run-tests.test.mjs, packages/component-authority/model/doors/checkout-make-provision-remove.yaml, test/architecture.test.mjs, packages/git/contracts/mutation-census.v1.json, test/suite-baseline.json, docs/platform/git/spec.md, docs/platform/runner/spec.md | 3 | ready |
+| 4 | [Integration, land, activate and close](phase-04-integration-and-close.md) | 3 | plans/261124-1030-checkout-crate-create-prune-held-remove/reports/close.md | 4 | ready |
 
 Every phase uses capability `code:implement`, except phases 1 and 4, which use `code:test` (evidence and the gate).
 
