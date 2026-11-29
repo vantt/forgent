@@ -65,3 +65,21 @@ fn an_override_reason_is_carried_only_when_the_activation_has_one() {
     let drift = pin_drift(&activation_of(&bare), pin_of(&bare).as_ref()).unwrap();
     assert_eq!(drift.override_reason, None);
 }
+
+#[test]
+fn a_local_build_upgrade_reads_as_an_explained_override_not_unexplained_drift() {
+    let reason = fgos_distribution::init::LOCAL_BUILD_UPGRADE_REASON;
+    let mut record: Value = serde_json::from_str(ACTIVATION_BASE).unwrap();
+    record["artifactDigest"] = json!("sha256:local");
+    record["pinOverrideReason"] = json!(reason);
+    let activation: WorkspaceActivationBinding = serde_json::from_value(record).unwrap();
+    let pin: TrackedDistributionPin = serde_json::from_value(json!({
+        "schemaVersion": 1,
+        "projectRuntime": { "policy": "exact-digest", "artifactDigest": "sha256:pinned" }
+    }))
+    .unwrap();
+    let drift = pin_drift(&activation, Some(&pin)).unwrap();
+    assert_eq!(drift.override_reason.as_deref(), Some(reason));
+    let line = pin_note(&activation, &PinFile::Present(pin)).unwrap();
+    assert!(line.contains("upgrade from a local build"), "{line}");
+}

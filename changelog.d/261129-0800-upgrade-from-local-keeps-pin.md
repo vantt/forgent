@@ -1,0 +1,1 @@
+- Changed: `fgctl upgrade --from <local path>` no longer rewrites the committed .fgos/distribution.json; it records the local release in the activation.
