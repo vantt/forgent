@@ -132,6 +132,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 | D11 | The Work item field `kind` is renamed `workType` now, not left for later (earlier discussions found `kind` too ambiguous; each subject gets a name that says what it is). Owner treats it as a quick grep-and-replace; the shaper's caution for the planner: the word `kind` is in about 824 files under `src`/`bin`/`packages` with other meanings (executor `kind: tool`, workflow `kind: guide`/`playbook`, settlement kind, event kinds, `classification.kind`), so the rename touches only the Work item field (work-state Data Dictionary row 3) and its readers; past events in the append-only log carry `kind`, so replay needs a one-time migration (precedent `scripts/migrate-status-proposed-to-awaiting-approval.mjs`, tsk-qod "resolve definitively via migration"), and `--json` envelopes change (CHANGELOG line). Scope owner is ds-que32ftgg6 (ds-k435vz65l2 D2); this order is handed to the supervisor as a coordination event, not done by this shaper. | 2026-11-27 | Owner 11:2x: "các thảo luận trước đã xác định kind quá ambigous nên liên quan tới subject nào thì nên dùng từ mô tả rõ luôn vì vậy với work-item chúng ta nên đổi luôn thành workType, chổ này thực chất grep thay nhanh." |
 | D12 | **Step, not operation.** Hierarchy Stage > Step > Unit (one run). Today's `operations` / guide `activities` are steps; today's lifecycle `steps` are stages; "operation" is retired as a model term. | 2026-11-27 | Owner 11:42 "đồng ý gọi step, bỏ operation"; §3 row 26 (2) |
 | D13 | **What each layer is for.** Layer a (the generic status) is coarse and for the machine: it says only what the machine does with the item now (run an agent, wait on a person, wait on an approver, report an error, nothing because finished or dropped); together with stage and step (where the item is) it is the whole machine state. Because it is that coarse, it can be the one generic set for every domain. Layer c is detailed and for people: it tells the work in the trade's own words and often folds position and state into one name ("Chờ khách duyệt bản dựng lần 2"); one layer-a value stands behind many layer-c names. Layer c is stored in its own field (row 36), b is read from c, category from layer a. | 2026-11-29 | Owner: "ok vậy thì đã rõ ra rồi. như vậy a mới đáp ứng được nó là bộ trạng thái chung cho mọi domain."; §3 rows 33-36 |
+| D14 | **`paused` joins layer a**: a person stopped the item on purpose, open-ended; the machine does not pull it, raises no incident, and resumes only on a person's word. Category still open. | 2026-11-29 | Owner: "1. đồng ý" (to adding `paused`); §3 row 37 M3 |
 | D6 | Goal-less rows: one of the N pull slots is reserved for rows without a goal, taken by age (B); goal tags are proposed on demand at shaping (C). | 2026-11-26 | Owner chose "B kết hợp C", 15:41; council split row 17 |
 
 ## 5. Q&A log
@@ -209,6 +210,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-11-29 — Owner: why does layer a say whose turn it is rather than stage and step, and what is layer a's value set? Answered: stage/step are the plan of the work (fixed by design), layer a is what happens at run time at that step (picked up or not, an agent asked a person, an error, finished and waiting for approval); proposed set: front seven plus `done`, tail open with the tail move, candidates `paused` and waiting on an outside party. Open point found: if `delivered` becomes (Retrospective, `todo`), category derived from the generic status alone gives `todo`, not `completed`; to settle with the tail move.
 - 2026-11-29 — Owner: the example mixed a and c. Shaper separated them (a coarse, for the machine; c detailed, for people; one a behind many c). Owner: clear now; that is why a can be the generic set for every domain. Recorded D13.
 - 2026-11-29 — Owner: "Em thử đi". Fit test over marketing, council, a sales sample and a support sample: §3 row 37 (L21). One new layer-a value (`paused`), two facts (who is waited on, `notBefore`), one open move (reopen after done).
+- 2026-11-29 — Owner agreed `paused` (D14) and asked for a detailed presentation from design goals to definitions to the design discussed. Written as §6 "Thiết kế status".
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -237,6 +239,85 @@ flowchart LR
   WF -. new work found .-> NEW[New initiatives, own workType, discoveredFrom]
   G[(Goals: workType goal, owner order, reviewed date)] -.-> PULL
 ```
+
+### Thiết kế status {#status-design}
+
+Trạng thái: đang hình thành. Đã chốt D9, D10, D12, D13, D14. Phần nghiêng về (L16-L21) chờ owner trả lời. Nguồn: §3 các dòng 24-37.
+
+#### 1. Mục tiêu thiết kế
+
+- **G1. Một bộ status chung cho mọi domain.** Máy vận hành giống nhau dù việc là code, marketing, bán hàng hay hội đồng. Thêm một domain mới thì không phải sửa máy.
+- **G2. Mỗi người đọc bằng ngôn ngữ của mình.** Người ngoài ngành đọc nhóm lớn. Người trong domain đọc tên của domain. Người làm đúng loại việc đọc tên chi tiết của loại việc đó.
+- **G3. Tách phần máy chạy khỏi phần người hiểu.** Thiết kế lại step để máy chạy tốt hơn thì người không phải học tên mới. Đổi tên cho người thì không đụng tới cách máy chạy.
+- **G4. Replay an toàn (luật L3).** Cùng một nhật ký sự kiện luôn cho ra cùng một trạng thái, kể cả khi bảng ánh xạ đã bị sửa.
+- **G5. Giữ được điều chỉ người mới phân biệt.** Ví dụ "chờ khách duyệt" và "chờ trưởng nhóm duyệt" ở cùng một cổng duyệt.
+- **G6. Bộ gốc nhỏ, đóng, có người giữ cửa.** Chỉ thêm giá trị khi có bằng chứng.
+
+#### 2. Định nghĩa
+
+| Thuật ngữ | Nghĩa | Dành cho |
+|---|---|---|
+| **Stage** | Một chặng đời của việc, kết thúc bằng một kết quả. Mỗi workflow khai stage riêng và map lên danh sách stage gốc: Clarify, Init, Discover, Exploring, Plan, Execute, Retrospective (D10). | Máy |
+| **Step** | Một bước trong stage, do workflow thiết kế để việc hoàn tất tốt nhất. Cấp bậc là Stage > Step > Unit, trong đó Unit là một lần chạy (D12). | Máy |
+| **Status chung (lớp a)** | Tình trạng thô: lúc này máy làm gì với việc (cho agent chạy, chờ một người, chờ người duyệt, báo lỗi, tạm dừng, không làm gì vì đã xong hoặc đã bỏ). Không mô tả nội dung việc. | Máy |
+| **Trạng thái máy** | Stage + step + status chung, cộng các dữ kiện đi kèm. Đây là tất cả những gì máy cần để biết bước tiếp theo. | Máy |
+| **Category** | Nhóm lớn của status chung: backlog, todo, in-progress, review, completed, canceled. | Người ngoài ngành |
+| **Lớp b** | Bộ tên chung của một domain, dùng cho mọi loại việc trong domain đó. Mỗi tên trỏ về đúng một status chung. | Người trong domain |
+| **Lớp c** | Bộ tên chi tiết của một loại việc (workType). Mỗi tên trỏ về đúng một tên lớp b. Một tên c thường gói cả vị trí và tình trạng, ví dụ "Chờ khách duyệt bản dựng lần 2". | Người làm loại việc đó |
+| **Dữ kiện đi kèm** | Sự thật máy cần mà status không nói: đang chờ ai, chưa làm trước ngày nào (`notBefore`), lý do chờ, kết quả thắng hay thua. | Máy, và lớp c hiển thị |
+| **Lớp mapping** | Component riêng, không phải workflow. Giữ danh sách b và c, giữ ánh xạ c→b, chọn tên c mặc định cho từng vị trí, và kiểm tra tên c có hợp lệ không. | Cầu nối |
+
+#### 3. Thiết kế
+
+**3.1 Bộ status chung (lớp a)**, gồm bộ đã chốt (D14) và phần đuôi còn mở:
+
+| Status chung | Máy làm gì | Category |
+|---|---|---|
+| `backlog` | Không kéo việc, vì chưa cam kết | backlog |
+| `todo` | Được phép kéo, chờ agent nhận | todo |
+| `doing` | Agent đang làm. Giá trị này suy từ việc agent đang giữ việc, không bao giờ được ghi vào | in-progress |
+| `awaiting-human` | Đứng yên, chờ một người trả lời (người đó có thể ở ngoài) | in-progress |
+| `awaiting-approval` | Việc đã xong, chờ người duyệt | review |
+| `blocked` | Lỗi hệ thống, khởi động việc sửa lỗi | in-progress |
+| `paused` | Người chủ động dừng, không hẹn ngày. Không kéo việc, không báo lỗi, chỉ chạy lại khi có người bảo | còn mở |
+| `wontfix` | Đã bỏ | canceled |
+| `done` | Đã xong hẳn | completed |
+
+Mỗi status chung có đúng một category, cố định ở lớp a. Domain không được xếp lại nhóm nữa, vì vậy `statusLabels` hiện nay sẽ bị bỏ. Bảng chuyển status vẫn là một bảng chung, không domain nào được sửa.
+
+**3.2 Chuỗi ánh xạ:** lớp c → lớp b → status chung → category. Mỗi nấc chỉ trỏ lên nấc ngay trên. Nhiều tên ở dưới có thể trỏ về cùng một tên ở trên, nhưng lớp dưới không bao giờ thêm tình trạng mới. Domain không khai lớp b thì dùng tên status chung làm lớp b. Loại việc không khai lớp c thì dùng tên lớp b.
+
+**3.3 Lưu gì, và lưu lúc nào (G4, G5).** Mỗi lần đổi trạng thái, sự kiện ghi những giá trị sau và không sửa về sau:
+- status chung, category, lý do chờ;
+- stage, step;
+- tên lớp c, trong một field riêng;
+- các dữ kiện đi kèm.
+
+Tên lớp b và mọi tên hiển thị được đọc ra từ c lúc xem. Riêng tên c cho tình trạng "agent đang làm" cũng suy ra lúc xem, giống như `doing`.
+
+**3.4 Ai ghi gì (G3).**
+- Engine ghi stage, step và status chung.
+- Lớp mapping điền tên c mặc định theo vị trí (domain, workType, stage, step, status chung).
+- Ở vị trí có nhiều tên c hợp lệ, người hoặc agent đang làm chọn tên cụ thể.
+- Lớp mapping kiểm tra tên c được chọn có hợp lệ không, tức b của nó phải trỏ về status chung hiện tại của item.
+
+**3.5 Ai sở hữu gì.**
+- Nền tảng: status chung, category, bảng xếp nhóm, bảng chuyển status.
+- Domain: danh sách lớp b, đặt trong registry của domain.
+- Lớp mapping: danh sách c của từng loại việc, ánh xạ c→b, và tên mặc định cho từng vị trí.
+- Workflow: chỉ stage, step, milestone và cổng duyệt. Workflow không biết gì về b hay c, giống như enzym chỉ lo phản ứng (row 34).
+
+**3.6 Cửa thêm status chung (G6).** Chỉ thêm khi máy phải hành xử khác: kéo việc khác, dừng khác, đánh thức khác. Khác biệt chỉ về tên gọi hay ý nghĩa thì đưa vào b, c hoặc dữ kiện. Owner giữ cửa. Bằng chứng hiện có: bài thử bốn loại việc (row 37) tìm ra đúng một giá trị thiếu là `paused`, và hai dữ kiện là đang chờ ai và `notBefore`.
+
+**3.7 Mỗi mục tiêu được giải quyết ở đâu.** G1: 3.1, 3.6. G2: 3.2. G3: 3.4, 3.5. G4: 3.3. G5: field c ở 3.3 và quyền chọn c ở 3.4. G6: 3.6.
+
+#### 4. Còn mở
+
+1. **Mở lại sau khi xong (M5):** tạo việc mới có liên kết, hay cho phép `done → todo`.
+2. **Bốn status đuôi** (`delivered`, `retrospective`, `cleanup`, `done`). Nếu `delivered` thành "Retrospective · `todo`" thì category ra `todo` chứ không ra completed.
+3. **Category của `paused`.**
+4. **Lúc chờ giữa hai stage** tính là "stage sau, chưa bắt đầu" (row 27 A). Điểm này chưa được owner xác nhận.
+5. **Ghi chú dưới D9:** 11 status chung thuộc lớp a, không phải lớp b. Điểm này nằm trong câu hỏi `q-ohe2od7klk`.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
