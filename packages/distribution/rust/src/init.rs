@@ -1629,8 +1629,11 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
 
     publish_activation_file(&activation_path, &activation_binding)?;
 
-    // If tracked .fgos/distribution.json was absent or update requested, write it now
-    if args.update_pin || !distribution_path.exists() {
+    // Write the tracked pin when an update was requested, or when none exists yet.
+    // A release that carries an override reason (a local-build upgrade or the
+    // recovery override) never writes one, absent or present: the committed pin
+    // stays exactly as it is.
+    if args.update_pin || (!distribution_path.exists() && args.pin_override_reason.is_none()) {
         let pin = TrackedDistributionPin {
             schema_version: 1,
             project_runtime: ProjectRuntimePin {
