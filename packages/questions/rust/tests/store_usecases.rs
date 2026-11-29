@@ -621,8 +621,31 @@ fn can_ack(
     }
 }
 
+fn can_cancel(
+    log: &MemLog,
+    checkout: &Checkout,
+    id: &str,
+    who: fgos_questions::caller::Caller,
+) -> bool {
+    let who = Fixed(Ok(who));
+    match wired(log, &who, checkout).cancel(id, "moot") {
+        Ok(_) => true,
+        Err(refusal) => {
+            assert_eq!(refusal.code, "not-asker");
+            false
+        }
+    }
+}
+
+/// An open question asked by `asker`.
+fn open_question(asker: fgos_questions::caller::Caller) -> (MemLog, Checkout, String) {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let id = ask_as(&log, asker, &checkout, &input("plan:p"));
+    (log, checkout, id)
+}
+
 #[test]
-fn the_asker_the_same_head_role_and_for_unroled_or_migrated_questions_any_head_may_ack() {
+fn who_may_ack_and_who_may_cancel_a_supervisor_or_secretary_head_cancels_but_does_not_ack() {
     let (log, c, id) = closing(head("m-1/a", "head:coder-x"), false);
     assert!(
         !can_ack(&log, &c, &id, head("m-1/z", "head:coder-y")),
@@ -660,6 +683,73 @@ fn the_asker_the_same_head_role_and_for_unroled_or_migrated_questions_any_head_m
         !can_ack(&log, &c, &id, caller("m-1/q", "q", &["lead:MAIL"], true)),
         "a non-head stranger"
     );
+
+    // The cancel rule is the ack rule widened by two head roles. The asker here is a head of a plan that has ended:
+    // none of its sessions calls, so only the wider rule can close its question.
+    for closer in ["head:supervisor-forgent", "head:secretary-miu"] {
+        let caller_of = || head("m-1/s", closer);
+
+        let (log, c, id) = open_question(head("m-1/a", "head:coder-x"));
+        assert!(
+            can_cancel(&log, &c, &id, caller_of()),
+            "{closer} on an open one"
+        );
+        let events = log.events.borrow();
+        let last = events.last().unwrap();
+        assert_eq!(last.event_type, "questions.cancelled", "{closer}");
+        assert_eq!(last.payload["id"], id);
+        assert_eq!(last.payload["by"], "m-1/s-handle", "{closer} names itself");
+        assert_eq!(last.payload["reason"], "moot", "{closer} keeps the reason");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e.event_type == "questions.answered")
+                .count(),
+            0,
+            "{closer} writes no owner answer"
+        );
+        drop(events);
+        assert_eq!(
+            wired(&log, &Fixed(Ok(caller_of())), &c)
+                .show(&id)
+                .unwrap()
+                .value
+                .state,
+            State::Cancelled
+        );
+
+        let (log, c, id) = closing(head("m-1/a", "head:coder-x"), false);
+        assert!(
+            can_cancel(&log, &c, &id, caller_of()),
+            "{closer} on an answered one"
+        );
+        let events = log.events.borrow();
+        let last = events.last().unwrap();
+        assert_eq!(last.event_type, "questions.cancelled", "{closer}");
+        assert_eq!(last.payload["id"], id);
+        assert_eq!(last.payload["by"], "m-1/s-handle", "{closer} names itself");
+        assert_eq!(last.payload["reason"], "moot", "{closer} keeps the reason");
+        drop(events);
+
+        // `ack` keeps today's rule: those two roles reach it only as the asker or the asker's own role.
+        let (log, c, id) = closing(head("m-1/a", "head:coder-x"), false);
+        assert!(
+            !can_ack(&log, &c, &id, caller_of()),
+            "{closer} does not ack"
+        );
+    }
+
+    // The wide rule names those two roles only: another head role and a stranger are still refused on cancel.
+    let (log, c, id) = open_question(head("m-1/a", "head:coder-x"));
+    assert!(
+        !can_cancel(&log, &c, &id, head("m-1/y", "head:coder-y")),
+        "another head role"
+    );
+    assert!(
+        !can_cancel(&log, &c, &id, caller("m-1/q", "q", &[], true)),
+        "a stranger"
+    );
+    assert_eq!(log.events.borrow().len(), 1, "nothing was written");
 }
 
 #[test]

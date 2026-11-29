@@ -128,7 +128,8 @@ the store.
 | Action | Allowed |
 |---|---|
 | answer | only the owner: refused with `answer-not-owner` when an agent CLI is among the caller's process ancestors (a walk of the process tree matching the kernel names of the known agent CLIs; env is never read). Exceptions: the secretary head answers through its socket with `--source secretary`, and `by` is the owner; the detached gateway and a terminal with no agent ancestor pass as the owner |
-| ack, cancel | the asker session; any session holding the same `head:` role (a rotated successor, or a successor started with the gone asker's role); any head session for a question whose asker held no `head:` role or which is `migrated` |
+| ack | the asker session; any session holding the same `head:` role (a rotated successor, or a successor started with the gone asker's role); any head session for a question whose asker held no `head:` role or which is `migrated` |
+| cancel | everyone who may ack, plus any session holding a role starting `head:supervisor` or `head:secretary` (live: `head:supervisor-forgent`, `head:secretary-miu`). The record names that caller as `by` and keeps the `--reason`; no answer is written, so closing a moot question never records a decision the owner did not make |
 
 **How an answer names its option.** `--option` takes an exact label first, then a single letter (`A` to `D`, in
 either case) names the place on screen. A letter past the last option names no option and is refused
@@ -233,6 +234,13 @@ Settled in [DISCUSSION.md](../../../plans/discussions/ds-hme6khnird-owner-questi
 | QP-21 | Miu batches at most 5; guide gains "make it easy to answer" | plan phase 9 |
 | QP-22 | Heads reach the door through the request socket | section 4 |
 | QP-23 | Per-machine view `.fgos/cache/questions.json` | section 3 |
+
+Settled in [DISCUSSION.md](../../../plans/discussions/ds-5uimz4g5yu-head-rights-small-fixes/DISCUSSION.md) §4;
+planned in [plan.md](../../../plans/261129-0800-head-rights-small-fixes/plan.md) phase 1.
+
+| Decision | Where it lands |
+|---|---|
+| `cancel` also admits a session holding a `head:supervisor*` or `head:secretary*` role, on any open or answered question, including one whose asker has ended; `ack` keeps its rule, and no owner answer is written | section 5 (the `ack` and `cancel` rows), `packages/questions/contracts/refusals.v1.json` (`not-asker`), `packages/run-supervisor/contracts/head-request.v1.json` (`questions cancel`) |
 
 Settled in [DISCUSSION.md](../../../plans/discussions/ds-jxoz3h2qgk-when-to-ask/DISCUSSION.md) section 4; planned in
 [plan.md](../../../plans/261127-0144-when-to-ask-owner-rule/plan.md).

@@ -22,6 +22,10 @@ pub const VIEW_FILE: &str = "questions.json";
 
 /// The one owner. `by` of every answer.
 const OWNER: &str = "owner";
+/// With `SECRETARY_ROLE`, the head role prefixes that may cancel a question they did not ask (`may_cancel`): a
+/// session holding one keeps the owner's queue honest, so a question whose asker has ended does not sit open
+/// forever.
+const SUPERVISOR_ROLE: &str = "head:supervisor";
 const SECRETARY_ROLE: &str = "head:secretary";
 
 /// What a verb returns. Once an event is in the store the verb is not failed: a later step that fails
@@ -153,8 +157,8 @@ fn not_open(id: &str, verb: &str, state: State) -> Refusal {
     )
 }
 
-/// Who may close (ack or cancel) a question: the asker session; a session holding the same `head:` role; any
-/// head session for a migrated question or one whose asker held no `head:` role.
+/// Who may ack a question (and whose own question `ask --supersedes` may cancel): the asker session; a session
+/// holding the same `head:` role; any head session for a migrated question or one whose asker held no `head:` role.
 fn may_close(caller: &Caller, question: &Question) -> bool {
     let asker = &question.asked.asker;
     if caller.session_id == asker.session_id {
@@ -169,10 +173,30 @@ fn may_close(caller: &Caller, question: &Question) -> bool {
     (question.asked.migrated || asker.head_roles().next().is_none()) && caller.is_head()
 }
 
+/// Who may cancel: everyone who may ack, plus a session holding a `head:supervisor*` or `head:secretary*` role.
+/// Those two heads close a moot question whatever its asker's state, because they watch the plans around it.
+fn may_cancel(caller: &Caller, question: &Question) -> bool {
+    may_close(caller, question)
+        || caller
+            .head_roles()
+            .any(|role| role.starts_with(SUPERVISOR_ROLE) || role.starts_with(SECRETARY_ROLE))
+}
+
 fn not_asker(id: &str) -> Refusal {
     Refusal::new(
         "not-asker",
-        format!("only the asker, a session of the asker's head role or (for a migrated question) a head may close {id}"),
+        format!(
+            "only the asker, a session of the asker's head role or (for a migrated question) a head may ack {id}"
+        ),
+    )
+}
+
+fn not_asker_cancel(id: &str) -> Refusal {
+    Refusal::new(
+        "not-asker",
+        format!(
+            "only the asker, a session of the asker's head role, a head:supervisor or head:secretary session or (for a migrated question) a head may cancel {id}"
+        ),
     )
 }
 
@@ -487,7 +511,8 @@ impl Questions<'_> {
         self.finish(())
     }
 
-    /// Appends `questions.cancelled` for a question that is open or answered.
+    /// Appends `questions.cancelled` for a question that is open or answered. The record names the closer as `by`
+    /// and keeps the reason; no answer is written.
     pub fn cancel(&self, id: &str, reason: &str) -> Result<Done<()>, Refusal> {
         platform()?;
         let caller = self.caller.caller()?;
@@ -499,8 +524,8 @@ impl Questions<'_> {
         }
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?;
-        if !may_close(&caller, question) {
-            return Err(not_asker(id));
+        if !may_cancel(&caller, question) {
+            return Err(not_asker_cancel(id));
         }
         if !matches!(question.state, State::Open | State::Answered) {
             return Err(not_open(id, "cancel", question.state));

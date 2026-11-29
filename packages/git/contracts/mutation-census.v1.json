@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "a7938d6ce9761169fdb71465f9aa02559e94db69e5e1b0aeac3877f9444e8325",
+  "payloadDigest": "2a63dd7f78c65ec49901193ff3967cbb8b70fd9525919c7fc83f307dd9c966d9",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1169,13 +1169,13 @@
     "packages/questions/rust/src/shape.rs": "c1ecfd1ddead4f5b6c030b98b59775dcdac93fe202729b3676547c2e1a79c7cb",
     "packages/questions/rust/src/source.rs": "63bfee8ee48460b25e98457fafdcdbb86b4a3bd46d90482f6292c85b54b9ad7d",
     "packages/questions/rust/src/store.rs": "f214ce2184b5095881a6cc27e1f6d0b602699ef05df535a834cc416dd8970532",
-    "packages/questions/rust/src/usecase.rs": "17d5d9485f37fe4da0e91651f87140c7c2ea849ee930d52b61d56cd0ddd23bd7",
+    "packages/questions/rust/src/usecase.rs": "d6b4847fcb1a0da8f14152da31d2a7cf9fbe07dab3bc808a7de8833c42caa0b2",
     "packages/questions/rust/tests/definition_question_answered.rs": "4818d2eb37b62edb44a3bc5679b37575d7fc8c5082a2964c37230a38f2e2261b",
     "packages/questions/rust/tests/recipients.rs": "c99ae6ba6899cbc2d86f8c21897d85282dc6cdfae6837dd05724bfb3814d2239",
     "packages/questions/rust/tests/store_fold_source.rs": "8f0aaa06731edfbe67d647094e211919837fea6846ba6bc5d90eddc7f321ff73",
     "packages/questions/rust/tests/store_real_event_store.rs": "e2b34e574a6e05cb7f6f62b2d74655bb563c5b71b1eefa42f0c55cfee89cdee9",
     "packages/questions/rust/tests/store_support.rs": "1b9b9decd93145b68efc348ff1bde5f4b8c11102a16b4f5c06e568ddf14ebb9e",
-    "packages/questions/rust/tests/store_usecases.rs": "3674ca0e63f1a52065ab032d5d742bb9462c0390af4ea34f4e1512aed6fcdb20",
+    "packages/questions/rust/tests/store_usecases.rs": "f31545c8d9ed557f9268b30977599b45a330828d34726f0f5c5b503279d16a98",
     "packages/resource-referee/rust/src/catalog.rs": "2bf10a68f159ad7596cb53157084e87bd59fb92960e21aa6bdf061914fa96b9f",
     "packages/resource-referee/rust/src/facts.rs": "74d7820562b48cdb4b5da3b665af3cb0eb1c67f2fff15d42ded34b864c607c8b",
     "packages/resource-referee/rust/src/lib.rs": "54a291f3ff40e7edcd837cd1363b852be1887f36839b9fb20561784473233680",
