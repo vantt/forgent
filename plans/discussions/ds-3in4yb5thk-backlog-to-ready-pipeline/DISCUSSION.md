@@ -19,7 +19,7 @@ Opened by the supervisor on the owner order of 2026-11-26 11:16, relayed by the 
 
 ## 1. Trạng thái hiện tại
 
-**Resumed 2026-11-27 09:47 by the owner, bottom-up: Status, then Step, then Stage.** Round 19 on Status: §3 row 24 (leaning L12). Round 20 (owner correction, deep scan): §3 row 25. **D9 settled 10:41: the three-layer status model.** Open: S1 what a status names (between-stages wait); S2 which layer the item stores and how the maps freeze at write; S3 whether Work's 11 become tech's layer-b set or stay the default for a domain without its own. Round 21: naming before S1, §3 row 26 (L13). **D10 settled 11:09: stage not phase; root stage-category list Clarify (before Init), Init, Discover, Exploring (after Discover), Plan, Execute, Retrospective.** Still to confirm: row 26 (2) step not operation and (3) every step inside a stage, a between-stages wait = (next stage, queued); then S2, S3. Term: `kind` is now `workType` (§4 note). **2026-11-28: council on S2/S3 done (§3 row 32, unanimous, L16); waiting on the owner's answer to q-ohe2od7klk.** **2026-11-29: D13 settled (what each status layer is for); layer c stored in its own field (row 36, L20). Next: fit test of the generic set (row 35), then the tail move.** **Status design settled 2026-11-29: D13-D20 (§6 Thiết kế status). Leaning only: playbook workflows run on the one engine (§6 4.2).**
+**Resumed 2026-11-27 09:47 by the owner, bottom-up: Status, then Step, then Stage.** Round 19 on Status: §3 row 24 (leaning L12). Round 20 (owner correction, deep scan): §3 row 25. **D9 settled 10:41: the three-layer status model.** Open: S1 what a status names (between-stages wait); S2 which layer the item stores and how the maps freeze at write; S3 whether Work's 11 become tech's layer-b set or stay the default for a domain without its own. Round 21: naming before S1, §3 row 26 (L13). **D10 settled 11:09: stage not phase; root stage-category list Clarify (before Init), Init, Discover, Exploring (after Discover), Plan, Execute, Retrospective.** Still to confirm: row 26 (2) step not operation and (3) every step inside a stage, a between-stages wait = (next stage, queued); then S2, S3. Term: `kind` is now `workType` (§4 note). **2026-11-28: council on S2/S3 done (§3 row 32, unanimous, L16); waiting on the owner's answer to q-ohe2od7klk.** **2026-11-29: D13 settled (what each status layer is for); layer c stored in its own field (row 36, L20). Next: fit test of the generic set (row 35), then the tail move.** **Status design settled 2026-11-29: D13-D20 (§6 Thiết kế status). D21: one engine for every workflow. Next: one source of routes (lifecycle part vs guide, D-ADR0070), then pull triggers and N, then output workType on spawning.**
 
 **Paused 2026-11-26 18:1x (owner tired).** Resume: `fgos session start shaper --name backlog-to-ready-pipeline`, then read this §1 and §4.
 - **Settled:** D1-D8 (§4): exit is the lifecycle table, not a planner; chaining by `kind`, existing mapping reused; stages inside an initiative, `kind` only between initiatives; ranking without a score; goals as `kind: goal` initiatives; one pull slot for goal-less rows; the stored inclusive `ceiling`; learn from history before reorganising.
@@ -141,6 +141,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 | D18 | **A wait between two stages belongs to the next stage, queued** ("Plan done" reads "Execute · waiting"); what Work already does (`todo` + next step). | 2026-11-29 | Owner: "5A"; §3 row 27 A |
 | D19 | **Note under D9 (D9's verbatim text kept):** the 11 generic statuses of today sit at layer a; layer b is a domain's own names. | 2026-11-29 | Owner: "7A"; §3 rows 28, 30, 32 |
 | D20 | **After delivery: one status, two optional stages.** Amends D10: the root stage list gains **Cleanup** after Retrospective. Each workflow declares its after-delivery recipe: both stages, only one, or none; each with an optional delay, written as the `notBefore` fact on entering the stage. Status stays `delivered` (category completed) through both stages; the machine pulls the item when the current stage is due; a failure raises an incident with a park reason, status unchanged. `done` after the last declared stage, or at delivery when the recipe has none. `retrospective` and `cleanup` leave the status list. RUL50 holds: skipping learning is declared in the workflow, never silent. | 2026-11-29 | Owner: "A" after "tức là cái status thì chỉ có một nhưng mà workflow thì thêm hai cái stage để học và dọn dẹp?"; §3 row 39 |
+| D21 | **One engine for every workflow.** The Work engine also reads playbook workflows (marketing, council); a playbook that declares no stages sits wholly in Execute and its steps are the item's steps. No second engine beside it (L10). | 2026-11-29 | Owner: "chỉ một engine thôi."; §3 row 38 K1, §6 4.2 |
 | D6 | Goal-less rows: one of the N pull slots is reserved for rows without a goal, taken by age (B); goal tags are proposed on demand at shaping (C). | 2026-11-26 | Owner chose "B kết hợp C", 15:41; council split row 17 |
 
 ## 5. Q&A log
@@ -222,6 +223,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-11-29 — Owner: put the design to a council; asked whether a workflow has its own stages or the standard set. Council (three seats) reported; synthesis §3 row 38 (L22), adjustments §6 3.8.
 - 2026-11-29 — Owner answered in chat: 1A 2A 4A 5A 7A (D15-D19); skipped 6, recorded as leaning A per the stated default (one engine reads playbook workflows; a playbook with no stages sits in Execute); on 3 asked how learning and cleanup are run with their own timing and a per-workType recipe: §3 row 39 (L23).
 - 2026-11-29 — Owner checked the reading (one status, two stages for learning and cleanup) and chose A: D20, amending D10 with a Cleanup stage.
+- 2026-11-29 — Owner: "chỉ một engine thôi." D21.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -340,7 +342,7 @@ Tên lớp b và mọi tên hiển thị được đọc ra từ c lúc xem. Ri�
 Đã chốt ngày 2026-11-29: mở lại = tạo việc mới có liên kết (D16); `paused` thuộc category in-progress (D17); khoảng chờ giữa hai stage thuộc stage sau (D18); ghi chú dưới D9 (D19).
 
 1. ~~Phần sau khi giao~~: đã chốt D20. Status vẫn là `delivered` trong khi hai stage tuỳ chọn Retrospective và Cleanup chạy; mỗi workflow khai công thức và độ trễ riêng.
-2. **Workflow playbook chạy chung một engine** (nghiêng về A, vì owner chưa trả lời câu này): playbook không khai stage thì nằm trong Execute, các bước của nó thành step.
+2. ~~Workflow playbook~~: đã chốt D21. Chỉ một engine; playbook không khai stage thì nằm trong Execute, các bước của nó thành step.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
