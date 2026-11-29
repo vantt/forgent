@@ -51,6 +51,7 @@ footprint:
   - core/skills/fgos-shaping/**
   - changelog.d/261129-0800-confined-heads-locks.md
   - plans/261129-0800-confined-heads-locks/**
+  - apps/fgos/tests/questions_hook.rs
 base: 80c8e5026739da810e158773f4b51f16a843496c
 source:
   - plans/discussions/ds-7zo4bszuq7-confined-heads-locks/DISCUSSION.md
@@ -157,7 +158,7 @@ Definition of done (L5): `npm test` and `cargo test --workspace` green on the in
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Name busy apart from broken](phase-01-lock-codes.md) | - | packages/holder-lock/rust/src/scope.rs, packages/holder-lock/rust/tests/scope_rank.rs, packages/holder-lock/contracts/holder-lock.port.v1.json, apps/fgos/src/wiring/gateway_control.rs, apps/fgos/src/wiring/dispatch_subs/recover.rs, packages/config/rust/src/locks.rs, packages/git/rust/src/refs.rs, packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, packages/mailbox/rust/store/src/record/mod.rs, packages/execution/engine/src/accounts/state.rs, src/runner/merge.mjs, test/runner/merge.test.mjs, test/git/land-recovery.test.mjs, docs/platform/holder-lock/spec.md | 1 | done |
-| 2 | [No state writes from read verbs](phase-02-read-only-reads.md) | - | packages/questions/rust/src/usecase.rs, packages/questions/rust/tests/**, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/tests/questions_head.rs, docs/platform/questions/spec.md | 1 | draft |
+| 2 | [No state writes from read verbs](phase-02-read-only-reads.md) | - | packages/questions/rust/src/usecase.rs, packages/questions/rust/tests/**, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/tests/questions_head.rs, docs/platform/questions/spec.md, `apps/fgos/tests/questions_hook.rs` | 1 | draft |
 | 3 | [Diagnose and fix write-git-unavailable](phase-03-write-git-cause.md) | - | apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/git/rust/src/driver.rs | 1 | draft |
 | 4 | [Re-prove the head's own verbs](phase-04-own-verbs.md) | - | scripts/fgos-shell-integration.sh, test/scripts/fgos-shell-integration.test.mjs, src/session-host/head-grants.mjs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 1 | draft |
 | 5 | [Busy waits on the ticket](phase-05-busy-waits.md) | 1, 3, 4 | packages/holder-lock/rust/src/lib.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/rust/src/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, docs/platform/run-supervisor/spec.md | 2 | draft |
