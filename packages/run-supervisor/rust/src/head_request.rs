@@ -176,6 +176,8 @@ pub struct Config {
     /// None preserves the start host (including callers that do not opt into release pickup).
     pub request_host_bin: Option<RequestHostBin>,
     pub cwd: PathBuf,
+    /// State authority recorded in `session.projectRoot`, or the working cwd for older envelopes.
+    pub project_root: PathBuf,
     /// The step environment: the route child starts with exactly this.
     pub env: BTreeMap<String, String>,
     /// The caller's persona (`envelope.session.persona`, else the persona its role spells): the key the permission
@@ -321,6 +323,16 @@ impl HeadRequests {
             _ => None,
         };
         let cwd = PathBuf::from(text(&envelope["cwd"], "cwd")?);
+        let project_root = match &session["projectRoot"] {
+            Value::Null => cwd.clone(),
+            value => {
+                let root = PathBuf::from(text(value, "session.projectRoot")?);
+                if !root.is_absolute() {
+                    return Err(invalid("session.projectRoot must be absolute"));
+                }
+                root
+            }
+        };
         let step_env = envelope["steps"]
             .as_array()
             .into_iter()
@@ -340,6 +352,7 @@ impl HeadRequests {
             host_bin: text(&envelope["hostBin"], "hostBin")?,
             request_host_bin: None,
             cwd: cwd.clone(),
+            project_root,
             env: step_env,
             persona,
             role: role.clone(),
@@ -2495,18 +2508,13 @@ fn run_verb(
         }
         None => PathBuf::from(&cfg.host_bin),
     };
-    // The envelope cwd is the head's working checkout, not its state authority. Resolve the
-    // registered main checkout through Git's disk-only topology door; never let request argv
-    // select a root or bypass store admission. Non-repository projects keep their own cwd.
-    // Session save and release checks use cfg.cwd separately and retain worktree semantics.
-    let project_root = fgos_git::main_checkout_root(&cfg.cwd)
-        .map_err(|why| io::Error::new(io::ErrorKind::InvalidInput, format!("{why:?}")))?
-        .unwrap_or_else(|| cfg.cwd.clone());
+    // Like the Node route, use the envelope's project authority, not Git's top level:
+    // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
     let mut cmd = Command::new(&host);
     cmd.args(words)
         .env_clear()
         .envs(cfg.env.iter())
-        .current_dir(project_root);
+        .current_dir(&cfg.project_root);
     if let Some(caller) = mail_caller {
         for name in ENV_ORDER {
             cmd.env_remove(name);
