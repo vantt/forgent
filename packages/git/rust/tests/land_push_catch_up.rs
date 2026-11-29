@@ -75,7 +75,7 @@ fn catch_up_with<F: wal::FileSystem>(
     id: &str,
     filesystem: &F,
 ) -> Result<Receipt> {
-    f.driver.catch_up_main_checkout(
+    f.driver.catch_up_main_checkout_settling(
         &f.repo,
         vec![],
         &name("refs/heads/trunk"),
@@ -84,6 +84,7 @@ fn catch_up_with<F: wal::FileSystem>(
         "fixture",
         id,
         filesystem,
+        &|_| false, // never proves a writer dead
     )
 }
 /// Fails the door at one named production boundary, as a crash there would leave it.
@@ -462,6 +463,125 @@ fn catch_up_refuses_while_a_land_chain_is_active_on_the_ref() {
     assert_eq!(error.cause, "resource-recovery-required");
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), f.request.target);
     drop(s);
+}
+
+/// A Land of `writer` prepared and then abandoned by a crash: its chain stays pending on trunk.
+fn leave_pending_land(f: &Fixture, writer: &str, id: &str) {
+    let session = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            writer,
+            id,
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    drop(session);
+}
+fn catch_up_proving(
+    f: &Fixture,
+    old: &str,
+    id: &str,
+    writer_is_dead: &dyn Fn(&str) -> bool,
+) -> Result<Receipt> {
+    f.driver.catch_up_main_checkout_settling(
+        &f.repo,
+        vec![],
+        &name("refs/heads/trunk"),
+        &oid(f, old),
+        &name("refs/remotes/origin/trunk"),
+        "fixture",
+        id,
+        &wal::OsFileSystem,
+        writer_is_dead,
+    )
+}
+
+#[test]
+fn catch_up_settles_a_pending_land_of_a_writer_proven_dead_and_lands() {
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "dead-session", "dead-land");
+    let receipt = catch_up_proving(&f, &f.request.target, "after-dead", &|w| {
+        w == "dead-session"
+    })
+    .unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), tip);
+    assert_eq!(fs::read_to_string(f.main.join("c")).unwrap(), "ahead\n");
+}
+
+#[test]
+fn a_merge_slot_lent_for_another_ref_is_not_taken_for_the_destinations_and_the_settle_refuses() {
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "dead-session", "dead-land");
+    git(&f.main, &["branch", "other"]);
+    let other = f
+        .driver
+        .acquire_merge_slot(&f.repo, &name("refs/heads/other"), 0)
+        .unwrap();
+    // The lent slot guards another ref: the settle needs trunk's own slot, which cannot be taken
+    // beside it, so nothing settles and trunk does not move.
+    let error = f
+        .driver
+        .catch_up_main_checkout_settling(
+            &f.repo,
+            other.lend().unwrap(),
+            &name("refs/heads/trunk"),
+            &oid(&f, &f.request.target),
+            &name("refs/remotes/origin/trunk"),
+            "fixture",
+            "after-dead-other-slot",
+            &wal::OsFileSystem,
+            &|w| w == "dead-session",
+        )
+        .unwrap_err();
+    assert_eq!(error.cause, "resource-recovery-required");
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        f.request.target
+    );
+    drop(other);
+    // Without the foreign slot the same proof settles the chain under trunk's own slot.
+    let receipt = catch_up_proving(&f, &f.request.target, "after-dead", &|w| {
+        w == "dead-session"
+    })
+    .unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+}
+
+#[test]
+fn catch_up_keeps_refusing_a_pending_land_of_a_writer_not_proven_dead() {
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "live-session", "live-land");
+    // Another writer is proven dead, this one is not.
+    let error = catch_up_proving(&f, &f.request.target, "during-live", &|w| {
+        w == "someone-else"
+    })
+    .unwrap_err();
+    assert_eq!(error.cause, "resource-recovery-required");
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        f.request.target
+    );
+    assert_ne!(
+        git(
+            &f.main,
+            &["for-each-ref", "refs/fgos/git-operations/live-land/"]
+        ),
+        "",
+        "the refused catch-up settled nothing: the chain's pins are still held"
+    );
 }
 
 #[test]

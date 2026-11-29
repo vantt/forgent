@@ -187,6 +187,12 @@ fn tail(bytes: &[u8]) -> String {
 /// `true` when the command succeeded.
 pub trait CommandRunner {
     fn run(&self, cwd: &Path, command: &str, output: &File) -> std::io::Result<bool>;
+    /// The caller's positive proof that a writer session is gone and nothing live holds it. A land's
+    /// catch-up settles a pending Land chain of a writer proven dead and goes on. The default proves
+    /// nothing, so a runner that cannot judge writers keeps every pending chain refused.
+    fn writer_is_dead(&self, _writer: &str) -> bool {
+        false
+    }
 }
 
 /// `sh -c` in `cwd` with the caller's environment.
@@ -772,6 +778,9 @@ impl Lander<'_> {
     /// Fetch the target and fast-forward local main to the remote tip. Local main never holds an
     /// unpushed commit: a local tip with commits the remote lacks is `land-target-ahead`. `held`
     /// lends a lock the caller already holds (a paths land's merge slot) to every Git door called here.
+    /// A catch-up that settles a dead writer's pending Land chain always does so under the merge
+    /// slot: the one lent through `held`, or, when none is lent, the one the settle takes itself
+    /// (without waiting). A busy slot returns the original refusal, never a settle.
     fn sync_target<'h>(
         &self,
         branch: &str,
@@ -829,7 +838,7 @@ impl Lander<'_> {
                 .map_err(from_git)?
             {
                 p.git
-                    .catch_up_main_checkout(
+                    .catch_up_main_checkout_settling(
                         p.repo,
                         held()?,
                         &ref_name(&dest)?,
@@ -838,6 +847,7 @@ impl Lander<'_> {
                         p.writer,
                         &self.id(),
                         &wal::OsFileSystem,
+                        &|writer| p.runner.writer_is_dead(writer),
                     )
                     .map_err(at("fast-forward main"))?;
                 return Ok(());
@@ -1329,6 +1339,8 @@ impl Lander<'_> {
     ) -> Result<Attempt, LandRefusal> {
         let p = self.ports;
         let dest = format!("refs/heads/{target_branch}");
+        // No merge slot is held yet, so none is lent: a dead writer's chain this catch-up settles
+        // runs under the slot the settle takes itself, and a busy slot keeps the original refusal.
         self.sync_target(target_branch, &|| Ok(vec![]))?;
         let source = self
             .resolve(&format!(

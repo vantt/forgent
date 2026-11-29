@@ -946,6 +946,58 @@ fn a_paths_land_commits_exactly_the_named_paths_and_runs_only_matching_gates() {
     assert!(!f.main.join("ran-for-b").exists());
 }
 
+/// A runner whose writer-liveness proof names one writer dead.
+struct ProvesDead(&'static str);
+impl fgos_supervision::land::CommandRunner for ProvesDead {
+    fn run(&self, cwd: &Path, command: &str, output: &fs::File) -> std::io::Result<bool> {
+        ShellRunner.run(cwd, command, output)
+    }
+    fn writer_is_dead(&self, writer: &str) -> bool {
+        writer == self.0
+    }
+}
+
+#[test]
+fn catch_up_passes_the_runners_dead_writer_proof_to_settle_a_pending_land() {
+    use fgos_git::{wal, LandRequest};
+    let f = Fixture::new();
+    f.topic("left", &[("b", "left\n")]);
+    let request = LandRequest {
+        source: git(&f.main, &["rev-parse", "refs/heads/left"]),
+        target: f.local_tip(),
+        destination: "refs/heads/trunk".into(),
+        message: "left by a crash".into(),
+        squash: false,
+        footprint: Some(vec![]),
+        subtree: None,
+        files: vec![],
+    };
+    let session = f
+        .env
+        .driver
+        .prepare_land(
+            &f.env.repo,
+            vec![],
+            &request,
+            "dead-session",
+            "left-land",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    drop(session);
+    f.move_remote("moved.txt", "from elsewhere\n");
+    let next = || format!("up-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut live = ports(&f.env, &next, 30_000);
+    let refusal = catch_up(&paths(&["a"]), &live).unwrap_err();
+    assert_eq!(refusal.code, "resource-recovery-required", "{refusal}");
+    assert_ne!(f.local_tip(), f.remote_tip());
+    let runner = ProvesDead("dead-session");
+    live.runner = &runner;
+    catch_up(&paths(&["a"]), &live).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
+}
+
 #[test]
 fn catch_up_alone_fast_forwards_and_refuses_a_local_branch_with_commits_the_remote_lacks() {
     let f = Fixture::new();

@@ -646,7 +646,7 @@ fn recovery_settles_main_checkout_catch_up_of_dead_writer() {
     let dest = RefName::parse("refs/heads/trunk").unwrap();
     let origin = RefName::parse("refs/remotes/origin/trunk").unwrap();
     let old = Oid::parse(&f.request.target, f.repo.object_format()).unwrap();
-    let _ = f.driver.catch_up_main_checkout(
+    let _ = f.driver.catch_up_main_checkout_settling(
         &f.repo,
         vec![],
         &dest,
@@ -655,6 +655,7 @@ fn recovery_settles_main_checkout_catch_up_of_dead_writer() {
         "dead-session",
         "dead-catch-up",
         &StopAt("catch-up-before-cas"),
+        &|_| false, // never proves a writer dead
     );
 
     // Not-dead control (N1): when the writer is not provably dead, the catch-up stays kept.

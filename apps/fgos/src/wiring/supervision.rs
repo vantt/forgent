@@ -2783,6 +2783,22 @@ fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
     }
 }
 
+/// Runs gate commands as `ShellRunner` does and answers the land door's writer-liveness question with
+/// Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
+/// its agent head and CLI process are judged gone.
+struct IdentityProvenRunner<'a> {
+    state: &'a Path,
+}
+
+impl fgos_supervision::land::CommandRunner for IdentityProvenRunner<'_> {
+    fn run(&self, cwd: &Path, command: &str, output: &std::fs::File) -> std::io::Result<bool> {
+        ShellRunner.run(cwd, command, output)
+    }
+    fn writer_is_dead(&self, writer: &str) -> bool {
+        super::git_incidents::writer_is_dead(self.state)(writer)
+    }
+}
+
 /// `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that holds an
 /// uncommitted edit in the main checkout must not sit on a held slot while that edit waits.
 fn run_land(
@@ -2831,13 +2847,14 @@ fn run_land(
             .map(|_| ())
             .map_err(|refusal| worktree_removal_refusal_code(&refusal))
     };
+    let runner = IdentityProvenRunner { state: &state };
     let ports = LandPorts {
         git: &driver,
         repo: &repo,
         remote: &grant,
         writer: &writer,
         operation_id: &next,
-        runner: &ShellRunner,
+        runner: &runner,
         log_dir: &log_dir,
         wait_ms: 30_000,
         slot_wait_ms,
