@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "Head rights small fixes: the supervisor and the secretary cancel moot owner questions, the confined supervisor mails refused work to lead:SUPERVISOR, and the cause of Miu's low activity is proven"
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: b0fb7c69f052d78594e9de9fdd760d99b74b0505
+base: bc3b12d2f6d8dfa8dbd7f8dd9ea9617370d08ec9
 footprint:
   - plans/261129-0800-head-rights-small-fixes/**
   - packages/questions/rust/src/usecase.rs
@@ -25,6 +25,8 @@ source:
   - p-ti6npmvown
   - p-7yffe3obap
 created: 2026-11-29
+lead: head:lead-forgent-261129-0800-head-r-6864a
+host: fg-server2-jdp2bv
 ---
 
 # Head rights: small fixes
