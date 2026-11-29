@@ -235,12 +235,12 @@ Settled in [DISCUSSION.md](../../../plans/discussions/ds-hme6khnird-owner-questi
 | QP-22 | Heads reach the door through the request socket | section 4 |
 | QP-23 | Per-machine view `.fgos/cache/questions.json` | section 3 |
 
-Settled in [DISCUSSION.md](../../../plans/discussions/ds-5uimz4g5yu-head-rights-small-fixes/DISCUSSION.md) §4 (HR-D1);
+Settled in [DISCUSSION.md](../../../plans/discussions/ds-5uimz4g5yu-head-rights-small-fixes/DISCUSSION.md) §4;
 planned in [plan.md](../../../plans/261129-0800-head-rights-small-fixes/plan.md) phase 1.
 
 | Decision | Where it lands |
 |---|---|
-| HR-D1: `cancel` also admits a session holding a `head:supervisor*` or `head:secretary*` role, on any open or answered question, including one whose asker has ended; `ack` keeps its rule, and no owner answer is written | section 5 (the `ack` and `cancel` rows), `packages/questions/contracts/refusals.v1.json` (`not-asker`), `packages/run-supervisor/contracts/head-request.v1.json` (`questions cancel`) |
+| `cancel` also admits a session holding a `head:supervisor*` or `head:secretary*` role, on any open or answered question, including one whose asker has ended; `ack` keeps its rule, and no owner answer is written | section 5 (the `ack` and `cancel` rows), `packages/questions/contracts/refusals.v1.json` (`not-asker`), `packages/run-supervisor/contracts/head-request.v1.json` (`questions cancel`) |
 
 Settled in [DISCUSSION.md](../../../plans/discussions/ds-jxoz3h2qgk-when-to-ask/DISCUSSION.md) section 4; planned in
 [plan.md](../../../plans/261127-0144-when-to-ask-owner-rule/plan.md).
