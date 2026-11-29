@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Confined heads never need the owner because of a lock or a read-only state path"
-status: ready
+status: running
 priority: P1
 blockedBy: []
 footprint:
@@ -51,7 +51,7 @@ footprint:
   - core/skills/fgos-shaping/**
   - changelog.d/261129-0800-confined-heads-locks.md
   - plans/261129-0800-confined-heads-locks/**
-base: b0fb7c69f052d78594e9de9fdd760d99b74b0505
+base: 80c8e5026739da810e158773f4b51f16a843496c
 source:
   - plans/discussions/ds-7zo4bszuq7-confined-heads-locks/DISCUSSION.md
   - p-btxvtb34u3
@@ -59,6 +59,8 @@ source:
   - p-5a6z5fuoq2
   - p-dbh2oykqk5
 created: 2026-11-29
+lead: head:lead-forgent-261129-0800-confin-c6b5f
+host: fg-server2-jdp2bv
 ---
 
 # Confined heads never need the owner because of a lock or a read-only state path
