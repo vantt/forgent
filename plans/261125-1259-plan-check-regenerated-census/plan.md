@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The plan check does not count a file the land door regenerates as a cross-plan clash"
-status: draft
+status: withdrawn
 priority: P2
 blockedBy: []
 footprint:
