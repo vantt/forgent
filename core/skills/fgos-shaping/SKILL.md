@@ -60,7 +60,11 @@ below is shared and lives only here.
   `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "<round summary>"`, naming the files you edited
   (save commits exactly the literal paths it is given, not a directory). Nothing lands per round (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
   A round that ends waiting for the owner saves and stops. When the discussion is settled or paused, run
-  `fgos land --branch discussion/<dir>` once and stop; a shaper lands only its own discussion branch.
+  `fgos land --branch discussion/<dir>` once and stop; a shaper lands only its own discussion branch. A `lock-busy`
+  refusal means the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50`
+  (the wait is bounded by the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means
+  the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason
+  "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question.
 - A discussion that reached `settled` is final. To keep talking about a topic whose plan is already `done` or
   running, open a new discussion with a new id and cite the old one in its §1; never set the settled one back to
   `open`. The settled copy on main stays as the plan's source, and settling it a second time would start no planner
