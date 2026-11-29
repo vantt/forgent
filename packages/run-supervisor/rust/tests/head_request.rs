@@ -14,7 +14,7 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -24,8 +24,8 @@ use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
-    CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher, BIND_VERB,
-    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
+    BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher,
+    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -208,6 +208,7 @@ fn serve_config(
         role: "head:secretary-miu".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
         verb_timeout: timeout,
+        busy_wait: BusyWait::real(),
         holds_role: Box::new(move || {
             holds.clone().map_err(|code| HoldError {
                 code,
@@ -1706,6 +1707,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "caller-not-under-gate",
             "footprint-change-refused",
             "land-branch-lead-only",
+            "lock-busy",
             "not-a-file",
             "path-invalid",
             "path-not-granted",
@@ -1731,7 +1733,6 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "verb-timeout",
             "write-base-stale",
             "write-branch-ahead",
-            "write-busy",
             "write-catch-up-refused",
             "write-failed",
             "write-outside-footprint",
@@ -1951,10 +1952,14 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
         build(&|e| e["session"]["role"] = json!("head:nobody-x")),
         "head permission table",
     );
-    invalid(
-        build(&|e| e["session"]["projectRoot"] = json!("relative/project")),
-        "session.projectRoot must be absolute",
-    );
+    for root in [Value::Null, json!("relative/project"), json!(42), json!("")] {
+        assert!(
+            build(&|e| e["session"]["projectRoot"] = root.clone())
+                .unwrap()
+                .is_some(),
+            "an unusable projectRoot falls back to cwd: {root}"
+        );
+    }
     invalid(
         build(&|e| e["session"]["writes"] = json!("docs/backlog.md")),
         "session.writes is not an array",
@@ -2257,6 +2262,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         role: role.to_string(),
         writes: Vec::new(),
         verb_timeout: Duration::from_secs(5),
+        busy_wait: BusyWait::real(),
         holds_role: Box::new(move || identity_holds(&r1, role, "att-bind", Some(&g1))),
         pending_rotation: Box::new(|| Ok(None)),
         registered: Box::new(move || identity_registered(&r2, "att-bind", Some(&g2))),
@@ -2558,6 +2564,276 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
     );
 }
 
+/// Existing write tests own synchronous refusals; this owns the detached lock wait and its
+/// frozen base. A real registry lock gates catch-up; the real Node ticket reader reads the result.
+#[test]
+fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
+    for stale in [false, true] {
+        let module = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../src/session-host/head-request.mjs")
+            .canonicalize()
+            .unwrap();
+        let script = format!(
+            "node --input-type=module -e 'import {{requestResult}} from \"{}\"; const data = await requestResult({{projectRoot:process.env.OUT,role:\"head:secretary-miu\",id:\"w1\"}}); console.log(JSON.stringify({{result:\"done\",data}}));' 2> \"$OUT/node-error\"", 
+            module.display()
+        );
+        let served = serve_config(
+            if stale {
+                "busy-write-stale"
+            } else {
+                "busy-write-done"
+            },
+            &script,
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(30),
+            |mut cfg| {
+                cfg.env
+                    .insert("PATH".into(), std::env::var("PATH").unwrap());
+                cfg.catch_up = Box::new(|root| {
+                    let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+                    let params = BTreeMap::from([
+                        (
+                            "fgosDir".into(),
+                            root.join(".fgos").to_string_lossy().into_owned(),
+                        ),
+                        ("ref".into(), "refs%2Fheads%2Fmain".into()),
+                    ]);
+                    scope
+                        .acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
+                        .map(|_| ())
+                        .map_err(|e| CatchUpRefusal::Busy {
+                            code: "merge-slot-busy".into(),
+                            detail: e.to_string(),
+                        })
+                });
+                cfg
+            },
+        );
+        fs::create_dir_all(served.dir.join("docs")).unwrap();
+        fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+        let mut holder = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+        let params = BTreeMap::from([
+            (
+                "fgosDir".into(),
+                served.dir.join(".fgos").to_string_lossy().into_owned(),
+            ),
+            ("ref".into(), "refs%2Fheads%2Fmain".into()),
+        ]);
+        holder
+            .acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
+            .unwrap();
+        let reply = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"w1", "verb":WRITE_VERB,
+            "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+        );
+        assert_eq!(
+            reply["data"],
+            json!({"ticket":"w1", "state":"running", "code":"lock-busy"}),
+            "{reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+            "old\n"
+        );
+        let running: Value = serde_json::from_str(
+            &fs::read_to_string(
+                served
+                    .dir
+                    .join(".fgos/runtime/head-tickets/secretary-miu/w1.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(running["state"], "running");
+        assert_eq!(running["code"], "lock-busy");
+        assert!(running["message"].as_str().unwrap().contains("merge-slot"));
+        let available = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"can1", "verb":"can-i", "args":{"argv":["questions"]}}),
+        );
+        assert_eq!(available["result"], "done", "{available}");
+        if stale {
+            fs::write(served.dir.join("docs/backlog.md"), "newer\n").unwrap();
+        }
+        drop(holder);
+        let ticket = settled_ticket(
+            &served
+                .dir
+                .join(".fgos/runtime/head-tickets/secretary-miu/w1.json"),
+        );
+        let read = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}),
+        );
+        if stale {
+            assert_eq!(ticket["code"], "write-base-stale", "{ticket}");
+            assert_eq!(read["data"]["state"], "failed", "{read}");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+                "newer\n"
+            );
+        } else {
+            assert_eq!(ticket["state"], "done", "{ticket}");
+            assert_eq!(read["data"]["result"]["commit"], "c0ffee", "{read}");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+                "new\n"
+            );
+        }
+    }
+}
+
+/// A holder that never goes away: with the clock and the ceiling passed in, the ticket settles `failed` with
+/// `lock-busy` and the last holder, and the pauses between attempts follow the doubling schedule up to the cap
+/// and are cut to what is left of the ceiling. Owns the backoff schedule and the expiry.
+#[test]
+fn a_busy_write_that_never_frees_settles_failed_with_the_last_holder_after_the_backed_off_schedule()
+{
+    let pauses = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let attempts = Arc::new(Mutex::new(0u32));
+    let served = serve_config(
+        "busy-expiry",
+        DONE_LINE,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(10),
+        |mut cfg| {
+            let base = Instant::now();
+            let elapsed = Arc::new(Mutex::new(Duration::ZERO));
+            let (now_elapsed, sleep_elapsed, sleep_pauses) =
+                (elapsed.clone(), elapsed, pauses.clone());
+            cfg.busy_wait = BusyWait {
+                ceiling: Duration::from_secs(10),
+                first_pause: Duration::from_millis(500),
+                max_pause: Duration::from_secs(4),
+                now: Box::new(move || base + *now_elapsed.lock().unwrap()),
+                sleep: Box::new(move |pause| {
+                    sleep_pauses.lock().unwrap().push(pause);
+                    *sleep_elapsed.lock().unwrap() += pause;
+                }),
+            };
+            let counted = attempts.clone();
+            cfg.catch_up = Box::new(move |_| {
+                let mut n = counted.lock().unwrap();
+                *n += 1;
+                Err(CatchUpRefusal::Busy {
+                    code: "merge-slot-busy".into(),
+                    detail: format!("held by attempt {n}"),
+                })
+            });
+            cfg
+        },
+    );
+    fs::create_dir_all(served.dir.join("docs")).unwrap();
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+    let reply = request(
+        &served.socket,
+        &json!({"type":"REQUEST", "id":"x1", "verb":WRITE_VERB,
+        "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+    );
+    assert_eq!(
+        reply["data"],
+        json!({"ticket":"x1", "state":"running", "code":"lock-busy"}),
+        "{reply}"
+    );
+    let ticket = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/x1.json"),
+    );
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert_eq!(ticket["code"], "lock-busy", "{ticket}");
+    assert!(
+        ticket["message"]
+            .as_str()
+            .unwrap()
+            .contains("held by attempt 5"),
+        "{ticket}"
+    );
+    assert_eq!(*attempts.lock().unwrap(), 5);
+    let ms: Vec<u128> = pauses
+        .lock()
+        .unwrap()
+        .iter()
+        .map(Duration::as_millis)
+        .collect();
+    assert_eq!(ms, [500, 1000, 2000, 4000, 2500]);
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n"
+    );
+}
+
+/// The detached retry runs where nothing catches it: a panic inside it (a port, the loop) must still settle the
+/// ticket, or the head reads `running` for good and waits on a wait that ended. `catch_up` is a `Config` port, so
+/// the panic goes where a real port's own bug would: the first attempt refuses busy (which is what opens the
+/// ticket), and every attempt the retry makes panics.
+#[test]
+fn a_retry_that_panics_settles_its_ticket_failed() {
+    // An atomic, not a mutex: the panic inside the port must not poison the count the assertion reads.
+    let attempts = Arc::new(AtomicU32::new(0));
+    let seen = attempts.clone();
+    let served = serve_config(
+        "busy-panic",
+        DONE_LINE,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(10),
+        move |mut cfg| {
+            cfg.catch_up = Box::new(move |_| {
+                if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return Err(CatchUpRefusal::Busy {
+                        code: "merge-slot-busy".into(),
+                        detail: "held by another head".into(),
+                    });
+                }
+                panic!("the catch-up port lost its state");
+            });
+            cfg
+        },
+    );
+    fs::create_dir_all(served.dir.join("docs")).unwrap();
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+    let reply = request(
+        &served.socket,
+        &json!({"type":"REQUEST", "id":"p1", "verb":WRITE_VERB,
+        "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+    );
+    assert_eq!(
+        reply["data"],
+        json!({"ticket":"p1", "state":"running", "code":"lock-busy"}),
+        "{reply}"
+    );
+    let ticket = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/p1.json"),
+    );
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert_eq!(ticket["code"], "verb-failed", "{ticket}");
+    assert!(
+        ticket["message"]
+            .as_str()
+            .unwrap()
+            .contains("the catch-up port lost its state"),
+        "{ticket}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n",
+        "nothing was written"
+    );
+    assert!(
+        attempts.load(Ordering::SeqCst) >= 2,
+        "the panic happened inside the retry, not the first attempt"
+    );
+}
+
 #[test]
 fn head_write_of_a_path_with_an_uncommitted_change_is_refused_and_writes_and_publishes_nothing() {
     let publish = Publish {
@@ -2597,14 +2873,6 @@ fn head_write_whose_catch_up_is_refused_is_refused_by_name_before_the_clean_chec
             CatchUpRefusal::Refused(refusal("main-checkout-catch-up-refused", "dirty")),
             "write-catch-up-refused",
             "main-checkout-catch-up-refused: dirty",
-        ),
-        (
-            CatchUpRefusal::Busy {
-                code: "resource-busy".into(),
-                detail: "fetch op-1 pending".into(),
-            },
-            "write-busy",
-            "resource-busy: fetch op-1 pending",
         ),
     ] {
         let publish = Publish {

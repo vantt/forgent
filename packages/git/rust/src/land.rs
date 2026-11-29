@@ -21,13 +21,14 @@ fn acquire_or_busy(
 ) -> Result<()> {
     match scope.acquire(name, params, Wait::Ms(wait_ms)) {
         Ok(_) => Ok(()),
-        Err(fgos_holder_lock::ScopeError::Acquire { acquire, .. })
+        Err(error @ fgos_holder_lock::ScopeError::Acquire { .. })
             if matches!(
-                *acquire,
-                fgos_holder_lock::Acquire::Held { .. } | fgos_holder_lock::Acquire::Timeout { .. }
+                &error,
+                fgos_holder_lock::ScopeError::Acquire { acquire, .. } if matches!(**acquire,
+                fgos_holder_lock::Acquire::Held { .. } | fgos_holder_lock::Acquire::Timeout { .. })
             ) =>
         {
-            Err(busy(busy_code))
+            Err(busy(busy_code).with_diagnostic(error))
         }
         Err(other) => Err(failure(other)),
     }
@@ -1511,9 +1512,13 @@ impl GitDriver {
         let repo = &operation_repo;
         let mut scope =
             crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?;
-        scope
-            .acquire("main-checkout", &params(repo), Wait::Ms(5000))
-            .map_err(failure)?;
+        acquire_or_busy(
+            &mut scope,
+            "main-checkout",
+            &params(repo),
+            5000,
+            "main-checkout-busy",
+        )?;
         crate::recovery::leaf(&mut scope, repo)?;
         let admin = scope.handle("worktree-admin").expect("acquired");
         let wal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem)?;
@@ -1889,6 +1894,20 @@ impl GitDriver {
         authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
     ) -> Result<Receipt> {
+        self.recover_land_within(repo, held_locks, authority, id, 0)
+    }
+
+    /// [`Self::recover_land`] where the merge slot and the recovery leaf wait at most `wait_ms`
+    /// for a holder. The CLI recovery verb passes 0 (a busy holder refuses at once); a caller
+    /// settling its own attempt passes its ceiling.
+    pub fn recover_land_within<'a>(
+        &self,
+        repo: &RepoHandle,
+        held_locks: Vec<BorrowedHandle<'_>>,
+        authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
+        id: &str,
+        wait_ms: u64,
+    ) -> Result<Receipt> {
         let authority = authority.into();
         let caller = LockScope::seeded(held_locks).map_err(failure)?;
         if caller
@@ -1938,8 +1957,7 @@ impl GitDriver {
         }
         let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
         let p = merge_slot_params(repo, &req.destination);
-        slot.acquire("merge-slot", &p, Wait::Ms(0))
-            .map_err(failure)?;
+        acquire_or_busy(&mut slot, "merge-slot", &p, wait_ms, "merge-slot-busy")?;
         // A crashed `push_land_candidate` leaves its temporary branch. The Refs door drops it
         // under the merge slot with the candidate as exact-old and under the same operation id
         // as the normal path, so a half-done drop replays. A refusal (branch in use, moved, or
@@ -1963,9 +1981,13 @@ impl GitDriver {
             held(&slot)?,
             fgos_holder_lock::Wait::Ms(5000),
         )?;
-        scope
-            .acquire("main-checkout", &params(repo), Wait::Ms(5000))
-            .map_err(failure)?;
+        acquire_or_busy(
+            &mut scope,
+            "main-checkout",
+            &params(repo),
+            5000,
+            "main-checkout-busy",
+        )?;
         fgos_holder_lock::validate_quiescent(scope.handle("main-checkout").unwrap())
             .map_err(failure)?;
         // A recovery leaf is last; it never substitutes for slot/admin/main.
@@ -1974,9 +1996,13 @@ impl GitDriver {
             "runDir".into(),
             repo.common_dir().join("fgos/git").to_string_lossy().into(),
         );
-        scope
-            .acquire("recovery", &recovery_params, Wait::Ms(0))
-            .map_err(failure)?;
+        acquire_or_busy(
+            &mut scope,
+            "recovery",
+            &recovery_params,
+            wait_ms,
+            "recovery-busy",
+        )?;
         if let Some(c) = compact {
             return land_outcome_receipt(id, &intent, &c.outcome()?, repo);
         }
@@ -2341,8 +2367,7 @@ impl GitDriver {
         );
         let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
         let p = merge_slot_params(repo, &payload.request.destination);
-        slot.acquire("merge-slot", &p, Wait::Ms(0))
-            .map_err(failure)?;
+        acquire_or_busy(&mut slot, "merge-slot", &p, 0, "merge-slot-busy")?;
         Ok(self
             .release_land_worktree(
                 repo,
@@ -2371,6 +2396,21 @@ impl GitDriver {
         acknowledgement: &str,
         filesystem: &F,
     ) -> Result<Vec<String>> {
+        self.acknowledge_land_within(repo, writer, id, acknowledgement, filesystem, 0)
+    }
+
+    /// [`Self::acknowledge_land`] where the merge slot waits at most `wait_ms`. Cleanup after a
+    /// delivered land and CLI recovery pass 0 (a busy slot leaves the cleanup for `fgos git
+    /// recover`); abandoning an attempt passes its ceiling.
+    pub fn acknowledge_land_within<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        writer: &str,
+        id: &str,
+        acknowledgement: &str,
+        filesystem: &F,
+        wait_ms: u64,
+    ) -> Result<Vec<String>> {
         if acknowledgement.is_empty() {
             return Err(failure("land-consumer-acknowledgement-required"));
         }
@@ -2384,8 +2424,7 @@ impl GitDriver {
             let intent = compact_land_intent(&wal, &c, repo, writer)?;
             let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
             let p = merge_slot_params(repo, intent.resource_set.first().unwrap());
-            slot.acquire("merge-slot", &p, Wait::Ms(0))
-                .map_err(failure)?;
+            acquire_or_busy(&mut slot, "merge-slot", &p, wait_ms, "merge-slot-busy")?;
             let scope = crate::refs::acquire_worktree_admin(
                 repo,
                 held(&slot)?,
@@ -2431,8 +2470,7 @@ impl GitDriver {
         };
         let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
         let p = merge_slot_params(repo, &payload.request.destination);
-        slot.acquire("merge-slot", &p, Wait::Ms(0))
-            .map_err(failure)?;
+        acquire_or_busy(&mut slot, "merge-slot", &p, wait_ms, "merge-slot-busy")?;
         if let Some(deferred) = self.release_land_worktree(
             repo,
             &wal,

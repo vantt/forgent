@@ -209,6 +209,8 @@ fn ports<'a>(env: &'a Env, next: &'a dyn Fn() -> String, wait_ms: u64) -> LandPo
         runner: &ShellRunner,
         log_dir: &env.log_dir,
         wait_ms,
+        // The fixture's one bound: a test that asks for no wait means the merge slot it takes first as well.
+        slot_wait_ms: wait_ms,
         backlog_index: None,
         worktree_removal: None,
     }

@@ -273,8 +273,14 @@ pub struct LandPorts<'a> {
     pub runner: &'a dyn CommandRunner,
     /// Where a gate's full output is kept, one `<operation id>.log` per failed operation.
     pub log_dir: &'a Path,
-    /// Bound on waiting for the merge slot and the main checkout.
+    /// Bound on waiting for the main checkout during publish, which happens while the merge slot is
+    /// already held: a land that has taken something waits no longer than this.
     pub wait_ms: u64,
+    /// Bound on waiting for the target's merge slot where it is the first lock the land takes and
+    /// nothing else is held: the slot a prepare, a paths land or a catch-up takes. A head's land
+    /// passes `BUSY_CEILING_MS` here, because another land holds that slot through its own gates for
+    /// minutes.
+    pub slot_wait_ms: u64,
     /// With the port, every land that commits a path the index is built from (a row file, a plan, a
     /// discussion, or the index itself) writes the generated `plans/backlog.md` in the same commit, a
     /// paths land into the main checkout and a branch land into the merge result; a paths land that
@@ -442,7 +448,7 @@ pub fn catch_up(command: &LandCommand, ports: &LandPorts<'_>) -> Result<(), Land
         .acquire_merge_slot(
             ports.repo,
             &ref_name(&format!("refs/heads/{target}"))?,
-            ports.wait_ms,
+            ports.slot_wait_ms,
         )
         .map_err(at("merge slot"))?;
     let held = || slot.lend().map_err(from_git);
@@ -1262,7 +1268,7 @@ impl Lander<'_> {
                 self.ports.writer,
                 &id,
                 &wal::OsFileSystem,
-                self.ports.wait_ms,
+                self.ports.slot_wait_ms,
             )
             .map_err(at("prepare"))?;
         Ok((session, id))
@@ -1287,15 +1293,17 @@ impl Lander<'_> {
     fn abandon(&self, session: fgos_git::LandSession, id: &str) -> Result<(), LandRefusal> {
         drop(session);
         let (git, repo, writer) = (self.ports.git, self.ports.repo, self.ports.writer);
-        git.recover_land(repo, vec![], writer, id)
+        let wait = fgos_holder_lock::BUSY_CEILING_MS;
+        git.recover_land_within(repo, vec![], writer, id, wait)
             .map_err(at("settle abandoned attempt"))?;
         let deferred = git
-            .acknowledge_land(
+            .acknowledge_land_within(
                 repo,
                 writer,
                 id,
                 "supervision-land-abandoned",
                 &wal::OsFileSystem,
+                wait,
             )
             .map_err(at("release abandoned attempt"))?;
         if deferred.is_empty() {
@@ -2290,7 +2298,7 @@ impl Lander<'_> {
         // Land of the same target from the sync through the push.
         let slot = p
             .git
-            .acquire_merge_slot(p.repo, &ref_name(&dest)?, p.wait_ms)
+            .acquire_merge_slot(p.repo, &ref_name(&dest)?, p.slot_wait_ms)
             .map_err(at("merge slot"))?;
         let mut retries = 0;
         loop {

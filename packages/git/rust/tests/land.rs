@@ -1136,6 +1136,124 @@ fn a_candidate_a_land_chain_names_survives_a_failed_prepare_and_recovery_removes
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
 }
 
+/// Prepare a land, drop its session (publishing nothing) and return the chain's candidate.
+fn abandoned_land(f: &Fixture, id: &str) -> PathBuf {
+    let session = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            id,
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    drop(session);
+    let candidates = f.main.join(".fgos/runtime/git-candidates");
+    let dirs: Vec<_> = fs::read_dir(&candidates)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(dirs.len(), 1, "the abandoned attempt keeps its candidate");
+    dirs.into_iter().next().unwrap()
+}
+
+/// Hold the destination's merge slot on another thread for `hold_ms`, run `act` meanwhile and
+/// return its result with the instants the slot was released and `act` returned. Every wait in
+/// the helper is bounded, so a failure fails instead of hanging.
+fn with_slot_held<T>(
+    f: &Fixture,
+    hold_ms: u64,
+    act: impl FnOnce() -> T,
+) -> (T, std::time::Instant, std::time::Instant) {
+    use std::time::{Duration, Instant};
+    let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let slot = f.driver.acquire_merge_slot(&f.repo, &dest, 5_000).unwrap();
+            held_tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(hold_ms));
+            let released = Instant::now();
+            drop(slot);
+            released
+        });
+        held_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the helper took the merge slot");
+        let result = act();
+        let returned = Instant::now();
+        (result, holder.join().unwrap(), returned)
+    })
+}
+
+#[test]
+fn settling_an_abandoned_land_waits_for_a_held_merge_slot_and_answers_busy_at_once_with_no_wait() {
+    let f = Fixture::new();
+    let candidate = abandoned_land(&f, "abandoned");
+    let pins = || git(&f.main, &["for-each-ref", "refs/fgos/git-operations"]);
+    assert!(!pins().is_empty());
+
+    // Wait 0: a held slot answers busy at once and the attempt stays pending.
+    let (busy, _, _) = with_slot_held(&f, 300, || {
+        f.driver
+            .recover_land_within(&f.repo, vec![], "fixture", "abandoned", 0)
+            .err()
+            .map(|e| (e.cause, e.retryable))
+    });
+    assert_eq!(busy, Some(("merge-slot-busy".to_string(), true)));
+    assert!(candidate.exists() && !pins().is_empty());
+
+    // A wait: recovery blocks while the slot is held and settles once it is released.
+    let (recovered, released, returned) = with_slot_held(&f, 1_500, || {
+        f.driver
+            .recover_land_within(&f.repo, vec![], "fixture", "abandoned", 10_000)
+    });
+    recovered.unwrap();
+    assert!(
+        returned >= released,
+        "recovery returned while the slot was held"
+    );
+    assert!(candidate.exists() && !pins().is_empty());
+
+    // The settled chain's cleanup: wait 0 answers busy at once, a wait blocks until release.
+    let (busy, _, _) = with_slot_held(&f, 300, || {
+        f.driver
+            .acknowledge_land_within(
+                &f.repo,
+                "fixture",
+                "abandoned",
+                "test",
+                &wal::OsFileSystem,
+                0,
+            )
+            .err()
+            .map(|e| e.cause)
+    });
+    assert_eq!(busy.as_deref(), Some("merge-slot-busy"));
+    assert!(candidate.exists() && !pins().is_empty());
+    let (deferred, released, returned) = with_slot_held(&f, 1_500, || {
+        f.driver.acknowledge_land_within(
+            &f.repo,
+            "fixture",
+            "abandoned",
+            "test",
+            &wal::OsFileSystem,
+            10_000,
+        )
+    });
+    assert!(deferred.unwrap().is_empty());
+    assert!(
+        returned >= released,
+        "acknowledge returned while the slot was held"
+    );
+    assert!(!candidate.exists());
+    assert!(pins().is_empty());
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+}
+
 #[test]
 fn declared_resolution_bytes_are_frozen_before_consumer_verification() {
     let f = Fixture::new();

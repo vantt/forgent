@@ -865,12 +865,18 @@ impl wake::Admission for HostAdmission {
         let path = format!("plans/{}/plan.md", plan.dir);
         let publisher = super::session_write_publish::publisher();
         let actor = writer();
-        (publisher.catch_up)(&main, &actor).map_err(|e| match e {
-            fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
-                "write-branch-ahead".to_owned()
+        // The merge slot is the first lock a catch-up takes, so an admit holds nothing else while it waits. It stays
+        // at 30 s because a confined supervisor reaches `supervisor wake` through the head-request forwarder, which
+        // kills the child after 60 s (VERB_TIMEOUT in packages/run-supervisor/rust/src/head_request.rs); a longer
+        // catch-up could be killed mid-publish and leave plan.md uncommitted.
+        super::session_write_publish::catch_up_main_within(&main, &actor, 30_000).map_err(|e| {
+            match e {
+                fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
+                    "write-branch-ahead".to_owned()
+                }
+                fgos_run_supervisor::route::CatchUpRefusal::Busy { code, .. } => code,
+                fgos_run_supervisor::route::CatchUpRefusal::Refused(why) => why.code,
             }
-            fgos_run_supervisor::route::CatchUpRefusal::Busy { code, .. } => code,
-            fgos_run_supervisor::route::CatchUpRefusal::Refused(why) => why.code,
         })?;
         if !(publisher.path_clean)(&main, &path).map_err(|e| e.code)? {
             return Err("admission-path-dirty".to_owned());
@@ -2777,7 +2783,13 @@ fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
     }
 }
 
-fn run_land(root: &Path, command: &LandCommand) -> Result<Value, CategorisedRefusal> {
+/// `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that holds an
+/// uncommitted edit in the main checkout must not sit on a held slot while that edit waits.
+fn run_land(
+    root: &Path,
+    command: &LandCommand,
+    slot_wait_ms: u64,
+) -> Result<Value, CategorisedRefusal> {
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
         .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
@@ -2828,6 +2840,7 @@ fn run_land(root: &Path, command: &LandCommand) -> Result<Value, CategorisedRefu
         runner: &ShellRunner,
         log_dir: &log_dir,
         wait_ms: 30_000,
+        slot_wait_ms,
         backlog_index: Some(BacklogPort {
             classify: &super::portfolio::classify_backlog_ref,
             index: &index,
@@ -2864,7 +2877,14 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
 
     let publisher = super::session_write_publish::publisher();
     let actor = writer();
-    (publisher.catch_up)(&main, &actor).map_err(|e| match e {
+    // The merge slot is the first lock a catch-up takes, so a widen held by another land can wait to the
+    // ceiling with nothing else held; the route-owned ticket does not retry it.
+    super::session_write_publish::catch_up_main_within(
+        &main,
+        &actor,
+        fgos_holder_lock::BUSY_CEILING_MS,
+    )
+    .map_err(|e| match e {
         fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
             refused("write-branch-ahead", "branch is ahead")
         }
@@ -2946,8 +2966,9 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
             message,
             ..LandCommand::default()
         };
-        // Keep run_land publishing route because publish hardcodes its commit message.
-        match run_land(&main, &land_cmd) {
+        // Keep run_land publishing route because publish hardcodes its commit message. The slot wait stays at the
+        // pre-ticket 30 s: the plan edit above is uncommitted, so it must not wait to the ceiling in the main checkout.
+        match run_land(&main, &land_cmd, 30_000) {
             Ok(data) => {
                 // Refresh the trunk reader's remote-tracking ref; a refresh failure cannot undo the landed commit.
                 let _ = (publisher.catch_up)(&main, &actor);
@@ -3582,7 +3603,7 @@ pub fn answer(
             Ok(done(supervisor::done_json(), "done".to_owned()))
         }
         Verb::Land(command) => {
-            let data = run_land(root, command)?;
+            let data = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS)?;
             let text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             Ok(done(data, text))
         }

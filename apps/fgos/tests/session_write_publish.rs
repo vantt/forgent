@@ -311,6 +311,88 @@ fn a_write_with_a_read_only_prepared_state_root_probes_git_and_publishes() {
     drop(restore);
 }
 
+/// Holds the project's merge slot for `refs/heads/trunk`, as a running land does through its gates, for `hold`.
+/// Returns the act's result with the instant the slot was released and the instant the act returned.
+fn with_merge_slot_held<T>(
+    scene: &Scene,
+    hold: Duration,
+    act: impl FnOnce() -> T,
+) -> (T, std::time::Instant, std::time::Instant) {
+    use std::sync::mpsc::channel;
+    use std::time::Instant;
+    let (held_tx, held_rx) = channel();
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let (driver, repo) = fgos_git::GitDriver::open_at(&scene.project)
+                .unwrap()
+                .expect("the scene is a repository");
+            let dest = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+            let slot = driver.acquire_merge_slot(&repo, &dest, 5_000).unwrap();
+            held_tx.send(()).unwrap();
+            std::thread::sleep(hold);
+            let released = Instant::now();
+            drop(slot);
+            released
+        });
+        held_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the helper took the merge slot");
+        let result = act();
+        let returned = Instant::now();
+        (result, holder.join().unwrap(), returned)
+    })
+}
+
+/// A catch-up whose merge slot another land holds briefly waits for it and succeeds once it is released, so a write
+/// is not refused for contention that ends inside its wait. Runs in its own process: the scene sets process-wide
+/// state, so a second scene in the same binary would race the first.
+#[test]
+fn a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_released() {
+    const CHILD: &str = "FGOS_TEST_CATCH_UP_SLOT_WAIT";
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_released",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+    let scene = Scene::new();
+    scene.move_remote("waited-for.md");
+    let (result, released, returned) =
+        with_merge_slot_held(&scene, Duration::from_millis(1_000), || {
+            session_write_publish::catch_up_main_within(&scene.project, "att-own", 10_000)
+        });
+    result.expect("the catch-up waits for the held slot instead of answering busy");
+    assert!(
+        returned >= released,
+        "the catch-up returned while the merge slot was held"
+    );
+    assert!(
+        scene.project.join("waited-for.md").exists(),
+        "the main checkout caught up after the wait"
+    );
+    assert_eq!(
+        git(&scene.project, &["rev-parse", "HEAD"]),
+        scene.remote_tip()
+    );
+}
+
 #[test]
 fn land_config_reads_gates_with_and_without_when_and_a_regenerate() {
     let config = json!({"land": {
@@ -370,34 +452,25 @@ fn hold_worktree_admin(scene: &Scene) -> fgos_holder_lock::LockScope<'static> {
     holder
 }
 
-/// The real catch-up against a held worktree-admin lock: released before the budget ends the write catches up and
-/// lands; never released it is Busy naming Git's own code, and the checkout is untouched. (A step of the scene's one
-/// scenario.) Each attempt itself waits 5 s on the lock, so the budgets here are small.
+/// One publisher attempt against a held worktree-admin lock refuses before the target moves.
+/// The socket's head_request proof now owns retry scheduling; this owns the real Git boundary.
 fn a_held_worktree_admin_is_waited_out_or_answered_busy(scene: &Scene) {
     use fgos_run_supervisor::route::CatchUpRefusal;
     let before = git(&scene.project, &["rev-parse", "HEAD"]);
 
     scene.move_remote("busy-never.md");
     let holder = hold_worktree_admin(scene);
-    let result = session_write_publish::catch_up_main_within(
-        &scene.project,
-        "att-own",
-        Duration::from_secs(1),
-    );
+    let publisher = session_write_publish::publisher();
+    let result = (publisher.catch_up)(&scene.project, "att-own");
     let Err(CatchUpRefusal::Busy { code, .. }) = result else {
         panic!("not Busy: {result:?}");
     };
     assert_eq!(code, "worktree-admin-held");
     assert_eq!(git(&scene.project, &["rev-parse", "HEAD"]), before);
 
-    // Released after the first attempt's own wait ran out: the retry catches up.
-    let releaser = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(6));
-        drop(holder);
-    });
-    session_write_publish::catch_up_main_within(&scene.project, "att-own", Duration::from_secs(40))
-        .expect("the catch-up lands once the lock is released");
-    releaser.join().unwrap();
+    drop(holder);
+    (publisher.catch_up)(&scene.project, "att-own")
+        .expect("the next attempt catches up once the lock is released");
     assert_eq!(
         git(&scene.project, &["rev-parse", "HEAD"]),
         scene.remote_tip()
@@ -658,105 +731,4 @@ fn a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(scene: &Sce
     );
     assert!(committed.contains("p-fghij23456"), "{committed}");
     assert!(!committed.contains("p-stray23456"), "{committed}");
-}
-
-/// A virtual clock: `sleep` advances it, so the retry schedule is proven without waiting.
-struct Clock {
-    origin: std::time::Instant,
-    slept: std::cell::RefCell<Vec<Duration>>,
-}
-
-impl Clock {
-    fn new() -> Self {
-        Self {
-            origin: std::time::Instant::now(),
-            slept: Default::default(),
-        }
-    }
-    fn now(&self) -> std::time::Instant {
-        self.origin + self.slept.borrow().iter().sum::<Duration>()
-    }
-}
-
-fn busy(code: &str) -> fgos_run_supervisor::route::CatchUpRefusal {
-    fgos_run_supervisor::route::CatchUpRefusal::Busy {
-        code: code.to_owned(),
-        detail: "pending fetch".to_owned(),
-    }
-}
-
-#[test]
-fn a_catch_up_refused_busy_while_a_writer_is_pending_lands_once_the_writer_settles() {
-    let clock = Clock::new();
-    let mut tries = 0;
-    let result = session_write_publish::retry_busy(
-        Duration::from_secs(45),
-        || {
-            tries += 1;
-            match tries {
-                1 => Err(busy("resource-busy")),
-                2 => Err(busy("merge-slot-busy")),
-                _ => Ok(()),
-            }
-        },
-        |d| clock.slept.borrow_mut().push(d),
-        || clock.now(),
-    );
-    assert_eq!(result, Ok(()));
-    assert_eq!(tries, 3);
-    assert_eq!(
-        *clock.slept.borrow(),
-        [Duration::from_millis(500), Duration::from_millis(1000)],
-        "backoff doubles"
-    );
-}
-
-#[test]
-fn a_catch_up_whose_writer_never_settles_is_busy_naming_the_last_code_inside_the_budget() {
-    let clock = Clock::new();
-    let budget = Duration::from_secs(45);
-    let result = session_write_publish::retry_busy(
-        budget,
-        || Err(busy("resource-busy")),
-        |d| clock.slept.borrow_mut().push(d),
-        || clock.now(),
-    );
-    assert_eq!(
-        result,
-        Err(busy("resource-busy")),
-        "the last Busy is returned"
-    );
-    let waited: Duration = clock.slept.borrow().iter().sum();
-    assert!(waited <= budget, "{waited:?}");
-    assert!(
-        clock
-            .slept
-            .borrow()
-            .iter()
-            .all(|d| *d <= Duration::from_secs(4)),
-        "backoff is capped"
-    );
-}
-
-#[test]
-fn a_catch_up_refusal_that_is_not_busy_is_returned_at_once_not_retried() {
-    use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal};
-    let mut tries = 0;
-    let result = session_write_publish::retry_busy(
-        Duration::from_secs(45),
-        || {
-            tries += 1;
-            Err(CatchUpRefusal::Refused(PublishRefusal {
-                code: "resource-recovery-required".to_owned(),
-                detail: "chain gone".to_owned(),
-            }))
-        },
-        |_| panic!("no pause"),
-        std::time::Instant::now,
-    );
-    assert_eq!(tries, 1);
-    assert!(
-        matches!(result, Err(CatchUpRefusal::Refused(_))),
-        "{result:?}"
-    );
 }
