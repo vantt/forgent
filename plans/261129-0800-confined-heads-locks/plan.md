@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Confined heads never need the owner because of a lock or a read-only state path"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 footprint:
