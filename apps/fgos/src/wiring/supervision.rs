@@ -865,7 +865,14 @@ impl wake::Admission for HostAdmission {
         let path = format!("plans/{}/plan.md", plan.dir);
         let publisher = super::session_write_publish::publisher();
         let actor = writer();
-        (publisher.catch_up)(&main, &actor).map_err(|e| match e {
+        // The merge slot is the first lock a catch-up takes, so an admit held by another land can wait to the
+        // ceiling with nothing else held; the route-owned ticket does not retry it.
+        super::session_write_publish::catch_up_main_within(
+            &main,
+            &actor,
+            fgos_holder_lock::BUSY_CEILING_MS,
+        )
+        .map_err(|e| match e {
             fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
                 "write-branch-ahead".to_owned()
             }
@@ -2828,6 +2835,7 @@ fn run_land(root: &Path, command: &LandCommand) -> Result<Value, CategorisedRefu
         runner: &ShellRunner,
         log_dir: &log_dir,
         wait_ms: 30_000,
+        slot_wait_ms: fgos_holder_lock::BUSY_CEILING_MS,
         backlog_index: Some(BacklogPort {
             classify: &super::portfolio::classify_backlog_ref,
             index: &index,
@@ -2861,7 +2869,14 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
 
     let publisher = super::session_write_publish::publisher();
     let actor = writer();
-    (publisher.catch_up)(&main, &actor).map_err(|e| match e {
+    // The merge slot is the first lock a catch-up takes, so a widen held by another land can wait to the
+    // ceiling with nothing else held; the route-owned ticket does not retry it.
+    super::session_write_publish::catch_up_main_within(
+        &main,
+        &actor,
+        fgos_holder_lock::BUSY_CEILING_MS,
+    )
+    .map_err(|e| match e {
         fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
             refused("write-branch-ahead", "branch is ahead")
         }

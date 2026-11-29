@@ -11,9 +11,10 @@ The first attempt's commit was cut off mid-edit, so every part was re-read. Veri
   The fast path is untouched; `request result` takes no busy flag and is answered at any time, including while a retry runs.
   A panic inside the retry loop, or a failing final ticket write, never leaves the ticket `running`: the loop runs under
   `catch_unwind` and settles `failed` with `verb-failed` (see Review fixes 3).
-- The session write publish busy budget (`BUSY_BUDGET`, `BUSY_ATTEMPT_WAIT_MS`, backoff constants, `retry_busy`,
-  `catch_up_main_within`) is gone; the publisher makes one attempt. The `write-busy` code is gone from the contract,
-  the contract-code test and the code comment.
+- The session write publish busy budget (`BUSY_BUDGET`, `BUSY_ATTEMPT_WAIT_MS`, backoff constants, `retry_busy`)
+  is gone; the publisher makes one attempt. The old `catch_up_main_within` (a retrying catch-up) went with it; the
+  name is reused by the blocking review fix below for the one-attempt catch-up that takes its merge-slot bound as an
+  argument. The `write-busy` code is gone from the contract, the contract-code test and the code comment.
 
 ## Per verb: where lock-busy is emitted, and whether it is retried
 
@@ -128,4 +129,59 @@ relative, numeric and empty root (each builds a server). The contract and spec d
 ## Concerns
 
 - The holder-lock failure above needs a rerun with `env -u FGOS_STATE_ROOT`.
-- `fgos land` and `supervisor widen` are not covered by the head-ticket retry; their pre-effect proof was read from code only.
+- `supervisor widen`'s catch-up now waits to the ceiling for the merge slot, but its pre-effect proof is still read
+  from code only: the widen route's own ticket runs the verb once, and no test places a holder between the widen's
+  catch-up and its write.
+
+## Blocking review fixes
+
+A review found two blocking gaps against acceptance criterion 2 (a head's lock wait may reach `BUSY_CEILING_MS`),
+both fixed here.
+
+1. **A land's merge-slot wait is now the ceiling, not 30 s.** `LandPorts` (`packages/supervision/rust/src/land.rs`)
+   gained `slot_wait_ms`: "bound on waiting for the target's merge slot where it is the first lock the land takes and
+   nothing else is held". It is used at exactly those first-lock sites — `catch_up`'s slot, `prepare_land` in
+   `Lander::prepare`, and `land_paths`'s slot. `wait_ms` keeps its old job, bounding the main-checkout wait inside
+   `publish_land`, so a land that already holds the slot never holds it longer than before, and an earlier land whose
+   gates run for minutes no longer makes a second land answer `merge-slot-busy` after 30 s. `fgos land` in
+   `apps/fgos/src/wiring/supervision.rs` sets `slot_wait_ms = fgos_holder_lock::BUSY_CEILING_MS` and keeps
+   `wait_ms = 30_000`. Every other constructor states it: `apps/fgos/src/wiring/session_write_publish.rs` (catch-up and
+   publish) and the `ports()` helper of `packages/supervision/rust/tests/land.rs`, whose fixture passes its one bound
+   for both fields so a test asking for no wait still takes the slot without waiting.
+   `docs/platform/run-supervisor/spec.md`'s 2026-11-29 decision entry now records that a land, from a head or a person,
+   waits up to the ceiling for the merge slot at its start.
+
+2. **`catch_up_main_within` is back, as a one-attempt catch-up with an explicit bound.** The review found that
+   `run_widen` and `HostAdmission::admit` call `publisher.catch_up` and, with the publisher at wait 0, failed
+   `merge-slot-busy` at once with no wait at all. `pub fn catch_up_main_within(root, writer, slot_wait_ms)` in
+   `apps/fgos/src/wiring/session_write_publish.rs` builds the land's ports with the caller's merge-slot bound and
+   `wait_ms = 30_000` for the main checkout. `publisher()`'s `catch_up` — the head `session write` fast path, whose
+   detached ticket owns the long wait — goes through it with a 5 s slot wait, so brief contention still answers
+   synchronously and a longer hold opens a ticket as before. `run_widen` and `HostAdmission::admit` call
+   `catch_up_main_within(.., fgos_holder_lock::BUSY_CEILING_MS)` directly: the merge slot is the first lock a catch-up
+   takes, so the long wait holds nothing else. The `WritePublisher` type in `packages/run-supervisor` is unchanged; the
+   function is reached from the wiring, not through the port.
+
+Owning proof for (2): `a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_released` in
+`apps/fgos/tests/session_write_publish.rs`, which reaches `catch_up_main_within` because that test target compiles
+`../src/wiring/session_write_publish.rs` from source (the same way the rest of the file does). It holds
+`refs/heads/trunk`'s merge slot on another thread for 1 s, calls `catch_up_main_within` with a 10 s wait, and asserts
+`Ok`, that the call returned no earlier than the release, and that the main checkout caught up to the remote. Run with
+wait 0 the same test fails `Busy { code: "merge-slot-busy", waited_ms=0 }` (checked by hand before restoring the
+bound), so it fails on the behaviour it names rather than on the fixture. It runs in its own process like the
+read-only-state-root test: the scene sets process-wide state.
+
+Fix (1) is wiring of a bound to proven git behaviour (`acquire_merge_slot` / `prepare_land` waiting `wait_ms`,
+`merge-slot-busy` on timeout) and has no separate proof of its own. The `fgos land` route keeps its route-owned
+ticket, which runs the verb once, so `fgos land` is no longer *retried* at all — it now waits at the slot instead,
+which is why the Concerns line about land not being covered by the ticket is gone.
+
+### Verify after the blocking review fixes
+
+| command | result |
+|---|---|
+| `cargo test -p fgos-supervision --test land` | 91 passed |
+| `cargo test -p fgos-git --test land` | 24 passed |
+| `cargo test -p fgos --test session_write_publish` | 5 passed (one new test) |
+| `cargo test -p fgos-run-supervisor --test head_request` | 71 passed |
+| `cargo build -p fgos` | finished, no errors |

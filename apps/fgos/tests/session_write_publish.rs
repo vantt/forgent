@@ -311,6 +311,88 @@ fn a_write_with_a_read_only_prepared_state_root_probes_git_and_publishes() {
     drop(restore);
 }
 
+/// Holds the project's merge slot for `refs/heads/trunk`, as a running land does through its gates, for `hold`.
+/// Returns the act's result with the instant the slot was released and the instant the act returned.
+fn with_merge_slot_held<T>(
+    scene: &Scene,
+    hold: Duration,
+    act: impl FnOnce() -> T,
+) -> (T, std::time::Instant, std::time::Instant) {
+    use std::sync::mpsc::channel;
+    use std::time::Instant;
+    let (held_tx, held_rx) = channel();
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let (driver, repo) = fgos_git::GitDriver::open_at(&scene.project)
+                .unwrap()
+                .expect("the scene is a repository");
+            let dest = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+            let slot = driver.acquire_merge_slot(&repo, &dest, 5_000).unwrap();
+            held_tx.send(()).unwrap();
+            std::thread::sleep(hold);
+            let released = Instant::now();
+            drop(slot);
+            released
+        });
+        held_rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the helper took the merge slot");
+        let result = act();
+        let returned = Instant::now();
+        (result, holder.join().unwrap(), returned)
+    })
+}
+
+/// A catch-up whose merge slot another land holds briefly waits for it and succeeds once it is released, so a write
+/// is not refused for contention that ends inside its wait. Runs in its own process: the scene sets process-wide
+/// state, so a second scene in the same binary would race the first.
+#[test]
+fn a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_released() {
+    const CHILD: &str = "FGOS_TEST_CATCH_UP_SLOT_WAIT";
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_released",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+    let scene = Scene::new();
+    scene.move_remote("waited-for.md");
+    let (result, released, returned) =
+        with_merge_slot_held(&scene, Duration::from_millis(1_000), || {
+            session_write_publish::catch_up_main_within(&scene.project, "att-own", 10_000)
+        });
+    result.expect("the catch-up waits for the held slot instead of answering busy");
+    assert!(
+        returned >= released,
+        "the catch-up returned while the merge slot was held"
+    );
+    assert!(
+        scene.project.join("waited-for.md").exists(),
+        "the main checkout caught up after the wait"
+    );
+    assert_eq!(
+        git(&scene.project, &["rev-parse", "HEAD"]),
+        scene.remote_tip()
+    );
+}
+
 #[test]
 fn land_config_reads_gates_with_and_without_when_and_a_regenerate() {
     let config = json!({"land": {

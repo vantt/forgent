@@ -30,8 +30,12 @@ use serde_json::Value;
 
 /// The remote a land publishes to; the same one the sequence counters use.
 const REMOTE: &str = "origin";
-/// How long the land waits for the target's merge slot and the main checkout.
+/// How long the land waits for the main checkout while it holds the merge slot, and for the merge slot itself in the
+/// publish step (whose busy refusal is not retried by a ticket).
 const WAIT_MS: u64 = 30_000;
+/// How long a head's `session write` catch-up waits for a merge slot held by another land before it answers
+/// `lock-busy`: brief contention still answers synchronously, and the head's ticket owns the long wait.
+const CATCH_UP_SLOT_WAIT_MS: u64 = 5_000;
 /// Status entries per page (the Git door's own bound) and pages read at most: a checkout with more changed paths than
 /// this is not a checkout to write into.
 const STATUS_PAGE: usize = 4096;
@@ -40,7 +44,9 @@ const MAX_STATUS_PAGES: usize = 25;
 /// The publisher the composition root hands the supervisor route.
 pub fn publisher() -> WritePublisher {
     WritePublisher {
-        catch_up: std::sync::Arc::new(catch_up_main),
+        catch_up: std::sync::Arc::new(|root, writer| {
+            catch_up_main_within(root, writer, CATCH_UP_SLOT_WAIT_MS)
+        }),
         path_clean: std::sync::Arc::new(path_clean),
         path_oid: std::sync::Arc::new(path_oid),
         publish: std::sync::Arc::new(publish),
@@ -334,9 +340,14 @@ fn grant(checkout: &Checkout) -> Result<RemoteGrant, PublishRefusal> {
     })
 }
 
-/// One catch-up attempt before the write. Busy returns to the supervisor's ticket wait;
-/// the publisher owns no second retry budget.
-fn catch_up_main(root: &Path, writer: &str) -> Result<(), CatchUpRefusal> {
+/// One catch-up attempt before the write, waiting up to `slot_wait_ms` for the target's merge slot. The merge slot is
+/// the first lock a catch-up takes and nothing else is held while it waits, so a caller that is not retried by a ticket
+/// may pass the full `BUSY_CEILING_MS`. Busy returns to the caller: the publisher owns no retry budget.
+pub fn catch_up_main_within(
+    root: &Path,
+    writer: &str,
+    slot_wait_ms: u64,
+) -> Result<(), CatchUpRefusal> {
     let checkout = open(root).map_err(CatchUpRefusal::Refused)?;
     let target = checked_out_branch(&checkout).map_err(CatchUpRefusal::Refused)?;
     let grant = grant(&checkout).map_err(CatchUpRefusal::Refused)?;
@@ -348,7 +359,8 @@ fn catch_up_main(root: &Path, writer: &str) -> Result<(), CatchUpRefusal> {
         operation_id: &operation_id,
         runner: &ShellRunner,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
-        wait_ms: 0,
+        wait_ms: WAIT_MS,
+        slot_wait_ms,
         backlog_index: None,
         worktree_removal: None,
     };
@@ -423,6 +435,7 @@ fn publish(root: &Path, path: &str, role: &str, writer: &str) -> Result<String, 
         runner: &ShellRunner,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
         wait_ms: WAIT_MS,
+        slot_wait_ms: WAIT_MS,
         backlog_index: Some(BacklogPort {
             classify: &portfolio::classify_backlog_ref,
             index: &index,
