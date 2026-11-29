@@ -1,6 +1,6 @@
 //! The verbs: `ask`, `answer`, `ack`, `cancel`, `list` and `show`. Each runs over the ports (the log and the
-//! caller), refuses by name, and keeps the per-machine view `.fgos/cache/questions.json` current: after every
-//! write and after every read of the stream.
+//! caller), refuses by name, and refreshes the per-machine view `.fgos/cache/questions.json` only after
+//! writes. Reads render the stream's fold without changing any file.
 
 use crate::caller::{Caller, CallerSource};
 use crate::notifier::{Notifier, OwnerMailbox};
@@ -560,7 +560,7 @@ impl Questions<'_> {
             .cloned()
             .collect();
         Ok(Done {
-            warning: self.refresh_view(&fold),
+            warning: None,
             value: Listing {
                 needs_you,
                 questions,
@@ -574,7 +574,7 @@ impl Questions<'_> {
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?.clone();
         Ok(Done {
-            warning: self.refresh_view(&fold),
+            warning: None,
             value: question,
         })
     }

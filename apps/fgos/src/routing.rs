@@ -658,6 +658,9 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
         ("git", Some("recover")) | ("dispatch", Some("probe-account")) => head_socket,
         // A head's mail goes through its window so the table limits the recipient of a lead or planner.
         ("mailbox", Some("send" | "inbox")) => head_socket,
+        // A head's plain `answer`, `session list` and `questions show` have no local route inside the cage: the
+        // table decides them (the secretary has no `answer` row, so it is asked or denied there, never run here).
+        ("answer", _) | ("session", Some("list")) | ("questions", Some("show")) => head_socket,
         // Only the delivered-to form is a row of the table; any other `worktree remove` keeps its local route.
         ("worktree", Some("remove")) => head_socket && call.flags().flag("delivered-to").is_some(),
         _ => false,
@@ -1370,8 +1373,18 @@ mod confined_tests {
                 "{words:?}"
             );
         }
-        for sub in ["ask", "ack", "cancel", "answer", "show"] {
+        for sub in ["ask", "ack", "cancel", "answer"] {
             assert!(confined(&["questions", sub, "q1"]).is_none(), "{sub}");
+        }
+        // The verbs a head's table rows decide reach the window; a worker without a socket keeps its route.
+        for words in [
+            &["questions", "show", "q1"][..],
+            &["session", "list"][..],
+            &["answer", "q1", "text"][..],
+        ] {
+            assert_eq!(built(words).args, json!({ "argv": words }), "{words:?}");
+            let os: Vec<OsString> = words.iter().map(OsString::from).collect();
+            assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
         }
     }
 
