@@ -32,6 +32,7 @@ footprint:
   - changelog.d/261129-0800-catch-up-settles-dead-writer-land.md
   - changelog.d/261129-0800-land-frees-retained-candidates.md
   - changelog.d/261129-0800-upgrade-from-local-keeps-pin.md
+  - apps/fgctl/tests/git_wal_activation_gate.rs
 source:
   - plans/discussions/ds-ikrebviq4h-landing-load-dirty-main/DISCUSSION.md
   - p-oq4hnkqyai
@@ -126,7 +127,7 @@ test script (`scripts/test-select-mutate.mjs`) and adds no decision, module, ver
 | 6 | [One mutation checkout](phase-06-one-mutation-checkout.md) | - | scripts/test-select-mutate.mjs, test/scripts/test-select-mutate.test.mjs | 1 | done |
 | 2 | [Catch-up settles a dead writer's pending Land](phase-02-dead-writer-pending-settled.md) | 1, 4 | packages/git/rust/src/land.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, packages/git/rust/tests/land_push_catch_up.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, docs/platform/git/spec.md, changelog.d/261129-0800-catch-up-settles-dead-writer-land.md | 2 | done |
 | 3 | [Next land frees retained chains](phase-03-retained-frees-retried.md) | 2 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/rust/src/incidents.rs, packages/git/rust/src/land.rs, packages/git/rust/src/recovery.rs, apps/fgos/src/wiring/supervision.rs, docs/platform/git/spec.md, docs/platform/supervision/spec.md, changelog.d/261129-0800-land-frees-retained-candidates.md, plans/261129-0800-landing-load-dirty-main/reports/f18-retained-land-chains.md | 3 | done |
-| 7 | [Integrate, gate and release](phase-07-integrate-release.md) | 1, 2, 3, 4, 5, 6 | plans/261129-0800-landing-load-dirty-main/reports/integration.md | 4 | draft |
+| 7 | [Integrate, gate and release](phase-07-integrate-release.md) | 1, 2, 3, 4, 5, 6 | plans/261129-0800-landing-load-dirty-main/reports/integration.md, `apps/fgctl/tests/git_wal_activation_gate.rs` | 4 | draft |
 
 Phase ids follow the discussion's task order (§7); waves set the run order. The discussion forbids running the four
 land items as parallel phases on `packages/git/rust/src/land.rs` and `packages/supervision/rust/src/land.rs`: phase 1
