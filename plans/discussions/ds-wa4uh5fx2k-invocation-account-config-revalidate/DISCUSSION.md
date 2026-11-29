@@ -3,7 +3,6 @@ id: ds-wa4uh5fx2k
 title: "Revalidate the invocation and account config plan"
 status: settled
 source:
-  - plan:261117-0833-standardize-invocation-and-account-config
   - p-w7ycay7zhm
 created: 2026-11-29
 ---
