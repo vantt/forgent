@@ -77,7 +77,7 @@
     },
     "questions cancel": {
       "args": { "id": "string, required", "reason": "string, required by the use case" },
-      "does": "as questions ask: cancels the head's own open question",
+      "does": "as questions ask: cancels an open or answered question the head may close: its own, its role's, or any as supervisor or secretary",
       "data": "{id, state: cancelled}",
       "identity": "held",
       "rule": "same refusals as questions ack"
