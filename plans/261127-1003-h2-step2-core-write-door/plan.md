@@ -255,8 +255,8 @@ Capability: phases 1, 2, 4 and 7 are `code:implement`; phase 3 is `code:implemen
 
 ## Owner questions
 
-Open: q-iwoehdmzfj (withdrawing the draft plan, phase 5 step 4); the pre-commit gate refuses any staged legacy plan
-without a `contract: plan-v1` marker. Answered 2026-11-28: q-fzcovlnz5u = A, the H1 plan's 12.1 link is dropped from
+Answered 2026-11-30: q-iwoehdmzfj = leave the draft unchanged (phase 5 step 4 is dropped; the pre-commit gate refuses
+any staged legacy plan without a `contract: plan-v1` marker). Answered 2026-11-28: q-fzcovlnz5u = A, the H1 plan's 12.1 link is dropped from
 criterion 5, which q-lb3rw5lo4u also asked about; the p03x edit is not needed.
 
 Earlier: none open. The owner set the plan going on 2026-11-27 without waiting for the plans that share files (see the

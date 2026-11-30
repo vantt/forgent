@@ -40,6 +40,8 @@ and the locate row's "writer's decision" cell).
    its search missed; `fgos knowledge attest` records the locate result and how each mention was handled.
 4. Old draft plan: set `status: withdrawn`, with one line saying it is replaced by
    `plans/261127-1003-h2-step2-core-write-door/plan.md` (its phases 1–2 landed as `4a731ffa9` and `26d61be01`).
+   Owner, q-iwoehdmzfj, 2026-11-30: leave the draft unchanged. The pre-commit plan contract gate refuses any staged
+   legacy plan, and the backlog row and this plan already name this plan as the carrier, so this step is not done.
 5. Backlog: link the item file's notes and its row's plan column to this plan. Its status becomes done in phase 6,
    after the measurement.
 6. Land through `fgos land`. Ask the landing lane for a release build and activation, because phase 6 needs the
