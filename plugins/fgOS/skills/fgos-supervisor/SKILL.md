@@ -118,7 +118,13 @@ whole answer to `plan-no-progress`.
 ## Done plans
 
 Close a `done` plan with one board line (plan program board rules in AGENTS.md) and a backlog update, landed with
-`fgos land --paths` (write a row with `fgos session write <path> < row.md`, the path from `fgos convention path --kind backlog-item --slug <id>-<slug>`, the row carrying the backlog item frontmatter or refused `write-item-invalid`; the land door regenerates `plans/backlog.md`, never edit the index). The wake close step already stops an idle lead of a `done` plan, under either role shape (`head:lead-*` or `lead:<LANE>`); it leaves a busy or unknown lead and a lane session that still leads another plan. Stop by hand only what it left: a lead that was busy at the wake (`fgos session stop lead --name <headName> --reason "plan done"`). A lead started by hand has no run supervisor, so `session stop --role lead:<LANE>` answers `no-supervisor` (the wake records `stop-failed`); close that one by hand.
+`fgos land --paths`. A backlog row is created with `fgos backlog add --input -` (spec §4.3): one JSON object on stdin
+carrying `title`, `why`, `doneWhen`, `notes`, `area` and `priority`; the door mints the id, stamps `created` and
+`createdBy` from your own Identity and lands the row with the regenerated `plans/backlog.md` in one commit. A refusal
+names its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `priority-owner-only`,
+`near-duplicate` naming the row, `caller-unresolved`); a search that cannot run keeps the row and warns
+`dup-check-skipped`. `fgos session write` on `plans/backlog/*` is for editing a row that already exists, never for
+opening one, and the land door regenerates the index, so never edit the index. The wake close step already stops an idle lead of a `done` plan, under either role shape (`head:lead-*` or `lead:<LANE>`); it leaves a busy or unknown lead and a lane session that still leads another plan. Stop by hand only what it left: a lead that was busy at the wake (`fgos session stop lead --name <headName> --reason "plan done"`). A lead started by hand has no run supervisor, so `session stop --role lead:<LANE>` answers `no-supervisor` (the wake records `stop-failed`); close that one by hand.
 
 ## Release
 
@@ -142,6 +148,17 @@ You do not start planners for settled discussions. A settled discussion with no 
 the keeper computes each tick from the trunk, and the keeper starts its one planner; a `discussion-settled` event in
 the queue is only a report, closed with `fgos supervisor handled`. The wake close step stops that planner, when idle,
 once its plan has landed as `draft` or `ready`; stop it by hand only if the step left it (it was busy at the wake).
+
+When you do start one by hand, `fgos session start planner` claims the discussion on origin before anything is placed
+(supervision spec §1.2), and so does a rotation successor of that planner; a refusal places no session at all:
+
+- `held-other-machine:<host>`: another machine holds this discussion. Start nothing here, and record the holder in
+  your wake report.
+- `held-claimed:<planner>`: this machine holds it under another planner name. Never take the claim over: raise it
+  once with `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason "claimed by <planner>: <what you saw>"`
+  and mark the event handled only after it is answered.
+- A claim whose planner is gone is the same case: the claim stays, it is raised once the same way, and a person changes
+  `host`. `claimed` and `ours` are the only answers that mean a planner may run.
 
 ## Answered owner question
 
@@ -193,8 +210,8 @@ past `secretary.help.staleMinutes` makes the secretary take the work over.
 
 ## Never
 
-- Edit portfolio files outside `fgos land --paths` and `fgos session write`; land a branch; review a diff; type into a pane
-  of a session no event names as stuck.
+- Edit portfolio files outside `fgos land --paths`, `fgos session write` and `fgos backlog add` (which opens a row and
+  nothing else); land a branch; review a diff; type into a pane of a session no event names as stuck.
 - Ask the owner except through `fgos questions ask`, in the five-part form of `core/skills/_shared/owner-communication.md#decision-question`,
   batched (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2),
   only after its three questions.
@@ -205,4 +222,5 @@ past `secretary.help.staleMinutes` makes the secretary take the work over.
 
 In the status-report shape of `../_shared/owner-communication.md`. Put the full report in a file named with `fgos convention path --kind report`.
 Do not land a wake report on main: Rule: writes-to-main (in AGENTS.md; set in .fgos/instructions/effective/rules.json). Record what you
-learned that will repeat as a backlog row, never only in a report.
+learned that will repeat as a backlog row, never only in a report. Open that row yourself with `fgos backlog add`; mail
+the secretary only for a row that needs the owner's own wording.
