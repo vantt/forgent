@@ -355,16 +355,26 @@
     {
       "cfg": {
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         }
       },
       "id": "cc",
       "result": {
         "executorId": "cc",
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         },
         "configured": true,
         "bindingSource": "default"
@@ -373,19 +383,42 @@
     {
       "cfg": {
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         }
       },
-      "id": "cc-cli",
+      "id": "i",
       "result": {
-        "executorId": "cc-cli",
+        "executorId": "i",
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         },
         "configured": true,
         "bindingSource": "default"
+      }
+    },
+    {
+      "cfg": {
+        "executor": {
+          "command": "codex"
+        }
+      },
+      "id": "codex-cli",
+      "result": {
+        "executorId": null,
+        "configured": false,
+        "bindingSource": null
       }
     }
   ],

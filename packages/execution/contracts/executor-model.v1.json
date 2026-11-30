@@ -319,6 +319,13 @@
    "expect": {"error":{"name":"RunnerConfigError","message":"preferExecutor \"ghost\" is not a registered executor (runnerConfig.executors has no such entry)."}}
   },
   {
+   "name": "governance: an unregistered <program>-cli pin is refused as unregistered, never taken for the default executor",
+   "fact": "governance",
+   "runner": {"executor":{"command":"codex"},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
+   "args": {"primaryExecutor":"codex-cli","options":{"disallowedProviders":["openai"]}},
+   "expect": {"error":{"name":"RunnerConfigError","message":"preferExecutor \"codex-cli\" is not a registered executor (runnerConfig.executors has no such entry)."}}
+  },
+  {
    "name": "governance: the implicit default executor is allowed without an entry",
    "fact": "governance",
    "runner": {"executor":{"command":"codex"},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},

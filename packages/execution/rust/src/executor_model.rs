@@ -350,14 +350,13 @@ pub(crate) fn executor_family(runner: &Value, id: &str) -> String {
     family_of(FamilySource::Entry(entry), command)
 }
 
-/// Whether the legacy default executor answers to `id`: by its own command, by the command or id of its first
-/// invocation, or by the id of the invocation it mounts (its program's `<program>-cli`, `default-cli` when it names
-/// no command).
+/// Whether the legacy default executor answers to `id`: by its own command, or by the command or id of its
+/// first invocation.
 fn names_default_executor(default: &Value, id: &str) -> bool {
-    let names = |inv: &Value| str_of(inv, "command") == Some(id) || str_of(inv, "id") == Some(id);
+    let first = array_of(default, "invocations").first();
     str_of(default, "command") == Some(id)
-        || array_of(default, "invocations").first().is_some_and(names)
-        || invocation_of_default(default).is_some_and(|inv| names(&inv))
+        || first
+            .is_some_and(|inv| str_of(inv, "command") == Some(id) || str_of(inv, "id") == Some(id))
 }
 
 // ---- lookup ----------------------------------------------------------------------------------------------
