@@ -1185,15 +1185,17 @@ fn refused(plan: Value, assignment: &Value, options: ExecuteOptions) -> (Execute
 }
 
 #[test]
-fn a_direct_run_launches_claude_with_the_legacy_default_executor_layered_onto_the_registry() {
+fn a_direct_run_mounts_the_default_executor_as_the_entrys_first_cli_invocation() {
     // The project's legacy default `executor` runs the same program as the registry's `claude` entry, and the seat
-    // is bound to `claude`: the launch fields the loop hands its ports are the default's, layered over the entry.
+    // is bound to `claude`, which has no cli invocation of its own: the launch fields the loop hands its ports are
+    // the default's, mounted as the entry's first invocation; the entry keeps its other fields and carries no
+    // launch key itself.
     let root = scratch("default-executor");
     let ports = refusal_ports(
         json!({ "mechanism": "unavailable", "blockedReason": "stop after the decision", "policy": {} }),
         json!({
             "executor": { "command": "claude", "args": ["--print", "--from-default"] },
-            "executors": { "claude": { "kind": "agent", "command": "claude", "args": ["--from-registry"] } },
+            "executors": { "claude": { "kind": "agent" } },
         }),
         &root,
     );
@@ -1227,11 +1229,16 @@ fn a_direct_run_launches_claude_with_the_legacy_default_executor_layered_onto_th
         json!(["--print", "--from-default"]),
         "{claude}"
     );
+    let entry = &cfg["executors"]["claude"];
     assert_eq!(
-        claude["kind"],
+        entry["kind"],
         json!("agent"),
         "the entry keeps its own other fields"
     );
+    assert_eq!(entry["invocations"][0]["id"], json!("claude-cli"));
+    for key in ["command", "args", "adapter", "env"] {
+        assert!(entry.get(key).is_none(), "the entry carries no {key}");
+    }
 }
 
 #[test]
