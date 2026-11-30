@@ -224,8 +224,11 @@ pub fn resolve_executor_config(
         .and_then(Value::as_str)
         .or(resolved_agent_type)
         .filter(|t| !t.is_empty());
-    let via_agent_type =
-        cli_invocation.is_none() && effective_agent_type.is_some() && default_invocation.is_some();
+    let own_launch = entry.is_some_and(|e| truthy(e.get("adapter")) || truthy(e.get("command")));
+    let via_agent_type = cli_invocation.is_none()
+        && !own_launch
+        && effective_agent_type.is_some()
+        && default_invocation.is_some();
 
     let by_executor: Option<Value> = if let Some(invocation) = cli_invocation {
         Some(invocation_block(

@@ -192,11 +192,14 @@ fn invocation_of_default(default: &Value) -> Option<Value> {
 }
 
 /// Mounts the legacy default `runner.executor` onto the executor registry as one invocation (see
-/// [`default_invocation`]), first in the `invocations` of the entries it fills: `claude` and the entry named by its
+/// [`default_invocation`]) in the `invocations` of the entries it fills: `claude` and the entry named by its
 /// command. When it runs the same program as an entry (its command's basename equals the executor id) that entry
-/// keeps its own invocations, supports and the rest, and an own invocation with the mounted one's id gives way to
-/// it; for another program the entry is just the mounted invocation. No entry carries `command`, `args`, `adapter`
-/// or `env`. `decide` applies this to the config it reads; `explain` does not.
+/// keeps its own invocations, supports and the rest; an own invocation is never replaced. The mount goes first
+/// only when the entry has no cli invocation of its own, so the default is what a run takes; when the entry has
+/// one, the mount goes last (and is skipped when an own invocation already has its id), so the entry's own
+/// `<program>-cli` keeps its launch, `credentialStore`, `confinement` and `env`. For another program the entry is
+/// just the mounted invocation. No entry carries `command`, `args`, `adapter` or `env`. `decide` applies this to
+/// the config it reads; `explain` does not.
 pub fn with_default_executor(runner: &Value) -> Value {
     let mut config = runner.clone();
     let (Some(invocation), Some(section)) = (default_invocation(runner), config.as_object_mut())
@@ -228,14 +231,17 @@ pub fn with_default_executor(runner: &Value) -> Value {
             Map::new()
         };
         let mounted_id = str_of(&invocation, "id");
-        let own = entry
-            .get("invocations")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|inv| str_of(inv, "id") != mounted_id)
-            .cloned();
-        let invocations: Vec<Value> = std::iter::once(invocation.clone()).chain(own).collect();
+        let mut invocations = array_of(&Value::Object(entry.clone()), "invocations").to_vec();
+        if !invocations
+            .iter()
+            .any(|inv| str_of(inv, "id") == mounted_id)
+        {
+            if first_cli_invocation(&Value::Object(entry.clone())).is_some() {
+                invocations.push(invocation.clone());
+            } else {
+                invocations.insert(0, invocation.clone());
+            }
+        }
         entry.insert("invocations".into(), Value::Array(invocations));
         executors.insert(id.to_string(), Value::Object(entry));
     }
@@ -332,10 +338,8 @@ pub(crate) fn executor_family(runner: &Value, id: &str) -> String {
 /// Whether the legacy default executor answers to `id`: by its own command, or by the command or id of its
 /// first invocation.
 fn names_default_executor(default: &Value, id: &str) -> bool {
-    let first = array_of(default, "invocations").first();
-    default_command_named(default).as_deref() == Some(id)
-        || first
-            .is_some_and(|inv| str_of(inv, "command") == Some(id) || str_of(inv, "id") == Some(id))
+    invocation_of_default(default)
+        .is_some_and(|inv| str_of(&inv, "command") == Some(id) || str_of(&inv, "id") == Some(id))
 }
 
 // ---- lookup ----------------------------------------------------------------------------------------------
