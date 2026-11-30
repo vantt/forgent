@@ -144,10 +144,11 @@ fn invocation_block(invocation: &Value, provider: Option<&Value>, env: Option<&V
     Value::Object(block)
 }
 
-/// Resolves which executor block applies for `executor_id` and gates its egress. Precedence: the registry entry
-/// that declares its own `command`/`adapter`, its cli invocation (the named one, else the first), the default
-/// executor's cli invocation, an `agentType`-only entry built over the default executor, then the default
-/// executor itself. A resolved block that leaves the Claude ecosystem needs `allowCrossProvider: true`.
+/// Resolves which executor block applies for `executor_id` and gates its egress. Precedence: the entry's cli
+/// invocation (the named one, else the first), an `agentType`-only entry built over the default executor's mounted
+/// `<program>-cli` invocation (`default_invocation`), then that mounted invocation itself; the launch fields come
+/// from the invocation in every case. A resolved block that leaves the Claude ecosystem needs
+/// `allowCrossProvider: true`.
 pub fn resolve_executor_config(
     runner: &Value,
     executor_id: Option<&str>,

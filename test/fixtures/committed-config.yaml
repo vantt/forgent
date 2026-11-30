@@ -14,7 +14,7 @@ herdrOrchestrator:
 # flagship: judgment, design, critique; self-check: is the result an opinion or a design?; e.g. review, red-team, solution design, panel synthesis
 # frontier: the costliest decisions; self-check: hard to reverse, costly if wrong?; e.g. architecture lock-in, final synthesis of an important council
 runner:
-  # @fgos:doc The default executor a run spawns when no capability names one; detected from PATH when the project names none. At run time it is mounted as one cli invocation, <program>-cli, first in the invocations of the claude entry and of the entry named by its command.
+  # @fgos:doc The default executor a run spawns when no capability names one; detected from PATH when the project names none. At run time it is mounted into the executor registry as one cli invocation, <program>-cli, in the invocations of the claude entry and of the entry named by its command: first when that entry has no cli invocation of its own, last when it has one, and skipped when an own invocation already has its id; no entry field carries launch data.
   executor:
     # @fgos:doc The program to spawn.
     # @fgos:why [9548be33-0b94-4fe0-b02c-5d5eb0240a61] [migrate] carried over from config.json, reason never recorded
