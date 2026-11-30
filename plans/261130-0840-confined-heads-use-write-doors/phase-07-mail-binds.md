@@ -1,5 +1,7 @@
 # Phase 7 — Drop writable mailbox binds (gated)
 
+Parked: plan 261124-1853 (confinement to Rust) is draft; this phase edits its footprint and runs only after it is `done` (D3, its rule R6); lifts: plans/261124-1853-confinement-to-rust
+
 Criterion 9 `[debt-ok]`, decision D3. Capability: `code:implement`.
 
 ## Gate
