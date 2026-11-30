@@ -54,6 +54,72 @@ pub fn publisher() -> WritePublisher {
     }
 }
 
+/// Edits one tracked file of the main checkout and publishes it to origin, or undoes the edit: catch up under the
+/// merge slot (30 s, because a confined caller's request is killed after 60 s), refuse a dirty path or a symlink
+/// anywhere along it, read the file, let `edit` turn what it holds into the bytes to publish, write them durably,
+/// land that one path as `role`, and on a refusal restore the original bytes (only while they are still our
+/// uncommitted edit) and catch up again so this checkout reads the winner of a lost race. Every refusal is one code.
+///
+/// `wait_ms` bounds every lock wait of the edit (the catch-up's merge slot and checkout waits, the land's, and the
+/// catch-up after a refusal), so a caller whose request is killed at a deadline sizes the budget to fit. A wait that
+/// runs out is an ordinary refusal and takes the same restore path. `edit` answers `Ok(None)` when the file already
+/// says what it should: nothing is written or published and the call returns `Ok(false)`; `Ok(true)` means the edit
+/// reached origin.
+pub fn publish_edit(
+    main: &Path,
+    path: &str,
+    role: &str,
+    actor: &str,
+    wait_ms: u64,
+    edit: impl FnOnce(&str) -> Result<Option<String>, String>,
+) -> Result<bool, String> {
+    catch_up_within(main, actor, wait_ms, wait_ms).map_err(|e| match e {
+        CatchUpRefusal::BranchAhead(_) => "write-branch-ahead".to_owned(),
+        CatchUpRefusal::Busy { code, .. } => code,
+        CatchUpRefusal::Refused(why) => why.code,
+    })?;
+    if !path_clean(main, path).map_err(|e| e.code)? {
+        return Err("admission-path-dirty".to_owned());
+    }
+    // A git tree may name symlinks; never follow one into a different directory at write time.
+    let mut walked = main.to_path_buf();
+    for part in path.split('/') {
+        walked.push(part);
+        if std::fs::symlink_metadata(&walked)
+            .map_err(|_| "admission-path-unreadable")?
+            .file_type()
+            .is_symlink()
+        {
+            return Err("admission-path-symlink".to_owned());
+        }
+    }
+    let original =
+        std::fs::read_to_string(&walked).map_err(|_| "admission-path-unreadable".to_owned())?;
+    let Some(edited) = edit(&original)? else {
+        return Ok(false);
+    };
+    let dir = walked.parent().ok_or("admission-path-unreadable")?;
+    let name = walked
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("admission-path-unreadable")?;
+    fgos_durable_file::replace_durably(dir, name, edited.as_bytes())
+        .map_err(|_| "admission-write-failed")?;
+    if let Err(why) = publish_within(main, path, role, actor, wait_ms) {
+        if path_clean(main, path).is_ok_and(|clean| !clean)
+            && std::fs::read_to_string(&walked).is_ok_and(|text| text == edited)
+        {
+            fgos_durable_file::replace_durably(dir, name, original.as_bytes())
+                .map_err(|_| format!("{}:admission-restore-failed", why.code))?;
+        }
+        // A push that lost the race leaves this trunk behind origin: pull it now, so this checkout reads the
+        // winner's bytes. Best effort; the next catch-up retries a failure.
+        let _ = catch_up_within(main, actor, wait_ms, wait_ms.min(CATCH_UP_SLOT_WAIT_MS));
+        return Err(why.code);
+    }
+    Ok(true)
+}
+
 /// Commits exactly `paths` of the linked worktree `checkout` on its checked-out branch with `message`, as `writer`:
 /// one ScopedCommit over the literal paths. Nothing is fetched or pushed and no merge slot is taken. A commit that
 /// changes nothing is refused `save-nothing-to-commit`.
@@ -348,6 +414,16 @@ pub fn catch_up_main_within(
     writer: &str,
     slot_wait_ms: u64,
 ) -> Result<(), CatchUpRefusal> {
+    catch_up_within(root, writer, WAIT_MS, slot_wait_ms)
+}
+
+/// [`catch_up_main_within`] with the checkout wait the land holds the slot for given too.
+fn catch_up_within(
+    root: &Path,
+    writer: &str,
+    wait_ms: u64,
+    slot_wait_ms: u64,
+) -> Result<(), CatchUpRefusal> {
     let checkout = open(root).map_err(CatchUpRefusal::Refused)?;
     let target = checked_out_branch(&checkout).map_err(CatchUpRefusal::Refused)?;
     let grant = grant(&checkout).map_err(CatchUpRefusal::Refused)?;
@@ -359,7 +435,7 @@ pub fn catch_up_main_within(
         operation_id: &operation_id,
         runner: &ShellRunner,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
-        wait_ms: WAIT_MS,
+        wait_ms,
         slot_wait_ms,
         backlog_index: None,
         worktree_removal: None,
@@ -416,6 +492,17 @@ fn check_backlog_item(checkout: &Checkout, path: &str) -> Result<(), PublishRefu
 
 /// Lands `path` from the main checkout of `root` for the head holding `role`, written as `writer`. Returns the commit.
 fn publish(root: &Path, path: &str, role: &str, writer: &str) -> Result<String, PublishRefusal> {
+    publish_within(root, path, role, writer, WAIT_MS)
+}
+
+/// [`publish`] whose merge-slot and checkout waits are `wait_ms`.
+fn publish_within(
+    root: &Path,
+    path: &str,
+    role: &str,
+    writer: &str,
+    wait_ms: u64,
+) -> Result<String, PublishRefusal> {
     let checkout = open(root)?;
     if portfolio::backlog_item_name(path).is_some() {
         check_backlog_item(&checkout, path)?;
@@ -434,8 +521,8 @@ fn publish(root: &Path, path: &str, role: &str, writer: &str) -> Result<String, 
         operation_id: &operation_id,
         runner: &ShellRunner,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
-        wait_ms: WAIT_MS,
-        slot_wait_ms: WAIT_MS,
+        wait_ms,
+        slot_wait_ms: wait_ms,
         backlog_index: Some(BacklogPort {
             classify: &portfolio::classify_backlog_ref,
             index: &index,

@@ -160,6 +160,24 @@ export function identityHolder(role, projectRoot) {
   throw new HeadStartError('identity-unavailable', `Identity refused the lookup of ${role}: ${text.trim().slice(0, 300)}`);
 }
 
+/**
+ * Lands the planner's claim of its settled discussion on origin through the host (`fgos internal claim-planner`):
+ * `planner` and `host` go into the discussion's frontmatter, or the discussion is held by another machine or planner.
+ * Returns `{ claim: 'claimed' | 'ours' }`; a refusal throws `HeadStartError` with the route's own code
+ * (`held-other-machine:<host>`, `held-claimed:<planner>`, a publish refusal).
+ */
+export function defaultClaimPlanner({ projectRoot, discussionDir, planner }) {
+  const { bin } = resolveActiveHostBin();
+  if (!bin) throw new HeadStartError('planner-claim-unavailable', 'no fgos host binary found to claim the discussion for the planner');
+  const res = spawnSync(bin, ['internal', 'claim-planner', '--discussion', discussionDir, '--planner', planner, '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 120_000 });
+  if (res.error) throw new HeadStartError('planner-claim-unavailable', `the planner claim did not run: ${res.error.message}`);
+  let answer = null;
+  try { answer = JSON.parse(String(res.stdout ?? '').trim().split('\n').at(-1)); } catch { /* the exit code is the answer */ }
+  if (res.status === 0 && (answer?.claim === 'claimed' || answer?.claim === 'ours')) return { claim: answer.claim };
+  const code = typeof answer?.code === 'string' && answer.code !== '' ? answer.code : 'planner-claim-failed';
+  throw new HeadStartError(code, `${planner} was not started: the discussion ${discussionDir} was not claimed (${code})`);
+}
+
 /** The terminal slot key of a session's Identity record (`ids.terminal.key`), or null when it names none. */
 export function slotKeyOf(record) {
   const key = record?.ids?.terminal?.key;
@@ -461,6 +479,10 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
     task = await (ports.taskOfHead ?? ((root, p, n) => taskOfHead(root, p, n, { planOfHead: ports.planOfHead })))(projectRoot, persona, name);
     grant = grantOf(role, persona, { planDir: persona === 'lead' ? task.dir : null });
   } catch (err) { throw new HeadStartError(persona === 'lead' ? 'grant-invalid' : (err.code ?? 'task-not-found'), err.message); }
+  // A planner of a discussion claims it on origin before anything is placed: a refusal places nothing.
+  if (persona === 'planner' && task?.kind === 'discussion') {
+    await (ports.claimPlanner ?? defaultClaimPlanner)({ projectRoot, discussionDir: task.dir, planner: role });
+  }
   // A shaper works in its own linked worktree on the discussion branch; a rotation successor finds it registered and reuses it.
   let workdir = null;
   if (persona === 'shaper') {

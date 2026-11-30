@@ -595,6 +595,221 @@ fn portfolio_host(text: &str) -> Option<String> {
         .host
 }
 
+const CLAIM_DIR: &str = "ds-bbbbbbbbbb-claim";
+
+/// Puts a settled discussion with frontmatter on origin from the winner's clone (the seed discussion carries only
+/// the marker). Returns its path.
+fn settle_claimable_discussion(winner: &Scene) -> String {
+    let path = format!("plans/discussions/{CLAIM_DIR}/DISCUSSION.md");
+    let project = winner.project();
+    fs::create_dir_all(project.join(format!("plans/discussions/{CLAIM_DIR}"))).unwrap();
+    fs::write(
+        project.join(&path),
+        "---\nid: ds-bbbbbbbbbb\ntitle: claim\nstatus: settled\nsource:\n  - p-aaaaaaaaaa\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n# Claim\n",
+    )
+    .unwrap();
+    git(&project, &["add", &path]);
+    git(&project, &["commit", "-q", "-m", "settle claim discussion"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    path
+}
+
+fn claim_args<'a>(planner: &'a str) -> [&'a str; 7] {
+    [
+        "internal",
+        "claim-planner",
+        "--discussion",
+        CLAIM_DIR,
+        "--planner",
+        planner,
+        "--json",
+    ]
+}
+
+/// What `internal claim-planner` printed, and whether it exited zero.
+fn claim_answer(scene: &Scene, planner: &str) -> (bool, Value) {
+    let out = scene.run(&claim_args(planner));
+    let line = String::from_utf8_lossy(&out.stdout);
+    let value = serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
+    (out.status.success(), value)
+}
+
+fn claim_commits(remote: &Path, path: &str) -> usize {
+    git(remote, &["log", "--format=%H", "main", "--", path])
+        .lines()
+        .count()
+}
+
+/// Makes `scene`'s land gate run `claim` (a command built by a scene) inside the land's own publish step.
+fn install_claim_gate(scene: &Scene, claim: &Command) {
+    let quote = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', r"'\''"));
+    let envs: Vec<String> = claim
+        .get_envs()
+        .filter_map(|(k, v)| v.map(|v| format!("{}={}", quote(k), quote(v))))
+        .collect();
+    let args: Vec<String> = claim.get_args().map(quote).collect();
+    let script = format!(
+        "#!/bin/sh\ncd {} || exit 0\nenv -i {} {} {} >/dev/null 2>&1\nexit 0\n",
+        quote(claim.get_current_dir().unwrap().as_os_str()),
+        envs.join(" "),
+        quote(claim.get_program()),
+        args.join(" ")
+    );
+    let gate = scene.root.join("claim-race-gate.sh");
+    fs::write(&gate, script).unwrap();
+    fs::set_permissions(&gate, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        scene.project().join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace("run: \"true\"", &format!("run: \"{}\"", gate.display())),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean(
+) {
+    let scene = Scene::new("claim-budget", WATCHER_CONFIG);
+    let path = settle_claimable_discussion(&scene);
+    let remote = scene.root.join("remote.git");
+    let settled_at = claim_commits(&remote, &path);
+    // A branch land holds the merge slot through a slow gate; the claim must give up inside its wait budget
+    // instead of waiting on the slot until the request that runs it is killed.
+    let project = scene.project();
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("src.txt"), "topic\n").unwrap();
+    git(&project, &["add", "src.txt"]);
+    git(&project, &["commit", "-q", "-m", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace("run: \"true\"", "run: \"sleep 12\""),
+    )
+    .unwrap();
+    let mut holder = scene
+        .command(&["land", "topic", "--json"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let started = std::time::Instant::now();
+    let (ok, answer) = claim_answer(&scene, "head:planner-a");
+    let waited = started.elapsed();
+    assert!(!ok, "{answer}");
+    assert!(
+        answer["code"].as_str().is_some_and(|c| c.contains("busy")),
+        "the over-budget claim is refused as busy: {answer}"
+    );
+    assert!(
+        waited < std::time::Duration::from_secs(10),
+        "the claim ended inside its wait budget, not the holder's: {waited:?}"
+    );
+    assert!(git(&project, &["status", "--porcelain"]).is_empty());
+    let original = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(!original.contains("planner:"), "{original}");
+    assert_eq!(
+        fs::read_to_string(project.join(&path)).unwrap().trim_end(),
+        original.trim_end(),
+        "the checkout holds the bytes it started with"
+    );
+    assert_eq!(claim_commits(&remote, &path), settled_at, "no claim commit");
+    let _ = holder.wait();
+}
+
+#[test]
+fn a_planner_claim_reaches_origin_once_and_a_second_machine_or_planner_is_refused_without_a_commit()
+{
+    let (winner, loser, won, _lost) = two_machines();
+    let path = settle_claimable_discussion(&winner);
+    let remote = winner.root.join("remote.git");
+    let settled_at = claim_commits(&remote, &path);
+
+    let (ok, answer) = claim_answer(&winner, "head:planner-a");
+    assert!(ok, "{answer}");
+    assert_eq!(answer["claim"], "claimed");
+    let origin = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
+    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
+    assert!(origin.contains("status: settled\n"), "{origin}");
+    assert!(
+        origin.contains("\ndiscussion: settled\n\n# Claim"),
+        "{origin}"
+    );
+    assert_eq!(claim_commits(&remote, &path), settled_at + 1);
+    let tip = git(&remote, &["rev-parse", "main"]);
+
+    // A restart or a rotation successor of the same planner on the same machine commits nothing.
+    let (ok, answer) = claim_answer(&winner, "head:planner-a");
+    assert!(ok, "{answer}");
+    assert_eq!(answer["claim"], "ours");
+    assert_eq!(
+        git(&remote, &["rev-parse", "main"]),
+        tip,
+        "no second commit"
+    );
+
+    // Another planner name on the same machine is raised, never taken over.
+    let (ok, answer) = claim_answer(&winner, "head:planner-b");
+    assert!(!ok);
+    assert_eq!(answer["code"], "held-claimed:head:planner-a");
+
+    // Another machine reads the winner's host and refuses.
+    let (ok, answer) = claim_answer(&loser, "head:planner-a");
+    assert!(!ok);
+    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
+    assert_eq!(
+        git(&remote, &["rev-parse", "main"]),
+        tip,
+        "nothing new on origin"
+    );
+    assert!(git(&loser.project(), &["status", "--porcelain"]).is_empty());
+    assert_eq!(
+        fs::read_to_string(loser.project().join(&path))
+            .unwrap()
+            .trim_end(),
+        origin.trim_end()
+    );
+}
+
+#[test]
+fn two_clones_claiming_one_discussion_end_with_one_claim_and_the_loser_restores_its_bytes() {
+    let (winner, loser, won, lost) = two_machines();
+    let path = settle_claimable_discussion(&winner);
+    let remote = winner.root.join("remote.git");
+    let settled_at = claim_commits(&remote, &path);
+    // Between the loser's catch-up and its push the winner's whole claim runs and reaches origin.
+    install_claim_gate(&loser, &winner.command(&claim_args("head:planner-a")));
+
+    let (ok, answer) = claim_answer(&loser, "head:planner-b");
+    assert!(!ok, "{answer}");
+    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
+    let origin = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
+    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
+    assert!(
+        !origin.contains(&lost),
+        "the loser's machine id never reaches origin"
+    );
+    assert_eq!(
+        claim_commits(&remote, &path),
+        settled_at + 1,
+        "one claim on origin"
+    );
+    let loser_project = loser.project();
+    assert_eq!(
+        fs::read_to_string(loser_project.join(&path))
+            .unwrap()
+            .trim_end(),
+        origin.trim_end(),
+        "the loser's file is origin's bytes"
+    );
+    assert_eq!(
+        git(&loser_project, &["rev-parse", "main"]),
+        git(&remote, &["rev-parse", "main"])
+    );
+    assert!(git(&loser_project, &["status", "--porcelain"]).is_empty());
+}
+
 /// A fake herdr (the run-supervisor crate's stand-in CLI, answering from files) whose one allocated slot `key` reads as
 /// an idle agent; the returned listener is the fake server's socket and stays open while the test runs.
 struct IdleHerdr {

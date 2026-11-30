@@ -236,6 +236,15 @@ fn main() {
                 .collect();
             std::process::exit(wiring::seat_binding::main(&rest));
         }
+        // `claim-planner --discussion <dir> --planner <head name> --json`: lands the planner claim on origin
+        // before a planner head is placed (see `wiring::supervision::claim_planner`).
+        if args.get(2).is_some_and(|a| a == "claim-planner") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::supervision::claim_planner(&rest));
+        }
         // `head-questions --run-dir <dir>`: a confined head's owner-question writes, asked over its request
         // socket and served here with the caller taken from the head's envelope (see `wiring::head_questions`).
         if args.get(2).is_some_and(|a| a == "head-questions") {

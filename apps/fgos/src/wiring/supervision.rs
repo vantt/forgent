@@ -920,68 +920,107 @@ impl wake::Admission for HostAdmission {
             .map_err(|_| "land-root-unreadable".to_owned())?
             .ok_or("land-root-not-a-repository")?;
         let path = format!("plans/{}/plan.md", plan.dir);
-        let publisher = super::session_write_publish::publisher();
         let actor = writer();
-        // The merge slot is the first lock a catch-up takes, so an admit holds nothing else while it waits. It stays
-        // at 30 s because a confined supervisor reaches `supervisor wake` through the head-request forwarder, which
-        // kills the child after 60 s (VERB_TIMEOUT in packages/run-supervisor/rust/src/head_request.rs); a longer
-        // catch-up could be killed mid-publish and leave plan.md uncommitted.
-        super::session_write_publish::catch_up_main_within(&main, &actor, 30_000).map_err(|e| {
-            match e {
-                fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
-                    "write-branch-ahead".to_owned()
+        // The helper's catch-up holds the merge slot first and waits 30 s: a confined supervisor reaches
+        // `supervisor wake` through the head-request forwarder, which kills the child after 60 s (VERB_TIMEOUT in
+        // packages/run-supervisor/rust/src/head_request.rs); a longer catch-up could be killed mid-publish and
+        // leave plan.md uncommitted. A refusal never starts a session; the helper undoes only our own bytes.
+        super::session_write_publish::publish_edit(
+            &main,
+            &path,
+            "keeper",
+            &actor,
+            ADMISSION_WAIT_MS,
+            |original| {
+                if portfolio::read_plan(&plan.dir, original).map_err(|e| e.code())? != *plan {
+                    return Err("admission-plan-stale".to_owned());
                 }
-                fgos_run_supervisor::route::CatchUpRefusal::Busy { code, .. } => code,
-                fgos_run_supervisor::route::CatchUpRefusal::Refused(why) => why.code,
+                let (driver, repo) = GitDriver::open_at(&main)
+                    .map_err(|_| "land-git-unavailable")?
+                    .ok_or("land-root-not-a-repository")?;
+                let base = trunk_tip(&driver, &repo)?;
+                let machine = machine_id()?;
+                portfolio::admitted_text(original, role, base.as_str(), &machine).map(Some)
+            },
+        )
+        .map(|_| ())
+    }
+}
+
+/// Lock-wait budget of a plan admission's publish (a confined supervisor's request is killed after 60 s).
+const ADMISSION_WAIT_MS: u64 = 30_000;
+/// Lock-wait budget of a planner claim. `session start planner` runs through the head request socket, killed after
+/// 60 s (VERB_TIMEOUT in packages/run-supervisor/rust/src/head_request.rs), and the launch after the claim waits up
+/// to 45 s; the claim's merge-slot and checkout waits (at most four of them, one per git step) must fit the rest, so
+/// a busy slot ends in an ordinary refusal with the bytes restored, never a killed child.
+const CLAIM_WAIT_MS: u64 = 3_000;
+
+/// `fgos internal claim-planner --discussion <dir> --planner <head name> --json`: writes `planner` and `host`
+/// into the settled discussion's frontmatter on origin before the planner head is placed. Prints one JSON line:
+/// `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A claim that lost the race to another
+/// machine answers `held-other-machine:<host>` from what the catch-up read.
+pub fn claim_planner(args: &[String]) -> i32 {
+    let say = |value: Value, code: i32| {
+        println!("{value}");
+        code
+    };
+    let refuse = |code: &str| say(json!({ "code": code }), 1);
+    let (mut dir, mut planner) = (None, None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--discussion" => dir = it.next().cloned(),
+            "--planner" => planner = it.next().cloned(),
+            "--json" => {}
+            _ => return refuse("claim-usage"),
+        }
+    }
+    let (Some(dir), Some(planner)) = (dir, planner) else {
+        return refuse("claim-usage");
+    };
+    if dir.is_empty() || dir.contains(['/', '\\']) || dir.starts_with('.') || planner.is_empty() {
+        return refuse("claim-usage");
+    }
+    let main = match std::env::current_dir()
+        .map_err(|_| "land-root-unreadable")
+        .and_then(|cwd| fgos_git::main_checkout_root(&cwd).map_err(|_| "land-root-unreadable"))
+    {
+        Ok(Some(main)) => main,
+        Ok(None) => return refuse("land-root-not-a-repository"),
+        Err(code) => return refuse(code),
+    };
+    let machine = match machine_id() {
+        Ok(machine) => machine,
+        Err(code) => return refuse(&code),
+    };
+    let path = format!("plans/discussions/{dir}/DISCUSSION.md");
+    let actor = writer();
+    let outcome = super::session_write_publish::publish_edit(
+        &main,
+        &path,
+        "planner",
+        &actor,
+        CLAIM_WAIT_MS,
+        |original| match portfolio::planner_claim(original, &planner, &machine) {
+            portfolio::PlannerClaim::Claim => {
+                portfolio::claimed_discussion_text(original, &planner, &machine).map(Some)
             }
-        })?;
-        if !(publisher.path_clean)(&main, &path).map_err(|e| e.code)? {
-            return Err("admission-path-dirty".to_owned());
-        }
-        // A git tree may name symlinks; never follow one into a different directory at write time.
-        for part in [
-            main.join("plans"),
-            main.join("plans").join(&plan.dir),
-            main.join(&path),
-        ] {
-            if std::fs::symlink_metadata(part)
-                .map_err(|_| "admission-path-unreadable")?
-                .file_type()
-                .is_symlink()
-            {
-                return Err("admission-path-symlink".to_owned());
+            portfolio::PlannerClaim::Ours => Ok(None),
+            portfolio::PlannerClaim::Refused(code) => Err(code),
+        },
+    );
+    match outcome {
+        Ok(true) => say(json!({ "claim": "claimed" }), 0),
+        Ok(false) => say(json!({ "claim": "ours" }), 0),
+        Err(code) => {
+            // A lost race left the winner's bytes in this checkout: name the winner, not the push failure.
+            let seen = std::fs::read_to_string(main.join(&path))
+                .map(|text| portfolio::planner_claim(&text, &planner, &machine));
+            match seen {
+                Ok(portfolio::PlannerClaim::Refused(held)) => refuse(&held),
+                _ => refuse(&code),
             }
         }
-        let file = main.join(&path);
-        let original = std::fs::read_to_string(&file).map_err(|_| "admission-path-unreadable")?;
-        if portfolio::read_plan(&plan.dir, &original).map_err(|e| e.code())? != *plan {
-            return Err("admission-plan-stale".to_owned());
-        }
-        let (driver, repo) = GitDriver::open_at(&main)
-            .map_err(|_| "land-git-unavailable")?
-            .ok_or("land-root-not-a-repository")?;
-        let base = trunk_tip(&driver, &repo)?;
-        let machine = machine_id()?;
-        let edited = portfolio::admitted_text(&original, role, base.as_str(), &machine)?;
-        let dir = file.parent().ok_or("admission-path-unreadable")?;
-        fgos_durable_file::replace_durably(dir, "plan.md", edited.as_bytes())
-            .map_err(|_| "admission-write-failed")?;
-        // This publisher composes Supervision's existing paths land (catch-up, gate, commit, push).
-        // A refusal never starts a session; undo only our still-uncommitted bytes on the normal path.
-        if let Err(why) = (publisher.publish)(&main, &path, "keeper", &actor) {
-            if (publisher.path_clean)(&main, &path).is_ok_and(|clean| !clean)
-                && std::fs::read_to_string(&file).is_ok_and(|text| text == edited)
-            {
-                fgos_durable_file::replace_durably(dir, "plan.md", original.as_bytes())
-                    .map_err(|_| format!("{}:admission-restore-failed", why.code))?;
-            }
-            // A push that lost the race to another machine's claim leaves this trunk behind origin: pull it now,
-            // so this checkout reads the winner's claim instead of a stale `ready`. Best effort; the next
-            // wake's catch-up retries a failure.
-            let _ = (publisher.catch_up)(&main, &actor);
-            return Err(why.code);
-        }
-        Ok(())
     }
 }
 
