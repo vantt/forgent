@@ -613,8 +613,26 @@ fn window_call<R: std::io::Read>(
         // verb always gets `--input -` and the bytes in the request.
         let body = backlog_input_in_cage(&mut argv, stdin)?;
         args = serde_json::json!({ "argv": argv, "stdin": body });
+        refuse_over_frame_cap(frame, &args)?;
     }
     Ok(ConfinedCall { verb: frame, args })
+}
+
+/// Refuses before sending a frame the socket would not take: the whole request (its type, an id of the longest length
+/// the server accepts, the verb and the args, with the stdin JSON-escaped inside) must fit the frame cap, which is
+/// smaller than the stdin that may be read.
+fn refuse_over_frame_cap(frame: &str, args: &serde_json::Value) -> Result<(), String> {
+    use fgos_run_supervisor::go_channel::MAX_FRAME_BYTES;
+    let id = "x".repeat(fgos_run_supervisor::head_request::MAX_ID_LEN);
+    let encoded =
+        serde_json::json!({ "type": "REQUEST", "id": id, "verb": frame, "args": args }).to_string();
+    if encoded.len() > MAX_FRAME_BYTES {
+        return Err(format!(
+            "text-over-cap: the request is {} bytes encoded and a frame holds at most {MAX_FRAME_BYTES}",
+            encoded.len()
+        ));
+    }
+    Ok(())
 }
 
 /// The most bytes a confined `backlog add` reads from its input.
@@ -1533,6 +1551,29 @@ mod confined_tests {
             .unwrap()
             .unwrap_err();
         assert!(err.contains("over 65536 bytes"), "{err}");
+    }
+
+    #[test]
+    fn a_row_that_fits_the_read_cap_but_not_the_frame_once_escaped_is_refused_before_sending() {
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        // 40,000 quotes are under the read cap, and 80,000 bytes once JSON-escaped in the frame.
+        let quotes = std::io::Cursor::new(vec![b'"'; 40_000]);
+        let err =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                quotes
+            })
+            .unwrap()
+            .unwrap_err();
+        assert!(err.starts_with("text-over-cap: "), "{err}");
+
+        let fits = std::io::Cursor::new(vec![b'x'; 60_000]);
+        let call =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                fits
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(call.args["stdin"].as_str().map(str::len), Some(60_000));
     }
 
     #[test]

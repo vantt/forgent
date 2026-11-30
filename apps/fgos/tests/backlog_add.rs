@@ -7,6 +7,12 @@
 //! `createdBy` it records.
 #![cfg(target_os = "linux")]
 
+/// The one name the compiled-in portfolio source reaches outside itself: the rule profile `wiring/context_engine.rs`
+/// owns, which the row search reads its threshold from.
+#[allow(dead_code)]
+mod context_engine {
+    pub const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
+}
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
@@ -453,9 +459,21 @@ fn an_untracked_row_file_is_not_an_open_row() {
     let tracked_text =
         fs::read_to_string(scene.project.join(landed["path"].as_str().unwrap())).unwrap();
     fs::write(&leftover, tracked_text.replace(&tracked, "p-zzzzzzzzzz")).unwrap();
-    let open = portfolio::open_rows(&scene.project, "p-none");
+    let open = portfolio::open_rows(&scene.project, "p-none").unwrap();
     let ids: Vec<&str> = open.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(ids, [tracked.as_str()], "{open:?}");
+}
+
+#[test]
+fn a_directory_whose_tracked_files_cannot_be_listed_answers_the_search_failed_not_no_rows() {
+    let scene = Scene::new("open-rows-unlistable");
+    let not_a_repository = shared_root().join("open-rows-unlistable-plain");
+    fs::create_dir_all(&not_a_repository).unwrap();
+    assert!(portfolio::open_rows(&not_a_repository, "p-none").is_err());
+    let why = (scene.env.near)(&not_a_repository, "p-none", "plans/backlog/p-none-x.md")
+        .expect_err("a listing that failed is not an empty list of rows");
+    assert!(why.contains("cannot list the open rows"), "{why}");
+    let _ = fs::remove_dir_all(&not_a_repository);
 }
 
 #[test]
@@ -594,7 +612,7 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
         "{item:?}"
     );
 
-    // A path is never opened for a head: the row bytes come on stdin.
+    // An unconfined head (no request socket) passes its own file and the verb reads it.
     let file = scene.project.parent().unwrap().join("row.json");
     fs::write(&file, body.replace("Open a row from a head", "Another row")).unwrap();
     let by_path = scene.run_as_head(
@@ -609,13 +627,8 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
         ],
         b"",
     );
-    assert!(!by_path.status.success());
-    assert!(said(&by_path, "input-invalid"), "{by_path:?}");
-    assert_eq!(
-        scene.row_files().len(),
-        1,
-        "the path-valued call wrote nothing"
-    );
+    assert!(by_path.status.success(), "{by_path:?}");
+    assert_eq!(scene.row_files().len(), 2, "the file's row was created");
 
     // A persona the session does not hold is not taken from the environment.
     let forged = scene.run_as_head(
@@ -626,7 +639,66 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
     );
     assert!(!forged.status.success());
     assert!(said(&forged, "caller-unresolved"), "{forged:?}");
-    assert_eq!(scene.row_files().len(), 1);
+    assert_eq!(scene.row_files().len(), 2);
+}
+
+#[test]
+fn a_head_bound_to_its_agent_session_still_opens_a_row_as_its_role() {
+    let scene = Scene::new("bound-session");
+    scene.register_head("head:shaper-carol", "att-bound-bob");
+    let pid = std::process::id();
+    let gate = fgos_identity::HeadRef {
+        pid,
+        start_time: fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+            .unwrap()
+            .start_time,
+    };
+    let attempt = fgos_identity::WriterKey {
+        source: "FGOS_SESSION_ID",
+        value: "att-bound-bob",
+    };
+    let agent = fgos_identity::WriterKey {
+        source: "CLAUDE_CODE_SESSION_ID",
+        value: "uuid-bound-bob",
+    };
+    fgos_identity::directory::bind_agent_session(
+        &shared_root().join("state"),
+        None,
+        &attempt,
+        &agent,
+        &gate,
+        pid,
+        None,
+    )
+    .unwrap();
+    // What the supervisor runs the forwarded verb with: the launcher environment of the bound agent session.
+    let body = row("Open a row from a bound head").to_string();
+    let out = scene.run_as_head(
+        "uuid-bound-bob",
+        "shaper",
+        &["backlog", "add", "--input", "-", "--json"],
+        body.as_bytes(),
+    );
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let files = scene.row_files();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let item = portfolio::parse_backlog_item(
+        Path::new(&format!("plans/backlog/{}", files[0])),
+        &fs::read_to_string(scene.project.join("plans/backlog").join(&files[0])).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        item.created_by
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("shaper:"),
+        "{item:?}"
+    );
 }
 
 #[test]

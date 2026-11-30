@@ -11,6 +11,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
+use super::context_engine::PROFILE;
 use fgos_agent_context_engine::store::{
     nearest_rows, row_thresholds, EmbedderChoice, RowSearchPaths,
 };
@@ -1239,8 +1240,6 @@ const INPUT_MAX_BYTES: u64 = 64 * 1024;
 const OWNER_PERSONA: &str = "secretary";
 /// Where the row search keeps its views, beside the rule index (`runtime/context-engine/rules.db`).
 const ROW_INDEX_DIR: &str = ".fgos/runtime/context-engine/rows";
-/// The rule profile whose `audit.implicit.min` is the one threshold both searches use.
-pub const RULE_PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
 /// Keys of the input that are never read: the door writes them.
 const DOOR_KEYS: &[&str] = &["id", "created", "createdBy"];
 
@@ -1494,29 +1493,15 @@ pub fn today_utc() -> String {
 /// The `(id, repository path)` of every backlog row whose status is not `done` or `dropped`, but the row `except`.
 ///
 /// Only tracked rows count: an untracked file (one a killed or concurrent call left behind) is not an open row. The
-/// names come from `git ls-files` run with fixed arguments; nothing of the input reaches it.
-pub fn open_rows(root: &Path, except: &str) -> Vec<(String, String)> {
-    let listed = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["ls-files", "-z", "--", "plans/backlog"])
-        .output();
-    let Ok(listed) = listed.map_err(drop).and_then(|out| {
-        if out.status.success() {
-            Ok(out)
-        } else {
-            Err(())
-        }
-    }) else {
-        return Vec::new();
+/// names come from the Git door; nothing of the input reaches it. `Err` is the door's cause.
+pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, String> {
+    let (state_root, _) = fgos_holder_lock::state_root();
+    let driver = fgos_git::GitDriver::new(&state_root).map_err(|e| e.cause)?;
+    let repo = match driver.resolve_repo(root, root).map_err(|e| e.cause)? {
+        fgos_git::ResolveRepo::Repository(repo) => repo,
+        _ => return Err(format!("{} is not a repository", root.display())),
     };
-    let names: Vec<String> = listed
-        .stdout
-        .split(|b| *b == 0)
-        .filter_map(|name| std::str::from_utf8(name).ok())
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let names: Vec<String> = tracked_item_paths(&driver, &repo)?.into_iter().collect();
     let mut rows: Vec<(String, String)> = names
         .into_iter()
         .filter_map(|name| {
@@ -1532,18 +1517,18 @@ pub fn open_rows(root: &Path, except: &str) -> Vec<(String, String)> {
         })
         .collect();
     rows.sort();
-    rows
+    Ok(rows)
 }
 
 /// The rule profile the thresholds are read from: the project's own, else the active release's.
 fn rule_profile(root: &Path, search: &RowSearch) -> Result<PathBuf, String> {
-    let own = root.join(RULE_PROFILE);
+    let own = root.join(PROFILE);
     if own.is_file() {
         return Ok(own);
     }
     let shipped = (search.payload_root)()
         .map_err(|why| format!("no rule profile: {why}"))?
-        .join(RULE_PROFILE);
+        .join(PROFILE);
     if shipped.is_file() {
         Ok(shipped)
     } else {
@@ -1561,7 +1546,7 @@ fn near_duplicate(
 ) -> Result<Option<(String, String)>, String> {
     let profile = rule_profile(root, search)?;
     let (refuse_min, _) = row_thresholds(&profile).map_err(|e| e.to_string())?;
-    let open = open_rows(root, id);
+    let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
     let paths = RowSearchPaths {
         repo_root: root.to_path_buf(),
         rule_profile: profile,
@@ -1622,9 +1607,16 @@ pub fn add_backlog_row(
     let take_back = || {
         let _ = fs::remove_file(&created.full_path);
     };
-    let written = fs::metadata(&created.full_path)
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let written = match fs::metadata(&created.full_path) {
+        Ok(meta) => meta.len(),
+        Err(e) => {
+            take_back();
+            return Err(AddRefusal::new(
+                "write-failed",
+                format!("cannot read the size of the row file just written: {e}"),
+            ));
+        }
+    };
     if written > FILE_MAX_BYTES as u64 {
         take_back();
         return Err(AddRefusal::new(
@@ -1706,23 +1698,9 @@ pub fn project_backlog_request(
     })
 }
 
-/// Is this process a head's: its step environment names a head persona or a request socket. A head's `--input` is
-/// read inside its own cage by the client, which sends the bytes; a path reaching the host is the host's file, not
-/// the head's, and is never opened.
-fn is_head_environment() -> bool {
-    ["FGOS_HEAD_PERSONA", "FGOS_HEAD_REQUEST_SOCKET"]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
-}
-
+/// The bytes of the row: the file `--input` names, or the stdin the call carried. A confined head's path never gets
+/// here: its client reads the file in its own cage and the forwarder lets only `--input -` through.
 fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal> {
-    if request.input.is_some() && is_head_environment() {
-        return Err(AddRefusal::new(
-            "input-invalid",
-            "a head's --input is read inside its own cage: use --input - (stdin) or a file of your own, \
-             and the host takes the bytes, never a host path",
-        ));
-    }
     let bytes = match &request.input {
         Some(path) => {
             let mut bytes = Vec::new();

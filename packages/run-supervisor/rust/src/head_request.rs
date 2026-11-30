@@ -57,7 +57,8 @@ const READ_DEADLINE: Duration = Duration::from_secs(5);
 const MAX_CONNECTIONS: usize = 8;
 /// Most of the route child's stdout that is kept; the contract says one JSON line.
 const STDOUT_LIMIT: u64 = 65_536;
-const MAX_ID_LEN: usize = 64;
+/// The longest request id the socket accepts.
+pub const MAX_ID_LEN: usize = 64;
 /// The one verb of a rotation successor, which does not hold the role yet: the supervisor checks only that the
 /// attempt's own session is registered, and after the verb reports done it moves the role to that session.
 pub const ANSWERED_VERB: &str = "session answered";
@@ -1642,8 +1643,9 @@ fn reads_only(cfg: &Config, request: &Request) -> bool {
     }
 }
 
-/// The most stdin bytes a window frame may carry for the host verb it forwards.
-const WINDOW_STDIN_MAX_BYTES: usize = 64 * 1024;
+/// The most stdin bytes a window frame may carry for the host verb it forwards: never more than a frame itself holds
+/// (the client refuses sooner, by the encoded size).
+const WINDOW_STDIN_MAX_BYTES: usize = crate::go_channel::MAX_FRAME_BYTES;
 
 /// The `argv` of a window frame: `args` holds that key and, optionally, `stdin` (see [`window_stdin`]), no other.
 fn argv_args(args: &Value) -> Option<&Value> {
@@ -1805,7 +1807,11 @@ fn forward_exec(
 ) -> Outcome {
     // Mail runs outside the cage, but belongs to the protected envelope's caller. Its runtime CLI id comes from
     // Identity's bound session, never request args or the confined process's environment.
-    let mail_caller = if words.first().map(String::as_str) == Some("mailbox") {
+    // The `backlog` verb resolves its caller by the head roles Identity holds, which move to the bound agent session,
+    // so it runs as that session too; a head with none bound yet still holds them on the attempt and runs as it.
+    let first = words.first().map(String::as_str);
+    let backlog = first == Some("backlog");
+    let mail_caller = if first == Some("mailbox") || backlog {
         let root = cfg
             .env
             .get("FGOS_STATE_ROOT")
@@ -1818,7 +1824,10 @@ fn forward_exec(
             None,
             &fgos_identity::directory::NoTerminal,
         ) {
-            Ok(holder) => holder,
+            Ok(holder) => Some(holder),
+            // The verb refuses an unresolved caller by its own code, so a role Identity cannot find only means the
+            // verb runs as the attempt.
+            Err(_) if backlog => None,
             Err(why) => {
                 return Outcome::RouteRefused {
                     code: why.reason.to_string(),
@@ -1827,12 +1836,13 @@ fn forward_exec(
             }
         };
         match holder
-            .ids
+            .and_then(|holder| holder.ids)
             .and_then(|ids| ids.cli_session)
             .map(|cli| cli.id)
             .filter(|id| !id.is_empty())
         {
             Some(id) => Some(id),
+            None if backlog => None,
             None => {
                 return Outcome::RouteRefused {
                     code: "caller-unknown".into(),
