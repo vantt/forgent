@@ -355,16 +355,26 @@
     {
       "cfg": {
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         }
       },
       "id": "cc",
       "result": {
         "executorId": "cc",
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         },
         "configured": true,
         "bindingSource": "default"
@@ -373,19 +383,42 @@
     {
       "cfg": {
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         }
       },
-      "id": "cc-cli",
+      "id": "i",
       "result": {
-        "executorId": "cc-cli",
+        "executorId": "i",
         "executor": {
-          "command": "cc",
-          "args": []
+          "command": "c",
+          "invocations": [
+            {
+              "id": "i",
+              "command": "cc"
+            }
+          ]
         },
         "configured": true,
         "bindingSource": "default"
+      }
+    },
+    {
+      "cfg": {
+        "executor": {
+          "command": "codex"
+        }
+      },
+      "id": "codex-cli",
+      "result": {
+        "executorId": null,
+        "configured": false,
+        "bindingSource": null
       }
     }
   ],
@@ -785,6 +818,96 @@
           "name": "RunnerConfigError",
           "code": "runner-executor-missing",
           "message": "no runner.executor: none set and no assistant CLI found on PATH; set one with fgos config set runner.executor ... --reason ..."
+        }
+      }
+    },
+    {
+      "executorId": "claude",
+      "contentCarries": null,
+      "invocationId": "claude-cli-bwrap",
+      "resolvedAgentType": null,
+      "cfgOverride": {
+        "executor": {
+          "command": "node",
+          "args": [
+            "/opt/stub-agent/agent.mjs"
+          ]
+        },
+        "executors": {
+          "claude": {
+            "allowCrossProvider": true,
+            "invocations": [
+              {
+                "id": "node-cli",
+                "via": "cli",
+                "command": "node",
+                "args": [
+                  "/opt/stub-agent/agent.mjs"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "ok": {
+          "command": "node",
+          "args": [
+            "/opt/stub-agent/agent.mjs"
+          ],
+          "credentialStore": null,
+          "governance": {
+            "providerFamily": "node",
+            "egress": {
+              "kind": "cross-provider",
+              "target": "node",
+              "content": "repo-content"
+            }
+          }
+        }
+      }
+    },
+    {
+      "executorId": "claude",
+      "contentCarries": null,
+      "invocationId": "claude-cli-bwrap",
+      "resolvedAgentType": null,
+      "cfgOverride": {
+        "executor": {
+          "command": "claude",
+          "args": [
+            "-p"
+          ]
+        },
+        "executors": {
+          "claude": {
+            "kind": "agent",
+            "invocations": [
+              {
+                "id": "claude-cli",
+                "via": "cli",
+                "command": "claude",
+                "args": [
+                  "-p"
+                ],
+                "credentialStore": {
+                  "use": "claude",
+                  "homeEnv": "CLAUDE_CONFIG_DIR",
+                  "sessionDir": "projects",
+                  "files": [
+                    ".credentials.json"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "error": {
+          "name": "RunnerConfigError",
+          "code": null,
+          "message": "executor \"claude\" has no \"invocations\" entry with \"id\": \"claude-cli-bwrap\" dispatchable via \"cli\" (has: claude-cli:cli)."
         }
       }
     }

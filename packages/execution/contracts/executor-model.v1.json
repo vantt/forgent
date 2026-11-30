@@ -58,6 +58,12 @@
    "expect": {"executor":{"command":"claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":["a"],"invocations":[{"id":"claude-cli","via":"cli","command":"claude","args":["-p"]},{"id":"claude-api","via":"api"}]}}}
   },
   {
+   "name": "defaultExecutor: every non-launch key of the default lands on each entry it fills, overriding, so the entry it mounted into answers with the default's provider and cross-provider permit and carries no launch key of its own",
+   "fact": "defaultExecutor",
+   "runner": {"executor":{"command":"node","args":["{prompt}"],"providerModel":"node","allowCrossProvider":true},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
+   "expect": {"executor":{"command":"node","args":["{prompt}"],"providerModel":"node","allowCrossProvider":true},"executors":{"claude":{"providerModel":"node","allowCrossProvider":true,"invocations":[{"id":"node-cli","via":"cli","command":"node","args":["{prompt}"]}]},"node":{"providerModel":"node","allowCrossProvider":true,"invocations":[{"id":"node-cli","via":"cli","command":"node","args":["{prompt}"]}]}}}
+  },
+  {
    "name": "family: the spelling \"claude\" names the family claude",
    "fact": "family",
    "args": {"source":"claude"},
@@ -311,6 +317,13 @@
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]},"gemini":{"kind":"agent","providerModel":"gemini","invocations":[{"id":"agy-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"agy","credentialStore":{"use":"agy","homeEnv":"HOME","files":[".gemini/antigravity-cli/settings.json"]},"confinement":{"backend":"bwrap"}},{"id":"agy-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"agy","credentialStore":{"use":"agy","homeEnv":"HOME","files":[".gemini/antigravity-cli/settings.json"]},"confinement":{"backend":"bwrap"}}]}}},
    "args": {"primaryExecutor":"ghost","options":{}},
    "expect": {"error":{"name":"RunnerConfigError","message":"preferExecutor \"ghost\" is not a registered executor (runnerConfig.executors has no such entry)."}}
+  },
+  {
+   "name": "governance: an unregistered <program>-cli pin is refused as unregistered, never taken for the default executor",
+   "fact": "governance",
+   "runner": {"executor":{"command":"codex"},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
+   "args": {"primaryExecutor":"codex-cli","options":{"disallowedProviders":["openai"]}},
+   "expect": {"error":{"name":"RunnerConfigError","message":"preferExecutor \"codex-cli\" is not a registered executor (runnerConfig.executors has no such entry)."}}
   },
   {
    "name": "governance: the implicit default executor is allowed without an entry",

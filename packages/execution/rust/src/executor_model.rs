@@ -164,6 +164,10 @@ impl std::error::Error for ModelError {}
 
 // ---- the default executor --------------------------------------------------------------------------------
 
+/// The keys of the default `runner.executor` that are a launch, not a fact about the executor: they become the
+/// mounted invocation's and never land on an entry.
+const LAUNCH_KEYS: [&str; 4] = ["command", "args", "adapter", "env"];
+
 /// The default `runner.executor` (`{ command, args, adapter?, env? }`) as the one cli invocation every reader takes
 /// it through: `{ id: "<program>-cli", via: "cli", command, args, adapter?, env? }`. The id is `default-cli` when the
 /// default names no command. `None` when the runner sets no default executor. The file shape of the default does
@@ -183,7 +187,7 @@ fn invocation_of_default(default: &Value) -> Option<Value> {
     let mut invocation = Map::new();
     invocation.insert("id".into(), json!(id));
     invocation.insert("via".into(), json!("cli"));
-    for key in ["command", "args", "adapter", "env"] {
+    for key in LAUNCH_KEYS {
         if let Some(value) = present(default, key) {
             invocation.insert(key.to_string(), value.clone());
         }
@@ -198,12 +202,18 @@ fn invocation_of_default(default: &Value) -> Option<Value> {
 /// only when the entry has no cli invocation of its own, so the default is what a run takes; when the entry has
 /// one, the mount goes last (and is skipped when an own invocation already has its id), so the entry's own
 /// `<program>-cli` keeps its launch, `credentialStore`, `confinement` and `env`. For another program the entry is
-/// just the mounted invocation. No entry carries `command`, `args`, `adapter` or `env`. `decide` applies this to
-/// the config it reads; `explain` does not.
+/// just the mounted invocation. Every other key of the default (`providerModel`, `allowCrossProvider`, `kind`,
+/// `provider`, `confinement`, anything that is not a launch key) is the entry's own and lands on each entry it
+/// fills, overriding: a default that declares a provider binds the entry it mounted into to that provider. No
+/// entry carries `command`, `args`, `adapter` or `env`. `decide` applies this to the config it reads; `explain`
+/// does not.
 pub fn with_default_executor(runner: &Value) -> Value {
     let mut config = runner.clone();
-    let (Some(invocation), Some(section)) = (default_invocation(runner), config.as_object_mut())
-    else {
+    let (Some(default), Some(invocation), Some(section)) = (
+        present(runner, "executor").filter(|default| default.is_object()),
+        default_invocation(runner),
+        config.as_object_mut(),
+    ) else {
         return config;
     };
     let mut executors = runner
@@ -243,6 +253,11 @@ pub fn with_default_executor(runner: &Value) -> Value {
             }
         }
         entry.insert("invocations".into(), Value::Array(invocations));
+        for (key, value) in default.as_object().into_iter().flatten() {
+            if key != "invocations" && !LAUNCH_KEYS.contains(&key.as_str()) {
+                entry.insert(key.clone(), value.clone());
+            }
+        }
         executors.insert(id.to_string(), Value::Object(entry));
     }
     section.insert("executors".into(), Value::Object(executors));
@@ -338,8 +353,10 @@ pub(crate) fn executor_family(runner: &Value, id: &str) -> String {
 /// Whether the legacy default executor answers to `id`: by its own command, or by the command or id of its
 /// first invocation.
 fn names_default_executor(default: &Value, id: &str) -> bool {
-    invocation_of_default(default)
-        .is_some_and(|inv| str_of(&inv, "command") == Some(id) || str_of(&inv, "id") == Some(id))
+    let first = array_of(default, "invocations").first();
+    str_of(default, "command") == Some(id)
+        || first
+            .is_some_and(|inv| str_of(inv, "command") == Some(id) || str_of(inv, "id") == Some(id))
 }
 
 // ---- lookup ----------------------------------------------------------------------------------------------
