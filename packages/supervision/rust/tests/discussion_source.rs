@@ -416,3 +416,17 @@ fn a_rename_that_edits_the_marker_emits_no_flip() {
         [(old.into(), "none".into(), "draft".into())]
     );
 }
+
+#[test]
+fn settled_lists_the_discussions_standing_settled_on_the_trunk_without_any_flip_window() {
+    let f = Fixture::new("standing");
+    let repo = f.init("repo");
+    commit_file(&repo, D1, "discussion: settled\n", "2026-11-02T00:00:00Z");
+    commit_file(&repo, D2, "discussion: draft\n", "2026-11-03T00:00:00Z");
+    commit_file(&repo, OLD, "discussion: settled\n", "2026-11-04T00:00:00Z");
+    commit_file(&repo, OLD, "discussion: draft\n", "2026-11-05T00:00:00Z");
+    assert_eq!(
+        f.source(&repo).settled().unwrap(),
+        ["ds-aaaaaaaaaa-d1".to_string()]
+    );
+}

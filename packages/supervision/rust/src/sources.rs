@@ -116,6 +116,50 @@ impl Source for Questions<'_> {
     }
 }
 
+/// The standing record of a settled discussion: computed each tick from the trunk's settled
+/// discussions (`settled`, directory names) and the portfolio, so a dropped one-shot event still
+/// yields exactly one planner start. A plan whose `source` names the discussion closes it.
+pub struct Discussions<'a> {
+    pub settled: &'a [String],
+    pub plans: &'a [Plan],
+    pub project_handle: &'a str,
+}
+impl Discussions<'_> {
+    fn named(&self, dir: &str) -> bool {
+        self.plans.iter().any(|p| {
+            p.source
+                .iter()
+                .any(|s| s.split('/').skip_while(|p| *p != "discussions").nth(1) == Some(dir))
+        })
+    }
+}
+impl Source for Discussions<'_> {
+    fn records(&self) -> Result<Vec<Record>, SourceError> {
+        Ok(self
+            .settled
+            .iter()
+            .filter(|dir| !self.named(dir))
+            .map(|dir| Record {
+                item: dir.clone(),
+                step: "plan".into(),
+                waiting_on: None,
+                needs: Some(Need {
+                    kind: NeedKind::Role,
+                    reference: format!(
+                        "head:planner-{}",
+                        crate::portfolio::head_name(self.project_handle, dir)
+                    ),
+                    max_rounds: None,
+                }),
+                outcome: None,
+            })
+            .collect())
+    }
+    fn closed(&self, item: &str) -> bool {
+        self.named(item)
+    }
+}
+
 /// Need and question adapters supply facts; the keeper alone chooses actions.
 pub trait Resolver {
     fn actor(&self, record: &Record) -> ActorState;

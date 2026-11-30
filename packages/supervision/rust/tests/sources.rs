@@ -515,3 +515,51 @@ fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_n
         1
     );
 }
+
+#[test]
+fn a_settled_discussion_with_no_plan_is_one_standing_planner_start_and_a_plan_naming_it_closes_it()
+{
+    let dir = "ds-aaaaaaaaaa-topic";
+    let settled = [dir.to_string()];
+    let naming = portfolio::read_plan(
+        "plan-two",
+        &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - plans/discussions/{dir}/DISCUSSION.md\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
+    )
+    .unwrap();
+    // No event anywhere: the record is computed from the trunk's discussions and the portfolio.
+    let plans = [plan("running")];
+    let open = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    let records = open.records().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        (records[0].item.as_str(), records[0].step.as_str()),
+        (dir, "plan")
+    );
+    let need = records[0].needs.as_ref().unwrap();
+    assert_eq!(need.kind, NeedKind::Role);
+    assert!(need.reference.starts_with("head:planner-proj-"));
+    assert!(!open.closed(dir));
+    let rt = execute(
+        collect_records(
+            &[("discussions", Ok(&open as &dyn Source))],
+            &Facts::default(),
+            1,
+            100,
+        )
+        .unwrap(),
+    );
+    assert_eq!(rt.commands.borrow().len(), 1, "one planner start");
+
+    let plans = [naming];
+    let landed = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    assert!(landed.records().unwrap().is_empty());
+    assert!(landed.closed(dir));
+}

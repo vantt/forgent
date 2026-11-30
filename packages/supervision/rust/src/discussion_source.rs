@@ -36,6 +36,7 @@ const ATTR_FROM: &str = "fgos.discussion.from";
 const ATTR_TO: &str = "fgos.discussion.to";
 const ATTR_PATH: &str = "fgos.discussion.path";
 const NONE_STATE: &str = "none";
+const SETTLED_STATE: &str = "settled";
 const DISCUSSION_FILE: &str = "DISCUSSION.md";
 const MARKER_LINES: usize = 12;
 const WALK_COMMITS: usize = 1_000_000;
@@ -80,13 +81,36 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
     /// is the state before it, so the window only filters what is returned.
     pub fn records(&self, window: &Window) -> Result<Vec<Record>, String> {
         let window = ParsedWindow::parse(window)?;
+        Ok(self.walk(&window)?.0)
+    }
+
+    /// The directory names (`ds-<id>-<topic>`) of the discussions whose state on the trunk now is `settled`: the
+    /// standing fact the flips lead to, so a flip nobody consumed is still found. A discussion whose file is gone
+    /// from the newest commit read is not listed.
+    pub fn settled(&self) -> Result<Vec<String>, String> {
+        let (_, states) = self.walk(&ParsedWindow::parse(&Window::default())?)?;
+        let mut dirs: Vec<String> = states
+            .into_values()
+            .filter(|(state, _)| state == SETTLED_STATE)
+            .filter_map(|(_, path)| dir_of(&path).map(str::to_owned))
+            .collect();
+        dirs.sort();
+        dirs.dedup();
+        Ok(dirs)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn walk(
+        &self,
+        window: &ParsedWindow,
+    ) -> Result<(Vec<Record>, HashMap<String, (String, String)>), String> {
         let prefixes = [
             fgos_convention::discussion_root(),
             PRE_MIGRATION_DISCUSSION_ROOT,
             "plans/reports",
         ];
         let commits = self.history.commits(&prefixes)?;
-        let mut states: HashMap<String, String> = HashMap::new();
+        let mut states: HashMap<String, (String, String)> = HashMap::new();
         let mut out = Vec::new();
         for commit in &commits {
             for change in &commit.changes {
@@ -99,18 +123,19 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
                     .and_then(|text| marker_of(&text));
                 if let Some(source) = &change.from {
                     // A rename is the same discussion under a new name: no flip, the state moves with it.
-                    let carried = subject_of(source).and_then(|old| states.get(old).cloned());
+                    let carried =
+                        subject_of(source).and_then(|old| states.get(old).map(|s| s.0.clone()));
                     if let Some(state) = marker.or(carried) {
-                        states.insert(subject.to_owned(), state);
+                        states.insert(subject.to_owned(), (state, change.path.clone()));
                     }
                     continue;
                 }
-                let previous = states.get(subject).cloned();
+                let previous = states.get(subject).map(|s| s.0.clone());
                 let Some(state) = marker else {
                     continue; // Absent or unreadable marker: the previous state stands.
                 };
                 let from = previous.unwrap_or_else(|| NONE_STATE.to_owned());
-                states.insert(subject.to_owned(), state.clone());
+                states.insert(subject.to_owned(), (state.clone(), change.path.clone()));
                 if from == state || !window.contains(commit.ts_ms) {
                     continue;
                 }
@@ -120,7 +145,19 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
                 out.push(record(&commit.sha, &change.path, subject, ts, &from, state));
             }
         }
-        Ok(out)
+        // A discussion the newest commit read no longer holds is not standing.
+        if let Some(tip) = commits.last() {
+            let mut gone = Vec::new();
+            for (subject, (_, path)) in &states {
+                if self.history.blob(&tip.sha, path)?.is_none() {
+                    gone.push(subject.clone());
+                }
+            }
+            for subject in gone {
+                states.remove(&subject);
+            }
+        }
+        Ok((out, states))
     }
 }
 
@@ -180,6 +217,17 @@ fn topic_of_dir(name: &str) -> &str {
         Some(rest) if rest.len() > 11 && rest.as_bytes()[10] == b'-' => &rest[11..],
         _ => name,
     }
+}
+
+/// The discussion directory name of a `DISCUSSION.md` path under a discussion root.
+fn dir_of(path: &str) -> Option<&str> {
+    let rest = [
+        fgos_convention::discussion_root(),
+        PRE_MIGRATION_DISCUSSION_ROOT,
+    ]
+    .into_iter()
+    .find_map(|root| path.strip_prefix(root)?.strip_prefix('/'))?;
+    rest.split_once('/').map(|(dir, _)| dir)
 }
 
 /// The discussion a path belongs to: the topic of its directory under a discussion root, or the stem of a shaping
