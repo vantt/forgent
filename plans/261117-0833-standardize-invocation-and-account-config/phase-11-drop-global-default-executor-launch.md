@@ -32,7 +32,7 @@ q-w6mxu4h26o (A), third of the three cleanups.
    phase 7 step 3. List which capabilities on fg-server2 resolve to the default executor (none
    expected: every agent capability names a family).
 3. Take a fresh backup the same way as phase 7 step 4.
-4. `fgos config unset --global runner.executor --acknowledge-comment-loss --reason "the default executor is mounted from the detected invocation"`
+4. `fgos config unset runner.executor --global --acknowledge-comment-loss --reason "the default executor is mounted from the detected invocation"`
 5. Re-run step 2's reads. The five capability bindings must equal the baseline. `explain --for
    execute` now shows the detected `claude-cli` invocation; record that the `--allowedTools` grants
    of the old global default are gone and which capability, if any, used them. If one did, restore the

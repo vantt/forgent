@@ -22,7 +22,7 @@ Allowed by q-w6mxu4h26o (A): these writes, on fg-server2 only, with a backup fir
 
 ## Files it may write
 
-- `~/.fgos/config.yaml` on fg-server2, only through the three argvs below
+- `~/.fgos/config.yaml` on fg-server2, only through the argvs below
 - the backup under `.fgos/runtime/tmp/invocation-cleanup/` (untracked)
 - `plans/261117-0833-standardize-invocation-and-account-config/reports/phase-07-fg-server2-cleanup.md`
 
@@ -39,9 +39,12 @@ Allowed by q-w6mxu4h26o (A): these writes, on fg-server2 only, with a backup fir
    stamp>` in the main checkout and record its sha256 in the report. If the lead's sandbox cannot
    write there, raise `fgos supervisor raise --kind coordination-chore` naming the copy, and wait for
    it before step 5.
-5. `fgos config unset --global runner.executors.claude.invocations --acknowledge-comment-loss --reason "equals the standard"`
-6. `fgos config unset --global runner.executors.gemini.invocations --acknowledge-comment-loss --reason "equals the standard"`
-7. `fgos doctor --fix --only remove-empty-provider-accounts`
+5. `fgos config unset runner.executors.claude.invocations --global --acknowledge-comment-loss --reason "equals the standard"`
+6. `fgos config unset runner.executors.gemini.invocations --global --acknowledge-comment-loss --reason "equals the standard"`
+7. `fgos doctor --fix --only config-remove-empty-provider-accounts` (cleans empty `accounts` keys in
+   `~/.fgos/private/accounts.yaml` only), then `fgos config unset runner.providers --global
+   --acknowledge-comment-loss --reason "empty retired provider shells"` for the `{}` provider shells left in
+   `~/.fgos/config.yaml`, which the doctor fix does not read.
 8. Re-run step 3's reads. Each binding must equal the baseline. On any difference, restore the backup
    (copy it back), re-run `fgos config check`, and record the difference in the report instead of
    going on.

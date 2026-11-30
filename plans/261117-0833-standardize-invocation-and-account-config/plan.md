@@ -59,8 +59,8 @@ Marks set by the owner (q-w6mxu4h26o answered A, 2026-11-29; DISCUSSION.md §4 D
 
 1. [core] On fg-server2, `fgos config check --json` reports no `config-redundant-value` for
    `runner.executors.claude.invocations` or `runner.executors.gemini.invocations`, and no
-   `runner.providers` key remains in `~/.fgos/config.yaml` (removed by `fgos doctor --fix --only
-   remove-empty-provider-accounts`); `fgos dispatch explain --for review` and `fgos dispatch explain
+   `runner.providers` key remains in `~/.fgos/config.yaml` (removed by `fgos config unset runner.providers --global`,
+   after `fgos doctor --fix --only config-remove-empty-provider-accounts`); `fgos dispatch explain --for review` and `fgos dispatch explain
    --for code:implement` still bind a generic `-bwrap` invocation (phase 7).
 2. [core] The default `runner.executor` is mounted as an invocation: after the change
    `rg -n 'get\("executor"\)' packages/execution/rust/src` shows no reader of its `command`, `args`,
@@ -100,7 +100,7 @@ Marks set by the owner (q-w6mxu4h26o answered A, 2026-11-29; DISCUSSION.md §4 D
 | New thing | Model row | Note |
 |---|---|---|
 | The default `runner.executor` mounted as one invocation of the executor registry (`with_default_executor` and its readers) | `derive-executor-facts` | The door already owns `withDefaultExecutor`; `fgos authority locate` returns component `runner` first. survivor: `derive-executor-facts`; retired: the entry-level `command`/`args`/`adapter`/`env` read of the mounted default in `packages/execution/rust/src/executor_config.rs` and `checks.rs` |
-| Per-machine global cleanup through `fgos config unset --global` and `fgos doctor --fix --only remove-empty-provider-accounts` | `config` | Existing doors only; no new verb. `fgos authority locate` returns component `config` |
+| Per-machine global cleanup through `fgos config unset <path> --global` and `fgos doctor --fix --only config-remove-empty-provider-accounts` | `config` | Existing doors only; no new verb. `fgos authority locate` returns component `config` |
 
 No new component, decision kind, door or contract.
 
@@ -137,13 +137,14 @@ wave, so no two live phases in one wave share a path. Checked with `node scripts
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| remove the global claude invocation list equal to the standard (phase 7) | fgos config unset --global runner.executors.claude.invocations --acknowledge-comment-loss --reason "equals the standard" | lead |
-| remove the global gemini invocation list equal to the standard (phase 7) | fgos config unset --global runner.executors.gemini.invocations --acknowledge-comment-loss --reason "equals the standard" | lead |
-| remove the empty runner.providers shells (phase 7) | fgos doctor --fix --only remove-empty-provider-accounts | lead |
+| remove the global claude invocation list equal to the standard (phase 7) | fgos config unset runner.executors.claude.invocations --global --acknowledge-comment-loss --reason "equals the standard" | owner |
+| remove the global gemini invocation list equal to the standard (phase 7) | fgos config unset runner.executors.gemini.invocations --global --acknowledge-comment-loss --reason "equals the standard" | owner |
+| remove the empty runner.providers accounts keys (phase 7) | fgos doctor --fix --only config-remove-empty-provider-accounts | owner |
+| remove the empty runner.providers shells left in the global config (phase 7) | fgos config unset runner.providers --global --acknowledge-comment-loss --reason "empty retired provider shells" | supervisor |
 | read config findings and bindings after each global write (phases 7, 11, 13) | fgos config check --json | lead |
 | confirm generic bindings (phases 7, 11, 13) | fgos dispatch explain --for review | lead |
 | release and activate the landed default-executor change on fg-server2 (phase 9 to 11) | fgos release run | supervisor |
-| remove the global default executor's launch fields (phase 11) | fgos config unset --global runner.executor --acknowledge-comment-loss --reason "the default executor is mounted from the detected invocation" | lead |
+| remove the global default executor's launch fields (phase 11) | fgos config unset runner.executor --global --acknowledge-comment-loss --reason "the default executor is mounted from the detected invocation" | supervisor |
 | probe mucdong on the harness leg at a low tier (phase 12, quota) | fgos dispatch probe-account --provider gemini --account mucdong --leg harness | lead |
 | probe mucdong on the direct leg before lifting a quarantine (phase 12, quota) | fgos dispatch probe-account --provider gemini --account mucdong --leg direct --record | lead |
 | one writer run through agy-cli-bwrap in a linked worktree (phase 12, quota) | fgos run "<edit one named file>" --provider gemini --capability execute --writes <file> --worktree <phase-12 worktree> | lead |
