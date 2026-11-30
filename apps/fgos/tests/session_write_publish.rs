@@ -478,23 +478,42 @@ fn a_held_worktree_admin_is_waited_out_or_answered_busy(scene: &Scene) {
     assert!(scene.project.join("busy-never.md").exists());
 }
 
-/// A publish whose merge slot stays held past its wait is refused by the slot's own code, before anything is
-/// committed: the head request route keys the take-back of the written file on this code (its test owns the restore).
-fn a_publish_whose_merge_slot_stays_held_is_refused_merge_slot_busy(scene: &Scene) {
+/// A write whose publish cannot take the merge slot within its wait is refused `merge-slot-busy`, and the route puts
+/// the file back, so the next write through the same route is not refused `write-path-dirty`. Another land takes the
+/// slot only once the write has installed its content, because the write's own catch-up needs the slot first.
+fn a_write_refused_for_a_held_merge_slot_leaves_the_path_free_for_the_next_write(scene: &Scene) {
+    use std::sync::mpsc::channel;
     let before = git(&scene.project, &["rev-parse", "HEAD"]);
-    fs::write(scene.project.join("docs/note.md"), "written\n").unwrap();
-    let publisher = session_write_publish::publisher();
-    let (result, _, _) = with_merge_slot_held(scene, Duration::from_millis(33_000), || {
-        (publisher.publish)(
-            &scene.project,
-            "docs/note.md",
-            "head:secretary-x",
-            "att-own",
-        )
+    let (release_tx, release_rx) = channel::<()>();
+    let (first, after_first, second) = std::thread::scope(|scope| {
+        let holder = scope.spawn(move || {
+            let installed = scene.project.join("docs/note.md");
+            while fs::read_to_string(&installed).unwrap_or_default() != "busy write\n" {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let (driver, repo) = fgos_git::GitDriver::open_at(&scene.project)
+                .unwrap()
+                .expect("the scene is a repository");
+            let dest = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+            let slot = driver.acquire_merge_slot(&repo, &dest, 5_000).unwrap();
+            release_rx.recv().unwrap();
+            drop(slot);
+        });
+        let first = scene.write("docs/note.md", "busy write\n");
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+        let after_first = git(&scene.project, &["rev-parse", "HEAD"]);
+        let second = scene.write("docs/note.md", "second write\n");
+        (first, after_first, second)
     });
-    assert_eq!(result.unwrap_err().code, "merge-slot-busy");
-    assert_eq!(git(&scene.project, &["rev-parse", "HEAD"]), before);
-    git(&scene.project, &["checkout", "--", "docs/note.md"]);
+    assert_eq!(
+        first["data"]["publish"]["refusal"], "merge-slot-busy",
+        "{first}"
+    );
+    assert_eq!(after_first, before, "the busy publish committed nothing");
+    assert_eq!(second["result"], "done", "{second}");
+    assert_ne!(second["code"], "write-path-dirty", "{second}");
+    assert_eq!(second["data"]["commit"], scene.remote_tip());
 }
 
 /// The socket's real publisher must expose both opening boundaries; stub-port tests cannot prove these causes.
@@ -542,7 +561,7 @@ fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_fo
     git_open_refusals_name_the_step_and_underlying_code(&scene);
     a_stale_base_is_refused_and_the_current_one_written(&scene);
     a_held_worktree_admin_is_waited_out_or_answered_busy(&scene);
-    a_publish_whose_merge_slot_stays_held_is_refused_merge_slot_busy(&scene);
+    a_write_refused_for_a_held_merge_slot_leaves_the_path_free_for_the_next_write(&scene);
 
     // 1. Published: the main checkout first catches up to the remote tip, only the written path is committed (the
     // other dirty path stays out), the subject names the head role, and the remote then holds the commit.

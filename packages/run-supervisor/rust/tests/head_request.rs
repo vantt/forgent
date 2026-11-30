@@ -90,6 +90,8 @@ struct Publish {
     landed_by_catch_up: Option<String>,
     /// A file (path, content) a commit landing during the catch-up creates.
     landed_by_catch_up_at: Option<(String, String)>,
+    /// Content another writer puts in the file while the publish waits.
+    edited_during_publish: Option<String>,
     commit: Result<String, PublishRefusal>,
     calls: Arc<Mutex<Vec<String>>>,
 }
@@ -101,6 +103,7 @@ impl Default for Publish {
             clean: Ok(true),
             landed_by_catch_up: None,
             landed_by_catch_up_at: None,
+            edited_during_publish: None,
             commit: Ok("c0ffee".to_string()),
             calls: Arc::new(Mutex::new(Vec::new())),
         }
@@ -305,6 +308,9 @@ fn serve_config(
                     .lock()
                     .unwrap()
                     .push(format!("publish {path} {seen:?}"));
+                if let Some(edit) = &publish.edited_during_publish {
+                    fs::write(root.join(path), edit).unwrap();
+                }
                 publish.commit.clone()
             }
         }),
@@ -1613,8 +1619,34 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             fs::read_to_string(&cwd_record).unwrap().trim(),
             project.to_str().unwrap()
         );
+        // A forwarded `questions` verb keeps the head's own checkout: its refs are checked against the files of the
+        // branch the planner or shaper works on, not the main checkout's.
+        if from_worktree {
+            let socket = main.join("project.sock");
+            let client = std::thread::spawn(move || ask_argv(&socket, &["questions", "list"]));
+            while !client.is_finished() {
+                server.poll(&listener);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            client.join().unwrap();
+            assert_eq!(
+                fs::read_to_string(&cwd_record).unwrap().trim(),
+                worktree.to_str().unwrap(),
+                "a questions verb runs from the head's own worktree"
+            );
+        }
         let events =
             fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
+        let stored: Value = events
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|event| event["payload"]["ref"] == "plan:store-proof")
+            .unwrap();
+        let event_id = stored["payload"]["id"].as_str().unwrap();
+        assert_eq!(
+            reply["data"]["id"], event_id,
+            "the reply names the stored event"
+        );
         assert!(events.contains("plan:store-proof"), "{events}");
         assert!(
             events.contains("linked checkout needs coordination"),
@@ -3129,6 +3161,44 @@ fn head_write_whose_publish_is_refused_busy_puts_the_file_back_so_the_next_write
         "old\n",
         "a publish refused before committing leaves the file as it was"
     );
+}
+
+#[test]
+fn a_window_question_ref_has_the_form_the_questions_door_accepts_without_a_run_directory() {
+    // fgos-questions' refcheck accepts `case:head-window-<id>` with no run directory (its store_usecases test feeds
+    // that exact form to the ref check); this pins the minted form to it.
+    assert_eq!(
+        fgos_run_supervisor::head_request::window_ref("c-12-34"),
+        "case:head-window-c-12-34"
+    );
+}
+
+#[test]
+fn head_write_refused_busy_leaves_a_file_another_writer_changed_during_the_wait() {
+    for (name, path, existing) in [
+        ("write-busy-edit-existing", "docs/backlog.md", true),
+        ("write-busy-edit-created", "plans/backlog/p-busy.md", false),
+    ] {
+        let busy = Publish {
+            commit: Err(PublishRefusal {
+                code: "merge-slot-busy".into(),
+                detail: "held".into(),
+            }),
+            edited_during_publish: Some("concurrent\n".into()),
+            ..Publish::default()
+        };
+        let served = write_served(name, &busy);
+        let reply = write_request(&served.socket, json!({"path": path, "content": "new\n"}));
+        assert_eq!(
+            reply["data"]["publish"]["refusal"], "merge-slot-busy",
+            "existing={existing}: {reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join(path)).unwrap(),
+            "concurrent\n",
+            "existing={existing}: the other writer's edit survives the busy refusal"
+        );
+    }
 }
 
 #[test]

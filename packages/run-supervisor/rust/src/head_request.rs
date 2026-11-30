@@ -354,7 +354,6 @@ impl HeadRequests {
             .map(PathBuf::from)
             .filter(|root| root.is_absolute())
             .unwrap_or_else(|| cwd.clone());
-        let project_root = shared_project_root(project_root);
         let step_env = envelope["steps"]
             .as_array()
             .into_iter()
@@ -1045,10 +1044,13 @@ fn write_and_publish(
             }
             // A publish that could not take the merge slot within the wait committed nothing: the file goes back to what it held, or the next write is `write-path-dirty`.
             if PUBLISH_BUSY.contains(&why.code.as_str()) {
-                match (&original, existed) {
-                    (Some(original), true) => restore_original(&cfg.cwd, rel, original),
-                    (_, false) => remove_created(&cfg.cwd, rel),
-                    _ => {}
+                // Only a file still holding what this request wrote is touched; a concurrent edit stays.
+                if std::fs::read(cfg.cwd.join(rel)).is_ok_and(|now| now == content.as_bytes()) {
+                    match (&original, existed) {
+                        (Some(original), true) => restore_original(&cfg.cwd, rel, original),
+                        (_, false) => remove_created(&cfg.cwd, rel),
+                        _ => {}
+                    }
                 }
             }
             json!({"path": rel, "bytes": bytes, "publish": {"refusal": why.code, "detail": why.detail}})
@@ -1781,6 +1783,12 @@ fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
     }
 }
 
+/// The case ref of the question a request's window files; the questions door accepts its `head-window-` run-id
+/// prefix without a run directory.
+pub fn window_ref(request_id: &str) -> String {
+    format!("case:head-window-{request_id}")
+}
+
 /// An `ask` decision: files one five-part owner question carrying the exact argv, through the host route that takes
 /// the asker from this attempt's envelope (`fgos internal head-questions`), and refuses `asked` with its id. The
 /// argv did not run.
@@ -1800,7 +1808,7 @@ fn ask_owner(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
     .collect();
     let input = json!({
         "stage": "window",
-        "ref": format!("case:head-window-{}", request.id),
+        "ref": window_ref(&request.id),
         "headline": headline,
         "blocks": format!("{} waits for this argv before it goes on", cfg.role),
         "parts": {
@@ -2572,8 +2580,6 @@ fn head_role_name(cfg: &Config) -> Result<&str, Outcome> {
     Ok(name)
 }
 
-/// The directory of a linked worktree of this project that `asked` names: absolute, and listed by
-/// `git worktree list` of the project root after its first entry (the main checkout). `None` for anything else.
 /// The directory a host verb runs from for a head working in `root`. A head in a linked worktree has its own
 /// `.fgos` snapshot, never the project's shared store, so the verb runs from the same relative directory of the main
 /// checkout (the one place the store lives). Any other root, or one whose topology cannot be read, is unchanged.
@@ -2593,6 +2599,8 @@ fn shared_project_root(root: PathBuf) -> PathBuf {
     }
 }
 
+/// The directory of a linked worktree of this project that `asked` names: absolute, and listed by
+/// `git worktree list` of the project root after its first entry (the main checkout). `None` for anything else.
 fn registered_linked_worktree(root: &Path, asked: &str) -> Option<PathBuf> {
     let asked = Path::new(asked);
     if !asked.is_absolute() {
@@ -2754,11 +2762,18 @@ fn run_verb(
     };
     // Like the Node route, use the envelope's project authority, not Git's top level:
     // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
+    // `questions` checks a ref against the files of the caller's own checkout, so it keeps the recorded root; every
+    // other verb works on the project's shared store.
+    let root = if words.first().is_some_and(|w| w == "questions") {
+        cfg.project_root.clone()
+    } else {
+        shared_project_root(cfg.project_root.clone())
+    };
     let mut cmd = Command::new(&host);
     cmd.args(words)
         .env_clear()
         .envs(cfg.env.iter())
-        .current_dir(&cfg.project_root);
+        .current_dir(&root);
     if let Some(caller) = mail_caller {
         for name in ENV_ORDER {
             cmd.env_remove(name);
