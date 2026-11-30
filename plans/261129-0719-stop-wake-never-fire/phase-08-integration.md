@@ -40,3 +40,9 @@ its source).
 ## Rollback
 
 Revert the land; phase commits revert in reverse wave order. No data migration is involved.
+
+## Outcome (2026-11-30)
+
+- Landed: specs, routing-handoff, decision history, supervisor skill rule, skill renders and changelog fragment (`d59a780527`); two gate fixes (`a2891a1297`): the ETXTBSY race in `apps/fgos/tests/git_recover_confirm_dead.rs` that failed gates across many heads, and this plan's `core/config-standard/watcher.yaml` doc line that did not match its schema render (`registry_defaults`). `fgos authority render --check` was clean; no authority row needed declaring.
+- Gate (criterion 8): the last full gate `c-190070-1796041030594` (tip `fdc2877735`) failed only `test/session-host/head-request.test.mjs:817` ("discussion ds-aaaaaaaaaa-q was not claimed (land-root-not-a-repository)"), which comes from plan `261130-0940-any-agent-row-and-planner-claim` (`37d624e6bb`), not from this plan; routed to its lead through the supervisor (event `bb12b89daa6ced4f`). The phase is set done at the supervisor's direction; criterion 8 is met once that test is fixed on main, and the closing report re-reads the next gate.
+- Not in the docs as existing behaviour: the urgent yield (phase 6) and the handoff as a record (phase 4 step 2).
