@@ -820,6 +820,8 @@ test('session start passes forQuestion down to the opening, and the opening carr
   const ports = {
     taskOfHead: async () => ({ kind: 'discussion', dir: 'ds-aaaaaaaaaa-q', path: 'plans/discussions/ds-aaaaaaaaaa-q/DISCUSSION.md' }),
     pin: async () => ({ name: 'planner', text: '' }), handoff: async () => null, runnerConfig: async () => ({}), bind: async () => ({ cli: 'x' }),
+    // The scratch project is not a git repository, so the real planner claim has no origin to land on.
+    claimPlanner: async () => ({ claim: 'claimed' }),
     opening: async ({ request }) => { seen.push(request.payloads.find((p) => p.kind === 'for-question')?.questionId); return 'opening'; },
     launch: async () => ({ placement: { host: 'terminal', key: 'k' }, runDir: '/r' }), identity: () => ({ live: false }), host: {},
   };

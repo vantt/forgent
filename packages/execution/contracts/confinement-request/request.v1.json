@@ -2888,7 +2888,7 @@
           }
         }
       },
-      "error": "ConfinementRequest invocation.credentialStore must be an object {use, homeEnv, files?, sessionDir?}.",
+      "error": "ConfinementRequest invocation.credentialStore must be an object {use, homeEnv, files?, sessionDir?, resumeArgs?}.",
       "after": {
         "contract": "confinement-request.v1",
         "dispatchId": "disp_1",
@@ -2990,7 +2990,7 @@
           }
         }
       },
-      "error": "ConfinementRequest invocation.credentialStore contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir).",
+      "error": "ConfinementRequest invocation.credentialStore contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir, resumeArgs).",
       "after": {
         "contract": "confinement-request.v1",
         "dispatchId": "disp_1",
