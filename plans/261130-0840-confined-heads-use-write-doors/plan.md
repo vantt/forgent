@@ -155,7 +155,7 @@ run in parallel where files allow; docs, the gated bind removal and the integrat
 | 5 | [Every head reachable by mail](phase-05-head-mail.md) | 1, 3 | apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/src/wiring/mailbox_hook.rs, packages/mailbox/rust/store/src/hook/**, apps/fgos/tests/mailbox_routes.rs, src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, `apps/fgos/src/wiring/mailbox_verbs.rs` | 2 | done |
 | 6 | [Specs and changelog](phase-06-docs.md) | 1, 2, 3, 4, 5 | docs/platform/session-host/spec.md, docs/platform/agent-confinement/spec.md, changelog.d/261130-0840-confined-heads-use-write-doors.md | 3 | done |
 | 7 | [Drop writable mailbox binds (gated)](phase-07-mail-binds.md) | 5 | src/runner/dispatch/confinement/** | 3 | parked |
-| 8 | [Integration, release and live check](phase-08-integration-live.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261130-0840-confined-heads-use-write-doors/reports/** | 4 | running |
+| 8 | [Integration, release and live check](phase-08-integration-live.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261130-0840-confined-heads-use-write-doors/reports/** | 4 | parked |
 
 Overlap check: phases in one wave have disjoint footprints (wave 1: phases 1-4; wave 3: phases 6 and 7). Phase 5
 shares `head_request.rs` and its test with phase 3 and sits in a later wave. Phase 7 overlaps plan 261124-1853's

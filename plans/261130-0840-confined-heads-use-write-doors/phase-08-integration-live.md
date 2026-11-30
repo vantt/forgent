@@ -1,5 +1,7 @@
 # Phase 8 — Integration, release and live check
 
+Parked: needs an activated release carrying main 9699e6b759 or later; the release recipe is broken (supervisor report 261130-0844, release run c-642353 unread); lifts: supervisor
+
 Criterion 8 and the full gate. Capability: `code:test`.
 
 ## Inputs
