@@ -191,8 +191,18 @@ impl Decision {
     }
 }
 
-/// Decide for all sources together. This never changes or closes a domain record. A wait is not
-/// cleared by expiry, and caps block starts, not delivery to an already-live actor.
+/// A wait whose `until` has passed no longer holds its record: the record is actionable again.
+/// A wait with no `until` (a person, an event) never expires by time.
+pub fn wait_due(wait: &WaitingOn, now: i64) -> bool {
+    wait.until
+        .as_deref()
+        .and_then(instant)
+        .is_some_and(|deadline| i128::from(now) * 1000 >= deadline)
+}
+
+/// Decide for all sources together. This never changes or closes a domain record. A wait whose
+/// `until` has passed no longer holds its record, so a not-live actor gets `Start` like any
+/// actionable record; caps block starts, not delivery to an already-live actor.
 pub fn decide(records: &[Input], now: i64, past: &[Decision], caps: &Caps) -> Vec<Decision> {
     let mut decisions = Vec::new();
     let mut remaining = caps.starts;
@@ -206,52 +216,32 @@ pub fn decide(records: &[Input], now: i64, past: &[Decision], caps: &Caps) -> Ve
             event: "needs-judgement".into(),
             id: format!("judgement:{}:{}:{reason}", r.item, r.step),
         };
-        let (action, reason) =
-            if input.item_closed {
-                (judgement("orphan-record"), "orphan-record".to_owned())
-            } else if let Some(wait) = &r.waiting_on {
-                let Some(until) = wait.until.as_ref().filter(|s| {
-                    instant(s).is_some_and(|deadline| i128::from(now) * 1000 >= deadline)
-                }) else {
-                    continue;
-                };
-                let id = format!("until:{}:{}:{until}", r.item, r.step);
-                if past.iter().any(|d| {
-                    d.item == r.item
-                        && d.step == r.step
-                        && matches!(&d.action, Action::Raise { id: old, .. } if old == &id)
-                }) {
-                    continue;
-                }
-                (
-                    Action::Raise {
-                        event: "until-expired".into(),
-                        id,
-                    },
-                    "until-expired".into(),
-                )
-            } else if let Some(need) = &r.needs {
-                let rounds = past
-                    .iter()
-                    .filter(|d| d.item == r.item && d.step == r.step && d.action == Action::Start)
-                    .count();
-                if need.max_rounds.is_some_and(|cap| rounds >= cap as usize) {
-                    (judgement("round-cap"), "round-cap".into())
-                } else if input.actor == ActorState::Live {
-                    (Action::Wake, "actor-live".into())
-                } else if input.actor == ActorState::Unknown {
-                    (Action::Hold, "identity-unknown".into())
-                } else if let Some(reason) = caps.held.get(&r.key()) {
-                    (Action::Hold, reason.clone())
-                } else if remaining == 0 {
-                    (Action::Hold, "start-cap".into())
-                } else {
-                    remaining -= 1;
-                    (Action::Start, "actionable".into())
-                }
+        let (action, reason) = if input.item_closed {
+            (judgement("orphan-record"), "orphan-record".to_owned())
+        } else if r.waiting_on.as_ref().is_some_and(|w| !wait_due(w, now)) {
+            continue;
+        } else if let Some(need) = &r.needs {
+            let rounds = past
+                .iter()
+                .filter(|d| d.item == r.item && d.step == r.step && d.action == Action::Start)
+                .count();
+            if need.max_rounds.is_some_and(|cap| rounds >= cap as usize) {
+                (judgement("round-cap"), "round-cap".into())
+            } else if input.actor == ActorState::Live {
+                (Action::Wake, "actor-live".into())
+            } else if input.actor == ActorState::Unknown {
+                (Action::Hold, "identity-unknown".into())
+            } else if let Some(reason) = caps.held.get(&r.key()) {
+                (Action::Hold, reason.clone())
+            } else if remaining == 0 {
+                (Action::Hold, "start-cap".into())
             } else {
-                (judgement("needs-missing"), "needs-missing".into())
-            };
+                remaining -= 1;
+                (Action::Start, "actionable".into())
+            }
+        } else {
+            (judgement("needs-missing"), "needs-missing".into())
+        };
         let decision = Decision {
             item: r.item.clone(),
             step: r.step.clone(),
@@ -282,8 +272,7 @@ pub trait Snapshot {
     fn read(&self) -> Result<(Vec<Input>, Caps), String>;
 }
 
-/// Full keeper history, not just unhandled queue events: handled expiry events still deduplicate,
-/// and every start attempt for an item/step still counts toward the domain's round cap.
+/// Full keeper history: every start attempt for an item/step still counts toward the domain's round cap.
 pub trait History {
     /// Decisions in append order (oldest first), so the last decision per step is authoritative.
     fn read(&self) -> Result<Vec<Decision>, String>;
@@ -303,4 +292,109 @@ pub struct Ports<'a> {
     pub history: &'a dyn History,
     pub players: &'a dyn Players,
     pub raise: &'a dyn Raise,
+}
+
+/// How long a conversation head may sit idle in its pane, and which personas count as one.
+#[derive(Debug, Clone)]
+pub struct SleepSettings {
+    pub conversation_max_sec: i64,
+    pub conversation_personas: Vec<String>,
+}
+
+/// One idle head to retire with reason `sleep`: the role, the instant its records turn actionable,
+/// and the records that wait on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SleepOrder {
+    pub role: String,
+    pub wake_at: String,
+    pub records: Vec<Key>,
+}
+
+/// The head facts and the stop door the sleep rule needs. `activity` is `Idle` only on proof;
+/// `idle_secs` is how long the head has been idle, `None` when that is not known.
+pub trait Sleepers {
+    fn activity(&self, role: &str) -> crate::wake::Activity;
+    fn idle_secs(&self, role: &str, now: i64) -> Option<i64>;
+    fn sleep(&self, order: &SleepOrder) -> Result<(), String>;
+}
+
+/// The persona of a `head:<persona>-<name>` role.
+pub fn head_persona(role: &str) -> Option<&str> {
+    let (persona, name) = role.strip_prefix("head:")?.split_once('-')?;
+    (!persona.is_empty() && !name.is_empty()).then_some(persona)
+}
+
+/// Heads to put to sleep: a live head whose open records all wait and whose pane is idle. A
+/// conversation persona is kept while it has been idle less than the limit. The wake instant is the
+/// earliest `until` among its records, or the conversation limit from now when none has one.
+pub fn sleep_orders(
+    records: &[Input],
+    now: i64,
+    settings: &SleepSettings,
+    sleepers: &dyn Sleepers,
+) -> Vec<SleepOrder> {
+    let mut heads: BTreeMap<&str, Vec<&Input>> = BTreeMap::new();
+    for input in records {
+        let r = &input.record;
+        if r.outcome.is_some() || input.item_closed || input.actor != ActorState::Live {
+            continue;
+        }
+        if let Some(need) = r.needs.as_ref().filter(|n| n.kind == NeedKind::Role) {
+            if head_persona(&need.reference).is_some() {
+                heads.entry(&need.reference).or_default().push(input);
+            }
+        }
+    }
+    let mut orders = Vec::new();
+    for (role, inputs) in heads {
+        let all_wait = inputs.iter().all(|i| {
+            i.record
+                .waiting_on
+                .as_ref()
+                .is_some_and(|w| !wait_due(w, now))
+        });
+        if !all_wait || sleepers.activity(role) != crate::wake::Activity::Idle {
+            continue;
+        }
+        let limit = settings.conversation_max_sec;
+        let conversation = head_persona(role)
+            .is_some_and(|p| settings.conversation_personas.iter().any(|c| c == p));
+        if conversation
+            && !sleepers
+                .idle_secs(role, now)
+                .is_some_and(|idle| idle >= limit)
+        {
+            continue;
+        }
+        let earliest = inputs
+            .iter()
+            .filter_map(|i| i.record.waiting_on.as_ref()?.until.as_deref())
+            .min_by_key(|u| instant(u));
+        let wake_at = match earliest {
+            Some(until) => until.to_owned(),
+            None => iso_utc(u64::try_from(now.saturating_add(limit)).unwrap_or(0), 0),
+        };
+        orders.push(SleepOrder {
+            role: role.to_owned(),
+            wake_at,
+            records: inputs.iter().map(|i| i.record.key()).collect(),
+        });
+    }
+    orders
+}
+
+/// Execute `sleep_orders`; a failed stop leaves the head for the next run and never blocks another.
+pub fn run_sleeps(
+    records: &[Input],
+    now: i64,
+    settings: &SleepSettings,
+    sleepers: &dyn Sleepers,
+) -> Vec<(SleepOrder, Result<(), String>)> {
+    sleep_orders(records, now, settings, sleepers)
+        .into_iter()
+        .map(|order| {
+            let result = sleepers.sleep(&order);
+            (order, result)
+        })
+        .collect()
 }
