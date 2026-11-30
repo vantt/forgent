@@ -9,8 +9,8 @@ use fgos_agent_context_engine::check::OwnerList;
 use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::store::{
-    check_repository, compile_repository, read_corpus, EmbedderChoice, Nearest, RuleIndex,
-    nearest_rows, row_thresholds, RowSearchPaths, SearchPaths, StorePaths,
+    check_repository, compile_repository, nearest_rows, read_corpus, row_thresholds,
+    EmbedderChoice, Nearest, RowSearchPaths, RuleIndex, SearchPaths, StorePaths,
 };
 use fgos_agent_context_engine::when_keys::NoLiveValues;
 use tempfile::TempDir;
@@ -679,9 +679,8 @@ fn a_near_open_row_is_returned_first_and_a_closed_row_never() {
 #[test]
 fn closed_rows_nearer_than_an_open_row_never_hide_it_however_many_there_are() {
     // More closed rows than any fixed hit limit, all nearer to the candidate than the one open row.
-    let mut rows: Vec<(String, &str, &str)> = (0..20)
-        .map(|n| (format!("C{n}"), "done", PIN))
-        .collect();
+    let mut rows: Vec<(String, &str, &str)> =
+        (0..20).map(|n| (format!("C{n}"), "done", PIN)).collect();
     rows.push(("OPEN".into(), "proposed", PIN_CLOSE));
     rows.push(("CAND".into(), "proposed", PIN));
     let borrowed: Vec<(&str, &str, &str)> =
