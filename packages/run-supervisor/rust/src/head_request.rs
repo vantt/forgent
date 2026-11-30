@@ -57,7 +57,8 @@ const READ_DEADLINE: Duration = Duration::from_secs(5);
 const MAX_CONNECTIONS: usize = 8;
 /// Most of the route child's stdout that is kept; the contract says one JSON line.
 const STDOUT_LIMIT: u64 = 65_536;
-const MAX_ID_LEN: usize = 64;
+/// The longest request id the socket accepts.
+pub const MAX_ID_LEN: usize = 64;
 /// The one verb of a rotation successor, which does not hold the role yet: the supervisor checks only that the
 /// attempt's own session is registered, and after the verb reports done it moves the role to that session.
 pub const ANSWERED_VERB: &str = "session answered";
@@ -1642,10 +1643,35 @@ fn reads_only(cfg: &Config, request: &Request) -> bool {
     }
 }
 
-/// The `argv` of a window frame: `args` holds that key and no other.
+/// The most stdin bytes a window frame may carry for the host verb it forwards: never more than a frame itself holds
+/// (the client refuses sooner, by the encoded size).
+const WINDOW_STDIN_MAX_BYTES: usize = crate::go_channel::MAX_FRAME_BYTES;
+
+/// The `argv` of a window frame: `args` holds that key and, optionally, `stdin` (see [`window_stdin`]), no other.
 fn argv_args(args: &Value) -> Option<&Value> {
     let object = args.as_object()?;
-    (object.len() == 1).then(|| object.get("argv")).flatten()
+    let only_known = object.keys().all(|key| key == "argv" || key == "stdin");
+    only_known.then(|| object.get("argv")).flatten()
+}
+
+/// The bytes a window frame sends the host verb on its stdin (`args.stdin`, a string of at most
+/// [`WINDOW_STDIN_MAX_BYTES`] bytes): the caller reads its own input inside its cage, because a path it names is
+/// not a path of the host. `Ok(None)` when the frame carries none.
+fn window_stdin(args: &Value) -> Result<Option<Vec<u8>>, Outcome> {
+    let refused = |detail: String| Outcome::Refused {
+        code: "bad-args",
+        detail: Some(detail),
+    };
+    match args.get("stdin") {
+        None => Ok(None),
+        Some(Value::String(text)) if text.len() <= WINDOW_STDIN_MAX_BYTES => {
+            Ok(Some(text.clone().into_bytes()))
+        }
+        Some(Value::String(_)) => Err(refused(format!(
+            "stdin is over {WINDOW_STDIN_MAX_BYTES} bytes"
+        ))),
+        Some(_) => Err(refused("stdin must be a string".to_string())),
+    }
 }
 
 fn bad_argv_args() -> Outcome {
@@ -1719,6 +1745,10 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
     let Some(argv) = argv_args(&request.args) else {
         return bad_argv_args();
     };
+    let stdin = match window_stdin(&request.args) {
+        Ok(stdin) => stdin,
+        Err(refused) => return refused,
+    };
     // A mail hook's claim names its checkpoint (`--max-bytes <n>` or `--stop [--first-stop]`); the table decides the
     // plain claim, and the checkpoint rides along only on a claim the table allowed.
     let (claim_argv, checkpoint) = match split_claim_checkpoint(argv) {
@@ -1744,7 +1774,13 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
             detail: Some(refused.0),
         },
         Ok(Planned::Run(words)) => {
-            let outcome = forward_exec(cfg, request, &words, checkpoint.as_deref());
+            let outcome = forward_exec(
+                cfg,
+                request,
+                &words,
+                stdin.as_deref(),
+                checkpoint.as_deref(),
+            );
             // `plan` created the copy (create_new succeeded) exactly for the config patch frame it returns with
             // the stage path as its file; a path this request did not create is never removed.
             let staged_patch = words.first().map(String::as_str) == Some("config")
@@ -1766,11 +1802,16 @@ fn forward_exec(
     cfg: &Config,
     request: &Request,
     words: &[String],
+    stdin: Option<&[u8]>,
     claim_at: Option<&str>,
 ) -> Outcome {
     // Mail runs outside the cage, but belongs to the protected envelope's caller. Its runtime CLI id comes from
     // Identity's bound session, never request args or the confined process's environment.
-    let mail_caller = if words.first().map(String::as_str) == Some("mailbox") {
+    // The `backlog` verb resolves its caller by the head roles Identity holds, which move to the bound agent session,
+    // so it runs as that session too; a head with none bound yet still holds them on the attempt and runs as it.
+    let first = words.first().map(String::as_str);
+    let backlog = first == Some("backlog");
+    let bound_caller = if first == Some("mailbox") || backlog {
         let root = cfg
             .env
             .get("FGOS_STATE_ROOT")
@@ -1783,7 +1824,10 @@ fn forward_exec(
             None,
             &fgos_identity::directory::NoTerminal,
         ) {
-            Ok(holder) => holder,
+            Ok(holder) => Some(holder),
+            // The verb refuses an unresolved caller by its own code, so a role Identity cannot find only means the
+            // verb runs as the attempt.
+            Err(_) if backlog => None,
             Err(why) => {
                 return Outcome::RouteRefused {
                     code: why.reason.to_string(),
@@ -1792,12 +1836,13 @@ fn forward_exec(
             }
         };
         match holder
-            .ids
+            .and_then(|holder| holder.ids)
             .and_then(|ids| ids.cli_session)
             .map(|cli| cli.id)
             .filter(|id| !id.is_empty())
         {
             Some(id) => Some(id),
+            None if backlog => None,
             None => {
                 return Outcome::RouteRefused {
                     code: "caller-unknown".into(),
@@ -1815,9 +1860,9 @@ fn forward_exec(
         cfg,
         request,
         &words,
-        None,
-        mail_caller.as_deref(),
-        claim_at.filter(|_| mail_caller.is_some()),
+        stdin,
+        bound_caller.as_deref(),
+        claim_at.filter(|_| bound_caller.is_some()),
     ) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return refused("verb-timeout"),
@@ -2816,7 +2861,7 @@ fn run_verb(
     request: &Request,
     words: &[OsString],
     body: Option<&[u8]>,
-    mail_caller: Option<&str>,
+    bound_caller: Option<&str>,
     claim_at: Option<&str>,
 ) -> io::Result<BoundedOutcome> {
     let host = match cfg.request_host_bin.as_ref().map(|read| read()) {
@@ -2855,7 +2900,7 @@ fn run_verb(
         .env_clear()
         .envs(cfg.env.iter())
         .current_dir(&root);
-    if let Some(caller) = mail_caller {
+    if let Some(caller) = bound_caller {
         for name in ENV_ORDER {
             cmd.env_remove(name);
         }

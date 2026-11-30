@@ -596,6 +596,79 @@ fn a_granted_request_runs_the_route_child_and_returns_its_line() {
     assert_eq!(lines, vec!["head-request r1 session start done -"]);
 }
 
+fn serve_stdin_host(name: &str) -> Served {
+    serve_config(
+        name,
+        "cat > \"$OUT/stdin\"; echo \"$@\" > \"$OUT/argv\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            cfg
+        },
+    )
+}
+
+fn ask_argv_with_stdin(socket: &Path, argv: &[&str], stdin: &str) -> Value {
+    request(
+        socket,
+        &json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv, "stdin": stdin}}),
+    )
+}
+
+#[test]
+fn a_forwarded_requests_stdin_reaches_the_host_childs_stdin_and_the_table_still_decides_the_argv() {
+    let served = serve_stdin_host("forward-stdin");
+    let body = "{\"title\":\"a row\"}\n";
+    let reply = ask_argv_with_stdin(&served.socket, &["backlog", "add", "--input", "-"], body);
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert_eq!(reply["data"]["id"], "p-aaaaaaaaaa");
+    assert_eq!(fs::read_to_string(served.dir.join("stdin")).unwrap(), body);
+    assert_eq!(
+        fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+        "backlog add --input - --json"
+    );
+    let verdict = can_i(&served.socket, &["backlog", "add", "--input", "-"]);
+    assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
+}
+
+#[test]
+fn a_forwarded_requests_stdin_over_the_cap_or_not_a_string_is_refused_and_nothing_runs() {
+    let served = serve_stdin_host("forward-stdin-over");
+    let argv = ["backlog", "add", "--input", "-"];
+    // A body over the cap makes a frame over the GO limit, which only a `session write` may send: the request is
+    // refused before the host starts, and the reply names the request's own id.
+    let frame = json!({"type": "REQUEST", "id": "r1", "verb": "fgos",
+        "args": {"argv": argv, "stdin": "x".repeat(64 * 1024 + 1)}})
+    .to_string();
+    let mut stream = UnixStream::connect(&served.socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    stream
+        .write_all(&(frame.len() as u32).to_be_bytes())
+        .unwrap();
+    stream.write_all(frame.as_bytes()).unwrap();
+    let over = read_frame(&mut stream).expect("a REPLY frame");
+    assert_eq!(over["result"], "refused", "{over}");
+    assert_eq!(over["code"], "bad-frame", "{over}");
+    drop(stream);
+    let not_text = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv, "stdin": 7}}),
+    );
+    assert_eq!(not_text["code"], "bad-args", "{not_text}");
+    assert!(
+        !served.dir.join("argv").exists(),
+        "the host was never started"
+    );
+    let at_cap = ask_argv_with_stdin(&served.socket, &argv, &"x".repeat(60 * 1024));
+    assert_eq!(at_cap["result"], "done", "{at_cap}");
+}
+
 #[test]
 fn a_rotation_frame_preserves_decimal_exponent_and_integer_numbers_for_the_route() {
     // The existing route wiring proof uses strings only; it cannot observe the bounded decoder's
@@ -1753,6 +1826,44 @@ fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
         &["mailbox", "send", "--to", "head:supervisor-x", "hello"],
     );
     assert_eq!(allowed["result"], "done", "{allowed}");
+}
+
+#[test]
+fn a_forwarded_backlog_verb_runs_as_the_bound_cli_session_of_its_heads_role_holder_not_the_attempt()
+{
+    let served = serve_config(
+        "backlog-bound-caller",
+        "cat > /dev/null; env > \"$OUT/env.txt\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            let root = state_root("backlog-bound-identity", true);
+            bind_mail_caller(&root, &cfg.role);
+            cfg.env.insert(
+                "FGOS_STATE_ROOT".to_string(),
+                root.to_string_lossy().into_owned(),
+            );
+            cfg.env
+                .insert("FGOS_SESSION_ID".to_string(), "att-mail-caller".into());
+            cfg
+        },
+    );
+    let reply = ask_argv_with_stdin(
+        &served.socket,
+        &["backlog", "add", "--input", "-"],
+        "{\"title\":\"a row\"}\n",
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let env = fs::read_to_string(served.dir.join("env.txt")).unwrap();
+    assert!(
+        env.lines().any(|l| l == "FGOS_SESSION_ID=cli-mail-caller"),
+        "the verb runs as the bound session: {env}"
+    );
+    assert!(!env.contains("att-mail-caller"), "{env}");
 }
 
 #[test]

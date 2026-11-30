@@ -729,3 +729,30 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
         "reply-too-large"
     );
 }
+
+#[test]
+fn a_forwarded_backlog_add_reads_only_stdin_never_a_path_the_head_names() {
+    let sent = run(
+        "shaper",
+        json!(["backlog", "add", "--input", "-"]),
+        Path::new("/p"),
+    )
+    .unwrap();
+    assert_eq!(
+        sent,
+        Planned::Run(
+            ["backlog", "add", "--input", "-", "--json"]
+                .map(String::from)
+                .to_vec()
+        )
+    );
+    for argv in [
+        json!(["backlog", "add", "--input", "/etc/passwd"]),
+        json!(["backlog", "add", "--input=row.json"]),
+        json!(["backlog", "add", "--input"]),
+        json!(["backlog", "add", "--input", "-", "--input", "row.json"]),
+    ] {
+        let why = run("shaper", argv.clone(), Path::new("/p")).unwrap_err();
+        assert!(why.contains("--input -"), "{argv}: {why}");
+    }
+}

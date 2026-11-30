@@ -262,6 +262,24 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
 }
 
 #[test]
+fn every_persona_opens_its_own_backlog_row_through_the_host() {
+    // One row on the base head persona; every persona inherits it. It is a forward row: the argv window execs the
+    // host's own `fgos` for a confined caller, so the verb runs outside the cage with the caller's own environment.
+    for persona in [
+        "head",
+        "planner",
+        "shaper",
+        "lead",
+        "supervisor",
+        "secretary",
+    ] {
+        let verdict = decide(persona, &argv("backlog add --input -")).unwrap();
+        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+        assert_eq!(verdict.rule.unwrap().policy, Policy::Forward, "{persona}");
+    }
+}
+
+#[test]
 fn the_verbs_each_persona_held_before_are_still_allowed() {
     let holds = |persona: &str, verbs: &[&str]| {
         for verb in verbs {

@@ -100,6 +100,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
     ("doc", wiring::doc_locate::SUBCOMMANDS),
+    ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
 ];
 
 /// The sub-command a verb runs when the call names none, by selector.
@@ -606,10 +607,87 @@ fn window_call<R: std::io::Read>(
             argv.push(detail_from_stdin(stdin)?);
         }
     }
-    Ok(ConfinedCall {
-        verb: frame,
-        args: serde_json::json!({ "argv": argv }),
-    })
+    let mut args = serde_json::json!({ "argv": argv });
+    if frame == FGOS_FRAME && argv.len() > 1 && argv[0] == "backlog" && argv[1] == "add" {
+        // The row is read here, inside the caller's own cage: a path it names is no path of the host, so the host
+        // verb always gets `--input -` and the bytes in the request.
+        let body = backlog_input_in_cage(&mut argv, stdin)?;
+        args = serde_json::json!({ "argv": argv, "stdin": body });
+        refuse_over_frame_cap(frame, &args)?;
+    }
+    Ok(ConfinedCall { verb: frame, args })
+}
+
+/// Refuses before sending a frame the socket would not take: the whole request (its type, an id of the longest length
+/// the server accepts, the verb and the args, with the stdin JSON-escaped inside) must fit the frame cap, which is
+/// smaller than the stdin that may be read.
+fn refuse_over_frame_cap(frame: &str, args: &serde_json::Value) -> Result<(), String> {
+    use fgos_run_supervisor::go_channel::MAX_FRAME_BYTES;
+    let id = "x".repeat(fgos_run_supervisor::head_request::MAX_ID_LEN);
+    let encoded =
+        serde_json::json!({ "type": "REQUEST", "id": id, "verb": frame, "args": args }).to_string();
+    if encoded.len() > MAX_FRAME_BYTES {
+        return Err(format!(
+            "text-over-cap: the request is {} bytes encoded and a frame holds at most {MAX_FRAME_BYTES}",
+            encoded.len()
+        ));
+    }
+    Ok(())
+}
+
+/// The most bytes a confined `backlog add` reads from its input.
+const MAX_BACKLOG_INPUT_BYTES: u64 = 64 * 1024;
+
+/// Reads the input `--input <file|->` names (a file of the caller's own filesystem, or stdin) and leaves `--input -`
+/// in `argv` in its place.
+fn backlog_input_in_cage<R: std::io::Read>(
+    argv: &mut Vec<String>,
+    stdin: &mut R,
+) -> Result<String, String> {
+    use std::io::Read;
+    let refuse = |why: String| format!("bad-args: backlog add: {why}");
+    let at = argv
+        .iter()
+        .position(|w| w == "--input" || w.starts_with("--input="))
+        .ok_or_else(|| refuse("needs --input <file|->".to_owned()))?;
+    let named = if let Some(value) = argv[at].strip_prefix("--input=") {
+        let value = value.to_owned();
+        argv.remove(at);
+        value
+    } else {
+        let value = argv
+            .get(at + 1)
+            .cloned()
+            .ok_or_else(|| refuse("needs --input <file|->".to_owned()))?;
+        argv.drain(at..at + 2);
+        value
+    };
+    if argv
+        .iter()
+        .any(|w| w == "--input" || w.starts_with("--input="))
+    {
+        return Err(refuse("takes one --input".to_owned()));
+    }
+    argv.push("--input".to_owned());
+    argv.push("-".to_owned());
+    let mut bytes = Vec::new();
+    let read = if named == "-" {
+        stdin
+            .take(MAX_BACKLOG_INPUT_BYTES + 1)
+            .read_to_end(&mut bytes)
+    } else {
+        std::fs::File::open(&named).and_then(|file| {
+            file.take(MAX_BACKLOG_INPUT_BYTES + 1)
+                .read_to_end(&mut bytes)
+        })
+    };
+    read.map_err(|e| refuse(format!("cannot read --input {named}: {e}")))?;
+    if bytes.len() as u64 > MAX_BACKLOG_INPUT_BYTES {
+        return Err(refuse(format!(
+            "the input is over {MAX_BACKLOG_INPUT_BYTES} bytes"
+        )));
+    }
+    String::from_utf8(bytes).map_err(|e| refuse(format!("the input is not UTF-8: {e}")))
 }
 
 /// The frames of the head request contract whose args this client builds from a call's flags; a table row of
@@ -1427,12 +1505,75 @@ mod confined_tests {
             "run" => &["p"],
             "worktree create" => &["../w"],
             "session stop" => &["lead"],
+            "backlog add" => &["--input", "-"],
             "release check" => &["--worktree", "../w"],
             "supervisor widen" => &["plan", "--phase", "1", "--path", "a.md", "--criterion", "1"],
             _ => &[],
         };
         argv.extend(extra.iter().map(|w| (*w).to_owned()));
         argv
+    }
+
+    #[test]
+    fn a_confined_backlog_add_reads_its_input_in_its_own_cage_and_sends_the_bytes_with_input_dash()
+    {
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        let mut stdin = std::io::Cursor::new(b"{\"title\":\"from stdin\"}".to_vec());
+        let call = confined_head_call_with_reader(
+            &os(&["backlog", "add", "--input", "-", "--json"]),
+            true,
+            &mut stdin,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(call.args["argv"], json!(["backlog", "add", "--input", "-"]));
+        assert_eq!(call.args["stdin"], "{\"title\":\"from stdin\"}");
+
+        let file = std::env::temp_dir().join(format!("backlog-input-{}.json", std::process::id()));
+        std::fs::write(&file, "{\"title\":\"from a file\"}").unwrap();
+        let named = file.to_str().unwrap();
+        let call = confined_head_call_with_reader(
+            &os(&["backlog", "add", "--input", named]),
+            true,
+            &mut std::io::empty(),
+        )
+        .unwrap()
+        .unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(call.args["argv"], json!(["backlog", "add", "--input", "-"]));
+        assert_eq!(call.args["stdin"], "{\"title\":\"from a file\"}");
+
+        let over = std::io::Cursor::new(vec![b'x'; 64 * 1024 + 1]);
+        let err =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                over
+            })
+            .unwrap()
+            .unwrap_err();
+        assert!(err.contains("over 65536 bytes"), "{err}");
+    }
+
+    #[test]
+    fn a_row_that_fits_the_read_cap_but_not_the_frame_once_escaped_is_refused_before_sending() {
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        // 40,000 quotes are under the read cap, and 80,000 bytes once JSON-escaped in the frame.
+        let quotes = std::io::Cursor::new(vec![b'"'; 40_000]);
+        let err =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                quotes
+            })
+            .unwrap()
+            .unwrap_err();
+        assert!(err.starts_with("text-over-cap: "), "{err}");
+
+        let fits = std::io::Cursor::new(vec![b'x'; 60_000]);
+        let call =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                fits
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(call.args["stdin"].as_str().map(str::len), Some(60_000));
     }
 
     #[test]

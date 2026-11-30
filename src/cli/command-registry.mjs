@@ -1915,6 +1915,41 @@ export const COMMAND_REGISTRY = [
     deprecated: null,
   }),
   withSubcommands({
+    name: 'backlog',
+    invoke: 'fgos backlog add --input <file|->',
+    description: 'Backlog rows: "add" is the one door a head opens its own backlog row through (served natively by the Rust host).',
+    subcommands: {
+      add: {
+        description: 'Create one backlog row end to end: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, writes the file with status proposed, today (UTC) as created and the caller\'s role and handle as createdBy, and lands that one file; the land regenerates plans/backlog.md in the same commit. Answers {id, path, commit, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary\'s), near-duplicate, caller-unresolved, and the land\'s own code.',
+        parameters: {
+          type: 'object',
+          properties: {
+            input: { type: 'string', description: 'A JSON file inside your own cage, or - for stdin; the client reads it and sends the bytes, so a head never names a host path: {title, why, doneWhen, notes, area, priority, status?}. title is one line of 1-200 characters; each section is 1 byte to 8 KiB; priority is P1-P3; status is proposed or absent.' },
+          },
+          required: ['input'],
+        },
+        examples: ['fgos backlog add --input "$TMPDIR/row.json"', 'fgos backlog add --input - < "$TMPDIR/row.json"'],
+      },
+    },
+    examples: ['fgos backlog add --input "$TMPDIR/row.json"'],
+    touchesState: true,
+    store: 'none',
+    externalEffect: true,
+    paginated: false,
+    deprecated: null,
+    native: true,
+    guide: {
+      changes: 'Writes one file under plans/backlog/ and lands it (a commit pushed to origin) together with the regenerated plans/backlog.md; a refused row is taken back.',
+      prerequisites: 'A head session (the caller\'s role and handle come from its Identity) in a project whose main checkout is on a branch with an origin.',
+      exitCodes: [
+        '0 the row is landed',
+        '4 refused: the input broke a cap or a rule',
+        '2 precondition not met: a near duplicate, an unresolved caller, a land refusal or an unreachable origin',
+      ],
+      next: 'fgos session write plans/backlog/<id>-<slug>.md edits the row later.',
+    },
+  }),
+  withSubcommands({
     name: 'migrate',
     invoke: 'fgos migrate portfolio [--dry-run]',
     description: 'Move a project to the portfolio data model: one file per backlog item, one directory per discussion, a generated backlog index.',

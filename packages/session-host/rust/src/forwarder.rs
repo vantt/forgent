@@ -331,6 +331,22 @@ fn screen(
             );
         }
     }
+    // A path a head names is a path of its own cage, not the host's: the client reads it there and sends the bytes
+    // as stdin, so a forwarded `backlog add` only ever reads `--input -`.
+    if words[0] == "backlog" && words.get(1).map(String::as_str) == Some("add") {
+        let mut inputs = words[2..].iter().enumerate().filter_map(|(at, word)| {
+            if word == "--input" {
+                Some(words[2..].get(at + 1).map(String::as_str))
+            } else {
+                word.strip_prefix("--input=").map(Some)
+            }
+        });
+        if !inputs.all(|value| value == Some("-")) {
+            return refuse(
+                "backlog add forwarded for a head reads only --input - (stdin): the host never opens a path the head names",
+            );
+        }
+    }
     let patch = if words[0] == "config" && words.get(1).map(String::as_str) == Some("patch") {
         Some(check_config_patch(&words, root)?)
     } else {

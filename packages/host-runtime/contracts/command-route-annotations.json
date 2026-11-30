@@ -9,6 +9,11 @@
     "owner_path": "packages/component-authority/rust",
     "subcommands": true
   },
+  "backlog": {
+    "operation_id": "backlog.add",
+    "owner_path": "apps/fgos",
+    "subcommands": true
+  },
   "can-i": {
     "operation_id": "can-i.decide",
     "owner_path": "apps/fgos"
