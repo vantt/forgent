@@ -1,6 +1,6 @@
 ---
 id: p-zxtqzvrpy3
-title: "Mounted-default invocation fallback in executor_config.rs accepts any requested invocation id when an entry equals the mount (named debt D3)"
+title: "Mounted-default invocation fallback in executor_config.rs accepts any requested invocation id when an entry equals the mount, debt left open when the invocation config plan closed"
 status: proposed
 priority: P2
 area: execution
@@ -17,4 +17,4 @@ A requested invocation id that is not the mounted default is refused.
 
 # Notes
 
-Opened by the secretary at a lead's request (named debt). Evidence: plans/261117-0833-standardize-invocation-and-account-config/reports/phase-13-closing.md, section Named debt, D3
+Opened by the secretary at a lead's request (named debt). Evidence: plans/261117-0833-standardize-invocation-and-account-config/reports/phase-13-closing.md, section Named debt, third item
