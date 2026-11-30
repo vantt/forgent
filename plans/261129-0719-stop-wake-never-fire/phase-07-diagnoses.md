@@ -13,7 +13,8 @@ only if the report proves its cause.
   `plans/discussions/ds-rig5dsai5l-head-run-own-failure-domain/DISCUSSION.md` (2026-11-26 17:00-19:37).
 - Secretary: `core/skills/fgos-secretary/SKILL.md` (the `/loop 15m` tick, the `question-relayed` metric).
 - OS evidence (kernel log, `$XDG_RUNTIME_DIR/fgos` listing, secretary transcripts) is outside every confined head; it
-  comes from the owner's batch of `q-` listed in plan.md, Beyond the rule. Without it the report states what code
+  comes from the owner's batch of `q-` listed in plan.md, Beyond the rule (`q-s3a3jmspt4` A: the owner runs the
+  three reads if they can; the lead asks for them in the same question as phase 9's sleep command). Without it the report states what code
   alone proves and names the missing evidence.
 
 ## Footprint

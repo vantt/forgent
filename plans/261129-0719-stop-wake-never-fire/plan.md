@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Session stop and wake that never fire: stop ends any head it can see, and every timed sleep, settled discussion, new owner question and yielded lane wakes the right head on the next watcher tick"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: 360fb2abb7fcd29c1f389e91b471e7476d8ba7a2
@@ -87,28 +87,28 @@ every start goes through the existing start door.
 
 Marks by the owner (D6, live, 2026-11-28).
 
-1. `[core]` A head whose supervisor lives but whose request socket is unbound is ended by `fgos session stop`
+1. [core] A head whose supervisor lives but whose request socket is unbound is ended by `fgos session stop`
    (`{stopped: true}`), and a stop whose wait times out ends through `end-dead-attempt`:
    `node --test test/session-host/head-stop.test.mjs` (phase 1).
-2. `[core]` A sleep record past its `until` starts a successor on the next keeper run; one not yet due starts nobody:
+2. [core] A sleep record past its `until` starts a successor on the next keeper run; one not yet due starts nobody:
    `cargo test -p fgos-supervision --test keeper` (phase 3).
-3. `[core]` A sleeping lead's committed-unlanded and uncommitted changes survive a land and cleanup and are its again
+3. [core] A sleeping lead's committed-unlanded and uncommitted changes survive a land and cleanup and are its again
    on waking: `cargo test -p fgos --test sleeping_lead_worktree` (phase 3).
-4. `[core]` A settled discussion whose event was dropped still yields one planner start on the next tick; landing a
+4. [core] A settled discussion whose event was dropped still yields one planner start on the next tick; landing a
    plan naming it closes the record: `cargo test -p fgos-supervision --test discussion_source` (phase 4).
-5. `[core]` A new owner question makes the secretary's record actionable within one watcher interval:
+5. [core] A new owner question makes the secretary's record actionable within one watcher interval:
    `cargo test -p fgos-supervision --test sources --test keeper` (phase 3, amendment A2).
-6. `[core]` A running plan whose remaining phases are all parked, with no live lead, is reported parked (reason, who
+6. [core] A running plan whose remaining phases are all parked, with no live lead, is reported parked (reason, who
    lifts it) and not offered for restart: `cargo test -p fgos-supervision --test portfolio --test sources` (phase 5).
-7. `[core]` Live, on fg-server2: a lead slept with `--wake-at` two minutes ahead is woken by the watcher with no
+7. [core] Live, on fg-server2: a lead slept with `--wake-at` two minutes ahead is woken by the watcher with no
    person acting; recorded in `reports/live-wake-check.md` (phase 9).
-8. `[core]` `npm test` and `cargo test --workspace` green, through `fgos release check --worktree <path>` (phase 8).
-9. `[debt-ok]` Resume of the kept transcript; fresh with the handoff is the working fallback:
+8. [core] `npm test` and `cargo test --workspace` green, through `fgos release check --worktree <path>` (phase 8).
+9. [debt-ok] Resume of the kept transcript; fresh with the handoff is the working fallback:
    `node --test test/session-host/head-start.test.mjs` (phase 2).
-10. `[debt-ok]` Written diagnosis of lost request sockets (OOM proven; orphan sweep and stuck loop confirmed or ruled
+10. [debt-ok] Written diagnosis of lost request sockets (OOM proven; orphan sweep and stuck loop confirmed or ruled
     out): `reports/diagnosis-socket-loss-and-secretary-tick.md` (phase 7).
-11. `[debt-ok]` Cause of the secretary's silent tick generations and the missing relay records: same report (phase 7).
-12. `[debt-ok]` Urgent yield: an urgent item is never given to a busy lead; a yield sleeps it on `lane-freed` and the
+11. [debt-ok] Cause of the secretary's silent tick generations and the missing relay records: same report (phase 7).
+12. [debt-ok] Urgent yield: an urgent item is never given to a busy lead; a yield sleeps it on `lane-freed` and the
     keeper restarts it: `cargo test -p fgos-supervision --test wake` (phase 6).
 
 ## Non-goals
@@ -203,7 +203,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Phase 9's sleep command, and the OS evidence for phase 7 (kernel log of 2026-11-26, `$XDG_RUNTIME_DIR/fgos` listing, the secretary's transcripts), need an unconfined shell on fg-server2; no head can run them. | q-s3a3jmspt4 (open) |
+| Phase 9's sleep command, and the OS evidence for phase 7 (kernel log of 2026-11-26, `$XDG_RUNTIME_DIR/fgos` listing, the secretary's transcripts), need an unconfined shell on fg-server2; no head can run them. | q-s3a3jmspt4 (answered 2026-11-30: A, the owner runs the sleep command and the OS reads from an unconfined shell) |
 
 ### Split
 Parallel by file boundary: four independent phases in wave 1, then the keeper chain (sleep and wake, discussion
@@ -213,9 +213,9 @@ releases or compatibility shims are planned; the live check runs once on the rel
 
 ## Owner questions
 
-- `q-s3a3jmspt4` — Stop/wake plan: will you run one sleep command from your own shell for the live check
-  (criterion 7)? Recommended A (you run it once, about 5 minutes); B makes criterion 7 `debt-ok` behind
-  p-i3wtdpfeyk. Until answered the plan stays `draft`; phases 1-8 are `ready` in the table.
+- `q-s3a3jmspt4` — answered 2026-11-30, option A: when phase 9 reaches its sleep step, the owner runs the one
+  `fgos session stop ... --wake-at` command from an unconfined shell on fg-server2, and, if they can, the three OS reads
+  for phase 7. Criterion 7 stays `[core]`.
 
 ## Risks and rollback
 

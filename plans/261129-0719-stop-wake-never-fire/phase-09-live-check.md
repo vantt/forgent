@@ -9,6 +9,9 @@ watcher timer runs there.
 - The owner's answer to the question listed in plan.md, Beyond the rule: no confined head can pass `--wake-at`
   (`apps/fgos/src/routing.rs` forwards only persona, name and reason for a confined `session stop`; row
   p-i3wtdpfeyk, a non-goal here), so the sleep that starts the check is run from an unconfined shell.
+  Answered 2026-11-30 (`q-s3a3jmspt4`, option A): the owner runs that one command from their own shell on fg-server2.
+  The lead asks for it with a new owner question carrying the exact argv once phase 8 is released and a head is
+  picked, and records the time the owner ran it.
 
 ## Footprint
 
@@ -19,7 +22,7 @@ watcher timer runs there.
 1. Confirm the watcher timer runs on fg-server2 (`fgos watcher status --json`; it answers `ask` for the supervisor,
    so the table files the owner question with the argv) and record its interval.
 2. Pick a live lead of a running plan on fg-server2 that is idle (or this plan's own lead once its work is landed).
-   The unconfined shell runs `fgos session stop lead --name <head> --reason sleep --wake-at <now + 2 minutes> --plan
+   The owner, from an unconfined shell (`q-s3a3jmspt4` A), runs `fgos session stop lead --name <head> --reason sleep --wake-at <now + 2 minutes> --plan
    <its plan dir> --phase <NN>`.
 3. With no person acting, read the outcome after the wake time plus one watcher interval: `fgos session list --json`
    shows the head live again (a new placement whose `wake` field names `resume` or `fresh`), and the keeper decision
