@@ -38,7 +38,7 @@ Round 1 findings still stand: backlog `area` is free text (R3); `created` hides 
 
 Round 3: tier-0 pilot scan done (`scan-tier-0.md`): 40 items (26 backlog rows, 4 plans, 2 discussions, 5 branches, 3 defects); 12 already done or stale (close with evidence), 23 real work, mostly size S. It also showed the method must change before tiers 1-9 (R11): fix the model's path coverage first, map by the paths a row's Done-when changes, take origin month from `docs/backlog.md`, use `git cherry` for branches. `fgos run` is not in the shaper's grant (R7), so tiers 1-9 run through the supervisor or as shaper scouting one tier at a time.
 
-Being discussed now with the owner: R9 (why HARDEN did not stabilize), R10 (how much component-authority gates), R11 (method fixes), R12 (scan along all four layerings), R13 (who controls scan correctness; council or not). Round 6: owner agreed → D1-D3. Batch 1 done (R14); batch 2 (tiers 4-6) running; scanners now forbidden to call fgos verbs (one stray owner question q-7hsujoydpn was filed and cancelled).
+Being discussed now with the owner: R9 (why HARDEN did not stabilize), R10 (how much component-authority gates), R11 (method fixes), R12 (scan along all four layerings), R13 (who controls scan correctness; council or not). Round 6: owner agreed → D1-D3. Batch 1 done (R14). Batch 2: tier 4 (`scan-tier-4.md`, 41 items, 12 done) and tier 6 (`scan-tier-6.md`, 27 items, 6 done) done; tier 5 failed (agent login expired) and waits for the owner to log in again; batch 3 (tiers 7-9) not started; scanners now forbidden to call fgos verbs (one stray owner question q-7hsujoydpn was filed and cancelled).
 
 ## 2. Mục tiêu & đề bài
 
