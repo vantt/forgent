@@ -106,6 +106,17 @@ fn first_cli<'a>(invocations: &'a [Value], id: Option<&str>) -> Option<&'a Value
     })
 }
 
+/// The one invocation an entry replaced by the default executor mounts: `Some` when `invocations` is exactly the
+/// single cli invocation `default` (a `default_invocation`) names.
+fn mounted_only<'a>(invocations: &'a [Value], default: &Value) -> Option<&'a Value> {
+    let default_id = default.get("id").filter(|id| !id.is_null())?;
+    let [only] = invocations else {
+        return None;
+    };
+    (only.get("id") == Some(default_id) && only.get("via").and_then(Value::as_str) == Some("cli"))
+        .then_some(only)
+}
+
 fn pick_keys(source: &Value, keys: &[&str], into: &mut Map<String, Value>) {
     for key in keys {
         if let Some(value) = source.get(*key) {
@@ -147,8 +158,9 @@ fn invocation_block(invocation: &Value, provider: Option<&Value>, env: Option<&V
 /// Resolves which executor block applies for `executor_id` and gates its egress. Precedence: the entry's cli
 /// invocation (the named one, else the first), an `agentType`-only entry built over the default executor's mounted
 /// `<program>-cli` invocation (`default_invocation`), then that mounted invocation itself; the launch fields come
-/// from the invocation in every case. A resolved block that leaves the Claude ecosystem needs
-/// `allowCrossProvider: true`.
+/// from the invocation in every case. A requested id that names no invocation of an entry whose invocations are
+/// exactly the one the default executor mounts resolves to that mounted invocation. A resolved block that leaves
+/// the Claude ecosystem needs `allowCrossProvider: true`.
 pub fn resolve_executor_config(
     runner: &Value,
     executor_id: Option<&str>,
@@ -186,7 +198,13 @@ pub fn resolve_executor_config(
     let invocations = entry
         .and_then(|e| e.get("invocations"))
         .and_then(Value::as_array);
-    let cli_invocation = invocations.and_then(|list| first_cli(list, invocation_id));
+    let default_invocation = default_invocation(runner);
+    let cli_invocation = invocations
+        .and_then(|list| first_cli(list, invocation_id))
+        .or_else(|| {
+            invocation_id?;
+            mounted_only(invocations?, default_invocation.as_ref()?)
+        });
     if let (Some(list), None) = (invocations, cli_invocation) {
         let id = executor_id.unwrap_or_default();
         let has = |sep: &str, with_id: bool| {
@@ -218,7 +236,6 @@ pub fn resolve_executor_config(
         }));
     }
 
-    let default_invocation = default_invocation(runner);
     let effective_agent_type = entry
         .and_then(|e| e.get("agentType"))
         .filter(|v| !v.is_null())

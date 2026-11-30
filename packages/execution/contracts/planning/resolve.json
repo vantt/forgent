@@ -787,6 +787,52 @@
           "message": "no runner.executor: none set and no assistant CLI found on PATH; set one with fgos config set runner.executor ... --reason ..."
         }
       }
+    },
+    {
+      "executorId": "claude",
+      "contentCarries": null,
+      "invocationId": "claude-cli-bwrap",
+      "resolvedAgentType": null,
+      "cfgOverride": {
+        "executor": {
+          "command": "node",
+          "args": [
+            "/opt/stub-agent/agent.mjs"
+          ]
+        },
+        "executors": {
+          "claude": {
+            "allowCrossProvider": true,
+            "invocations": [
+              {
+                "id": "node-cli",
+                "via": "cli",
+                "command": "node",
+                "args": [
+                  "/opt/stub-agent/agent.mjs"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "ok": {
+          "command": "node",
+          "args": [
+            "/opt/stub-agent/agent.mjs"
+          ],
+          "credentialStore": null,
+          "governance": {
+            "providerFamily": "node",
+            "egress": {
+              "kind": "cross-provider",
+              "target": "node",
+              "content": "repo-content"
+            }
+          }
+        }
+      }
     }
   ],
   "capabilityHints": [
