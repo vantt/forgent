@@ -331,8 +331,8 @@ async function landVerb({ args, envelope, projectRoot, id, ports }) {
 }
 
 async function widenVerb({ args, envelope, projectRoot, id, ports }) {
-  const lead = personaOf(envelope) === 'lead';
-  if (!lead) throw roleErr('only a lead widens a plan footprint');
+  const persona = personaOf(envelope);
+  if (persona !== 'lead' && persona !== 'supervisor') throw roleErr('only a lead or the supervisor widens a plan footprint');
 
   exactKeys(args, ['plan', 'phase', 'path', 'paths', 'criterion']);
 
@@ -351,10 +351,15 @@ async function widenVerb({ args, envelope, projectRoot, id, ports }) {
   if (typeof planArg !== 'string') throw badArgs('plan must be a string');
   noDash('plan', planArg);
 
-  const callerPlan = await planOfCaller(envelope, projectRoot, ports);
+  // A lead widens only its own plan; the supervisor widens any plan.
   const normalizedPlanArg = planArg.replace(/^plans\//, '').replace(/\/+$/, '');
-  if (normalizedPlanArg !== callerPlan.dir) {
-    throw Object.assign(new Error(`plan ${JSON.stringify(planArg)} is not this lead's own plan (${callerPlan.dir})`), { code: 'plan-not-own' });
+  let planDir = normalizedPlanArg;
+  if (persona === 'lead') {
+    const callerPlan = await planOfCaller(envelope, projectRoot, ports);
+    if (normalizedPlanArg !== callerPlan.dir) {
+      throw Object.assign(new Error(`plan ${JSON.stringify(planArg)} is not this lead's own plan (${callerPlan.dir})`), { code: 'plan-not-own' });
+    }
+    planDir = callerPlan.dir;
   }
 
   if (phaseArg === undefined || phaseArg === null || phaseArg === '') throw badArgs('phase is required');
@@ -374,7 +379,7 @@ async function widenVerb({ args, envelope, projectRoot, id, ports }) {
   const criterionNum = typeof criterionArg === 'number' ? criterionArg : Number(criterionArg);
   if (!Number.isInteger(criterionNum) || criterionNum < 1) throw badArgs('criterion must be a positive integer at least 1');
 
-  const hostArgv = ['supervisor', 'widen', callerPlan.dir, '--phase', phaseStr];
+  const hostArgv = ['supervisor', 'widen', planDir, '--phase', phaseStr];
   for (const p of paths) {
     hostArgv.push('--path', p);
   }

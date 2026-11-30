@@ -185,7 +185,7 @@ fn the_policy_verbs_are_node_rows_and_the_supervisors_own_are_native() {
     let policy = |persona, line| decide(persona, &argv(line)).unwrap().rule.unwrap().policy;
     assert_eq!(policy("lead", "land"), Policy::Node);
     assert_eq!(policy("lead", "supervisor widen"), Policy::Node);
-    assert_eq!(policy("supervisor", "supervisor widen"), Policy::Forward);
+    assert_eq!(policy("supervisor", "supervisor widen"), Policy::Node);
     assert_eq!(policy("secretary", "session start"), Policy::Node);
     assert_eq!(policy("supervisor", "session write"), Policy::Native);
     assert_eq!(policy("shaper", "session save"), Policy::Native);

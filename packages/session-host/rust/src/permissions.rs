@@ -315,6 +315,25 @@ pub fn allowed_verbs(persona: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Every row of every persona as `(persona, row)`, after inheritance: the table read whole, for a client that must
+/// know which words reach a request socket without knowing its own persona. It decides nothing.
+pub fn rows() -> impl Iterator<Item = (&'static str, &'static Rule)> {
+    table()
+        .personas
+        .iter()
+        .flat_map(|(name, p)| p.rules.iter().map(move |rule| (name.as_str(), rule)))
+}
+
+/// The row with the longest prefix that matches `argv` over the rows of every persona (the strictest decision wins a
+/// tie); `None` when no persona has a row for it. The route a head client takes, before the persona decides.
+pub fn route_of(argv: &[String]) -> Option<&'static Rule> {
+    let positional = host_positionals(argv);
+    rows()
+        .map(|(_, rule)| rule)
+        .filter(|rule| matches(rule, argv, &positional))
+        .max_by_key(|rule| (rule.prefix.len(), rule.decision))
+}
+
 /// The persona of a head role (`head:<persona>-<name>`): the longest table persona the role spells, since a persona
 /// and a name may both hold hyphens. `None` for a role that is not a head role or names no persona of the table.
 pub fn persona_of_role(role: &str) -> Option<&'static str> {

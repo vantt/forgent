@@ -220,7 +220,7 @@
         "paths": "array of strings, optional: repo-relative paths to add to the footprint; at least one path or paths is required",
         "criterion": "integer, required: the 1-based number of the acceptance criterion this widening serves; at least 1"
       },
-      "does": "answers at once with a ticket (the request id) as land does: the route child writes the ticket file and starts a detached runner that runs the host verb `fgos supervisor widen <plan> --phase <phase> --path <paths...> --criterion <criterion> --json` to its end and rewrites the ticket; `request result` reads it. A lead only; resolves the caller's own plan from the envelope role (`planOfHead`) and refuses `plan-not-own` when the plan argument differs. Any other key is bad-args, and so is any string that becomes one argv token and starts with '-'. The lead's write grant is not widened",
+      "does": "answers at once with a ticket (the request id) as land does: the route child writes the ticket file and starts a detached runner that runs the host verb `fgos supervisor widen <plan> --phase <phase> --path <paths...> --criterion <criterion> --json` to its end and rewrites the ticket; `request result` reads it. A lead or the supervisor: a lead's own plan is resolved from the envelope role (`planOfHead`) and `plan-not-own` is refused when the plan argument differs; the supervisor may widen any plan. Any other key is bad-args, and so is any string that becomes one argv token and starts with '-'. The lead's write grant is not widened",
       "data": {
         "ticket": "the request id",
         "state": "running"
