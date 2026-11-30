@@ -7,12 +7,6 @@
 //! `createdBy` it records.
 #![cfg(target_os = "linux")]
 
-/// The one name the compiled-in portfolio source reaches outside itself: the rule profile `wiring/context_engine.rs`
-/// owns, which the row search reads its threshold from.
-#[allow(dead_code)]
-mod context_engine {
-    pub const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
-}
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;

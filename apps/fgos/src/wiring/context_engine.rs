@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use fgos_agent_context_engine::check::Advisory;
 use fgos_agent_context_engine::refusal::Refusal;
 use fgos_agent_context_engine::store::{
-    check_repository, compile_repository, EmbedderChoice, Nearest, SearchPaths, StorePaths,
+    check_repository, compile_repository, EmbedderChoice, Nearest, SearchPaths, StorePaths, PROFILE,
 };
 use fgos_host_runtime::civil_time::format_system_time_utc;
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
@@ -57,8 +57,6 @@ pub const EXIT_FAILED: i32 = 70;
 /// The operations this route serves.
 pub const OPS: [&str; 2] = ["compile", "check"];
 
-/// The rule profile whose `audit.implicit.min` is the one threshold the rule check and the backlog row search use.
-pub const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
 const COMPILED: &str = "instructions/effective";
 const COMPILED_FILE: &str = "rules.json";
 const INDEX: &str = "runtime/context-engine/rules.db";

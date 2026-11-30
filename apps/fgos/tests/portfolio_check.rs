@@ -1,11 +1,5 @@
 //! Tests for portfolio check, item contract, and index generation (D-ADR0082, phase 2).
 
-/// The one name the compiled-in portfolio source reaches outside itself (`wiring/context_engine.rs`, whose rule check
-/// is not under test here); the row search is not run in this file.
-#[allow(dead_code)]
-mod context_engine {
-    pub const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
-}
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;

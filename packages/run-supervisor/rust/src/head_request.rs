@@ -1811,7 +1811,7 @@ fn forward_exec(
     // so it runs as that session too; a head with none bound yet still holds them on the attempt and runs as it.
     let first = words.first().map(String::as_str);
     let backlog = first == Some("backlog");
-    let mail_caller = if first == Some("mailbox") || backlog {
+    let bound_caller = if first == Some("mailbox") || backlog {
         let root = cfg
             .env
             .get("FGOS_STATE_ROOT")
@@ -1861,8 +1861,8 @@ fn forward_exec(
         request,
         &words,
         stdin,
-        mail_caller.as_deref(),
-        claim_at.filter(|_| mail_caller.is_some()),
+        bound_caller.as_deref(),
+        claim_at.filter(|_| bound_caller.is_some()),
     ) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return refused("verb-timeout"),
@@ -2861,7 +2861,7 @@ fn run_verb(
     request: &Request,
     words: &[OsString],
     body: Option<&[u8]>,
-    mail_caller: Option<&str>,
+    bound_caller: Option<&str>,
     claim_at: Option<&str>,
 ) -> io::Result<BoundedOutcome> {
     let host = match cfg.request_host_bin.as_ref().map(|read| read()) {
@@ -2900,7 +2900,7 @@ fn run_verb(
         .env_clear()
         .envs(cfg.env.iter())
         .current_dir(&root);
-    if let Some(caller) = mail_caller {
+    if let Some(caller) = bound_caller {
         for name in ENV_ORDER {
             cmd.env_remove(name);
         }

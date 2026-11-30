@@ -1829,6 +1829,44 @@ fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
 }
 
 #[test]
+fn a_forwarded_backlog_verb_runs_as_the_bound_cli_session_of_its_heads_role_holder_not_the_attempt()
+{
+    let served = serve_config(
+        "backlog-bound-caller",
+        "cat > /dev/null; env > \"$OUT/env.txt\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            let root = state_root("backlog-bound-identity", true);
+            bind_mail_caller(&root, &cfg.role);
+            cfg.env.insert(
+                "FGOS_STATE_ROOT".to_string(),
+                root.to_string_lossy().into_owned(),
+            );
+            cfg.env
+                .insert("FGOS_SESSION_ID".to_string(), "att-mail-caller".into());
+            cfg
+        },
+    );
+    let reply = ask_argv_with_stdin(
+        &served.socket,
+        &["backlog", "add", "--input", "-"],
+        "{\"title\":\"a row\"}\n",
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let env = fs::read_to_string(served.dir.join("env.txt")).unwrap();
+    assert!(
+        env.lines().any(|l| l == "FGOS_SESSION_ID=cli-mail-caller"),
+        "the verb runs as the bound session: {env}"
+    );
+    assert!(!env.contains("att-mail-caller"), "{env}");
+}
+
+#[test]
 fn a_verb_that_only_forwards_is_not_a_verb_of_its_own_any_more() {
     let served = serve(
         "window-legacy",

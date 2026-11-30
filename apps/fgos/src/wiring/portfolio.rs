@@ -11,9 +11,8 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use super::context_engine::PROFILE;
 use fgos_agent_context_engine::store::{
-    nearest_rows, row_thresholds, EmbedderChoice, RowSearchPaths,
+    nearest_rows, row_thresholds, EmbedderChoice, RowSearchPaths, PROFILE,
 };
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_host_runtime::{

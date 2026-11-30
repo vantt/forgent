@@ -18,6 +18,9 @@ use crate::rule::RuleFile;
 use crate::set::EffectiveSet;
 use crate::when_keys::ValueSource;
 
+/// The rule profile whose `audit.implicit.min` is the one threshold the rule check and the backlog row search use.
+pub const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
+
 /// How long the first index build may take before the store gives up.
 const BUILD_WAIT: Duration = Duration::from_secs(120);
 
