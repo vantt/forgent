@@ -1,13 +1,15 @@
 ---
 id: ds-rsnnaisqfu
 title: "Make plan 261124-0837 pass the plan contract so it can be approved as ready"
-status: settled
+status: paused
 source:
   - p-jz2d2oid2m
 created: 2026-11-24
 ---
 
-discussion: settled
+discussion: paused
+
+Parked on purpose: this discussion's outcome lives in the backlog rows it opened, so no plan is started from it (owner order 11:20, no new plans).
 
 The owner asked on 2026-11-24, through the manual supervisor, to fix plan `261124-0837-docos-documentation-in-component-authority`. The request is complete as written and is seeded here unchanged so a planner can bind to it.
 

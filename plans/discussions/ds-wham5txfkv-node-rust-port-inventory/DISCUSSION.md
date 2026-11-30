@@ -1,13 +1,15 @@
 ---
 id: ds-wham5txfkv
 title: "Inventory every live Node area and order the Rust port, one plan per area"
-status: settled
+status: paused
 source:
   - p-vwpnx4gpow
 created: 2026-11-23
 ---
 
-discussion: settled
+discussion: paused
+
+Parked on purpose: this discussion's outcome lives in the backlog rows it opened, so no plan is started from it (owner order 11:20, no new plans).
 
 ## Closing note (2026-11-23 16:5x, round 4)
 

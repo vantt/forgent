@@ -1,12 +1,14 @@
 ---
 id: ds-heog63l6a7
 title: "Revalidate the rust verb migration S4 plan"
-status: settled
+status: paused
 source: []
 created: 2026-11-29
 ---
 
-discussion: settled
+discussion: paused
+
+Parked on purpose: this discussion's outcome lives in the backlog rows it opened, so no plan is started from it (owner order 11:20, no new plans).
 
 ## Hand-off {#handoff}
 
