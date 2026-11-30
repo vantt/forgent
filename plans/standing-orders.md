@@ -2,6 +2,10 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-11-30: there is no owner hold on any plan, discussion or backlog row
+
+The owner confirmed that no "owner hold" exists. An earlier secretary report (261128-1630, section Wait) wrongly listed one (component authority and its nine rows, plans 261125-1125, 261125-2137, 261124-1026, 261124-1853, 261127-1247) and the supervisor relied on it. That list is void: those plans take their normal place in the order (November first, 261130-0840 first of all). From now on a plan or row is held only when the owner's own order says so in this file, with its date.
+
 ## 2026-11-30 11:01: lead:SUPERVISOR helps only on incidents; 0840 first; one human ask per plan
 
 Relayed by lead:SUPERVISOR from the owner.
