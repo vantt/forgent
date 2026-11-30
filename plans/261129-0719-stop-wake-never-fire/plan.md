@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "Session stop and wake that never fire: stop ends any head it can see, and every timed sleep, settled discussion, new owner question and yielded lane wakes the right head on the next watcher tick"
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 360fb2abb7fcd29c1f389e91b471e7476d8ba7a2
+base: 9ec35a5f13e8166a8854ff11fd9786987e2454de
 footprint:
   - plans/261129-0719-stop-wake-never-fire/**
   - src/session-host/head-stop.mjs
@@ -63,6 +63,8 @@ source:
   - p-dgs2lsfudr
   - plans/261125-1125-orchestration-skeleton-players/plan.md
 created: 2026-11-29
+lead: head:lead-forgent-261129-0719-stop-w-f7196
+host: fg-server2-jdp2bv
 ---
 
 # Session stop and wake that never fire
