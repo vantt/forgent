@@ -92,11 +92,12 @@ fn the_three_ref_forms_are_accepted_when_the_checkout_holds_them() {
         "plan:p#phase-01",
         "case:run-1",
         "case:run-1#gate",
+        "case:head-window-c-12-34",
     ] {
         let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
         wired(&log, &who, &checkout).ask(&input(reference)).unwrap();
     }
-    assert_eq!(log.events.borrow().len(), 5);
+    assert_eq!(log.events.borrow().len(), 6);
 }
 
 #[test]

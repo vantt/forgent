@@ -564,7 +564,13 @@ pub fn read_answer(
         .or_else(|| bracketed.as_ref().map(|(c, _)| c.clone()))
         .or_else(|| provider.as_ref().map(|(c, _)| c.clone()))
         .unwrap_or_else(|| {
-            if whole.is_empty() && stderr.trim().is_empty() {
+            // A host verb that answered `ok: false` with its own text (a mail the host refused, for one) has a
+            // reason to show: name it a host refusal, never the silent-death code.
+            let refused_with_text =
+                data.is_some_and(|d| d["ok"] == Value::Bool(false) && d["text"].as_str().is_some());
+            if refused_with_text {
+                "host-refused".into()
+            } else if whole.is_empty() && stderr.trim().is_empty() {
                 "host-failed".into()
             } else {
                 "host-output-unreadable".into()

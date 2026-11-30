@@ -90,6 +90,8 @@ struct Publish {
     landed_by_catch_up: Option<String>,
     /// A file (path, content) a commit landing during the catch-up creates.
     landed_by_catch_up_at: Option<(String, String)>,
+    /// Content another writer puts in the file while the publish waits.
+    edited_during_publish: Option<String>,
     commit: Result<String, PublishRefusal>,
     calls: Arc<Mutex<Vec<String>>>,
 }
@@ -101,6 +103,7 @@ impl Default for Publish {
             clean: Ok(true),
             landed_by_catch_up: None,
             landed_by_catch_up_at: None,
+            edited_during_publish: None,
             commit: Ok("c0ffee".to_string()),
             calls: Arc::new(Mutex::new(Vec::new())),
         }
@@ -305,6 +308,9 @@ fn serve_config(
                     .lock()
                     .unwrap()
                     .push(format!("publish {path} {seen:?}"));
+                if let Some(edit) = &publish.edited_during_publish {
+                    fs::write(root.join(path), edit).unwrap();
+                }
                 publish.commit.clone()
             }
         }),
@@ -1499,7 +1505,8 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         host.is_file(),
         "build the host first: cargo build -p fgos --bin fgos"
     );
-    for nested in [false, true] {
+    // The last case is a head whose recorded root is the linked worktree itself: the verb still runs in the project.
+    for (nested, from_worktree) in [(false, false), (true, false), (false, true)] {
         let served = serve(
             if nested {
                 "forward-nested-project-store"
@@ -1551,14 +1558,15 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         let launcher = main.join("real-host.sh");
         fs::write(
             &launcher,
-            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nexec \"$REAL_HOST\" \"$@\"\n",
+            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nprintf '%s\\n' \"$@\" > \"$CWD_RECORD.argv\"\nexec \"$REAL_HOST\" \"$@\"\n",
         )
         .unwrap();
         fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
         let cwd_record = main.join("host-cwd");
         // Exercise the real envelope reader, not a test-only root override.
         let mut envelope = session_envelope(&worktree, &launcher);
-        envelope["session"]["projectRoot"] = json!(project);
+        envelope["session"]["projectRoot"] =
+            json!(if from_worktree { &worktree } else { &project });
         envelope["session"]["role"] = json!("head:lead-store-proof");
         envelope["session"]["persona"] = json!("lead");
         envelope["steps"] = json!([{"env": {
@@ -1603,13 +1611,89 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             std::thread::sleep(Duration::from_millis(10));
         }
         let reply = client.join().unwrap();
-        assert_eq!(reply["result"], "done", "nested={nested}: {reply}");
+        assert_eq!(
+            reply["result"], "done",
+            "nested={nested} from_worktree={from_worktree}: {reply}"
+        );
         assert_eq!(
             fs::read_to_string(&cwd_record).unwrap().trim(),
             project.to_str().unwrap()
         );
+        // A forwarded `questions` verb keeps the head's own checkout: its refs are checked against the files of the
+        // branch the planner or shaper works on, not the main checkout's.
+        if from_worktree {
+            // A ref that exists only on the head's own branch: a draft plan directory committed there.
+            let draft = "plans/branch-only-draft";
+            fs::create_dir_all(worktree.join(draft)).unwrap();
+            fs::write(worktree.join(draft).join("plan.md"), "draft\n").unwrap();
+            for step in [
+                vec!["add", draft],
+                vec![
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "-m",
+                    "draft",
+                ],
+            ] {
+                let out = std::process::Command::new("git")
+                    .args(&step)
+                    .current_dir(&worktree)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            assert!(!served.dir.join(draft).exists(), "the ref is branch-only");
+            // `questions ask` is a policy verb: its own request verb, run by the host's head-request route.
+            let argv_frame = |argv: Value| json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv}});
+            let frames = [
+                (argv_frame(json!(["questions", "list"])), "list"),
+                (argv_frame(json!(["--json", "questions", "list"])), "list"),
+                (
+                    json!({"type": "REQUEST", "id": "r1", "verb": "questions ask",
+                        "args": {"input": {"ref": "plan:branch-only-draft"}}}),
+                    "head-request",
+                ),
+            ];
+            for (frame, host_word) in frames {
+                let socket = main.join("project.sock");
+                let sent = frame.clone();
+                let client = std::thread::spawn(move || request(&socket, &sent));
+                while !client.is_finished() {
+                    server.poll(&listener);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                client.join().unwrap();
+                assert_eq!(
+                    fs::read_to_string(&cwd_record).unwrap().trim(),
+                    worktree.to_str().unwrap(),
+                    "a questions verb runs from the head's own worktree: {frame}"
+                );
+                let seen = fs::read_to_string(main.join("host-cwd.argv")).unwrap();
+                assert!(
+                    seen.lines().any(|word| word == host_word),
+                    "the host received the questions verb: {seen:?} for {frame}"
+                );
+            }
+        }
         let events =
             fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
+        let stored: Value = events
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|event| event["payload"]["ref"] == "plan:store-proof")
+            .unwrap();
+        let event_id = stored["payload"]["id"].as_str().unwrap();
+        assert_eq!(
+            reply["data"]["id"], event_id,
+            "the reply names the stored event"
+        );
         assert!(events.contains("plan:store-proof"), "{events}");
         assert!(
             events.contains("linked checkout needs coordination"),
@@ -3099,6 +3183,69 @@ fn head_write_refuses_a_base_for_a_file_that_does_not_exist_yet_and_takes_back_a
         !served.dir.join(path).exists(),
         "a refused new file is not left behind"
     );
+}
+
+#[test]
+fn head_write_whose_publish_is_refused_busy_puts_the_file_back_so_the_next_write_is_not_dirty() {
+    let busy = Publish {
+        commit: Err(PublishRefusal {
+            code: "merge-slot-busy".into(),
+            detail: "held".into(),
+        }),
+        ..Publish::default()
+    };
+    let served = write_served("write-publish-busy", &busy);
+    let reply = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "content": "new\n"}),
+    );
+    assert_eq!(
+        reply["data"]["publish"]["refusal"], "merge-slot-busy",
+        "{reply}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n",
+        "a publish refused before committing leaves the file as it was"
+    );
+}
+
+#[test]
+fn a_window_question_ref_has_the_form_the_questions_door_accepts_without_a_run_directory() {
+    // fgos-questions' refcheck accepts `case:head-window-<id>` with no run directory (its store_usecases test feeds
+    // that exact form to the ref check); this pins the minted form to it.
+    assert_eq!(
+        fgos_run_supervisor::head_request::window_ref("c-12-34"),
+        "case:head-window-c-12-34"
+    );
+}
+
+#[test]
+fn head_write_refused_busy_leaves_a_file_another_writer_changed_during_the_wait() {
+    for (name, path, existing) in [
+        ("write-busy-edit-existing", "docs/backlog.md", true),
+        ("write-busy-edit-created", "plans/backlog/p-busy.md", false),
+    ] {
+        let busy = Publish {
+            commit: Err(PublishRefusal {
+                code: "merge-slot-busy".into(),
+                detail: "held".into(),
+            }),
+            edited_during_publish: Some("concurrent\n".into()),
+            ..Publish::default()
+        };
+        let served = write_served(name, &busy);
+        let reply = write_request(&served.socket, json!({"path": path, "content": "new\n"}));
+        assert_eq!(
+            reply["data"]["publish"]["refusal"], "merge-slot-busy",
+            "existing={existing}: {reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join(path)).unwrap(),
+            "concurrent\n",
+            "existing={existing}: the other writer's edit survives the busy refusal"
+        );
+    }
 }
 
 #[test]
