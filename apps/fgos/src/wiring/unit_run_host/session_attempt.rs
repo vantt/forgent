@@ -89,6 +89,36 @@ fn optional<'v>(request: &'v Value, key: &str) -> Option<&'v Value> {
     request.get(key).filter(|v| !v.is_null())
 }
 
+/// A CLI session id is `^[A-Za-z0-9_-]{1,128}$` and does not start with `-`, so it can never be read as a CLI flag
+/// or carry a path or a space.
+fn is_cli_session_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Whether `from` is the kept session folder of a run of this project: `<runDir>/protected/session` (what
+/// `seat_session_dir` derives), the run directory being `<fgos>/assignments/<assignment>/runs/<run>`, with no parent steps.
+fn is_kept_session_dir(fgos_dir: &Path, from: &Path) -> bool {
+    use std::path::Component;
+    let Ok(rest) = from.strip_prefix(fgos_dir.join("assignments")) else {
+        return false;
+    };
+    let parts: Vec<Component> = rest.components().collect();
+    let kept: Vec<&str> = fgos_execution::seat_session::TRANSCRIPT_DIR
+        .split('/')
+        .collect();
+    parts.len() == 3 + kept.len()
+        && parts.iter().all(|c| matches!(c, Component::Normal(_)))
+        && parts[1].as_os_str() == "runs"
+        && parts[3..]
+            .iter()
+            .zip(&kept)
+            .all(|(c, want)| c.as_os_str() == *want)
+}
+
 impl SessionRequest {
     /// The request as the `launch-session` op receives it; anything outside it is refused by name.
     pub fn from_json(request: &Value) -> Result<Self, String> {
@@ -213,21 +243,25 @@ impl SessionRequest {
             }
             Some(_) => return Err("opts must be an object".into()),
         };
+        let project_root = PathBuf::from(text(request, "projectRoot")?);
         let seed_session = match optional(request, "seedSession") {
             None => None,
             Some(Value::Object(seed)) => {
                 let from = seed
                     .get("from")
                     .and_then(Value::as_str)
-                    .filter(|from| Path::new(from).is_absolute())
-                    .ok_or("seedSession.from must be an absolute path")?;
+                    .map(PathBuf::from)
+                    .ok_or("seedSession.from must be a string")?;
+                if !is_kept_session_dir(&super::machine::fgos_dir(&project_root), &from) {
+                    return Err("seedSession.from must be a run's kept session folder (<fgos>/assignments/<assignment>/runs/<run>/protected/session)".into());
+                }
                 let session_id = seed
                     .get("sessionId")
                     .and_then(Value::as_str)
-                    .filter(|id| !id.is_empty())
-                    .ok_or("seedSession.sessionId must be a non-empty string")?;
+                    .filter(|id| is_cli_session_id(id))
+                    .ok_or("seedSession.sessionId must match ^[A-Za-z0-9_-]{1,128}$")?;
                 Some(SessionSeed {
-                    from: PathBuf::from(from),
+                    from,
                     session_id: session_id.to_string(),
                 })
             }
@@ -242,7 +276,7 @@ impl SessionRequest {
             opening,
             ceiling_ms,
             env,
-            project_root: PathBuf::from(text(request, "projectRoot")?),
+            project_root,
             workdir,
             beside,
             display,

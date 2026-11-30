@@ -56,6 +56,89 @@ fn a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_
     );
 }
 
+#[test]
+fn a_seeded_launch_appends_the_resume_args_as_one_argv_element_and_copies_the_kept_transcript_into_the_new_home(
+) {
+    hermetic(
+        module_path!(),
+        "a_seeded_launch_appends_the_resume_args_as_one_argv_element_and_copies_the_kept_transcript_into_the_new_home",
+        true,
+        session_seeded_launch,
+    );
+}
+
+fn session_seeded_launch() {
+    let scratch = Scratch::new("session-seeded");
+    let (main, _) = repo(&scratch);
+    let (bin, _) = stub_bin(&scratch);
+    let host_bin = binding_supervisor(&scratch);
+    let kept = main.join(".fgos/assignments/head-old/runs/01/protected/session");
+    std::fs::create_dir_all(kept.join("proj")).unwrap();
+    std::fs::write(kept.join("proj/s.jsonl"), "kept turn\n").unwrap();
+    let mut config = runner(&bin);
+    let invocation = &mut config["executors"]["stub"]["invocations"][0];
+    invocation["credentialStore"] = json!({
+        "use": "stub", "homeEnv": "STUB_HOME", "sessionDir": "projects",
+        "resumeArgs": ["--resume", "{sessionId}"],
+    });
+    // A session id with a space-free token is one argv element; the substitution never splits it.
+    let request = SessionRequest::from_json(&json!({
+        "binding": { "executor": "stub", "invocation": "stub-cli", "model": "stub-model", "tier": "standard" },
+        "runnerConfig": config,
+        "key": "head-planner-seeded-1",
+        "role": "head:planner-p",
+        "grant": { "writes": [] },
+        "opening": "wake",
+        "ceilingMs": 3_600_000,
+        "env": { "FGOS_HEAD_PERSONA": "planner", "FGOS_HEAD_NAME": "p", "FGOS_HEAD_GEN": "2" },
+        "projectRoot": main,
+        "seedSession": { "from": kept, "sessionId": "sess-1_a" },
+    }))
+    .unwrap();
+    let placed = launch_session(
+        &request,
+        AttemptHost {
+            host_bin: host_bin.to_string_lossy().into(),
+            payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+        },
+        Some(Arc::new(FakeRoute(Arc::new(Mutex::new(Seen::default()))))),
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+
+    let envelope = read(&main.join(".fgos/assignments/head-planner-seeded-1/seen-envelope.json"));
+    let args: Vec<&str> = envelope["launch"]["args"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{envelope}"))
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let at = args
+        .windows(2)
+        .position(|pair| pair == ["--resume", "sess-1_a"])
+        .unwrap_or_else(|| panic!("resume args missing from {args:?}"));
+    assert_eq!(args.len(), at + 2, "the resume args come last: {args:?}");
+
+    // The kept transcript is in the new home's session folder before the CLI starts.
+    let finalization = std::fs::read_dir(placed.run_dir.join("protected/confinement-finalization"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let descriptor = read(&finalization);
+    let home = descriptor["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|res| res["resourceId"] == "private-home")
+        .unwrap_or_else(|| panic!("{descriptor}"));
+    let root = home["pathRef"].as_str().or(home["path"].as_str()).unwrap();
+    let copied = std::path::Path::new(root)
+        .join(home["sessionDir"].as_str().unwrap())
+        .join("proj/s.jsonl");
+    assert_eq!(std::fs::read_to_string(copied).unwrap(), "kept turn\n");
+}
+
 fn session_seed_refusals() {
     let scratch = Scratch::new("session-seed");
     let (main, _) = repo(&scratch);
@@ -78,11 +161,29 @@ fn session_seed_refusals() {
             "seedSession": seed,
         }))
     };
-    assert!(request(json!({ "from": "relative", "sessionId": "s" })).is_err());
-    assert!(request(json!({ "from": "/kept", "sessionId": "" })).is_err());
+    let run = main.join(".fgos/assignments/head-old/runs/01");
+    let kept = run.join("protected/session");
+    let refused = |seed: Value| request(seed).unwrap_err();
+    // Any path but the old run's kept session folder is refused: relative, outside the project, parent steps, a sibling folder.
+    for from in [
+        "relative".into(),
+        "/kept".into(),
+        scratch.0.join("kept"),
+        run.join("protected/session/../../../../../../x"),
+        run.join("worker-output"),
+    ] {
+        let err = refused(json!({ "from": from, "sessionId": "s" }));
+        assert!(err.contains("kept session folder"), "{from:?}: {err}");
+    }
+    // An id that could be read as a CLI flag, or that is empty, spaced, a path or too long, is refused.
+    for bad in ["", "--help", "-x", "a b", "a/b", "a=b", &"a".repeat(129)] {
+        let err = refused(json!({ "from": kept, "sessionId": bad }));
+        assert!(err.contains("seedSession.sessionId"), "{bad}: {err}");
+    }
     assert!(request(json!("kept")).is_err());
-    let seeded = request(json!({ "from": scratch.0.join("kept"), "sessionId": "sess-1" })).unwrap();
+    let seeded = request(json!({ "from": kept, "sessionId": "sess-1" })).unwrap();
     assert_eq!(seeded.seed_session.as_ref().unwrap().session_id, "sess-1");
+    assert!(request(json!({ "from": kept, "sessionId": "A_b-9".repeat(25) })).is_ok());
     let err = launch_session(&seeded, host, None).unwrap_err();
     assert_eq!(err.code, "resume-unsupported", "{err:?}");
 }

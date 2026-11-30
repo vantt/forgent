@@ -496,7 +496,8 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
   try {
     launched = ports.launch ? await ports.launch(request) : await defaultLaunch(request);
   } catch (err) {
-    if (resuming && ['seed-failed', 'resume-unsupported'].includes(err.code)) return fallBack();
+    // A CLI that died before its supervisor bound is a refused resume too: the launch is unknown and its state is exited.
+    if (resuming && (['seed-failed', 'resume-unsupported'].includes(err.code) || (err.code === 'launch-unknown' && err.launchState === 'exited'))) return fallBack();
     const unbound = roleRefusalOf(projectRoot, key);
     if (unbound) throw new HeadStartError(unbound.code, `${role} was not started: ${unbound.why}`, { cause: err });
     throw new HeadStartError('start-refused', `${role} was not started: ${err.message}`, { cause: err, refusal: err.refusal ?? null });

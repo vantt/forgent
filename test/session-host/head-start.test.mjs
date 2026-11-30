@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
 import { seedStubAgentClis } from '../helpers/agent-clis.mjs';
 import { readRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -682,11 +683,13 @@ test('a project without .fgos/installation gets no link in the shaper worktree',
 
 // ---- wake: a slept head resumes its kept transcript, or starts fresh with the handoff -----------------
 
+// A CLI that cannot resume the session it is told to: it names the session and exits in its first turn.
+const FAKE_CLI = "const i = process.argv.indexOf('--resume'); console.error('No conversation found with session ID: ' + process.argv[i + 1]); process.exit(1);";
 const WAKE_STORE = { use: 'alpha', homeEnv: 'ALPHA_HOME', files: ['login'], sessionDir: 'projects', resumeArgs: ['--resume', '{sessionId}'] };
 const wakeConfig = (store = WAKE_STORE) => ({ executors: { alpha: { kind: 'agent', invocations: [{ id: 'alpha-cli', credentialStore: store }] } } });
 
 /** A slept planner lineage with a kept transcript, and the fakes a wake start runs on; `sleep` overrides fields of the slept record. */
-function slept({ sleep = {}, store = WAKE_STORE, keep = true, resumeHeld = true, launchFailsOnce = null } = {}) {
+function slept({ sleep = {}, store = WAKE_STORE, keep = true, resumeHeld = true, launchFailsOnce = null, cli = null } = {}) {
   const projectRoot = scratch();
   const kept = path.join(projectRoot, 'kept-session');
   if (keep) {
@@ -711,6 +714,13 @@ function slept({ sleep = {}, store = WAKE_STORE, keep = true, resumeHeld = true,
     handoff: () => ({ path: '/handoff.md' }),
     resumeHeld: (ask) => { held.push(ask.key); return resumeHeld; },
   });
+  const children = [];
+  if (cli) {
+    // The real detection, no injected verdict: a resume launch starts a fake CLI process and Identity reports the role live while it runs.
+    delete ports.resumeHeld;
+    ports.resumeWindowMs = 3000;
+    ports.identity = () => ({ live: children.some((c) => c.exitCode === null && c.signalCode === null) });
+  }
   {
     // A real launch opens the attempt directory of its key, which is what makes the next start take the next generation.
     const launch = ports.launch;
@@ -718,6 +728,10 @@ function slept({ sleep = {}, store = WAKE_STORE, keep = true, resumeHeld = true,
     ports.launch = (request) => {
       fs.mkdirSync(path.join(fgosDirFromRoot(projectRoot), 'assignments', request.key), { recursive: true });
       if (first && request.seedSession) { first = false; throw Object.assign(new Error('copy failed'), { code: launchFailsOnce }); }
+      if (cli && request.seedSession) {
+        children.push(spawn(process.execPath, ['-e', FAKE_CLI, '--resume', request.seedSession.sessionId], { stdio: 'ignore' }));
+        if (cli === 'exits-before-bind') throw Object.assign(new Error('the supervisor never bound'), { code: 'launch-unknown', launchState: 'exited' });
+      }
       return launch(request);
     };
   }
@@ -757,7 +771,7 @@ for (const [why, reason, setup] of [
 }
 
 test('a resume the CLI refuses ends in a fresh start with the handoff in the same call', async () => {
-  const { projectRoot, dir, calls, ports } = slept({ resumeHeld: false });
+  const { projectRoot, dir, calls, ports } = slept({ cli: 'exits-in-first-turn' });
   const out = await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
   assert.deepEqual(out.wake, { mode: 'fresh', reason: 'resume-refused' });
   assert.equal(calls.launch.length, 2, 'the refused resume, then the fresh start');
@@ -766,6 +780,14 @@ test('a resume the CLI refuses ends in a fresh start with the handoff in the sam
   assert.match(calls.launch[1].opening, /"kind":"handoff"/);
   assert.notEqual(calls.launch[0].key, calls.launch[1].key, 'the fresh start takes the next generation');
   assert.deepEqual(readHeadPlacement(dir).wake, { mode: 'fresh', reason: 'resume-refused' });
+});
+
+test('a CLI that dies before its supervisor binds, on a resume, ends in a fresh start with resume-refused', async () => {
+  const { projectRoot, calls, ports } = slept({ cli: 'exits-before-bind' });
+  const out = await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
+  assert.deepEqual(out.wake, { mode: 'fresh', reason: 'resume-refused' });
+  assert.equal(calls.launch.length, 1, 'the refused resume threw before it was recorded; the fresh start is the one recorded launch');
+  assert.equal(calls.launch[0].seedSession, undefined);
 });
 
 test('a failed transcript copy falls back to a fresh start with resume-refused', async () => {
