@@ -113,3 +113,8 @@ The footprint above, plus `packages/supervision/rust/src/sources.rs`, `packages/
 `cargo test -p fgos-supervision --test keeper --test sources` and `cargo test -p fgos --test sleeping_lead_worktree`.
 Pass: as above, plus: a sleep record past its `until` starts a successor on the next keeper run and one not yet due
 starts nobody (criterion 2); an unseen open owner question makes the secretary's record actionable (criterion 5).
+
+## Delivered differently (recorded at review, 2026-11-30)
+
+- **A2, mail.** The `questions` source counts open owner questions only, not unread mail to the secretary: `fgos mailbox send --wake` already wakes her, so a mailbox fact in the source would be a second path to the same wake.
+- **Keeper sleep of a live head (step 2) has no production input yet.** The rule is implemented and proven in `keeper` tests, but no source gives a live head a waiting record today: the plans source sets `waitingOn` only for a lead that is not live, workflow-case records need capabilities, and the questions record never waits. Waking a slept head (criteria 2, 3, 5, 7) does not depend on it. Named debt for the closing report: a source that projects a live lead's wait (for example from its parked phase) so the keeper can sleep it.
