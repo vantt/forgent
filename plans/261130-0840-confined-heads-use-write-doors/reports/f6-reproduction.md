@@ -50,12 +50,14 @@ only be created by a writer outside the cage (the host).
 - Host registration reads the record first and skips the lock when the head is already bound; otherwise it waits the
   configured `lock_wait_ms`. Its short-name suffix is derived from the Identity CLI session name the way the Claude
   head adapter derives it.
-- No mail is lost through the door: the host finishes a claim as soon as it has the text, so the hook waits for the
-  answer only inside what is left of its own budget (less a margin), and the claim is taken at the hook's own
-  checkpoint (a step's byte bound, or a Stop with the block cap and its counter), through the same drain rules as the
-  local hook. The hook names the checkpoint on its forwarded claim; the supervisor strips it before the permission
-  table decides the plain claim and hands it to the host child in `FGOS_MAILBOX_CLAIM_AT`, capped well below the
-  reply limit. Mail beyond the bound stays unclaimed for the next hook.
+- Mail can be lost through the door in one window (known debt): the host finishes a claim as soon as it has the text,
+  so the hook waits for the answer only inside what is left of its own budget (less a margin), with no rotation
+  retry, and the claim is taken at the hook's own checkpoint (a step's byte bound, or a Stop bounded the same way,
+  with the block cap and its counter), through the same drain rules as the local hook. The host claim is not
+  cancelled when the client gives up (lock contention, a late accept), so mail claimed then is not shown until its
+  claim expires. The hook names the checkpoint on its forwarded claim; the supervisor strips it before the permission
+  table decides the plain claim and hands it to the host child in `FGOS_MAILBOX_CLAIM_AT`, capped at half the reply
+  limit (JSON escaping can double the frames). Mail beyond the bound stays unclaimed for the next hook.
 - A confined head with nothing pending (read from the record it can see, no role-addressed mail waiting, no Stop
   count to reset) skips the socket round trip.
 - Round trip, in `apps/fgos/tests/mailbox_routes.rs`: a lead with no writable record binds through the socket (a real

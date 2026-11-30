@@ -31,7 +31,9 @@ use fgos_mailbox::hook::shell::BoundHead;
 use fgos_mailbox::verbs::HeadView;
 use fgos_mailbox_core::{AliasCandidate, AliasRefusal, Cli, Liveness, WriterKey};
 use fgos_process::facts::{judge_here, Record};
-use fgos_run_supervisor::head_client::{request_head, REPLY_TIMEOUT};
+use fgos_run_supervisor::head_client::{
+    request_head, request_head_waiting, RotationWait, REPLY_TIMEOUT,
+};
 use std::path::{Path, PathBuf};
 
 /// Identity's state root, as the `identity` verbs resolve it (an explicit
@@ -326,7 +328,10 @@ pub fn claim_through(
 ) -> Option<String> {
     let args = serde_json::json!({ "argv": claim_argv(at) });
     let id = format!("mbx-claim-{}", std::process::id());
-    let data = request_head(socket, "fgos", &args, &id, timeout).ok()?;
+    // No rotation wait: it repeats the request with a fresh timeout each try, so a late try's claim could finish on
+    // the host after the hook's watchdog ended the hook. A rotation leaves the mail for the next hook.
+    let data =
+        request_head_waiting(socket, "fgos", &args, &id, timeout, RotationWait::NONE).ok()?;
     // The frames of a claim, or the pointer line that stands for mail too large to show inline.
     data["text"]
         .as_str()
@@ -1217,5 +1222,45 @@ mod tests {
         ] {
             assert!(!is_alias(name), "{name}");
         }
+    }
+
+    // A rotation-pending answer must end the claim at once: a retry would carry a fresh timeout past the hook's
+    // budget and could claim mail after the hook is gone, so the mail waits for the next hook instead.
+    #[test]
+    fn a_rotation_pending_answer_ends_a_claim_through_the_door_at_once_without_a_retry() {
+        use fgos_run_supervisor::go_channel::{read_frame, write_frame};
+        let dir = std::env::temp_dir().join(format!("mbx-claim-rot-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("s.sock");
+        let _ = std::fs::remove_file(&socket);
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut served = 0usize;
+            // Serve until a quiet period: a retry would connect again within it.
+            listener.set_nonblocking(true).unwrap();
+            let quiet = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            while std::time::Instant::now() < quiet {
+                match listener.accept() {
+                    Ok((mut conn, _)) => {
+                        conn.set_nonblocking(false).unwrap();
+                        let request = read_frame(&mut conn).unwrap();
+                        let reply = serde_json::json!({ "type": "REPLY", "id": request["id"], "result": "refused", "code": "role-pending-rotation", "detail": "head:p-n-1" });
+                        write_frame(&mut conn, &reply).unwrap();
+                        served += 1;
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                }
+            }
+            served
+        });
+        let started = std::time::Instant::now();
+        let text = super::claim_through(
+            &socket,
+            fgos_mailbox::hook::shell::ClaimAt::Stop { first: true },
+            std::time::Duration::from_secs(5),
+        );
+        assert_eq!(text, None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(server.join().unwrap(), 1, "the claim was asked for once");
     }
 }

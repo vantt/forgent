@@ -4341,3 +4341,37 @@ fn a_lead_stop_through_the_socket_blocks_at_most_the_configured_times_in_a_row()
         "the mail past the cap stays pending"
     );
 }
+
+// Pending wakes beyond what one socket answer carries are claimed a few at a time: each Stop shows the oldest that
+// fit, the rest stays unclaimed for the next Stop, and none is refused as too large or lost.
+#[test]
+fn a_lead_stop_through_the_socket_shows_quote_heavy_wakes_over_consecutive_stops_and_loses_none() {
+    let lead = Lead::start("lead-stop-large");
+    let stop =
+        fs::read(repo_root().join("packages/mailbox/contracts/fixtures/hooks/claude/stop.json"))
+            .unwrap();
+    let mut continued: serde_json::Value = serde_json::from_slice(&stop).unwrap();
+    continued["stop_hook_active"] = serde_json::json!(true);
+    let continued = continued.to_string().into_bytes();
+    let bind = lead.hook("post-tool-use", &post_tool_use());
+    assert_eq!(bind.status.code(), Some(0), "{bind:?}");
+    let markers = ["alpha", "bravo", "charlie"];
+    for marker in markers {
+        lead.mail(&format!("{marker} {}", "\"".repeat(16 * 1024 - 8)), true);
+    }
+    let mut delivered = String::new();
+    for turn in 0..markers.len() {
+        let out = lead.hook("stop", if turn == 0 { &stop } else { &continued });
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(out.stdout.len() < 60_000, "{}", out.stdout.len());
+        delivered.push_str(&String::from_utf8_lossy(&out.stdout));
+    }
+    for marker in markers {
+        assert!(delivered.contains(marker), "{marker} was never shown");
+    }
+    assert!(
+        lead.scene.message_states().iter().all(|s| s == "offered"),
+        "{:?}",
+        lead.scene.message_states()
+    );
+}

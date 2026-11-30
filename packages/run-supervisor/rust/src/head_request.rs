@@ -1664,9 +1664,12 @@ fn can_i(cfg: &Config, args: &Value) -> Outcome {
     Outcome::Done(json!({"decision": decision.as_str(), "reason": reason}))
 }
 
-/// The most bytes a hook's claim may ask for in one answer: well under what one reply carries
-/// (`fgos_session_host::forwarder::ANSWER_MAX_BYTES`), so a claim the host finished is never refused as too large.
-const CLAIM_MAX_BYTES: u64 = 30_000;
+/// The most bytes a hook's claim may ask for in one answer. One reply carries
+/// `fgos_session_host::forwarder::ANSWER_MAX_BYTES` and the frames travel JSON-escaped, which at worst doubles
+/// them, so frames are bounded to half of it less 1000 bytes for the claimed ids: a claim the host finished is then
+/// never refused as too large. Known debt: the host claim is not cancelled when the client gives up (lock
+/// contention, a late accept), so mail claimed in that window is lost to the head until its claim expires.
+const CLAIM_MAX_BYTES: u64 = (fgos_session_host::forwarder::ANSWER_MAX_BYTES as u64 - 2_000) / 2;
 
 /// The environment variable that tells the host's `mailbox inbox --claim` which checkpoint a hook is at: `step:<n>`
 /// (a tool-call step showing `n` bytes inline), `stop` or `stop-first` (a Stop, with the payload's first-Stop mark).
