@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Standardize agent CLI invocations and provider account config: the remaining cleanup"
-status: running
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -123,7 +123,7 @@ No new component, decision kind, door or contract.
 | 10 | [Repo config description](phase-10-repo-config-description.md) (`c670aac543`, landed `0ff1187ac7`) | - | .fgos/config.yaml | 5 | done |
 | 11 | [Drop the global default executor's launch fields](phase-11-drop-global-default-executor-launch.md) (unset 2026-11-30, release `sha256:1aa76b93e3c8`) | 9 | plans/261117-0833-standardize-invocation-and-account-config/reports/phase-11-default-executor-global.md | 6 | done |
 | 12 | [Live proofs: mucdong low tier, quarantine, agy writer](phase-12-live-proofs.md) (criteria 5 and 6 named debt: agy quarantine has no probe to lift it) | 7 | core/config-standard/runner.yaml, packages/seat-binding/contracts/seat-binding.golden.v1.json, test/fixtures/committed-config.yaml, test/runner/execution/bind-committed-config.test.mjs, plans/261117-0833-standardize-invocation-and-account-config/reports/phase-12-live-proofs.md | 6 | done |
-| 13 | [Integration and close](phase-13-integration-and-close.md) | 7, 9, 10, 11, 12 | plans/261117-0833-standardize-invocation-and-account-config/reports/phase-13-closing.md | 7 | ready |
+| 13 | [Integration and close](phase-13-integration-and-close.md) (regression fixes landed `4be77648b9`; criteria 4-6 named debt, [closing report](reports/phase-13-closing.md)) | 7, 9, 10, 11, 12 | plans/261117-0833-standardize-invocation-and-account-config/reports/phase-13-closing.md | 7 | done |
 
 Waves 1-4 are the finished phases' historical order. Live phases: 7, 9 and 10 start at once (wave 5,
 disjoint footprints: a report file, the execution crates and their tests, the repo config file);

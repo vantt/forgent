@@ -1,7 +1,7 @@
 ---
 phase: 13
 title: "Integration and close"
-status: ready
+status: done
 capability: code:test
 ---
 
