@@ -129,7 +129,7 @@ impl Discussions<'_> {
         self.plans.iter().any(|p| {
             p.source
                 .iter()
-                .any(|s| s.split('/').skip_while(|p| *p != "discussions").nth(1) == Some(dir))
+                .any(|s| crate::discussion_source::discussion_dir(s) == Some(dir))
         })
     }
 }

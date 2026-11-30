@@ -219,6 +219,13 @@ fn topic_of_dir(name: &str) -> &str {
     }
 }
 
+/// The discussion directory a plan's `source` entry names (`plans/discussions/<dir>/...`).
+pub fn discussion_dir(source: &str) -> Option<&str> {
+    let mut parts = source.split('/');
+    parts.by_ref().find(|p| *p == "discussions")?;
+    parts.next().filter(|d| !d.is_empty())
+}
+
 /// The discussion directory name of a `DISCUSSION.md` path under a discussion root.
 fn dir_of(path: &str) -> Option<&str> {
     let rest = [
