@@ -9,8 +9,8 @@
 //! answer.
 
 use crate::wiring;
-use fgos_session_host::permissions;
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue, ParsedArgs};
+use fgos_session_host::permissions;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -642,7 +642,9 @@ fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
         ("session", Some("read" | "type")) | ("watcher", Some("tune")) | ("slots", _) => {
             WorkerDoor::Window
         }
-        ("supervisor", Some("handled" | "plans" | "queue" | "raise" | "wake")) => WorkerDoor::Window,
+        ("supervisor", Some("handled" | "plans" | "queue" | "raise" | "wake")) => {
+            WorkerDoor::Window
+        }
         ("questions", None | Some("list")) => WorkerDoor::Window,
         ("land", _) => WorkerDoor::Frame("land"),
         ("worktree", Some("create")) => WorkerDoor::Frame("worktree create"),
@@ -870,11 +872,9 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 args.insert("plan".to_owned(), json!(plan));
                 text(&mut args, "phase", "phase")?;
                 // `--path` repeats: the shared parser keeps only the last use unless told the flag repeats.
-                let repeated = fgos_host_runtime::cli_args::parse_args_repeating(
-                    &cli_args[1..],
-                    &["--path"],
-                )
-                .map_err(|e| format!("bad-args: {e:?}"))?;
+                let repeated =
+                    fgos_host_runtime::cli_args::parse_args_repeating(&cli_args[1..], &["--path"])
+                        .map_err(|e| format!("bad-args: {e:?}"))?;
                 let mut paths: Vec<String> = match repeated.flag("path") {
                     None => Vec::new(),
                     Some(FlagValue::One(FlagScalar::Str(t))) => vec![t.clone()],
@@ -1470,8 +1470,17 @@ mod confined_tests {
     fn a_widen_call_builds_its_plan_phase_every_path_and_criterion() {
         assert_eq!(
             built(&[
-                "supervisor", "widen", "p", "--phase", "2", "--path", "a.md", "--path", "b/c.md,d.md",
-                "--criterion", "3",
+                "supervisor",
+                "widen",
+                "p",
+                "--phase",
+                "2",
+                "--path",
+                "a.md",
+                "--path",
+                "b/c.md,d.md",
+                "--criterion",
+                "3",
             ]),
             ConfinedCall {
                 verb: "supervisor widen",
