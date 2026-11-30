@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readFrontmatter } from '../util/yaml.mjs';
-import { readRepoFacts } from '../git/inspect.mjs';
+import { createGitInspect, gitPortOptions, readRepoFacts } from '../git/inspect.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 
 const VOCABULARY = JSON.parse(fs.readFileSync(new URL('../../packages/supervision/contracts/plan-vocabulary.v1.json', import.meta.url), 'utf8'));
@@ -197,30 +197,64 @@ function defaultListDiscussionDirs(projectRoot, root) {
   return entries.filter((e) => e.isDirectory() && fs.existsSync(path.join(projectRoot, root, e.name, DISCUSSION_FILE))).map((e) => e.name).sort();
 }
 
+/** The `discussion/` branch prefix: a shaper lands `--branch discussion/<dir>`, the dir being the full `ds-<id>-<slug>` name. */
+const DISCUSSION_BRANCH_PREFIX = 'discussion/';
+
+/** The discussion directory names under `root` at the tip of `branch` (`git ls-tree` through the Git Inspect port) that hold a DISCUSSION.md. */
+function branchTipDiscussionDirs(projectRoot, root, branch) {
+  const inspect = createGitInspect(gitPortOptions(projectRoot));
+  let revision;
+  try { revision = inspect.resolveCommit({ name: `refs/heads/${branch}` }); } catch { return []; }
+  if (typeof revision !== 'string') return [];
+  const dirs = new Set();
+  let cursor = null;
+  do {
+    const page = inspect.listTree({ revision, prefix: `${root}/`, max: LIST_PAGE, ...(cursor ? { cursor } : {}) });
+    for (const entry of page.entries) {
+      const rel = Buffer.from(entry.path).toString('utf8').slice(root.length + 1).split('/');
+      if (rel.length === 2 && rel[1] === DISCUSSION_FILE) dirs.add(rel[0]);
+    }
+    cursor = page.complete ? null : page.nextCursor;
+  } while (cursor);
+  return [...dirs].sort();
+}
+
+function branchTipReadDiscussion(projectRoot, branch, file) {
+  const inspect = createGitInspect(gitPortOptions(projectRoot));
+  try {
+    const revision = inspect.resolveCommit({ name: `refs/heads/${branch}` });
+    const [read] = inspect.pathsAtRevision({ revision, paths: [[...Buffer.from(file)]], maxBlobBytes: MAX_PLAN_BYTES });
+    return read?.value.kind === 'present' ? Buffer.from(read.value.bytes).toString('utf8') : null;
+  } catch { return null; }
+}
+
 /**
  * The discussion a `planner-*` or `shaper-*` head belongs to: `{ kind: 'discussion', dir, path }`, the path relative to the
  * project. The name is the feature directory or a prefix of it, with the project handle prefix and `-` optional in front.
  * A directory spelled exactly wins over longer ones that merely start with it; none is `discussion-not-found`, more than
- * one `task-ambiguous`. `ports` (for a test): `handle`, `listDiscussionDirs(projectRoot, root) -> dir[]`, `readDiscussion(projectRoot, file) -> text | null`.
+ * one `task-ambiguous`. With `ports.branch` = `discussion/<dir>` the discussion is read at that branch's tip, not in the
+ * main checkout, and only the exact full `<dir>` name resolves, so a discussion that exists only on its branch is found.
+ * `ports` (for a test): `branch`, `handle`, `listDiscussionDirs(projectRoot, root) -> dir[]`, `readDiscussion(projectRoot, file) -> text | null`.
  */
 export function discussionOfHead(projectRoot, persona, name, ports = {}) {
   if (!DISCUSSION_PERSONAS.has(persona)) throw new HeadPlanError('discussion-not-found', `persona ${JSON.stringify(persona)} owns no discussion (planner and shaper do)`);
   const handle = ports.handle ?? (() => { try { return projectHandleOf(projectRoot); } catch { return null; } })();
   const prefix = handle === null ? null : cut(handle, PROJECT_PREFIX).replace(/-+$/, '');
-  const key = prefix !== null && typeof name === 'string' && name.startsWith(`${prefix}-`) && name.length > prefix.length + 1 ? name.slice(prefix.length + 1) : name;
-  const list = ports.listDiscussionDirs ?? defaultListDiscussionDirs;
+  const branchDir = typeof ports.branch === 'string' && ports.branch.startsWith(DISCUSSION_BRANCH_PREFIX) ? ports.branch.slice(DISCUSSION_BRANCH_PREFIX.length) : null;
+  const key = branchDir !== null ? branchDir : prefix !== null && typeof name === 'string' && name.startsWith(`${prefix}-`) && name.length > prefix.length + 1 ? name.slice(prefix.length + 1) : name;
+  const list = ports.listDiscussionDirs ?? (branchDir !== null ? (root, dir) => branchTipDiscussionDirs(root, dir, ports.branch) : defaultListDiscussionDirs);
   const found = [];
   for (const dir of list(projectRoot, DISCUSSION_ROOT)) {
     if (typeof key !== 'string' || key === '') continue;
     const topic = topicOfDiscussionDir(dir);
     if (dir.startsWith(key) || topic.startsWith(key)) found.push({ dir, topic });
   }
-  const exact = found.filter((f) => f.dir === key || f.topic === key);
-  const hits = exact.length > 0 ? exact : found;
+  const exact = found.filter((f) => f.dir === key || (branchDir === null && f.topic === key));
+  const hits = branchDir !== null || exact.length > 0 ? exact : found;
   if (hits.length === 0) throw new HeadPlanError('discussion-not-found', `no discussion directory starts with ${JSON.stringify(key)} under ${DISCUSSION_ROOT}`);
   if (hits.length > 1) throw new HeadPlanError('task-ambiguous', `${hits.length} discussions start with ${JSON.stringify(key)}: ${hits.map((h) => `${DISCUSSION_ROOT}/${h.dir}`).join(', ')}`);
   const file = `${DISCUSSION_ROOT}/${hits[0].dir}/${DISCUSSION_FILE}`;
-  const text = (ports.readDiscussion ?? defaultReadDiscussion)(projectRoot, file);
+  const text = (ports.readDiscussion ?? (branchDir !== null ? (root, f) => branchTipReadDiscussion(root, ports.branch, f) : defaultReadDiscussion))(projectRoot, file);
   const domain = text === null ? null : domainOf(readFrontmatter(text, file).meta);
   return { kind: 'discussion', dir: hits[0].dir, path: file, ...(domain ? { domain } : {}) };
 }

@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "5bb6485e9fa9d7a826181a7a5cdd7264c06e36297699067a7a2ae731a1fa0b6c",
+  "payloadDigest": "e33599286d22b15985c31b0dcc05a769a6dfb685d85cb8e0f88fa411205f6be9",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1642,7 +1642,7 @@
     "src/session-host/client.mjs": "e49192345fa315a153ace4c3de0422351b0989bf20b663ae0a77b398767cd0eb",
     "src/session-host/head-grants.mjs": "a556d5ba85d3e926695d641c15ed2c033d1a563af5bfa5e895b0d4f588771c4a",
     "src/session-host/head-list.mjs": "27397b6024e639fbe47b3d5358e04e4f20b0421c9bbb3cf2aec4398181e78b10",
-    "src/session-host/head-plan.mjs": "bb2ea6fee98451914cc7f235a4885bf853837c6afe2ddf044329c1afb1e47763",
+    "src/session-host/head-plan.mjs": "af5a9cf79f2d815db618aceea6387f0678f36a4e61ef26e496fd3f098641d3dc",
     "src/session-host/head-request-client.mjs": "eab9e61a4ca6e8185f7fb3d40e42ac55151bf8564ee4233a6c7f686fa032e052",
     "src/session-host/head-request.mjs": "fab6d88789f10f3db19968c38136b2fc2597dde5de02cd9011e4f2d0ddfb9589",
     "src/session-host/head-start.mjs": "d342b1033da4aada33f6b82e6e9aba86f7c62a0edc37a41dbd01fd3015c8178d",
