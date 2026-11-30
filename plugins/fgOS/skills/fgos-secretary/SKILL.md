@@ -52,9 +52,16 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
 
 1. **Clarify the domain.** Call `fgos-clarifying` (verdict only, no Work item, never `fgos submit`). If the verdict is
    unsure (`domainUnsure`), ask the owner one line and wait; park nothing else behind it.
-2. **Backlog row.** For an actionable request, mint an id with `fgos identity mint backlog` (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json) and write one row file at the path `fgos convention path --kind backlog-item --slug <id>-<slug>` prints, with
-   `fgos session write <that path> < row.md` (the row carries the backlog item frontmatter; a file missing a required key is refused `write-item-invalid`) (a new file, so there is nothing to copy or hash). Discussions and plans carry that id.
-   The land door regenerates `plans/backlog.md` in the same commit; never edit the index. A `lock-busy` refusal means the write is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50` (a busy `session write` waits up to the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --reason "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question. `plans/` and `plans/discussions/` stay writable directly.
+2. **Backlog row.** For an actionable request, open one row with `fgos backlog add --input -` (supervision spec §4.3):
+   put one JSON object on stdin carrying `title` (one line, at most 200 characters), `why`, `doneWhen`, `notes`,
+   `area` and `priority`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
+   stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, writes the file and lands
+   it with the regenerated `plans/backlog.md` in one commit; the answer is `{id, path, commit, warnings}`. A refusal names
+   its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `near-duplicate` naming the row to extend,
+   `caller-unresolved`); a near-duplicate search that cannot run still creates the row and warns `dup-check-skipped`. P0
+   is yours alone (`priority-owner-only` for every other persona), because you relay the owner. `fgos session write`
+   on `plans/backlog/*` is for editing a row that already exists, never for opening one; never edit the index
+   `plans/backlog.md`, which the land door regenerates. Discussions and plans carry the row's id. A `lock-busy` refusal of the row's own land means it is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50`. A `lock-unavailable` refusal means the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan or head> --reason "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question. `plans/` and `plans/discussions/` stay writable directly; a `session write` of an existing row waits up to the 15-minute ceiling `BUSY_CEILING_MS` on a busy lock.
 3. **Route.**
 
    | State of the topic | Route |
@@ -95,7 +102,8 @@ The table below lists only the rows with a live result from a run inside the sec
 | Verb | Door | Live result 2026-11-19 |
 |---|---|---|
 | `session start` | socket, via the payload client | OK (`session start shaper --name <n>` started a shaper; an unknown persona is `persona-not-found` with the known personas) |
-| `session write` | socket, via the payload client | refusal path OK (`write-base-stale` on a wrong `--base`); a good write is the backlog path in step 2 |
+| `session write` | socket, via the payload client | refusal path OK (`write-base-stale` on a wrong `--base`); it is for editing an existing row, never for opening one |
+| `fgos backlog add --input -` | socket, forwarded | not audited live: the one door a row is created through (supervision spec §4.3) |
 | `session bind session`, `session rotate`, `session answered`, `session restore role` | request socket | not audited (used by the rotation hooks, not typed by hand) |
 | `questions list` | socket, routed natively by the host | OK |
 | `questions answer` | socket, via the payload client | door reached (unknown id is `question-unknown`, exit 4); not run on a real question |

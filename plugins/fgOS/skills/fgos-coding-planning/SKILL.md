@@ -145,6 +145,14 @@ then hand back to `fgos-coding-exploring` directly, in this same session,
 with `item.workflowStep` staying `planning` throughout (there is no `planning ->
 exploring` edge). Full mechanics: `references/verify-sync-and-gap.md`.
 
+A real problem the plan must not absorb (outside its frame, and not a CONTEXT.md
+gap) is a backlog row you open yourself with `fgos backlog add --input -`: one JSON
+object on stdin carrying `title`, `why`, `doneWhen`, `notes`, `area` and `priority`;
+the door mints the id, stamps `created` and `createdBy` from your own Identity and
+lands the row with the regenerated `plans/backlog.md` in one commit. Never open a row
+with `fgos session write`, which edits an existing row only, and never edit the index.
+Mail the secretary only for a row that needs the owner's own wording.
+
 ## No claimed item: the plan path
 
 A planner started on `discussion-settled` has no claimed item and no `docs/history/<feature>/CONTEXT.md`. Skip the
@@ -236,6 +244,8 @@ Once `plan.md` is written, hand off for validation. Before Step 05 adoption, loa
   otherwise
 - moving `item.workflowStep` back to `exploring` for a mid-planning gap — no
   such edge exists; hand back via direct invocation instead
+- opening a backlog row with `fgos session write`, or editing `plans/backlog.md`
+  by hand, instead of `fgos backlog add --input -`
 
 Violating the letter of the rules is violating the spirit of the rules.
 

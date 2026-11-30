@@ -66,6 +66,12 @@ below is shared and lives only here.
   (the wait is bounded by the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means
   the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason
   "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question.
+- A gap the discussion exposes (something real that must not be lost and is not this design) becomes a backlog row
+  you open yourself with `fgos backlog add --input -` (supervision spec §4.3): one JSON object on stdin carrying
+  `title`, `why`, `doneWhen`, `notes`, `area` and `priority`; the door mints the id, stamps `created` and `createdBy`
+  from your own Identity and lands the row with the regenerated `plans/backlog.md` in one commit. Never open a row with
+  `fgos session write`, which edits an existing row only, and never edit the index. Mail the secretary only for a row
+  that needs the owner's own wording.
 - A discussion that reached `settled` is final. To keep talking about a topic whose plan is already `done` or
   running, open a new discussion with a new id and cite the old one in its §1; never set the settled one back to
   `open`. The settled copy on main stays as the plan's source, and settling it a second time would start no planner

@@ -104,3 +104,9 @@ never SIGKILL a test run.
 ## Reports
 
 In the status-report shape of `../_shared/owner-communication.md`. Put the full report in the plan's `reports/` directory, named with `fgos convention path --kind report`.
+
+A repeatable fact you learned that must not be lost is a backlog row, and you open it yourself with `fgos backlog add --input -`
+(one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the door mints the id, stamps
+`createdBy` from your own Identity and lands the row with the regenerated index). `fgos session write` on
+`plans/backlog/*` edits an existing row, never opens one. Mail the secretary only for a row that needs the owner's own
+wording.
