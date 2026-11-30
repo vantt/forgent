@@ -189,7 +189,7 @@ const NATIVE = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.nat
 
 test('the drift scan covers the verbs that branch on a positional sub-verb', () => {
   assert.deepEqual(MULTI.map((e) => e.name).sort(), ['doc', 'goal', 'merge', 'request', 'session', 'workflow']);
-  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'config', 'convention', 'dispatch', 'events', 'friction', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'supervisor', 'watcher', 'worktree']);
+  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'supervisor', 'watcher', 'worktree']);
 });
 
 // A verb that lists sub-verbs in `native` serves those in the Rust host: the Node handler holds no branch for them
@@ -255,6 +255,8 @@ test('the scanner sees what it claims to: known reads in known regions', () => {
 // config, convention, events, identity and questions -> one parser shared by every sub-verb (cli_projector.rs),
 // authority -> one parser in apps/fgos/src/wiring/authority.rs (`project_authority_request`),
 // migrate -> one parser in apps/fgos/src/wiring/migrate.rs (`project_migrate_request`),
+// backlog -> its one sub-verb's parser in apps/fgos/src/wiring/portfolio.rs (`project_backlog_request`),
+// its sub-verb names in the crate's BACKLOG_SUBCOMMANDS,
 // mailbox -> one parser in apps/fgos/src/wiring/mailbox_verbs.rs, so
 // its flags must equal the union of the sub-verbs' schemas; its sub-verb names
 // live in mailbox_surface.rs, shared by every platform build; worktree -> its sub-verb's match arm in
@@ -447,6 +449,16 @@ const NATIVE_SOURCES = {
       const src = RUST('apps/fgos/src/wiring/migrate.rs');
       const start = src.indexOf('pub fn project_migrate_request');
       return src.slice(start, src.indexOf('/// What a run did', start));
+    },
+  },
+  backlog: {
+    subs: RUST('apps/fgos/src/wiring/portfolio.rs'),
+    constant: 'BACKLOG_SUBCOMMANDS',
+    shared: () => {
+      const src = RUST('apps/fgos/src/wiring/portfolio.rs');
+      const start = src.indexOf('pub fn project_backlog_request');
+      assert.ok(start >= 0, 'portfolio.rs has no fn project_backlog_request');
+      return src.slice(start, matchBrace(src, src.indexOf('{', start)) + 1);
     },
   },
 };
