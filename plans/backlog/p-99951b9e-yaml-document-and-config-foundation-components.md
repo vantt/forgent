@@ -2,7 +2,7 @@
 id: p-99951b9e
 title: YAML Document and Config foundation components
 status: proposed
-priority: P2
+priority: P3
 area: config
 created: 2026-10-22
 ---

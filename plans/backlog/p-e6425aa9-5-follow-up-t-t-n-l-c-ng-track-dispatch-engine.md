@@ -2,7 +2,7 @@
 id: p-e6425aa9
 title: 5 follow-up đặt tên lúc đóng track `dispatch-engine-liveness-hardening` (2026-09-29, plan.md's "Expl
 status: proposed
-priority: P2
+priority: P3
 area: dispatch-engine-liveness-hardening
 created: 2026-09-29
 ---

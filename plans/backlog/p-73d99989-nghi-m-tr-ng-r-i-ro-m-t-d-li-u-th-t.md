@@ -2,7 +2,7 @@
 id: p-73d99989
 title: "[NGHIÊM TRỌNG — rủi ro mất dữ liệu thật]"
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-28
 ---

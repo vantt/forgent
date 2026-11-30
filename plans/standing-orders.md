@@ -1,0 +1,50 @@
+# Standing owner orders (portfolio)
+
+Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
+
+## 2026-11-30 10:05: finish November first, then go back
+
+**Order.** Finish every plan, discussion and backlog row that arose in November 2026 before returning to work that arose in October 2026 or earlier. Origin month is read from the plan directory prefix (`2611`), and from `created` for discussions and backlog rows.
+
+**Allowed exceptions.** A pre-November item that is already running, or that blocks or is a prerequisite of a November item, may continue; say so in the event or the plan note when you rely on this.
+
+**How it is enforced today.** The admission order (`order` in `packages/supervision/rust/src/portfolio.rs`) ranks by priority, then `created` ascending, so at one priority an October plan is admitted before a November one. Until the code ranks by origin month, the order is carried by priority: every pre-November proposed backlog row that was P2 was lowered to P3 on 2026-11-30. Pre-November draft and ready plans (11 at P1 or P2 and `261030-1029-harden-gate-door-two-levels`) could NOT be lowered: the land gate refuses any edit to a plan without the `contract: plan-v1` marker (p-eldzmhlkl5). Until that gate or the admission order is fixed (p-24daj7rjgg), the supervisor must not admit a pre-November plan ahead of a November one, whatever its priority. Plans and rows with no priority already rank last. Running plans were left alone.
+
+**To undo or restore.** The original priority of each lowered item is in the table below; put it back when this order is lifted.
+
+**Follow-up rows.** p-jfa2jsuhil (put this order into the always-loaded product priority rule so every session reads it at start), p-24daj7rjgg (admission order ranks by origin month before priority/created).
+
+| Kind | Item | Original priority |
+|---|---|---|
+| backlog | backlog/p-09351985-t-ch-core-verb-logic-th-nh-lib-g-i-c-c-l-p-cli.md | P2 |
+| backlog | backlog/p-1837c4c7-a-pi-backed-run-keeps-no-transcript-so-a.md | P2 |
+| backlog | backlog/p-26c4a4fd-pick-bin-fgos-mjs-case-pick-d-ng-1248-1303-t-o.md | P2 |
+| backlog | backlog/p-3c9e7a15-every-third-party-dependency-gets-an-upgrade.md | P2 |
+| backlog | backlog/p-3u7ntmlhyz-a-case-of-a-conductor-driven-workflow-cannot-be.md | P2 |
+| backlog | backlog/p-4b7dd2ed-fgos-coding-exploring-skill-md-i-commit-context.md | P2 |
+| backlog | backlog/p-4bkfiw7d3j-after-a-clean-launch-the-agent-in-a-herdr-pane.md | P2 |
+| backlog | backlog/p-4c81ca74-fgos-plan-s-split-work-judgment.md | P2 |
+| backlog | backlog/p-51f4eb7e-b-version-token-cho-ctr006-routing-handoff.md | P2 |
+| backlog | backlog/p-58f890f3-case-a-phi-n-t-ng-t-c-fgos-pick-enterworktree.md | P2 |
+| backlog | backlog/p-5d2e1c9a-18-tests-fail-on-a-clean-main-on-a-machine.md | P2 |
+| backlog | backlog/p-68be2ae3-fgos-doctor-fix-is-all-or-nothing-and-can.md | P2 |
+| backlog | backlog/p-73d99989-nghi-m-tr-ng-r-i-ro-m-t-d-li-u-th-t.md | P2 |
+| backlog | backlog/p-7e41b0d3-the-gateway-s-own-dependency-tree-carries-7.md | P2 |
+| backlog | backlog/p-7eb9e65b-fgos-and-agentkit-ak-overwrite-each-other-s.md | P2 |
+| backlog | backlog/p-7lbid77g4g-fgctl-init-cannot-activate-a-fresh-clone-of-a.md | P2 |
+| backlog | backlog/p-810b034e-t-ng-n-u-ra-l-c-i-u-tra-p-4c81ca74-2026-07-28.md | P2 |
+| backlog | backlog/p-99951b9e-yaml-document-and-config-foundation-components.md | P2 |
+| backlog | backlog/p-af05e742-fgos-discover-s-context-discovery-judgment.md | P2 |
+| backlog | backlog/p-b91d487a-mergerunneritem-src-runner-merge-mjs-293-322-kh.md | P2 |
+| backlog | backlog/p-cf1280a6-a-codex-council-seat-in-a-worktree-without.md | P2 |
+| backlog | backlog/p-d2dc4f2e-an-agent-seat-started-through-herdr-sometimes.md | P2 |
+| backlog | backlog/p-djznnfrbbe-a-milestone-can-be-accepted-by-an-evaluator.md | P2 |
+| backlog | backlog/p-e6425aa9-5-follow-up-t-t-n-l-c-ng-track-dispatch-engine.md | P2 |
+| backlog | backlog/p-fimvrao5qk-a-confined-session-is-recognised-only-by-an.md | P2 |
+| backlog | backlog/p-hxpt42sf2w-migrate-quiesce-counts-any-process-whose.md | P2 |
+| backlog | backlog/p-lwdpukgwhd-the-owner-s-chosen-assessor-seat-option-a-one.md | P2 |
+| backlog | backlog/p-nykfevjxqf-event-payloads-are-not-masked-for-declared.md | P2 |
+| backlog | backlog/p-shtdt7wpfh-the-closed-guard-catalog-has-no-primitive-for-a.md | P2 |
+| backlog | backlog/p-tqbcrown4m-consent-for-a-milestone-has-no-defined-writer.md | P2 |
+| backlog | backlog/p-uz3hc7gz37-the-coding-workflow-lets-a-plan-be-called.md | P2 |
+| backlog | backlog/p-xtwobjzl2i-a-pass-on-one-tree-can-vouch-for-another.md | P2 |

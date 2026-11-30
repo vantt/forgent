@@ -2,7 +2,7 @@
 id: p-af05e742
 title: "`fgos discover`'s context-discovery judgment (`buildDiscoveryPrompt`, `src/intake/discovery.mjs:113-"
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-28
 ---

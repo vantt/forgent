@@ -2,7 +2,7 @@
 id: p-26c4a4fd
 title: "`pick` (`bin/fgos.mjs`, case `'pick'`, ~dòng 1248-1303) tạo worktree mới cho MỌI item (root lẫn leaf"
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-28
 ---

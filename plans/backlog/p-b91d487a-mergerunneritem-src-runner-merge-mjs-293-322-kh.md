@@ -2,7 +2,7 @@
 id: p-b91d487a
 title: "`mergeRunnerItem` (`src/runner/merge.mjs:293-322`) không có kiểm \"đã merge sẵn rồi\" trước khi thử `g"
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-28
 ---

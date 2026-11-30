@@ -2,7 +2,7 @@
 id: p-nykfevjxqf
 title: Event payloads are not masked for declared secrets
 status: proposed
-priority: P2
+priority: P3
 area: event-store
 created: 2026-10-25
 ---

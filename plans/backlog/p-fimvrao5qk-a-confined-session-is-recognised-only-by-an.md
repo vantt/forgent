@@ -2,7 +2,7 @@
 id: p-fimvrao5qk
 title: A confined session is recognised only by an environment marker the worker can remove
 status: proposed
-priority: P2
+priority: P3
 area: identity
 created: 2026-10-25
 ---

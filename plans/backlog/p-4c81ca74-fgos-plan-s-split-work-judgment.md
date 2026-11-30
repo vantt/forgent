@@ -2,7 +2,7 @@
 id: p-4c81ca74
 title: "`fgos plan`'s split-work judgment (`buildDecomposePrompt`, `src/intake/plan.mjs`, cơ chế LLM thật qu"
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-28
 ---

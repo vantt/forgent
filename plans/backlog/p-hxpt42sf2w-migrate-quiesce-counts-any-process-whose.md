@@ -2,7 +2,7 @@
 id: p-hxpt42sf2w
 title: Migrate quiesce counts any process whose command line names the workspace as a writer
 status: proposed
-priority: P2
+priority: P3
 area: holder-lock
 created: 2026-10-25
 ---

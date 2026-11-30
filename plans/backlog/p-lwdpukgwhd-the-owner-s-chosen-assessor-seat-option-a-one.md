@@ -2,7 +2,7 @@
 id: p-lwdpukgwhd
 title: "The owner's chosen assessor seat (option (a): one read-only, out-of-process assessor issuing a verdict) exists only as advice, with no defined provenance or independence proof"
 status: proposed
-priority: P2
+priority: P3
 area: collaboration-degree-part-b
 created: 2026-10-24
 ---

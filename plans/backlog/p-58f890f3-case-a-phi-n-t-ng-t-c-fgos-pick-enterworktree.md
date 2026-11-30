@@ -2,7 +2,7 @@
 id: p-58f890f3
 title: Case A (phiên tương tác, `/fgOS:pick` + `EnterWorktree`) không có hướng dẫn cho trường hợp root deco
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-28
 ---
