@@ -1,7 +1,7 @@
 ---
 id: p-fsg6aolefe
 title: "Agent confinement moves to Rust in one pass: the role's own work runs inside the cage, a peers head keeps its own pid namespace, and the Node confinement files are ported, not patched (agent-confinement, priority high; source: owner via the manual supervisor, 2026-11-24)"
-status: proposed
+status: done
 priority: P1
 area: agent-confinement
 created: 2026-11-24
@@ -18,3 +18,5 @@ A new plan exists, blocked by `261122-2108-delete-dead-node-execution-closure`, 
 # Notes
 
 Seeded discussion: `plans/discussions/ds-4qpcunq7n7-confinement-to-rust/DISCUSSION.md`. Runs after 2108 so the port learns which Node code is still alive.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main

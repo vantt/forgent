@@ -1,7 +1,7 @@
 ---
 id: p-pvs4go2qei
 title: Regenerate the how-to's doctor-check tables from `fgos doctor --json` (Documentation lane)
-status: proposed
+status: done
 priority: P2
 area: documentation
 created: 2026-11-12
@@ -18,3 +18,5 @@ A reader of the how-to sees every check the doctor runs and the fix it names, an
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main

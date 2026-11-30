@@ -1,7 +1,7 @@
 ---
 id: p-rv6ulfgb2k
 title: "The land gate refuses a program board log line, so a head cannot record a lane close on the board (land/plans, priority P2; source: supervisor wake 2026-11-25 12:46)"
-status: proposed
+status: dropped
 priority: P2
 area: git
 created: 2026-11-25
@@ -25,3 +25,5 @@ carries a marker the check accepts), and the AGENTS.md board rule and the gate a
 # Notes
 
 Supervisor wake 2026-11-25 12:46 recorded the case; the board rule is in AGENTS.md.
+
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-eldzmhlkl5

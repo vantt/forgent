@@ -1,7 +1,7 @@
 ---
 id: p-adv35azsca
 title: "Shaper discussion: what component-authority covers and whether the model needs a module level (component-authority; source: owner via Miu, 2026-11-25)"
-status: proposed
+status: done
 priority: P2
 area: component-authority
 created: 2026-11-25
@@ -18,3 +18,5 @@ The discussion settles with the owner's decisions and a hand-off for a planner, 
 # Notes
 
 Shaper discussion ds-zfqskcns7j carries the rounds; this row stays proposed until it settles.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main

@@ -1,7 +1,7 @@
 ---
 id: p-dgwzh6pm4s
 title: "The independent report on whether phase 12 of component-authority-doors overlaps the node-to-rust and HARDEN plans is lost (component-authority, priority normal; source: manual supervisor, 2026-11-24)"
-status: proposed
+status: dropped
 priority: P2
 area: component-authority
 created: 2026-11-24
@@ -18,3 +18,5 @@ Someone redoes the overlap check of phase 12 against the node-to-rust and HARDEN
 # Notes
 
 Phase 12 itself was cut and landed as `63be3e344` and the doors lead runs it. Nothing waits on this row.
+
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale

@@ -1,7 +1,7 @@
 ---
 id: p-e6425aa9
 title: 5 follow-up đặt tên lúc đóng track `dispatch-engine-liveness-hardening` (2026-09-29, plan.md's "Expl
-status: proposed
+status: dropped
 priority: P3
 area: dispatch-engine-liveness-hardening
 created: 2026-09-29
@@ -18,3 +18,5 @@ Mỗi mục trong 5 mục có quyết định sửa thật hoặc ghi rõ won't-
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale

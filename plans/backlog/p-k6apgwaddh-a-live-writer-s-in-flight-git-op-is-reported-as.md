@@ -1,7 +1,7 @@
 ---
 id: p-k6apgwaddh
 title: A live writer's in-flight Git op is reported as `resource-recovery-required` (git, priority medium; seen 2026-11-19)
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-19
@@ -18,3 +18,5 @@ When the pending op's writer is live (same liveness proof the lock and identity 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main

@@ -1,7 +1,7 @@
 ---
 id: p-pcfbembv6e
 title: "plan-contract-check and the supervisor's admission disagree on a waiting `ready` plan (supervision, priority medium; source: supervisor, 2026-11-20, plan 261119-1730-supervision-powers-doors)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-20
@@ -18,3 +18,5 @@ The check and admission share one rule: an overlap is an error only between plan
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main (superseded)

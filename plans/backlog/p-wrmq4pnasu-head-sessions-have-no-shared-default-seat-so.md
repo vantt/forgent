@@ -1,7 +1,7 @@
 ---
 id: p-wrmq4pnasu
 title: "Head sessions have no shared default seat, so every persona without its own `runner.personas` entry binds gemini (seat binding, priority medium; source: owner 2026-11-18, answer B to the per-persona config question)"
-status: proposed
+status: dropped
 priority: P2
 area: seat-binding
 created: 2026-11-18
@@ -18,3 +18,5 @@ One default for head sessions (a role or capability level setting in the config 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-sozeraj6zq

@@ -1,7 +1,7 @@
 ---
 id: p-88b4ae1e
 title: Audit every reservations release / releaseHolds call site for the same missing-session-filter gap xw
-status: proposed
+status: dropped
 priority: P2
 area: general
 created: 2026-11-21
@@ -18,3 +18,5 @@ Every call site that scopes a cross-worktree hold release derives and passes ses
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale

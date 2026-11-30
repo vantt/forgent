@@ -1,7 +1,7 @@
 ---
 id: p-4b7dd2ed
 title: "`fgos-coding-exploring/SKILL.md` đòi commit CONTEXT.md lên nhánh `fgw/<id>` trước khi gọi `fgos disc"
-status: proposed
+status: done
 priority: P3
 area: general
 created: 2026-07-28
@@ -18,3 +18,5 @@ created: 2026-07-28
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main

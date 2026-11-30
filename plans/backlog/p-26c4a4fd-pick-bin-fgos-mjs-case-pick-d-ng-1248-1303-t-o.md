@@ -1,7 +1,7 @@
 ---
 id: p-26c4a4fd
 title: "`pick` (`bin/fgos.mjs`, case `'pick'`, ~dòng 1248-1303) tạo worktree mới cho MỌI item (root lẫn leaf"
-status: proposed
+status: done
 priority: P3
 area: general
 created: 2026-07-28
@@ -18,3 +18,5 @@ created: 2026-07-28
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main

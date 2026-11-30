@@ -1,7 +1,7 @@
 ---
 id: p-af05e742
 title: "`fgos discover`'s context-discovery judgment (`buildDiscoveryPrompt`, `src/intake/discovery.mjs:113-"
-status: proposed
+status: dropped
 priority: P3
 area: general
 created: 2026-07-28
@@ -18,3 +18,5 @@ created: 2026-07-28
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale

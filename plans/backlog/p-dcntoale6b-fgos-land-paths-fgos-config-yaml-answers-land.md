@@ -1,7 +1,7 @@
 ---
 id: p-dcntoale6b
 title: "`fgos land --paths .fgos/config.yaml` answers `land-paths-empty` (git + supervision, priority medium; seen 2026-11-19)"
-status: proposed
+status: dropped
 priority: P2
 area: git
 created: 2026-11-19
@@ -18,3 +18,5 @@ Tracked project files under `.fgos/` that the config spec owns (at least `config
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-gnx7adt4xt

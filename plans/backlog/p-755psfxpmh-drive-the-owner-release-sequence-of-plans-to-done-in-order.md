@@ -1,7 +1,7 @@
 ---
 id: p-755psfxpmh
 title: Drive the owner's release sequence of plans to done, in order, without waiting to be asked (supervision, priority high; owner order via Miu, 2026-11-25; standing until every step is done)
-status: proposed
+status: dropped
 priority: P1
 area: supervision
 created: 2026-11-25
@@ -23,3 +23,5 @@ The owner ordered the secretary to coordinate until these plans are complete and
 # Notes
 
 Each wake, the secretary compares `fgos supervisor plans` with this order and raises the next step when one finishes. Anything a head cannot run goes to lead:SUPERVISOR (unconfined); its mailbox handle and pane are found with `fgos mailbox list --long` and `fgos session read lead:SUPERVISOR`.
+
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale

@@ -1,7 +1,7 @@
 ---
 id: p-fb2xkcrnky
 title: The `cleanup-trust` run-supervisor step can lose a concurrent write to an agent's trust store
-status: proposed
+status: dropped
 priority: P2
 area: run-supervisor
 created: 2026-11-21
@@ -18,3 +18,5 @@ The step (`src/run-supervisor/steps/cleanup-trust.mjs`) removes the folder-trust
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-dlnzf4fqru
