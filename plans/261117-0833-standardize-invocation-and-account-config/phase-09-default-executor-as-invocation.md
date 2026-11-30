@@ -1,7 +1,7 @@
 ---
 phase: 9
 title: "Mount the default runner.executor as an invocation"
-status: ready
+status: done
 capability: code:implement
 ---
 
@@ -107,3 +107,13 @@ Fix unit, in the same worktree (`…-p09`), writes as before plus the two widene
 7. Verify: `cargo test -p fgos-execution`, `cargo test -p fgos-execution-engine --test planning --test assignment_runner` (pre-existing unrelated failures listed by name), `cargo clippy -p fgos-execution --all-targets -- -D warnings`.
 
 Verify item correction: `fgos dispatch explain` does not apply the mount (`explain.rs` never calls `with_default_executor`), so the scratch-project `explain` check is replaced by the executor-model vectors.
+
+## Done (lead, 2026-11-30)
+
+Landed on main as `8a230fb22c` (branch `standardize-invocation-and-account-config/p09b`, land gates green). Commits: `fdd760f819` (mount), `77e6959aa6` (fix round: own cli invocation stays first, mount appended or skipped), `1f34681c75` (schema, fixture and `resolve_executor_config` wording), `73d835f954` (wiring proof `a_direct_run_mounts_the_default_executor_as_the_entrys_first_cli_invocation` in `packages/execution/engine/tests/assignment_runner.rs`, same input on `main` and the branch spawns the same argv).
+
+Verify (unit `unit-run-1796012781221-680da350`): `cargo fmt --check`, `cargo clippy -p fgos-execution --all-targets -- -D warnings` pass; `cargo test -p fgos-execution` 93/0; `fgos-execution-engine --test assignment_runner` 23 passed, 5 failed; `--test planning` 20 passed, 1 failed. All six failures fail the same at clean HEAD: five supervisor-scope end-to-end tests that need a user systemd bus the unit sandbox lacks, and `planning::run_admission_fences_retries_and_materializes_the_attempt_directory_atomically` (staging-tree fixture). They go to the phase-13 full run, not this phase.
+
+Second review of the branch (no blocking finding). Dispositions: two runs that `main` refused now launch the mounted default (a pin to `claude-cli` when the entry has only `claude-herdr`; an entry with only non-cli invocations): accepted as an intended consequence of the mount, no argv of a run that worked before changes. The default's block carries no `provider`: rejected, `runner.executor` has no provider property and `executor_command.rs` falls back to `governance.providerFamily`. Stale wording in the schema, fixture and docstring: accepted, fixed in `1f34681c75`.
+
+The `…-p09` worktree (branch `p09-r2`) is superseded by `p09b` and holds an uncommitted copy of the wiring-proof edit; it goes to the supervisor for removal.
