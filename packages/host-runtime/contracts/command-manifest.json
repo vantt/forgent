@@ -3353,8 +3353,11 @@
                 "description": "The phase id to widen."
               },
               "path": {
-                "type": "string",
-                "description": "The repo-relative path to add to the footprint (repeatable)."
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The repo-relative path to add to the footprint (repeatable: one --path per path, all landed in one commit)."
               },
               "criterion": {
                 "type": "integer",

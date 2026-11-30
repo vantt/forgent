@@ -1622,7 +1622,7 @@ export const COMMAND_REGISTRY = [
           properties: {
             plan: { type: 'string', description: 'Positional: the plan directory name.' },
             phase: { type: 'string', description: 'The phase id to widen.' },
-            path: { type: 'string', description: 'The repo-relative path to add to the footprint (repeatable).' },
+            path: { type: 'array', items: { type: 'string' }, description: 'The repo-relative path to add to the footprint (repeatable: one --path per path, all landed in one commit).' },
             criterion: { type: 'integer', description: 'The 1-based number of the acceptance criterion this widening serves.' },
           },
           positional: ['plan'],
