@@ -1,5 +1,7 @@
 # Phase 1: Near-duplicate search over backlog rows
 
+Parked: owner standing order 2026-11-30 11:20 runs this plan after 261117-0833 and 261129-0719; the reviewed branch waits only for a cargo fmt fix and its land (reports/lead-261130-1126-paused-state.md); lifts: plans/261129-0719-stop-wake-never-fire
+
 Decision: D5. Capability: `code:implement`. Wave 1, no dependencies.
 
 ## Inputs
