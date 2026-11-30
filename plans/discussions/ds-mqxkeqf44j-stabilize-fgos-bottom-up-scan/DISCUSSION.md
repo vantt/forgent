@@ -38,7 +38,7 @@ Round 1 findings still stand: backlog `area` is free text (R3); `created` hides 
 
 Round 3: tier-0 pilot scan done (`scan-tier-0.md`): 40 items (26 backlog rows, 4 plans, 2 discussions, 5 branches, 3 defects); 12 already done or stale (close with evidence), 23 real work, mostly size S. It also showed the method must change before tiers 1-9 (R11): fix the model's path coverage first, map by the paths a row's Done-when changes, take origin month from `docs/backlog.md`, use `git cherry` for branches. `fgos run` is not in the shaper's grant (R7), so tiers 1-9 run through the supervisor or as shaper scouting one tier at a time.
 
-Being discussed now with the owner: R9 (why HARDEN did not stabilize), R10 (how much component-authority gates), R11 (method fixes), R12 (scan along all four layerings), R13 (who controls scan correctness; council or not).
+Being discussed now with the owner: R9 (why HARDEN did not stabilize), R10 (how much component-authority gates), R11 (method fixes), R12 (scan along all four layerings), R13 (who controls scan correctness; council or not). Round 6: owner agreed → D1-D3; batch 1 (tiers 1-3 + ring scan) running.
 
 ## 2. Mục tiêu & đề bài
 
@@ -66,8 +66,9 @@ fgOS has 12 plans marked `running`, 30 `draft`, 3 `ready`, 409 proposed backlog 
 
 | D-ID | Decision | Date | Basis |
 |---|---|---|---|
-
-(None yet. Every point is one round old.)
+| D1 | Scan along all four layerings: `stack` alone sets the order (one scan per tier); each item is tagged with its `hexagon`, `orchestration-ring` and `domain-scope` value (marked "inferred" where the model has no field) and flagged per lens; plus one system-wide ring scan of the blocking flows. No four separate scan series. | 2026-11-30 | R12 proposed round 4, owner "đồng ý" round 6 |
+| D2 | No council now on who controls scan correctness: the model's `owns` already names component-authority (item → component) and supervision (portfolio state); "done on main" is proved by commit + owning test. Correctness is controlled by mechanical cross-checks plus shaper spot-checks. A council opens only if component-authority is to take the new job of judging scan output (step B, CAS-D24). | 2026-11-30 | R13 proposed round 5, owner "đồng ý" round 6 |
+| D3 | Tiers 1-9 are scanned now with the R11-corrected method, three tiers in parallel per batch, read-only, as shaper scouting (in-session Explore subagents; `fgos run` is not in the shaper grant). | 2026-11-30 | owner "đồng ý" round 6 |
 
 ## 5. Q&A log
 
