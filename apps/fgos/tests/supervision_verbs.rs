@@ -1028,6 +1028,8 @@ lead: lead:S6A\n\
         "1",
         "--path",
         "tests/new_path.rs",
+        "--path",
+        "tests/other_path.rs",
         "--criterion",
         "2",
         "--json",
@@ -1038,7 +1040,7 @@ lead: lead:S6A\n\
     assert_eq!(data["criterion"], 2, "{data}");
     assert_eq!(
         data["added"],
-        serde_json::json!(["tests/new_path.rs"]),
+        serde_json::json!(["tests/new_path.rs", "tests/other_path.rs"]),
         "{data}"
     );
     assert_eq!(data["unchanged"], serde_json::json!([]), "{data}");
@@ -1059,18 +1061,19 @@ lead: lead:S6A\n\
 
     let committed_plan = git(&project, &["show", "main:plans/260101-0000-demo/plan.md"]);
     assert!(
-        committed_plan.contains("- tests/new_path.rs"),
-        "frontmatter footprint must contain tests/new_path.rs: {committed_plan}"
+        committed_plan.contains("- tests/new_path.rs")
+            && committed_plan.contains("- tests/other_path.rs"),
+        "frontmatter footprint must contain both paths: {committed_plan}"
     );
     assert!(
-        committed_plan.contains("`src/**`, `tests/new_path.rs`"),
+        committed_plan.contains("`src/**`, `tests/new_path.rs`, `tests/other_path.rs`"),
         "phase table row must contain tests/new_path.rs: {committed_plan}"
     );
 
     let last_msg = git(&project, &["log", "-1", "--pretty=%B"]);
     assert!(
         last_msg.starts_with(
-            "plan(260101-0000-demo): widen phase 1 footprint by tests/new_path.rs for criterion 2:"
+            "plan(260101-0000-demo): widen phase 1 footprint by tests/new_path.rs, tests/other_path.rs for criterion 2:"
         ),
         "commit message must match format: {last_msg}"
     );

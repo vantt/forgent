@@ -256,7 +256,7 @@ pub fn project_request(
                 Verb::Widen(widen_command(
                     call,
                     call.value("phase").map_err(|e| refused("bad-args", e))?,
-                    list_of(call, "path").map_err(|e| refused("bad-args", e.message))?,
+                    repeated_list_of(call, "path").map_err(|e| refused("bad-args", e.message))?,
                     call.value("criterion")
                         .map_err(|e| refused("bad-args", e))?,
                 )?)
@@ -411,6 +411,29 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
 
 /// The list a flag carries: one value per use, each split on commas (the way the request route writes them).
 fn list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
+    list_in(call.flags(), name)
+}
+
+/// [`list_of`] for a flag the verb repeats (`--path a --path b`): the shared parser keeps only the last use of a flag
+/// unless it is told the flag repeats, so the call is read again with `name` declared repeatable.
+fn repeated_list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
+    use fgos_host_runtime::cli_args::parse_args_repeating;
+    let tokens: Vec<std::ffi::OsString> = call
+        .without_sub()
+        .into_iter()
+        .take_while(|t| t != "--")
+        .map(Into::into)
+        .collect();
+    let flag = format!("--{name}");
+    let parsed = parse_args_repeating(&tokens, &[flag.as_str()])
+        .map_err(|e| refused("bad-args", e.to_string()))?;
+    list_in(&parsed, name)
+}
+
+fn list_in(
+    parsed: &fgos_host_runtime::cli_args::ParsedArgs,
+    name: &str,
+) -> Result<Vec<String>, CategorisedRefusal> {
     use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
     let words = |text: &str| {
         text.split(',')
@@ -418,7 +441,7 @@ fn list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    match call.flags().flag(name) {
+    match parsed.flag(name) {
         None => Ok(Vec::new()),
         Some(FlagValue::One(FlagScalar::Str(text))) => Ok(words(text)),
         Some(FlagValue::Many(items)) => Ok(items

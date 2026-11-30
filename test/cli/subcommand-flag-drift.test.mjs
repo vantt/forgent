@@ -459,8 +459,8 @@ function rustSubcommands(src, constant = 'AVAILABLE_SUBCOMMANDS') {
 
 // A flag is named as a `"--x"` literal, or, where the shared parser's output is read, as `.flag("x")` or a read of it
 // by name (`value("x")`, `switch("x")`, `text("x")`, `has("x")`, `named("x", ...)`, `named_value(&call, "x", ...)`,
-// `truthy(&call, "x")`, `list_of(call, "x")`).
-const rustFlags = (text) => new Set([...text.matchAll(/"--([a-z][a-z-]*)"|\.flag\("([a-z][a-z-]*)"\)|\b(?:value|switch|text|named|has)\("([a-z][a-z-]*)"[,)]|\b(?:named_value|truthy)\(\s*&call,\s*"([a-z][a-z-]*)"[,)]|\blist_of\(\s*call,\s*"([a-z][a-z-]*)"[,)]/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).filter((n) => !GLOBAL.has(n)));
+// `truthy(&call, "x")`, `list_of(call, "x")`, `repeated_list_of(call, "x")`).
+const rustFlags = (text) => new Set([...text.matchAll(/"--([a-z][a-z-]*)"|\.flag\("([a-z][a-z-]*)"\)|\b(?:value|switch|text|named|has)\("([a-z][a-z-]*)"[,)]|\b(?:named_value|truthy)\(\s*&call,\s*"([a-z][a-z-]*)"[,)]|\b(?:repeated_)?list_of\(\s*call,\s*"([a-z][a-z-]*)"[,)]/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).filter((n) => !GLOBAL.has(n)));
 const schemaFlags = (spec) => Object.keys(spec.parameters.properties).filter((n) => !(spec.parameters.positional ?? []).includes(n));
 
 for (const entry of NATIVE) {
