@@ -640,6 +640,18 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
                 (code.into(), text.into()));
         }
     }
+    // A refusal whose text names no code of the mailbox's fixed forms is still the host's own answer.
+    let remote = "not recorded: the peer machine refused it";
+    assert_eq!(
+        read_answer(
+            false,
+            &json!({"data": {"ok": false, "text": remote}}).to_string(),
+            "",
+            Some(1)
+        )
+        .unwrap_err(),
+        ("host-refused".into(), remote.into())
+    );
     for doc in [
         json!({"data": {"code": "unknown-name", "text": "no recipient"}}),
         json!({"error": {"code": "unknown-name", "message": "no recipient"}}),

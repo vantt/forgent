@@ -1499,7 +1499,8 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         host.is_file(),
         "build the host first: cargo build -p fgos --bin fgos"
     );
-    for nested in [false, true] {
+    // The last case is a head whose recorded root is the linked worktree itself: the verb still runs in the project.
+    for (nested, from_worktree) in [(false, false), (true, false), (false, true)] {
         let served = serve(
             if nested {
                 "forward-nested-project-store"
@@ -1558,7 +1559,8 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         let cwd_record = main.join("host-cwd");
         // Exercise the real envelope reader, not a test-only root override.
         let mut envelope = session_envelope(&worktree, &launcher);
-        envelope["session"]["projectRoot"] = json!(project);
+        envelope["session"]["projectRoot"] =
+            json!(if from_worktree { &worktree } else { &project });
         envelope["session"]["role"] = json!("head:lead-store-proof");
         envelope["session"]["persona"] = json!("lead");
         envelope["steps"] = json!([{"env": {
@@ -1603,7 +1605,10 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             std::thread::sleep(Duration::from_millis(10));
         }
         let reply = client.join().unwrap();
-        assert_eq!(reply["result"], "done", "nested={nested}: {reply}");
+        assert_eq!(
+            reply["result"], "done",
+            "nested={nested} from_worktree={from_worktree}: {reply}"
+        );
         assert_eq!(
             fs::read_to_string(&cwd_record).unwrap().trim(),
             project.to_str().unwrap()
@@ -3098,6 +3103,31 @@ fn head_write_refuses_a_base_for_a_file_that_does_not_exist_yet_and_takes_back_a
     assert!(
         !served.dir.join(path).exists(),
         "a refused new file is not left behind"
+    );
+}
+
+#[test]
+fn head_write_whose_publish_is_refused_busy_puts_the_file_back_so_the_next_write_is_not_dirty() {
+    let busy = Publish {
+        commit: Err(PublishRefusal {
+            code: "merge-slot-busy".into(),
+            detail: "held".into(),
+        }),
+        ..Publish::default()
+    };
+    let served = write_served("write-publish-busy", &busy);
+    let reply = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "content": "new\n"}),
+    );
+    assert_eq!(
+        reply["data"]["publish"]["refusal"], "merge-slot-busy",
+        "{reply}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n",
+        "a publish refused before committing leaves the file as it was"
     );
 }
 

@@ -354,6 +354,7 @@ impl HeadRequests {
             .map(PathBuf::from)
             .filter(|root| root.is_absolute())
             .unwrap_or_else(|| cwd.clone());
+        let project_root = shared_project_root(project_root);
         let step_env = envelope["steps"]
             .as_array()
             .into_iter()
@@ -1019,6 +1020,12 @@ fn write_and_publish(
             Err(why) => return refuse_with(why),
         },
     }
+    // What the file held (clean, so equal to Git's): put back when the publish is refused before it commits anything.
+    let original = if existed {
+        std::fs::read(cfg.cwd.join(rel)).ok()
+    } else {
+        None
+    };
     let bytes = match install_granted(&cfg.cwd, rel, content, create) {
         Ok(bytes) => bytes,
         Err(why) => return refuse_with(why),
@@ -1035,6 +1042,14 @@ fn write_and_publish(
             // the path is free for a retry (it would otherwise be refused `write-path-dirty`).
             if !existed && REFUSED_BEFORE_COMMIT.contains(&why.code.as_str()) {
                 remove_created(&cfg.cwd, rel);
+            }
+            // A publish that could not take the merge slot within the wait committed nothing: the file goes back to what it held, or the next write is `write-path-dirty`.
+            if PUBLISH_BUSY.contains(&why.code.as_str()) {
+                match (&original, existed) {
+                    (Some(original), true) => restore_original(&cfg.cwd, rel, original),
+                    (_, false) => remove_created(&cfg.cwd, rel),
+                    _ => {}
+                }
             }
             json!({"path": rel, "bytes": bytes, "publish": {"refusal": why.code, "detail": why.detail}})
         }
@@ -1101,6 +1116,18 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
 /// The publish refusals raised before the publisher commits or lands anything: the content was judged invalid, nothing
 /// of it is in Git.
 const REFUSED_BEFORE_COMMIT: [&str; 2] = ["write-item-invalid", "write-index-failed"];
+
+/// The publish refusal for a merge slot that stayed held past the wait: the land takes the slot first, before any
+/// candidate commit, so nothing of the file is in Git. (`main-checkout-busy` can come after one, so it is not here.)
+const PUBLISH_BUSY: [&str; 1] = ["merge-slot-busy"];
+
+/// Writes `original` back over the granted file `rel`, reached through the same no-symlink check as the write; a
+/// failure leaves the file for the dirty-path refusal to report.
+fn restore_original(root: &Path, rel: &str, original: &[u8]) {
+    if let Ok((dir, name, mode)) = open_granted(root, rel, false) {
+        let _ = dir.replace(&name, original, mode);
+    }
+}
 
 /// Removes the file `rel` this request created, reached through the same no-symlink check as the write; a failure
 /// leaves it for the dirty-path refusal to report.
@@ -2547,6 +2574,25 @@ fn head_role_name(cfg: &Config) -> Result<&str, Outcome> {
 
 /// The directory of a linked worktree of this project that `asked` names: absolute, and listed by
 /// `git worktree list` of the project root after its first entry (the main checkout). `None` for anything else.
+/// The directory a host verb runs from for a head working in `root`. A head in a linked worktree has its own
+/// `.fgos` snapshot, never the project's shared store, so the verb runs from the same relative directory of the main
+/// checkout (the one place the store lives). Any other root, or one whose topology cannot be read, is unchanged.
+fn shared_project_root(root: PathBuf) -> PathBuf {
+    let Some(top) = root.ancestors().find(|dir| dir.join(".git").exists()) else {
+        return root;
+    };
+    if !top.join(".git").is_file() {
+        return root;
+    }
+    match fgos_git::main_checkout_root(top) {
+        Ok(Some(main)) => match root.strip_prefix(top) {
+            Ok(relative) => main.join(relative),
+            Err(_) => root,
+        },
+        _ => root,
+    }
+}
+
 fn registered_linked_worktree(root: &Path, asked: &str) -> Option<PathBuf> {
     let asked = Path::new(asked);
     if !asked.is_absolute() {

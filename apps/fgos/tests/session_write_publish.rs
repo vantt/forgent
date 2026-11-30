@@ -478,6 +478,25 @@ fn a_held_worktree_admin_is_waited_out_or_answered_busy(scene: &Scene) {
     assert!(scene.project.join("busy-never.md").exists());
 }
 
+/// A publish whose merge slot stays held past its wait is refused by the slot's own code, before anything is
+/// committed: the head request route keys the take-back of the written file on this code (its test owns the restore).
+fn a_publish_whose_merge_slot_stays_held_is_refused_merge_slot_busy(scene: &Scene) {
+    let before = git(&scene.project, &["rev-parse", "HEAD"]);
+    fs::write(scene.project.join("docs/note.md"), "written\n").unwrap();
+    let publisher = session_write_publish::publisher();
+    let (result, _, _) = with_merge_slot_held(scene, Duration::from_millis(33_000), || {
+        (publisher.publish)(
+            &scene.project,
+            "docs/note.md",
+            "head:secretary-x",
+            "att-own",
+        )
+    });
+    assert_eq!(result.unwrap_err().code, "merge-slot-busy");
+    assert_eq!(git(&scene.project, &["rev-parse", "HEAD"]), before);
+    git(&scene.project, &["checkout", "--", "docs/note.md"]);
+}
+
 /// The socket's real publisher must expose both opening boundaries; stub-port tests cannot prove these causes.
 fn git_open_refusals_name_the_step_and_underlying_code(scene: &Scene) {
     let before = scene.remote_tip();
@@ -523,6 +542,7 @@ fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_fo
     git_open_refusals_name_the_step_and_underlying_code(&scene);
     a_stale_base_is_refused_and_the_current_one_written(&scene);
     a_held_worktree_admin_is_waited_out_or_answered_busy(&scene);
+    a_publish_whose_merge_slot_stays_held_is_refused_merge_slot_busy(&scene);
 
     // 1. Published: the main checkout first catches up to the remote tip, only the written path is committed (the
     // other dirty path stays out), the subject names the head role, and the remote then holds the commit.
