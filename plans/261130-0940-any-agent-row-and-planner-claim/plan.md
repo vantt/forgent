@@ -61,6 +61,7 @@ footprint:
   - test/cli/subcommand-flag-drift.test.mjs
   - test/rust-host/vectors/envelope/version.json
   - test/session-host/head-request.test.mjs
+  - packages/execution/contracts/confinement-request/request.v1.json
 lead: head:lead-forgent-261130-0940-any-ag-a3fb6
 host: fg-server2-jdp2bv
 ---
@@ -167,7 +168,7 @@ context engine's (`agent-context-engine/rule-unit.v1` and its crate), extended h
 | 2 | [Planner claim on origin](phase-02-planner-claim-on-origin.md) | - | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/discussion_source.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/supervision_verbs.rs, src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, apps/fgos/src/main.rs | 1 | done |
 | 3 | [The backlog add door](phase-03-the-backlog-add-door.md) | 1, 2 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/tests/portfolio_check.rs, apps/fgos/tests/backlog_add.rs, packages/portfolio/contracts/backlog-item.schema.v1.json, apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-route-annotations.json, packages/host-runtime/rust/src/catalog.rs, src/cli/command-registry.mjs, test/rust-host/command-routes.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/run-supervisor/rust/tests/head_request.rs, `packages/run-supervisor/rust/src/head_request.rs`, `packages/session-host/rust/src/forwarder.rs`, `packages/session-host/rust/tests/forwarder.rs` | 2 | done |
 | 4 | [Doctrine: spec, skills, changelog](phase-04-doctrine-spec-skills-changelog.md) | 2, 3 | docs/platform/supervision/spec.md, core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-secretary/SKILL.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-shaping/SKILL.md, domains/coding/skills/fgos-coding-planning/SKILL.md, domains/coding/skills/fgos-coding-shaping/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, changelog.d/261130-0940-backlog-add-door.md, changelog.d/261130-0940-planner-claim-on-origin.md | 3 | parked |
-| 5 | [Integrate and gate](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261130-0940-any-agent-row-and-planner-claim/reports/**, `test/cli/subcommand-flag-drift.test.mjs`, `test/rust-host/vectors/envelope/version.json`, `test/session-host/head-request.test.mjs` | 4 | parked |
+| 5 | [Integrate and gate](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261130-0940-any-agent-row-and-planner-claim/reports/**, `test/cli/subcommand-flag-drift.test.mjs`, `test/rust-host/vectors/envelope/version.json`, `test/session-host/head-request.test.mjs`, `packages/execution/contracts/confinement-request/request.v1.json` | 4 | parked |
 
 Phases 1 and 2 share no file and run at once. Phase 3 waits for phase 1 (it calls the generalised search) and for
 phase 2 (both write `apps/fgos/src/main.rs`, and phase 3 calls the publish helper phase 2 extracts). Phase 4 is the
