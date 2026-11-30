@@ -32,11 +32,11 @@ The owner asks for someone to run a series of small agents that scan the systems
 
 ## 1. Trạng thái hiện tại
 
-Round 1 (2026-11-30). Scouted the component-authority model and the portfolio. The bottom-up order already exists as data: `tier` 0-9 in `packages/component-authority/model/components.yaml`, named in `layers.yaml` `tierNames` (§3 row R1). A first proposal for the scans, the per-tier "stable" bar and the stop rule is in §6, all provisional.
+Round 2 (2026-11-30). The owner widened the scope: this discussion decides the **method** too, not only the order, because a bottom-up program of this size already ran once (HARDEN, `261021-1118`, done 2026-11-18) and fgOS is still not stable. Open question from the owner: should component-authority be finished first, as the gatekeeper that decides architecture quality for everything else (§3 R10)?
 
-Two findings change the shape: (a) backlog `area` is free text, not a component id (136 rows say `general`), so a scanner must map each row to a component through the paths it cites (§3 R3); (b) 264 of the 409 proposed rows were migrated on 2026-11-21 and carry that date as `created`, so `created` does not tell the origin month the 10:05 order relies on (§3 R5).
+Round 1 findings still stand: backlog `area` is free text (R3); `created` hides the origin month of 264 migrated rows (R5). Formal owner question **q-z5ma4qyytm (R6)** is still open. Out of scope by owner clarification relayed 2026-11-30: component-authority for other projects (p-2lb5zjj7wq, p-glsrogszi7).
 
-Open owner question: **q-z5ma4qyytm (§3 R6)** — does the bottom-up order replace the owner's 11:20 order of the five named plans, or run beside it as read-only scans whose list takes over only after those five? Everything else in §6 goes on while it waits.
+Being discussed now with the owner: R9 (why HARDEN did not stabilize) and R10 (what "finish component-authority first" would cover).
 
 ## 2. Mục tiêu & đề bài
 
@@ -54,6 +54,8 @@ fgOS has 12 plans marked `running`, 30 `draft`, 3 `ready`, 409 proposed backlog 
 | R6 | Relation to the 11:20 order of five plans | **Open — owner question (q-z5ma4qyytm)** | 11:20 order: 0840 first with 1003 beside it, then 0833, 0719, 0940. They do not follow tier order: `write-door` is tier 9 in `components.yaml`, yet 0840 is first because every head waits on it (8 of 12 supervisor asks on 2026-11-30). A strict tier order would put it last. The question is whether bottom-up may reorder them. |
 | R7 | Who runs the scans | Proposal | The supervisor, as read-only `fgos run` units (no `--writes`), one per tier, sequential from tier 0 so the tier-0 result can correct the method before the rest run. The shaper does not run them. |
 | R8 | Six `running` plans with no live lead | Known, not this discussion's | 11:20 order item 4 sets them to `draft`; the scans list them under their tier like any other draft plan. |
+| R9 | Why HARDEN did not make fgOS stable | Open — hypotheses, being discussed | HARDEN ran T0→T9 one tier at a time (2026-10-21 → 11-18), all layers but T7 Work closed (`plans/261021-1118-harden-low-layers-bottom-up/plan.md` closedNote). Evidence of gaps: (h1) the one-door search was per layer, so duplicate doors across layers slipped through (`plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md` N9/D15, owner 19:4x); (h2) size budgets missed at T2, T6, T9 (`plans/reports/closing-261118-1344-harden-root-closing.md` §1); (h3) T7 Work never hardened; (h4, hypothesis, not yet checked) HARDEN judged each component alone, while what blocks today is cross-component flows under concurrency (land, widen, merge-slot, write doors: 8 of 12 supervisor asks on 2026-11-30 were a missing write door, `plans/standing-orders.md` 11:01); (h5) nothing stops new work from re-growing what was hardened — the gate came after. |
+| R10 | Finish component-authority first, as gatekeeper | Open — owner question in chat | Prior art: HARDEN-next-round already put component-authority first (D6, D9, D15 of ds-wqsrwmiier): the system-wide job→door map is built on the model. Done: `261121-2109-component-authority`, `261121-2110-component-authority-doors` (locate, declare, primitive/alias land checks), `261124-1433-authority-declare-update`. Not done: `261127-1247-component-authority-layerings` (draft: four layerings as data, rule kinds in code, every file under `coverage.roots` owned by exactly one component, no `h-*` rows), 15 proposed rows (3 P1). What gates today: `test/architecture.test.mjs` (layering imports, in `npm test`) and the land checks from `261121-2110`. Limits: the model judges structure (ownership, layering, one door), not runtime correctness under concurrency (h4). Admitting `261127-1247` is admitting a draft plan, which the 11:20 order forbids until the five plans are done. |
 
 ## 4. Quyết định đã chốt
 
@@ -65,6 +67,7 @@ fgOS has 12 plans marked `running`, 30 `draft`, 3 `ready`, 409 proposed backlog 
 ## 5. Q&A log
 
 - 2026-11-30 round 1 — Scouted `packages/component-authority/model/{layers,components}.yaml`, `plans/standing-orders.md`, `plans/backlog/` (660 rows: 409 proposed, 244 done, 7 dropped), plan statuses (12 running, 30 draft, 3 ready, 156 done, 10 withdrawn), discussions (48 open, 1 paused, 60 settled). Proposed §6. Parked R6 for the owner.
+- 2026-11-30 round 2 — Owner (chat): "chúng ta từng có một plan quy mô lớn như vậy là HARDEN, nhưng có vẻ vẫn chưa ổn. nên trong thảo luận này không chỉ quyết định trình tự mà quyết định luôn cách làm. Câu hỏi mở: liệu có nên hoàn thiện component-authority trước để nó là bộ gác cổng và quyết định chất lượng kiến trúc cho mọi thứ". Scouted HARDEN root plan and closing report, ds-wqsrwmiier, component-authority plans and open rows. Added R9, R10. Proposed a narrow gatekeeper slice instead of "finish all of component-authority" (asked in chat).
 
 ## 6. Thiết kế đã chốt {#design}
 
