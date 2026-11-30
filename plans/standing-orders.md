@@ -2,6 +2,23 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-11-30 (evening): order of all work D4, with Step 1b before lanes 2A and 2B
+
+Owner order, given in the shaper chat of discussion `ds-mqxkeqf44j` (landed d5a3f271ed) and recorded here by the secretary at the owner's choice. It amends D4 and extends the 11:20 order. The discussion's own hand-off section holds the rest (tier scans, `cleanup-list.md`, D5).
+
+**Step 1b runs before lane 2A (component-authority) and lane 2B (git recovers a dead writer), as soon as a lane is free:**
+
+1. **Rotate heads onto a new release**, so landed fixes reach the heads that are running.
+2. **One login per head.** A token renewal never logs out another head (`p-5i2avek4we`).
+3. **Machine capacity.** One gate per machine (`q-tsonah3u7m`, answered A), a shared Rust build directory, gate checkouts reaped (discussion `ds-e6j4mqobei` is merged into `ds-sk6z2kthec`).
+4. **The request socket keeps every flag** (`--sync`, `--override`) (`p-hrdctochba`, merged with `p-v5on3imj3d`).
+
+Step 3 of D4 keeps: provider fallback, and land judges only the candidate tree.
+
+**Why.** Supervisor help tally on 2026-11-30 (`.fgos/runtime/tmp/supervisor-help-tally.tsv`): after plan 0840 was done the write-door asks stopped, and the remaining asks are login, disk and socket flags.
+
+**Order after the three running plans:** 1b, then lanes 2A and 2B (at most two at once), then step 3, then tiers bottom-up. No new plan is opened by this order itself; a planner writes the plan for each item when its lane comes.
+
 ## 2026-11-30 11:20: no new plans; finish the running ones, two at a time
 
 Owner order, given in the secretary's chat.
