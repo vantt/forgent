@@ -89,3 +89,21 @@ mounted `<program>-cli` invocation. The full `npm test` and `cargo test --worksp
 ## Rollback
 
 Revert the phase's merge commit on main.
+
+## Fix round after review (lead, 2026-11-30)
+
+Review of `fdd760f819` (branch `standardize-invocation-and-account-config/p09-r2`) found one blocking defect, which the lead confirmed against `main`. On `main`, `resolve_executor_config` took the entry's own first cli invocation before the flat default keys layered on it. The commit puts the mounted invocation first and drops an own invocation with the same id. As a result, on fg-server2 a default or unpinned `claude` run, or one pinned to `claude-cli`, now spawns the global `runner.executor.args` (with `--allowedTools …`) instead of the standard's `claude-cli`. An entry's own `<program>-cli` that carries `credentialStore`, `confinement` or `env` is silently replaced. This breaks "the default's spawned argv must equal today's" (Risks).
+
+Corrected shape (lead decision, keeps today's argv): the mounted invocation goes **first only when the entry it fills has no cli invocation of its own**. When the entry already has one, the mounted invocation is appended **last**, and it is skipped entirely if an own invocation already has its id. An own invocation is never replaced. The entry still carries no `command`/`args`/`adapter`/`env`.
+
+Fix unit, in the same worktree (`…-p09`), writes as before plus the two widened paths:
+
+1. `executor_model.rs` `with_default_executor`: apply the corrected shape; fix its doc comment.
+2. Vectors: rewrite `executor-model.v1.json` "a default naming the registered program mounts first … in place of its own invocation of the same id" to assert that the own invocation stays first and the mount is appended or skipped; keep one line per case like the rest of the file.
+3. Wiring proof in `packages/execution/engine/tests/assignment_runner.rs`: restore an input on which `main` and the fix spawn the same argv, assert that argv unchanged, and rename the test for what it now proves. Commit the worker's earlier uncommitted edit with it.
+4. `packages/execution/contracts/planning/resolve.json`: migrate the registry entries that still carry flat `command/args/provider/env/carries` to `invocations` and re-record expectations, so `planning.rs::executor_resolution_gates_egress_and_picks_the_invocation` is green.
+5. Non-blocking, same unit: `names_default_executor` reads the non-schema `default.invocations[0]`; read the default through `default_invocation` like `checks.rs`. In `executor_config.rs:227`, keep the old behaviour that a raw default with an agent type does not take the agent-type build (it had `own_launch`).
+6. Summary lines must name which vector now owns each retired vector (design principle 8).
+7. Verify: `cargo test -p fgos-execution`, `cargo test -p fgos-execution-engine --test planning --test assignment_runner` (pre-existing unrelated failures listed by name), `cargo clippy -p fgos-execution --all-targets -- -D warnings`.
+
+Verify item correction: `fgos dispatch explain` does not apply the mount (`explain.rs` never calls `with_default_executor`), so the scratch-project `explain` check is replaced by the executor-model vectors.
