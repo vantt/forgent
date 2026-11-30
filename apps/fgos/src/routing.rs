@@ -612,18 +612,6 @@ fn window_call<R: std::io::Read>(
     })
 }
 
-/// The call as the head request contract reads it, or why the call cannot be one. `None`: the call is not of a
-/// verb the contract names, so it takes the route its selector has. This is the one confined rule of the host
-/// (PS-20). A head (`head_socket`: it has a request socket) sends an argv to that socket when the longest prefix
-/// over every row of the permission table (`fgos_session_host::permissions`) matches it: a `forward` row travels as
-/// the caller's own words in one `fgos` frame, a `node` or `native` row in the frame its prefix names (one of
-/// `BUILT_FRAMES`, args built from the call's flags); `can-i <argv>` asks the table the same way. A prefix whose
-/// frame another client serves (the Node payload for `session start|write|save|rotate`, the hooks, the questions
-/// route) keeps its local route. A confined worker without a socket keeps only the doors of `worker_door`. The
-/// marker is the caller's to check; this reads the words and that one fact.
-///
-/// Flags a confined caller must not choose (`land --footprint`, `--target`, `--squash`) are refused here with the
-/// contract's own `bad-args`, since the contract has no key for them.
 /// The frames of the head request contract whose args this client builds from a call's flags; a table row of
 /// policy `node` or `native` reaches the socket only when its prefix is one of them.
 const BUILT_FRAMES: &[&str] = &[
@@ -638,6 +626,10 @@ const BUILT_FRAMES: &[&str] = &[
     "supervisor widen",
     "metrics record",
 ];
+
+/// Verbs that never run locally inside a head's cage even though no persona has a row for them: with a request
+/// socket they go to it in the window frame, where the server asks or denies them.
+const NEVER_LOCAL_VERBS: &[&str] = &["answer"];
 
 /// Where a confined worker's call goes: the doors a worker without a request socket keeps, as it always had them.
 enum WorkerDoor {
@@ -661,6 +653,15 @@ fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
     })
 }
 
+/// The call as the head request contract reads it, or why the call cannot be one. `None`: the call is not of a
+/// verb the contract names, so it takes the route its selector has. This is the one confined rule of the host
+/// (PS-20). A head (`head_socket`: it has a request socket) sends an argv to that socket when the permission table
+/// (`fgos_session_host::permissions`) has a row for it; the row's policy names the frame, not this client. A
+/// confined worker without a socket keeps only the doors of `worker_door`. The marker is the caller's to check; this
+/// reads the words and that one fact.
+///
+/// Flags a confined caller must not choose (`land --footprint`, `--target`, `--squash`) are refused here with the
+/// contract's own `bad-args`, since the contract has no key for them.
 pub fn confined_head_call(
     cli_args: &[OsString],
     head_socket: bool,
@@ -685,6 +686,13 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
     let verb: &'static str = if head_socket {
         if selector == CAN_I_SELECTOR {
             return Some(window_call(&cli_args[1..], CAN_I_FRAME, stdin));
+        }
+        if NEVER_LOCAL_VERBS.contains(&selector.as_str()) {
+            return Some(window_call(cli_args, FGOS_FRAME, stdin));
+        }
+        // The table denies a flag before the verb words; the client keeps such a call local, as it always did.
+        if permissions::is_long_flag(&selector) {
+            return None;
         }
         let words: Vec<String> = cli_args
             .iter()
@@ -1363,21 +1371,12 @@ mod confined_tests {
     }
 
     #[test]
-    fn a_heads_mail_goes_through_the_window_and_a_confined_worker_keeps_its_local_route() {
+    fn a_confined_worker_without_a_socket_keeps_the_local_route_of_mail() {
         for argv in [
             vec!["mailbox", "send", "--to", "head:supervisor-x", "hello"],
             vec!["mailbox", "inbox"],
-            vec!["mailbox", "inbox", "--claim"],
         ] {
             let os: Vec<OsString> = argv.iter().map(OsString::from).collect();
-            let call = confined(&argv).expect("a head's mail is a window call");
-            assert_eq!(
-                call.expect("a valid call"),
-                ConfinedCall {
-                    verb: FGOS_FRAME,
-                    args: json!({"argv": argv})
-                }
-            );
             assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
         }
     }
@@ -1398,7 +1397,8 @@ mod confined_tests {
         "questions answer",
     ];
 
-    /// A prefix as an argv a caller could type: a flag word of the prefix gets a value.
+    /// A prefix as an argv a caller could type: a flag word of the prefix gets a value, and the frames this client
+    /// builds from arguments get the minimal ones they need to be a valid call.
     fn argv_of(prefix: &[String]) -> Vec<String> {
         let mut argv = Vec::new();
         for word in prefix {
@@ -1407,6 +1407,15 @@ mod confined_tests {
                 argv.push("x".to_owned());
             }
         }
+        let extra: &[&str] = match prefix.join(" ").as_str() {
+            "run" => &["p"],
+            "worktree create" => &["../w"],
+            "session stop" => &["lead"],
+            "release check" => &["--worktree", "../w"],
+            "supervisor widen" => &["plan", "--phase", "1", "--path", "a.md", "--criterion", "1"],
+            _ => &[],
+        };
+        argv.extend(extra.iter().map(|w| (*w).to_owned()));
         argv
     }
 
@@ -1432,9 +1441,8 @@ mod confined_tests {
                 }
                 Policy::Node | Policy::Native => {
                     let call = routed.unwrap_or_else(|| panic!("{persona}: {name} has no route"));
-                    if let Ok(call) = call {
-                        assert_eq!(call.verb, name, "{persona}");
-                    }
+                    let call = call.unwrap_or_else(|e| panic!("{persona}: {name}: {e}"));
+                    assert_eq!(call.verb, name, "{persona}");
                 }
             }
             checked += 1;
@@ -1510,59 +1518,21 @@ mod confined_tests {
         for sub in ["ask", "ack", "cancel", "answer"] {
             assert!(confined(&["questions", sub, "q1"]).is_none(), "{sub}");
         }
-        // The verbs a head's table rows decide reach the window; a worker without a socket keeps its route.
-        for words in [
-            &["questions", "show", "q1"][..],
-            &["session", "list"][..],
-        ] {
-            assert_eq!(built(words).args, json!({ "argv": words }), "{words:?}");
-            let os: Vec<OsString> = words.iter().map(OsString::from).collect();
-            assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
-        }
-        // No persona has an `answer` row, so the table does not route it: it keeps its local route.
-        assert!(confined(&["answer", "q1", "text"]).is_none());
+        // `answer` has no row, yet never runs in a head's cage: it goes to the socket; a worker without one keeps its route.
+        let words = &["answer", "q1", "text"][..];
+        assert_eq!(built(words).args, json!({ "argv": words }));
+        let os: Vec<OsString> = words.iter().map(OsString::from).collect();
+        assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
+    }
+
+    #[test]
+    fn a_flag_before_the_verb_words_keeps_the_local_route() {
+        assert!(confined(&["--json", "land", "x"]).is_none());
     }
 
     #[test]
     fn the_other_contract_verbs_map_their_words_and_flags() {
-        assert_eq!(built(&["supervisor", "done"]).verb, "supervisor done");
-        // The forward rows travel as the caller's own words; the table, not this client, judges them.
-        for words in [
-            &["supervisor", "handled", "ab12", "cd34"][..],
-            &[
-                "supervisor",
-                "raise",
-                "--kind",
-                "coordination-help",
-                "--ref",
-                "r",
-                "--reason",
-                "x",
-            ][..],
-            &["supervisor", "queue"][..],
-            &["supervisor", "plans"][..],
-            &["supervisor", "wake"][..],
-            &["slots"][..],
-            &["session", "read", "head:planner-x", "--lines", "20"][..],
-            &["session", "type", "head:planner-x", "--text", "go"][..],
-            &["watcher", "tune", "stuck", "--set", "k=1", "--arm"][..],
-            &["metrics", "prune", "--apply"][..],
-            &["git", "recover"][..],
-            &["dispatch", "probe-account", "acct"][..],
-            &["worktree", "remove", "../w", "--delivered-to", "main"][..],
-            &["config", "patch", "patch.yaml", "--reason", "tune watcher"][..],
-        ] {
-            let mut with_json = words.to_vec();
-            with_json.push("--json");
-            assert_eq!(
-                built(&with_json),
-                ConfinedCall {
-                    verb: "fgos",
-                    args: json!({ "argv": words })
-                },
-                "{words:?}"
-            );
-        }
+        // Which frame each table row reaches is owned by the table-walk test; this keeps the argument mapping.
         assert_eq!(
             built(&["session", "stop", "lead", "--name", "p-x", "--reason", "done"]).args,
             json!({"persona": "lead", "name": "p-x", "reason": "done"})
@@ -1697,7 +1667,7 @@ mod confined_tests {
         };
         assert!(call(&["release", "run"], false).is_none());
         let plain = call(&["release", "run"], true).unwrap().unwrap();
-        assert_eq!((plain.verb, plain.args), ("release run", json!({})));
+        assert_eq!(plain.args, json!({}));
         let rollback = call(&["release", "run", "--rollback"], true)
             .unwrap()
             .unwrap();
@@ -1717,10 +1687,7 @@ mod confined_tests {
         let frame = call(&["release", "check", "--worktree", "/w"], true)
             .unwrap()
             .unwrap();
-        assert_eq!(
-            (frame.verb, frame.args),
-            ("release check", json!({"worktree": "/w"}))
-        );
+        assert_eq!(frame.args, json!({"worktree": "/w"}));
         assert!(call(&["release", "check"], true).unwrap().is_err());
         assert!(call(&["release", "check", "/w"], true).unwrap().is_err());
         assert!(call(
@@ -1780,13 +1747,12 @@ mod confined_tests {
     }
 
     #[test]
-    fn run_goes_to_the_request_socket_only_from_a_head_that_has_one() {
+    fn a_confined_worker_without_a_socket_keeps_the_local_route_of_every_socket_only_verb() {
         let os: Vec<OsString> = ["run", "do it", "--writes", "src/a"]
             .iter()
             .map(OsString::from)
             .collect();
         assert!(confined_head_call(&os, false).is_none());
-        assert!(confined_head_call(&os, true).is_some());
         let friction: Vec<OsString> = [
             "friction",
             "record",
@@ -1805,17 +1771,15 @@ mod confined_tests {
         .map(OsString::from)
         .collect();
         assert!(confined_head_call(&friction, false).is_none());
-        assert!(confined_head_call(&friction, true).is_some());
         let config_patch: Vec<OsString> = ["config", "patch", "patch.yaml"]
             .iter()
             .map(OsString::from)
             .collect();
         assert!(confined_head_call(&config_patch, false).is_none());
-        assert!(confined_head_call(&config_patch, true).is_some());
         let land: Vec<OsString> = ["land"].iter().map(OsString::from).collect();
         assert!(
             confined_head_call(&land, false).is_some(),
-            "only run looks at the socket"
+            "a worker without a socket keeps the land door"
         );
     }
 }
