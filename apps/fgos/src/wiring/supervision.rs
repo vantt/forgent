@@ -715,7 +715,10 @@ impl HostPortfolio {
                 continue;
             };
             match portfolio::read_plan(dir, &text) {
-                Ok(plan) => plans.push(plan),
+                Ok(mut plan) => {
+                    self.attach_parked_at(&driver, &repo, &tip, &mut plan);
+                    plans.push(plan);
+                }
                 Err(why) => refused.push(json!({
                     "dir": dir, "code": why.code(), "detail": why.to_string(),
                     "needsJudgement": portfolio::refused_ready_plan(&text)
@@ -724,6 +727,35 @@ impl HostPortfolio {
         }
         portfolio::order(&mut plans);
         Ok((plans, refused))
+    }
+
+    /// Reads each `parked` phase's file at the same trunk tip and records why and by whom it is lifted.
+    /// An unreadable phase file leaves that phase's park line empty; it never hides the plan.
+    fn attach_parked_at(&self, driver: &GitDriver, repo: &RepoHandle, tip: &Oid, plan: &mut Plan) {
+        let wanted: Vec<String> = plan
+            .phases
+            .iter()
+            .filter(|p| p.status == "parked")
+            .filter_map(|p| p.file.as_ref())
+            .map(|f| format!("plans/{}/{f}", plan.dir))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let paths: Vec<Vec<u8>> = wanted.iter().map(|p| p.clone().into_bytes()).collect();
+        let Ok(reads) = driver.read_paths_at(repo, tip, &paths, 256 * 1024) else {
+            return;
+        };
+        let mut texts: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for (path, read) in wanted.into_iter().zip(reads) {
+            if let PathValue::Blob(bytes) = read.value {
+                if let Ok(text) = String::from_utf8(bytes) {
+                    texts.insert(path, text);
+                }
+            }
+        }
+        let dir = plan.dir.clone();
+        portfolio::attach_parked(plan, &|file| texts.get(&format!("plans/{dir}/{file}")).cloned());
     }
 
     fn done(plans: &[Plan]) -> Vec<String> {
@@ -4259,5 +4291,43 @@ mod tests {
             "setting aside .env: No such file or directory (os error 2)",
         );
         assert_eq!(worktree_removal_refusal_code(&io_error), "unexpected");
+    }
+
+    // The host reader owns reading each parked phase file at the trunk tip; the verb's JSON depends on it.
+    #[test]
+    fn the_host_plan_reader_attaches_the_park_reason_and_lifter_of_a_parked_phase_from_the_trunk_tip() {
+        let root = scratch_root("parked-reader");
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q"]);
+        let dir = root.join("plans/p-parked");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("plan.md"),
+            "---\ntitle: t\nstatus: running\npriority: P2\ncreated: 2026-11-01\nlead: head:lead-project-parked\nhost: m1\nfootprint:\n  - x/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | [a](phase-01.md) | - | `x/` | 1 | parked |\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("phase-01.md"),
+            "# Phase 1\n\nParked: waits on the owner;lifts: q-abc123\n\nbody\n",
+        )
+        .unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "plan"]);
+        let (plans, refusals) = HostPortfolio { root: root.clone() }
+            .read_with_refusals()
+            .unwrap();
+        assert!(refusals.is_empty(), "{refusals:?}");
+        let parked = plans[0].phases[0].parked.as_ref().expect("park line read");
+        assert_eq!(parked.reason, "waits on the owner");
+        assert_eq!(parked.lifts, "q-abc123");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

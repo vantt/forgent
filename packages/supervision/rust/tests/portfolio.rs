@@ -715,6 +715,16 @@ fn active_overlaps_compares_ready_and_running_plans_and_skips_self() {
     assert_eq!(overlaps[1].1, ["src/shared/**"]);
 }
 
+#[test]
+fn the_park_line_accepts_the_spacing_the_plan_contract_check_accepts() {
+    use fgos_supervision::portfolio::read_parked;
+    let p = read_parked("# P\n\nParked: x;lifts: q-1\n").unwrap();
+    assert_eq!((p.reason.as_str(), p.lifts.as_str()), ("x", "q-1"));
+    let p = read_parked("# P\n\nParked:x ;  lifts:q-2\n").unwrap();
+    assert_eq!((p.reason.as_str(), p.lifts.as_str()), ("x", "q-2"));
+    assert!(read_parked("# P\n\nParked: x lifts: q-1\n").is_none());
+}
+
 fn parked_plan(second_status: &str) -> Plan {
     let text = format!(
         "---\ntitle: t\nstatus: running\npriority: P2\ncreated: 2026-11-01\nlead: head:lead-project-parked\nhost: m1\nfootprint:\n  - x/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | [a](phase-01.md) | - | `x/` | 1 | done |\n| 2 | [b](phase-02.md) | - | `y/` | 2 | parked |\n| 3 | [c](phase-03.md) | - | `z/` | 2 | {second_status} |\n"

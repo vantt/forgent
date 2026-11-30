@@ -178,7 +178,12 @@ pub fn read_parked(phase_text: &str) -> Option<Parked> {
     lines.find(|l| l.starts_with("# "))?;
     let line = lines.find(|l| !l.trim().is_empty())?;
     let rest = line.trim().strip_prefix("Parked:")?;
-    let (reason, lifts) = rest.rsplit_once("; lifts:")?;
+    // Same grammar as the plan contract check: `;`, optional spaces, then `lifts:`.
+    let (reason, lifts) = rest.rmatch_indices("lifts:").find_map(|(i, _)| {
+        let head = rest[..i].trim_end();
+        head.strip_suffix(';')
+            .map(|r| (r, &rest[i + "lifts:".len()..]))
+    })?;
     let (reason, lifts) = (reason.trim(), lifts.trim());
     (!reason.is_empty() && !lifts.is_empty()).then(|| Parked {
         reason: reason.to_string(),
