@@ -2656,6 +2656,36 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             role: SECRETARY_ROLE,
             input: &owner_input,
         };
+        // The trunk's settled discussions, read through the Git door each tick; unreadable is not empty.
+        let settled = if names.iter().any(|n| n == "discussions") {
+            (|| {
+                let handle = wake::Project::project(&HostProject {
+                    root: self.root.clone(),
+                })
+                .map(|p| p.handle)
+                .ok_or_else(|| sources::SourceError("project-unknown".into()))?;
+                let history = fgos_supervision::discussion_source::GitDiscussionHistory::open(
+                    &self.root, None,
+                )
+                .map_err(sources::SourceError)?
+                .ok_or_else(|| sources::SourceError("not-a-repository".into()))?;
+                let settled = fgos_supervision::discussion_source::DiscussionSource::new(history)
+                    .settled()
+                    .map_err(sources::SourceError)?;
+                Ok((handle, settled))
+            })()
+        } else {
+            Err(sources::SourceError("not-configured".into()))
+        };
+        let discussions = match (&settled, plans.as_ref()) {
+            (Ok((handle, settled)), Ok(plans)) => Ok(sources::Discussions {
+                settled,
+                plans,
+                project_handle: handle,
+            }),
+            (Err(e), _) => Err(e.clone()),
+            (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
+        };
         let registered = names
             .iter()
             .map(|name| {
@@ -2670,6 +2700,10 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
                         .map(|s| s as &dyn sources::Source)
                         .map_err(Clone::clone),
                     "questions" => Ok(&questions as &dyn sources::Source),
+                    "discussions" => discussions
+                        .as_ref()
+                        .map(|s| s as &dyn sources::Source)
+                        .map_err(Clone::clone),
                     _ => Err(sources::SourceError("source-unknown".into())),
                 };
                 (name.as_str(), source)

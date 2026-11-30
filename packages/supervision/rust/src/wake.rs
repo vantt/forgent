@@ -324,13 +324,6 @@ pub fn stop_stuck(ports: &Ports, trigger: Trigger) -> StuckOutcome {
     StuckOutcome::Stopped
 }
 
-/// The discussion directory a plan's `source` entry names (`plans/discussions/<dir>/...`).
-fn discussion_dir(source: &str) -> Option<&str> {
-    let mut parts = source.split('/');
-    parts.by_ref().find(|p| *p == "discussions")?;
-    parts.next().filter(|d| !d.is_empty())
-}
-
 /// The persona and name a finished lead is stopped under: a `head:lead-<name>` role is the head
 /// `lead` `<name>`; a short `lead:<LANE>` role has no head name, so the role itself is the name
 /// (the host's `session stop` resolves it through Identity).
@@ -378,7 +371,11 @@ fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[Strin
             }
         }
         if plan.status == "draft" || plan.status == "ready" {
-            for dir in plan.source.iter().filter_map(|s| discussion_dir(s)) {
+            for dir in plan
+                .source
+                .iter()
+                .filter_map(|s| crate::discussion_source::discussion_dir(s))
+            {
                 let name = head_name(&project.handle, dir);
                 targets.push((format!("head:planner-{name}"), "planner".to_owned(), name));
             }

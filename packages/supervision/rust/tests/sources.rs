@@ -141,6 +141,7 @@ struct Runtime {
     commands: RefCell<Vec<Vec<String>>>,
     starts: RefCell<std::collections::BTreeMap<Key, u64>>,
     now: Cell<u64>,
+    raised: RefCell<Vec<String>>,
 }
 impl Snapshot for Runtime {
     fn read(&self) -> Result<(Vec<Input>, Caps), String> {
@@ -194,8 +195,9 @@ impl Players for Runtime {
     }
 }
 impl Raise for Runtime {
-    fn raise(&self, _: &Decision, _: i64) -> Result<(), String> {
-        panic!("all source records have needs")
+    fn raise(&self, d: &Decision, _: i64) -> Result<(), String> {
+        self.raised.borrow_mut().push(d.reason.clone());
+        Ok(())
     }
 }
 fn execute(collected: Collected) -> Runtime {
@@ -206,6 +208,7 @@ fn execute(collected: Collected) -> Runtime {
         commands: RefCell::new(vec![]),
         starts: RefCell::new(Default::default()),
         now: Cell::new(100),
+        raised: RefCell::new(vec![]),
     };
     wake::run_keeper(
         &keeper::Ports {
@@ -514,4 +517,111 @@ fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_n
             .len(),
         1
     );
+}
+
+#[test]
+fn a_settled_discussion_with_no_plan_is_one_standing_planner_start_and_a_plan_naming_it_closes_it()
+{
+    let dir = "ds-aaaaaaaaaa-topic";
+    let settled = [dir.to_string()];
+    let naming = portfolio::read_plan(
+        "plan-two",
+        &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - plans/discussions/{dir}/DISCUSSION.md\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
+    )
+    .unwrap();
+    // No event anywhere: the record is computed from the trunk's discussions and the portfolio.
+    let plans = [plan("running")];
+    let open = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    let records = open.records().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        (records[0].item.as_str(), records[0].step.as_str()),
+        (dir, "plan")
+    );
+    let need = records[0].needs.as_ref().unwrap();
+    assert_eq!(need.kind, NeedKind::Role);
+    assert!(need.reference.starts_with("head:planner-proj-"));
+    assert!(!open.closed(dir));
+    let rt = execute(
+        collect_records(
+            &[("discussions", Ok(&open as &dyn Source))],
+            &Facts::default(),
+            1,
+            100,
+        )
+        .unwrap(),
+    );
+    assert_eq!(rt.commands.borrow().len(), 1, "one planner start");
+
+    let plans = [naming];
+    let landed = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    assert!(landed.records().unwrap().is_empty());
+    assert!(landed.closed(dir));
+}
+
+#[test]
+fn a_plan_naming_the_discussion_by_an_older_path_closes_the_settled_discussion() {
+    let dir = "ds-aaaaaaaaaa-topic";
+    let settled = [dir.to_string()];
+    for old in [
+        "docs/discussions/topic/DISCUSSION.md",
+        "docs/history/topic/DISCUSSION.md",
+    ] {
+        let naming = portfolio::read_plan(
+            "plan-old",
+            &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - {old}\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
+        )
+        .unwrap();
+        let plans = [naming];
+        let open = Discussions {
+            settled: &settled,
+            plans: &plans,
+            project_handle: "proj",
+        };
+        assert!(open.records().unwrap().is_empty(), "{old}");
+        assert!(open.closed(dir), "{old}");
+    }
+}
+
+#[test]
+fn a_planner_that_ends_without_a_plan_is_not_started_again_and_the_round_cap_is_raised() {
+    let dir = "ds-aaaaaaaaaa-topic";
+    let settled = [dir.to_string()];
+    let plans: [portfolio::Plan; 0] = [];
+    let open = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    let facts = Facts::default();
+    let rt = execute(
+        collect_records(&[("discussions", Ok(&open as &dyn Source))], &facts, 1, 100).unwrap(),
+    );
+    assert_eq!(
+        rt.commands.borrow().len(),
+        1,
+        "first round starts the planner"
+    );
+    // The planner ended and nothing landed: the same record is back with no player alive.
+    rt.now.set(10_000);
+    wake::run_keeper(
+        &keeper::Ports {
+            snapshot: &rt,
+            history: &rt,
+            players: &rt,
+            raise: &rt,
+        },
+        10_000,
+    )
+    .unwrap();
+    assert_eq!(rt.commands.borrow().len(), 1, "no second start");
+    assert_eq!(*rt.raised.borrow(), ["round-cap".to_string()]);
 }
