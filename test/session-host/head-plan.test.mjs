@@ -129,3 +129,21 @@ test('taskOfHead binds a lead to its plan, a planner to its discussion, and a se
   assert.equal((await taskOfHead(withDomain, 'shaper', 'topic', ports)).domain, 'marketing');
   assert.equal('domain' in (await taskOfHead(root, 'planner', 'feat', ports)), false);
 });
+
+test('a discussion that exists only on its branch tip resolves by its full name, and an absent one is still discussion-not-found', (t) => {
+  const root = repoWith(t, { '261118-1045-p': ['running', ['src/a/**']] });
+  const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' });
+  const dir = 'ds-abcdefghij-branch-only';
+  git('checkout', '-q', '-b', `discussion/${dir}`);
+  fs.mkdirSync(path.join(root, 'plans', 'discussions', dir), { recursive: true });
+  fs.writeFileSync(path.join(root, 'plans', 'discussions', dir, 'DISCUSSION.md'), '---\nid: ds-abcdefghij\ndomain: coding\n---\n# d\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'discussion');
+  git('checkout', '-q', 'main');
+  assert.equal(fs.existsSync(path.join(root, 'plans', 'discussions', dir)), false);
+  const ports = { handle: 'proj', branch: `discussion/${dir}` };
+  assert.deepEqual(discussionOfHead(root, 'shaper', 'proj-branch-only', ports), { kind: 'discussion', dir, path: `plans/discussions/${dir}/DISCUSSION.md`, domain: 'coding' });
+  assert.throws(() => discussionOfHead(root, 'shaper', 'proj-branch-only', { handle: 'proj' }), { code: 'discussion-not-found' });
+  assert.throws(() => discussionOfHead(root, 'shaper', 'x', { handle: 'proj', branch: 'discussion/ds-abcdefghij-other' }), { code: 'discussion-not-found' });
+  assert.throws(() => discussionOfHead(root, 'shaper', 'x', { handle: 'proj', branch: 'discussion/ds-abcdefghij-branch' }), { code: 'discussion-not-found' });
+});
