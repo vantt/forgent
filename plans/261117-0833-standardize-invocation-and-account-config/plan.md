@@ -19,6 +19,7 @@ footprint:
   - .fgos/config.yaml
   - test
   - .fgos/config.yaml
+  - packages/execution/engine/tests/assignment_runner.rs
 base: 6e6d7e618cba71ba4463e92d5fcbb844fb3f61f1
 host: fg-server2-jdp2bv
 source:
@@ -117,7 +118,7 @@ No new component, decision kind, door or contract.
 | 6 | [Delete legacy readers](phase-06-delete-legacy-readers.md) (done through S5: `b5d40d6ce2`, `9ebc239a9b`, `9702daec00`) | 5 | plans/261117-0833-standardize-invocation-and-account-config/phase-06-delete-legacy-readers.md | 4 | done |
 | 8 | [Split the gemini pool](phase-08-split-gemini-pool-for-capped-account.md) (config applied; live probe moved to phase 12) | 0 | plans/261117-0833-standardize-invocation-and-account-config/phase-08-split-gemini-pool-for-capped-account.md | 2 | done |
 | 7 | [fg-server2 global cleanup: redundant lists and provider shells](phase-07-owner-gated-cleanups.md) | - | plans/261117-0833-standardize-invocation-and-account-config/reports/phase-07-fg-server2-cleanup.md | 5 | ready |
-| 9 | [Mount the default executor as an invocation](phase-09-default-executor-as-invocation.md) | - | packages/execution/rust/src, packages/execution/rust/tests, packages/execution/contracts/executor-model.v1.json, packages/execution/contracts/checks.v1.json, packages/execution/engine/src/assignment_runner, apps/fgos/src/wiring/unit_run_host, core/config-schema/runner.schema.yaml, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md, test | 5 | ready |
+| 9 | [Mount the default executor as an invocation](phase-09-default-executor-as-invocation.md) | - | packages/execution/rust/src, packages/execution/rust/tests, packages/execution/contracts/executor-model.v1.json, packages/execution/contracts/checks.v1.json, packages/execution/engine/src/assignment_runner, apps/fgos/src/wiring/unit_run_host, core/config-schema/runner.schema.yaml, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md, test, `packages/execution/engine/tests/assignment_runner.rs` | 5 | ready |
 | 10 | [Repo config description](phase-10-repo-config-description.md) (`c670aac543`, landed `0ff1187ac7`) | - | .fgos/config.yaml | 5 | done |
 | 11 | [Drop the global default executor's launch fields](phase-11-drop-global-default-executor-launch.md) | 9 | plans/261117-0833-standardize-invocation-and-account-config/reports/phase-11-default-executor-global.md | 6 | ready |
 | 12 | [Live proofs: mucdong low tier, quarantine, agy writer](phase-12-live-proofs.md) | 7 | core/config-standard/runner.yaml, packages/seat-binding/contracts/seat-binding.golden.v1.json, test/fixtures/committed-config.yaml, test/runner/execution/bind-committed-config.test.mjs, plans/261117-0833-standardize-invocation-and-account-config/reports/phase-12-live-proofs.md | 6 | ready |
