@@ -430,3 +430,30 @@ fn settled_lists_the_discussions_standing_settled_on_the_trunk_without_any_flip_
         ["ds-aaaaaaaaaa-d1".to_string()]
     );
 }
+
+fn remove_file(repo: &Path, path: &str, date: &str) {
+    git(repo, &["rm", "-q", path], None);
+    git(repo, &["commit", "-q", "-m", "remove"], Some(date));
+}
+
+#[test]
+fn a_deleted_discussion_file_drops_out_of_settled() {
+    let f = Fixture::new("deleted");
+    let repo = f.init("repo");
+    commit_file(&repo, D1, "discussion: settled\n", "2026-11-02T00:00:00Z");
+    commit_file(&repo, D2, "discussion: settled\n", "2026-11-03T00:00:00Z");
+    remove_file(&repo, D1, "2026-11-04T00:00:00Z");
+    assert_eq!(
+        f.source(&repo).settled().unwrap(),
+        ["ds-bbbbbbbbbb-d2".to_string()]
+    );
+}
+
+#[test]
+fn a_done_or_abandoned_discussion_is_not_settled() {
+    let f = Fixture::new("finished");
+    let repo = f.init("repo");
+    commit_file(&repo, D1, "discussion: done\n", "2026-11-02T00:00:00Z");
+    commit_file(&repo, D2, "discussion: abandoned\n", "2026-11-03T00:00:00Z");
+    assert_eq!(f.source(&repo).settled().unwrap(), Vec::<String>::new());
+}

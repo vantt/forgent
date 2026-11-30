@@ -63,6 +63,11 @@ pub trait DiscussionHistory {
     /// Trunk commits, oldest first, root included, each with the paths under one of the literal `prefixes` that
     /// changed. A commit that changes none of them may be left out.
     fn commits(&self, prefixes: &[&str]) -> Result<Vec<HistoryCommit>, String>;
+    /// Whether a trunk tip can be found at all. `settled` refuses to answer without one: an empty list there
+    /// would read as "nothing is settled" rather than "the history is unavailable".
+    fn has_trunk(&self) -> Result<bool, String> {
+        Ok(true)
+    }
     /// The text of `path` at `commit`; `None` when the file is absent, not a blob, or not readable text.
     fn blob(&self, commit: &str, path: &str) -> Result<Option<String>, String>;
 }
@@ -88,6 +93,9 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
     /// standing fact the flips lead to, so a flip nobody consumed is still found. A discussion whose file is gone
     /// from the newest commit read is not listed.
     pub fn settled(&self) -> Result<Vec<String>, String> {
+        if !self.history.has_trunk()? {
+            return Err("discussion-trunk-unavailable".to_owned());
+        }
         let (_, states) = self.walk(&ParsedWindow::parse(&Window::default())?)?;
         let mut dirs: Vec<String> = states
             .into_values()
@@ -212,7 +220,7 @@ const PRE_MIGRATION_DISCUSSION_ROOT: &str = "docs/discussions";
 
 /// The topic of a discussion directory: the name after its `ds-<10 characters>-` id, or the whole name for a
 /// directory that has none.
-fn topic_of_dir(name: &str) -> &str {
+pub(crate) fn topic_of_dir(name: &str) -> &str {
     match name.strip_prefix("ds-") {
         Some(rest) if rest.len() > 11 && rest.as_bytes()[10] == b'-' => &rest[11..],
         _ => name,
@@ -224,6 +232,25 @@ pub fn discussion_dir(source: &str) -> Option<&str> {
     let mut parts = source.split('/');
     parts.by_ref().find(|p| *p == "discussions")?;
     parts.next().filter(|d| !d.is_empty())
+}
+
+/// The topic of the discussion a plan's `source` entry names, whichever root its `DISCUSSION.md` sits under
+/// (`plans/discussions/`, `docs/discussions/` or `docs/history/`): older plans name it by an old path.
+pub fn source_topic(source: &str) -> Option<&str> {
+    let (dir_path, file) = source.rsplit_once('/')?;
+    if file != DISCUSSION_FILE {
+        return None;
+    }
+    let (root, dir) = dir_path.rsplit_once('/')?;
+    let known = [
+        fgos_convention::discussion_root(),
+        PRE_MIGRATION_DISCUSSION_ROOT,
+        "docs/history",
+    ];
+    let under_root = known
+        .iter()
+        .any(|r| root == *r || root.ends_with(&format!("/{r}")));
+    (under_root && !dir.is_empty()).then(|| topic_of_dir(dir))
 }
 
 /// The discussion directory name of a `DISCUSSION.md` path under a discussion root.
@@ -390,6 +417,10 @@ impl GitDiscussionHistory {
 }
 
 impl DiscussionHistory for GitDiscussionHistory {
+    fn has_trunk(&self) -> Result<bool, String> {
+        Ok(self.trunk_tip()?.is_some())
+    }
+
     fn commits(&self, prefixes: &[&str]) -> Result<Vec<HistoryCommit>, String> {
         let Some(tip) = self.trunk_tip()? else {
             return Ok(Vec::new());

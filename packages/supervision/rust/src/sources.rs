@@ -126,10 +126,12 @@ pub struct Discussions<'a> {
 }
 impl Discussions<'_> {
     fn named(&self, dir: &str) -> bool {
+        let topic = crate::discussion_source::topic_of_dir(dir);
         self.plans.iter().any(|p| {
-            p.source
-                .iter()
-                .any(|s| crate::discussion_source::discussion_dir(s) == Some(dir))
+            p.source.iter().any(|s| {
+                crate::discussion_source::discussion_dir(s) == Some(dir)
+                    || crate::discussion_source::source_topic(s) == Some(topic)
+            })
         })
     }
 }
@@ -149,7 +151,8 @@ impl Source for Discussions<'_> {
                         "head:planner-{}",
                         crate::portfolio::head_name(self.project_handle, dir)
                     ),
-                    max_rounds: None,
+                    // One planner round: a planner that ends without landing a plan is judged, not restarted.
+                    max_rounds: Some(1),
                 }),
                 outcome: None,
             })
