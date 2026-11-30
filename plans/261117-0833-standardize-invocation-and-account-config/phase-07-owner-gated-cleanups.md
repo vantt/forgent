@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "fg-server2 global cleanup: redundant invocation lists and provider shells"
-status: ready
+status: done
 capability: execute
 ---
 
