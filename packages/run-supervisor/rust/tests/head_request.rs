@@ -596,13 +596,10 @@ fn a_granted_request_runs_the_route_child_and_returns_its_line() {
     assert_eq!(lines, vec!["head-request r1 session start done -"]);
 }
 
-#[test]
-fn a_shaper_head_opens_a_backlog_row_through_the_window_and_the_host_runs_it_as_that_shaper() {
-    // The host stands in as a script: it records the argv it was given and the persona its environment names (the
-    // step environment of the envelope, which is what `fgos backlog add` reads the caller's role from).
-    let served = serve_config(
-        "backlog-add",
-        "echo \"$@\" > \"$OUT/argv\"; echo \"$FGOS_HEAD_PERSONA\" > \"$OUT/persona\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
+fn serve_stdin_host(name: &str) -> Served {
+    serve_config(
+        name,
+        "cat > \"$OUT/stdin\"; echo \"$@\" > \"$OUT/argv\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
         Ok(true),
         Identity::default(),
         &[],
@@ -610,30 +607,66 @@ fn a_shaper_head_opens_a_backlog_row_through_the_window_and_the_host_runs_it_as_
         |mut cfg| {
             cfg.persona = "shaper".into();
             cfg.role = "head:shaper-x".into();
-            cfg.env
-                .insert("FGOS_HEAD_PERSONA".to_string(), "shaper".to_string());
             cfg
         },
-    );
-    let reply = ask_argv(
-        &served.socket,
-        &["backlog", "add", "--input", "/tmp/row-from-the-shaper.json"],
-    );
+    )
+}
+
+fn ask_argv_with_stdin(socket: &Path, argv: &[&str], stdin: &str) -> Value {
+    request(
+        socket,
+        &json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv, "stdin": stdin}}),
+    )
+}
+
+#[test]
+fn a_forwarded_requests_stdin_reaches_the_host_childs_stdin_and_the_table_still_decides_the_argv() {
+    let served = serve_stdin_host("forward-stdin");
+    let body = "{\"title\":\"a row\"}\n";
+    let reply = ask_argv_with_stdin(&served.socket, &["backlog", "add", "--input", "-"], body);
     assert_eq!(reply["result"], "done", "{reply}");
     assert_eq!(reply["data"]["id"], "p-aaaaaaaaaa");
+    assert_eq!(fs::read_to_string(served.dir.join("stdin")).unwrap(), body);
     assert_eq!(
         fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
-        "backlog add --input /tmp/row-from-the-shaper.json --json"
+        "backlog add --input - --json"
     );
-    assert_eq!(
-        fs::read_to_string(served.dir.join("persona"))
-            .unwrap()
-            .trim(),
-        "shaper"
-    );
-    // The table, not the caller, decides: the same argv is the persona's own allow.
     let verdict = can_i(&served.socket, &["backlog", "add", "--input", "-"]);
     assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
+}
+
+#[test]
+fn a_forwarded_requests_stdin_over_the_cap_or_not_a_string_is_refused_and_nothing_runs() {
+    let served = serve_stdin_host("forward-stdin-over");
+    let argv = ["backlog", "add", "--input", "-"];
+    // A body over the cap makes a frame over the GO limit, which only a `session write` may send: the request is
+    // refused before the host starts, and the reply names the request's own id.
+    let frame = json!({"type": "REQUEST", "id": "r1", "verb": "fgos",
+        "args": {"argv": argv, "stdin": "x".repeat(64 * 1024 + 1)}})
+    .to_string();
+    let mut stream = UnixStream::connect(&served.socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    stream
+        .write_all(&(frame.len() as u32).to_be_bytes())
+        .unwrap();
+    stream.write_all(frame.as_bytes()).unwrap();
+    let over = read_frame(&mut stream).expect("a REPLY frame");
+    assert_eq!(over["result"], "refused", "{over}");
+    assert_eq!(over["code"], "bad-frame", "{over}");
+    drop(stream);
+    let not_text = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv, "stdin": 7}}),
+    );
+    assert_eq!(not_text["code"], "bad-args", "{not_text}");
+    assert!(
+        !served.dir.join("argv").exists(),
+        "the host was never started"
+    );
+    let at_cap = ask_argv_with_stdin(&served.socket, &argv, &"x".repeat(60 * 1024));
+    assert_eq!(at_cap["result"], "done", "{at_cap}");
 }
 
 #[test]

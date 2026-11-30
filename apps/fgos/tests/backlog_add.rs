@@ -415,6 +415,221 @@ fn a_search_that_cannot_run_keeps_the_row_and_says_the_check_was_skipped() {
 }
 
 #[test]
+fn a_persona_the_environment_names_counts_only_when_a_held_head_role_spells_it() {
+    let shaper = "head:shaper-bob".to_owned();
+    let both = ["head:shaper-bob".to_owned(), "head:lead-x".to_owned()];
+    let held = both.iter().collect::<Vec<_>>();
+    assert_eq!(
+        portfolio::held_persona(Some("shaper"), &[&shaper]).unwrap(),
+        "shaper"
+    );
+    assert_eq!(
+        portfolio::held_persona(Some("lead"), &held).unwrap(),
+        "lead"
+    );
+    assert_eq!(
+        portfolio::held_persona(None, &[&shaper]).unwrap(),
+        "shaper",
+        "with none named, the held role decides"
+    );
+    assert!(
+        portfolio::held_persona(Some("secretary"), &[&shaper]).is_err(),
+        "a persona no held role spells is not taken from the environment"
+    );
+    assert!(portfolio::held_persona(None, &[]).is_err());
+    assert!(portfolio::held_persona(Some("secretary"), &[]).is_err());
+}
+
+#[test]
+fn an_untracked_row_file_is_not_an_open_row() {
+    let scene = Scene::new("untracked-rows");
+    let landed = scene
+        .add(&row("Open a row without mail"), "shaper")
+        .unwrap();
+    let tracked = landed["id"].as_str().unwrap().to_owned();
+    let leftover = scene
+        .project
+        .join("plans/backlog/p-zzzzzzzzzz-left-by-a-killed-call.md");
+    let tracked_text =
+        fs::read_to_string(scene.project.join(landed["path"].as_str().unwrap())).unwrap();
+    fs::write(&leftover, tracked_text.replace(&tracked, "p-zzzzzzzzzz")).unwrap();
+    let open = portfolio::open_rows(&scene.project, "p-none");
+    let ids: Vec<&str> = open.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, [tracked.as_str()], "{open:?}");
+}
+
+#[test]
+fn the_size_cap_is_held_on_the_row_as_written_with_its_author() {
+    let scene = Scene::new("real-size");
+    // Pad the notes until the row, rendered without an author, is exactly at the cap: the author line then tips the
+    // real row over it.
+    let mut input = row("A row at the cap");
+    input["why"] = json!("w".repeat(8 * 1024));
+    input["doneWhen"] = json!("d".repeat(8 * 1024));
+    let mut pad = 1;
+    loop {
+        input["notes"] = json!("n".repeat(pad));
+        let text = |key: &str| input[key].as_str().unwrap().to_owned();
+        let size = portfolio::format_backlog_item(&portfolio::BacklogItemFields {
+            id: "p-aaaaaaaaaa",
+            title: &text("title"),
+            status: "proposed",
+            priority: "P2",
+            area: "supervision",
+            created: TODAY,
+            why: &text("why"),
+            done_when: &text("doneWhen"),
+            notes: &text("notes"),
+        })
+        .unwrap()
+        .len();
+        if size >= 24 * 1024 {
+            assert_eq!(size, 24 * 1024, "the pad steps one byte at a time");
+            break;
+        }
+        pad += 1;
+        assert!(pad <= 8 * 1024, "notes alone cannot reach the cap");
+    }
+    assert_eq!(refused(scene.add(&input, "shaper")), "text-over-cap");
+    assert!(
+        scene.row_files().is_empty(),
+        "the oversize row was taken back"
+    );
+}
+
+impl Scene {
+    fn register_head(&self, role: &str, session: &str) {
+        let pid = std::process::id();
+        let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+            .unwrap()
+            .start_time;
+        let key = fgos_identity::WriterKey {
+            source: "FGOS_SESSION_ID",
+            value: session,
+        };
+        fgos_identity::directory::register_writer(
+            &shared_root().join("state"),
+            None,
+            &key,
+            &fgos_identity::HeadRef { pid, start_time },
+            &[role.to_owned()],
+            false,
+            None,
+        )
+        .unwrap();
+    }
+
+    /// The real binary with a head's step environment as the launcher builds it: the minted session id, the persona,
+    /// the state root, and nothing else of the caller's environment.
+    fn run_as_head(
+        &self,
+        session: &str,
+        persona: &str,
+        args: &[&str],
+        stdin: &[u8],
+    ) -> std::process::Output {
+        use std::io::Write;
+        let launcher = fgos_identity::launcher_env(session, None).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_fgos"))
+            .current_dir(&self.project)
+            .env_clear()
+            .env("HOME", shared_root().join("home"))
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("FGOS_STATE_ROOT", shared_root().join("state"))
+            .env("FGOS_HEAD_PERSONA", persona)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .envs(launcher.set)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(stdin);
+        child.wait_with_output().unwrap()
+    }
+}
+
+fn said(out: &std::process::Output, needle: &str) -> bool {
+    String::from_utf8_lossy(&out.stdout).contains(needle)
+        || String::from_utf8_lossy(&out.stderr).contains(needle)
+}
+
+#[test]
+fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the_shaper_as_author()
+{
+    let scene = Scene::new("real-binary");
+    scene.register_head("head:shaper-bob", "att-shaper-bob");
+    let body = row("Open a row from a head").to_string();
+    let out = scene.run_as_head(
+        "att-shaper-bob",
+        "shaper",
+        &["backlog", "add", "--input", "-", "--json"],
+        body.as_bytes(),
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let answer: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let data = if answer["data"].is_object() {
+        &answer["data"]
+    } else {
+        &answer
+    };
+    let path = data["path"].as_str().expect(&stdout);
+    let item = portfolio::parse_backlog_item(
+        Path::new(path),
+        &fs::read_to_string(scene.project.join(path)).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        item.created_by
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("shaper:"),
+        "{item:?}"
+    );
+
+    // A path is never opened for a head: the row bytes come on stdin.
+    let file = scene.project.parent().unwrap().join("row.json");
+    fs::write(&file, body.replace("Open a row from a head", "Another row")).unwrap();
+    let by_path = scene.run_as_head(
+        "att-shaper-bob",
+        "shaper",
+        &[
+            "backlog",
+            "add",
+            "--input",
+            file.to_str().unwrap(),
+            "--json",
+        ],
+        b"",
+    );
+    assert!(!by_path.status.success());
+    assert!(said(&by_path, "input-invalid"), "{by_path:?}");
+    assert_eq!(
+        scene.row_files().len(),
+        1,
+        "the path-valued call wrote nothing"
+    );
+
+    // A persona the session does not hold is not taken from the environment.
+    let forged = scene.run_as_head(
+        "att-shaper-bob",
+        "secretary",
+        &["backlog", "add", "--input", "-", "--json"],
+        body.as_bytes(),
+    );
+    assert!(!forged.status.success());
+    assert!(said(&forged, "caller-unresolved"), "{forged:?}");
+    assert_eq!(scene.row_files().len(), 1);
+}
+
+#[test]
 fn a_refused_land_takes_the_file_back_and_answers_the_lands_own_code() {
     let scene = Scene::new("land-refused");
     scene.gates("plans/backlog/*", "false");

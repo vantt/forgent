@@ -1240,7 +1240,7 @@ const OWNER_PERSONA: &str = "secretary";
 /// Where the row search keeps its views, beside the rule index (`runtime/context-engine/rules.db`).
 const ROW_INDEX_DIR: &str = ".fgos/runtime/context-engine/rows";
 /// The rule profile whose `audit.implicit.min` is the one threshold both searches use.
-const RULE_PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
+pub const RULE_PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
 /// Keys of the input that are never read: the door writes them.
 const DOOR_KEYS: &[&str] = &["id", "created", "createdBy"];
 
@@ -1326,20 +1326,33 @@ pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
     }
     .caller()
     .map_err(|r| unresolved(format!("{}: {}", r.code, r.detail)))?;
-    let persona = caller
-        .persona
-        .clone()
-        .or_else(|| {
-            caller.head_roles().find_map(|role| {
-                fgos_session_host::permissions::persona_of_role(role).map(str::to_owned)
-            })
-        })
-        .ok_or_else(|| unresolved("the caller holds no head role".to_owned()))?;
+    let roles: Vec<&String> = caller.head_roles().collect();
+    let persona = held_persona(caller.persona.as_deref(), &roles).map_err(unresolved)?;
     Ok(AddCaller {
         persona,
         handle: caller.handle,
         writer: caller.session_id,
     })
+}
+
+/// The persona the caller acts as, taken from the head roles it holds. `FGOS_HEAD_PERSONA` (`named`) counts only when
+/// it is the persona of one of those roles, so a process cannot claim a persona its session does not hold; with none
+/// named, the first held role that spells a persona decides.
+pub fn held_persona(named: Option<&str>, head_roles: &[&String]) -> Result<String, String> {
+    let held: Vec<&'static str> = head_roles
+        .iter()
+        .filter_map(|role| fgos_session_host::permissions::persona_of_role(role))
+        .collect();
+    match named {
+        Some(named) if held.contains(&named) => Ok(named.to_owned()),
+        Some(named) => Err(format!(
+            "the persona named in the environment ({named}) is not one the caller's head roles hold"
+        )),
+        None => held
+            .first()
+            .map(|persona| (*persona).to_owned())
+            .ok_or_else(|| "the caller holds no head role".to_owned()),
+    }
 }
 
 /// What the near-duplicate search needs beyond the repository: where the shipped rule profile is, the embedding model
@@ -1454,9 +1467,9 @@ fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
     if row.area.is_empty() {
         return Err(PortfolioRefusal::KeyMissing("area".to_owned()).into());
     }
-    // The row as it will be written, under a stand-in id: the schema's own refusal for an unknown priority, and the
-    // size of the file.
-    let rendered = format_backlog_item(&BacklogItemFields {
+    // The schema's own refusal for an unknown priority, before anything is written. The size of the file is checked
+    // on the real row, once it is written with its caller and id.
+    format_backlog_item(&BacklogItemFields {
         id: "p-aaaaaaaaaa",
         title: &row.title,
         status: "proposed",
@@ -1467,12 +1480,6 @@ fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
         done_when: &row.done_when,
         notes: &row.notes,
     })?;
-    if rendered.len() > FILE_MAX_BYTES {
-        return Err(AddRefusal::new(
-            "text-over-cap",
-            format!("the row file is over {FILE_MAX_BYTES} bytes"),
-        ));
-    }
     Ok(row)
 }
 
@@ -1485,20 +1492,41 @@ pub fn today_utc() -> String {
 }
 
 /// The `(id, repository path)` of every backlog row whose status is not `done` or `dropped`, but the row `except`.
-fn open_rows(root: &Path, except: &str) -> Vec<(String, String)> {
-    let dir = root.join("plans").join("backlog");
-    let Ok(entries) = fs::read_dir(&dir) else {
+///
+/// Only tracked rows count: an untracked file (one a killed or concurrent call left behind) is not an open row. The
+/// names come from `git ls-files` run with fixed arguments; nothing of the input reaches it.
+pub fn open_rows(root: &Path, except: &str) -> Vec<(String, String)> {
+    let listed = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "-z", "--", "plans/backlog"])
+        .output();
+    let Ok(listed) = listed.map_err(drop).and_then(|out| {
+        if out.status.success() {
+            Ok(out)
+        } else {
+            Err(())
+        }
+    }) else {
         return Vec::new();
     };
-    let mut rows: Vec<(String, String)> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.ends_with(".md") || name.starts_with('.') {
+    let names: Vec<String> = listed
+        .stdout
+        .split(|b| *b == 0)
+        .filter_map(|name| std::str::from_utf8(name).ok())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let mut rows: Vec<(String, String)> = names
+        .into_iter()
+        .filter_map(|name| {
+            let rel = PathBuf::from(&name);
+            let file = rel.file_name()?.to_string_lossy().into_owned();
+            let in_dir = rel.parent() == Some(Path::new("plans/backlog"));
+            if !in_dir || !file.ends_with(".md") || file.starts_with('.') {
                 return None;
             }
-            let rel = PathBuf::from("plans").join("backlog").join(&name);
-            let item = parse_backlog_item(&rel, &fs::read_to_string(entry.path()).ok()?).ok()?;
+            let item = parse_backlog_item(&rel, &fs::read_to_string(root.join(&rel)).ok()?).ok()?;
             let open = !matches!(item.status.as_str(), "done" | "dropped");
             (open && item.id != except).then(|| (item.id, rel.to_string_lossy().into_owned()))
         })
@@ -1594,6 +1622,16 @@ pub fn add_backlog_row(
     let take_back = || {
         let _ = fs::remove_file(&created.full_path);
     };
+    let written = fs::metadata(&created.full_path)
+        .map(|m| m.len())
+        .unwrap_or(0);
+    if written > FILE_MAX_BYTES as u64 {
+        take_back();
+        return Err(AddRefusal::new(
+            "text-over-cap",
+            format!("the row file is over {FILE_MAX_BYTES} bytes"),
+        ));
+    }
     let mut warnings = Vec::new();
     match (env.near)(root, &created.id, &path) {
         Ok(Some((row_id, row_path))) => {
@@ -1668,7 +1706,23 @@ pub fn project_backlog_request(
     })
 }
 
+/// Is this process a head's: its step environment names a head persona or a request socket. A head's `--input` is
+/// read inside its own cage by the client, which sends the bytes; a path reaching the host is the host's file, not
+/// the head's, and is never opened.
+fn is_head_environment() -> bool {
+    ["FGOS_HEAD_PERSONA", "FGOS_HEAD_REQUEST_SOCKET"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+}
+
 fn read_request_input(request: &BacklogAddRequest) -> Result<Vec<u8>, AddRefusal> {
+    if request.input.is_some() && is_head_environment() {
+        return Err(AddRefusal::new(
+            "input-invalid",
+            "a head's --input is read inside its own cage: use --input - (stdin) or a file of your own, \
+             and the host takes the bytes, never a host path",
+        ));
+    }
     let bytes = match &request.input {
         Some(path) => {
             let mut bytes = Vec::new();

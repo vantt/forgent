@@ -1642,10 +1642,34 @@ fn reads_only(cfg: &Config, request: &Request) -> bool {
     }
 }
 
-/// The `argv` of a window frame: `args` holds that key and no other.
+/// The most stdin bytes a window frame may carry for the host verb it forwards.
+const WINDOW_STDIN_MAX_BYTES: usize = 64 * 1024;
+
+/// The `argv` of a window frame: `args` holds that key and, optionally, `stdin` (see [`window_stdin`]), no other.
 fn argv_args(args: &Value) -> Option<&Value> {
     let object = args.as_object()?;
-    (object.len() == 1).then(|| object.get("argv")).flatten()
+    let only_known = object.keys().all(|key| key == "argv" || key == "stdin");
+    only_known.then(|| object.get("argv")).flatten()
+}
+
+/// The bytes a window frame sends the host verb on its stdin (`args.stdin`, a string of at most
+/// [`WINDOW_STDIN_MAX_BYTES`] bytes): the caller reads its own input inside its cage, because a path it names is
+/// not a path of the host. `Ok(None)` when the frame carries none.
+fn window_stdin(args: &Value) -> Result<Option<Vec<u8>>, Outcome> {
+    let refused = |detail: String| Outcome::Refused {
+        code: "bad-args",
+        detail: Some(detail),
+    };
+    match args.get("stdin") {
+        None => Ok(None),
+        Some(Value::String(text)) if text.len() <= WINDOW_STDIN_MAX_BYTES => {
+            Ok(Some(text.clone().into_bytes()))
+        }
+        Some(Value::String(_)) => Err(refused(format!(
+            "stdin is over {WINDOW_STDIN_MAX_BYTES} bytes"
+        ))),
+        Some(_) => Err(refused("stdin must be a string".to_string())),
+    }
 }
 
 fn bad_argv_args() -> Outcome {
@@ -1719,6 +1743,10 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
     let Some(argv) = argv_args(&request.args) else {
         return bad_argv_args();
     };
+    let stdin = match window_stdin(&request.args) {
+        Ok(stdin) => stdin,
+        Err(refused) => return refused,
+    };
     // A mail hook's claim names its checkpoint (`--max-bytes <n>` or `--stop [--first-stop]`); the table decides the
     // plain claim, and the checkpoint rides along only on a claim the table allowed.
     let (claim_argv, checkpoint) = match split_claim_checkpoint(argv) {
@@ -1744,7 +1772,13 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
             detail: Some(refused.0),
         },
         Ok(Planned::Run(words)) => {
-            let outcome = forward_exec(cfg, request, &words, checkpoint.as_deref());
+            let outcome = forward_exec(
+                cfg,
+                request,
+                &words,
+                stdin.as_deref(),
+                checkpoint.as_deref(),
+            );
             // `plan` created the copy (create_new succeeded) exactly for the config patch frame it returns with
             // the stage path as its file; a path this request did not create is never removed.
             let staged_patch = words.first().map(String::as_str) == Some("config")
@@ -1766,6 +1800,7 @@ fn forward_exec(
     cfg: &Config,
     request: &Request,
     words: &[String],
+    stdin: Option<&[u8]>,
     claim_at: Option<&str>,
 ) -> Outcome {
     // Mail runs outside the cage, but belongs to the protected envelope's caller. Its runtime CLI id comes from
@@ -1815,7 +1850,7 @@ fn forward_exec(
         cfg,
         request,
         &words,
-        None,
+        stdin,
         mail_caller.as_deref(),
         claim_at.filter(|_| mail_caller.is_some()),
     ) {

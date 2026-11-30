@@ -57,7 +57,8 @@ pub const EXIT_FAILED: i32 = 70;
 /// The operations this route serves.
 pub const OPS: [&str; 2] = ["compile", "check"];
 
-const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
+/// The rule profile; the one constant the backlog row search shares.
+use crate::wiring::portfolio::RULE_PROFILE as PROFILE;
 const COMPILED: &str = "instructions/effective";
 const COMPILED_FILE: &str = "rules.json";
 const INDEX: &str = "runtime/context-engine/rules.db";

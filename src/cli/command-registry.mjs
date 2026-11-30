@@ -1924,7 +1924,7 @@ export const COMMAND_REGISTRY = [
         parameters: {
           type: 'object',
           properties: {
-            input: { type: 'string', description: 'A JSON file, or - for stdin: {title, why, doneWhen, notes, area, priority, status?}. title is one line of 1-200 characters; each section is 1 byte to 8 KiB; priority is P1-P3; status is proposed or absent.' },
+            input: { type: 'string', description: 'A JSON file inside your own cage, or - for stdin; the client reads it and sends the bytes, so a head never names a host path: {title, why, doneWhen, notes, area, priority, status?}. title is one line of 1-200 characters; each section is 1 byte to 8 KiB; priority is P1-P3; status is proposed or absent.' },
           },
           required: ['input'],
         },
