@@ -25,7 +25,9 @@ function lineage(t, placement = { host: 'terminal', key: 'head-lead-x-1', groupK
 }
 
 // An ended head: the supervisor was asked to stop it and has closed its attempt; `order` records who ran when.
-const endedHead = (order = []) => ({ end: (runDir) => { order.push(`end:${runDir}`); return true; }, closed: () => true, sleep: async () => {} });
+// A live supervisor whose request socket the op finds bound: it refuses `request-socket-unbound`, so the head is asked and waited for.
+const socketBound = { endAttempt: async (_runDir, cause) => (cause === 'request-socket-unbound' ? { refused: { code: 'request-socket-bound', message: 'bound' } } : assert.fail(`unexpected cause ${cause}`)) };
+const endedHead = (order = []) => ({ ...socketBound, end: (runDir) => { order.push(`end:${runDir}`); return true; }, closed: () => true, sleep: async () => {} });
 
 const hostOf = (answer = { result: 'retired' }) => {
   const closes = [];
@@ -137,21 +139,71 @@ test('a pane that will not close is refused by name and keeps the retired stamp 
 test('retiredAt is on disk before the supervisor is asked to end the head, so a head stopping its own role keeps the stamp', async (t) => {
   const { projectRoot, dir } = lineage(t);
   let stampWhenEnded;
-  await stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, { host: hostOf(), identity: () => ({ live: true }), closed: () => true, sleep: async () => {}, end: () => { stampWhenEnded = readHeadPlacement(dir).retiredAt; return true; } });
+  await stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, { ...socketBound, host: hostOf(), identity: () => ({ live: true }), closed: () => true, sleep: async () => {}, end: () => { stampWhenEnded = readHeadPlacement(dir).retiredAt; return true; } });
   assert.ok(stampWhenEnded);
 });
 
-test('a head that does not end after its stop request is refused stop-not-ended, keeps its pane and the retired stamp of the requested stop', async (t) => {
+test('a head that does not end after its stop request is refused stop-not-ended naming the op refusal, keeps its pane and the retired stamp of the requested stop', async (t) => {
   const { projectRoot, dir } = lineage(t);
   const host = hostOf();
-  await assert.rejects(stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, { host, identity: () => ({ live: true }), end: () => true, closed: () => false, sleep: async () => {}, waitMs: 0 }), (err) => err.code === 'stop-not-ended');
+  const causes = [];
+  const endAttempt = async (_runDir, cause) => {
+    causes.push(cause);
+    return cause === 'request-socket-unbound' ? socketBound.endAttempt(_runDir, cause) : { refused: { code: 'stop-wait-not-expired', message: 'request too young' } };
+  };
+  await assert.rejects(stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, { host, identity: () => ({ live: true }), endAttempt, end: () => true, closed: () => false, sleep: async () => {}, waitMs: 0 }), (err) => err.code === 'stop-not-ended' && /stop-wait-not-expired/.test(err.message));
+  assert.deepEqual(causes, ['request-socket-unbound', 'stop-wait-expired']);
   assert.deepEqual(host.closes, []);
   assert.ok(readHeadPlacement(dir).retiredAt);
 });
 
+test('a live supervisor whose request socket is unbound is ended through end-dead-attempt without a stop request, and the stop answers stopped', async (t) => {
+  const { projectRoot, dir } = lineage(t);
+  const host = hostOf();
+  const causes = [];
+  const answer = await stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, {
+    host, identity: () => ({ live: true }), supervisorAlive: () => true, now: () => new Date('2026-11-19T01:02:03Z'),
+    endAttempt: async (runDir, cause) => { causes.push([runDir, cause]); return { ended: true, cause, adopt: { state: 'closed' } }; },
+    end: () => assert.fail('an unbound socket is never asked to stop'),
+    closed: () => assert.fail('an unbound socket is not waited on'),
+  });
+  assert.deepEqual(answer, { stopped: true });
+  assert.deepEqual(causes, [['/run/2', 'request-socket-unbound']]);
+  assert.deepEqual(host.closes, [{ key: 'head-lead-x-1', how: 'close', groupKey: 'g1' }]);
+  assert.equal(readHeadPlacement(dir).retiredAt, '2026-11-19T01:02:03.000Z');
+});
+
+test('a live supervisor with a bound socket whose stop wait times out is ended through end-dead-attempt as stop-wait-expired', async (t) => {
+  const { projectRoot, dir } = lineage(t);
+  const host = hostOf();
+  const causes = [];
+  const answer = await stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, {
+    host, identity: () => ({ live: true }), supervisorAlive: () => true, now: () => new Date('2026-11-19T01:02:03Z'),
+    endAttempt: async (_runDir, cause) => {
+      causes.push(cause);
+      return cause === 'request-socket-unbound' ? socketBound.endAttempt(_runDir, cause) : { ended: true, cause, adopt: { state: 'closed' } };
+    },
+    end: () => true, closed: () => false, sleep: async () => {}, waitMs: 0,
+  });
+  assert.deepEqual(answer, { stopped: true });
+  assert.deepEqual(causes, ['request-socket-unbound', 'stop-wait-expired']);
+  assert.equal(host.closes.length, 1);
+  assert.equal(readHeadPlacement(dir).retiredAt, '2026-11-19T01:02:03.000Z');
+});
+
+test('a live supervisor whose socket loss is refused for another reason (scope-mismatch) is stop-not-ended, stamp put back, no stop request', async (t) => {
+  const { projectRoot, dir } = lineage(t);
+  await assert.rejects(stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, {
+    host: hostOf(), identity: () => ({ live: true }), supervisorAlive: () => true,
+    endAttempt: async () => ({ refused: { code: 'scope-mismatch', message: 'not its own' } }),
+    end: () => assert.fail('no stop request after a refused end'),
+  }), (err) => err.code === 'stop-not-ended' && /scope-mismatch/.test(err.message));
+  assert.equal(readHeadPlacement(dir).retiredAt, undefined);
+});
+
 test('a stop request that cannot be written is refused stop-not-ended and leaves no retired stamp', async (t) => {
   const { projectRoot, dir } = lineage(t);
-  await assert.rejects(stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, { host: hostOf(), identity: () => ({ live: true }), end: () => false }), (err) => err.code === 'stop-not-ended');
+  await assert.rejects(stopHeadSession({ persona: 'lead', name: 'x', projectRoot }, { ...socketBound, host: hostOf(), identity: () => ({ live: true }), end: () => false }), (err) => err.code === 'stop-not-ended');
   assert.equal(readHeadPlacement(dir).retiredAt, undefined);
 });
 
@@ -210,7 +262,7 @@ test('a sleep stamps every sleep field and writes its handoff before asking the 
   const plan = 'plans/example';
   const identity = () => ({ live: true, record: { ids: { cliSession: { id: 'cli123456' } } } });
   await stopHeadSession({ persona: 'lead', name: 'x', projectRoot, reason: 'sleep', wakeAt, plan, phase: '02' }, {
-    host: hostOf(), identity, closed: () => true, now: () => new Date('2026-11-26T12:00:00Z'),
+    ...socketBound, host: hostOf(), identity, closed: () => true, now: () => new Date('2026-11-26T12:00:00Z'),
     end: () => {
       assert.deepEqual(Object.fromEntries(['wakeAt', 'plan', 'phase', 'contextFraction', 'cliSessionId', 'retiredReason'].map((k) => [k, readHeadPlacement(dir)[k]])), {
         wakeAt, plan, phase: '02', contextFraction: 0.45, cliSessionId: 'cli123456', retiredReason: 'sleep',
