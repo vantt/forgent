@@ -73,7 +73,9 @@ You may widen any `ready` or `running` plan with `fgos supervisor widen <plan-di
 
 A `running` plan whose row carries `parked` (every remaining phase is `parked`, each with its `reason` and `lifts`) is not
 a gone lead: do not restart it and the keeper starts none. Route each lifter (an owner question, another plan, a persona)
-and leave the plan until a land sets a phase back to `ready`.
+and leave the plan until a land sets a phase back to `ready`. Who sets it: with a live lead (`leadLive: true`) the lead
+does. With no live lead and the lifter an answered owner question or a `done` plan, you land the row back to `ready`
+with `fgos land --paths` (the plan's phase table only), once, at that checkpoint.
 
 A `running` plan with `leadUnnamed: true` names no lead: do not start a lead for it (one may already run), report it to the
 owner, and leave it held. Restart only a `running` plan whose `leadLive` is `false` (its named `lead` role has no live
