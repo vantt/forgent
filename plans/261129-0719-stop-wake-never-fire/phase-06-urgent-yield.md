@@ -44,3 +44,16 @@ or no lower-priority lead exists; the yielded lead's record starts again after a
 ## Rollback
 
 Revert the phase commit; an urgent plan then waits for a free lane as today.
+
+## Outcome (2026-11-30): closed without landing code; criterion 12 is named debt
+
+The unit's branch `stop-wake-never-fire/p06` (commit `27f1659314`, kept unlanded as evidence) built steps 1 to 4 as written, and its tests passed. The independent review found the design's premise does not hold, so the code was not landed:
+
+- **A lead's yield frees no lane.** A lane is a seat held by a running worker (`packages/run-supervisor/rust/src/lanes.rs`; run-supervisor spec §5.4: a head session takes no lane). Stopping a lead leaves its workers in their seats, so the `P0` plan stays `held-no-lane` on the next tick and another lower-priority lead is yielded each tick until some worker ends.
+- **Admission already gives a freed lane to the `P0` plan first** (priority order), so even with "one yield outstanding" the yield gains nothing for `held-no-lane`.
+- **What a lead yield does free is a `maxLeads` slot,** and admission checks `held-max-leads` before `held-no-lane`, so the hold the yield could actually lift is never the one that triggers it.
+- **A yielded lead waits on a `lane-freed` event that can be consumed** while the keeper holds its restart (start cap, max leads), so it can be stranded with no alert.
+
+Kept: the owner rule of row p-fel4zoytbn, "an urgent item is never given to a busy lead", goes into the supervisor skill in phase 8 as text, without a yield.
+
+Named debt (closing report, backlog row through the secretary): an urgent plan that waits behind running work. A design first decides which hold a yield answers (`held-max-leads`, where a lead slot is what is short) and what the woken lead waits on (state, such as a free slot, never a consumable event).
