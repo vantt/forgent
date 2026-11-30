@@ -2442,6 +2442,57 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_bind_records_the_agent_process_for_a_codex_head_too_so_the_host_can_tell_it_is_still_the_bound_one(
+) {
+    let root = state_root("bind-codex", true);
+    // This test process is the agent, a direct child of the gate (its parent), and the connecting peer.
+    let pid = std::process::id();
+    let gate_pid = std::os::unix::process::parent_id();
+    let gate = HeadRef {
+        pid: gate_pid,
+        start_time: facts::identity_of(ProcId(gate_pid)).unwrap().start_time,
+    };
+    let key = WriterKey {
+        source: ENV_ORDER[0],
+        value: "att-codex",
+    };
+    fgos_identity::directory::register_writer(
+        &root,
+        None,
+        &key,
+        &gate,
+        &["head:lead-codex".to_string()],
+        false,
+        None,
+    )
+    .unwrap_or_else(|r| panic!("register: {} {}", r.reason, r.detail));
+    identity_bind(
+        &root,
+        &root,
+        "att-codex",
+        &gate,
+        &json!({"source": "CODEX_THREAD_ID", "value": "codex-thread-1"}),
+        Some(pid),
+    )
+    .expect("bind");
+    let holder = fgos_identity::directory::resolve(
+        &root,
+        "head:lead-codex",
+        &facts::judge_here,
+        None,
+        &fgos_identity::directory::NoTerminal,
+    )
+    .unwrap();
+    assert_eq!(holder.cli.as_str(), "codex");
+    let cli = holder.ids.unwrap().cli_session.unwrap();
+    assert_eq!(cli.pid, Some(pid));
+    assert_eq!(
+        cli.start_time,
+        Some(facts::identity_of(ProcId(pid)).unwrap().start_time)
+    );
+}
+
 // ---- session write: the supervisor replaces a granted file itself ---------------------------------------
 
 /// A project under the server's cwd: the granted backlog, a sibling, a granted directory, a directory reached through

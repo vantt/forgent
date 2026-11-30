@@ -197,6 +197,163 @@ fn ensure_registered_via(
     }
 }
 
+/// The host's half of a confined head's registration, run outside the cage on
+/// the head's own mailbox verbs: its hook could not write the record, so it
+/// sent no name. When Identity holds `key` as a CLI session whose agent process
+/// is still the one that was bound, the head is registered in the record
+/// through the same core door the hook uses (`register`), and the name it got
+/// is written to the head's Identity entry, so a role alias reaches it and its
+/// own `inbox --claim` drains for it. Quiet on every miss (no entry, no live
+/// process, a refused registration): the verb that called goes on as before.
+pub fn register_confined_head(
+    state_root: &Path,
+    fgos_dir: &Path,
+    record: &fgos_mailbox::record::Record,
+    project: &str,
+    key: &WriterKey,
+    limits: &fgos_mailbox_core::Limits,
+    wait: fgos_mailbox::record::Wait,
+    now: fgos_mailbox_core::Timestamp,
+) {
+    let Some(registered) = confined_head_of(state_root, key) else {
+        return;
+    };
+    let (listed, head) = registered;
+    let Ok(cli) = Cli::new(listed.cli.as_str()) else {
+        return;
+    };
+    let request = fgos_mailbox_core::RegisterRequest {
+        key: key.clone(),
+        cli,
+        project: project.to_string(),
+        own_suffix: own_suffix_of(listed.ids.as_ref().and_then(|ids| ids.cli_session.as_ref())),
+        head: fgos_mailbox::head::head_text(&head),
+    };
+    // A head the record already holds under this very process costs one read and no lock.
+    let held_name = fgos_mailbox::record::Record::read_existing(fgos_dir, limits)
+        .ok()
+        .flatten()
+        .and_then(|existing| {
+            existing
+                .state
+                .binding(key)
+                .filter(|binding| fgos_mailbox::head::judge_stored(binding, &head).same_head)
+                .map(|binding| binding.name.clone())
+        });
+    let name = held_name.or_else(|| {
+        let held = record
+            .hold(wait, now, limits, |state, ids| {
+                let judged = state
+                    .binding(key)
+                    .map(|binding| fgos_mailbox::head::judge_stored(binding, &head));
+                let named = state.register(request, judged, now, limits, ids);
+                let changed = matches!(
+                    named,
+                    Ok(fgos_mailbox_core::Registered::Created { .. }
+                        | fgos_mailbox_core::Registered::Replaced { .. })
+                );
+                fgos_mailbox::record::Reported {
+                    value: named.ok().map(|named| match named {
+                        fgos_mailbox_core::Registered::Created { name, .. }
+                        | fgos_mailbox_core::Registered::Refreshed { name, .. }
+                        | fgos_mailbox_core::Registered::Replaced { name, .. } => name,
+                    }),
+                    changed,
+                }
+            })
+            .ok()?;
+        held.value.value
+    });
+    let Some(name) = name else {
+        return;
+    };
+    let Some(fgos_dir) = fgos_dir.to_str().map(String::from) else {
+        return;
+    };
+    let mailbox = MailboxIds {
+        fgos_dir,
+        name: name.as_str().to_string(),
+    };
+    if listed.ids.as_ref().and_then(|ids| ids.mailbox.as_ref()) != Some(&mailbox) {
+        let ids = Ids {
+            mailbox: Some(mailbox),
+            ..Ids::default()
+        };
+        let _ = refresh_ids(state_root, &listed.id, &listed.handle, &ids);
+    }
+}
+
+/// The suffix a Claude Code session's derived name ends with, which the head
+/// adapter hands the core as the head's own short-name suffix
+/// (`adapters::claude_head::find_head`); none for a name the user chose.
+fn own_suffix_of(cli: Option<&CliSessionIds>) -> Option<String> {
+    let cli = cli?;
+    (cli.name_source.as_deref() == Some("derived"))
+        .then_some(cli.name.as_deref())
+        .flatten()
+        .and_then(|name| name.rsplit_once('-'))
+        .map(|(_, suffix)| suffix.to_string())
+}
+
+/// The Identity entry that holds `key` as its CLI session, and the agent
+/// process it was bound to as a process record, when that process still runs
+/// with the start time the bind saw.
+fn confined_head_of(state_root: &Path, key: &WriterKey) -> Option<(Listed, Record)> {
+    let listed = resolve(state_root, key.as_str(), &judge_here, None, &NoTerminal).ok()?;
+    let cli = listed.ids.as_ref()?.cli_session.as_ref()?;
+    if cli.id != key.as_str() {
+        return None;
+    }
+    let tuple = fgos_process::facts::identity_of(fgos_process::ProcId(cli.pid?))
+        .filter(|tuple| Some(&tuple.start_time) == cli.start_time.as_ref())?;
+    Some((listed, tuple.to_record()))
+}
+
+/// Claims the calling head's mail through its supervisor's request socket: the
+/// forwarded `mailbox inbox --claim --json` runs on the host, which holds the
+/// record, for the head Identity bound to this attempt, at the checkpoint the
+/// hook is at (a bounded step, or a Stop with the block cap). The host
+/// finishes the claim as soon as it has the text, so `timeout` must end
+/// before the hook's own budget does: a hook the watchdog ends after the
+/// claim was taken would lose that mail. Returns the claimed frames' text,
+/// `None` when nothing was claimed or the door did not answer in time.
+/// The host's answer is bounded by the checkpoint (a byte limit well below
+/// what one reply carries), so a reply is never refused after the claim.
+pub fn claim_through(
+    socket: &Path,
+    at: fgos_mailbox::hook::shell::ClaimAt,
+    timeout: std::time::Duration,
+) -> Option<String> {
+    let args = serde_json::json!({ "argv": claim_argv(at) });
+    let id = format!("mbx-claim-{}", std::process::id());
+    let data = request_head(socket, "fgos", &args, &id, timeout).ok()?;
+    // The frames of a claim, or the pointer line that stands for mail too large to show inline.
+    data["text"]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(String::from)
+}
+
+/// The forwarded verb's argv for one checkpoint; the flags are the ones
+/// `project_mailbox_request` reads.
+fn claim_argv(at: fgos_mailbox::hook::shell::ClaimAt) -> Vec<String> {
+    use fgos_mailbox::hook::shell::ClaimAt;
+    let mut argv: Vec<String> = ["mailbox", "inbox", "--claim"].map(String::from).into();
+    match at {
+        ClaimAt::Step { max_bytes } => {
+            argv.extend(["--max-bytes".to_string(), max_bytes.to_string()]);
+        }
+        ClaimAt::Stop { first } => {
+            argv.push("--stop".to_string());
+            if first {
+                argv.push("--first-stop".to_string());
+            }
+        }
+    }
+    argv.push("--json".to_string());
+    argv
+}
+
 /// Asks the head's own supervisor to bind its agent session (`session bind
 /// session`), with the mailbox name its hooks bound; the hook outcome reason
 /// when it did not hold.
