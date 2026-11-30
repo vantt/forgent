@@ -1,7 +1,7 @@
 ---
 id: p-tep6reiuef
 title: "Shaper heads lose their request socket after many hours of work, and the cause is not known (session-host, priority high; source: owner via Miu, 2026-11-26 evening)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-26

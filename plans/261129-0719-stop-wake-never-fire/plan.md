@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Session stop and wake that never fire: stop ends any head it can see, and every timed sleep, settled discussion, new owner question and yielded lane wakes the right head on the next watcher tick"
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 9ec35a5f13e8166a8854ff11fd9786987e2454de
@@ -176,10 +176,10 @@ Marks by the owner (D6, live, 2026-11-28).
 | 4 | [Handoff as close one record, open the next; standing discussion record](phase-04-handoff-records.md) | 3 | packages/supervision/rust/src/sources.rs, packages/supervision/rust/src/discussion_source.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/tests/sources.rs, packages/supervision/rust/tests/discussion_source.rs, core/watcher/definitions/discussion-settled.query.json, core/skills/fgos-supervisor/SKILL.md, apps/fgos/src/wiring/supervision.rs, `core/config-standard/watcher.yaml`, `packages/supervision/rust/src/wake.rs`, `core/skills/fgos-secretary/SKILL.md` | 3 | done |
 | 6 | [An urgent plan takes a lane by yield](phase-06-urgent-yield.md) | 1, 3, 4 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/tests/sources.rs, src/session-host/head-stop.mjs, test/session-host/head-stop.test.mjs, apps/fgos/src/wiring/supervision.rs, core/skills/fgos-supervisor/SKILL.md, `src/session-host/head-start.mjs`, `src/cli/command-registry.mjs` | 4 | done |
 | 8 | [Integration](phase-08-integration.md) | 1, 2, 3, 4, 5, 6, 7 | docs/platform/supervision/spec.md, docs/platform/session-host/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/questions/spec.md, docs/platform/runner/contracts/routing-handoff.md, changelog.d/261129-0719-stop-wake-never-fire.md, .agents/skills/, plugins/fgOS/skills/, .claude/skills/, plans/261129-0719-stop-wake-never-fire/plan.md, `core/skills/fgos-supervisor/SKILL.md`, `packages/component-authority/model/**`, `apps/fgos/tests/git_recover_confirm_dead.rs`, `core/config-standard/watcher.yaml` | 5 | done |
-| 9 | [Live check on fg-server2](phase-09-live-check.md) | 8 | plans/261129-0719-stop-wake-never-fire/reports/live-wake-check.md | 6 | ready |
+| 9 | [Live check on fg-server2](phase-09-live-check.md) | 8 | plans/261129-0719-stop-wake-never-fire/reports/live-wake-check.md | 6 | done |
 
-Phase 9 stays `draft` until the owner question below (Beyond the rule) is answered: no confined head can run its sleep
-command. Every other phase is `ready` and does not wait on it. Phase 3
+Phase 9 is done: the live check passed (`reports/live-wake-check.md`). Closing report:
+`reports/lead-261130-2042-stop-wake-closing.md` (criterion 8 red on main from plan 0940's test, named there). Phase 3
 depends on phase 5 only through the shared `sources.rs` and `fgos-lead/SKILL.md`, which forces the order.
 
 Hot files and their single writer per wave: `packages/supervision/rust/src/sources.rs` and its test (waves 1, 2, 3, 4:
@@ -226,6 +226,8 @@ releases or compatibility shims are planned; the live check runs once on the rel
 - `q-s3a3jmspt4` — answered 2026-11-30, option A: when phase 9 reaches its sleep step, the owner runs the one
   `fgos session stop ... --wake-at` command from an unconfined shell on fg-server2, and, if they can, the three OS reads
   for phase 7. Criterion 7 stays `[core]`.
+- `q-qmblh7m64m` — run 2026-11-30 by the supervisor for the owner: sleep at 13:37:30Z, woken by the watcher at
+  13:40:39Z; `fgos watcher status` does not exist.
 
 ## Risks and rollback
 

@@ -1,7 +1,7 @@
 ---
 id: p-fel4zoytbn
 title: "An urgent item that needs a lane must not be handed to a lead already working (supervisor, priority high; source: owner via Miu, 2026-11-21)"
-status: proposed
+status: done
 priority: P1
 area: supervisor
 created: 2026-11-21

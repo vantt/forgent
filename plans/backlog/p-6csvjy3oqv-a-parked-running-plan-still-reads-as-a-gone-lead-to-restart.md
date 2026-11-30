@@ -1,7 +1,7 @@
 ---
 id: p-6csvjy3oqv
 title: "A parked running plan still reads as a gone lead to restart: `supervisor plans` shows `leadLive: false` and nothing says the plan is parked (supervisor; source: supervisor wake 2026-11-26)"
-status: proposed
+status: done
 priority: P1
 area: supervisor
 created: 2026-11-26

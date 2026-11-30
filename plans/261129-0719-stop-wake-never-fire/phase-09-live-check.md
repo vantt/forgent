@@ -37,3 +37,8 @@ the sleep command.
 ## Rollback
 
 Nothing to revert; a failed check reopens phase 3 with the report as evidence.
+
+## Result
+
+Done 2026-11-30: slept 13:37:30Z, `wakeAt` 13:39:28Z, live again 13:40:39Z by the watcher with nobody acting
+(`reports/live-wake-check.md`). Step 1's `fgos watcher status` does not exist; the timer was read from the journal.
