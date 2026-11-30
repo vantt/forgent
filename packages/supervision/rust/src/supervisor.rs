@@ -1,7 +1,7 @@
 //! The supervisor's read and drain verbs as library functions the host calls: `plans`,
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
-    portfolio::{admissible, head_name, placement, running_overlaps, Placement, Plan},
+    portfolio::{admissible, all_parked, head_name, placement, running_overlaps, Placement, Plan},
     queue::{QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };
@@ -27,6 +27,17 @@ pub struct PlanRow {
     pub running_elsewhere: bool,
     /// A `running` plan with no `host` whose named lead is not live here: held, never restarted.
     pub host_unnamed: bool,
+    /// A `running` plan whose remaining phases are all `parked`: each phase with its reason and
+    /// lifter (empty strings when the phase file carries no park line). Never restarted.
+    pub parked: Option<Vec<ParkedPhase>>,
+}
+
+/// One parked phase of an all-parked plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParkedPhase {
+    pub phase: String,
+    pub reason: String,
+    pub lifts: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,7 +151,27 @@ pub fn plans(
             };
             // No `host` and the named lead is not live here: held, not restarted.
             let host_unnamed = running && place == Placement::Unnamed && lead_live == Some(false);
-            let lead_live = lead_live.filter(|_| !host_unnamed);
+            let parked = (running && !elsewhere && all_parked(p)).then(|| {
+                p.phases
+                    .iter()
+                    .filter(|ph| ph.status == "parked")
+                    .map(|ph| {
+                        let (reason, lifts) = ph
+                            .parked
+                            .as_ref()
+                            .map_or((String::new(), String::new()), |k| {
+                                (k.reason.clone(), k.lifts.clone())
+                            });
+                        ParkedPhase {
+                            phase: ph.id.clone(),
+                            reason,
+                            lifts,
+                        }
+                    })
+                    .collect()
+            });
+            // An all-parked plan is not a gone lead: it is offered for no restart.
+            let lead_live = lead_live.filter(|_| !host_unnamed && parked.is_none());
             PlanRow {
                 dir: p.dir.clone(),
                 status: p.status.clone(),
@@ -153,6 +184,7 @@ pub fn plans(
                 host: p.host.clone(),
                 running_elsewhere: elsewhere,
                 host_unnamed,
+                parked,
             }
         })
         .collect();
@@ -288,6 +320,14 @@ impl PlansView {
                 }
                 if r.host_unnamed {
                     v["hostUnnamed"] = true.into();
+                }
+                if let Some(parked) = &r.parked {
+                    v["parked"] = parked
+                        .iter()
+                        .map(|k| {
+                            serde_json::json!({"phase": k.phase, "reason": k.reason, "lifts": k.lifts})
+                        })
+                        .collect();
                 }
                 v
             })

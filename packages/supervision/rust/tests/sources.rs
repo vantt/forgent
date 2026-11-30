@@ -407,3 +407,19 @@ fn the_host_source_codec_refuses_unknown_fields_malformed_caps_and_invalid_waits
         .is_err());
     }
 }
+
+#[test]
+fn a_running_plan_whose_remaining_phases_are_all_parked_yields_no_lead_need() {
+    let text = |second: &str| format!("---\ntitle: Test\npriority: P1\nstatus: running\nlead: head:lead-project-plan\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | Build | - | src/x | 1 | done |\n| 2 | Wait | - | src/y | 2 | parked |\n| 3 | More | - | src/z | 2 | {second} |\n");
+    let facts = Facts::default();
+    for (second, needs) in [("parked", false), ("ready", true)] {
+        let plans = [portfolio::read_plan("plan-one", &text(second)).unwrap()];
+        let source = Plans {
+            plans: &plans,
+            heads: &facts,
+        };
+        let records = source.records().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].needs.is_some(), needs, "{second}");
+    }
+}

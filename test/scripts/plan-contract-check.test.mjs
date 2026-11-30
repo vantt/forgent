@@ -490,3 +490,19 @@ test('the script statuses equal the plan vocabulary contract', () => {
   const vocabulary = JSON.parse(fs.readFileSync(new URL('../../packages/supervision/contracts/plan-vocabulary.v1.json', import.meta.url), 'utf8'));
   assert.deepEqual(STATUSES, vocabulary.statuses);
 });
+
+// A phase row may be `parked`, a plan status may not; a parked phase's file names the reason and who lifts it.
+const parkedPlan = (rows, files) => {
+  const r = root({ p: planText({ rows }) });
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(r, 'p', name), text);
+  return checkPlanDir(path.join(r, 'p')).errors;
+};
+const parkedRow = ['| 1 | [a](phase-01.md) | - | `src/a/` | 1 | parked |', '| 2 | b | - | `src/b/` | 1 | ready |'];
+
+test('a parked phase row needs the Parked line directly under its phase file H1, and parked is not a plan status', () => {
+  assert.deepEqual(parkedPlan(parkedRow, { 'phase-01.md': '# Phase 1\n\nParked: waits on the owner; lifts: q-abc123\n\nbody\n' }), []);
+  assert.ok(parkedPlan(parkedRow, { 'phase-01.md': '# Phase 1\n\nbody\n\nParked: late; lifts: q-1\n' }).some((e) => e.includes('parked phase')));
+  assert.ok(parkedPlan(parkedRow, { 'phase-01.md': '# Phase 1\n\nParked: no lifter named\n' }).some((e) => e.includes('parked phase')));
+  assert.ok(parkedPlan(parkedRow, {}).some((e) => e.includes('parked phase')));
+  assert.ok(errorsOf(planText({ fm: { status: 'parked' } })).some((e) => e.includes('status "parked" is not one of')));
+});

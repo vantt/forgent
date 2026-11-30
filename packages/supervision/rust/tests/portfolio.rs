@@ -714,3 +714,73 @@ fn active_overlaps_compares_ready_and_running_plans_and_skips_self() {
     assert_eq!(overlaps[0].1, ["src/shared/**"]);
     assert_eq!(overlaps[1].1, ["src/shared/**"]);
 }
+
+fn parked_plan(second_status: &str) -> Plan {
+    let text = format!(
+        "---\ntitle: t\nstatus: running\npriority: P2\ncreated: 2026-11-01\nlead: head:lead-project-parked\nhost: m1\nfootprint:\n  - x/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | [a](phase-01.md) | - | `x/` | 1 | done |\n| 2 | [b](phase-02.md) | - | `y/` | 2 | parked |\n| 3 | [c](phase-03.md) | - | `z/` | 2 | {second_status} |\n"
+    );
+    let mut plan = read_plan("parked", &text).unwrap();
+    fgos_supervision::portfolio::attach_parked(&mut plan, &|file| {
+        Some(match file {
+            "phase-02.md" => {
+                "# Phase 2\n\nParked: waits on the owner; lifts: q-abc123\n\nbody\n".to_string()
+            }
+            "phase-03.md" => {
+                "# Phase 3\n\nParked: another plan lands first; lifts: plan-two\n".to_string()
+            }
+            _ => String::new(),
+        })
+    });
+    plan
+}
+
+#[test]
+fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_reason_and_lifter_and_not_restarted(
+) {
+    use fgos_supervision::{supervisor, wake::Holder};
+    struct NoQuestions;
+    impl supervisor::OpenQuestions for NoQuestions {
+        fn has_open(&self, _: &str) -> bool {
+            false
+        }
+    }
+    let view = |plan: Plan| {
+        supervisor::plans(
+            &[plan],
+            &[],
+            "project",
+            "p1",
+            &|_| Holder::NotLive,
+            2,
+            &NoQuestions,
+            "m1",
+        )
+    };
+    let all = view(parked_plan("parked"));
+    assert_eq!(
+        all.rows[0].lead_live, None,
+        "an all-parked plan is not offered for restart"
+    );
+    assert_eq!(
+        all.to_json()["plans"][0]["parked"],
+        serde_json::json!([
+            {"phase": "2", "reason": "waits on the owner", "lifts": "q-abc123"},
+            {"phase": "3", "reason": "another plan lands first", "lifts": "plan-two"}
+        ])
+    );
+    assert!(all.to_json()["plans"][0].get("leadLive").is_none());
+    // One parked phase beside a ready one changes nothing.
+    let mixed = view(parked_plan("ready"));
+    assert_eq!(mixed.rows[0].lead_live, Some(false));
+    assert!(mixed.rows[0].parked.is_none());
+}
+
+#[test]
+fn only_a_phase_row_may_be_parked_and_the_vocabulary_lists_it_once() {
+    let vocab = fgos_supervision::portfolio::vocabulary();
+    assert!(vocab.phase_statuses.contains(&"parked".to_string()));
+    assert!(!vocab.statuses.contains(&"parked".to_string()));
+    let body = format!("{HEAD}| 1 | t | - | `x/` | 1 | ready |\n");
+    let text = text_with("", &body).replace("status: ready", "status: parked");
+    assert_eq!(read_plan("p", &text).unwrap_err().code(), "plan-status-unknown");
+}

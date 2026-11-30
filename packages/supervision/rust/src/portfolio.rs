@@ -12,6 +12,8 @@ const VOCABULARY_JSON: &str = include_str!("../../contracts/plan-vocabulary.v1.j
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Vocabulary {
     pub statuses: Vec<String>,
+    /// The statuses a phase row may carry: the plan statuses plus `parked`.
+    pub phase_statuses: Vec<String>,
     pub priorities: Vec<String>,
     pub table_columns: Vec<String>,
     pub head_name_max: usize,
@@ -44,6 +46,7 @@ pub fn vocabulary() -> &'static Vocabulary {
         };
         Vocabulary {
             statuses: list("statuses"),
+            phase_statuses: list("phaseStatuses"),
             priorities: list("priorities"),
             table_columns: list("tableColumns"),
             head_name_max: number("max"),
@@ -156,6 +159,49 @@ pub struct Phase {
     /// An integer from 1.
     pub wave: u32,
     pub status: String,
+    /// The phase file named by a link in the title cell, relative to the plan directory.
+    pub file: Option<String>,
+    /// Why and by whom a `parked` phase is lifted, read from its phase file (see [`attach_parked`]).
+    pub parked: Option<Parked>,
+}
+
+/// The `Parked: <reason>; lifts: <q-id | plan dir | persona>` line under a phase file's H1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parked {
+    pub reason: String,
+    pub lifts: String,
+}
+
+/// Reads the park line: the first non-blank line after the H1 must be `Parked: <reason>; lifts: <who>`.
+pub fn read_parked(phase_text: &str) -> Option<Parked> {
+    let mut lines = phase_text.lines();
+    lines.find(|l| l.starts_with("# "))?;
+    let line = lines.find(|l| !l.trim().is_empty())?;
+    let rest = line.trim().strip_prefix("Parked:")?;
+    let (reason, lifts) = rest.rsplit_once("; lifts:")?;
+    let (reason, lifts) = (reason.trim(), lifts.trim());
+    (!reason.is_empty() && !lifts.is_empty()).then(|| Parked {
+        reason: reason.to_string(),
+        lifts: lifts.to_string(),
+    })
+}
+
+/// Fills `parked` on every `parked` phase whose file `read` can return (given the path relative to the
+/// plan directory). A phase without a readable park line keeps `None`.
+pub fn attach_parked(plan: &mut Plan, read: &dyn Fn(&str) -> Option<String>) {
+    for phase in plan.phases.iter_mut().filter(|p| p.status == "parked") {
+        phase.parked = phase
+            .file
+            .as_deref()
+            .and_then(|f| read(f))
+            .and_then(|t| read_parked(&t));
+    }
+}
+
+/// A plan whose phases not `done`/`withdrawn` are all `parked`: nothing to run until a lifter acts.
+pub fn all_parked(plan: &Plan) -> bool {
+    let mut left = plan.phases.iter().filter(|p| !is_ended(&p.status)).peekable();
+    left.peek().is_some() && left.all(|p| p.status == "parked")
 }
 
 /// A plan as the supervisor sees it.
@@ -912,6 +958,13 @@ fn unwrap_entry(entry: &str) -> String {
     }
 }
 
+/// The target of the first markdown link in a cell.
+fn link_target(cell: &str) -> Option<String> {
+    let after = &cell[cell.find("](")? + 2..];
+    let target = after[..after.find(')')?].trim();
+    (!target.is_empty()).then(|| target.to_string())
+}
+
 /// A cell without markdown links (`[text](url)` becomes `text`) and backticks; every `*` stays.
 fn keep_stars(cell: &str) -> String {
     let mut out = String::new();
@@ -1043,6 +1096,8 @@ fn read_phase_table(dir: &str, body: &str) -> Result<Vec<Phase>, PlanRefusal> {
             footprint: path_list(&cell(row, "footprint")),
             wave,
             status: plain(&cell(row, "status")).to_lowercase(),
+            file: link_target(&cell(row, "title")),
+            parked: None,
         });
     }
     Ok(phases)
