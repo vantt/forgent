@@ -28,6 +28,7 @@
         { "prefix": "questions ack", "decision": "allow", "policy": "node" },
         { "prefix": "questions cancel", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "deny", "policy": "node" },
+        { "prefix": "backlog add", "decision": "allow" },
         { "prefix": "activate", "decision": "deny" },
         { "prefix": "release activate", "decision": "deny" },
         { "prefix": "release run", "decision": "deny", "policy": "native" },

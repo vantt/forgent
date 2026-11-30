@@ -241,6 +241,12 @@ pub fn project_cli_invocation(
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
         ),
+        crate::wiring::portfolio::ADD_OPERATION_ID => (
+            ContractRef::from_static("backlog.add.request", "1.0.0"),
+            Box::new(crate::wiring::portfolio::project_backlog_request(
+                args, root?, stdin,
+            )?),
+        ),
         other => {
             return Err(format!(
                 "native CLI projector has no request mapping for '{}'",

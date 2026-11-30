@@ -597,6 +597,46 @@ fn a_granted_request_runs_the_route_child_and_returns_its_line() {
 }
 
 #[test]
+fn a_shaper_head_opens_a_backlog_row_through_the_window_and_the_host_runs_it_as_that_shaper() {
+    // The host stands in as a script: it records the argv it was given and the persona its environment names (the
+    // step environment of the envelope, which is what `fgos backlog add` reads the caller's role from).
+    let served = serve_config(
+        "backlog-add",
+        "echo \"$@\" > \"$OUT/argv\"; echo \"$FGOS_HEAD_PERSONA\" > \"$OUT/persona\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            cfg.env
+                .insert("FGOS_HEAD_PERSONA".to_string(), "shaper".to_string());
+            cfg
+        },
+    );
+    let reply = ask_argv(
+        &served.socket,
+        &["backlog", "add", "--input", "/tmp/row-from-the-shaper.json"],
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert_eq!(reply["data"]["id"], "p-aaaaaaaaaa");
+    assert_eq!(
+        fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+        "backlog add --input /tmp/row-from-the-shaper.json --json"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("persona"))
+            .unwrap()
+            .trim(),
+        "shaper"
+    );
+    // The table, not the caller, decides: the same argv is the persona's own allow.
+    let verdict = can_i(&served.socket, &["backlog", "add", "--input", "-"]);
+    assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
+}
+
+#[test]
 fn a_rotation_frame_preserves_decimal_exponent_and_integer_numbers_for_the_route() {
     // The existing route wiring proof uses strings only; it cannot observe the bounded decoder's
     // arbitrary-precision number handling. Send raw JSON so the exponent reaches that decoder as written.
