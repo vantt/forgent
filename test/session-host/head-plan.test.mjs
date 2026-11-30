@@ -147,3 +147,11 @@ test('a discussion that exists only on its branch tip resolves by its full name,
   assert.throws(() => discussionOfHead(root, 'shaper', 'x', { handle: 'proj', branch: 'discussion/ds-abcdefghij-other' }), { code: 'discussion-not-found' });
   assert.throws(() => discussionOfHead(root, 'shaper', 'x', { handle: 'proj', branch: 'discussion/ds-abcdefghij-branch' }), { code: 'discussion-not-found' });
 });
+
+test('a branch discussion that does not belong to the head name is refused land-branch-not-own', () => {
+  const dir = 'ds-abcdefghij-branch-only';
+  const ports = { handle: 'proj', branch: `discussion/${dir}`, listDiscussionDirs: () => [dir], readDiscussion: () => null };
+  assert.equal(discussionOfHead('/nowhere', 'shaper', 'proj-branch-only', ports).dir, dir);
+  assert.equal(discussionOfHead('/nowhere', 'shaper', dir, ports).dir, dir);
+  assert.throws(() => discussionOfHead('/nowhere', 'shaper', 'proj-another-topic', ports), { code: 'land-branch-not-own' });
+});

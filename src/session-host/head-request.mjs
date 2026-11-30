@@ -170,7 +170,7 @@ const covered = (p, footprint) => {
 };
 
 const planOfCaller = (envelope, projectRoot, ports) => (ports.planOf ?? ((root, persona, name) => planOfHead(root, persona, name, ports.plan ?? {})))(projectRoot, personaOf(envelope), envelope.session.name);
-const discussionOfCaller = (envelope, projectRoot, ports) => (ports.discussionOf ?? ((root, persona, name) => discussionOfHead(root, persona, name, ports.discussion ?? ports.plan ?? {})))(projectRoot, personaOf(envelope), envelope.session.name);
+const discussionOfCaller = (envelope, projectRoot, ports, branch) => (ports.discussionOf ?? ((root, persona, name, onBranch) => discussionOfHead(root, persona, name, { ...(ports.discussion ?? ports.plan ?? {}), ...(onBranch === undefined ? {} : { branch: onBranch }) })))(projectRoot, personaOf(envelope), envelope.session.name, branch);
 
 function hostBinOf(envelope) {
   const hostBin = envelope.requestHostBin ?? envelope.hostBin;
@@ -301,7 +301,7 @@ async function landVerb({ args, envelope, projectRoot, id, ports }) {
     if (typeof branch !== 'string' || !REF_PATTERN.test(branch)) throw badArgs('branch must be a branch name');
     if (!lead && !shaper) throw Object.assign(new Error('only a lead lands a branch'), { code: 'land-branch-lead-only' });
     if (shaper) {
-      const discussion = await discussionOfCaller(envelope, projectRoot, ports);
+      const discussion = await discussionOfCaller(envelope, projectRoot, ports, branch);
       const ownBranch = discussionBranchOf(discussion.dir);
       if (branch !== ownBranch) {
         throw Object.assign(new Error(`branch ${JSON.stringify(branch)} is not this shaper's own discussion branch (${ownBranch})`), { code: 'land-branch-not-own' });
