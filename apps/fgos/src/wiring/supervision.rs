@@ -1179,7 +1179,55 @@ impl wake::StopSession for HostStop {
     }
 
     fn stop(&self, persona: &str, name: &str) -> Result<(), String> {
-        self.run_stop(&stop_argv(persona, name))
+        self.run_stop(&stop_argv(persona, name))?;
+        let role = if is_short_role(name) {
+            name.to_owned()
+        } else {
+            format!("head:{persona}-{name}")
+        };
+        forget_idle(&self.root, &role);
+        Ok(())
+    }
+}
+
+/// The argv of `session stop` that retires a head with reason `sleep`. The stop door takes the plan as a
+/// repo-relative path, while a record names the plan by its directory name.
+fn sleep_argv<'a>(
+    persona: &'a str,
+    name: &'a str,
+    wake_at: &'a str,
+    plan_dir: Option<&str>,
+) -> Vec<String> {
+    let mut argv: Vec<String> = [
+        "session",
+        "stop",
+        persona,
+        "--name",
+        name,
+        "--reason",
+        "sleep",
+        "--wake-at",
+        wake_at,
+    ]
+    .map(str::to_owned)
+    .into();
+    if let Some(dir) = plan_dir {
+        argv.extend(["--plan".to_owned(), format!("plans/{dir}")]);
+    }
+    argv.push("--json".to_owned());
+    argv
+}
+
+/// Drop a head's idle-since entry once it ends, so a successor never inherits the old idle timestamp.
+fn forget_idle(root: &Path, role: &str) {
+    let dir = state_dir(root, "keeper");
+    let Some(mut since) =
+        read_json(&dir.join("idle-since.json")).and_then(|v| v.as_object().cloned())
+    else {
+        return;
+    };
+    if since.remove(role).is_some() {
+        let _ = write_json(&dir, "idle-since.json", &Value::Object(since));
     }
 }
 
@@ -1193,22 +1241,10 @@ impl HostStop {
         wake_at: &str,
         plan: Option<&str>,
     ) -> Result<(), String> {
-        let mut argv = vec![
-            "session",
-            "stop",
-            persona,
-            "--name",
-            name,
-            "--reason",
-            "sleep",
-            "--wake-at",
-            wake_at,
-        ];
-        if let Some(plan) = plan {
-            argv.extend(["--plan", plan]);
-        }
-        argv.push("--json");
-        self.run_stop(&argv)
+        let argv = sleep_argv(persona, name, wake_at, plan);
+        self.run_stop(&argv.iter().map(String::as_str).collect::<Vec<_>>())?;
+        forget_idle(&self.root, &format!("head:{persona}-{name}"));
+        Ok(())
     }
 
     fn run_stop(&self, argv: &[&str]) -> Result<(), String> {
@@ -1315,31 +1351,51 @@ struct StoreOwnerInput {
 }
 
 impl sources::OwnerInput for StoreOwnerInput {
-    fn unseen(&self) -> Result<bool, sources::SourceError> {
+    fn unseen(&self) -> Result<Option<String>, sources::SourceError> {
         use fgos_questions::store::{fold, LogOpener, State};
         let failed = |e: String| sources::SourceError(format!("questions-unreadable: {e}"));
-        let Some(log) = super::questions::HostLogOpener::reader()
-            .open(&self.root)
-            .map_err(|e| failed(e.code.to_string()))?
-        else {
-            return Ok(false);
-        };
-        let events = log.read().map_err(|e| failed(e.code.to_string()))?;
         let (persona, name) = head_target(SECRETARY_ROLE).unwrap_or_default();
-        let started = read_json(
+        // A project that never ran a secretary has none to start or wake.
+        let Some(placement) = read_json(
             &self
                 .root
                 .join(".fgos/runtime/session-rotation")
                 .join(format!("{persona}-{name}"))
                 .join("placement.json"),
-        )
-        .and_then(|p| fgos_identity::text::iso_utc_secs(p["startedAt"].as_str()?))
-        .unwrap_or(0);
-        Ok(fold(&events).questions().any(|q| {
-            q.state == State::Open
-                && fgos_identity::text::iso_utc_secs(&q.asked.asked_at)
-                    .is_none_or(|asked| asked >= started)
-        }))
+        ) else {
+            return Ok(None);
+        };
+        let started = placement["startedAt"]
+            .as_str()
+            .and_then(fgos_identity::text::iso_utc_secs)
+            .unwrap_or(0);
+        let Some(log) = super::questions::HostLogOpener::reader()
+            .open(&self.root)
+            .map_err(|e| failed(e.code.to_string()))?
+        else {
+            return Ok(None);
+        };
+        let events = log.read().map_err(|e| failed(e.code.to_string()))?;
+        // The newest unseen question names the decision: a later one is a new reason to wake her.
+        Ok(fold(&events)
+            .questions()
+            .filter(|q| {
+                q.state == State::Open
+                    && !q
+                        .asked
+                        .asker
+                        .head_roles()
+                        .any(|role| role.starts_with("head:secretary"))
+                    && fgos_identity::text::iso_utc_secs(&q.asked.asked_at)
+                        .is_none_or(|asked| asked >= started)
+            })
+            .max_by_key(|q| {
+                (
+                    fgos_identity::text::iso_utc_secs(&q.asked.asked_at),
+                    q.asked.id.clone(),
+                )
+            })
+            .map(|q| q.asked.id.clone()))
     }
 }
 
@@ -4350,6 +4406,34 @@ mod tests {
             stop_argv("lead", "demo-x"),
             ["session", "stop", "lead", "--name", "demo-x", "--json"]
         );
+    }
+
+    #[test]
+    fn a_sleep_stop_names_the_plan_by_its_repo_relative_path() {
+        assert_eq!(
+            sleep_argv(
+                "lead",
+                "demo-x",
+                "2026-12-01T09:00:00Z",
+                Some("261129-0719-p")
+            ),
+            [
+                "session",
+                "stop",
+                "lead",
+                "--name",
+                "demo-x",
+                "--reason",
+                "sleep",
+                "--wake-at",
+                "2026-12-01T09:00:00Z",
+                "--plan",
+                "plans/261129-0719-p",
+                "--json"
+            ]
+        );
+        assert!(!sleep_argv("lead", "demo-x", "2026-12-01T09:00:00Z", None)
+            .contains(&"--plan".to_owned()));
     }
 
     #[test]

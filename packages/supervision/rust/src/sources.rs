@@ -81,24 +81,24 @@ impl Source for WorkflowCases {
     }
 }
 
-/// Whether the owner has input the secretary has not seen since her last start: an open owner
-/// question or unread mail to her. The wiring answers through the question store's and the
-/// mailbox's doors, never their files.
+/// The newest owner question the secretary has not seen since her last start, by id. The wiring
+/// answers through the question store's door, never its file.
 pub trait OwnerInput {
-    fn unseen(&self) -> Result<bool, SourceError>;
+    fn unseen(&self) -> Result<Option<String>, SourceError>;
 }
 
-/// The secretary's one record while owner input waits for her. No waiting: she is needed now.
+/// The secretary's one record while owner input waits for her, its step naming the newest unseen
+/// question so each new question is a new decision. No waiting: she is needed now.
 pub struct Questions<'a> {
     pub role: &'a str,
     pub input: &'a dyn OwnerInput,
 }
 impl Source for Questions<'_> {
     fn records(&self) -> Result<Vec<Record>, SourceError> {
-        Ok(if self.input.unseen()? {
+        Ok(if let Some(question) = self.input.unseen()? {
             vec![Record {
                 item: "secretary".into(),
-                step: "owner-input".into(),
+                step: format!("owner-input:{question}"),
                 waiting_on: None,
                 needs: Some(Need {
                     kind: NeedKind::Role,

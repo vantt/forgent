@@ -177,6 +177,23 @@ fn an_unseen_owner_question_record_starts_the_secretary_when_she_is_not_live() {
     assert_eq!(decide(&[record], &[])[0].action, Action::Wake);
 }
 
+#[test]
+fn a_second_new_owner_question_wakes_the_live_secretary_again() {
+    let mut first = input("owner-input:q-1");
+    first.record.item = "secretary".into();
+    first.record.needs =
+        serde_json::from_value(json!({"kind": "role", "ref": "head:secretary-miu"})).unwrap();
+    first.actor = ActorState::Live;
+    let decisions = decide(std::slice::from_ref(&first), &[]);
+    assert_eq!(decisions[0].action, Action::Wake);
+    // The same question is the same decision; a newer one is a new decision.
+    assert!(decide(std::slice::from_ref(&first), &decisions).is_empty());
+    let mut second = first.clone();
+    second.record.step = "owner-input:q-2".into();
+    let again = decide(&[second], &decisions);
+    assert_eq!((again.len(), &again[0].action), (1, &Action::Wake));
+}
+
 #[derive(Default)]
 struct Heads {
     activity: BTreeMap<String, Activity>,

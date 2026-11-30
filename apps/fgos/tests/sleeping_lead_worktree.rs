@@ -63,6 +63,11 @@ fn a_slept_lead_finds_its_committed_and_uncommitted_changes_in_its_phase_worktre
     git(&path, &["commit", "-qm", "work before sleeping"]);
     let unlanded = git(&path, &["rev-parse", "HEAD"]);
     fs::write(path.join("uncommitted.txt"), "uncommitted\n").unwrap();
+    assert_eq!(
+        git(&path, &["status", "--porcelain"]),
+        "?? uncommitted.txt",
+        "the loose file must be present and untracked before the commit that follows"
+    );
 
     // While it sleeps: another branch lands on trunk, then the supervisor cleans up delivered worktrees.
     fs::write(f.repo.join("landed.txt"), "landed\n").unwrap();
@@ -92,4 +97,53 @@ fn a_slept_lead_finds_its_committed_and_uncommitted_changes_in_its_phase_worktre
         Some(fs::canonicalize(&path).unwrap())
     );
     assert_eq!(registered(&f, &format!("{PLAN_DIR}-p04")), None);
+}
+
+/// `fgos session list` shows a head retired for sleep as `sleeping`, with the instant it wakes. The join rules are owned
+/// by `test/session-host/head-list.test.mjs`; this proves only the verb over a placement record, with a host that lists
+/// no live session.
+#[test]
+fn session_list_shows_a_slept_head_as_sleeping_with_its_wake_instant() {
+    let f = Fixture::new();
+    let lineage = f.repo.join(".fgos/runtime/session-rotation/lead-p03");
+    fs::create_dir_all(&lineage).unwrap();
+    fs::write(
+        lineage.join("placement.json"),
+        r#"{"role":"head:lead-p03","persona":"lead","gen":1,"placement":{"key":"head-lead-p03-1"},"startedAt":"2026-11-26T12:00:00Z","retiredReason":"sleep","retiredAt":"2026-11-26T13:00:00Z","wakeAt":"2026-11-27T12:00:00Z","plan":"plans/261129-0719-stop-wake-never-fire","phase":"03"}"#,
+    )
+    .unwrap();
+    let host = f.root.join("host-stub");
+    fs::write(&host, "#!/bin/sh\necho '{\"data\":{\"sessions\":[]}}'\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/fgos.mjs");
+    let out = std::process::Command::new("node")
+        .arg(entry)
+        .args(["session", "list", "--json"])
+        .current_dir(&f.repo)
+        .env("FGOS_HOST_BIN", &host)
+        // The verb runs as an unconfined caller even when the test runs inside a confined agent.
+        .env_remove("FGOS_CONFINED")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let answer: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+    let rows = answer["data"]
+        .as_array()
+        .or_else(|| answer["data"]["heads"].as_array())
+        .or_else(|| answer.as_array())
+        .unwrap_or_else(|| panic!("no head rows in {text}"));
+    let row = rows
+        .iter()
+        .find(|row| row["role"] == "head:lead-p03")
+        .unwrap_or_else(|| panic!("no row for the slept head in {text}"));
+    assert_eq!(row["state"], "sleeping", "{text}");
+    assert_eq!(row["wakeAt"], "2026-11-27T12:00:00Z", "{text}");
 }

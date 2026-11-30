@@ -369,7 +369,9 @@ pub fn sleep_orders(
         let earliest = inputs
             .iter()
             .filter_map(|i| i.record.waiting_on.as_ref()?.until.as_deref())
-            .min_by_key(|u| instant(u));
+            .filter_map(|u| Some((instant(u)?, u)))
+            .min_by_key(|(at, _)| *at)
+            .map(|(_, u)| u);
         let wake_at = match earliest {
             Some(until) => until.to_owned(),
             None => iso_utc(u64::try_from(now.saturating_add(limit)).unwrap_or(0), 0),

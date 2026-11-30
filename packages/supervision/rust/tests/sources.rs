@@ -427,16 +427,16 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_yields_no_lead_need() {
     }
 }
 
-struct Owner(Result<bool, SourceError>);
+struct Owner(Result<Option<String>, SourceError>);
 impl OwnerInput for Owner {
-    fn unseen(&self) -> Result<bool, SourceError> {
+    fn unseen(&self) -> Result<Option<String>, SourceError> {
         self.0.clone()
     }
 }
 
 #[test]
 fn unseen_owner_input_is_one_actionable_secretary_record_and_none_leaves_no_record() {
-    let unseen = Owner(Ok(true));
+    let unseen = Owner(Ok(Some("q-1".into())));
     let record = Questions {
         role: "head:secretary-miu",
         input: &unseen,
@@ -446,7 +446,7 @@ fn unseen_owner_input_is_one_actionable_secretary_record_and_none_leaves_no_reco
     assert_eq!(record.len(), 1);
     assert_eq!(
         (record[0].item.as_str(), record[0].step.as_str()),
-        ("secretary", "owner-input")
+        ("secretary", "owner-input:q-1")
     );
     assert!(record[0].waiting_on.is_none());
     let need = record[0].needs.as_ref().unwrap();
@@ -454,7 +454,7 @@ fn unseen_owner_input_is_one_actionable_secretary_record_and_none_leaves_no_reco
         (need.kind, need.reference.as_str()),
         (NeedKind::Role, "head:secretary-miu")
     );
-    let seen = Owner(Ok(false));
+    let seen = Owner(Ok(None));
     assert!(Questions {
         role: "head:secretary-miu",
         input: &seen,
