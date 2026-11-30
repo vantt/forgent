@@ -480,16 +480,19 @@ fn a_held_worktree_admin_is_waited_out_or_answered_busy(scene: &Scene) {
 
 /// A write whose publish cannot take the merge slot within its wait is refused `merge-slot-busy`, and the route puts
 /// the file back, so the next write through the same route is not refused `write-path-dirty`. Another land takes the
-/// slot only once the write has installed its content, because the write's own catch-up needs the slot first.
+/// slot only once the write has installed its content, because the write's own catch-up needs the slot first, and
+/// keeps it until the write is refused.
 fn a_write_refused_for_a_held_merge_slot_leaves_the_path_free_for_the_next_write(scene: &Scene) {
-    use std::sync::mpsc::channel;
     let before = git(&scene.project, &["rev-parse", "HEAD"]);
+    use std::sync::mpsc::channel;
     let (release_tx, release_rx) = channel::<()>();
     let (first, after_first, second) = std::thread::scope(|scope| {
         let holder = scope.spawn(move || {
             let installed = scene.project.join("docs/note.md");
+            // The catch-up needs the slot before the content is installed, so the slot can only be taken once the
+            // content is there; spin, never sleep, so the holder is in before the publish asks.
             while fs::read_to_string(&installed).unwrap_or_default() != "busy write\n" {
-                std::thread::sleep(Duration::from_millis(1));
+                std::hint::spin_loop();
             }
             let (driver, repo) = fgos_git::GitDriver::open_at(&scene.project)
                 .unwrap()

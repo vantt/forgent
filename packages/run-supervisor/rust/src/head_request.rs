@@ -2764,7 +2764,17 @@ fn run_verb(
     // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
     // `questions` checks a ref against the files of the caller's own checkout, so it keeps the recorded root; every
     // other verb works on the project's shared store.
-    let root = if words.first().is_some_and(|w| w == "questions") {
+    // A `questions` policy verb (`questions ask`) arrives as its own request verb through the head-request route,
+    // so the request names it; a forwarded argv names it after any leading global flags.
+    let verb = words.iter().find(|w| !w.to_string_lossy().starts_with('-'));
+    let routed_policy = words.first().is_some_and(|w| w == "internal")
+        && words.get(1).is_some_and(|w| w == "head-request");
+    let questions = if routed_policy {
+        request.verb.split(' ').next() == Some("questions")
+    } else {
+        verb.is_some_and(|w| w == "questions")
+    };
+    let root = if questions {
         cfg.project_root.clone()
     } else {
         shared_project_root(cfg.project_root.clone())

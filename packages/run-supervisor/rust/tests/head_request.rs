@@ -1558,7 +1558,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         let launcher = main.join("real-host.sh");
         fs::write(
             &launcher,
-            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nexec \"$REAL_HOST\" \"$@\"\n",
+            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nprintf '%s\\n' \"$@\" > \"$CWD_RECORD.argv\"\nexec \"$REAL_HOST\" \"$@\"\n",
         )
         .unwrap();
         fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1622,18 +1622,65 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         // A forwarded `questions` verb keeps the head's own checkout: its refs are checked against the files of the
         // branch the planner or shaper works on, not the main checkout's.
         if from_worktree {
-            let socket = main.join("project.sock");
-            let client = std::thread::spawn(move || ask_argv(&socket, &["questions", "list"]));
-            while !client.is_finished() {
-                server.poll(&listener);
-                std::thread::sleep(Duration::from_millis(10));
+            // A ref that exists only on the head's own branch: a draft plan directory committed there.
+            let draft = "plans/branch-only-draft";
+            fs::create_dir_all(worktree.join(draft)).unwrap();
+            fs::write(worktree.join(draft).join("plan.md"), "draft\n").unwrap();
+            for step in [
+                vec!["add", draft],
+                vec![
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "-m",
+                    "draft",
+                ],
+            ] {
+                let out = std::process::Command::new("git")
+                    .args(&step)
+                    .current_dir(&worktree)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
             }
-            client.join().unwrap();
-            assert_eq!(
-                fs::read_to_string(&cwd_record).unwrap().trim(),
-                worktree.to_str().unwrap(),
-                "a questions verb runs from the head's own worktree"
-            );
+            assert!(!served.dir.join(draft).exists(), "the ref is branch-only");
+            // `questions ask` is a policy verb: its own request verb, run by the host's head-request route.
+            let argv_frame = |argv: Value| json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv}});
+            let frames = [
+                (argv_frame(json!(["questions", "list"])), "list"),
+                (argv_frame(json!(["--json", "questions", "list"])), "list"),
+                (
+                    json!({"type": "REQUEST", "id": "r1", "verb": "questions ask",
+                        "args": {"input": {"ref": "plan:branch-only-draft"}}}),
+                    "head-request",
+                ),
+            ];
+            for (frame, host_word) in frames {
+                let socket = main.join("project.sock");
+                let sent = frame.clone();
+                let client = std::thread::spawn(move || request(&socket, &sent));
+                while !client.is_finished() {
+                    server.poll(&listener);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                client.join().unwrap();
+                assert_eq!(
+                    fs::read_to_string(&cwd_record).unwrap().trim(),
+                    worktree.to_str().unwrap(),
+                    "a questions verb runs from the head's own worktree: {frame}"
+                );
+                let seen = fs::read_to_string(main.join("host-cwd.argv")).unwrap();
+                assert!(
+                    seen.lines().any(|word| word == host_word),
+                    "the host received the questions verb: {seen:?} for {frame}"
+                );
+            }
         }
         let events =
             fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
