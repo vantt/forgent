@@ -1,9 +1,10 @@
 ---
 contract: plan-v1
 title: "Confined heads reach the write doors through the request socket"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
+base: 56cc503dac0ada20f595d19e6b0a56b537ef2d45
 footprint:
   - apps/fgos/src/routing.rs
   - apps/fgos/src/main.rs
@@ -69,38 +70,38 @@ same symptom are fixed (D2). Nobody runs a widen, a raise or a land for a head b
 
 ## Acceptance criteria
 
-1. `[core]` Inside a head, every argv whose longest prefix is a row of the table goes to the request socket in the
+1. [core] Inside a head, every argv whose longest prefix is a row of the table goes to the request socket in the
    frame that row's policy names; any other argv keeps its local route. One test walks every row of every persona and
    proves the client sends it, so a row with no route fails the build. The hand-kept verb list in
    `confined_head_call` and its doc comment are gone. Proof: `cargo test -p fgos routing` (the table-walk test in
    `apps/fgos/src/routing.rs`).
-2. `[core]` A confined lead's `fgos supervisor widen <own-plan> --phase N --path a --path b --criterion K` lands both
+2. [core] A confined lead's `fgos supervisor widen <own-plan> --phase N --path a --path b --criterion K` lands both
    paths in one commit through the socket. A widen of another plan is refused `plan-not-own`. The confined
    supervisor's widen also goes through its socket. The verb's help and schema agree that `--path` repeats. Proof:
    `cargo test -p fgos --test supervision_verbs`, `node --test test/session-host/head-request.test.mjs`,
    `node --test test/cli/subcommand-flag-drift.test.mjs`.
-3. `[core]` From a head whose cwd is a linked worktree, `supervisor raise` writes to the project's shared store and
+3. [core] From a head whose cwd is a linked worktree, `supervisor raise` writes to the project's shared store and
    returns the event id; `supervisor wake` and `queue` answer, or refuse with their own code, never `ref-invalid` on
    the case ref the door minted. Mail to the supervisor is recorded, or refused with the host's real reason, never a
    bare `host-failed`. Proof: `cargo test -p fgos-session-host --test forwarder`,
    `cargo test -p fgos-run-supervisor --test head_request`, `cargo test -p fgos-questions`.
-4. `[core]` Every head started by `fgos session start`, a lead included, is bound in Identity with its cli profile
+4. [core] Every head started by `fgos session start`, a lead included, is bound in Identity with its cli profile
    and mailbox name, without a writable mailbox bind: the mailbox hook registers the name and drains the inbox
    through the socket when `FGOS_HEAD_REQUEST_SOCKET` is set. One test proves the round trip: a lead parks a host step
    on the supervisor, the supervisor mails the result, and the lead reads it. Proof:
    `cargo test -p fgos --test mailbox_routes`.
-5. `[core]` A confined shaper's `fgos land --branch discussion/<ds-id-slug>` lands a discussion that exists only on
+5. [core] A confined shaper's `fgos land --branch discussion/<ds-id-slug>` lands a discussion that exists only on
    its branch, resolved from the branch tip by its full name. Proof: `node --test test/session-host/head-plan.test.mjs`.
-6. `[core]` When `session write` has written the file and its publish is refused as Busy, the next `session write`
+6. [core] When `session write` has written the file and its publish is refused as Busy, the next `session write`
    is not refused `write-path-dirty`. One test drives a Busy publish and a following write. Proof:
    `cargo test -p fgos --test session_write_publish`.
-7. `[core]` `docs/platform/session-host/spec.md` and `docs/platform/agent-confinement/spec.md` say that the table
+7. [core] `docs/platform/session-host/spec.md` and `docs/platform/agent-confinement/spec.md` say that the table
    decides the route and that mail goes through the socket. A changelog fragment
    `changelog.d/261130-0840-confined-heads-use-write-doors.md` names the user-visible change.
-8. `[core]` After the release with this change is activated, one live call from a real confined lead head (a widen
+8. [core] After the release with this change is activated, one live call from a real confined lead head (a widen
    with two paths) and one supervisor-to-lead mail succeed. The evidence goes in
    `plans/261130-0840-confined-heads-use-write-doors/reports/` (closing report).
-9. `[debt-ok]` The cage no longer binds `mailbox.lock` and `runtime/mailbox` writable for any persona. Gated on plan
+9. [debt-ok] The cage no longer binds `mailbox.lock` and `runtime/mailbox` writable for any persona. Gated on plan
    261124-1853 reaching `done`. If it is not done when this plan closes, this criterion is named debt on p-fuys25q5fm.
 
 ## Non-goals
