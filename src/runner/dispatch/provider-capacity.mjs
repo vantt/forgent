@@ -109,10 +109,11 @@ export function credentialStoreProblem(store) {
   }
   if (store.resumeArgs !== undefined) {
     const args = store.resumeArgs;
-    if (!Array.isArray(args) || args.length === 0 || args.some((a) => typeof a !== 'string' || a === '')) {
+    if (!Array.isArray(args) || args.length === 0 || args.some((a) => typeof a !== 'string' || !a.trim())) {
       return '"resumeArgs" must be a non-empty list of argv tokens';
     }
-    if (args.filter((a) => a.includes('{sessionId}')).length !== 1) return '"resumeArgs" must carry the {sessionId} placeholder in exactly one token';
+    const occurrences = args.reduce((n, a) => n + a.split('{sessionId}').length - 1, 0);
+    if (occurrences !== 1) return '"resumeArgs" must carry the {sessionId} placeholder in exactly one token';
   }
   return null;
 }

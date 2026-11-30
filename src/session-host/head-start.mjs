@@ -99,7 +99,7 @@ export function decideWake({ old, binding, runnerConfig, soft, sessionDir = seat
   if (!Array.isArray(storeOfBinding(binding, runnerConfig)?.resumeArgs)) return fresh('resume-unsupported');
   if (typeof old.cliSessionId !== 'string' || old.cliSessionId === '') return fresh('no-cli-session');
   let from = null;
-  try { from = old.runDir ? sessionDir(old.runDir, old.placement?.key) : null; } catch { from = null; }
+  try { from = old.runDir ? sessionDir(old.runDir) : null; } catch { from = null; }
   if (!keptTranscript(from)) return fresh('transcript-not-kept');
   return { mode: 'resume', reason: 'below-soft-same-provider', seed: { from, sessionId: old.cliSessionId } };
 }

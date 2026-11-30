@@ -4,6 +4,7 @@
 //! confined (bwrap, from the machine's backend registry), as every head is.
 #![cfg(target_os = "linux")]
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use fgos_run_supervisor::controller::launch::AttemptHost;
@@ -46,13 +47,23 @@ fn a_workdir_that_is_not_a_linked_worktree_is_refused_by_name() {
 }
 
 #[test]
-fn a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_bad_seed_is_refused_at_parse(
+fn a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_seed_of_the_wrong_shape_is_refused_at_parse(
 ) {
     hermetic(
         module_path!(),
-        "a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_bad_seed_is_refused_at_parse",
+        "a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_seed_of_the_wrong_shape_is_refused_at_parse",
         false,
         session_seed_refusals,
+    );
+}
+
+#[test]
+fn a_bad_seed_is_refused_seed_failed_so_the_caller_starts_fresh_in_the_same_call() {
+    hermetic(
+        module_path!(),
+        "a_bad_seed_is_refused_seed_failed_so_the_caller_starts_fresh_in_the_same_call",
+        false,
+        session_seed_failed,
     );
 }
 
@@ -161,31 +172,82 @@ fn session_seed_refusals() {
             "seedSession": seed,
         }))
     };
-    let run = main.join(".fgos/assignments/head-old/runs/01");
-    let kept = run.join("protected/session");
-    let refused = |seed: Value| request(seed).unwrap_err();
-    // Any path but the old run's kept session folder is refused: relative, outside the project, parent steps, a sibling folder.
-    for from in [
-        "relative".into(),
-        "/kept".into(),
-        scratch.0.join("kept"),
-        run.join("protected/session/../../../../../../x"),
-        run.join("worker-output"),
-    ] {
-        let err = refused(json!({ "from": from, "sessionId": "s" }));
-        assert!(err.contains("kept session folder"), "{from:?}: {err}");
-    }
-    // An id that could be read as a CLI flag, or that is empty, spaced, a path or too long, is refused.
-    for bad in ["", "--help", "-x", "a b", "a/b", "a=b", &"a".repeat(129)] {
-        let err = refused(json!({ "from": kept, "sessionId": bad }));
-        assert!(err.contains("seedSession.sessionId"), "{bad}: {err}");
-    }
-    assert!(request(json!("kept")).is_err());
+    let kept = main.join(".fgos/assignments/head-old/runs/01/protected/session");
+    // A seed's own shape is refused at parse: a missing field, or a value of the wrong type.
+    assert!(request(json!({ "sessionId": "sess-1" })).is_err());
+    assert!(request(json!({ "from": kept })).is_err());
+    assert!(request(json!({ "from": 7, "sessionId": "sess-1" })).is_err());
+    assert!(request(json!({ "from": kept, "sessionId": 7 })).is_err());
+    // Whether the folder is a kept transcript and the id a CLI session id is the launch's refusal
+    // (`seed-failed`), so the parse takes any string and never decides it (see `session_seed_failed`).
     let seeded = request(json!({ "from": kept, "sessionId": "sess-1" })).unwrap();
     assert_eq!(seeded.seed_session.as_ref().unwrap().session_id, "sess-1");
-    assert!(request(json!({ "from": kept, "sessionId": "A_b-9".repeat(25) })).is_ok());
     let err = launch_session(&seeded, host, None).unwrap_err();
     assert_eq!(err.code, "resume-unsupported", "{err:?}");
+}
+
+/// A seed the launch refuses is refused `seed-failed` before anything is opened, so a woken head that cannot
+/// resume starts fresh in the same `session start` call (head-start's fallback) instead of failing the start.
+fn session_seed_failed() {
+    let scratch = Scratch::new("session-seed-failed");
+    let (main, _) = repo(&scratch);
+    let (bin, _) = stub_bin(&scratch);
+    let host = AttemptHost {
+        host_bin: "/bin/true".into(),
+        payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+    };
+    let request = |seed: Value| {
+        SessionRequest::from_json(&json!({
+            "binding": { "executor": "stub", "invocation": "stub-cli", "model": "stub-model", "tier": "standard" },
+            "runnerConfig": runner(&bin),
+            "key": "head-planner-seed-failed-1",
+            "role": "head:planner-p",
+            "grant": { "writes": [] },
+            "opening": "wake",
+            "ceilingMs": 3_600_000,
+            "env": { "FGOS_HEAD_PERSONA": "planner", "FGOS_HEAD_NAME": "p", "FGOS_HEAD_GEN": "1" },
+            "projectRoot": main,
+            "seedSession": seed,
+        }))
+        .unwrap()
+    };
+    let run = main.join(".fgos/assignments/head-old/runs/01");
+    let kept = run.join("protected/session");
+    // A folder that is not the old run's kept transcript: relative, outside the project, a sibling folder, parent steps.
+    for from in [
+        PathBuf::from("relative"),
+        main.join("kept"),
+        scratch.0.join("kept"),
+        run.join("protected/session/../../../../../x"),
+        run.join("worker-output"),
+    ] {
+        let err = launch_session(
+            &request(json!({ "from": from, "sessionId": "sess-1" })),
+            host.clone(),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "seed-failed", "{from:?}: {err:?}");
+        assert!(
+            err.message.contains("kept session folder"),
+            "{from:?}: {err:?}"
+        );
+    }
+    // An id that could be read as a CLI flag, or that is empty, spaced, a path or too long, is refused too.
+    std::fs::create_dir_all(kept.join("proj")).unwrap();
+    for bad in ["", "--help", "-x", "a b", "a/b", "a=b", &"a".repeat(129)] {
+        let err = launch_session(
+            &request(json!({ "from": kept, "sessionId": bad })),
+            host.clone(),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "seed-failed", "{bad}: {err:?}");
+    }
+    // Nothing was opened: the refusal comes before the attempt directory is made, so the key is still unused.
+    assert!(!main
+        .join(".fgos/assignments/head-planner-seed-failed-1")
+        .exists());
 }
 
 /// The stub supervisor: binds the attempt, keeps the envelope and the herdr endpoint it was started with, and ends.

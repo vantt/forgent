@@ -670,11 +670,17 @@ const REMOVED_EXECUTOR_FIELDS: [(&str, &str); 12] = [
 const RIGOR_OVERRIDES_WHY: &str =
     "express per-tier models in runner.modelPolicies.<family> instead.";
 
+/// The placeholder a resume argv carries the CLI session id in. A woken head's launch replaces it
+/// (`transport_round::session_attempt::resume_args`), so the argv must carry it exactly once.
+const SESSION_ID_PLACEHOLDER: &str = "{sessionId}";
+
 /// Why `credentialStore` is not a valid declaration, or None when it is.
 pub fn credential_store_problem(store: &Value) -> Option<String> {
-    const KEYS: [&str; 4] = ["use", "homeEnv", "files", "sessionDir"];
+    const KEYS: [&str; 5] = ["use", "homeEnv", "files", "sessionDir", "resumeArgs"];
     let Some(fields) = store.as_object() else {
-        return Some("must be an object {use, homeEnv, files?, sessionDir?}".to_string());
+        return Some(
+            "must be an object {use, homeEnv, files?, sessionDir?, resumeArgs?}".to_string(),
+        );
     };
     if let Some(key) = fields.keys().find(|key| !KEYS.contains(&key.as_str())) {
         return Some(format!(
@@ -732,6 +738,30 @@ pub fn credential_store_problem(store: &Value) -> Option<String> {
             .is_some_and(|d| !js_trim(d).is_empty() && is_inside(d))
         {
             return Some("\"sessionDir\" must be a relative path without \"..\"".to_string());
+        }
+    }
+    if let Some(args) = fields.get("resumeArgs") {
+        let tokens = args.as_array().filter(|list| {
+            !list.is_empty()
+                && list.iter().all(|token| {
+                    token
+                        .as_str()
+                        .is_some_and(|token| !js_trim(token).is_empty())
+                })
+        });
+        let Some(tokens) = tokens else {
+            return Some("\"resumeArgs\" must be a non-empty list of argv tokens".to_string());
+        };
+        let occurrences: usize = tokens
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|token| token.matches(SESSION_ID_PLACEHOLDER).count())
+            .sum();
+        if occurrences != 1 {
+            return Some(
+                "\"resumeArgs\" must carry the {sessionId} placeholder in exactly one token"
+                    .to_string(),
+            );
         }
     }
     None
