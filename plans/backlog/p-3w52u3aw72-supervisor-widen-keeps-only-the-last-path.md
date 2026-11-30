@@ -1,7 +1,7 @@
 ---
 id: p-3w52u3aw72
 title: "`fgos supervisor widen` keeps only the last of several `--path` flags, so widening N paths costs N commits and N merge-slot turns (supervision, priority P2; source: head:lead-forgent-261129-0800-confin-c6b5f via coordination-help 512f36a77b0c0903, 2026-11-29)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-29

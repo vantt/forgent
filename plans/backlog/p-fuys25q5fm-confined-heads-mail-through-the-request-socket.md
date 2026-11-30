@@ -1,7 +1,7 @@
 ---
 id: p-fuys25q5fm
 title: "Confined heads write mail only through the request socket, and the cage drops its writable mailbox binds (agent-confinement, priority P1; source: plan 261129-0800-confined-heads-locks phase 6 named debt, 2026-11-29)"
-status: proposed
+status: done
 priority: P1
 area: agent-confinement
 created: 2026-11-29

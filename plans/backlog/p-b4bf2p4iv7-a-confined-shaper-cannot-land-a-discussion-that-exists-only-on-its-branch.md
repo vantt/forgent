@@ -1,7 +1,7 @@
 ---
 id: p-b4bf2p4iv7
 title: "A confined shaper's fgos land --branch discussion/<dir> resolves the discussion in the main checkout, so a new discussion that exists only on its branch is refused discussion-not-found (land, session-host, priority P1; source: shaper confined-heads-locks via Miu, 2026-11-29)"
-status: proposed
+status: done
 priority: P1
 area: land
 created: 2026-11-29

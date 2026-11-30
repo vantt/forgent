@@ -1,7 +1,7 @@
 ---
 id: p-xsanjnbe4x
 title: "A lead started as a bare worker pane cannot be reached by any supervisor door, so a lead that parks on the supervisor never gets its answer (supervision, priority high; source: supervisor wake 2026-11-28 22:48)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-28

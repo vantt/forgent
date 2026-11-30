@@ -1,7 +1,7 @@
 ---
 id: p-lerdf5mjjp
 title: "A confined head's supervisor wake and queue are refused ref-invalid on a head-window case ref (supervision, priority P2; source: owner, 2026-11-27)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-27

@@ -1,7 +1,7 @@
 ---
 id: p-uqanurjt42
 title: "A Busy refusal at publish leaves the head's written file uncommitted (session-host, priority high; source: lead:SECRETARY-CAPS review of plan 261119-1615 phase 6, 2026-11-19)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-19

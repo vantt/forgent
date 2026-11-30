@@ -27,3 +27,18 @@ So criterion 8's mail half needs a lead whose session (gate and run supervisor) 
 defensive change that re-binds an entry with no agent pid was written on branch
 `confined-heads-use-write-doors/p08-mail` (`e47bbd5467`) and is not landed: it adds a mechanism for a failure the stale
 supervisor already explains (rule RUL104). It is reconsidered only if a fresh seat shows the same shape.
+
+## Supervisor-to-lead mail after rotation: passed
+
+2026-11-30 14:12 (Asia/Saigon). The lead was rotated onto the active release as session `claude-tzel@fg-server2`.
+At its first hook it was bound with mailbox name `forgent-claude-0d`; the old seat never got a name. The supervisor
+(`forgent-claude-40`, `claude-f6jt@fg-server2`) sent the live-check mail to the lead's role
+`head:lead-forgent-261130-0840-confin-501d8`. The role resolved to this seat. `fgos mailbox inbox` from the confined
+lead listed `12c5edec59c5164a message from=forgent-claude-40 state=recorded offers=0`. The mailbox hook then drained
+it into the session on the same call (attempt 1), with body "lead:SUPERVISOR live mail check for plan 261130-0840
+criterion 8, 2026-11-30 14:12; no action needed beyond recording receipt."
+`fgos mailbox status` showed the same item as the one pending item for `forgent-claude-0d`.
+
+This confirms the cause recorded above: a seat whose gate and run supervisor started after the activation is bound
+and reachable. The re-bind change on `confined-heads-use-write-doors/p08-mail` (`e47bbd5467`) is not needed and is
+not landed.

@@ -1,7 +1,7 @@
 ---
 id: p-j34i2oxhkr
 title: "`fgos supervisor raise` from a confined head running in a linked worktree fails host-output-unreadable, because it reads the worktree's `.fgos` instead of the shared store, so a shaper cannot ask for help (supervision, priority P1; source: lead:SUPERVISOR on fg-server2, 2026-11-28)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-28

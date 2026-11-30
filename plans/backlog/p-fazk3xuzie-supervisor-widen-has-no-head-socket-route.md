@@ -1,7 +1,7 @@
 ---
 id: p-fazk3xuzie
 title: "`fgos supervisor widen` answers allow for a lead but has no head-socket route, so from a confined lead it fails lock-acquire-unavailable and the supervisor must run it (supervision, priority P2; source: head:supervisor-forgent from plan 261128-2236 closing report, 2026-11-29)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-29

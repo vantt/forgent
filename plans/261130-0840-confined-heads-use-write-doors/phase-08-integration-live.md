@@ -1,6 +1,6 @@
 # Phase 8 — Integration, release and live check
 
-Parked: live widen passed (reports/lead-261130-1340-live-check.md); the mail half needs this lead rotated onto the activated release (its gate and run supervisor still run sha256:02d807bba6f5). After rotation: read that report, ask the supervisor to send the live-check mail, read it with `fgos mailbox inbox`, write the closing report; lifts: supervisor (session rotate)
+Done: widen and mail live checks passed; closing report reports/lead-261130-1410-closing.md.
 
 Criterion 8 and the full gate. Capability: `code:test`.
 

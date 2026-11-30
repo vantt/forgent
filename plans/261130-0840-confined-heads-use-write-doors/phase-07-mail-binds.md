@@ -1,6 +1,6 @@
 # Phase 7 — Drop writable mailbox binds (gated)
 
-Parked: plan 261124-1853 (confinement to Rust) is draft; this phase edits its footprint and runs only after it is `done` (D3, its rule R6); lifts: plans/261124-1853-confinement-to-rust
+Withdrawn: plan 261124-1853 was still draft when phase 8 closed; criterion 9 is named debt on p-fuys25q5fm (reports/lead-261130-1410-closing.md).
 
 Criterion 9 `[debt-ok]`, decision D3. Capability: `code:implement`.
 
