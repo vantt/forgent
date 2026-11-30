@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "c3db18c4d7fb453c8ac49d1229118968f61054723910a8053fa3e147d1af2120",
+  "payloadDigest": "7e86faaa2fcef28df5876cf93c27c53b2ed49387790ae0209392246dd2275e86",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -69,7 +69,7 @@
     ".agents/skills/fgos-run/SKILL.md": "356cbd5d469b5eb0ca845b51a15d3921197f57214889357f5452b75afed48d14",
     ".agents/skills/fgos-secretary/SKILL.md": "1e470cebbcaa3e55216c58caf6ec71c18d1fb70212236a1616529a1e3b2a0032",
     ".agents/skills/fgos-shaping/SKILL.md": "cb862c513cef9ca92a043e51029200463bd51d32f5a13e7524457258496dd65c",
-    ".agents/skills/fgos-supervisor/SKILL.md": "1393a2a7c031a2d019bb228de801db10fd8f6b1ec251b1633e1eb229f8fe0ac8",
+    ".agents/skills/fgos-supervisor/SKILL.md": "adce24b39d48b8381d02f2d47a3754c7c68f41712326ae606078df0f97621dce",
     ".agents/skills/handoff/SKILL.md": "124ace4391416aa9f713f9f86a0c0f752123fcdd32d9e653855c62947bacf0ee",
     ".agents/skills/instruction-audit/SKILL.md": "2c8ba60e43c05eed60cb270ace1ffa114fbd872dc0dd500a6b606a10d33ad43b",
     ".agents/skills/instruction-audit/references/lane-prompts.md": "adac8362adbb7eb04c163fbcf3cdb16aa566e61a6f4a6a9351c07d4fc4d08d52",
@@ -273,7 +273,7 @@
     "core/skills/fgos-run/SKILL.md": "78b4c8e2d66e6eb835c4b11b102db6017e330daeaa298ad6cceb5f018fa8d4d3",
     "core/skills/fgos-secretary/SKILL.md": "c3566d3c2381a5423e4119f1251e507590ae4b533ecaabf849c8bb346e171b93",
     "core/skills/fgos-shaping/SKILL.md": "c21bc05285fb630e7e0e590eb7cd1715eb2f6080c7eba7473262639cb861ca53",
-    "core/skills/fgos-supervisor/SKILL.md": "e24e83cf040a4cbef3fd6b043866a60beb91d18ad85c7b9d6b2af37832ba3eaf",
+    "core/skills/fgos-supervisor/SKILL.md": "d1069b21f565636813044f307b99a165a52d1e3b2e6786b2e47af87c9e90b77c",
     "core/skills/handoff/SKILL.md": "343de2c43cdcb3f01106a91c5b26953655450bafe2822d2a90a6e33561694a6a",
     "core/skills/instruction-audit/SKILL.md": "345626a156e701f24d0d2361ff71148529fa3d7df03be29045327d9d11fef856",
     "core/skills/instruction-audit/references/lane-prompts.md": "7768d7562c9d45d2c40fb5602ed542c7711df2d31978351c1751f801ac6de112",
