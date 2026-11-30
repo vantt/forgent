@@ -755,7 +755,9 @@ impl HostPortfolio {
             }
         }
         let dir = plan.dir.clone();
-        portfolio::attach_parked(plan, &|file| texts.get(&format!("plans/{dir}/{file}")).cloned());
+        portfolio::attach_parked(plan, &|file| {
+            texts.get(&format!("plans/{dir}/{file}")).cloned()
+        });
     }
 
     fn done(plans: &[Plan]) -> Vec<String> {
@@ -4295,11 +4297,19 @@ mod tests {
 
     // The host reader owns reading each parked phase file at the trunk tip; the verb's JSON depends on it.
     #[test]
-    fn the_host_plan_reader_attaches_the_park_reason_and_lifter_of_a_parked_phase_from_the_trunk_tip() {
+    fn the_host_plan_reader_attaches_the_park_reason_and_lifter_of_a_parked_phase_from_the_trunk_tip(
+    ) {
         let root = scratch_root("parked-reader");
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")
-                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
                 .args(args)
                 .current_dir(&root)
                 .output()

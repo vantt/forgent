@@ -205,7 +205,11 @@ pub fn attach_parked(plan: &mut Plan, read: &dyn Fn(&str) -> Option<String>) {
 
 /// A plan whose phases not `done`/`withdrawn` are all `parked`: nothing to run until a lifter acts.
 pub fn all_parked(plan: &Plan) -> bool {
-    let mut left = plan.phases.iter().filter(|p| !is_ended(&p.status)).peekable();
+    let mut left = plan
+        .phases
+        .iter()
+        .filter(|p| !is_ended(&p.status))
+        .peekable();
     left.peek().is_some() && left.all(|p| p.status == "parked")
 }
 
