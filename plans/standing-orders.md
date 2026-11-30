@@ -2,6 +2,15 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-11-30 11:20: no new plans; finish the running ones, two at a time
+
+Owner order, given in the secretary's chat.
+
+1. **Open no new plan and admit no draft plan** until the running plans below are done. Infrastructure that keeps blocking (land, widen, merge-slot, write doors) makes every added lane slower, so more lanes is not faster.
+2. **At most 2 plans run at once.** First `261130-0840-confined-heads-use-write-doors`, and beside it `261127-1003-h2-step2-core-write-door` (one phase left, different files). Then, one at a time and in this order: `261117-0833-standardize-invocation-and-account-config`, `261129-0719-stop-wake-never-fire`, `261130-0940-any-agent-row-and-planner-claim`. A later plan starts only when an earlier one is done, or when the supervisor confirms it shares no file or door with the one running.
+3. **Done means landed, checked live, and nothing half-done left on main.**
+4. **A plan marked `running` with no live lead is set to `draft`** so the running count is true. This includes `261018-0914`, `261020-1757`, `261020-2014`, `261023-1649`, `261106-1216`, `261114-2051`. The program board `261017-1313` is a board, not a plan; the supervisor judges it.
+
 ## 2026-11-30: there is no owner hold on any plan, discussion or backlog row
 
 The owner confirmed that no "owner hold" exists. An earlier secretary report (261128-1630, section Wait) wrongly listed one (component authority and its nine rows, plans 261125-1125, 261125-2137, 261124-1026, 261124-1853, 261127-1247) and the supervisor relied on it. That list is void: those plans take their normal place in the order (November first, 261130-0840 first of all). From now on a plan or row is held only when the owner's own order says so in this file, with its date.
