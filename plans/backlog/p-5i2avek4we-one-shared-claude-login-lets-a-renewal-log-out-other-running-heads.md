@@ -2,7 +2,7 @@
 id: p-5i2avek4we
 title: "One shared claude login (tetcu) lets a renewal in one pane log out the other running heads (runner; source: owner and supervisor, 2026-11-24 22:24)"
 status: proposed
-priority: P2
+priority: P1
 area: runner
 created: 2026-11-24
 ---
@@ -24,3 +24,5 @@ Also found: a confined session shows no account in `/status`, so the owner canno
 # Notes
 
 Related: a unit of plan 0837 hung 35 minutes with no sign of progress until its deadline cut it; there is no heartbeat or progress read for a running unit. Not recorded as a separate row yet.
+
+Repeat 2026-11-29 23:25-23:43, proving the hypothesis on a second account. Help event `2e7c53e77bf4fd22` was raised by a head and routed to the secretary. Every confined claude head on account `van.tran` lost its login at once ("Login expired"). Their confined copies of `.credentials.json` now hold an empty access token. The store `~/.fgos/private/claude-van.tran` still holds the token that expired at 23:27, and no renewal was ever written back to it. Likely cause: several heads refreshed the same rotating refresh token from separate copies, and every head but the winner wiped its own. lead:SUPERVISOR rotated 6 heads. All 9 live confined heads now share account `tetcu`, which expires 2026-11-30 15:07, so the same failure can repeat then. Raised to P1 for that reason. `van.tran` needs an owner re-login.
