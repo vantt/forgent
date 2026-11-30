@@ -1,7 +1,7 @@
 ---
 phase: 12
 title: "Live proofs: mucdong at a low tier, its quarantine, agy writer"
-status: ready
+status: done
 capability: code:test
 ---
 

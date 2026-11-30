@@ -1,0 +1,98 @@
+# phase 12 probes run by lead:SUPERVISOR 2026-11-30 13:36 +07, release sha256:1aa76b93e3c8
+## 1. fgos dispatch explain --for classify
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-11-30T06:36:28.023Z",
+  "data_hash": "89797bde5ecb098cbd6e2723a9c484cc6f42c954044dc4dafcf559881440272a",
+  "data": {
+    "ask": {
+      "capability": "classify",
+      "rigor": null,
+      "session": {
+        "herdrPresent": true
+      }
+    },
+    "family": "gemini",
+    "executor": {
+      "id": "gemini",
+      "source": "tierFallback.standard"
+    },
+    "invocation": "agy-herdr-bwrap",
+    "credentialStore": {
+      "use": "agy",
+      "homeEnv": "HOME",
+      "files": [
+        ".gemini/antigravity-cli/antigravity-oauth-token",
+        ".gemini/antigravity-cli/settings.json",
+        ".gemini/antigravity-cli/installation_id",
+        ".gemini/antigravity-cli/jetski_state.pbtxt",
+        ".gemini/antigravity-cli/cache/onboarding.json"
+      ],
+      "source": "declared"
+    },
+    "transport": "herdr",
+    "tier": {
+      "value": "standard",
+      "source": "defaults.tier",
+      "definition": "standard: follows an existing plan, many steps; self-check: is there a plan with detailed instructions?",
+      "recommendation": null,
+      "loweredFrom": null,
+      "maxTier": {
+        "value": "frontier",
+        "source": "maxTier",
+exit=0
+## 2. fgos dispatch inspect --provider-capacity
+          "tetnu": {
+            "accountId": "tetnu",
+            "label": "tetnu",
+            "quarantine": {
+              "quarantinedAt": "2026-11-26T17:21:05.494Z"
+            "quarantine": null,
+            "quarantine": null,
+      "gemini": {
+          "tetnu": {
+            "accountId": "tetnu",
+            "label": "tetnu",
+            "quarantine": {
+              "quarantinedAt": "2026-11-30T06:08:58.272Z",
+            "quarantine": null,
+            "quarantine": null,
+## 3. harness probe mucdong
+fgos: no account "mucdong" for provider "gemini" in runner.llmAccounts (~/.fgos/private/accounts.yaml)
+exit=0
+## 3b. harness probe, pool gemini-lite (mucdong lives in pool gemini-lite, not gemini)
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-11-30T06:36:32.141Z",
+  "data_hash": "eb78a9957ddf38faa717b0e36bba0e5bdfcc4eb81a40dc0678783581f454a5e8",
+  "data": {
+    "provider": "gemini-lite",
+    "accountId": "mucdong",
+    "verdict": "nothing-to-probe",
+    "results": []
+  }
+}
+exit=0
+## 2b. mucdong quarantine: quota-limit until 2026-11-30T07:09:07Z (resetKnown false); tetnu quarantined until 07:08:58Z; both 'no probe exists for this credential layout' at 06:25Z
+## 4. direct probe with --record (mucdong quarantined)
+    "accountId": "mucdong",
+    "verdict": "nothing-to-probe",
+    "results": [
+      {
+        "leg": "direct",
+        "cli": "agy",
+        "store": "/home/vantt/.agy-homes/mucdong",
+        "model": null,
+        "modelSource": "invocation-default",
+        "outcome": "no-probe",
+        "reason": null,
+        "providerSignal": null,
+        "exitCode": null,
+        "evidence": "no probe exists for this credential layout",
+        "elapsedMs": 0
+      }
+    ],
+    "recorded": true
+  }
+}
+exit=0
