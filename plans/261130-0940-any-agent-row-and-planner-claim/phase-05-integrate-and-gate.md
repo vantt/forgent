@@ -1,7 +1,5 @@
 # Phase 5: Integrate and gate
 
-Parked: waits for phase 4, parked on a release activation; lifts: supervisor
-
 Capability: `code:test`. Wave 4, after phases 1-4.
 
 ## Inputs

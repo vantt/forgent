@@ -1,7 +1,5 @@
 # Phase 4: Doctrine: spec, skills, changelog
 
-Parked: the pre-commit doc check reads verbs from the activated release, which predates phase 3, so `fgos backlog` text is refused (`unknown-verb`); the checked edits wait uncommitted in worktree 261130-0940-any-agent-row-and-planner-claim-p04r; lifts: supervisor
-
 Decisions: D1-D8. Capability: `code:implement`. Wave 3, after phases 2 and 3 are merged.
 
 ## Inputs

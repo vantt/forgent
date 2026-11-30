@@ -1,7 +1,7 @@
 ---
 id: p-w2ixr4lyqh
 title: "Write the plan claim (host) when a settled discussion starts its planner, not only at execution, so another machine does not plan or admit the same topic (supervision, priority medium; source: owner chat 2026-11-27 15:49 via lead of plan 261127-1535)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-28
