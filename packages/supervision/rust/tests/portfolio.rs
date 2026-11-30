@@ -2,9 +2,68 @@ use std::fs;
 use std::path::PathBuf;
 
 use fgos_supervision::portfolio::{
-    active_overlaps, admissible, admitted_text, collisions, footprint_problem, head_name, name_tag,
-    order, read_plan, running_overlaps, supervisor_name, widened_text, Plan,
+    active_overlaps, admissible, admitted_text, claimed_discussion_text, collisions,
+    footprint_problem, head_name, name_tag, order, planner_claim, read_plan, running_overlaps,
+    supervisor_name, widened_text, Plan, PlannerClaim,
 };
+
+const SETTLED: &str = "---\nid: ds-aaaaaaaaaa\ntitle: \"d\"\nstatus: settled # keep inline\nsource:\n  - p-aaaaaaaaaa\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n## Body\n\nKeep this body.\n";
+
+#[test]
+fn a_claim_adds_planner_and_host_and_keeps_the_marker_status_and_body_byte_for_byte() {
+    for newline in ["\n", "\r\n"] {
+        let original = SETTLED.replace('\n', newline);
+        let edited = claimed_discussion_text(&original, "head:planner-d", "fg-box-abc123").unwrap();
+        assert!(edited.contains("status: settled # keep inline"));
+        assert!(edited.contains("planner: head:planner-d"));
+        assert!(edited.contains("host: fg-box-abc123"));
+        let body_start = original.find("discussion: settled").unwrap();
+        assert!(
+            edited.ends_with(&original[body_start..]),
+            "marker and body untouched: {edited:?}"
+        );
+        assert_eq!(
+            planner_claim(&edited, "head:planner-d", "fg-box-abc123"),
+            PlannerClaim::Ours
+        );
+    }
+}
+
+#[test]
+fn a_claim_of_a_discussion_that_is_not_settled_is_refused() {
+    let draft = SETTLED.replace("status: settled", "status: open");
+    assert_eq!(
+        claimed_discussion_text(&draft, "head:planner-d", "fg-box-abc123").unwrap_err(),
+        "discussion-not-settled"
+    );
+}
+
+#[test]
+fn a_planner_start_claims_an_unheld_discussion_keeps_its_own_and_never_takes_another_machines_or_planners(
+) {
+    let held = |host: &str, planner: &str| {
+        SETTLED.replace(
+            "created: 2026-11-28\n",
+            &format!("created: 2026-11-28\nplanner: {planner}\nhost: {host}\n"),
+        )
+    };
+    assert_eq!(
+        planner_claim(SETTLED, "head:planner-d", "m1"),
+        PlannerClaim::Claim
+    );
+    assert_eq!(
+        planner_claim(&held("m1", "head:planner-d"), "head:planner-d", "m1"),
+        PlannerClaim::Ours
+    );
+    assert_eq!(
+        planner_claim(&held("m2", "head:planner-d"), "head:planner-d", "m1"),
+        PlannerClaim::Refused("held-other-machine:m2".into())
+    );
+    assert_eq!(
+        planner_claim(&held("m1", "head:planner-gone"), "head:planner-d", "m1"),
+        PlannerClaim::Refused("held-claimed:head:planner-gone".into())
+    );
+}
 
 fn plan(
     dir: &str,

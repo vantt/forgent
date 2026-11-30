@@ -524,6 +524,84 @@ pub fn admitted_text(text: &str, role: &str, base: &str, machine: &str) -> Resul
     ))
 }
 
+/// What a planner start finds in a settled discussion's frontmatter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlannerClaim {
+    /// No machine holds the discussion: write `planner` and `host`.
+    Claim,
+    /// This machine and this planner name already hold it (a restart or a rotation successor): commit nothing.
+    Ours,
+    /// Refused, by code: `held-other-machine:<host>` or `held-claimed:<planner>`.
+    Refused(String),
+}
+
+fn discussion_frontmatter(text: &str) -> Result<Vec<(String, Value)>, String> {
+    let (front, _) = split_frontmatter(text).ok_or("discussion-frontmatter-missing")?;
+    let doc = parse(front.as_bytes(), Profile::Tool, "DISCUSSION.md").map_err(|e| e.to_string())?;
+    match doc.value() {
+        Value::Map(entries) => Ok(entries.clone()),
+        _ => Err("discussion-frontmatter-missing".to_owned()),
+    }
+}
+
+fn scalar_of(entries: &[(String, Value)], key: &str) -> Option<String> {
+    entries.iter().find_map(|(k, v)| match v {
+        Value::Str(s) if k == key && !s.is_empty() => Some(s.clone()),
+        _ => None,
+    })
+}
+
+/// Decides a planner start from the discussion text. `machine` is this machine's Identity id and `planner` the
+/// head name. A discussion with no `host` is claimable; one whose `host` is this machine is ours only for the same
+/// planner name (a gone planner's claim is raised, never taken over); another machine's claim is refused.
+pub fn planner_claim(text: &str, planner: &str, machine: &str) -> PlannerClaim {
+    let entries = match discussion_frontmatter(text) {
+        Ok(entries) => entries,
+        Err(code) => return PlannerClaim::Refused(code),
+    };
+    match scalar_of(&entries, "host") {
+        None => PlannerClaim::Claim,
+        Some(host) if host != machine => {
+            PlannerClaim::Refused(format!("held-other-machine:{host}"))
+        }
+        Some(_) => match scalar_of(&entries, "planner") {
+            Some(held) if held == planner => PlannerClaim::Ours,
+            Some(held) => PlannerClaim::Refused(format!("held-claimed:{held}")),
+            None => PlannerClaim::Claim,
+        },
+    }
+}
+
+/// Writes `planner` and `host` into a settled discussion's frontmatter through the YAML document door, keeping
+/// `status`, the `discussion:` marker, the body and every other byte. A discussion that is not `settled` is refused.
+pub fn claimed_discussion_text(text: &str, planner: &str, machine: &str) -> Result<String, String> {
+    let (front, _) = split_frontmatter(text).ok_or("discussion-frontmatter-missing")?;
+    let mut doc =
+        parse(front.as_bytes(), Profile::Tool, "DISCUSSION.md").map_err(|e| e.to_string())?;
+    let Value::Map(entries) = doc.value() else {
+        return Err("discussion-frontmatter-missing".to_owned());
+    };
+    if scalar_of(entries, "status").as_deref() != Some("settled") {
+        return Err("discussion-not-settled".to_owned());
+    }
+    for (key, value) in [("planner", planner), ("host", machine)] {
+        doc.set(
+            &[Segment::Key(key.to_owned())],
+            Value::Str(value.to_owned()),
+            CommentLoss::Refuse,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let start = text.find('\n').ok_or("discussion-frontmatter-missing")? + 1;
+    let edited = String::from_utf8(doc.to_bytes()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{}{}{}",
+        &text[..start],
+        edited,
+        &text[start + front.len()..]
+    ))
+}
+
 /// Widens a plan's footprint by one or more paths for a numbered acceptance criterion.
 /// Edits both the frontmatter footprint (through the YAML document door) and the phase
 /// row's footprint cell, keeping every other byte of `plan.md`.

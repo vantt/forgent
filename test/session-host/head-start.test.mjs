@@ -34,14 +34,15 @@ function scratch() {
   return root;
 }
 
-function fakes({ live = false, record = null, fronted = 'fronted', launchFails = null } = {}) {
-  const calls = { launch: [], front: [], ensure: [] };
+function fakes({ live = false, record = null, fronted = 'fronted', launchFails = null, claimRefusal = null } = {}) {
+  const calls = { launch: [], front: [], ensure: [], claim: [] };
   const host = {
     front: (placement) => { calls.front.push(placement); return fronted === 'fronted' ? { result: 'fronted' } : { result: 'unsupported', code: 'host-unsupported-here' }; },
   };
   const ports = {
     host,
     identity: () => (live ? { live, record } : { live }),
+    claimPlanner: (asked) => { calls.claim.push(asked); return claimRefusal ? Promise.reject(new HeadStartError(claimRefusal, 'held')) : { claim: 'claimed' }; },
     pin: ({ persona }) => ({ name: persona, text: PERSONA_TEXT }),
     handoff: () => null,
     ensureWorktree: (wanted) => { calls.ensure.push(wanted); return { path: wanted.path }; },
@@ -520,6 +521,29 @@ test('placeHead launches a head and leaves the holder check and the placement re
   assert.equal(calls.front.length, 0, 'a live holder is not fronted: the successor starts beside it');
   assert.equal(readHeadPlacement(lineageDirOf(projectRoot, 'planner', 'probe')), null, 'the caller records where the head lives');
   await assert.rejects(placeHead({ persona: 'Bad', name: 'x', projectRoot }, ports), { code: 'bad-persona' });
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+});
+
+test('a planner claims its discussion before it is placed, a refused claim places nothing, and a shaper claims nothing', async () => {
+  const projectRoot = scratch();
+  const claimed = fakes();
+  await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, claimed.ports);
+  assert.deepEqual(claimed.calls.claim, [{ projectRoot, discussionDir: 'ds-aaaaaaaaaa-probe', planner: 'head:planner-probe' }]);
+  assert.equal(claimed.calls.launch.length, 1);
+
+  for (const code of ['held-other-machine:fg-other', 'held-claimed:head:planner-gone']) {
+    const refusedRoot = scratch();
+    const refused = fakes({ claimRefusal: code });
+    await assert.rejects(startHeadSession({ persona: 'planner', name: 'probe', projectRoot: refusedRoot }, refused.ports), (err) => err instanceof HeadStartError && err.code === code);
+    assert.equal(refused.calls.launch.length, 0, 'no planner is launched');
+    assert.equal(refused.calls.ensure.length, 0);
+    assert.equal(readHeadPlacement(lineageDirOf(refusedRoot, 'planner', 'probe')), null, 'no placement is recorded');
+    fs.rmSync(refusedRoot, { recursive: true, force: true });
+  }
+
+  const shaper = fakes({ claimRefusal: 'held-other-machine:fg-other' });
+  await startHeadSession({ persona: 'shaper', name: 'probe', projectRoot }, shaper.ports);
+  assert.equal(shaper.calls.claim.length, 0);
   fs.rmSync(projectRoot, { recursive: true, force: true });
 });
 
