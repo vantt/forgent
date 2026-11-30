@@ -28,8 +28,8 @@ use fgos_execution_engine::assignment_runner::seat::{
 use fgos_execution_engine::assignment_runner::RunnerConfigError;
 use fgos_execution_engine::confinement::request::Launch;
 use fgos_execution_engine::transport_round::session_attempt::{
-    launch_session_attempt, mint_attempt_id, AttemptDriver, Bound, HeadGrant, Lease, SessionLaunch,
-    SessionLaunchError, SessionPlacement, SessionSeat,
+    launch_session_attempt, mint_attempt_id, resume_args, seed_private_home, AttemptDriver, Bound,
+    HeadGrant, Lease, SessionLaunch, SessionLaunchError, SessionPlacement, SessionSeat, SessionSeed,
 };
 use fgos_run_supervisor::controller::error::DispatchError;
 use fgos_run_supervisor::controller::launch::{
@@ -58,6 +58,8 @@ pub struct SessionRequest {
     pub display: Option<Value>,
     /// `opts.providerCapacityRuntimeDir`: the account store the lease is taken from (the machine's own when absent).
     pub runtime_dir: Option<PathBuf>,
+    /// A woken head's kept transcript: copied into the new private home, and the executor's `resumeArgs` appended.
+    pub seed_session: Option<SessionSeed>,
 }
 
 fn text(request: &Value, key: &str) -> Result<String, String> {
@@ -90,7 +92,8 @@ fn optional<'v>(request: &'v Value, key: &str) -> Option<&'v Value> {
 impl SessionRequest {
     /// The request as the `launch-session` op receives it; anything outside it is refused by name.
     pub fn from_json(request: &Value) -> Result<Self, String> {
-        const KNOWN: [&str; 13] = [
+        const KNOWN: [&str; 14] = [
+            "seedSession",
             "binding",
             "runnerConfig",
             "key",
@@ -210,6 +213,26 @@ impl SessionRequest {
             }
             Some(_) => return Err("opts must be an object".into()),
         };
+        let seed_session = match optional(request, "seedSession") {
+            None => None,
+            Some(Value::Object(seed)) => {
+                let from = seed
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .filter(|from| Path::new(from).is_absolute())
+                    .ok_or("seedSession.from must be an absolute path")?;
+                let session_id = seed
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .ok_or("seedSession.sessionId must be a non-empty string")?;
+                Some(SessionSeed {
+                    from: PathBuf::from(from),
+                    session_id: session_id.to_string(),
+                })
+            }
+            Some(_) => return Err("seedSession must be an object or null".into()),
+        };
         Ok(Self {
             binding,
             runner_config,
@@ -224,6 +247,7 @@ impl SessionRequest {
             beside,
             display,
             runtime_dir,
+            seed_session,
         })
     }
 
@@ -265,14 +289,35 @@ struct SessionSeatPorts<'a> {
     route: Option<Arc<dyn PaneRoute>>,
     host: SystemHost,
     endpoint_env: RefCell<Map<String, Value>>,
+    /// The kept transcript the launch being prepared resumes, set by `prepare_seat` from the seat.
+    seed: RefCell<Option<SessionSeed>>,
+}
+
+fn seed_refusal(error: SessionLaunchError) -> RunnerConfigError {
+    RunnerConfigError::coded(error.message, &error.code)
 }
 
 impl SeatPorts for SessionSeatPorts<'_> {
     fn resolve_command(&self, ask: &CommandAsk<'_>) -> Result<Value, RunnerConfigError> {
-        self.exec.resolve_command(ask)
+        let mut resolved = self.exec.resolve_command(ask)?;
+        if let Some(seed) = self.seed.borrow().as_ref() {
+            let store = resolved.get("credentialStore").cloned().unwrap_or(Value::Null);
+            let extra = resume_args(&store, &seed.session_id).map_err(seed_refusal)?;
+            // The terminal argv is rebuilt from the template when there is one, so both carry the resume.
+            for key in ["args", "argsTemplate"] {
+                if let Some(Value::Array(args)) = resolved.get_mut(key) {
+                    args.extend(extra.iter().map(|arg| json!(arg)));
+                }
+            }
+        }
+        Ok(resolved)
     }
     fn prepare_confinement(&self, request: &Value) -> Result<Launch, RunnerConfigError> {
-        self.exec.prepare_confinement(request)
+        let launch = self.exec.prepare_confinement(request)?;
+        if let Some(seed) = self.seed.borrow().as_ref() {
+            seed_private_home(&launch.finalization_descriptor, seed).map_err(seed_refusal)?;
+        }
+        Ok(launch)
     }
     fn prepare_pane(
         &self,
@@ -335,6 +380,7 @@ impl<'a> HostSessionDriver<'a> {
                 route,
                 host: SystemHost::new(),
                 endpoint_env: RefCell::new(Map::new()),
+                seed: RefCell::new(None),
             },
             request,
             cfg: with_default_executor(&request.runner_config),
@@ -476,6 +522,7 @@ impl AttemptDriver for HostSessionDriver<'_> {
     }
 
     fn prepare_seat(&mut self, seat: &SessionSeat) -> Result<(), SessionLaunchError> {
+        *self.seat_ports.seed.borrow_mut() = seat.seed.clone();
         let attempt = self.attempt.as_mut().ok_or_else(not_opened)?;
         let root = &self.request.project_root;
         let settings = self.exec.launch_settings(root).map_err(refusal)?;
@@ -663,6 +710,7 @@ pub fn launch_session(
             beside: request.beside.as_deref(),
             display: request.display.clone(),
             attempt_id: &attempt_id,
+            seed: request.seed_session.clone(),
         },
     )
 }

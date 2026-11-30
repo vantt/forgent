@@ -45,6 +45,48 @@ fn a_workdir_that_is_not_a_linked_worktree_is_refused_by_name() {
     );
 }
 
+#[test]
+fn a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_bad_seed_is_refused_at_parse(
+) {
+    hermetic(
+        module_path!(),
+        "a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_bad_seed_is_refused_at_parse",
+        false,
+        session_seed_refusals,
+    );
+}
+
+fn session_seed_refusals() {
+    let scratch = Scratch::new("session-seed");
+    let (main, _) = repo(&scratch);
+    let (bin, _) = stub_bin(&scratch);
+    let host = AttemptHost {
+        host_bin: "/bin/true".into(),
+        payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+    };
+    let request = |seed: Value| {
+        SessionRequest::from_json(&json!({
+            "binding": { "executor": "stub", "invocation": "stub-cli", "model": "stub-model", "tier": "standard" },
+            "runnerConfig": runner(&bin),
+            "key": "head-planner-seed-1",
+            "role": "head:planner-p",
+            "grant": { "writes": [] },
+            "opening": "wake",
+            "ceilingMs": 3_600_000,
+            "env": { "FGOS_HEAD_PERSONA": "planner", "FGOS_HEAD_NAME": "p", "FGOS_HEAD_GEN": "1" },
+            "projectRoot": main,
+            "seedSession": seed,
+        }))
+    };
+    assert!(request(json!({ "from": "relative", "sessionId": "s" })).is_err());
+    assert!(request(json!({ "from": "/kept", "sessionId": "" })).is_err());
+    assert!(request(json!("kept")).is_err());
+    let seeded = request(json!({ "from": scratch.0.join("kept"), "sessionId": "sess-1" })).unwrap();
+    assert_eq!(seeded.seed_session.as_ref().unwrap().session_id, "sess-1");
+    let err = launch_session(&seeded, host, None).unwrap_err();
+    assert_eq!(err.code, "resume-unsupported", "{err:?}");
+}
+
 /// The stub supervisor: binds the attempt, keeps the envelope and the herdr endpoint it was started with, and ends.
 fn binding_supervisor(scratch: &Scratch) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;

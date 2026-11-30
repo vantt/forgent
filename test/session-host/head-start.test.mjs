@@ -679,3 +679,106 @@ test('a project without .fgos/installation gets no link in the shaper worktree',
   assert.equal(fs.existsSync(path.join(p.worktree, '.fgos', 'installation')), false);
   cleanupProject(p);
 });
+
+// ---- wake: a slept head resumes its kept transcript, or starts fresh with the handoff -----------------
+
+const WAKE_STORE = { use: 'alpha', homeEnv: 'ALPHA_HOME', files: ['login'], sessionDir: 'projects', resumeArgs: ['--resume', '{sessionId}'] };
+const wakeConfig = (store = WAKE_STORE) => ({ executors: { alpha: { kind: 'agent', invocations: [{ id: 'alpha-cli', credentialStore: store }] } } });
+
+/** A slept planner lineage with a kept transcript, and the fakes a wake start runs on; `sleep` overrides fields of the slept record. */
+function slept({ sleep = {}, store = WAKE_STORE, keep = true, resumeHeld = true, launchFailsOnce = null } = {}) {
+  const projectRoot = scratch();
+  const kept = path.join(projectRoot, 'kept-session');
+  if (keep) {
+    fs.mkdirSync(path.join(kept, 'proj'), { recursive: true });
+    fs.writeFileSync(path.join(kept, 'proj', 's.jsonl'), 'x\n');
+  }
+  const dir = lineageDirOf(projectRoot, 'planner', 'probe');
+  fs.mkdirSync(dir, { recursive: true });
+  const record = {
+    role: 'head:planner-probe', gen: 1, placement: { host: 'terminal', key: 'cmd_old' }, runDir: '/run/old', persona: 'planner', startedAt: '2026-11-29T00:00:00Z',
+    retiredAt: '2026-11-29T01:00:00Z', retiredReason: 'sleep', wakeAt: '2026-11-29T02:00:00Z', plan: 'plans/261129-0719-demo', phase: 3,
+    contextFraction: 0.1, cliSessionId: 'sess-1', provider: 'alpha', ...sleep,
+  };
+  fs.writeFileSync(path.join(dir, 'placement.json'), `${JSON.stringify(record)}\n`);
+  const { calls, ports } = fakes();
+  const held = [];
+  Object.assign(ports, {
+    runnerConfig: () => wakeConfig(store),
+    bind: ({ key }) => ({ executor: 'alpha', invocation: 'alpha-cli', key }),
+    sessionRotation: () => ({ soft: 0.4, personas: {} }),
+    sessionDir: () => (keep ? kept : null),
+    handoff: () => ({ path: '/handoff.md' }),
+    resumeHeld: (ask) => { held.push(ask.key); return resumeHeld; },
+  });
+  {
+    // A real launch opens the attempt directory of its key, which is what makes the next start take the next generation.
+    const launch = ports.launch;
+    let first = launchFailsOnce !== null;
+    ports.launch = (request) => {
+      fs.mkdirSync(path.join(fgosDirFromRoot(projectRoot), 'assignments', request.key), { recursive: true });
+      if (first && request.seedSession) { first = false; throw Object.assign(new Error('copy failed'), { code: launchFailsOnce }); }
+      return launch(request);
+    };
+  }
+  return { projectRoot, kept, dir, calls, ports };
+}
+
+test('a head slept below soft on the same provider wakes with a seeded launch and a wake line, and records the choice', async () => {
+  const { projectRoot, kept, dir, calls, ports } = slept();
+  const out = await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
+  assert.deepEqual(out.wake, { mode: 'resume', reason: 'below-soft-same-provider' });
+  assert.equal(calls.launch.length, 1);
+  assert.deepEqual(calls.launch[0].seedSession, { from: kept, sessionId: 'sess-1' });
+  assert.match(calls.launch[0].opening, /re-read plans\/261129-0719-demo\/plan\.md and run `git worktree list`\. Reuse the worktree 261129-0719-demo-p03/);
+  const record = readHeadPlacement(dir);
+  assert.deepEqual(record.wake, { mode: 'resume', reason: 'below-soft-same-provider' });
+  assert.equal(record.provider, 'alpha');
+});
+
+for (const [why, reason, setup] of [
+  ['the context was at or above soft', 'context-above-soft', { sleep: { contextFraction: 0.4 } }],
+  ['the context was never measured', 'context-unmeasured', { sleep: { contextFraction: null } }],
+  ['the provider changed', 'provider-changed', { sleep: { provider: 'beta' } }],
+  ['the slept record names no provider', 'provider-unknown', { sleep: { provider: null } }],
+  ['the executor declares no resumeArgs', 'resume-unsupported', { store: { use: 'alpha', homeEnv: 'ALPHA_HOME', files: ['login'], sessionDir: 'projects' } }],
+  ['the old CLI session id is unknown', 'no-cli-session', { sleep: { cliSessionId: null } }],
+  ['no transcript was kept', 'transcript-not-kept', { keep: false }],
+]) {
+  test(`a wake starts fresh with the handoff when ${why}`, async () => {
+    const { projectRoot, dir, calls, ports } = slept(setup);
+    const out = await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
+    assert.deepEqual(out.wake, { mode: 'fresh', reason });
+    assert.equal(calls.launch.length, 1);
+    assert.equal(calls.launch[0].seedSession, undefined);
+    assert.match(calls.launch[0].opening, /"kind":"handoff","path":"\/handoff\.md"/, 'the fresh opening carries the handoff');
+    assert.deepEqual(readHeadPlacement(dir).wake, { mode: 'fresh', reason });
+  });
+}
+
+test('a resume the CLI refuses ends in a fresh start with the handoff in the same call', async () => {
+  const { projectRoot, dir, calls, ports } = slept({ resumeHeld: false });
+  const out = await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
+  assert.deepEqual(out.wake, { mode: 'fresh', reason: 'resume-refused' });
+  assert.equal(calls.launch.length, 2, 'the refused resume, then the fresh start');
+  assert.ok(calls.launch[0].seedSession);
+  assert.equal(calls.launch[1].seedSession, undefined);
+  assert.match(calls.launch[1].opening, /"kind":"handoff"/);
+  assert.notEqual(calls.launch[0].key, calls.launch[1].key, 'the fresh start takes the next generation');
+  assert.deepEqual(readHeadPlacement(dir).wake, { mode: 'fresh', reason: 'resume-refused' });
+});
+
+test('a failed transcript copy falls back to a fresh start with resume-refused', async () => {
+  const { projectRoot, calls, ports } = slept({ launchFailsOnce: 'seed-failed' });
+  const out = await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
+  assert.deepEqual(out.wake, { mode: 'fresh', reason: 'resume-refused' });
+  assert.equal(calls.launch.length, 1);
+  assert.equal(calls.launch[0].seedSession, undefined);
+});
+
+test('a start after a plain retirement, not a sleep, records no wake', async () => {
+  const { projectRoot, calls, ports } = slept({ sleep: { retiredReason: 'manual' } });
+  const out = await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
+  assert.equal(out.wake, undefined);
+  assert.equal(calls.launch[0].seedSession, undefined);
+});

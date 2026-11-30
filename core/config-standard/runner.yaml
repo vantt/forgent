@@ -39,6 +39,7 @@ runner:
             use: claude
             homeEnv: CLAUDE_CONFIG_DIR
             sessionDir: projects
+            resumeArgs: ["--resume", "{sessionId}"]
             files: [".credentials.json"]
           env:
             CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1"
@@ -53,6 +54,7 @@ runner:
             use: claude
             homeEnv: CLAUDE_CONFIG_DIR
             sessionDir: projects
+            resumeArgs: ["--resume", "{sessionId}"]
             files: [".credentials.json"]
           env:
             CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1"
@@ -75,6 +77,7 @@ runner:
             use: claude
             homeEnv: CLAUDE_CONFIG_DIR
             sessionDir: projects
+            resumeArgs: ["--resume", "{sessionId}"]
             files: [".credentials.json"]
           env:
             CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1"
