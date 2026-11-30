@@ -704,6 +704,19 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 return Some(window_call(cli_args, FGOS_FRAME, stdin));
             }
             permissions::Policy::Node | permissions::Policy::Native => {
+                // The table denies a flag among the verb words too; the client keeps such a call local.
+                let verb_words = rule
+                    .prefix
+                    .iter()
+                    .filter(|w| !permissions::is_long_flag(w))
+                    .count();
+                if words
+                    .iter()
+                    .take(verb_words)
+                    .any(|w| permissions::is_long_flag(w))
+                {
+                    return None;
+                }
                 let frame = rule.prefix.join(" ");
                 BUILT_FRAMES.iter().copied().find(|built| *built == frame)?
             }
@@ -1375,6 +1388,9 @@ mod confined_tests {
         for argv in [
             vec!["mailbox", "send", "--to", "head:supervisor-x", "hello"],
             vec!["mailbox", "inbox"],
+            vec!["mailbox", "inbox", "--claim"],
+            vec!["questions", "show", "q1"],
+            vec!["session", "list"],
         ] {
             let os: Vec<OsString> = argv.iter().map(OsString::from).collect();
             assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
@@ -1528,6 +1544,8 @@ mod confined_tests {
     #[test]
     fn a_flag_before_the_verb_words_keeps_the_local_route() {
         assert!(confined(&["--json", "land", "x"]).is_none());
+        assert!(confined(&["supervisor", "--json", "done"]).is_none());
+        assert!(confined(&["worktree", "--json", "create", "../w"]).is_none());
     }
 
     #[test]
