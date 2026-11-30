@@ -161,9 +161,6 @@ pub trait EndDeadPorts {
     fn dead(&self, record: &Value) -> bool;
     /// Stop the one unit through its manager: `SIGTERM` (`kill` false), then `SIGKILL` (`kill` true).
     fn stop_unit(&mut self, unit: &str, kill: bool) -> Result<(), String>;
-    /// Whether the process of `record` shares this process's network namespace, so the kernel's socket table read
-    /// here is the one it binds in. `false` when either namespace cannot be read.
-    fn same_net_namespace(&self, record: &Value) -> bool;
     /// Signal exactly one binding record (the gate, or a live supervisor), `SIGTERM` (`kill` false) or `SIGKILL` (`kill` true), only if that
     /// exact process (pid and start identity) still runs. A gate that is gone, or is no longer that process, is
     /// nothing of ours to reach and answers `Ok`.
@@ -337,15 +334,6 @@ impl EndDeadPorts for SystemEndDead {
         crate::adopt::adopt_one(run_dir, &args).line(run_dir)
     }
 
-    fn same_net_namespace(&self, record: &Value) -> bool {
-        let Some(pid) = fgos_process::facts::Record::from_json(record).pid else {
-            return false;
-        };
-        let ours = std::fs::read_link("/proc/self/ns/net");
-        let theirs = std::fs::read_link(format!("/proc/{}/ns/net", pid.0));
-        matches!((ours, theirs), (Ok(a), Ok(b)) if a == b)
-    }
-
     fn bound_sockets(&self) -> Option<std::collections::BTreeSet<String>> {
         fgos_process::facts::bound_unix_socket_paths()
     }
@@ -441,14 +429,6 @@ fn prove_cause(
                     ),
                 ));
             };
-            // The kernel's unix-socket table lists only the reader's own network namespace.
-            if !ports.same_net_namespace(&binding["supervisor"]) {
-                return Err(refused(
-                    cause.name(),
-                    "socket-table-unavailable",
-                    "the supervisor is not in this network namespace (or a namespace cannot be read), so its sockets are not in the table read here",
-                ));
-            }
             let Some(bound) = ports.bound_sockets() else {
                 return Err(refused(
                     cause.name(),
@@ -868,8 +848,6 @@ mod tests {
         file_ages: std::collections::BTreeMap<String, u64>,
         /// A live supervisor judged dead once this many ms were slept (the stop took it down); `None` keeps it alive.
         supervisor_alive_until_slept_ms: Option<u64>,
-        /// Whether the supervisor shares the reader's network namespace.
-        same_net_ns: bool,
         /// One entry per call the decision made, in order: "stop", "term", "kill-unit", "kill", "sleep", "adopt".
         events: Vec<String>,
     }
@@ -887,7 +865,6 @@ mod tests {
                 bound: Some(std::collections::BTreeSet::new()),
                 file_ages: std::collections::BTreeMap::new(),
                 supervisor_alive_until_slept_ms: None,
-                same_net_ns: true,
                 events: Vec::new(),
             }
         }
@@ -955,10 +932,6 @@ mod tests {
             self.events.push("adopt".to_string());
             self.adopted += 1;
             json!({ "v": 1, "attemptDir": "…", "state": "closed" })
-        }
-
-        fn same_net_namespace(&self, _record: &Value) -> bool {
-            self.same_net_ns
         }
 
         fn bound_sockets(&self) -> Option<std::collections::BTreeSet<String>> {
@@ -1222,18 +1195,6 @@ mod tests {
         assert_eq!(answer["refused"]["cause"], json!("request-socket-unbound"));
         assert!(ports.events.contains(&"kill-supervisor".to_string()));
         assert_eq!(ports.adopted, 0);
-    }
-
-    #[test]
-    fn a_supervisor_in_another_network_namespace_judges_no_socket_unbound() {
-        let dir = live_with_socket("other-netns");
-        let mut ports = FakePorts::new(false, 0);
-        ports.same_net_ns = false;
-        ports.file_ages.insert("envelope.json".into(), u64::MAX);
-        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
-        assert_eq!(answer["refused"]["code"], json!("socket-table-unavailable"));
-        assert_eq!(answer["refused"]["cause"], json!("request-socket-unbound"));
-        assert_nothing_signalled(&ports);
     }
 
     #[test]
