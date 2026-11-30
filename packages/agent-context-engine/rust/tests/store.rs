@@ -10,7 +10,7 @@ use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::store::{
     check_repository, compile_repository, read_corpus, EmbedderChoice, Nearest, RuleIndex,
-    SearchPaths, StorePaths,
+    nearest_rows, row_thresholds, RowSearchPaths, SearchPaths, StorePaths,
 };
 use fgos_agent_context_engine::when_keys::NoLiveValues;
 use tempfile::TempDir;
@@ -622,4 +622,62 @@ fn the_profile_declares_the_refusal_threshold() {
         fgos_agent_context_engine::store::refuse_threshold(&profile).unwrap(),
         0.93
     );
+}
+
+// --- the backlog-row near-duplicate search
+
+fn row_text(id: &str, status: &str, body: &str) -> String {
+    format!("---\nid: {id}\ntitle: Row {id}\nstatus: {status}\n---\n\n{body}\n")
+}
+
+fn row_repo(rows: &[(&str, &str, &str)]) -> (Repo, Vec<(String, String)>) {
+    let repo = Repo::new();
+    let mut open = Vec::new();
+    for (id, status, body) in rows {
+        let path = format!("plans/backlog/{id}.md");
+        repo.write(&path, &row_text(id, status, body));
+        if !matches!(*status, "done" | "dropped") {
+            open.push((id.to_string(), path));
+        }
+    }
+    (repo, open)
+}
+
+fn row_paths(repo: &Repo, embedder: EmbedderChoice) -> RowSearchPaths {
+    RowSearchPaths {
+        repo_root: repo.root().to_path_buf(),
+        rule_profile: Path::new(env!("CARGO_MANIFEST_DIR")).join("../pkm/profile.yaml"),
+        dir: repo.db_dir.path().join("rows"),
+        model_dir: repo.db_dir.path().join("models"),
+        embedder,
+    }
+}
+
+#[test]
+fn a_near_open_row_is_returned_first_and_a_closed_row_never() {
+    let (repo, open) = row_repo(&[
+        ("P1", "proposed", PIN),
+        ("P2", "proposed", UNRELATED),
+        ("P3", "done", PIN),
+        ("P4", "dropped", PIN),
+        ("P5", "proposed", PIN),
+    ]);
+    let paths = row_paths(&repo, EmbedderChoice::Fake);
+    let others: Vec<(String, String)> = open.into_iter().filter(|(id, _)| id != "P5").collect();
+    let hits = nearest_rows(&paths, "plans/backlog/P5.md", &others).unwrap();
+    let (refuse, advise) = row_thresholds(&paths.rule_profile).unwrap();
+    assert_eq!((refuse, advise), (0.93, 0.84));
+    assert_eq!(hits[0].id, "P1");
+    assert!(hits[0].score >= refuse, "{}", hits[0].score);
+    assert!(hits
+        .iter()
+        .all(|h| h.id != "P3" && h.id != "P4" && h.id != "P5"));
+}
+
+#[test]
+fn without_the_embedding_model_the_row_search_is_unavailable_with_its_reason() {
+    let (repo, open) = row_repo(&[("P1", "proposed", PIN), ("P2", "proposed", PIN)]);
+    let paths = row_paths(&repo, EmbedderChoice::Model);
+    let err = nearest_rows(&paths, "plans/backlog/P2.md", &open[..1]).unwrap_err();
+    assert!(err.0.contains("embedding model"), "{}", err.0);
 }
