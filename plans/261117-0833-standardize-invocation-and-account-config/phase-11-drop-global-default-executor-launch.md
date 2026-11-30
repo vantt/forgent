@@ -1,7 +1,7 @@
 ---
 phase: 11
 title: "Drop the global default executor's launch fields on fg-server2"
-status: ready
+status: done
 capability: execute
 ---
 
