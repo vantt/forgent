@@ -1534,13 +1534,13 @@
    "name": "validate: a credentialStore that is not an object is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":"pi","confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" must be an object {use, homeEnv, files?, sessionDir?}."}}
+   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" must be an object {use, homeEnv, files?, sessionDir?, resumeArgs?}."}}
   },
   {
    "name": "validate: a credentialStore with an unknown key is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_DIR","extra":1},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir)."}}
+   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir, resumeArgs)."}}
   },
   {
    "name": "validate: a credentialStore with no confinement backend is refused",
@@ -1553,6 +1553,12 @@
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","confinement":{"backend":"bwrap"},"invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_DIR"}}]}}},
    "expect": {"ok":true}
+  },
+  {
+   "name": "validate: a resume argv without the {sessionId} placeholder is refused by name",
+   "fact": "validate",
+   "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"],"resumeArgs":["--resume"]},"confinement":{"backend":"bwrap"}}]}}},
+   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.claude invocations[0]) \"credentialStore\" \"resumeArgs\" must carry the {sessionId} placeholder in exactly one token."}}
   },
   {
    "name": "validate: a prefer that names an unregistered executor is refused",

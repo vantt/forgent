@@ -120,6 +120,92 @@ pub fn requirement_of(grant: &HeadGrant) -> Value {
 
 pub use fgos_execution::seat_session::head_of;
 
+/// A kept transcript a woken head resumes: the folder it was kept in and the CLI session id to resume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSeed {
+    pub from: PathBuf,
+    pub session_id: String,
+}
+
+/// The argv a resume appends: the executor's `credentialStore.resumeArgs` with `{sessionId}` replaced. An executor
+/// that declares none never resumes, so the launch is refused `resume-unsupported` and the caller starts fresh.
+pub fn resume_args(
+    credential_store: &Value,
+    session_id: &str,
+) -> Result<Vec<String>, SessionLaunchError> {
+    let unsupported = |why: &str| SessionLaunchError::new("resume-unsupported", why);
+    let tokens = credential_store
+        .get("resumeArgs")
+        .and_then(Value::as_array)
+        .filter(|tokens| !tokens.is_empty())
+        .ok_or_else(|| unsupported("the executor declares no credentialStore.resumeArgs"))?;
+    tokens
+        .iter()
+        .map(|token| {
+            token
+                .as_str()
+                .map(|token| token.replace("{sessionId}", session_id))
+                .ok_or_else(|| unsupported("credentialStore.resumeArgs must list strings"))
+        })
+        .collect()
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        // A link in a kept transcript is never followed: only the files and folders the CLI wrote are copied.
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies the kept transcript into the session folder of the launch's private home (the `private-home` resource of
+/// the finalization descriptor), before the CLI starts. A home that names no session folder, or a copy that
+/// fails, is refused `seed-failed`: the caller then starts fresh with the handoff.
+pub fn seed_private_home(
+    finalization_descriptor: &Value,
+    seed: &SessionSeed,
+) -> Result<(), SessionLaunchError> {
+    let failed = |why: String| SessionLaunchError::new("seed-failed", why);
+    let home = finalization_descriptor
+        .get("resources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|res| {
+            res.get("resourceId").and_then(Value::as_str) == Some("private-home")
+                && res.get("sessionDir").and_then(Value::as_str).is_some()
+        })
+        .ok_or_else(|| failed("the launch's private home names no session folder".into()))?;
+    let root = home
+        .get("pathRef")
+        .or_else(|| home.get("path"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| failed("the launch's private home has no path".into()))?;
+    let dir = home
+        .get("sessionDir")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if Path::new(dir).is_absolute() || dir.split(['/', '\\']).any(|part| part == "..") {
+        return Err(failed(format!(
+            "session folder {dir} must be relative without parent steps"
+        )));
+    }
+    copy_tree(&seed.from, &Path::new(root).join(dir)).map_err(|e| {
+        failed(format!(
+            "the kept transcript {} was not copied into the new home: {e}",
+            seed.from.display()
+        ))
+    })
+}
+
 /// What the account lease answered.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lease {
@@ -156,6 +242,8 @@ pub struct SessionSeat {
     pub beside: Option<String>,
     pub dispatch_batch_key: String,
     pub launch_env: std::collections::BTreeMap<String, String>,
+    /// The kept transcript this launch resumes (a woken head), or none.
+    pub seed: Option<SessionSeed>,
 }
 
 /// The steps the assignment runner owns, in the order this module calls them. A driver keeps the attempt it
@@ -200,6 +288,7 @@ pub struct SessionLaunch<'a> {
     pub display: Option<Value>,
     /// `cmd_<ms>_<8 hex>`, minted by the caller's clock and entropy.
     pub attempt_id: &'a str,
+    pub seed: Option<SessionSeed>,
 }
 
 /// Where a started session lives.
@@ -312,6 +401,7 @@ pub fn launch_session_attempt(
             beside: launch.beside.map(String::from),
             dispatch_batch_key: launch.beside.unwrap_or(launch.attempt_id).into(),
             launch_env,
+            seed: launch.seed.clone(),
         })?;
         let bound = driver.start_and_bind()?;
         if bound.state != "bound" {

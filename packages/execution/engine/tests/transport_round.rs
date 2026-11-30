@@ -474,7 +474,88 @@ fn launch<'a>(
         beside: None,
         display: None,
         attempt_id: "cmd_1_aabbccdd",
+        seed: None,
     }
+}
+
+#[test]
+fn a_resumed_launch_hands_its_seed_to_the_seat_and_a_fresh_one_hands_none() {
+    let dir = scratch("session-seed");
+    let grant = HeadGrant::default();
+    let seed = SessionSeed {
+        from: dir.join("kept"),
+        session_id: "abc-123".into(),
+    };
+    let mut driver = Driver::default();
+    let mut with_seed = launch(&dir, &grant, BTreeMap::new());
+    with_seed.seed = Some(seed.clone());
+    launch_session_attempt(&mut driver, &with_seed).unwrap();
+    assert_eq!(driver.seat.unwrap().seed, Some(seed));
+    let mut fresh = Driver::default();
+    let dir = scratch("session-noseed");
+    launch_session_attempt(&mut fresh, &launch(&dir, &grant, BTreeMap::new())).unwrap();
+    assert_eq!(fresh.seat.unwrap().seed, None);
+}
+
+#[test]
+fn resume_args_replace_the_session_id_and_an_executor_without_them_never_resumes() {
+    let store = json!({"use": "claude", "homeEnv": "X", "resumeArgs": ["--resume", "{sessionId}"]});
+    assert_eq!(
+        resume_args(&store, "abc-123").unwrap(),
+        ["--resume", "abc-123"]
+    );
+    let none = json!({"use": "codex", "homeEnv": "X"});
+    assert_eq!(
+        resume_args(&none, "abc").unwrap_err().code,
+        "resume-unsupported"
+    );
+    assert_eq!(
+        resume_args(&Value::Null, "abc").unwrap_err().code,
+        "resume-unsupported"
+    );
+}
+
+#[test]
+fn a_kept_transcript_is_copied_into_the_private_homes_session_folder_and_a_bad_home_is_refused() {
+    let dir = scratch("session-seed-copy");
+    let kept = dir.join("kept");
+    std::fs::create_dir_all(kept.join("proj")).unwrap();
+    std::fs::write(kept.join("proj/s.jsonl"), "line\n").unwrap();
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let seed = SessionSeed {
+        from: kept,
+        session_id: "abc".into(),
+    };
+    let descriptor = json!({"resources": [
+        {"resourceId": "private-home", "pathRef": home.to_string_lossy(), "sessionDir": "projects"}
+    ]});
+    seed_private_home(&descriptor, &seed).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(home.join("projects/proj/s.jsonl")).unwrap(),
+        "line\n"
+    );
+    let no_dir =
+        json!({"resources": [{"resourceId": "private-home", "pathRef": home.to_string_lossy()}]});
+    assert_eq!(
+        seed_private_home(&no_dir, &seed).unwrap_err().code,
+        "seed-failed"
+    );
+    let escaping = json!({"resources": [
+        {"resourceId": "private-home", "pathRef": home.to_string_lossy(), "sessionDir": "../out"}
+    ]});
+    assert_eq!(
+        seed_private_home(&escaping, &seed).unwrap_err().code,
+        "seed-failed"
+    );
+    let missing = SessionSeed {
+        from: dir.join("absent"),
+        session_id: "abc".into(),
+    };
+    assert_eq!(
+        seed_private_home(&descriptor, &missing).unwrap_err().code,
+        "seed-failed"
+    );
 }
 
 #[test]

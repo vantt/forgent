@@ -4,6 +4,7 @@
 //! confined (bwrap, from the machine's backend registry), as every head is.
 #![cfg(target_os = "linux")]
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use fgos_run_supervisor::controller::launch::AttemptHost;
@@ -43,6 +44,210 @@ fn a_workdir_that_is_not_a_linked_worktree_is_refused_by_name() {
         false,
         session_refuse_unlinked_workdir,
     );
+}
+
+#[test]
+fn a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_seed_of_the_wrong_shape_is_refused_at_parse(
+) {
+    hermetic(
+        module_path!(),
+        "a_seeded_launch_for_an_executor_without_resume_args_is_refused_by_name_and_a_seed_of_the_wrong_shape_is_refused_at_parse",
+        false,
+        session_seed_refusals,
+    );
+}
+
+#[test]
+fn a_bad_seed_is_refused_seed_failed_so_the_caller_starts_fresh_in_the_same_call() {
+    hermetic(
+        module_path!(),
+        "a_bad_seed_is_refused_seed_failed_so_the_caller_starts_fresh_in_the_same_call",
+        false,
+        session_seed_failed,
+    );
+}
+
+#[test]
+fn a_seeded_launch_appends_the_resume_args_as_one_argv_element_and_copies_the_kept_transcript_into_the_new_home(
+) {
+    hermetic(
+        module_path!(),
+        "a_seeded_launch_appends_the_resume_args_as_one_argv_element_and_copies_the_kept_transcript_into_the_new_home",
+        true,
+        session_seeded_launch,
+    );
+}
+
+fn session_seeded_launch() {
+    let scratch = Scratch::new("session-seeded");
+    let (main, _) = repo(&scratch);
+    let (bin, _) = stub_bin(&scratch);
+    let host_bin = binding_supervisor(&scratch);
+    let kept = main.join(".fgos/assignments/head-old/runs/01/protected/session");
+    std::fs::create_dir_all(kept.join("proj")).unwrap();
+    std::fs::write(kept.join("proj/s.jsonl"), "kept turn\n").unwrap();
+    let mut config = runner(&bin);
+    let invocation = &mut config["executors"]["stub"]["invocations"][0];
+    invocation["credentialStore"] = json!({
+        "use": "stub", "homeEnv": "STUB_HOME", "sessionDir": "projects",
+        "resumeArgs": ["--resume", "{sessionId}"],
+    });
+    // A session id with a space-free token is one argv element; the substitution never splits it.
+    let request = SessionRequest::from_json(&json!({
+        "binding": { "executor": "stub", "invocation": "stub-cli", "model": "stub-model", "tier": "standard" },
+        "runnerConfig": config,
+        "key": "head-planner-seeded-1",
+        "role": "head:planner-p",
+        "grant": { "writes": [] },
+        "opening": "wake",
+        "ceilingMs": 3_600_000,
+        "env": { "FGOS_HEAD_PERSONA": "planner", "FGOS_HEAD_NAME": "p", "FGOS_HEAD_GEN": "2" },
+        "projectRoot": main,
+        "seedSession": { "from": kept, "sessionId": "sess-1_a" },
+    }))
+    .unwrap();
+    let placed = launch_session(
+        &request,
+        AttemptHost {
+            host_bin: host_bin.to_string_lossy().into(),
+            payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+        },
+        Some(Arc::new(FakeRoute(Arc::new(Mutex::new(Seen::default()))))),
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+
+    let envelope = read(&main.join(".fgos/assignments/head-planner-seeded-1/seen-envelope.json"));
+    let args: Vec<&str> = envelope["launch"]["args"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{envelope}"))
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let at = args
+        .windows(2)
+        .position(|pair| pair == ["--resume", "sess-1_a"])
+        .unwrap_or_else(|| panic!("resume args missing from {args:?}"));
+    assert_eq!(args.len(), at + 2, "the resume args come last: {args:?}");
+
+    // The kept transcript is in the new home's session folder before the CLI starts.
+    let finalization = std::fs::read_dir(placed.run_dir.join("protected/confinement-finalization"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let descriptor = read(&finalization);
+    let home = descriptor["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|res| res["resourceId"] == "private-home")
+        .unwrap_or_else(|| panic!("{descriptor}"));
+    let root = home["pathRef"].as_str().or(home["path"].as_str()).unwrap();
+    let copied = std::path::Path::new(root)
+        .join(home["sessionDir"].as_str().unwrap())
+        .join("proj/s.jsonl");
+    assert_eq!(std::fs::read_to_string(copied).unwrap(), "kept turn\n");
+}
+
+fn session_seed_refusals() {
+    let scratch = Scratch::new("session-seed");
+    let (main, _) = repo(&scratch);
+    let (bin, _) = stub_bin(&scratch);
+    let host = AttemptHost {
+        host_bin: "/bin/true".into(),
+        payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+    };
+    let request = |seed: Value| {
+        SessionRequest::from_json(&json!({
+            "binding": { "executor": "stub", "invocation": "stub-cli", "model": "stub-model", "tier": "standard" },
+            "runnerConfig": runner(&bin),
+            "key": "head-planner-seed-1",
+            "role": "head:planner-p",
+            "grant": { "writes": [] },
+            "opening": "wake",
+            "ceilingMs": 3_600_000,
+            "env": { "FGOS_HEAD_PERSONA": "planner", "FGOS_HEAD_NAME": "p", "FGOS_HEAD_GEN": "1" },
+            "projectRoot": main,
+            "seedSession": seed,
+        }))
+    };
+    let kept = main.join(".fgos/assignments/head-old/runs/01/protected/session");
+    // A seed's own shape is refused at parse: a missing field, or a value of the wrong type.
+    assert!(request(json!({ "sessionId": "sess-1" })).is_err());
+    assert!(request(json!({ "from": kept })).is_err());
+    assert!(request(json!({ "from": 7, "sessionId": "sess-1" })).is_err());
+    assert!(request(json!({ "from": kept, "sessionId": 7 })).is_err());
+    // Whether the folder is a kept transcript and the id a CLI session id is the launch's refusal
+    // (`seed-failed`), so the parse takes any string and never decides it (see `session_seed_failed`).
+    let seeded = request(json!({ "from": kept, "sessionId": "sess-1" })).unwrap();
+    assert_eq!(seeded.seed_session.as_ref().unwrap().session_id, "sess-1");
+    let err = launch_session(&seeded, host, None).unwrap_err();
+    assert_eq!(err.code, "resume-unsupported", "{err:?}");
+}
+
+/// A seed the launch refuses is refused `seed-failed` before anything is opened, so a woken head that cannot
+/// resume starts fresh in the same `session start` call (head-start's fallback) instead of failing the start.
+fn session_seed_failed() {
+    let scratch = Scratch::new("session-seed-failed");
+    let (main, _) = repo(&scratch);
+    let (bin, _) = stub_bin(&scratch);
+    let host = AttemptHost {
+        host_bin: "/bin/true".into(),
+        payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
+    };
+    let request = |seed: Value| {
+        SessionRequest::from_json(&json!({
+            "binding": { "executor": "stub", "invocation": "stub-cli", "model": "stub-model", "tier": "standard" },
+            "runnerConfig": runner(&bin),
+            "key": "head-planner-seed-failed-1",
+            "role": "head:planner-p",
+            "grant": { "writes": [] },
+            "opening": "wake",
+            "ceilingMs": 3_600_000,
+            "env": { "FGOS_HEAD_PERSONA": "planner", "FGOS_HEAD_NAME": "p", "FGOS_HEAD_GEN": "1" },
+            "projectRoot": main,
+            "seedSession": seed,
+        }))
+        .unwrap()
+    };
+    let run = main.join(".fgos/assignments/head-old/runs/01");
+    let kept = run.join("protected/session");
+    // A folder that is not the old run's kept transcript: relative, outside the project, a sibling folder, parent steps.
+    for from in [
+        PathBuf::from("relative"),
+        main.join("kept"),
+        scratch.0.join("kept"),
+        run.join("protected/session/../../../../../x"),
+        run.join("worker-output"),
+    ] {
+        let err = launch_session(
+            &request(json!({ "from": from, "sessionId": "sess-1" })),
+            host.clone(),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "seed-failed", "{from:?}: {err:?}");
+        assert!(
+            err.message.contains("kept session folder"),
+            "{from:?}: {err:?}"
+        );
+    }
+    // An id that could be read as a CLI flag, or that is empty, spaced, a path or too long, is refused too.
+    std::fs::create_dir_all(kept.join("proj")).unwrap();
+    for bad in ["", "--help", "-x", "a b", "a/b", "a=b", &"a".repeat(129)] {
+        let err = launch_session(
+            &request(json!({ "from": kept, "sessionId": bad })),
+            host.clone(),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "seed-failed", "{bad}: {err:?}");
+    }
+    // Nothing was opened: the refusal comes before the attempt directory is made, so the key is still unused.
+    assert!(!main
+        .join(".fgos/assignments/head-planner-seed-failed-1")
+        .exists());
 }
 
 /// The stub supervisor: binds the attempt, keeps the envelope and the herdr endpoint it was started with, and ends.

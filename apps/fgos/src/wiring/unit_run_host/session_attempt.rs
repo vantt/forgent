@@ -28,8 +28,9 @@ use fgos_execution_engine::assignment_runner::seat::{
 use fgos_execution_engine::assignment_runner::RunnerConfigError;
 use fgos_execution_engine::confinement::request::Launch;
 use fgos_execution_engine::transport_round::session_attempt::{
-    launch_session_attempt, mint_attempt_id, AttemptDriver, Bound, HeadGrant, Lease, SessionLaunch,
-    SessionLaunchError, SessionPlacement, SessionSeat,
+    launch_session_attempt, mint_attempt_id, resume_args, seed_private_home, AttemptDriver, Bound,
+    HeadGrant, Lease, SessionLaunch, SessionLaunchError, SessionPlacement, SessionSeat,
+    SessionSeed,
 };
 use fgos_run_supervisor::controller::error::DispatchError;
 use fgos_run_supervisor::controller::launch::{
@@ -58,6 +59,8 @@ pub struct SessionRequest {
     pub display: Option<Value>,
     /// `opts.providerCapacityRuntimeDir`: the account store the lease is taken from (the machine's own when absent).
     pub runtime_dir: Option<PathBuf>,
+    /// A woken head's kept transcript: copied into the new private home, and the executor's `resumeArgs` appended.
+    pub seed_session: Option<SessionSeed>,
 }
 
 fn text(request: &Value, key: &str) -> Result<String, String> {
@@ -87,10 +90,41 @@ fn optional<'v>(request: &'v Value, key: &str) -> Option<&'v Value> {
     request.get(key).filter(|v| !v.is_null())
 }
 
+/// A CLI session id is `^[A-Za-z0-9_-]{1,128}$` and does not start with `-`, so it can never be read as a CLI flag
+/// or carry a path or a space.
+fn is_cli_session_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Whether `from` is the kept session folder of a run of this project: `<runDir>/protected/session` (what
+/// `seat_session_dir` derives), the run directory being `<fgos>/assignments/<assignment>/runs/<run>`, with no parent steps.
+fn is_kept_session_dir(fgos_dir: &Path, from: &Path) -> bool {
+    use std::path::Component;
+    let Ok(rest) = from.strip_prefix(fgos_dir.join("assignments")) else {
+        return false;
+    };
+    let parts: Vec<Component> = rest.components().collect();
+    let kept: Vec<&str> = fgos_execution::seat_session::TRANSCRIPT_DIR
+        .split('/')
+        .collect();
+    parts.len() == 3 + kept.len()
+        && parts.iter().all(|c| matches!(c, Component::Normal(_)))
+        && parts[1].as_os_str() == "runs"
+        && parts[3..]
+            .iter()
+            .zip(&kept)
+            .all(|(c, want)| c.as_os_str() == *want)
+}
+
 impl SessionRequest {
     /// The request as the `launch-session` op receives it; anything outside it is refused by name.
     pub fn from_json(request: &Value) -> Result<Self, String> {
-        const KNOWN: [&str; 13] = [
+        const KNOWN: [&str; 14] = [
+            "seedSession",
             "binding",
             "runnerConfig",
             "key",
@@ -210,6 +244,26 @@ impl SessionRequest {
             }
             Some(_) => return Err("opts must be an object".into()),
         };
+        let project_root = PathBuf::from(text(request, "projectRoot")?);
+        // A seed's shape is refused here; whether the folder is a kept transcript and the id a CLI session id is
+        // refused `seed-failed` by `launch_session`, the code a woken head falls back to a fresh start on.
+        let seed_session = match optional(request, "seedSession") {
+            None => None,
+            Some(Value::Object(seed)) => {
+                let from = seed
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from)
+                    .ok_or("seedSession.from must be a string")?;
+                let session_id = seed
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .ok_or("seedSession.sessionId must be a string")?
+                    .to_string();
+                Some(SessionSeed { from, session_id })
+            }
+            Some(_) => return Err("seedSession must be an object or null".into()),
+        };
         Ok(Self {
             binding,
             runner_config,
@@ -219,11 +273,12 @@ impl SessionRequest {
             opening,
             ceiling_ms,
             env,
-            project_root: PathBuf::from(text(request, "projectRoot")?),
+            project_root,
             workdir,
             beside,
             display,
             runtime_dir,
+            seed_session,
         })
     }
 
@@ -265,14 +320,38 @@ struct SessionSeatPorts<'a> {
     route: Option<Arc<dyn PaneRoute>>,
     host: SystemHost,
     endpoint_env: RefCell<Map<String, Value>>,
+    /// The kept transcript the launch being prepared resumes, set by `prepare_seat` from the seat.
+    seed: RefCell<Option<SessionSeed>>,
+}
+
+fn seed_refusal(error: SessionLaunchError) -> RunnerConfigError {
+    RunnerConfigError::coded(error.message, &error.code)
 }
 
 impl SeatPorts for SessionSeatPorts<'_> {
     fn resolve_command(&self, ask: &CommandAsk<'_>) -> Result<Value, RunnerConfigError> {
-        self.exec.resolve_command(ask)
+        let mut resolved = self.exec.resolve_command(ask)?;
+        if let Some(seed) = self.seed.borrow().as_ref() {
+            let store = resolved
+                .get("credentialStore")
+                .cloned()
+                .unwrap_or(Value::Null);
+            let extra = resume_args(&store, &seed.session_id).map_err(seed_refusal)?;
+            // The terminal argv is rebuilt from the template when there is one, so both carry the resume.
+            for key in ["args", "argsTemplate"] {
+                if let Some(Value::Array(args)) = resolved.get_mut(key) {
+                    args.extend(extra.iter().map(|arg| json!(arg)));
+                }
+            }
+        }
+        Ok(resolved)
     }
     fn prepare_confinement(&self, request: &Value) -> Result<Launch, RunnerConfigError> {
-        self.exec.prepare_confinement(request)
+        let launch = self.exec.prepare_confinement(request)?;
+        if let Some(seed) = self.seed.borrow().as_ref() {
+            seed_private_home(&launch.finalization_descriptor, seed).map_err(seed_refusal)?;
+        }
+        Ok(launch)
     }
     fn prepare_pane(
         &self,
@@ -335,6 +414,7 @@ impl<'a> HostSessionDriver<'a> {
                 route,
                 host: SystemHost::new(),
                 endpoint_env: RefCell::new(Map::new()),
+                seed: RefCell::new(None),
             },
             request,
             cfg: with_default_executor(&request.runner_config),
@@ -476,6 +556,7 @@ impl AttemptDriver for HostSessionDriver<'_> {
     }
 
     fn prepare_seat(&mut self, seat: &SessionSeat) -> Result<(), SessionLaunchError> {
+        *self.seat_ports.seed.borrow_mut() = seat.seed.clone();
         let attempt = self.attempt.as_mut().ok_or_else(not_opened)?;
         let root = &self.request.project_root;
         let settings = self.exec.launch_settings(root).map_err(refusal)?;
@@ -634,11 +715,29 @@ fn validate_workdir(workdir: &Path, project_root: &Path) -> Result<(), SessionLa
 
 /// `launchSessionAttempt(request)`: start the session attempt of `request.key` on this machine and return once its
 /// supervisor bound it. `route` is the pane route (the project's herdr route when `None`).
+///
+/// A seed the launch cannot resume for is refused `seed-failed` before anything is opened, never `invalid-request`:
+/// the caller started the call, so a resume that cannot be seeded falls back to a fresh start with the handoff.
 pub fn launch_session(
     request: &SessionRequest,
     attempt_host: AttemptHost,
     route: Option<Arc<dyn PaneRoute>>,
 ) -> Result<SessionPlacement, SessionLaunchError> {
+    if let Some(seed) = &request.seed_session {
+        let seed_failed = |why: String| SessionLaunchError::new("seed-failed", why);
+        if !is_kept_session_dir(&super::machine::fgos_dir(&request.project_root), &seed.from) {
+            return Err(seed_failed(format!(
+                "seedSession.from \"{}\" is not a run's kept session folder (<fgos>/assignments/<assignment>/runs/<run>/protected/session)",
+                seed.from.display()
+            )));
+        }
+        if !is_cli_session_id(&seed.session_id) {
+            return Err(seed_failed(format!(
+                "seedSession.sessionId \"{}\" is not a CLI session id matching ^[A-Za-z0-9_-]{{1,128}}$",
+                seed.session_id
+            )));
+        }
+    }
     if let Some(workdir) = &request.workdir {
         validate_workdir(workdir, &request.project_root)?;
     }
@@ -663,6 +762,7 @@ pub fn launch_session(
             beside: request.beside.as_deref(),
             display: request.display.clone(),
             attempt_id: &attempt_id,
+            seed: request.seed_session.clone(),
         },
     )
 }

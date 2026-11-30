@@ -19,7 +19,8 @@ import { discussionBranchOf, discussionWorktreeOf, subjectOfDir, taskOfHead } fr
 import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
 import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
-import { listAssignmentRuns, loadRunnerConfigForDir } from '../native/execution-door.mjs';
+import { listAssignmentRuns, loadRunnerConfigForDir, seatSessionDir } from '../native/execution-door.mjs';
+import { readConfig } from '../config/facade.mjs';
 
 const PERSONA_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const NAME_PATTERN = /^[a-z0-9-]{1,32}$/;
@@ -61,6 +62,75 @@ export function readHeadPlacement(dir) {
 export function writeHeadPlacement(dir, record) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   replaceDurably(dir, PLACEMENT_FILE, `${JSON.stringify(record)}\n`, FILE_MODE);
+}
+
+// ---- wake: resume the kept transcript, or start fresh -------------------------------------------
+
+/** The login store of the invocation a binding launches (`credentialStore`), or null when it declares none. */
+function storeOfBinding(binding, runnerConfig) {
+  const invocations = runnerConfig?.executors?.[binding?.executor]?.invocations;
+  if (!Array.isArray(invocations)) return null;
+  const invocation = invocations.find((i) => i?.id === binding?.invocation) ?? (binding?.invocation ? null : invocations[0]);
+  return invocation?.credentialStore ?? null;
+}
+
+/** The provider a binding logs in with: the login store its invocation reads, or null. Equal providers share one account's transcript. */
+export const providerOfBinding = (binding, runnerConfig) => storeOfBinding(binding, runnerConfig)?.use ?? null;
+
+const keptTranscript = (dir) => {
+  try { return typeof dir === 'string' && dir !== '' && fs.readdirSync(dir).length > 0; } catch { return false; }
+};
+
+/**
+ * Decides how a slept head wakes: `{ mode: 'resume', reason, seed: { from, sessionId } }` when every condition holds
+ * (context below `soft`, the same provider, the executor declares `resumeArgs`, the old session id is known, a
+ * transcript was kept), else `{ mode: 'fresh', reason }` naming the first condition that failed. `old` is the slept
+ * placement record; `old.resumeRefused` marks a resume the CLI already refused.
+ */
+export function decideWake({ old, binding, runnerConfig, soft, sessionDir = seatSessionDir }) {
+  const fresh = (reason) => ({ mode: 'fresh', reason });
+  if (old.resumeRefused) return fresh('resume-refused');
+  const fraction = old.contextFraction;
+  if (typeof fraction !== 'number' || !Number.isFinite(fraction)) return fresh('context-unmeasured');
+  if (fraction >= soft) return fresh('context-above-soft');
+  const provider = providerOfBinding(binding, runnerConfig);
+  if (!old.provider || !provider) return fresh('provider-unknown');
+  if (old.provider !== provider) return fresh('provider-changed');
+  if (!Array.isArray(storeOfBinding(binding, runnerConfig)?.resumeArgs)) return fresh('resume-unsupported');
+  if (typeof old.cliSessionId !== 'string' || old.cliSessionId === '') return fresh('no-cli-session');
+  let from = null;
+  try { from = old.runDir ? sessionDir(old.runDir) : null; } catch { from = null; }
+  if (!keptTranscript(from)) return fresh('transcript-not-kept');
+  return { mode: 'resume', reason: 'below-soft-same-provider', seed: { from, sessionId: old.cliSessionId } };
+}
+
+/** The opening a resumed head is typed: the plan and the worktrees are read again before it continues. */
+export function wakeLine(old) {
+  const dir = typeof old.plan === 'string' && old.plan !== '' ? old.plan.replace(/\/+$/, '') : null;
+  const phase = old.phase === undefined || old.phase === null || old.phase === '' ? null : String(old.phase).padStart(2, '0');
+  const reuse = dir && phase ? ` Reuse the worktree ${path.basename(dir)}-p${phase} if it is listed.` : '';
+  return `You were asleep and are woken now; your transcript was resumed. Before anything else re-read ${dir ? `${dir}/plan.md` : 'your plan'} and run \`git worktree list\`.${reuse} Then continue.`;
+}
+
+/** The soft threshold of a persona: its own override, else the global one. */
+function softOf(config, persona) {
+  const own = config?.personas?.[persona]?.soft;
+  return typeof own === 'number' ? own : config.soft;
+}
+
+/** How long a resumed launch is watched for the CLI exiting on a session it refused. */
+const RESUME_WINDOW_MS = 6_000;
+const RESUME_POLL_MS = 500;
+
+/** Whether the resumed head still holds its role after the window: false when the CLI exited, as it does on a refused session. */
+async function defaultResumeHeld({ role, projectRoot }, ports) {
+  const ask = ports.identity ?? ((q) => identityHolder(q.role, q.projectRoot));
+  const until = Date.now() + (ports.resumeWindowMs ?? RESUME_WINDOW_MS);
+  for (;;) {
+    if (!(await ask({ role, projectRoot })).live) return false;
+    if (Date.now() >= until) return true;
+    await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+  }
 }
 
 // ---- default ports ------------------------------------------------------------------------------
@@ -379,7 +449,7 @@ export function withHeadSettings(runnerConfig, binding) {
  * tab the new one opens next to. `ports` as for `startHeadSession` (`taskOfHead(projectRoot, persona, name) -> { dir, path } | null`, `planOfHead(projectRoot, persona, name) -> { dir }` for a lead, `pin`, `handoff`, `opening`, `runnerConfig`, `bind`,
  * `launch`, `ensureWorktree({ projectRoot, path, branch }) -> { path }` for a shaper's discussion worktree). Returns `{ role, gen, key, placement, runDir, cli, persona }`; a refusal throws `HeadStartError`.
  */
-export async function placeHead({ persona, name, projectRoot, beside = null, gen = null, forQuestion = null } = {}, ports = {}) {
+export async function placeHead({ persona, name, projectRoot, beside = null, gen = null, forQuestion = null, wakeFrom = null } = {}, ports = {}) {
   assertHeadArgs({ persona, name, projectRoot, gen, forQuestion });
   const role = headRoleOf(persona, name);
   const generation = gen ?? nextHeadGeneration(projectRoot, persona, name);
@@ -403,7 +473,13 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
   const runnerConfig = await (ports.runnerConfig ?? defaultRunnerConfig)(projectRoot);
   const binding = await (ports.bind ?? bindHeadSeat)({ persona, key, runnerConfig, runtimeDir: ports.runtimeDir });
   const startRequest = headStartRequest({ persona, name, projectRoot, cli: binding.cli ?? 'claude', handoff, forQuestion, task });
-  const text = await (ports.opening ?? defaultOpening)({ projectRoot, request: startRequest, pinned });
+  let wake = null;
+  if (wakeFrom) {
+    const rotation = await (ports.sessionRotation ?? ((root) => readConfig({ projectRoot: root, sections: ['sessionRotation'] }).value.sessionRotation))(projectRoot);
+    wake = decideWake({ old: wakeFrom, binding, runnerConfig, soft: softOf(rotation, persona), ...(ports.sessionDir ? { sessionDir: ports.sessionDir } : {}) });
+  }
+  const resuming = wake?.mode === 'resume';
+  const text = resuming ? wakeLine(wakeFrom) : await (ports.opening ?? defaultOpening)({ projectRoot, request: startRequest, pinned });
   const launchRunnerConfig = withHeadSettings(runnerConfig, binding);
 
   const request = {
@@ -412,16 +488,25 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
     env: { TMPDIR: '/tmp', FGOS_HEAD_ROLE: role, FGOS_HEAD_PROJECT_ROOT: path.resolve(projectRoot), FGOS_HEAD_PERSONA: persona, FGOS_HEAD_NAME: name, FGOS_HEAD_GEN: String(generation) },
     projectRoot, beside, display: { role: persona, title: subjectOfHead(persona, name, task) },
     ...(workdir ? { workdir } : {}),
+    ...(resuming ? { seedSession: wake.seed } : {}),
   };
+  // A resume is tried once; when it cannot start, the same call starts fresh with the handoff (on the next generation).
+  const fallBack = () => placeHead({ persona, name, projectRoot, beside, gen: null, forQuestion, wakeFrom: { ...wakeFrom, resumeRefused: true } }, ports);
   let launched;
   try {
     launched = ports.launch ? await ports.launch(request) : await defaultLaunch(request);
   } catch (err) {
+    // A CLI that died before its supervisor bound is a refused resume too: the launch is unknown and its state is exited.
+    if (resuming && (['seed-failed', 'resume-unsupported'].includes(err.code) || (err.code === 'launch-unknown' && err.launchState === 'exited'))) return fallBack();
     const unbound = roleRefusalOf(projectRoot, key);
     if (unbound) throw new HeadStartError(unbound.code, `${role} was not started: ${unbound.why}`, { cause: err });
     throw new HeadStartError('start-refused', `${role} was not started: ${err.message}`, { cause: err, refusal: err.refusal ?? null });
   }
-  return { role, gen: generation, key: launched.placement.key, placement: launched.placement, runDir: launched.runDir, cli: binding.cli ?? null, persona: pinned.name ?? persona };
+  if (resuming && !(await (ports.resumeHeld ?? ((q) => defaultResumeHeld(q, ports)))({ role, projectRoot, key, runDir: launched.runDir, placement: launched.placement }))) return fallBack();
+  return {
+    role, gen: generation, key: launched.placement.key, placement: launched.placement, runDir: launched.runDir, cli: binding.cli ?? null, persona: pinned.name ?? persona,
+    provider: providerOfBinding(binding, runnerConfig), ...(wake ? { wake: { mode: wake.mode, reason: wake.reason } } : {}),
+  };
 }
 
 /**
@@ -453,7 +538,13 @@ export async function startHeadSession({ persona, name, projectRoot, beside = nu
     return { already: true, role, key, fronted: true };
   }
 
-  const placed = await placeHead({ persona, name, projectRoot, beside, gen, forQuestion }, ports);
-  writeHeadPlacement(lineageDir, { role, gen: placed.gen, placement: placed.placement, runDir: placed.runDir, persona: placed.persona, startedAt: new Date().toISOString() });
-  return { already: false, role, key: placed.key, placement: placed.placement, runDir: placed.runDir, cli: placed.cli };
+  // A head that went to sleep is woken here: its record is read before the new one replaces it.
+  const old = readHeadPlacement(lineageDir);
+  const wakeFrom = old?.retiredReason === 'sleep' ? old : null;
+  const placed = await placeHead({ persona, name, projectRoot, beside, gen, forQuestion, wakeFrom }, ports);
+  writeHeadPlacement(lineageDir, {
+    role, gen: placed.gen, placement: placed.placement, runDir: placed.runDir, persona: placed.persona, startedAt: new Date().toISOString(),
+    ...(placed.provider ? { provider: placed.provider } : {}), ...(placed.wake ? { wake: placed.wake } : {}),
+  });
+  return { already: false, role, key: placed.key, placement: placed.placement, runDir: placed.runDir, cli: placed.cli, ...(placed.wake ? { wake: placed.wake } : {}) };
 }
