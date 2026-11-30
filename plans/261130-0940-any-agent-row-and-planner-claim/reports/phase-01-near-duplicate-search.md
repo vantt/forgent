@@ -26,3 +26,12 @@ path, call `nearest_rows`, refuse at `>= refuse`, advise the top 3 at `>= advise
 
 - `cargo test -p fgos-agent-context-engine --features store`: all pass (store: 27 passed, 2 new).
 - `cargo test -p fgos --test context_engine`: 5 passed.
+
+## Review fixes
+
+- `RuleIndex::nearest` takes a `limit`. The rule path passes `NEAREST_LIMIT` (unchanged); `nearest_rows` passes `NO_LIMIT`, because closed rows are indexed under `plans/backlog/**` and pkm cuts to the limit before the corpus filter, so closed near rows could hide an open one. One search function, no copy.
+- Test `closed_rows_nearer_than_an_open_row_never_hide_it_however_many_there_are`: 20 closed rows identical to the candidate plus one open near row; the open row is returned.
+- Test rows now carry the real backlog frontmatter (id, title, status, priority, area, created); the search tests prove they are indexed and found.
+- `write_row_profile` writes through `write_replacing` (temp file beside the target, then rename). No atomic-write helper exists in a crate this one may depend on (`observe` and `execution` keep private ones), so a small local one was added.
+- Dropped the redundant sort after `nearest`; wrapped the `nearest` doc comment.
+- Verify: `cargo test -p fgos-agent-context-engine --features store` all pass (store: 28); `cargo test -p fgos --test context_engine` 5 passed (a first run overlapping a cold build showed 2 failures; the rerun passed with no change).

@@ -316,14 +316,17 @@ impl RuleIndex {
     }
 
     /// The documents nearest in meaning to the one at `source`, best first, with their cosine scores, as ids mapped
-    /// from pkm's tree paths through `corpus`, a list of `(id, tree path)` pairs (rule units, or backlog rows). The unit is asked by its note, not by its text: a text query is
-    /// rescored by the language pack (the best hit comes back as 1.0 and the worst as 0.0), while a note query keeps
-    /// the cosine the profile's threshold was measured in. Needs the index opened with search; waits for the meaning
+    /// from pkm's tree paths through `corpus`, a list of `(id, tree path)` pairs (rule units, or backlog rows). The
+    /// unit is asked by its note, not by its text: a text query is rescored by the language pack (the best hit comes
+    /// back as 1.0 and the worst as 0.0), while a note query keeps the cosine the profile's threshold was measured in.
+    /// pkm cuts its hits to `limit` before `corpus` filters them, so a caller whose index holds documents outside
+    /// `corpus` passes a limit that covers the whole index. Needs the index opened with search; waits for the meaning
     /// index to be ready.
     pub fn nearest(
         &self,
         source: &str,
         corpus: &[(String, String)],
+        limit: u64,
     ) -> Result<Vec<NearestHit>, SearchUnavailable> {
         let unavailable = |why: String| SearchUnavailable(why);
         let search = self
@@ -356,7 +359,7 @@ impl RuleIndex {
         }
         let mut args = Map::new();
         args.insert("path".into(), json!(source));
-        args.insert("limit".into(), json!(NEAREST_LIMIT));
+        args.insert("limit".into(), json!(limit));
         let reply = self
             .session
             .query("search", args)
@@ -552,7 +555,8 @@ struct IndexedRules<'a> {
 
 impl NearestRules for IndexedRules<'_> {
     fn nearest(&self, unit: &RuleFile) -> Result<Vec<NearestHit>, SearchUnavailable> {
-        self.index.nearest(&unit.source, &self.corpus)
+        self.index
+            .nearest(&unit.source, &self.corpus, NEAREST_LIMIT)
     }
 }
 
@@ -604,6 +608,18 @@ pub fn row_thresholds(rule_profile: &Path) -> Result<(f32, f32), StoreError> {
     Ok((refuse_threshold(rule_profile)?, check::ADVISORY_MIN))
 }
 
+/// Writes `text` to a temp file beside `path` and renames it over, so a reader never sees a half-written file.
+fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(format!(".{}.tmp", std::process::id()));
+    let temp = PathBuf::from(temp);
+    let written = fs::write(&temp, text).and_then(|()| fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
 fn write_row_profile(paths: &RowSearchPaths, refuse_min: f32) -> Result<PathBuf, StoreError> {
     fs::create_dir_all(&paths.dir)
         .map_err(|e| StoreError(format!("{}: cannot be created: {e}", paths.dir.display())))?;
@@ -624,7 +640,7 @@ audit:
     for (name, text) in [(ROW_PACK, ROW_PACK_TEXT), (ROW_PROFILE, profile.as_str())] {
         let path = paths.dir.join(name);
         if fs::read_to_string(&path).ok().as_deref() != Some(text) {
-            fs::write(&path, text)
+            write_replacing(&path, text)
                 .map_err(|e| StoreError(format!("{}: cannot be written: {e}", path.display())))?;
         }
     }
@@ -655,7 +671,6 @@ pub fn nearest_rows(
         },
     };
     let index = RuleIndex::open(&store, true).map_err(unavailable)?;
-    let mut hits = index.nearest(candidate_path, open_rows)?;
-    hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-    Ok(hits)
+    // Closed rows are indexed too and are not in `open_rows`: ask for every hit so they cannot crowd an open row out.
+    index.nearest(candidate_path, open_rows, NO_LIMIT as u64)
 }

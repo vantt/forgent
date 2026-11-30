@@ -627,7 +627,9 @@ fn the_profile_declares_the_refusal_threshold() {
 // --- the backlog-row near-duplicate search
 
 fn row_text(id: &str, status: &str, body: &str) -> String {
-    format!("---\nid: {id}\ntitle: Row {id}\nstatus: {status}\n---\n\n{body}\n")
+    format!(
+        "---\nid: {id}\ntitle: Row {id}\nstatus: {status}\npriority: P2\narea: platform\ncreated: 2026-11-30\n---\n\n{body}\n"
+    )
 }
 
 fn row_repo(rows: &[(&str, &str, &str)]) -> (Repo, Vec<(String, String)>) {
@@ -672,6 +674,26 @@ fn a_near_open_row_is_returned_first_and_a_closed_row_never() {
     assert!(hits
         .iter()
         .all(|h| h.id != "P3" && h.id != "P4" && h.id != "P5"));
+}
+
+#[test]
+fn closed_rows_nearer_than_an_open_row_never_hide_it_however_many_there_are() {
+    // More closed rows than any fixed hit limit, all nearer to the candidate than the one open row.
+    let mut rows: Vec<(String, &str, &str)> = (0..20)
+        .map(|n| (format!("C{n}"), "done", PIN))
+        .collect();
+    rows.push(("OPEN".into(), "proposed", PIN_CLOSE));
+    rows.push(("CAND".into(), "proposed", PIN));
+    let borrowed: Vec<(&str, &str, &str)> =
+        rows.iter().map(|(i, s, b)| (i.as_str(), *s, *b)).collect();
+    let (repo, open) = row_repo(&borrowed);
+    let paths = row_paths(&repo, EmbedderChoice::Fake);
+    let others: Vec<(String, String)> = open.into_iter().filter(|(id, _)| id != "CAND").collect();
+    let hits = nearest_rows(&paths, "plans/backlog/CAND.md", &others).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].id, "OPEN");
+    let (_, advise) = row_thresholds(&paths.rule_profile).unwrap();
+    assert!(hits[0].score >= advise, "{}", hits[0].score);
 }
 
 #[test]
