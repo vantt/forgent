@@ -646,6 +646,19 @@ test('a shaper branch land of another branch is refused land-branch-not-own', as
   assert.equal(shaper.spawned.length, 0);
 });
 
+test('a shaper lands a discussion that exists only on its branch, and another shaper is refused land-branch-not-own', async (t) => {
+  const dir = 'ds-abcdefghij-branch-only';
+  const discussion = { handle: 'proj', listDiscussionDirs: () => [dir], readDiscussion: () => '---\nid: ds-abcdefghij\n---\n# d\n' };
+  const owner = headCase(t, { persona: 'shaper', name: 'proj-branch-only', writes: [`plans/discussions/${dir}`] });
+  const done = await owner.ask('land', { branch: `discussion/${dir}` }, 't1', { discussion });
+  assert.equal(done.exit, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(owner.ticketFile('t1'), 'utf8')).argv, ['land', '--json', '--branch', `discussion/${dir}`, '--footprint', `plans/discussions/${dir}`]);
+  const other = headCase(t, { persona: 'shaper', name: 'proj-someone-else', writes: ['plans/discussions/someone-else'] });
+  const refused = await other.ask('land', { branch: `discussion/${dir}` }, 't2', { discussion });
+  assert.equal(refused.line.code, 'land-branch-not-own');
+  assert.equal(other.spawned.length, 0);
+});
+
 test('a paths land from a planner inside its grant is accepted', async (t) => {
   const planner = headCase(t, { persona: 'planner', name: 'proj-p', writes: ['plans'] });
   assert.equal((await planner.ask('land', { paths: ['plans/a.md'], message: 'm' })).exit, 0);
