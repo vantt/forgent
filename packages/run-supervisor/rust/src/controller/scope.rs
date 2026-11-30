@@ -440,7 +440,10 @@ fn prove_cause(
                 return Err(refused(
                     cause.name(),
                     "request-socket-bound",
-                    format!("the request socket {socket} of {} is bound", run_dir.display()),
+                    format!(
+                        "the request socket {socket} of {} is bound",
+                        run_dir.display()
+                    ),
                 ));
             }
             let age = ports.file_age_ms(&run_dir.join("envelope.json"));
