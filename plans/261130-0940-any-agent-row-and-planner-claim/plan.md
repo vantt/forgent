@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Any head creates its own backlog row through one door; a settled discussion's planner is claimed on origin before it starts"
 description: "fgos backlog add, granted to every head, creates one backlog row end to end (caps, near-duplicate check, minted id, createdBy from the caller's Identity, one paths land). session start planner first lands planner and host into the settled discussion's frontmatter, through the same reach-origin-or-undo publish admission uses, so one machine plans one topic."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 3156595904377db9aa62b5fd577b6f4aae1ee8df
+base: de6c8e3b1e9421733c4ecfd620eade5badebcd9f
 source:
   - plans/discussions/ds-ftk574w4tc-any-agent-row-and-planner-claim/DISCUSSION.md
   - p-f75u7xnkp5
@@ -55,6 +55,8 @@ footprint:
   - .claude/skills/**
   - changelog.d/261130-0940-backlog-add-door.md
   - changelog.d/261130-0940-planner-claim-on-origin.md
+lead: head:lead-forgent-261130-0940-any-ag-a3fb6
+host: fg-server2-jdp2bv
 ---
 
 # Any head creates its own backlog row through one door; a settled discussion's planner is claimed on origin before it starts
