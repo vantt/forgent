@@ -106,15 +106,15 @@ fn first_cli<'a>(invocations: &'a [Value], id: Option<&str>) -> Option<&'a Value
     })
 }
 
-/// The one invocation an entry replaced by the default executor mounts: `Some` when `invocations` is exactly the
-/// single cli invocation `default` (a `default_invocation`) names.
+/// The invocation an entry replaced by the default executor mounts: `Some` when `invocations` is exactly the one
+/// cli invocation `default` (a `default_invocation`) names, equal to it key for key. A user's own invocation is
+/// never mistaken for the mount however it is named: it may carry what the mount cannot (`credentialStore`,
+/// `confinement`), and it answers only its own id.
 fn mounted_only<'a>(invocations: &'a [Value], default: &Value) -> Option<&'a Value> {
-    let default_id = default.get("id").filter(|id| !id.is_null())?;
     let [only] = invocations else {
         return None;
     };
-    (only.get("id") == Some(default_id) && only.get("via").and_then(Value::as_str) == Some("cli"))
-        .then_some(only)
+    (only == default).then_some(only)
 }
 
 fn pick_keys(source: &Value, keys: &[&str], into: &mut Map<String, Value>) {

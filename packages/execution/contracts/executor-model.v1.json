@@ -58,6 +58,12 @@
    "expect": {"executor":{"command":"claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":["a"],"invocations":[{"id":"claude-cli","via":"cli","command":"claude","args":["-p"]},{"id":"claude-api","via":"api"}]}}}
   },
   {
+   "name": "defaultExecutor: every non-launch key of the default lands on each entry it fills, overriding, so the entry it mounted into answers with the default's provider and cross-provider permit and carries no launch key of its own",
+   "fact": "defaultExecutor",
+   "runner": {"executor":{"command":"node","args":["{prompt}"],"providerModel":"node","allowCrossProvider":true},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
+   "expect": {"executor":{"command":"node","args":["{prompt}"],"providerModel":"node","allowCrossProvider":true},"executors":{"claude":{"providerModel":"node","allowCrossProvider":true,"invocations":[{"id":"node-cli","via":"cli","command":"node","args":["{prompt}"]}]},"node":{"providerModel":"node","allowCrossProvider":true,"invocations":[{"id":"node-cli","via":"cli","command":"node","args":["{prompt}"]}]}}}
+  },
+  {
    "name": "family: the spelling \"claude\" names the family claude",
    "fact": "family",
    "args": {"source":"claude"},

@@ -833,6 +833,50 @@
           }
         }
       }
+    },
+    {
+      "executorId": "claude",
+      "contentCarries": null,
+      "invocationId": "claude-cli-bwrap",
+      "resolvedAgentType": null,
+      "cfgOverride": {
+        "executor": {
+          "command": "claude",
+          "args": [
+            "-p"
+          ]
+        },
+        "executors": {
+          "claude": {
+            "kind": "agent",
+            "invocations": [
+              {
+                "id": "claude-cli",
+                "via": "cli",
+                "command": "claude",
+                "args": [
+                  "-p"
+                ],
+                "credentialStore": {
+                  "use": "claude",
+                  "homeEnv": "CLAUDE_CONFIG_DIR",
+                  "sessionDir": "projects",
+                  "files": [
+                    ".credentials.json"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "error": {
+          "name": "RunnerConfigError",
+          "code": null,
+          "message": "executor \"claude\" has no \"invocations\" entry with \"id\": \"claude-cli-bwrap\" dispatchable via \"cli\" (has: claude-cli:cli)."
+        }
+      }
     }
   ],
   "capabilityHints": [
