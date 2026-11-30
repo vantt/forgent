@@ -73,6 +73,7 @@ fgOS has 12 plans marked `running`, 30 `draft`, 3 `ready`, 409 proposed backlog 
 | D1 | Scan along all four layerings: `stack` alone sets the order (one scan per tier); each item is tagged with its `hexagon`, `orchestration-ring` and `domain-scope` value (marked "inferred" where the model has no field) and flagged per lens; plus one system-wide ring scan of the blocking flows. No four separate scan series. | 2026-11-30 | R12 proposed round 4, owner "đồng ý" round 6 |
 | D2 | No council now on who controls scan correctness: the model's `owns` already names component-authority (item → component) and supervision (portfolio state); "done on main" is proved by commit + owning test. Correctness is controlled by mechanical cross-checks plus shaper spot-checks. A council opens only if component-authority is to take the new job of judging scan output (step B, CAS-D24). | 2026-11-30 | R13 proposed round 5, owner "đồng ý" round 6 |
 | D3 | Tiers 1-9 are scanned now with the R11-corrected method, three tiers in parallel per batch, read-only, as shaper scouting (in-session Explore subagents; `fgos run` is not in the shaper grant). | 2026-11-30 | owner "đồng ý" round 6 |
+| D4 | The order of all work (owner-approved, plain words; at most two large pieces at once). Step 0, now, no code: close the items the scans found already done and drop the stale branches and discussions, one owner batch. Step 1: the three running plans finish (core write door, wake-never-fires, any-agent planner claim); the owner answers the one-gate-per-machine question. Step 2, two lanes: A = component-authority layerings plan phases 1-7 plus "every item names its component"; B = git recovers a dead writer's unfinished operation without the supervisor or owner. Step 3, blockers that slow everyone: rotate heads on a new release; land judges only the candidate tree; the request socket keeps every flag; provider fallback and credential refresh. Step 4, tier by tier from the bottom (stack order, Work above Domain), each tier checked by the gate before the next; inside a tier, items blocking the tier above first, then November, then older. Step 5, later: architecture docs rewrite, decision kinds retired, component-authority for other projects, GitNexus. | 2026-11-30 | R17, sequence proposed round 13, owner "đồng ý trình tự" round 14 |
 
 ## 5. Q&A log
 
@@ -84,31 +85,25 @@ fgOS has 12 plans marked `running`, 30 `draft`, 3 `ready`, 409 proposed backlog 
 
 ## 6. Thiết kế đã chốt {#design}
 
-Provisional — nothing here is settled yet.
+**Why.** HARDEN (2026-10-21 → 11-18) hardened tier by tier yet fgOS still stalls: its one-door search was per layer, it had no gate against regrowth, and what blocks today is cross-component flow (land, widen, recovery, capacity), not single components (R9, `scan-ring.md`).
 
-**Order.** Tiers 0 → 9 from `components.yaml`. Within a tier: items blocking something in a running plan first, then November-origin items, then older ones (10:05 order, with its exceptions).
+**Method (D1-D3).** One read-only scan per `stack` tier; every item tagged with its `hexagon`, `orchestration-ring` and `domain-scope` value and flagged per lens; one system-wide ring scan of the blocking flows. Items are placed by the code their Done-when changes; origin month from `docs/backlog.md`; "already done" needs a commit and a test; branches cleared with `git cherry` plus subject search; state read from main. Correctness by mechanical cross-checks plus shaper spot-checks; no council (D2). Reports: `scan-tier-0.md` … `scan-tier-9.md`, `scan-ring.md`.
 
-**One scan per tier, read-only.** Input: the tier's component ids with their `paths` and `spec`. The scanner reads `plans/backlog/*.md` (proposed), `plans/*/plan.md` (draft, ready, running), `plans/discussions/*/DISCUSSION.md` (open, paused), unmerged branches and linked worktrees with commits on the tier's paths, and the tier's owning tests. It writes one report file only (path from `fgos convention path`), nothing else.
-
-**Report shape (one row per item).** id · kind (row / plan / discussion / branch / defect) · component · origin month (with how it was found) · state (open / half-done / already-done-on-main / duplicate / stale) · evidence (file:line, commit, or test output) · blocks (what above it waits on it) · proposed disposition (close with evidence / drop / merge into X / real work, size S-M-L). Plus two lists: unmapped items, and defects found that no item records.
-
-**Stop rule.** A scan stops when every item mapped to its tier has a row, or when its budget runs out; then it lists what it did not reach. It never edits, never opens items, never guesses a mapping.
-
-**"Stable and done" for a tier (checkable).**
-1. Every scanned item of the tier has a disposition the owner or supervisor accepted, and each "close/drop/merge" is applied by the secretary (backlog) or supervisor (plans).
-2. No plan of the tier is `running` without a live lead; no unmerged branch or worktree with commits on the tier's paths is left without an owner.
-3. The tier's owning tests pass on main (`cargo test -p <crate>` / the matching `npm test` files) and its `fgos doctor` rows are clean.
-4. The tier's "real work" items are either done or recorded as named debt the owner accepted.
-Work on tier N+1 starts when 1-3 hold for tier N; 4 may run on while N+1 starts only if none of it blocks N+1.
+**Order (D4).**
 
 ```mermaid
-flowchart LR
-  T0[tier 0 scan] --> D0{tier 0 stable?}
-  D0 -- yes --> T1[tier 1 scan] --> D1{tier 1 stable?}
-  D1 -- yes --> Tn[... tier 9]
-  D0 -- no --> W0[close / drop / merge / work tier 0] --> D0
-  D1 -- no --> W1[work tier 1] --> D1
+flowchart TD
+  S0[Step 0: close done items, drop stale branches/discussions] --> S1
+  S1[Step 1: three running plans finish; one-gate-per-machine answered] --> S2
+  S2A[Step 2A: component-authority as gatekeeper] --> S3
+  S2B[Step 2B: git self-recovers a dead writer] --> S3
+  S1 --> S2A
+  S1 --> S2B
+  S3[Step 3: blockers: head rotation, land gate, socket flags, provider fallback] --> S4
+  S4[Step 4: tier by tier, gate-checked] --> S5[Step 5: later work]
 ```
+
+**A tier is stable and done when:** every scanned item has an accepted disposition and it is applied; no plan of the tier runs without a live lead; no unowned unmerged branch touches its paths; its owning tests pass on main and its doctor rows are clean; the component-authority gate reports no violation on its components; its real-work items are done or recorded as debt the owner accepted.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
