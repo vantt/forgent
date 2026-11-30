@@ -71,6 +71,12 @@ session start: resolve the publication refusal before retrying admission in prio
 
 You may widen any `ready` or `running` plan with `fgos supervisor widen <plan-dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` for an approved acceptance criterion (supervision spec §4.2); the lead uses the same verb for its own plan only, and overlap is advice, not a hold.
 
+A `running` plan whose row carries `parked` (every remaining phase is `parked`, each with its `reason` and `lifts`) is not
+a gone lead: do not restart it and the keeper starts none. Route each lifter (an owner question, another plan, a persona)
+and leave the plan until a land sets a phase back to `ready`. Who sets it: with a live lead (`leadLive: true`) the lead
+does. With no live lead and the lifter an answered owner question or a `done` plan, you land the row back to `ready`
+with `fgos land --paths` (the plan's phase table only), once, at that checkpoint.
+
 A `running` plan with `leadUnnamed: true` names no lead: do not start a lead for it (one may already run), report it to the
 owner, and leave it held. Restart only a `running` plan whose `leadLive` is `false` (its named `lead` role has no live
 holder in this project). Handle `leadLive: false`, or an event `head-gone` or `plan-no-progress`: read the phase table and the

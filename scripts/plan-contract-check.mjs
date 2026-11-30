@@ -33,6 +33,8 @@ export const UNATTENDED_RUN_REQUIRED_FROM = '2026-11-28';
 // The plan vocabulary has one source, shared with the Rust portfolio reader and the head-name resolver.
 const VOCABULARY = JSON.parse(fs.readFileSync(new URL('../packages/supervision/contracts/plan-vocabulary.v1.json', import.meta.url), 'utf8'));
 export const STATUSES = VOCABULARY.statuses;
+// A phase row may also be `parked`; a plan status may not.
+export const PHASE_STATUSES = VOCABULARY.phaseStatuses;
 // Legacy status values and the contract value each one is rewritten to when the plan is migrated.
 export const LEGACY_STATUS = {
   pending: 'draft', proposed: 'draft', todo: 'ready', 'in-progress': 'running',
@@ -163,6 +165,15 @@ export function findPhaseTable(body) {
 }
 
 const WAVE = /^\+?[0-9]+$/;
+// `Parked: <reason>; lifts: <who>`, the line under a parked phase file's H1 (read by portfolio.rs `read_parked`).
+const PARKED_LINE = /^Parked:\s*\S.*;\s*lifts:\s*\S/;
+const readIfFile = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return undefined; } };
+function firstLineAfterH1(text) {
+  const lines = text.split(/\r?\n/);
+  const h1 = lines.findIndex((l) => l.startsWith('# '));
+  if (h1 < 0) return '';
+  return (lines.slice(h1 + 1).find((l) => l.trim()) ?? '').trim();
+}
 const HISTORICAL = new Set(['done', 'withdrawn']);
 
 /**
@@ -170,7 +181,7 @@ const HISTORICAL = new Set(['done', 'withdrawn']);
  * plan's status (a column missing, no rows, several tables with a footprint column, a wave that is not an integer
  * from 1, a duplicate id); a missing table is an error only for a plan that is `ready` or `running`.
  */
-function checkPhaseTable(body, errors, status) {
+function checkPhaseTable(body, errors, status, dir) {
   const table = findPhaseTable(body);
   const strict = status === 'ready' || status === 'running';
   if (!table) { if (strict) errors.push('no phase table with a footprint column'); return; }
@@ -181,6 +192,7 @@ function checkPhaseTable(body, errors, status) {
   const phases = table.rows.map((r) => ({
     id: plain(r[at('id')] ?? ''), deps: idList(r[at('dependson')] ?? ''), footprint: pathList(r[at('footprint')] ?? ''),
     wave: plain(r[at('wave')] ?? ''), status: plain(r[at('status')] ?? '').toLowerCase(),
+    file: /\]\(([^)\s]+)\)/.exec(r[at('title')] ?? '')?.[1],
   }));
   if (!phases.length) { errors.push('phase table has no rows'); return; }
   const byId = new Map();
@@ -192,7 +204,11 @@ function checkPhaseTable(body, errors, status) {
     p.wave = Number.isSafeInteger(wave) && wave >= 1 && wave <= 0xffffffff ? wave : NaN;
     if (Number.isNaN(p.wave)) errors.push(`phase ${p.id}: wave must be an integer from 1`);
     if (!p.footprint.length) errors.push(`phase ${p.id}: footprint is empty`);
-    if (!STATUSES.includes(p.status)) errors.push(`phase ${p.id}: status "${p.status}" is not one of ${STATUSES.join(', ')}`);
+    if (!PHASE_STATUSES.includes(p.status)) errors.push(`phase ${p.id}: status "${p.status}" is not one of ${PHASE_STATUSES.join(', ')}`);
+    else if (p.status === 'parked') {
+      const text = p.file && dir ? readIfFile(path.join(dir, p.file)) : undefined;
+      if (text === undefined || !PARKED_LINE.test(firstLineAfterH1(text))) errors.push(`phase ${p.id}: a parked phase's file carries \`Parked: <reason>; lifts: <q-id | plan dir | persona>\` directly under its H1`);
+    }
     if (status === 'ready') {
       for (const entry of unreadableEntries(p.footprint)) errors.push(`phase ${p.id}: footprint entry ${JSON.stringify(entry)} is not a repo-relative path or glob`);
     }
@@ -462,7 +478,7 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
     for (const entry of unreadableEntries(meta.footprint ?? [])) errors.push(`footprint entry ${JSON.stringify(entry)} is not a repo-relative path or glob`);
   }
   for (const [name] of PLAN_SECTIONS) if (!hasSection(body, name)) errors.push(`missing section: ${name}`);
-  checkPhaseTable(body, errors, meta.status);
+  checkPhaseTable(body, errors, meta.status, dir);
   const mapRequired = typeof meta.created === 'string' && meta.created >= AUTHORITY_MAP_REQUIRED_FROM;
   if ((meta.status === 'draft' || meta.status === 'ready') && mapRequired) checkAuthorityMap(body, errors);
   if (meta.status === 'ready' && typeof meta.created === 'string' && meta.created >= UNATTENDED_RUN_REQUIRED_FROM) checkUnattendedRun(body, errors);

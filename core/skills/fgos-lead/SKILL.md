@@ -19,6 +19,10 @@ A wake is one turn: never end it before your done step (a phase set `done` in it
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event.
+When no phase of the plan can run until the party answers, also set that phase `parked` in the phase table and put
+`Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under the phase file's H1, landed once with
+`fgos land --paths` (a checkpoint, not a note per step). `fgos supervisor plans` then reports the plan parked and no
+lead is restarted for it; the lifter sets the phase back to `ready`: you do, while you are live; with no live lead and the lifter an answered owner question or a `done` plan, the supervisor lands it back to `ready` with `fgos land --paths`. `parked` is a phase status only, never a plan status.
 Parking is an event, not a commit (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json). The event carries the reason; the owner's
 question is in the question store. Land the plan directory only when a phase becomes `done`, when the plan changes
 status, or when a file's meaning changes for a later session (a decision, a corrected brief).

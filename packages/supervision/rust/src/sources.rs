@@ -1,5 +1,8 @@
 //! Domain projections and their read ports. A failed source contributes no guessed records.
-use crate::{keeper::*, portfolio::Plan};
+use crate::{
+    keeper::*,
+    portfolio::{all_parked, Plan},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,8 +46,9 @@ impl Source for Plans<'_> {
                     item: p.dir.clone(),
                     step: "lead".into(),
                     waiting_on,
-                    // An unnamed running lead needs judgement, not a guessed Identity role.
-                    needs: role.map(|role| Need {
+                    // An unnamed running lead needs judgement, not a guessed Identity role; an
+                    // all-parked plan has nothing for a lead to run, so no lead is started for it.
+                    needs: role.filter(|_| !all_parked(p)).map(|role| Need {
                         kind: NeedKind::Role,
                         reference: role.into(),
                         max_rounds: None,
