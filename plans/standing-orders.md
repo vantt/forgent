@@ -2,6 +2,16 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-11-30 11:01: lead:SUPERVISOR helps only on incidents; 0840 first; one human ask per plan
+
+Relayed by lead:SUPERVISOR from the owner.
+
+1. **Plan `261130-0840-confined-heads-use-write-doors` stays first in the queue until it is `done`.** It removes most of the work heads now push to lead:SUPERVISOR (land, widen, merge-slot). Nothing else may be admitted ahead of it or take its lane or its files.
+2. **Human-only work is one ask per plan.** Anything only the owner can do (`fgos run --override`, `fgos config ... --global`, logging an account in) is gathered into ONE request for the plan, with every exact argv listed in order, never asked step by step. A lead or head states the whole list in one owner question; the secretary relays it as one batch.
+3. **lead:SUPERVISOR helps only on incidents.** Routine work of a head belongs to that head. A head that needs a routine step it cannot do goes to the rule above or to a backlog row, not to lead:SUPERVISOR.
+
+**Measure.** lead:SUPERVISOR counts how often it is asked in `.fgos/runtime/tmp/supervisor-help-tally.tsv` (2026-11-30: 12 asks, 8 of them caused by a missing write door) to compare before and after 0840.
+
 ## 2026-11-30 10:05: finish November first, then go back
 
 **Order.** Finish every plan, discussion and backlog row that arose in November 2026 before returning to work that arose in October 2026 or earlier. Origin month is read from the plan directory prefix (`2611`), and from `created` for discussions and backlog rows.
