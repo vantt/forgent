@@ -768,9 +768,27 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     };
     let all = view(parked_plan("parked"));
     assert_eq!(
-        all.rows[0].lead_live, None,
-        "an all-parked plan is not offered for restart"
+        all.rows[0].lead_live,
+        Some(false),
+        "no live lead: reported, and not offered for restart because the row is parked"
     );
+    assert!(all.rows[0].parked.is_some());
+    assert_eq!(all.to_json()["plans"][0]["leadLive"], false);
+    let live = supervisor::plans(
+        &[parked_plan("parked")],
+        &[],
+        "project",
+        "p1",
+        &|_| Holder::Live {
+            project_id: "p1".to_string(),
+        },
+        2,
+        &NoQuestions,
+        "m1",
+    );
+    assert_eq!(live.rows[0].lead_live, Some(true));
+    assert!(live.rows[0].parked.is_some());
+    assert_eq!(live.to_json()["plans"][0]["leadLive"], true);
     assert_eq!(
         all.to_json()["plans"][0]["parked"],
         serde_json::json!([
@@ -778,7 +796,6 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
             {"phase": "3", "reason": "another plan lands first", "lifts": "plan-two"}
         ])
     );
-    assert!(all.to_json()["plans"][0].get("leadLive").is_none());
     // One parked phase beside a ready one changes nothing.
     let mixed = view(parked_plan("ready"));
     assert_eq!(mixed.rows[0].lead_live, Some(false));
@@ -792,5 +809,8 @@ fn only_a_phase_row_may_be_parked_and_the_vocabulary_lists_it_once() {
     assert!(!vocab.statuses.contains(&"parked".to_string()));
     let body = format!("{HEAD}| 1 | t | - | `x/` | 1 | ready |\n");
     let text = text_with("", &body).replace("status: ready", "status: parked");
-    assert_eq!(read_plan("p", &text).unwrap_err().code(), "plan-status-unknown");
+    assert_eq!(
+        read_plan("p", &text).unwrap_err().code(),
+        "plan-status-unknown"
+    );
 }

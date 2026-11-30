@@ -170,8 +170,9 @@ pub fn plans(
                     })
                     .collect()
             });
-            // An all-parked plan is not a gone lead: it is offered for no restart.
-            let lead_live = lead_live.filter(|_| !host_unnamed && parked.is_none());
+            // An all-parked plan keeps `leadLive` (who lifts the park depends on it); the
+            // `parked` field, not a hidden `leadLive`, keeps it out of restart.
+            let lead_live = lead_live.filter(|_| !host_unnamed);
             PlanRow {
                 dir: p.dir.clone(),
                 status: p.status.clone(),
