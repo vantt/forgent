@@ -1,14 +1,34 @@
 ---
 id: ds-mqxkeqf44j
 title: "Stabilize fgOS step by step, from the lowest layer up"
-status: open
+status: settled
 source:
   - p-srf5nqbodo
 created: 2026-11-30
 domain: coding
 ---
 
-discussion: open
+discussion: settled
+
+## Hand-off
+
+**Outcome.** fgOS is stabilized bottom-up in the order of D4, with component-authority as the gate that checks each tier, so that work stops being "all started, none done". This discussion opens no plan itself; it hands the order and the evidence to the sessions that own each part.
+
+**To the secretary.** (1) Apply the backlog rows of `cleanup-list.md` (close with evidence, merge) — owner-approved 2026-11-30 (D5). (2) Record D4 in `plans/standing-orders.md` as the owner's order of all work, which extends the 11:20 order: after the three running plans, the next two lanes are 2A and 2B. (3) Open backlog rows for the gaps the scans found with no row: head rotation on a new release (ring cause 2); read verbs that file owner questions (ring 14); every item names its component (R16); the domain leaks and upward dependencies of R18 not already in a row.
+
+**To the supervisor.** (1) Apply the plan, branch and discussion entries of `cleanup-list.md` (D5); branches through `fgos worktree remove --delivered-to <ref>`, and a branch landed under another hash is judged, never hand-deleted. (2) Keep the three running plans (core write door, wake-never-fires, any-agent planner claim) to done. (3) Then admit `261127-1247-component-authority-layerings` phases 1-7 (lane 2A) and the plan for 2B when it exists; phases 10 and 8 later.
+
+**To a planner.** Plans, in this order, each when its lane comes: 2B git recovers a dead writer's unfinished operation without privilege (`#task-git-recovery`); the "every item names its component" addition to 261127-1247 (`#task-gatekeeper`); the step-3 blockers (`#task-blockers`). Step-4 tier work comes from `scan-tier-N.md` rows with disposition real-work.
+
+**Constraints.** At most two large pieces at once; November first inside a tier (10:05 order, with origin month read from `docs/backlog.md` for migrated rows); read-only scans never edit; RUL104 for every change; a tier closes only on the §6 checks.
+
+**Non-goals.** Component-authority for other projects; a council on scan correctness (D2); GitNexus as a gate (R15); rewriting the architecture docs or retiring decision kinds before step 5.
+
+**Acceptance criteria.** [core] every item of `cleanup-list.md` shows its new status on main or a named refusal; [core] lanes run in D4 order with at most two at once; [core] each tier is closed only when the §6 "stable and done" checks pass, the component-authority gate included once 2A lands; [debt-ok] the step-4 items marked "unverified" in the scans are re-checked before they are planned.
+
+**Open, blocking only some parts.** q-tsonah3u7m (one gate per machine; owner) blocks only the capacity part of step 1/3. The tier order fixes of R18 (work-driver at T6, supervision's tier name) are decided inside 2A (CAS-D13, D22).
+
+**Sources.** p-srf5nqbodo; scans `scan-tier-0.md` … `scan-tier-9.md`, `scan-ring.md`; `cleanup-list.md`.
 
 ## Request from the owner (2026-11-30, in the secretary's chat)
 
@@ -32,7 +52,7 @@ The owner asks for someone to run a series of small agents that scan the systems
 
 ## 1. Trạng thái hiện tại
 
-Round 15 (2026-11-30). **All scans done**: tiers 0-9 and the ring scan (`scan-tier-0.md` … `scan-tier-9.md`, `scan-ring.md`), 519 items in all, about 82 already done on main, plus 16 blocking causes (12 uncovered). The owner approved the order of all work (D4, §6). The step-0 cleanup list is built (`cleanup-list.md`: 61 close, 65 drop, 20 merge = 146 items; 57 backlog rows, 52 branches, 21 plans, 16 discussions) and waits for the owner's one-batch approval, asked in chat. After that the discussion settles and hands off to the secretary (backlog), the supervisor (plans, branches, order) and a planner (step 2B and step 3 items need plans).
+Round 15 (2026-11-30). **All scans done**: tiers 0-9 and the ring scan (`scan-tier-0.md` … `scan-tier-9.md`, `scan-ring.md`), 519 items in all, about 82 already done on main, plus 16 blocking causes (12 uncovered). The owner approved the order of all work (D4, §6). The step-0 cleanup list is built (`cleanup-list.md`: 61 close, 65 drop, 20 merge = 146 items; 57 backlog rows, 52 branches, 21 plans, 16 discussions) and was approved by the owner (D5). After that the discussion settles and hands off to the secretary (backlog), the supervisor (plans, branches, order) and a planner (step 2B and step 3 items need plans).
 
 Out of scope by owner clarification: component-authority for other projects. Formal owner question q-z5ma4qyytm (R6) is overtaken by D4 and will be cancelled at settle.
 
@@ -71,6 +91,7 @@ fgOS has 12 plans marked `running`, 30 `draft`, 3 `ready`, 409 proposed backlog 
 | D2 | No council now on who controls scan correctness: the model's `owns` already names component-authority (item → component) and supervision (portfolio state); "done on main" is proved by commit + owning test. Correctness is controlled by mechanical cross-checks plus shaper spot-checks. A council opens only if component-authority is to take the new job of judging scan output (step B, CAS-D24). | 2026-11-30 | R13 proposed round 5, owner "đồng ý" round 6 |
 | D3 | Tiers 1-9 are scanned now with the R11-corrected method, three tiers in parallel per batch, read-only, as shaper scouting (in-session Explore subagents; `fgos run` is not in the shaper grant). | 2026-11-30 | owner "đồng ý" round 6 |
 | D4 | The order of all work (owner-approved, plain words; at most two large pieces at once). Step 0, now, no code: close the items the scans found already done and drop the stale branches and discussions, one owner batch. Step 1: the three running plans finish (core write door, wake-never-fires, any-agent planner claim); the owner answers the one-gate-per-machine question. Step 2, two lanes: A = component-authority layerings plan phases 1-7 plus "every item names its component"; B = git recovers a dead writer's unfinished operation without the supervisor or owner. Step 3, blockers that slow everyone: rotate heads on a new release; land judges only the candidate tree; the request socket keeps every flag; provider fallback and credential refresh. Step 4, tier by tier from the bottom (stack order, Work above Domain), each tier checked by the gate before the next; inside a tier, items blocking the tier above first, then November, then older. Step 5, later: architecture docs rewrite, decision kinds retired, component-authority for other projects, GitNexus. | 2026-11-30 | R17, sequence proposed round 13, owner "đồng ý trình tự" round 14 |
+| D5 | The owner approved the step-0 cleanup list `cleanup-list.md` (146 items: 61 close, 65 drop, 20 merge) in one batch. | 2026-11-30 | owner "duyệt danh sách" round 16 |
 
 ## 5. Q&A log
 
