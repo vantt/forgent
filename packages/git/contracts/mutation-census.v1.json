@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3ae4574d977d29cd34463653c6cc15cbc4ad6f080a954d7247d3cc71d9caa4b5",
+  "payloadDigest": "efb6d83339121e7fa366ba455f80442dffaaa5b9a77a5709e4cda790b9d0b273",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -100,7 +100,7 @@
     "apps/fgos/src/invocation_doors.rs": "581120c80c83eb774a08077a1d3d9f2e92f7d134aa2e61f862b12397b1d29a0d",
     "apps/fgos/src/legacy_exec.rs": "409d3fd5fc829b7febd7a57b24bf9c6f9bab6c91e1807668cab6bf3d5c1c15c4",
     "apps/fgos/src/main.rs": "798afde61f7545960d14e102e4a63b23030238b6d40b53cc3a6d689ffbebb19e",
-    "apps/fgos/src/routing.rs": "1e40623c53a0054e997cec990144bf9d460ca919781f7ab5fd83d797bd54d28a",
+    "apps/fgos/src/routing.rs": "4745b7e6d5be793c6151133129174b1d49141117ca96237d3ccfc23b43f06b29",
     "apps/fgos/src/wiring/agents.rs": "d40cd43facea6c5d1e5a7b3363b8e69567f3ad7aa33b628eb269c935a88f06e4",
     "apps/fgos/src/wiring/attempt_step.rs": "5dade9079e7e99ca3f9bc2cf18d226583f96be2bf6cc590398ac93fded4b141f",
     "apps/fgos/src/wiring/authority.rs": "fe78cca0f4e455a4a3d32c9024f6b35fa67cb4f392b9cc774c70226aeb8ba679",
@@ -1298,7 +1298,7 @@
     "packages/session-host/rust/src/lib.rs": "ad4f41aa825302bd2c376fbed4b373cd627c06d55592936aa297573d13e41cbb",
     "packages/session-host/rust/src/pane_io.rs": "f3e3fd0047c1e92e176a4636bd6b244ce5757c52d087c89f63249592cc1c080f",
     "packages/session-host/rust/src/panes.rs": "8e7c5e85979bd8fbb8ef9c2c5996109afecc0f657ee15c1c661ab8ac782e5658",
-    "packages/session-host/rust/src/permissions.rs": "5136cd50ad461827afbef97dec41368de66ffb8c6a10ce9b5fd87f6a0872e1c9",
+    "packages/session-host/rust/src/permissions.rs": "83fca2c99226547f797aa060ce28f2096bf8a1919ab38c6f2898d99134e02ea5",
     "packages/session-host/rust/src/release.rs": "ed3e4d5ceeb53fc11e14a0a663d48b288d82cbffb782667633da6fdd02e4692f",
     "packages/session-host/rust/src/rotation/contributor.rs": "15d80cfa46b3f3c2563749985704cfad748ef691f5947bc7f7df34b525788ef4",
     "packages/session-host/rust/src/rotation/decide.rs": "5c46c93d256e2d98d047b98d04f96e723272158d435ad97de3c2f4f90c0f6281",
@@ -1310,7 +1310,7 @@
     "packages/session-host/rust/src/types.rs": "c11cdb42d69f78fa2b709f45d801a54bdc6b3447e7786e94c816bd5f12464cc4",
     "packages/session-host/rust/tests/forwarder.rs": "6dd30f21d8a9012160ebeacdd5c968a74488d76ddf7201b31e18330a4099be7e",
     "packages/session-host/rust/tests/host.rs": "cb88dacad840bde304e2dcf593b959a76cb1d65411b3adfa1002d8be70350a85",
-    "packages/session-host/rust/tests/permissions.rs": "c0adadb029d67ac918df637fe31b608a66433c7b79d1c2546e2cd1ca45f9221a",
+    "packages/session-host/rust/tests/permissions.rs": "a82bee531d400d1fddf94a9527efb899b736b431aafb36976f4a3a3d73e4e511",
     "packages/session-host/rust/tests/release.rs": "523e5f8d7b637e3f8e5fe0139041a62b4cd9ffac74acc95a90ae1304f48d89c2",
     "packages/session-host/rust/tests/typed_wake.rs": "7d5d05ef29c5d1827e83442ed46c891a2f5014e02ece6c87ec134f72f1501468",
     "packages/supervision/rust/src/discussion_source.rs": "e60efca723c2652fca91250292d424864021ff27ddde298698cbf77ee8b8327f",
@@ -1644,7 +1644,7 @@
     "src/session-host/head-list.mjs": "27397b6024e639fbe47b3d5358e04e4f20b0421c9bbb3cf2aec4398181e78b10",
     "src/session-host/head-plan.mjs": "af5a9cf79f2d815db618aceea6387f0678f36a4e61ef26e496fd3f098641d3dc",
     "src/session-host/head-request-client.mjs": "eab9e61a4ca6e8185f7fb3d40e42ac55151bf8564ee4233a6c7f686fa032e052",
-    "src/session-host/head-request.mjs": "fab6d88789f10f3db19968c38136b2fc2597dde5de02cd9011e4f2d0ddfb9589",
+    "src/session-host/head-request.mjs": "52ce4fb44f9fb6f68a85a60137791d3e02800616d67c18ae853c0aac1fcfd515",
     "src/session-host/head-start.mjs": "d342b1033da4aada33f6b82e6e9aba86f7c62a0edc37a41dbd01fd3015c8178d",
     "src/session-host/head-stop.mjs": "77354b4ab67ba5df24a0d0501c755052c0716c1f100b23af1268d3f5802ac202",
     "src/session-rotation/handoff-store.mjs": "6d4593a26fa1e1cfe03e8b9fe4fa63533b118aa7c030f96d8a09e9855f691ac9",
@@ -4983,43 +4983,43 @@
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 709,
+      "line": 714,
       "spawn": "callHeadQuestions -> src/session-host/head-request.mjs:104",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 725,
-      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:590",
+      "line": 730,
+      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:595",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 728,
-      "spawn": "stopVerb -> src/session-host/head-request.mjs:623",
+      "line": 733,
+      "spawn": "stopVerb -> src/session-host/head-request.mjs:628",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 731,
-      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:643",
+      "line": 736,
+      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:648",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 735,
+      "line": 740,
       "spawn": "hostCall -> src/session-host/head-request.mjs:197",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 793,
-      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:728",
+      "line": 798,
+      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:733",
       "binary": "(env FGOS_HEAD_REQUEST_HOST_BIN)",
       "class": "configured-binary"
     },

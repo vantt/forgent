@@ -958,6 +958,20 @@ test('a lead naming another plan in supervisor widen is refused plan-not-own', a
   assert.equal(res.line.code, 'plan-not-own');
 });
 
+test('the supervisor widens another plan and both of its paths reach the host argv', async (t) => {
+  const supervisor = headCase(t, { persona: 'supervisor', name: 'proj-s', writes: [] });
+  const started = await supervisor.ask('supervisor widen', {
+    plan: 'plans/other-plan/',
+    phase: '3',
+    paths: ['src/x.mjs', 'docs/y.md'],
+    criterion: 2,
+  }, 'w9');
+  assert.equal(started.exit, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(supervisor.ticketFile('w9'), 'utf8')).argv, [
+    'supervisor', 'widen', 'other-plan', '--phase', '3', '--path', 'src/x.mjs', '--path', 'docs/y.md', '--criterion', '2', '--json',
+  ]);
+});
+
 test('supervisor widen validates arguments and flags starting with dash', async (t) => {
   const { ask } = headCase(t);
   assert.equal((await ask('supervisor widen', { plan: '--p', phase: '1', path: 'src/b/**', criterion: 1 })).line.code, 'bad-args');

@@ -91,7 +91,7 @@
         { "prefix": "slots", "decision": "allow" },
         { "prefix": "supervisor handled", "decision": "allow" },
         { "prefix": "supervisor done", "decision": "allow", "policy": "node" },
-        { "prefix": "supervisor widen", "decision": "allow" },
+        { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
         { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore"] } },
         { "prefix": "supervisor wake", "decision": "allow" },
         { "prefix": "session read", "decision": "allow", "targetAt": 2, "limits": { "--lines": 1000 } },
