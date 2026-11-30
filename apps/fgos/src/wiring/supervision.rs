@@ -1179,8 +1179,77 @@ impl wake::StopSession for HostStop {
     }
 
     fn stop(&self, persona: &str, name: &str) -> Result<(), String> {
+        self.run_stop(&stop_argv(persona, name))?;
+        let role = if is_short_role(name) {
+            name.to_owned()
+        } else {
+            format!("head:{persona}-{name}")
+        };
+        forget_idle(&self.root, &role);
+        Ok(())
+    }
+}
+
+/// The argv of `session stop` that retires a head with reason `sleep`. The stop door takes the plan as a
+/// repo-relative path, while a record names the plan by its directory name.
+fn sleep_argv<'a>(
+    persona: &'a str,
+    name: &'a str,
+    wake_at: &'a str,
+    plan_dir: Option<&str>,
+) -> Vec<String> {
+    let mut argv: Vec<String> = [
+        "session",
+        "stop",
+        persona,
+        "--name",
+        name,
+        "--reason",
+        "sleep",
+        "--wake-at",
+        wake_at,
+    ]
+    .map(str::to_owned)
+    .into();
+    if let Some(dir) = plan_dir {
+        argv.extend(["--plan".to_owned(), format!("plans/{dir}")]);
+    }
+    argv.push("--json".to_owned());
+    argv
+}
+
+/// Drop a head's idle-since entry once it ends, so a successor never inherits the old idle timestamp.
+fn forget_idle(root: &Path, role: &str) {
+    let dir = state_dir(root, "keeper");
+    let Some(mut since) =
+        read_json(&dir.join("idle-since.json")).and_then(|v| v.as_object().cloned())
+    else {
+        return;
+    };
+    if since.remove(role).is_some() {
+        let _ = write_json(&dir, "idle-since.json", &Value::Object(since));
+    }
+}
+
+impl HostStop {
+    /// Retire a head with reason `sleep`; `plan` is the plan its records name. Phase 16's stop writes
+    /// the sleep fields and the handoff, so nothing is written from here.
+    fn sleep(
+        &self,
+        persona: &str,
+        name: &str,
+        wake_at: &str,
+        plan: Option<&str>,
+    ) -> Result<(), String> {
+        let argv = sleep_argv(persona, name, wake_at, plan);
+        self.run_stop(&argv.iter().map(String::as_str).collect::<Vec<_>>())?;
+        forget_idle(&self.root, &format!("head:{persona}-{name}"));
+        Ok(())
+    }
+
+    fn run_stop(&self, argv: &[&str]) -> Result<(), String> {
         let out = Command::new(host_binary())
-            .args(stop_argv(persona, name))
+            .args(argv)
             .current_dir(&self.root)
             .stdin(Stdio::null())
             .output()
@@ -1268,6 +1337,150 @@ impl supervisor::OpenQuestions for StoreOpenQuestions {
             .questions()
             .any(|q| q.state == State::Open && q.asked.origin.value == reference)
     }
+}
+
+/// The secretary's head role: the one conversation head whose owner input the keeper watches.
+const SECRETARY_ROLE: &str = "head:secretary-miu";
+
+/// Whether an open owner question was asked after the secretary last started (a start is the only
+/// moment she rereads the question store). Read through the question store's own door; an
+/// unreadable store is a failed source, never "nothing waiting". Mail to her is not a fact here:
+/// `mailbox send --wake` already reaches her, and the mailbox has no by-role unread read.
+struct StoreOwnerInput {
+    root: PathBuf,
+}
+
+impl sources::OwnerInput for StoreOwnerInput {
+    fn unseen(&self) -> Result<Option<String>, sources::SourceError> {
+        use fgos_questions::store::{fold, LogOpener, State};
+        let failed = |e: String| sources::SourceError(format!("questions-unreadable: {e}"));
+        let (persona, name) = head_target(SECRETARY_ROLE).unwrap_or_default();
+        // A project that never ran a secretary has none to start or wake.
+        let Some(placement) = read_json(
+            &self
+                .root
+                .join(".fgos/runtime/session-rotation")
+                .join(format!("{persona}-{name}"))
+                .join("placement.json"),
+        ) else {
+            return Ok(None);
+        };
+        let started = placement["startedAt"]
+            .as_str()
+            .and_then(fgos_identity::text::iso_utc_secs)
+            .unwrap_or(0);
+        let Some(log) = super::questions::HostLogOpener::reader()
+            .open(&self.root)
+            .map_err(|e| failed(e.code.to_string()))?
+        else {
+            return Ok(None);
+        };
+        let events = log.read().map_err(|e| failed(e.code.to_string()))?;
+        // The newest unseen question names the decision: a later one is a new reason to wake her.
+        Ok(fold(&events)
+            .questions()
+            .filter(|q| {
+                q.state == State::Open
+                    && !q
+                        .asked
+                        .asker
+                        .head_roles()
+                        .any(|role| role.starts_with("head:secretary"))
+                    && fgos_identity::text::iso_utc_secs(&q.asked.asked_at)
+                        .is_none_or(|asked| asked >= started)
+            })
+            .max_by_key(|q| {
+                (
+                    fgos_identity::text::iso_utc_secs(&q.asked.asked_at),
+                    q.asked.id.clone(),
+                )
+            })
+            .map(|q| q.asked.id.clone()))
+    }
+}
+
+/// The keeper's sleep rule over real heads: pane and ticket activity through `HostStop`, idle time
+/// from the first tick that saw the head idle (a head seen busy forgets it), the stop door for the
+/// retire.
+struct KeeperSleepers {
+    root: PathBuf,
+}
+
+impl KeeperSleepers {
+    fn idle_file(&self) -> PathBuf {
+        state_dir(&self.root, "keeper").join("idle-since.json")
+    }
+}
+
+impl keeper::Sleepers for KeeperSleepers {
+    fn activity(&self, role: &str) -> wake::Activity {
+        use wake::StopSession;
+        let Some((persona, name)) = head_target(role) else {
+            return wake::Activity::Unknown;
+        };
+        let seen = HostStop {
+            root: self.root.clone(),
+        }
+        .activity(persona, name);
+        let mut since = read_json(&self.idle_file())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let changed = if seen == wake::Activity::Idle {
+            !since.contains_key(role) && {
+                since.insert(role.to_owned(), json!(now_secs()));
+                true
+            }
+        } else {
+            since.remove(role).is_some()
+        };
+        if changed {
+            let _ = write_json(
+                &state_dir(&self.root, "keeper"),
+                "idle-since.json",
+                &Value::Object(since),
+            );
+        }
+        seen
+    }
+
+    fn idle_secs(&self, role: &str, now: i64) -> Option<i64> {
+        read_json(&self.idle_file())?[role]
+            .as_i64()
+            .map(|since| now - since)
+    }
+
+    fn sleep(&self, order: &keeper::SleepOrder) -> Result<(), String> {
+        let (persona, name) = head_target(&order.role).ok_or("keeper-sleep-role-unknown")?;
+        let plan = order
+            .records
+            .iter()
+            .find(|(_, step)| step == "lead")
+            .map(|(item, _)| item.as_str());
+        HostStop {
+            root: self.root.clone(),
+        }
+        .sleep(persona, name, &order.wake_at, plan)
+    }
+}
+
+/// Retire the live heads whose records all wait and whose panes are idle. Never blocks the wake: a
+/// config that cannot be read, or a stop that fails, leaves the head for the next run.
+fn sleep_idle_heads(root: &Path, records: &[keeper::Input]) {
+    let Ok(limit) = required_capacity(root, "watcher.conversationSleepMaxSec") else {
+        return;
+    };
+    let settings = keeper::SleepSettings {
+        conversation_max_sec: i64::try_from(limit).unwrap_or(i64::MAX),
+        conversation_personas: config_strings(root, "watcher.conversationPersonas"),
+    };
+    keeper::run_sleeps(
+        records,
+        now_secs(),
+        &settings,
+        &KeeperSleepers {
+            root: root.to_path_buf(),
+        },
+    );
 }
 
 fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
@@ -1788,8 +2001,9 @@ fn run_wake(
             root: root.to_path_buf(),
             history: &history,
             started,
+            read: RefCell::new(Vec::new()),
         };
-        wake::wake(
+        let outcome = wake::wake(
             &wake::ScheduledPorts {
                 admission: ports,
                 keeper: keeper::Ports {
@@ -1801,7 +2015,9 @@ fn run_wake(
             },
             &wake_settings(root),
             wake::Trigger { trigger, subject },
-        )
+        );
+        sleep_idle_heads(root, &snapshot.read.borrow());
+        outcome
     })
 }
 
@@ -2365,6 +2581,8 @@ struct KeeperSnapshot<'a> {
     root: PathBuf,
     history: &'a KeeperHistory,
     started: &'a RefCell<BTreeSet<String>>,
+    /// The records of the last read, for the sleep rule that runs after the keeper's decisions.
+    read: RefCell<Vec<keeper::Input>>,
 }
 impl keeper::Snapshot for KeeperSnapshot<'_> {
     fn read(&self) -> Result<(Vec<keeper::Input>, keeper::Caps), String> {
@@ -2431,6 +2649,13 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
         } else {
             Err(sources::SourceError("not-configured".into()))
         };
+        let owner_input = StoreOwnerInput {
+            root: self.root.clone(),
+        };
+        let questions = sources::Questions {
+            role: SECRETARY_ROLE,
+            input: &owner_input,
+        };
         let registered = names
             .iter()
             .map(|name| {
@@ -2444,6 +2669,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
                         .as_ref()
                         .map(|s| s as &dyn sources::Source)
                         .map_err(Clone::clone),
+                    "questions" => Ok(&questions as &dyn sources::Source),
                     _ => Err(sources::SourceError("source-unknown".into())),
                 };
                 (name.as_str(), source)
@@ -2455,7 +2681,8 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
         let remaining = capacity
             .free_lanes
             .saturating_sub(self.started.borrow().len());
-        let result = sources::collect_records(&registered, &players, remaining)?;
+        let result = sources::collect_records(&registered, &players, remaining, now_secs())?;
+        *self.read.borrow_mut() = result.inputs.clone();
         for decision in
             sources::source_status_decisions(&names, &result.unavailable, &past.decisions)
         {
@@ -4128,6 +4355,7 @@ mod tests {
                 root: PathBuf::new(),
             },
             started: &started,
+            read: RefCell::new(Vec::new()),
         };
     }
 
@@ -4178,6 +4406,34 @@ mod tests {
             stop_argv("lead", "demo-x"),
             ["session", "stop", "lead", "--name", "demo-x", "--json"]
         );
+    }
+
+    #[test]
+    fn a_sleep_stop_names_the_plan_by_its_repo_relative_path() {
+        assert_eq!(
+            sleep_argv(
+                "lead",
+                "demo-x",
+                "2026-12-01T09:00:00Z",
+                Some("261129-0719-p")
+            ),
+            [
+                "session",
+                "stop",
+                "lead",
+                "--name",
+                "demo-x",
+                "--reason",
+                "sleep",
+                "--wake-at",
+                "2026-12-01T09:00:00Z",
+                "--plan",
+                "plans/261129-0719-p",
+                "--json"
+            ]
+        );
+        assert!(!sleep_argv("lead", "demo-x", "2026-12-01T09:00:00Z", None)
+            .contains(&"--plan".to_owned()));
     }
 
     #[test]

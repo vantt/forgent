@@ -81,6 +81,41 @@ impl Source for WorkflowCases {
     }
 }
 
+/// The newest owner question the secretary has not seen since her last start, by id. The wiring
+/// answers through the question store's door, never its file.
+pub trait OwnerInput {
+    fn unseen(&self) -> Result<Option<String>, SourceError>;
+}
+
+/// The secretary's one record while owner input waits for her, its step naming the newest unseen
+/// question so each new question is a new decision. No waiting: she is needed now.
+pub struct Questions<'a> {
+    pub role: &'a str,
+    pub input: &'a dyn OwnerInput,
+}
+impl Source for Questions<'_> {
+    fn records(&self) -> Result<Vec<Record>, SourceError> {
+        Ok(if let Some(question) = self.input.unseen()? {
+            vec![Record {
+                item: "secretary".into(),
+                step: format!("owner-input:{question}"),
+                waiting_on: None,
+                needs: Some(Need {
+                    kind: NeedKind::Role,
+                    reference: self.role.into(),
+                    max_rounds: None,
+                }),
+                outcome: None,
+            }]
+        } else {
+            vec![]
+        })
+    }
+    fn closed(&self, _: &str) -> bool {
+        false
+    }
+}
+
 /// Need and question adapters supply facts; the keeper alone chooses actions.
 pub trait Resolver {
     fn actor(&self, record: &Record) -> ActorState;
@@ -144,11 +179,13 @@ pub struct Collected {
     pub unavailable: Vec<Decision>,
 }
 
-/// Each source fails independently. Question answers clear only their own person wait.
+/// Each source fails independently. Question answers clear only their own person wait. A wait whose
+/// `until` has passed at `now` counts as no wait, so its start is checked against the holds too.
 pub fn collect_records(
     sources: &[(&str, Result<&dyn Source, SourceError>)],
     resolver: &dyn Resolver,
     starts: usize,
+    now: i64,
 ) -> Result<Collected, String> {
     let mut result = Collected {
         inputs: vec![],
@@ -187,7 +224,7 @@ pub fn collect_records(
                     if !item_closed
                         && actor == ActorState::NotLive
                         && record.outcome.is_none()
-                        && record.waiting_on.is_none()
+                        && record.waiting_on.as_ref().is_none_or(|w| wait_due(w, now))
                         && record.needs.is_some()
                     {
                         match resolver.start_hold(&record) {

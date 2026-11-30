@@ -40,7 +40,10 @@ status, or when a file's meaning changes for a later session (a decision, a corr
 
 For each phase of the wave whose footprint is disjoint from the others in it:
 
-1. `fgos worktree create <path> --branch <name>`. The path is absolute, in the sibling worktrees directory of the
+1. Before creating a phase worktree, look for `<plan dir name>-p<NN>` in `git worktree list` and reuse it when it is
+   there (a lead that slept, or a restarted one, finds its unlanded work in it; the brief or the wake handoff names
+   plan and phase); create one only when it is absent. Nothing stores a copy of the path. To create:
+   `fgos worktree create <path> --branch <name>`. The path is absolute, in the sibling worktrees directory of the
    project (`<parent of the project root>/<project directory name>-worktrees/`, e.g.
    `/home/me/projects/forgent-worktrees/`), never inside the project root or your plan directory. One worktree per
    phase: reuse the one worktree for later units of the same phase (run inside it with `--sync <trunk>` when it must

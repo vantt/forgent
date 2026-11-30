@@ -228,7 +228,7 @@ fn one_unavailable_source_does_not_block_parallel_spawns_and_a_second_wake_waits
         ("plans", Err(SourceError("read-failed".into()))),
         ("workflow-cases", Ok(&cases)),
     ];
-    let rt = execute(collect_records(&sources, &facts, 2).unwrap());
+    let rt = execute(collect_records(&sources, &facts, 2, 100).unwrap());
     assert_eq!(rt.decisions.borrow()[0].reason, "source-unavailable");
     assert_eq!(
         *rt.commands.borrow(),
@@ -271,14 +271,14 @@ fn a_person_wait_becomes_actionable_only_after_the_questions_door_says_answered(
     });
     let facts = Facts::default();
     assert!(
-        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1).unwrap())
+        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
             .commands
             .borrow()
             .is_empty()
     );
     facts.answered.set(true);
     assert_eq!(
-        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1).unwrap())
+        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
             .commands
             .borrow()
             .len(),
@@ -291,7 +291,7 @@ fn held_resources_keep_the_record_waiting_and_just_started_unknown_players_are_n
     cases.records.push(cases.records[0].clone());
     let facts = Facts::default();
     facts.held.set(true);
-    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2).unwrap());
+    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap());
     assert!(rt.commands.borrow().is_empty());
     assert!(rt
         .decisions
@@ -302,12 +302,12 @@ fn held_resources_keep_the_record_waiting_and_just_started_unknown_players_are_n
     assert_eq!(facts.capacity_probes.get(), 2);
     facts.live.set(ActorState::Unknown);
     facts.held.set(false);
-    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2).unwrap());
+    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap());
     assert!(rt.commands.borrow().is_empty());
     assert_eq!(facts.capacity_probes.get(), 2);
     cases.closed_items.push("case-one".into());
     facts.live.set(ActorState::NotLive);
-    let collected = collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2).unwrap();
+    let collected = collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap();
     assert!(collected.inputs.iter().all(|input| input.item_closed));
     assert_eq!(
         facts.capacity_probes.get(),
@@ -331,6 +331,7 @@ fn a_failed_start_check_holds_only_its_record_and_the_plan_source_still_runs() {
         &[("workflow-cases", Ok(&cases)), ("plans", Ok(&plans))],
         &facts,
         3,
+        100,
     )
     .unwrap();
     assert_eq!(collected.inputs.len(), 3);
@@ -424,4 +425,93 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_yields_no_lead_need() {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].needs.is_some(), needs, "{second}");
     }
+}
+
+struct Owner(Result<Option<String>, SourceError>);
+impl OwnerInput for Owner {
+    fn unseen(&self) -> Result<Option<String>, SourceError> {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn unseen_owner_input_is_one_actionable_secretary_record_and_none_leaves_no_record() {
+    let unseen = Owner(Ok(Some("q-1".into())));
+    let record = Questions {
+        role: "head:secretary-miu",
+        input: &unseen,
+    }
+    .records()
+    .unwrap();
+    assert_eq!(record.len(), 1);
+    assert_eq!(
+        (record[0].item.as_str(), record[0].step.as_str()),
+        ("secretary", "owner-input:q-1")
+    );
+    assert!(record[0].waiting_on.is_none());
+    let need = record[0].needs.as_ref().unwrap();
+    assert_eq!(
+        (need.kind, need.reference.as_str()),
+        (NeedKind::Role, "head:secretary-miu")
+    );
+    let seen = Owner(Ok(None));
+    assert!(Questions {
+        role: "head:secretary-miu",
+        input: &seen,
+    }
+    .records()
+    .unwrap()
+    .is_empty());
+    // An unreadable store is a failed source, never "nothing waiting".
+    let broken = Owner(Err(SourceError("questions-unreadable".into())));
+    let source = Questions {
+        role: "head:secretary-miu",
+        input: &broken,
+    };
+    let collected = collect_records(
+        &[("questions", Ok(&source as &dyn Source))],
+        &Facts::default(),
+        1,
+        100,
+    )
+    .unwrap();
+    assert!(collected.inputs.is_empty());
+    assert_eq!(collected.unavailable[0].reason, "source-unavailable");
+}
+
+#[test]
+fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_not() {
+    let mut cases = case_source();
+    cases.records.truncate(1);
+    cases.records[0].waiting_on = Some(WaitingOn {
+        kind: WaitKind::Time,
+        reference: "t".into(),
+        until: Some("1970-01-01T00:01:39Z".into()),
+    });
+    let facts = Facts::default();
+    facts.held.set(true);
+    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap());
+    assert!(rt.commands.borrow().is_empty());
+    assert!(rt
+        .decisions
+        .borrow()
+        .iter()
+        .all(|d| d.action == Action::Hold && d.reason == "resource-held"));
+    assert_eq!(facts.capacity_probes.get(), 1);
+    cases.records[0].waiting_on.as_mut().unwrap().until = Some("1970-01-01T00:01:41Z".into());
+    collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap();
+    assert_eq!(
+        facts.capacity_probes.get(),
+        1,
+        "a wait not yet due claims nothing"
+    );
+    facts.held.set(false);
+    cases.records[0].waiting_on.as_mut().unwrap().until = Some("1970-01-01T00:01:39Z".into());
+    assert_eq!(
+        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
+            .commands
+            .borrow()
+            .len(),
+        1
+    );
 }
