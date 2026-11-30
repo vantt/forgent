@@ -19,7 +19,9 @@ use crate::accounts::{
     provider_account_inventory, read_llm_accounts,
 };
 use crate::agents::{self, ShippedCore, TierFiles};
-use crate::executor_model::{credential_store_of, family_of, has_own_prefer_pool, FamilySource};
+use crate::executor_model::{
+    credential_store_of, default_invocation, family_of, has_own_prefer_pool, FamilySource,
+};
 use crate::ports::Machine;
 use crate::runner_check::validate_generated_paths_shape;
 use crate::tier_cell::parse_tier_cell;
@@ -181,7 +183,8 @@ fn grants_git_write(args: Option<&Value>) -> bool {
 /// grants `git add` or `git commit` through an allowlist is named per executor and invocation, as a warning.
 pub fn invocation_git_write_grants(runner: &Value) -> CheckResult {
     let mut offenders: Vec<String> = Vec::new();
-    if grants_git_write(runner.get("executor").and_then(|e| e.get("args"))) {
+    let default = default_invocation(runner);
+    if grants_git_write(default.as_ref().and_then(|inv| inv.get("args"))) {
         offenders.push("executor".to_owned());
     }
     for (id, executor) in entries_of(runner.get("executors")) {
@@ -520,21 +523,13 @@ fn find_sub_homes(runner: &Value, host: &dyn SubHomes) -> Vec<SubHome> {
             add(raw);
         }
     };
-    if let Some(executor) = runner.get("executor").filter(|e| e.is_object()) {
-        let default_command = executor.get("command").and_then(Value::as_str);
-        from_env(executor.get("env"), "executor", None, default_command);
-        for inv in list_of(executor.get("invocations")).filter(|i| i.is_object()) {
-            let command = inv
-                .get("command")
-                .and_then(Value::as_str)
-                .or(default_command);
-            from_env(
-                inv.get("env"),
-                "executor",
-                inv.get("id").and_then(Value::as_str),
-                command,
-            );
-        }
+    if let Some(invocation) = default_invocation(runner) {
+        from_env(
+            invocation.get("env"),
+            "executor",
+            None,
+            invocation.get("command").and_then(Value::as_str),
+        );
     }
     for (id, executor) in entries_of(runner.get("executors")).filter(|(_, e)| e.is_object()) {
         for inv in list_of(executor.get("invocations")).filter(|i| i.is_object()) {

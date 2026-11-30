@@ -10,40 +10,112 @@
    "expect": {"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}}
   },
   {
-   "name": "defaultExecutor: a default whose command is another program replaces the claude entry and adds its own",
+   "name": "defaultExecutor: a default whose command is another program mounts as the only invocation of the claude entry and of its own, with no launch key on either",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"codex","args":["exec","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
-   "expect": {"executor":{"command":"codex","args":["exec","{prompt}"]},"executors":{"claude":{"command":"codex","args":["exec","{prompt}"]},"codex":{"command":"codex","args":["exec","{prompt}"]}}}
+   "expect": {"executor":{"command":"codex","args":["exec","{prompt}"]},"executors":{"claude":{"invocations":[{"id":"codex-cli","via":"cli","command":"codex","args":["exec","{prompt}"]}]},"codex":{"invocations":[{"id":"codex-cli","via":"cli","command":"codex","args":["exec","{prompt}"]}]}}}
   },
   {
-   "name": "defaultExecutor: a default naming the registered program keeps that entry, command and args come from the default",
+   "name": "defaultExecutor: a default naming the registered program mounts first in that entry's invocations, in place of its own invocation of the same id, and the entry keeps its other keys",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"claude","args":["-p","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
-   "expect": {"executor":{"command":"claude","args":["-p","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}],"command":"claude","args":["-p","{prompt}"]}}}
+   "expect": {"executor":{"command":"claude","args":["-p","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","command":"claude","args":["-p","{prompt}"]}]}}}
   },
   {
-   "name": "defaultExecutor: a default with no command fills only claude and keeps no invocations",
+   "name": "defaultExecutor: a default with no command mounts as default-cli on claude alone",
    "fact": "defaultExecutor",
    "runner": {"executor":{"args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]},"other":{"kind":"agent","providerModel":"openai"}}},
-   "expect": {"executor":{"args":["-p"]},"executors":{"claude":{"args":["-p"]},"other":{"kind":"agent","providerModel":"openai"}}}
+   "expect": {"executor":{"args":["-p"]},"executors":{"claude":{"invocations":[{"id":"default-cli","via":"cli","args":["-p"]}]},"other":{"kind":"agent","providerModel":"openai"}}}
   },
   {
-   "name": "defaultExecutor: a default with no registry builds one",
+   "name": "defaultExecutor: a default with no registry builds one holding the mounted invocation",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"pi","args":["-p"]}},
-   "expect": {"executor":{"command":"pi","args":["-p"]},"executors":{"claude":{"command":"pi","args":["-p"]},"pi":{"command":"pi","args":["-p"]}}}
+   "expect": {"executor":{"command":"pi","args":["-p"]},"executors":{"claude":{"invocations":[{"id":"pi-cli","via":"cli","command":"pi","args":["-p"]}]},"pi":{"invocations":[{"id":"pi-cli","via":"cli","command":"pi","args":["-p"]}]}}}
   },
   {
-   "name": "defaultExecutor: a default command given as a path matches its entry by program name",
+   "name": "defaultExecutor: a default command given as a path matches its entry by program name and mounts as <program>-cli",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"/usr/local/bin/claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
-   "expect": {"executor":{"command":"/usr/local/bin/claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}],"command":"/usr/local/bin/claude","args":["-p"]},"/usr/local/bin/claude":{"command":"/usr/local/bin/claude","args":["-p"]}}}
+   "expect": {"executor":{"command":"/usr/local/bin/claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","command":"/usr/local/bin/claude","args":["-p"]}]},"/usr/local/bin/claude":{"invocations":[{"id":"claude-cli","via":"cli","command":"/usr/local/bin/claude","args":["-p"]}]}}}
   },
   {
-   "name": "defaultExecutor: a default naming another registered program keeps that entry and gives claude the default alone",
+   "name": "defaultExecutor: a default naming another registered program mounts first in that entry and is claude's only invocation",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"codex","args":["exec"]},"executors":{"codex":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli","via":"cli","command":"codex"}]}}},
-   "expect": {"executor":{"command":"codex","args":["exec"]},"executors":{"codex":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli","via":"cli","command":"codex"}],"command":"codex","args":["exec"]},"claude":{"command":"codex","args":["exec"]}}}
+   "expect": {"executor":{"command":"codex","args":["exec"]},"executors":{"codex":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli","via":"cli","command":"codex","args":["exec"]}]},"claude":{"invocations":[{"id":"codex-cli","via":"cli","command":"codex","args":["exec"]}]}}}
+  },
+  {
+   "name": "defaultExecutor: a default's adapter and env ride on the mounted invocation, the entry's other invocations follow it, and no entry key carries them",
+   "fact": "defaultExecutor",
+   "runner": {
+    "executor": {
+     "command": "claude",
+     "args": [
+      "-p"
+     ],
+     "adapter": "cli-spawn",
+     "env": {
+      "ANTHROPIC_BASE_URL": "https://example.test"
+     }
+    },
+    "executors": {
+     "claude": {
+      "kind": "agent",
+      "invocations": [
+       {
+        "id": "claude-herdr",
+        "via": "cli",
+        "adapter": "herdr-spawn",
+        "command": "claude",
+        "args": [
+         "-p"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "expect": {
+    "executor": {
+     "command": "claude",
+     "args": [
+      "-p"
+     ],
+     "adapter": "cli-spawn",
+     "env": {
+      "ANTHROPIC_BASE_URL": "https://example.test"
+     }
+    },
+    "executors": {
+     "claude": {
+      "kind": "agent",
+      "invocations": [
+       {
+        "id": "claude-cli",
+        "via": "cli",
+        "command": "claude",
+        "args": [
+         "-p"
+        ],
+        "adapter": "cli-spawn",
+        "env": {
+         "ANTHROPIC_BASE_URL": "https://example.test"
+        }
+       },
+       {
+        "id": "claude-herdr",
+        "via": "cli",
+        "adapter": "herdr-spawn",
+        "command": "claude",
+        "args": [
+         "-p"
+        ]
+       }
+      ]
+     }
+    }
+   }
   },
   {
    "name": "family: the spelling \"claude\" names the family claude",

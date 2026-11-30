@@ -3,7 +3,9 @@
 //! be refused; the launch path takes the block it answers. The registry lookup and the provider family are
 //! [`crate::executor_model`]'s.
 
-use crate::executor_model::{family_of, lookup_executor, FamilySource, ModelError};
+use crate::executor_model::{
+    default_invocation, family_of, lookup_executor, FamilySource, ModelError,
+};
 use crate::js::{text, truthy};
 use serde_json::{json, Map, Value};
 
@@ -215,63 +217,39 @@ pub fn resolve_executor_config(
         }));
     }
 
-    let default_executor = runner.get("executor").filter(|e| truthy(Some(e)));
+    let default_invocation = default_invocation(runner);
     let effective_agent_type = entry
         .and_then(|e| e.get("agentType"))
         .filter(|v| !v.is_null())
         .and_then(Value::as_str)
         .or(resolved_agent_type)
         .filter(|t| !t.is_empty());
-    let own_launch = entry.is_some_and(|e| truthy(e.get("adapter")) || truthy(e.get("command")));
-    let via_agent_type = cli_invocation.is_none()
-        && !own_launch
-        && effective_agent_type.is_some()
-        && default_executor.is_some();
-    let default_cli = if entry.is_none() {
-        default_executor
-            .and_then(|d| d.get("invocations"))
-            .and_then(Value::as_array)
-            .and_then(|list| first_cli(list, None))
-    } else {
-        None
-    };
+    let via_agent_type =
+        cli_invocation.is_none() && effective_agent_type.is_some() && default_invocation.is_some();
 
     let by_executor: Option<Value> = if let Some(invocation) = cli_invocation {
-        let env = invocation.get("env");
         Some(invocation_block(
             invocation,
             entry.and_then(|e| e.get("provider")),
-            env,
-        ))
-    } else if let (Some(entry), true) = (entry, own_launch) {
-        Some(entry.clone())
-    } else if let Some(invocation) = default_cli {
-        let env = invocation
-            .get("env")
-            .filter(|v| !v.is_null())
-            .or_else(|| default_executor.and_then(|d| d.get("env")));
-        Some(invocation_block(
-            invocation,
-            default_executor.and_then(|d| d.get("provider")),
-            env,
+            invocation.get("env"),
         ))
     } else if via_agent_type {
-        default_executor
+        default_invocation
+            .as_ref()
             .zip(effective_agent_type)
             .map(|(base, agent_type)| build_agent_type_executor(base, agent_type))
             .transpose()?
     } else {
-        None
+        default_invocation
+            .as_ref()
+            .map(|invocation| invocation_block(invocation, None, invocation.get("env")))
     };
-    if by_executor.is_none() && default_executor.is_none() {
+    let Some(executor) = by_executor else {
         return Err(ModelError::coded(
             "runner-executor-missing",
             EXECUTOR_MISSING_MESSAGE.into(),
         ));
-    }
-    let executor = by_executor
-        .or_else(|| default_executor.cloned())
-        .unwrap_or(Value::Null);
+    };
     let command = executor.get("command").and_then(Value::as_str);
     if command.is_none() || !executor.get("args").is_some_and(Value::is_array) {
         return Err(ModelError::runner(

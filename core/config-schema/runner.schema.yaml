@@ -9,7 +9,7 @@ properties:
     x-fgos-scope: both
     x-fgos-sensitivity: command
     x-fgos-absent: detected
-    description: "The default executor a run spawns when no capability names one; detected from PATH when the project names none."
+    description: "The default executor a run spawns when no capability names one; detected from PATH when the project names none. At run time it is mounted as one cli invocation, <program>-cli, first in the invocations of the claude entry and of the entry named by its command."
     type: object
     properties:
       command:
