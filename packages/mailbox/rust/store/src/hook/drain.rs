@@ -463,3 +463,152 @@ pub(crate) fn claim_inbox_with_roles(
     };
     (InboxClaim::Claimed(claimed), true)
 }
+
+/// The checkpoint a confined head's hook is at when its mail is claimed on
+/// its behalf by the host (`inbox --claim --max-bytes <n>` / `--stop`): the
+/// claim takes what the hook's own drain takes there.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimAt {
+    /// A `PostToolUse` step whose channel shows `max_bytes` inline.
+    Step { max_bytes: u64 },
+    /// A `Stop`; `first` is the payload's first-Stop mark.
+    Stop { first: bool },
+}
+
+#[cfg(unix)]
+impl ClaimAt {
+    /// The variable the supervisor sets on the host's `inbox --claim` for a hook's claim.
+    pub const ENV: &'static str = "FGOS_MAILBOX_CLAIM_AT";
+
+    /// The value the variable holds: `step:<n>`, `stop` or `stop-first`.
+    pub fn from_env_value(value: &str) -> Option<Self> {
+        match value {
+            "stop" => Some(Self::Stop { first: false }),
+            "stop-first" => Some(Self::Stop { first: true }),
+            _ => value
+                .strip_prefix("step:")
+                .and_then(|bytes| bytes.parse::<u64>().ok())
+                .filter(|bytes| *bytes > 0)
+                .map(|max_bytes| Self::Step { max_bytes }),
+        }
+    }
+}
+
+/// The most rendered bytes a Stop claim through the door takes. One reply carries 60000 bytes
+/// (`ANSWER_MAX_BYTES` of the forwarder) and the frames travel JSON-escaped, which at worst doubles them, so
+/// frames up to this leave room for the doubling and the claimed ids.
+#[cfg(unix)]
+pub const STOP_CLAIM_BYTES: u64 = 28_000;
+
+/// Whether every pending effective wake of `key` surely renders within [`STOP_CLAIM_BYTES`]: judged by the known
+/// rendered size, else the worst case for the body, plus a generous frame allowance.
+#[cfg(unix)]
+fn stop_wakes_fit(
+    state: &MailboxState,
+    key: &WriterKey,
+    generation: Generation,
+    limits: &Limits,
+) -> bool {
+    let around = 2_048 + 4 * u64::from(limits.frame.max_header_chars);
+    let mut total = 0u64;
+    for header in state.messages() {
+        if header.to != *key
+            || header.to_generation != generation
+            || header.state != fgos_mailbox_core::MessageState::Recorded
+            || !header.effective_wake
+        {
+            continue;
+        }
+        let body = header
+            .body_rendered_bytes
+            .unwrap_or_else(|| header.body_bytes.saturating_mul(7).saturating_add(2));
+        total = total.saturating_add(body).saturating_add(around);
+    }
+    total <= STOP_CLAIM_BYTES
+}
+
+/// What a claim at a [`ClaimAt`] found for one caller.
+#[cfg(unix)]
+pub(crate) enum CheckpointClaim {
+    /// The caller has no binding, or the Stop-block cap is reached, or
+    /// nothing is pending that this checkpoint takes.
+    Nothing,
+    /// Every pending item is too large alone for the channel.
+    Pointer(PointerOnly),
+    /// Items to write as plain text and then finish.
+    Claimed(Claimed),
+}
+
+/// Under mutex hold 1 of a checkpoint claim for a head that cannot take the
+/// record itself: the same checkpoint rules as [`begin_with_roles`] (the
+/// byte bound of a step, the first-Stop reset and the Stop-block cap, the
+/// block counted on finish) on a binding the host holds. Returns whether the
+/// state changed.
+#[cfg(unix)]
+pub(crate) fn claim_at_with_roles(
+    state: &mut MailboxState,
+    key: &WriterKey,
+    at: ClaimAt,
+    hook: &HookLimits,
+    now: Timestamp,
+    limits: &Limits,
+    ids: &mut dyn IdSource,
+    holds_role: &dyn Fn(&Binding, &str) -> bool,
+) -> (CheckpointClaim, bool) {
+    let Some(generation) = state.binding(key).map(|b| b.generation) else {
+        return (CheckpointClaim::Nothing, false);
+    };
+    let mut changed = false;
+    let checkpoint = match at {
+        ClaimAt::Step { max_bytes } => Checkpoint::BoundedStep(max_bytes),
+        ClaimAt::Stop { first } => {
+            if first {
+                changed |= state.note_stop(key, generation, false);
+            }
+            let blocks = state.binding(key).map_or(0, |b| b.stop_blocks);
+            if blocks >= hook.stop_block.max {
+                changed |= state.note_stop(key, generation, false);
+                return (CheckpointClaim::Nothing, changed);
+            }
+            if stop_wakes_fit(state, key, generation, limits) {
+                Checkpoint::Stop
+            } else {
+                // More pending wakes than one reply carries: the oldest ones that fit are shown, the rest stay
+                // pending for the next Stop.
+                Checkpoint::BoundedStep(STOP_CLAIM_BYTES)
+            }
+        }
+    };
+    let at_stop = matches!(at, ClaimAt::Stop { .. });
+    let claim = state.claim_with_roles(key, generation, checkpoint, now, limits, ids, holds_role);
+    changed |= claim.changed;
+    let Some(token) = claim.token else {
+        if claim.too_large > 0 && !at_stop {
+            let pointer = PointerOnly {
+                count: claim.too_large,
+                changed,
+                shape: Shape::Plain,
+            };
+            return (CheckpointClaim::Pointer(pointer), changed);
+        }
+        // A Stop that can show nothing (a wake too large alone is read with `inbox`) passes: a pointer line at a
+        // Stop would block it again and again.
+        if at_stop {
+            changed |= state.note_stop(key, generation, false);
+        }
+        return (CheckpointClaim::Nothing, changed);
+    };
+    let claimed = Claimed {
+        items: claim.items,
+        too_large: claim.too_large,
+        shape: Shape::Plain,
+        ticket: FinishTicket {
+            key: key.clone(),
+            generation,
+            token,
+            stop_block: at_stop,
+        },
+    };
+    (CheckpointClaim::Claimed(claimed), true)
+}

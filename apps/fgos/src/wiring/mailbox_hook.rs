@@ -16,13 +16,15 @@
 //! only after the caller check, and takes the mailbox lock with nothing
 //! else held: this process holds no other `LockScope` at any point.
 use super::mailbox_config::{is_config_reason, project_mailbox, CrossMachine};
-use super::mailbox_identity::{ensure_registered, refresh_registered, session_of, state_root};
+use super::mailbox_identity::{
+    claim_through, ensure_registered, refresh_registered, session_of, state_root,
+};
 use fgos_event_store::layout::Layout;
 use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::ancestry::ancestry_of;
 use fgos_mailbox::hook::outcome_log;
 use fgos_mailbox::hook::resolve::{resolver_for, HookEnv, HEAD_REQUEST_SOCKET_ENV};
-use fgos_mailbox::hook::shell::{self, GateState, ShellInput, WriteGate};
+use fgos_mailbox::hook::shell::{self, BoundHead, ClaimAt, GateState, ShellInput, WriteGate};
 use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_mailbox::record::Paths;
 use fgos_mailbox_core::{Cli, Timestamp, WriterKey};
@@ -106,11 +108,9 @@ fn run(args: &[OsString]) {
     let gate = WriteGate::new();
     // The watchdog writes nothing on its way out: a stalled disk must not
     // keep the process from exiting.
-    shell::arm_budget(
-        Duration::from_millis(loaded.hook.hook.budget_ms),
-        gate.clone(),
-        || {},
-    );
+    let budget = Duration::from_millis(loaded.hook.hook.budget_ms);
+    let started = std::time::Instant::now();
+    shell::arm_budget(budget, gate.clone(), || {});
     let tested = TestedClis::embedded();
     let Some(facts) = tested.facts(adapter) else {
         return;
@@ -150,13 +150,49 @@ fn run(args: &[OsString]) {
     let holder = |binding: &fgos_mailbox_core::Binding, role: &str| {
         super::mailbox_verbs::holds_role(identity_root.as_deref(), &fgos_dir, binding, role)
     };
-    let outcome = shell::run_with_roles(
+    // A confined head that cannot take the record binds with its supervisor first (the host registers its name on
+    // the claim), then claims its mail through the same socket.
+    let refused_bind = std::cell::RefCell::new(None::<String>);
+    let door = |head: &BoundHead, at: ClaimAt| {
+        let socket = std::env::var_os(HEAD_REQUEST_SOCKET_ENV).filter(|path| !path.is_empty())?;
+        let root = identity_root.as_deref()?;
+        let cli = adapter.cli()?;
+        let own = head.writer.as_str();
+        if !ensure_identity(false, true, own, outcome_log::latest(&paths), now()) {
+            return None;
+        }
+        if let Some(reason) = ensure_registered(root, &fgos_dir, &cli, head) {
+            *refused_bind.borrow_mut() = Some(reason);
+            return None;
+        }
+        // The host finishes the claim the moment it has the text, so the answer must be awaited inside what is
+        // left of the budget: the watchdog never ends the process after a claim was taken.
+        let timeout = budget
+            .checked_sub(started.elapsed() + CLAIM_MARGIN)
+            .filter(|left| *left >= CLAIM_MIN_WAIT)?;
+        claim_through(Path::new(&socket), at, timeout)
+    };
+    let outcome = shell::run_with_door(
         input,
         &mut std::io::stdin().lock(),
         &mut std::io::stdout().lock(),
         &holder,
+        Some(&door),
     );
     outcome_log::record(&paths, adapter, event, &outcome, now());
+    if let Some(reason) = refused_bind.take() {
+        if let Some(head) = &outcome.bound {
+            outcome_log::record_reason_for(
+                &paths,
+                adapter,
+                event,
+                &reason,
+                head.writer.as_str(),
+                now(),
+            );
+        }
+        return;
+    }
     // The mailbox lock is released here; the child is started past it and
     // only while the watchdog has not fired.
     if gate_idle.state() == GateState::Idle {
@@ -206,6 +242,11 @@ fn run(args: &[OsString]) {
 fn refresh_due(newly_bound: bool, event: HookEvent) -> bool {
     newly_bound || event == HookEvent::Stop
 }
+
+/// What a confined head's claim leaves of the hook's budget when it waits for
+/// the host's answer, and the least wait worth sending the claim for.
+const CLAIM_MARGIN: Duration = Duration::from_millis(500);
+const CLAIM_MIN_WAIT: Duration = Duration::from_millis(250);
 
 /// How long a confined head waits after its own failed Identity bind before
 /// a hook call asks again.

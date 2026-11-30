@@ -694,20 +694,26 @@ pub fn identity_bind(
 /// socket, process). The agent is the gate's direct child above `peer`; the file counts only when it names that pid,
 /// the bound session id and the agent's start time, so a stale or foreign file adds nothing.
 fn cli_session_of(source: &str, value: &str, head: &HeadRef, peer: u32) -> CliSessionIds {
+    // The agent process the bind verified is recorded for every CLI, so the host can tell it is still the one that
+    // was bound (a mailbox registration for a head that cannot write the record).
+    let agent = gate_child_above(head.pid, peer);
+    let started = agent
+        .and_then(|pid| fgos_process::facts::identity_of(fgos_process::ProcId(pid)))
+        .map(|tuple| tuple.start_time);
     let bare = CliSessionIds {
         source: source.to_string(),
         id: value.to_string(),
         name: None,
         name_source: None,
         socket: None,
-        pid: None,
-        start_time: None,
+        pid: agent.filter(|_| started.is_some()),
+        start_time: started.clone(),
     };
     // Only Claude Code keeps a session file; Identity names the CLI of the variable.
     if cli_of(source, value) != "claude" {
         return bare;
     }
-    let Some(agent) = gate_child_above(head.pid, peer) else {
+    let Some(agent) = agent else {
         return bare;
     };
     let Some(sessions) = claude_config_dir(
@@ -717,8 +723,6 @@ fn cli_session_of(source: &str, value: &str, head: &HeadRef, peer: u32) -> CliSe
     .map(|dir| dir.join("sessions")) else {
         return bare;
     };
-    let started =
-        fgos_process::facts::identity_of(fgos_process::ProcId(agent)).map(|tuple| tuple.start_time);
     read_claude_session(&sessions, agent)
         .filter(|session| session.session_id.as_deref() == Some(value))
         .filter(|session| started.is_some() && session.proc_start == started)
@@ -1660,6 +1664,53 @@ fn can_i(cfg: &Config, args: &Value) -> Outcome {
     Outcome::Done(json!({"decision": decision.as_str(), "reason": reason}))
 }
 
+/// The most bytes a hook's claim may ask for in one answer. One reply carries
+/// `fgos_session_host::forwarder::ANSWER_MAX_BYTES` and the frames travel JSON-escaped, which at worst doubles
+/// them, so frames are bounded to half of it less 1000 bytes for the claimed ids: a claim the host finished is then
+/// never refused as too large. Known debt: the host claim is not cancelled when the client gives up (lock
+/// contention, a late accept), so mail claimed in that window is lost to the head until its claim expires.
+const CLAIM_MAX_BYTES: u64 = (fgos_session_host::forwarder::ANSWER_MAX_BYTES as u64 - 2_000) / 2;
+
+/// The environment variable that tells the host's `mailbox inbox --claim` which checkpoint a hook is at: `step:<n>`
+/// (a tool-call step showing `n` bytes inline), `stop` or `stop-first` (a Stop, with the payload's first-Stop mark).
+/// Only the supervisor sets it, on the claim a hook sent; the verb reads it with `ClaimAt::from_env_value`.
+pub const CLAIM_AT_ENV: &str = "FGOS_MAILBOX_CLAIM_AT";
+
+/// A mail hook's claim `mailbox inbox --claim [--max-bytes <n> | --stop [--first-stop]] [--json]` split into the
+/// plain claim the permission table decides (`mailbox inbox --claim [--json]`) and the [`CLAIM_AT_ENV`] value the
+/// host verb reads. `None` for any other argv, and for a checkpoint that is malformed or asks for more than
+/// [`CLAIM_MAX_BYTES`]: that argv then meets the table unchanged and is refused for its unknown word.
+fn split_claim_checkpoint(argv: &Value) -> Option<(Value, String)> {
+    let words = fgos_session_host::forwarder::words_of(argv).ok()?;
+    let rest = match words.as_slice() {
+        [mailbox, inbox, claim, rest @ ..]
+            if mailbox == "mailbox" && inbox == "inbox" && claim == "--claim" =>
+        {
+            rest
+        }
+        _ => return None,
+    };
+    let (checkpoint, tail): (String, &[String]) = match rest {
+        [flag, bytes, tail @ ..] if flag == "--max-bytes" => {
+            let bound = bytes.parse::<u64>().ok()?;
+            if bound == 0 || bound > CLAIM_MAX_BYTES {
+                return None;
+            }
+            (format!("step:{bound}"), tail)
+        }
+        [stop, first, tail @ ..] if stop == "--stop" && first == "--first-stop" => {
+            ("stop-first".to_string(), tail)
+        }
+        [stop, tail @ ..] if stop == "--stop" => ("stop".to_string(), tail),
+        _ => return None,
+    };
+    let plain: Vec<&str> = ["mailbox", "inbox", "--claim"]
+        .into_iter()
+        .chain(tail.iter().map(String::as_str))
+        .collect();
+    Some((json!(plain), checkpoint))
+}
+
 /// [`FGOS_VERB`]: the argv is screened and decided by the permission table; `allow` runs the host `fgos` with it,
 /// `ask` files one owner question carrying it (refused `asked`, the question id in the detail), anything else is
 /// refused `argv-not-allowed` with the reason.
@@ -1668,6 +1719,13 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
     let Some(argv) = argv_args(&request.args) else {
         return bad_argv_args();
     };
+    // A mail hook's claim names its checkpoint (`--max-bytes <n>` or `--stop [--first-stop]`); the table decides the
+    // plain claim, and the checkpoint rides along only on a claim the table allowed.
+    let (claim_argv, checkpoint) = match split_claim_checkpoint(argv) {
+        Some((plain, checkpoint)) => (plain, Some(checkpoint)),
+        None => (argv.clone(), None),
+    };
+    let argv = &claim_argv;
     // A `config patch` runs on a private copy of the bytes the window checked, under the run directory; the name is
     // unique per request and the copy is removed once the host has answered.
     let stage = cfg.run_dir.join(format!(
@@ -1686,7 +1744,7 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
             detail: Some(refused.0),
         },
         Ok(Planned::Run(words)) => {
-            let outcome = forward_exec(cfg, request, &words);
+            let outcome = forward_exec(cfg, request, &words, checkpoint.as_deref());
             // `plan` created the copy (create_new succeeded) exactly for the config patch frame it returns with
             // the stage path as its file; a path this request did not create is never removed.
             let staged_patch = words.first().map(String::as_str) == Some("config")
@@ -1704,7 +1762,12 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
 
 /// Runs the host `fgos` with `words` (no shell, the project root as cwd, the step environment), inside the verb
 /// timeout and in its own process group, and reads its answer: its `data`, or its own refusal.
-fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
+fn forward_exec(
+    cfg: &Config,
+    request: &Request,
+    words: &[String],
+    claim_at: Option<&str>,
+) -> Outcome {
     // Mail runs outside the cage, but belongs to the protected envelope's caller. Its runtime CLI id comes from
     // Identity's bound session, never request args or the confined process's environment.
     let mail_caller = if words.first().map(String::as_str) == Some("mailbox") {
@@ -1748,7 +1811,14 @@ fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
         None
     };
     let words: Vec<OsString> = words.iter().map(OsString::from).collect();
-    let output = match run_verb(cfg, request, &words, None, mail_caller.as_deref()) {
+    let output = match run_verb(
+        cfg,
+        request,
+        &words,
+        None,
+        mail_caller.as_deref(),
+        claim_at.filter(|_| mail_caller.is_some()),
+    ) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return refused("verb-timeout"),
         Err(e) => {
@@ -1842,7 +1912,7 @@ fn file_question(cfg: &Config, request: &Request, input: Value) -> Result<String
         cfg.run_dir.clone().into_os_string(),
     ];
     let body = json!({"v": 1, "verb": "questions ask", "args": {"input": input}}).to_string();
-    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None) {
+    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None, None) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return Err(refused("verb-timeout")),
         Err(e) => {
@@ -1914,7 +1984,7 @@ impl HostRelease {
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
-        match run_verb(&self.cfg, &self.request, &words, None, None) {
+        match run_verb(&self.cfg, &self.request, &words, None, None, None) {
             Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
                 fgos_session_host::release::envelope_data(&String::from_utf8_lossy(&output.stdout))
             }
@@ -2747,6 +2817,7 @@ fn run_verb(
     words: &[OsString],
     body: Option<&[u8]>,
     mail_caller: Option<&str>,
+    claim_at: Option<&str>,
 ) -> io::Result<BoundedOutcome> {
     let host = match cfg.request_host_bin.as_ref().map(|read| read()) {
         Some(Ok(host)) => host,
@@ -2796,7 +2867,11 @@ fn run_verb(
         cmd.envs(launcher.set)
             .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env_remove("FGOS_CONFINED")
-            .env_remove("CLAUDE_PROJECT_DIR");
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove(CLAIM_AT_ENV);
+        if let Some(at) = claim_at {
+            cmd.env(CLAIM_AT_ENV, at);
+        }
     }
     // SAFETY: prctl is async-signal-safe; the child dies with the supervisor that started it.
     #[cfg(target_os = "linux")]
@@ -2822,7 +2897,7 @@ fn route_request(cfg: &Config, request: &Request) -> Outcome {
         cfg.run_dir.clone().into_os_string(),
     ];
     let body = json!({"id": request.id, "verb": request.verb, "args": request.args}).to_string();
-    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None) {
+    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None, None) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return refused("verb-timeout"),
         Err(e) => return failed(format!("the route did not run: {e}")),

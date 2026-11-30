@@ -12,6 +12,7 @@
 //! claim is never finished: it expires and the mail is offered again (the
 //! duplicate window of spec §5.2), instead of being marked offered and lost.
 use super::breaker::Breaker;
+use super::drain::{claim_at_with_roles, CheckpointClaim};
 use super::{
     begin_with_roles, finish, render_reply, Adapter, Begun, Claimed, HandleOf, HeadFacts, HookCall,
     HookEvent, HookLimits, QuietReason,
@@ -19,6 +20,7 @@ use super::{
 use crate::adapters::TestedClis;
 use crate::head::{caller_is_head, Ancestry, NoHead};
 use crate::record::{Paths, Record, RecordError, Reported, Wait};
+use crate::verbs::InboxClaimed;
 use fgos_mailbox_core::{Binding, Limits, MessageId, Timestamp, WriterKey};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -27,6 +29,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+pub use super::drain::ClaimAt;
 
 /// The writer and the head a resolver found for one call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,6 +198,26 @@ pub fn run_with_roles(
     stdout: &mut dyn Write,
     holder: &dyn Fn(&Binding, &str) -> bool,
 ) -> ShellOutcome {
+    run_with_door(input, stdin, stdout, holder, None)
+}
+
+/// What a confined head's mail comes through when it cannot take the record:
+/// given the head the call bound and the checkpoint the call is at, binds it
+/// with its supervisor first and then claims its mail through the
+/// supervisor's door, returning the claimed frames' text, or `None` when
+/// there is nothing or the door did not answer.
+pub type ThroughDoor<'a> = dyn Fn(&BoundHead, ClaimAt) -> Option<String> + 'a;
+
+/// [`run_with_roles`] for a head that may be confined: when the record cannot
+/// be taken and `door` is given, the mail is claimed through it and written
+/// in the shape the CLI's hook takes.
+pub fn run_with_door(
+    input: ShellInput<'_>,
+    stdin: &mut dyn Read,
+    stdout: &mut dyn Write,
+    holder: &dyn Fn(&Binding, &str) -> bool,
+    door: Option<&ThroughDoor<'_>>,
+) -> ShellOutcome {
     let paths = Paths::new(input.fgos_dir);
     let breaker = catch_unwind(AssertUnwindSafe(|| {
         Breaker::load(&paths, &input.hook.hook.breaker)
@@ -205,11 +229,13 @@ pub fn run_with_roles(
     {
         return quiet(Quiet::BreakerOpen);
     }
-    let outcome = catch_unwind(AssertUnwindSafe(|| drive(&input, stdin, stdout, holder)))
-        .unwrap_or_else(|_| ShellOutcome {
-            panicked: true,
-            ..ShellOutcome::default()
-        });
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        drive(&input, stdin, stdout, holder, door)
+    }))
+    .unwrap_or_else(|_| ShellOutcome {
+        panicked: true,
+        ..ShellOutcome::default()
+    });
     if let Some(breaker) = breaker {
         let _ = catch_unwind(AssertUnwindSafe(|| {
             breaker.after(&outcome, (input.clock)());
@@ -225,11 +251,112 @@ fn quiet(reason: Quiet) -> ShellOutcome {
     }
 }
 
+/// A call that could not take the record. Inside a confined head (its env names the
+/// head request socket) the record is read-only by design, so the head is still
+/// reported bound, with no name: its supervisor is asked to bind its session
+/// (cli profile) and the host registers the mailbox name outside the cage.
+fn record_unwritable(
+    input: &ShellInput<'_>,
+    payload: &[u8],
+    stdout: &mut dyn Write,
+    door: Option<&ThroughDoor<'_>>,
+    reason: Quiet,
+    resolved: Resolved,
+) -> ShellOutcome {
+    let confined = std::env::var_os(super::resolve::HEAD_REQUEST_SOCKET_ENV)
+        .is_some_and(|path| !path.is_empty());
+    let mut outcome = ShellOutcome {
+        quiet: Some(reason),
+        ..ShellOutcome::default()
+    };
+    if !confined {
+        return outcome;
+    }
+    let bound = BoundHead {
+        writer: resolved.writer,
+        name: None,
+        head: resolved.head,
+        registered: None,
+    };
+    let text = door.and_then(|door| through_door(input, payload, &bound, door));
+    if let Some((text, shape)) = text.zip(input.adapter.shape(input.event)) {
+        outcome.stdout_written = write_reply(&input.gate, stdout, &shape.render(&text));
+    }
+    outcome.bound = Some(bound);
+    outcome
+}
+
+/// The mail a confined head's hook call delivers through its supervisor's
+/// door: only for this head's own, non-subordinate event of a channel that
+/// delivers, as the drain judges it for a head that holds the record, at the
+/// checkpoint the drain would use (a step's byte bound; a Stop with its
+/// block cap). The socket is not asked when the record, read as the head can
+/// read it, shows nothing this call could take.
+fn through_door(
+    input: &ShellInput<'_>,
+    payload: &[u8],
+    bound: &BoundHead,
+    door: &ThroughDoor<'_>,
+) -> Option<String> {
+    let parsed = input.adapter.parse(input.event, payload).ok()?;
+    if parsed.subordinate
+        || parsed
+            .session
+            .as_deref()
+            .is_some_and(|session| session != bound.writer.as_str())
+    {
+        return None;
+    }
+    let facts = input.tested.facts(input.adapter)?;
+    let at = match input.event {
+        HookEvent::Stop if facts.stop_delivers => ClaimAt::Stop {
+            first: parsed.first_stop == Some(true),
+        },
+        HookEvent::PostToolUse => ClaimAt::Step {
+            max_bytes: facts.post_tool_use_max_bytes?,
+        },
+        HookEvent::Stop => return None,
+    };
+    if nothing_to_take(input, &bound.writer, at) {
+        return None;
+    }
+    door(bound, at).filter(|text| !text.is_empty())
+}
+
+/// Whether the record, read without its lock, shows that a claim of `key` at
+/// `at` would take nothing and change nothing: the head is bound, no mail or
+/// notice is pending for it, no role-addressed mail waits that it might hold,
+/// and at a Stop its block count is already zero. Any doubt (a record that
+/// cannot be read, a head not bound yet) asks the door.
+fn nothing_to_take(input: &ShellInput<'_>, key: &WriterKey, at: ClaimAt) -> bool {
+    use fgos_mailbox_core::MessageState;
+    let Ok(Some(existing)) = Record::read_existing(input.fgos_dir, input.limits) else {
+        return false;
+    };
+    let state = &existing.state;
+    let Some(binding) = state.binding(key) else {
+        return false;
+    };
+    let pending = |h: &&fgos_mailbox_core::Header| {
+        matches!(
+            h.state,
+            MessageState::Recorded | MessageState::InFlight { .. }
+        )
+    };
+    state.inbox(key).is_empty()
+        && !state
+            .messages()
+            .filter(pending)
+            .any(|h| h.to_role.is_some())
+        && !(matches!(at, ClaimAt::Stop { .. }) && binding.stop_blocks > 0)
+}
+
 fn drive(
     input: &ShellInput<'_>,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
     holder: &dyn Fn(&Binding, &str) -> bool,
+    door: Option<&ThroughDoor<'_>>,
 ) -> ShellOutcome {
     let cap = input.hook.hook.max_read_bytes;
     let mut payload = Vec::new();
@@ -262,7 +389,10 @@ fn drive(
     }
     let record = match Record::open(input.fgos_dir) {
         Ok(record) => record,
-        Err(error) => return quiet(Quiet::Record(record_code(&error))),
+        Err(error) => {
+            let reason = Quiet::Record(record_code(&error));
+            return record_unwritable(input, &payload, stdout, door, reason, resolved);
+        }
     };
 
     let wait = Wait::Ms(input.hook.hook.lock_wait_ms);
@@ -299,7 +429,10 @@ fn drive(
     });
     let held = match held {
         Ok(held) => held,
-        Err(error) => return quiet(Quiet::Record(record_code(&error))),
+        Err(error) => {
+            let reason = Quiet::Record(record_code(&error));
+            return record_unwritable(input, &payload, stdout, door, reason, resolved);
+        }
     };
     let mut outcome = ShellOutcome {
         reached_record: true,
@@ -433,6 +566,80 @@ pub(crate) fn claimed_sizes(
                 .map(|h| (item.id.clone(), h.body_bytes))
         })
         .collect()
+}
+
+/// `inbox --claim` for a hook that reads its mail through a size-limited
+/// door (a confined head's supervisor): claims at the checkpoint `at` as the
+/// hook's own drain would, so a step takes only the frames that fit its byte
+/// bound (the rest stays pending for the next hook), a Stop honours the
+/// block cap, and a pointer line stands for items too large alone. Writes
+/// the frames as plain text and finishes only after a successful write.
+/// `Err` carries the record-error text, with nothing claimed.
+pub fn inbox_claim_at(
+    record: &Record,
+    key: &WriterKey,
+    wait: Wait,
+    clock: &dyn Fn() -> Timestamp,
+    limits: &Limits,
+    hook: &HookLimits,
+    at: ClaimAt,
+    handle_of: &HandleOf<'_>,
+    holds_role: &dyn Fn(&Binding, &str) -> bool,
+    stdout: &mut dyn Write,
+) -> Result<InboxClaimed, String> {
+    let nothing = InboxClaimed {
+        written: true,
+        ..InboxClaimed::default()
+    };
+    if fgos_identity::is_attempt_writer_id(key.as_str()) {
+        return Ok(nothing);
+    }
+    let now = clock();
+    let held = record
+        .hold(wait, now, limits, |state, ids| {
+            let (claim, changed) =
+                claim_at_with_roles(state, key, at, hook, now, limits, ids, holds_role);
+            let sizes = match &claim {
+                CheckpointClaim::Claimed(claimed) => claimed_sizes(state, claimed),
+                CheckpointClaim::Nothing | CheckpointClaim::Pointer(_) => BTreeMap::new(),
+            };
+            Reported {
+                value: (claim, sizes),
+                changed,
+            }
+        })
+        .map_err(|error| fgos_mailbox_core::record_error_text(error.code()))?;
+    let (claim, sizes) = held.value.value;
+    let claimed = match claim {
+        CheckpointClaim::Nothing => return Ok(nothing),
+        CheckpointClaim::Pointer(pointer) => {
+            let gate = WriteGate::new();
+            return Ok(InboxClaimed {
+                written: write_reply(&gate, stdout, &pointer.reply().stdout),
+                ..InboxClaimed::default()
+            });
+        }
+        CheckpointClaim::Claimed(claimed) => claimed,
+    };
+    let gate = WriteGate::new();
+    let emitted = emit_and_finish(
+        &Emit {
+            record,
+            wait,
+            limits,
+            clock,
+            gate: &gate,
+            handle_of,
+        },
+        &claimed,
+        &sizes,
+        stdout,
+    );
+    Ok(InboxClaimed {
+        claimed: claimed.items.iter().map(|item| item.id.clone()).collect(),
+        written: emitted.stdout_written,
+        finished: emitted.finished,
+    })
 }
 
 /// Writes and flushes `text` once the gate moved from idle to writing;
