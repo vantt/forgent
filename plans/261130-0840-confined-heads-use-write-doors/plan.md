@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "Confined heads reach the write doors through the request socket"
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 56cc503dac0ada20f595d19e6b0a56b537ef2d45
+base: 3e5b418e6e68528f736dcd60fd93d08134c7eb6a
 footprint:
   - apps/fgos/src/routing.rs
   - apps/fgos/src/main.rs
@@ -54,6 +54,8 @@ source:
   - p-b4bf2p4iv7
   - p-uqanurjt42
 created: 2026-11-30
+lead: head:lead-forgent-261130-0840-confin-501d8
+host: fg-server2-jdp2bv
 ---
 
 # Confined heads reach the write doors through the request socket
