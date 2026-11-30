@@ -19,4 +19,4 @@ A process counts as a writer only by its working directory or open store files i
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

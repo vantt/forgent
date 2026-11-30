@@ -19,4 +19,4 @@ A reader of the how-to sees every check the doctor runs and the fix it names, an
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

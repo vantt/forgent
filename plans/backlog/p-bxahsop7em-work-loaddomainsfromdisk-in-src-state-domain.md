@@ -19,4 +19,4 @@ The loop at `:72` reads the directory itself while every other caller now goes t
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): `src/state/domain-registry.mjs:66-68` uses `domainCatalog()` from `src/util/domain-dirs.mjs:40`. The only `readdirSync` on `domains` is `dom
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): `src/state/domain-registry.mjs:66-68` uses `domainCatalog()` from `src/util/domain-dirs.mjs:40`. The only `readdirSync` on `domains` is `dom

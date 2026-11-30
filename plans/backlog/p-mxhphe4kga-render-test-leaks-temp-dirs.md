@@ -19,4 +19,4 @@ The test imports the helper first and a run leaves no `fgos-ca-render-*` dir beh
 
 Filed by the secretary after the owner approved on 2026-11-23.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): stale

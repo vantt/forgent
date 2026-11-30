@@ -19,4 +19,4 @@ Every fgOS-owned rule lives in ACE with one owner; ACE refuses a rule that dupli
 
 The ordering against ASC and whether ACE splits out of packaging-distribution are open in the discussion (P1, P3).
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main (the "ASC is ACE's only reader" clause is unverified)
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main (the "ASC is ACE's only reader" clause is unverified)

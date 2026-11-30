@@ -19,4 +19,4 @@ A new plan exists, blocked by `261122-2108-delete-dead-node-execution-closure`, 
 
 Seeded discussion: `plans/discussions/ds-4qpcunq7n7-confinement-to-rust/DISCUSSION.md`. Runs after 2108 so the port learns which Node code is still alive.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

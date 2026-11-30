@@ -19,4 +19,4 @@ Prompt suggestions are off for head sessions, and session read shows only real i
 
 Reported by lead:SUPERVISOR on 2026-11-23 and filed by the secretary on the owner's order. The cause is not proven by the secretary; evidence is in the reports named above.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

@@ -19,4 +19,4 @@ The fds are closed atomically with no fd walk; one owning proof.
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): `mapped.rs:528-541` `posix_spawn_file_actions_addclosefrom_np`, commit `e925c2be35` (2026-11-14), which is before the row was filed (11-18).
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): `mapped.rs:528-541` `posix_spawn_file_actions_addclosefrom_np`, commit `e925c2be35` (2026-11-14), which is before the row was filed (11-18).

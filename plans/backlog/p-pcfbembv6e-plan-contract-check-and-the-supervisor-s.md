@@ -19,4 +19,4 @@ The check and admission share one rule: an overlap is an error only between plan
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main (superseded)
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main (superseded)

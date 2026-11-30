@@ -19,4 +19,4 @@ The file finishes well inside the watchdog under load, or is split by the module
 
 Source: plans/261128-0942-session-type-submits-enter/reports/closing.md, debt item 3. It blocked no criterion of that plan.
 
-Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-xzc4voe4zh
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): merge-into p-xzc4voe4zh

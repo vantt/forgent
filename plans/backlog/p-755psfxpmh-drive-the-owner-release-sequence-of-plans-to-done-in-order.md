@@ -24,4 +24,4 @@ The owner ordered the secretary to coordinate until these plans are complete and
 
 Each wake, the secretary compares `fgos supervisor plans` with this order and raises the next step when one finishes. Anything a head cannot run goes to lead:SUPERVISOR (unconfined); its mailbox handle and pane are found with `fgos mailbox list --long` and `fgos session read lead:SUPERVISOR`.
 
-Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): stale

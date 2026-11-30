@@ -19,4 +19,4 @@ Someone redoes the overlap check of phase 12 against the node-to-rust and HARDEN
 
 Phase 12 itself was cut and landed as `63be3e344` and the doors lead runs it. Nothing waits on this row.
 
-Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): stale

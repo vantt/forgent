@@ -19,4 +19,4 @@ Dispatch uses the write-scope package for the footprint overlap rule, the second
 
 Fast path: do not wait for phase 0 of `261124-1026-harden-next-round`. Check first whether `261122-2108-delete-dead-node-execution-closure` already deletes the dispatch code that holds the copy; if it does, point the row at that plan instead of doing the work here.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): `c3374bde72` (2026-11-25) deleted `src/runner/dispatch/write-scope.mjs` (−174 lines) and added 147 lines to `packages/write-scope/src/lib.rs
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): `c3374bde72` (2026-11-25) deleted `src/runner/dispatch/write-scope.mjs` (−174 lines) and added 147 lines to `packages/write-scope/src/lib.rs

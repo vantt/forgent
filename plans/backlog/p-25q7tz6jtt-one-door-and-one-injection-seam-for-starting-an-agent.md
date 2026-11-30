@@ -19,4 +19,4 @@ A scan lists every way an agent is started and every place that writes or owns i
 
 Owner 2026-11-22: shape first, scan inventory before design. Prior art and the seam shape are for the shaper to find (`git log -S` on the symbols and the area specs' decision history).
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

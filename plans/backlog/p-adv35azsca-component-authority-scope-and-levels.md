@@ -19,4 +19,4 @@ The discussion settles with the owner's decisions and a hand-off for a planner, 
 
 Shaper discussion ds-zfqskcns7j carries the rounds; this row stays proposed until it settles.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): already-done-on-main
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

@@ -19,4 +19,4 @@ Tracked project files under `.fgos/` that the config spec owns (at least `config
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-gnx7adt4xt
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): merge-into p-gnx7adt4xt

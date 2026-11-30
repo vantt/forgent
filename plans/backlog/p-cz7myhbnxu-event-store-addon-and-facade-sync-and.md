@@ -19,4 +19,4 @@ The dead addon entries, facade methods and Node wrappers are deleted together wi
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): `0ca974fa3f` (11-15) deleted `sync`/`exportJsonl` from `node-addon/src/event_store.rs` and `src/event-store/native.mjs`. `38815ffc98` (11-15
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): `0ca974fa3f` (11-15) deleted `sync`/`exportJsonl` from `node-addon/src/event_store.rs` and `src/event-store/native.mjs`. `38815ffc98` (11-15

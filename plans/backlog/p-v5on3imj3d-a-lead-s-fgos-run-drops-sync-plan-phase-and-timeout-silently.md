@@ -21,4 +21,4 @@ The owner picks one: (a) a lead may pass a timeout (capped by the configured cei
 
 # Notes
 
-Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-hrdctochba
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): merge-into p-hrdctochba

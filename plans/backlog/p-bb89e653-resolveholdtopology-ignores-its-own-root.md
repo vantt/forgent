@@ -19,4 +19,4 @@ resolveHoldTopology(root) resolves holder identity from the passed root, not unc
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): stale
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): stale

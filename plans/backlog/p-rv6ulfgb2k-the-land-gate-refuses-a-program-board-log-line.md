@@ -26,4 +26,4 @@ carries a marker the check accepts), and the AGENTS.md board rule and the gate a
 
 Supervisor wake 2026-11-25 12:46 recorded the case; the board rule is in AGENTS.md.
 
-Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j D5, owner approved): merge-into p-eldzmhlkl5
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): merge-into p-eldzmhlkl5
