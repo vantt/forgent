@@ -45,3 +45,13 @@ and opens the next with one start; no supervisor wake is needed for either.
 ## Rollback
 
 Revert the phase commit; the supervisor wake path for settled discussions returns with it.
+
+## Delivered differently (recorded at review, 2026-11-30)
+
+- **Step 2 (coordination handoff as a record close plus open) is not delivered.** `coordination-handoff` is one kind on the supervision queue (`packages/supervision/rust/src/queue.rs`), drained by the supervisor like every other event; it has no handoff-only wake path to retire, and no scheduling source owns a handoff item, so a close plus open would need a new record store. That is a new mechanism (RUL104), and no acceptance criterion rests on it (criterion 4 covers the settled discussion only). Named debt for the closing report: if handoffs should become records, a discussion first decides which source owns them.
+- **The phase's inputs named `supervisor.rs` for the raise;** the raise is `raise_event` in `apps/fgos/src/wiring/supervision.rs` over `queue.rs`.
+- **`core/config-standard/watcher.yaml` and `packages/supervision/rust/src/wake.rs` were added to the footprint** (widen `4a7d43770a`, criterion 4): the new `discussions` source is read only when it is listed in `watcher.schedulingSources`, and the discussion folder rule now has one copy in `discussion_source.rs`.
+- **`docs/platform/supervision/spec.md`** still says the `discussion-settled` event starts the planner; phase 8 updates it.
+- **Review fixes (2026-11-30):** a plan whose `source` names the discussion by an older path (`docs/discussions/<topic>/`, `docs/history/<topic>/`) now closes it by topic; the planner record has one round (a planner that lands no plan goes to judgement, not a restart); a missing trunk is a failed source, not "nothing"; `core/skills/fgos-secretary/SKILL.md` was added to the footprint (widen `520a376116`) so the secretary no longer raises and wakes for a settled discussion.
+- **Before the release that carries this change:** four settled discussions have no plan because their outcome went to backlog rows (`ds-4pnwlztwq7-supervisor-review`, `ds-heog63l6a7-rust-verb-s4-revalidate`, `ds-rsnnaisqfu-fix-plan-0837-for-ready`, `ds-wham5txfkv-node-rust-port-inventory`). Unless their status is set to `done`, each gets one planner round once the release is active. Handed to the supervisor.
+- **Named debt:** `settled()` walks the trunk history under discussions every tick (a cache later); no test covers the no-trunk error.
