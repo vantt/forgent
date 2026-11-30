@@ -42,6 +42,7 @@ footprint:
   - changelog.d/261130-0840-confined-heads-use-write-doors.md
   - src/runner/dispatch/confinement/**
   - plans/261130-0840-confined-heads-use-write-doors/**
+  - apps/fgos/src/wiring/mailbox_verbs.rs
 source:
   - plans/discussions/ds-g4n7ds67a4-confined-heads-use-write-doors/DISCUSSION.md
   - p-fazk3xuzie
@@ -151,7 +152,7 @@ run in parallel where files allow; docs, the gated bind removal and the integrat
 | 2 | [Widen keeps every path](phase-02-widen-paths.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, test/cli/subcommand-flag-drift.test.mjs | 1 | done |
 | 3 | [Run-supervisor door fixes](phase-03-door-fixes.md) | - | packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/questions/rust/src/refcheck.rs, packages/questions/rust/tests/**, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs | 1 | done |
 | 4 | [Shaper lands a branch-only discussion](phase-04-branch-discussion.md) | - | src/session-host/head-plan.mjs, test/session-host/head-plan.test.mjs | 1 | running |
-| 5 | [Every head reachable by mail](phase-05-head-mail.md) | 1, 3 | apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/src/wiring/mailbox_hook.rs, packages/mailbox/rust/store/src/hook/**, apps/fgos/tests/mailbox_routes.rs, src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 2 | draft |
+| 5 | [Every head reachable by mail](phase-05-head-mail.md) | 1, 3 | apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/src/wiring/mailbox_hook.rs, packages/mailbox/rust/store/src/hook/**, apps/fgos/tests/mailbox_routes.rs, src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, `apps/fgos/src/wiring/mailbox_verbs.rs` | 2 | draft |
 | 6 | [Specs and changelog](phase-06-docs.md) | 1, 2, 3, 4, 5 | docs/platform/session-host/spec.md, docs/platform/agent-confinement/spec.md, changelog.d/261130-0840-confined-heads-use-write-doors.md | 3 | draft |
 | 7 | [Drop writable mailbox binds (gated)](phase-07-mail-binds.md) | 5 | src/runner/dispatch/confinement/** | 3 | draft |
 | 8 | [Integration, release and live check](phase-08-integration-live.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261130-0840-confined-heads-use-write-doors/reports/** | 4 | draft |
