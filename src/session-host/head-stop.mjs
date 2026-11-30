@@ -74,10 +74,14 @@ function defaultSupervisorAlive(runDir) {
  * (`{ refused: { code, message } }`) is returned as it is: the attempt was not ended. A throw means the op did not answer
  * (the host died mid-op), so what it already signalled is unknown.
  */
-async function defaultEndAttempt(runDir, projectRoot) {
+async function defaultEndAttempt(runDir, projectRoot, cause) {
   const { executionOp } = await import('../native/execution-door.mjs');
-  return executionOp('end-dead-attempt', { runDir: path.resolve(runDir) }, { cwd: projectRoot });
+  return executionOp('end-dead-attempt', { runDir: path.resolve(runDir), ...(cause ? { cause } : {}) }, { cwd: projectRoot });
 }
+
+// Refusals of the `request-socket-unbound` cause that only say the socket cannot be proven lost: the head is asked and waited for.
+// A missing binding is the same: a live supervisor with no readable binding counts as alive and is asked, as before.
+const SOCKET_NOT_LOST = new Set(['request-socket-bound', 'request-socket-start-window', 'socket-table-unavailable', 'no-request-socket', 'no-binding']);
 
 /**
  * Stops the live head of `persona` and `name`, or the live lead that holds the short role `role` (`lead:<LANE>`). Returns
@@ -172,25 +176,20 @@ export async function stopHeadSession({ persona, name, role: shortRole = null, p
       }
     }
     if (record.runDir) {
-      if ((ports.supervisorAlive ?? defaultSupervisorAlive)(record.runDir)) {
-        const end = ports.end ?? ((runDir) => requestCancel(runDir, 'session-stop'));
-        if (!end(record.runDir)) throw new HeadStopError('stop-not-ended', `${role} could not be asked to stop: no stop request could be written for ${record.runDir}`);
-        requested = true;
-        const closed = ports.closed ?? ((runDir) => fs.existsSync(path.join(runDir, 'closed.json')));
-        const sleep = ports.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-        const until = Date.now() + (ports.waitMs ?? CLOSE_WAIT_MS);
-        while (!closed(record.runDir) && Date.now() < until) await sleep(POLL_MS);
-        if (!closed(record.runDir)) throw new HeadStopError('stop-not-ended', `${role} did not end within ${ports.waitMs ?? CLOSE_WAIT_MS} ms of its stop request`);
-      } else {
+      const endAttempt = ports.endAttempt ?? ((runDir, cause) => defaultEndAttempt(runDir, projectRoot, cause));
+      // Ends the attempt through the op with the cause named; the op re-proves it. Returns the refusal when it ended nothing
+      // and `onRefused` did not throw, so the caller can fall back.
+      const endThrough = async (cause, { fallbackOn = null } = {}) => {
         let ended;
         try {
-          ended = await (ports.endAttempt ?? ((runDir) => defaultEndAttempt(runDir, projectRoot)))(record.runDir);
+          ended = await endAttempt(record.runDir, cause);
         } catch (err) {
           // An op that did not answer may already have signalled the scope and its gate, so the stamp stays.
           requested = true;
           throw new HeadStopError('stop-not-ended', `${role} could not be ended: end-dead-attempt did not answer (${err.message})`);
         }
         if (ended?.refused) {
+          if (fallbackOn?.has(ended.refused.code)) return ended;
           // Only `domain-not-ended` signalled the scope and its gate; every other refusal signalled nothing, so the stamp is put back.
           if (ended.refused.code === 'domain-not-ended') requested = true;
           throw new HeadStopError('stop-not-ended', `${role} could not be ended: ${ended.refused.code} (${ended.refused.message})`);
@@ -202,6 +201,27 @@ export async function stopHeadSession({ persona, name, role: shortRole = null, p
           const why = ended?.adopt?.reason;
           throw new HeadStopError('stop-not-ended', `${role} did not close: adopt answered ${state}${why ? ` (${why})` : ''}`);
         }
+        return ended;
+      };
+      if ((ports.supervisorAlive ?? defaultSupervisorAlive)(record.runDir)) {
+        // A live supervisor whose request socket is gone can never answer a stop request; the op reads the kernel's
+        // bound-socket table (never a connect) and ends the attempt only when it proves the socket unbound.
+        const unbound = await endThrough('request-socket-unbound', { fallbackOn: SOCKET_NOT_LOST });
+        if (unbound?.refused) {
+          const end = ports.end ?? ((runDir) => requestCancel(runDir, 'session-stop'));
+          if (!end(record.runDir)) throw new HeadStopError('stop-not-ended', `${role} could not be asked to stop: no stop request could be written for ${record.runDir}`);
+          requested = true;
+          const closed = ports.closed ?? ((runDir) => fs.existsSync(path.join(runDir, 'closed.json')));
+          const sleep = ports.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+          const until = Date.now() + (ports.waitMs ?? CLOSE_WAIT_MS);
+          while (!closed(record.runDir) && Date.now() < until) await sleep(POLL_MS);
+          if (!closed(record.runDir)) {
+            // The wait ran out: the op ends the attempt when the request has stood past the stop wait.
+            await endThrough('stop-wait-expired');
+          }
+        }
+      } else {
+        await endThrough(undefined);
       }
     }
     const host = ports.host ?? createSessionHost();

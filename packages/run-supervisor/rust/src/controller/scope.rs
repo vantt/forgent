@@ -5,10 +5,12 @@
 //! manager is reachable (or on non-Linux systems), the attempt inherits its starter's cgroup and
 //! records `failureDomain: {kind: "inherited", reason}`.
 //!
-//! [`end_dead_attempt`] is the one authority that ends a live domain whose supervisor is dead, and it
-//! is bounded three ways: it runs only for an explicit stop, only when the binding's supervisor is
-//! provably dead by pid and start identity, and only against the one unit the binding names (which
-//! must be this attempt's own `fgos-run-<attemptId>`). The only processes it signals are the binding's
+//! [`end_dead_attempt`] is the one authority that ends a live domain whose supervisor cannot serve its
+//! stop, and it is bounded three ways: it runs only for an explicit stop, only when the cause the caller
+//! names is re-proven here from OS and file state (the supervisor is dead by pid and start identity, or
+//! its head request socket is not in the kernel's bound-socket table, or the stop request it was given
+//! has stood past the stop wait), and only against the one unit the binding names (which must be this
+//! attempt's own `fgos-run-<attemptId>`). The only processes it signals are the binding's
 //! own scope unit and the binding's own gate record, the gate by pid and start identity (a head's gate
 //! and agent live in the herdr pane's cgroup, not in the scope). Adopt's own rule, that a live domain
 //! is never ended, stays as it is (section 8 of the run-supervisor spec).
@@ -159,15 +161,55 @@ pub trait EndDeadPorts {
     fn dead(&self, record: &Value) -> bool;
     /// Stop the one unit through its manager: `SIGTERM` (`kill` false), then `SIGKILL` (`kill` true).
     fn stop_unit(&mut self, unit: &str, kill: bool) -> Result<(), String>;
-    /// Signal exactly the binding's gate record, `SIGTERM` (`kill` false) or `SIGKILL` (`kill` true), only if that
+    /// Signal exactly one binding record (the gate, or a live supervisor), `SIGTERM` (`kill` false) or `SIGKILL` (`kill` true), only if that
     /// exact process (pid and start identity) still runs. A gate that is gone, or is no longer that process, is
     /// nothing of ours to reach and answers `Ok`.
-    fn signal_gate(&mut self, gate: &Value, kill: bool) -> Result<(), String>;
+    fn signal_record(&mut self, gate: &Value, kill: bool) -> Result<(), String>;
     /// Wait `ms` milliseconds before looking again.
     fn sleep(&mut self, ms: u64);
     /// Adopt the attempt directory, answering the adopt verdict line for it.
     fn adopt(&mut self, run_dir: &Path) -> Value;
+    /// The unix socket paths some process has bound (the kernel's table); `None` where it cannot be read.
+    /// Never a connect: a connection would take the head's request gate.
+    fn bound_sockets(&self) -> Option<std::collections::BTreeSet<String>>;
+    /// Milliseconds since `path` was last written, `None` when it does not exist.
+    fn file_age_ms(&self, path: &Path) -> Option<u64>;
 }
+
+/// Why the caller says the attempt may be ended. The op re-proves it and never takes the caller's word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndCause {
+    /// The run supervisor is dead (the default).
+    SupervisorDead,
+    /// The supervisor lives but its head request socket is not bound.
+    RequestSocketUnbound,
+    /// A stop request has stood, unanswered, past the stop wait.
+    StopWaitExpired,
+}
+
+impl EndCause {
+    pub fn parse(name: Option<&str>) -> Option<Self> {
+        match name {
+            None | Some("supervisor-dead") => Some(Self::SupervisorDead),
+            Some("request-socket-unbound") => Some(Self::RequestSocketUnbound),
+            Some("stop-wait-expired") => Some(Self::StopWaitExpired),
+            Some(_) => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::SupervisorDead => "supervisor-dead",
+            Self::RequestSocketUnbound => "request-socket-unbound",
+            Self::StopWaitExpired => "stop-wait-expired",
+        }
+    }
+}
+
+/// How old an attempt must be before an unbound request socket counts as lost and not as still binding.
+const REQUEST_SOCKET_START_WINDOW_MS: u64 = 30_000;
+/// How long a stop request is given before its stand-still counts as a failed wait: the stop door's own wait.
+const STOP_WAIT_MS: u64 = 30_000;
 
 /// The machine's own ports: the process door's dead verdict, the user manager's `systemctl`, and adopt.
 pub struct SystemEndDead {
@@ -249,7 +291,7 @@ impl EndDeadPorts for SystemEndDead {
         }
     }
 
-    fn signal_gate(&mut self, gate: &Value, kill: bool) -> Result<(), String> {
+    fn signal_record(&mut self, gate: &Value, kill: bool) -> Result<(), String> {
         let signal = if kill {
             fgos_process::control::Signal::Kill
         } else {
@@ -291,18 +333,31 @@ impl EndDeadPorts for SystemEndDead {
         };
         crate::adopt::adopt_one(run_dir, &args).line(run_dir)
     }
+
+    fn bound_sockets(&self) -> Option<std::collections::BTreeSet<String>> {
+        fgos_process::facts::bound_unix_socket_paths()
+    }
+
+    fn file_age_ms(&self, path: &Path) -> Option<u64> {
+        let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+        Some(
+            std::time::SystemTime::now()
+                .duration_since(modified)
+                .map_or(0, |age| age.as_millis() as u64),
+        )
+    }
 }
 
 /// A refusal of [`end_dead_attempt`], instead of an `ended` answer.
-fn refused(code: &str, message: impl Into<String>) -> Value {
-    json!({ "refused": { "code": code, "message": message.into() } })
+fn refused(cause: &str, code: &str, message: impl Into<String>) -> Value {
+    json!({ "refused": { "code": code, "message": message.into(), "cause": cause } })
 }
 
-/// Judge the gate dead again every [`SCOPE_POLL_MS`], for at most `budget_ms`.
-fn wait_until_dead(record: &Value, budget_ms: u64, ports: &mut dyn EndDeadPorts) -> bool {
+/// Judge every record dead again every [`SCOPE_POLL_MS`], for at most `budget_ms`.
+fn wait_until_dead(records: &[&Value], budget_ms: u64, ports: &mut dyn EndDeadPorts) -> bool {
     let mut waited = 0;
     loop {
-        if ports.dead(record) {
+        if records.iter().all(|record| ports.dead(record)) {
             return true;
         }
         if waited >= budget_ms {
@@ -316,21 +371,116 @@ fn wait_until_dead(record: &Value, budget_ms: u64, ports: &mut dyn EndDeadPorts)
 
 /// End the live domain of an attempt whose run supervisor is gone, then adopt it.
 ///
-/// The invariant: ending a live domain without its supervisor is allowed only here, only for an explicit
-/// stop, only when the binding's supervisor is provably dead (pid and start identity, never pid alone), and
-/// only against the one unit the binding names, which must be this attempt's own `fgos-run-<attemptId>`.
-/// The only processes signalled are that scope unit and the binding's own gate record, the gate by pid and
-/// start identity (a head's gate and agent live in the herdr pane's cgroup, not in the scope, so the gate is
-/// asked to end alongside it). Nothing else is signalled, and adopt's own rule (a live domain is never ended)
-/// is not changed: adopt is called after the domain is proven empty.
+/// The invariant: ending a live domain is allowed only here, only for an explicit stop, only when the named
+/// cause is re-proven here (the supervisor is provably dead by pid and start identity, never pid alone; or its
+/// head request socket is provably unbound; or a stop request has stood past the stop wait), and only against
+/// the one unit the binding names, which must be this attempt's own `fgos-run-<attemptId>`.
+/// The only processes signalled are that scope unit and the binding's own records by pid and start identity:
+/// the gate (a head's gate and agent live in the herdr pane's cgroup, not in the scope, so the gate is asked to
+/// end alongside it) and, for the two live-supervisor causes, the supervisor itself. Nothing else is signalled,
+/// and adopt's own rule (a live domain is never ended) is not changed: adopt is called after the domain is
+/// proven empty.
 ///
-/// Order: `closed.json` (adopt answers `closed` for one stat, nothing is stopped) → a readable binding →
-/// supervisor dead → the domain is a systemd scope → the unit is this attempt's own → stop the unit and ask the
-/// gate to end, waiting for the gate, kill the unit and the gate after [`SCOPE_STOP_WAIT_MS`] and wait
-/// [`SCOPE_KILL_WAIT_MS`] more → adopt.
+/// Order: `closed.json` (adopt answers `closed` for one stat, nothing is stopped) → a readable binding → the
+/// cause proven (`supervisor-dead`, `request-socket-unbound`, `stop-wait-expired`) → the domain is a systemd
+/// scope → the unit is this attempt's own → stop the unit and ask the gate (and a live supervisor) to end,
+/// waiting for all of them, kill the unit and those records after [`SCOPE_STOP_WAIT_MS`] and wait
+/// [`SCOPE_KILL_WAIT_MS`] more → adopt, only once every one of them is dead.
 pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Value {
+    end_attempt_with(run_dir, EndCause::SupervisorDead, ports)
+}
+
+/// The proof the cause names, as a refusal when it does not hold. `Ok` means the cause is proven.
+fn prove_cause(
+    run_dir: &Path,
+    cause: EndCause,
+    binding: &Value,
+    ports: &dyn EndDeadPorts,
+) -> Result<(), Value> {
+    match cause {
+        EndCause::SupervisorDead => {
+            if ports.dead(&binding["supervisor"]) {
+                Ok(())
+            } else {
+                Err(refused(
+                    cause.name(),
+                    "supervisor-alive",
+                    format!(
+                        "the supervisor of {} is not proven dead, so its domain is left to it",
+                        run_dir.display()
+                    ),
+                ))
+            }
+        }
+        EndCause::RequestSocketUnbound => {
+            let envelope = std::fs::read(run_dir.join("envelope.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+            let Some(socket) = envelope
+                .as_ref()
+                .and_then(|envelope| envelope["session"]["requestSocketPath"].as_str())
+            else {
+                return Err(refused(
+                    cause.name(),
+                    "no-request-socket",
+                    format!(
+                        "the envelope of {} names no request socket, so none can be judged unbound",
+                        run_dir.display()
+                    ),
+                ));
+            };
+            let Some(bound) = ports.bound_sockets() else {
+                return Err(refused(
+                    cause.name(),
+                    "socket-table-unavailable",
+                    "the kernel's bound-socket table cannot be read, so no socket is judged unbound",
+                ));
+            };
+            if bound.contains(socket) {
+                return Err(refused(
+                    cause.name(),
+                    "request-socket-bound",
+                    format!(
+                        "the request socket {socket} of {} is bound",
+                        run_dir.display()
+                    ),
+                ));
+            }
+            let age = ports.file_age_ms(&run_dir.join("envelope.json"));
+            if age.is_none_or(|age| age < REQUEST_SOCKET_START_WINDOW_MS) {
+                return Err(refused(
+                    cause.name(),
+                    "request-socket-start-window",
+                    format!(
+                        "{} is younger than {REQUEST_SOCKET_START_WINDOW_MS} ms, so its socket may still be binding",
+                        run_dir.display()
+                    ),
+                ));
+            }
+            Ok(())
+        }
+        EndCause::StopWaitExpired => {
+            let age = ports.file_age_ms(&run_dir.join("cancel-requested.json"));
+            if age.is_some_and(|age| age >= STOP_WAIT_MS) {
+                Ok(())
+            } else {
+                Err(refused(
+                    cause.name(),
+                    "stop-wait-not-expired",
+                    format!(
+                        "{} has no stop request older than {STOP_WAIT_MS} ms",
+                        run_dir.display()
+                    ),
+                ))
+            }
+        }
+    }
+}
+
+/// [`end_dead_attempt_with`] for the cause the caller names, re-proven here before anything is signalled.
+pub fn end_attempt_with(run_dir: &Path, cause: EndCause, ports: &mut dyn EndDeadPorts) -> Value {
     if run_dir.join("closed.json").exists() {
-        return json!({ "ended": true, "adopt": ports.adopt(run_dir) });
+        return json!({ "ended": true, "cause": cause.name(), "adopt": ports.adopt(run_dir) });
     }
     let binding = std::fs::read(run_dir.join("supervisor-binding.json"))
         .ok()
@@ -338,6 +488,7 @@ pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Va
         .filter(Value::is_object);
     let Some(binding) = binding else {
         return refused(
+            cause.name(),
             "no-binding",
             format!(
                 "{} carries no readable supervisor-binding.json, so no supervisor is proven dead",
@@ -345,14 +496,8 @@ pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Va
             ),
         );
     };
-    if !ports.dead(&binding["supervisor"]) {
-        return refused(
-            "supervisor-alive",
-            format!(
-                "the supervisor of {} is not proven dead, so its domain is left to it",
-                run_dir.display()
-            ),
-        );
+    if let Err(refusal) = prove_cause(run_dir, cause, &binding, ports) {
+        return refusal;
     }
     let domain = &binding["failureDomain"];
     let kind = domain
@@ -366,6 +511,7 @@ pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Va
             .map(|reason| format!(" ({reason})"))
             .unwrap_or_default();
         return refused(
+            cause.name(),
             "domain-not-scope",
             format!(
                 "the domain of {} is {kind}{reason}, not a scope of its own, so nothing here may end it",
@@ -384,6 +530,7 @@ pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Va
     let owned = scope_unit_name(attempt_id);
     if unit != owned {
         return refused(
+            cause.name(),
             "scope-mismatch",
             format!(
                 "the binding of {} names scope {unit:?}, not its own {owned:?}",
@@ -393,6 +540,7 @@ pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Va
     }
     let Some(gate) = binding.get("gate").filter(|gate| gate.is_object()).cloned() else {
         return refused(
+            cause.name(),
             "no-binding",
             format!(
                 "the binding of {} carries no gate record, so the end of its domain cannot be proven",
@@ -402,36 +550,53 @@ pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Va
     };
     // A stop that could not be issued still leaves the gate poll to decide what is left of the domain.
     let mut trouble: Option<String> = None;
+    // The gate always ends. A supervisor that was alive when the op began (the socket and stop-wait causes) ends
+    // too, or it still holds the run lock when adopt runs and adopt would answer `running`.
+    let mut targets = vec![&gate];
+    if cause != EndCause::SupervisorDead {
+        targets.push(&binding["supervisor"]);
+    }
     if let Err(message) = ports.stop_unit(unit, false) {
         trouble = Some(message);
     }
-    if let Err(message) = ports.signal_gate(&gate, false) {
-        trouble = Some(message);
+    for target in &targets {
+        if let Err(message) = ports.signal_record(target, false) {
+            trouble = Some(message);
+        }
     }
-    if !wait_until_dead(&gate, SCOPE_STOP_WAIT_MS, ports) {
+    if !wait_until_dead(&targets, SCOPE_STOP_WAIT_MS, ports) {
         if let Err(message) = ports.stop_unit(unit, true) {
             trouble = Some(message);
         }
-        if let Err(message) = ports.signal_gate(&gate, true) {
-            trouble = Some(message);
+        for target in &targets {
+            if let Err(message) = ports.signal_record(target, true) {
+                trouble = Some(message);
+            }
         }
-        if !wait_until_dead(&gate, SCOPE_KILL_WAIT_MS, ports) {
+        if !wait_until_dead(&targets, SCOPE_KILL_WAIT_MS, ports) {
             let mut message = format!(
-                "the gate of {} is still alive in {unit} after SIGTERM and SIGKILL",
+                "the gate (or the live supervisor) of {} is still alive in {unit} after SIGTERM and SIGKILL",
                 run_dir.display()
             );
             if let Some(trouble) = trouble {
                 message.push_str(&format!("; {trouble}"));
             }
-            return refused("domain-not-ended", message);
+            return refused(cause.name(), "domain-not-ended", message);
         }
     }
-    json!({ "ended": true, "unit": unit, "adopt": ports.adopt(run_dir) })
+    json!({ "ended": true, "unit": unit, "cause": cause.name(), "adopt": ports.adopt(run_dir) })
 }
 
-/// [`end_dead_attempt_with`] on the real machine.
-pub fn end_dead_attempt(run_dir: &Path) -> Value {
-    end_dead_attempt_with(run_dir, &mut SystemEndDead::new())
+/// [`end_attempt_with`] on the real machine. A cause name this door does not know is refused `unknown-cause`.
+pub fn end_dead_attempt(run_dir: &Path, cause: Option<&str>) -> Value {
+    match EndCause::parse(cause) {
+        Some(cause) => end_attempt_with(run_dir, cause, &mut SystemEndDead::new()),
+        None => refused(
+            cause.unwrap_or("unknown"),
+            "unknown-cause",
+            format!("{cause:?} is not a cause an attempt may be ended for"),
+        ),
+    }
 }
 
 /// Check if `systemd-run` is on PATH and resolve its absolute path.
@@ -682,6 +847,10 @@ mod tests {
         gate_signal_error: Option<String>,
         slept_ms: u64,
         adopted: usize,
+        bound: Option<std::collections::BTreeSet<String>>,
+        file_ages: std::collections::BTreeMap<String, u64>,
+        /// A live supervisor judged dead once this many ms were slept (the stop took it down); `None` keeps it alive.
+        supervisor_alive_until_slept_ms: Option<u64>,
         /// One entry per call the decision made, in order: "stop", "term", "kill-unit", "kill", "sleep", "adopt".
         events: Vec<String>,
     }
@@ -696,6 +865,9 @@ mod tests {
                 gate_signal_error: None,
                 slept_ms: 0,
                 adopted: 0,
+                bound: Some(std::collections::BTreeSet::new()),
+                file_ages: std::collections::BTreeMap::new(),
+                supervisor_alive_until_slept_ms: None,
                 events: Vec::new(),
             }
         }
@@ -704,7 +876,12 @@ mod tests {
     impl EndDeadPorts for FakePorts {
         fn dead(&self, record: &Value) -> bool {
             match record.get("role").and_then(Value::as_str) {
-                Some("supervisor") => self.supervisor_dead,
+                Some("supervisor") => {
+                    self.supervisor_dead
+                        || self
+                            .supervisor_alive_until_slept_ms
+                            .is_some_and(|until| self.slept_ms >= until)
+                }
                 Some("gate") => self.slept_ms >= self.gate_alive_until_slept_ms,
                 _ => panic!("judged a record the binding does not carry: {record}"),
             }
@@ -717,12 +894,23 @@ mod tests {
             Ok(())
         }
 
-        fn signal_gate(&mut self, gate: &Value, kill: bool) -> Result<(), String> {
-            assert_eq!(
-                gate.get("role").and_then(Value::as_str),
-                Some("gate"),
-                "only the binding's own gate record is signalled: {gate}"
+        fn signal_record(&mut self, gate: &Value, kill: bool) -> Result<(), String> {
+            let role = gate.get("role").and_then(Value::as_str);
+            assert!(
+                matches!(role, Some("gate") | Some("supervisor")),
+                "only the binding's own records are signalled: {gate}"
             );
+            if role == Some("supervisor") {
+                self.events.push(
+                    if kill {
+                        "kill-supervisor"
+                    } else {
+                        "term-supervisor"
+                    }
+                    .to_string(),
+                );
+                return Ok(());
+            }
             self.events
                 .push(if kill { "kill" } else { "term" }.to_string());
             self.gate_signals.push(kill);
@@ -738,9 +926,24 @@ mod tests {
         }
 
         fn adopt(&mut self, _run_dir: &Path) -> Value {
+            if let Some(until) = self.supervisor_alive_until_slept_ms {
+                assert!(
+                    self.slept_ms >= until,
+                    "adopt ran while the live supervisor still held the run lock"
+                );
+            }
             self.events.push("adopt".to_string());
             self.adopted += 1;
             json!({ "v": 1, "attemptDir": "…", "state": "closed" })
+        }
+
+        fn bound_sockets(&self) -> Option<std::collections::BTreeSet<String>> {
+            self.bound.clone()
+        }
+
+        fn file_age_ms(&self, path: &Path) -> Option<u64> {
+            let name = path.file_name()?.to_str()?;
+            self.file_ages.get(name).copied()
         }
     }
 
@@ -927,5 +1130,185 @@ mod tests {
         assert_eq!(answer["adopt"]["state"], json!("closed"));
         assert!(ports.stops.is_empty());
         assert!(ports.gate_signals.is_empty());
+    }
+
+    const SOCKET: &str = "/run/user/1000/fgos/head.sock";
+
+    /// A live supervisor's attempt whose envelope names its request socket.
+    fn live_with_socket(name: &str) -> ScratchDir {
+        let dir = scratch_run_dir(name, dead_scoped());
+        std::fs::write(
+            dir.join("envelope.json"),
+            serde_json::to_vec(&json!({ "session": { "requestSocketPath": SOCKET } })).unwrap(),
+        )
+        .unwrap();
+        dir
+    }
+
+    fn assert_nothing_signalled(ports: &FakePorts) {
+        assert!(ports.stops.is_empty(), "nothing is stopped");
+        assert!(ports.gate_signals.is_empty(), "nothing is signalled");
+        assert_eq!(ports.adopted, 0);
+    }
+
+    #[test]
+    fn a_live_supervisor_whose_request_socket_is_unbound_is_ended_through_its_own_scope() {
+        let dir = live_with_socket("unbound");
+        let mut ports = FakePorts::new(false, 2 * SCOPE_POLL_MS);
+        ports.supervisor_alive_until_slept_ms = Some(2 * SCOPE_POLL_MS);
+        ports
+            .file_ages
+            .insert("envelope.json".into(), REQUEST_SOCKET_START_WINDOW_MS);
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(answer["ended"], json!(true));
+        assert_eq!(answer["cause"], json!("request-socket-unbound"));
+        assert_eq!(ports.stops, vec![("fgos-run-att-1".to_string(), false)]);
+        assert_eq!(ports.adopted, 1);
+    }
+
+    #[test]
+    fn adopt_waits_for_a_live_supervisor_that_dies_only_after_the_stop() {
+        let dir = live_with_socket("supervisor-late");
+        // The gate is already dead; the supervisor goes down only some time after the scope stop.
+        let mut ports = FakePorts::new(false, 0);
+        ports.supervisor_alive_until_slept_ms = Some(3 * SCOPE_POLL_MS);
+        ports
+            .file_ages
+            .insert("envelope.json".into(), REQUEST_SOCKET_START_WINDOW_MS);
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(answer["ended"], json!(true));
+        assert_eq!(answer["adopt"]["state"], json!("closed"));
+        assert_eq!(ports.slept_ms, 3 * SCOPE_POLL_MS);
+        let seen: Vec<&str> = ports.events.iter().map(String::as_str).collect();
+        let first_sleep = seen.iter().position(|e| *e == "sleep").expect("waited");
+        let adopt_at = seen.iter().position(|e| *e == "adopt").expect("adopted");
+        assert!(first_sleep < adopt_at, "adopt follows the wait: {seen:?}");
+        assert_eq!(&seen[..first_sleep], &["stop", "term", "term-supervisor"]);
+    }
+
+    #[test]
+    fn a_live_supervisor_that_outlives_the_kill_leaves_the_domain_alone() {
+        let dir = live_with_socket("supervisor-survivor");
+        let mut ports = FakePorts::new(false, 0);
+        ports
+            .file_ages
+            .insert("envelope.json".into(), REQUEST_SOCKET_START_WINDOW_MS);
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(answer["refused"]["code"], json!("domain-not-ended"));
+        assert_eq!(answer["refused"]["cause"], json!("request-socket-unbound"));
+        assert!(ports.events.contains(&"kill-supervisor".to_string()));
+        assert_eq!(ports.adopted, 0);
+    }
+
+    #[test]
+    fn every_refusal_and_the_closed_shortcut_carry_the_cause_named() {
+        let dir = live_with_socket("cause-named-bound");
+        let mut ports = FakePorts::new(false, 0);
+        ports.bound = Some([SOCKET.to_string()].into());
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(answer["refused"]["cause"], json!("request-socket-unbound"));
+
+        let dir = scratch_run_dir("cause-named-wait", dead_scoped());
+        let mut ports = FakePorts::new(false, 0);
+        let answer = end_attempt_with(&dir, EndCause::StopWaitExpired, &mut ports);
+        assert_eq!(answer["refused"]["cause"], json!("stop-wait-expired"));
+
+        let dir = scratch_run_dir("cause-named-alive", dead_scoped());
+        let mut ports = FakePorts::new(false, 0);
+        let answer = end_dead_attempt_with(&dir, &mut ports);
+        assert_eq!(answer["refused"]["cause"], json!("supervisor-dead"));
+
+        let dir = scratch_run_dir("cause-named-closed", dead_scoped());
+        std::fs::write(dir.join("closed.json"), "{}").unwrap();
+        let mut ports = FakePorts::new(false, 0);
+        let answer = end_attempt_with(&dir, EndCause::StopWaitExpired, &mut ports);
+        assert_eq!(answer["cause"], json!("stop-wait-expired"));
+    }
+
+    #[test]
+    fn a_request_socket_in_the_bound_table_is_never_judged_unbound() {
+        let dir = live_with_socket("bound");
+        let mut ports = FakePorts::new(false, 0);
+        ports.bound = Some([SOCKET.to_string()].into());
+        ports.file_ages.insert("envelope.json".into(), u64::MAX);
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(answer["refused"]["code"], json!("request-socket-bound"));
+        assert_nothing_signalled(&ports);
+    }
+
+    #[test]
+    fn an_attempt_inside_its_start_window_is_not_judged_unbound() {
+        let dir = live_with_socket("young");
+        let mut ports = FakePorts::new(false, 0);
+        ports
+            .file_ages
+            .insert("envelope.json".into(), REQUEST_SOCKET_START_WINDOW_MS - 1);
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(
+            answer["refused"]["code"],
+            json!("request-socket-start-window")
+        );
+        assert_nothing_signalled(&ports);
+    }
+
+    #[test]
+    fn an_unreadable_socket_table_judges_nothing_unbound() {
+        let dir = live_with_socket("no-table");
+        let mut ports = FakePorts::new(false, 0);
+        ports.bound = None;
+        ports.file_ages.insert("envelope.json".into(), u64::MAX);
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(answer["refused"]["code"], json!("socket-table-unavailable"));
+        assert_nothing_signalled(&ports);
+    }
+
+    #[test]
+    fn an_envelope_without_a_request_socket_is_refused_by_name() {
+        let dir = scratch_run_dir("no-socket", dead_scoped());
+        let mut ports = FakePorts::new(false, 0);
+        let answer = end_attempt_with(&dir, EndCause::RequestSocketUnbound, &mut ports);
+        assert_eq!(answer["refused"]["code"], json!("no-request-socket"));
+        assert_nothing_signalled(&ports);
+    }
+
+    #[test]
+    fn a_stop_wait_is_expired_only_by_a_stop_request_older_than_the_wait() {
+        let dir = scratch_run_dir("wait", dead_scoped());
+        let mut none = FakePorts::new(false, 0);
+        let answer = end_attempt_with(&dir, EndCause::StopWaitExpired, &mut none);
+        assert_eq!(answer["refused"]["code"], json!("stop-wait-not-expired"));
+        assert_nothing_signalled(&none);
+
+        let mut fresh = FakePorts::new(false, 0);
+        fresh
+            .file_ages
+            .insert("cancel-requested.json".into(), STOP_WAIT_MS - 1);
+        let answer = end_attempt_with(&dir, EndCause::StopWaitExpired, &mut fresh);
+        assert_eq!(answer["refused"]["code"], json!("stop-wait-not-expired"));
+        assert_nothing_signalled(&fresh);
+
+        let mut old = FakePorts::new(false, 2 * SCOPE_POLL_MS);
+        old.supervisor_alive_until_slept_ms = Some(2 * SCOPE_POLL_MS);
+        old.file_ages
+            .insert("cancel-requested.json".into(), STOP_WAIT_MS);
+        let answer = end_attempt_with(&dir, EndCause::StopWaitExpired, &mut old);
+        assert_eq!(answer["ended"], json!(true));
+        assert_eq!(answer["cause"], json!("stop-wait-expired"));
+        assert_eq!(old.adopted, 1);
+    }
+
+    #[test]
+    fn a_cause_is_parsed_by_name_and_an_unknown_one_is_refused() {
+        assert_eq!(EndCause::parse(None), Some(EndCause::SupervisorDead));
+        assert_eq!(
+            EndCause::parse(Some("request-socket-unbound")),
+            Some(EndCause::RequestSocketUnbound)
+        );
+        assert_eq!(EndCause::parse(Some("because")), None);
+        let dir = scratch_run_dir("unknown-cause", dead_scoped());
+        assert_eq!(
+            end_dead_attempt(&dir, Some("because"))["refused"]["code"],
+            json!("unknown-cause")
+        );
     }
 }

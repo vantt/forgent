@@ -25,9 +25,10 @@
 //!   sockets (`sweepAttempts`). Result `{ adopt, adoptError }`.
 //! * `cancel`: `{ runDir, signal }`: publish the attempt's cancel request (`requestCancel`). Result
 //!   `{ requested }`.
-//! * `end-dead-attempt`: `{ runDir }`: on an explicit session stop, end the attempt whose run supervisor is proven
-//!   dead: stop its own systemd scope, wait for the gate, adopt it. Result `{ ended, unit?, adopt }` or
-//!   `{ refused: { code, message } }`.
+//! * `end-dead-attempt`: `{ runDir, cause? }`: on an explicit session stop, end the attempt whose run supervisor
+//!   cannot serve it: stop its own systemd scope, wait for the gate, adopt it. `cause` is `supervisor-dead` (the
+//!   default), `request-socket-unbound` or `stop-wait-expired`; the op re-proves it from OS and file state.
+//!   Result `{ ended, unit?, cause?, adopt }` or `{ refused: { code, message } }`.
 //! * `stale-runs`: `{ fgosDir, reconcile }`: the runs still marked running whose dispatch process is gone. Result
 //!   `{ orphans }`.
 //! * `purpose-seat`: `{ runnerConfig, purpose?, repoRoot? }`: what serves a purpose, the tools probed live. Result
@@ -596,8 +597,14 @@ fn cancel(request: &Value) -> Result<Value, String> {
 
 fn end_dead_attempt(request: &Value) -> Result<Value, String> {
     let run_dir = text(request, "runDir")?;
+    let cause = match request.get("cause") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(cause)) => Some(cause.as_str()),
+        Some(_) => return Err("cause must be a string".to_string()),
+    };
     Ok(fgos_run_supervisor::controller::scope::end_dead_attempt(
         Path::new(run_dir),
+        cause,
     ))
 }
 
