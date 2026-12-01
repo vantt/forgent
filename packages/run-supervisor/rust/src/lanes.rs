@@ -1,9 +1,12 @@
-//! The machine's worker lane pool: one held lock `<lockRoot>/lane/<k>.lock` per running top-level worker seat.
+//! The machine's seat pools, one directory of held locks `<lockRoot>/<pool>/<k>.lock` each: the worker lane pool
+//! (`lanes` is a pool) and the release gate pool.
 //!
 //! The supervisor of a top-level worker seat takes a lane before it launches the agent and keeps it until it
 //! exits; the kernel frees the lock with the process, so a crashed supervisor frees its lane. A head session
-//! and a nested dispatch take none. The pool size comes from the envelope (`lanes.ceiling`), never from
-//! config: this crate reads none. See docs/platform/run-supervisor/spec.md section 5.4.
+//! and a nested dispatch take none. The worker pool size comes from the envelope (`lanes.ceiling`), never from
+//! config: this crate reads none. A release gate takes a seat of [`GATE_POOL`] instead, so the two pools never
+//! share a seat and a full worker pool never refuses a release. See docs/platform/run-supervisor/spec.md
+//! section 5.4.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -16,6 +19,12 @@ use serde_json::Value;
 
 /// How long a full pool sleeps between two sweeps of its seats.
 const RETRY_STEP: Duration = Duration::from_millis(25);
+
+/// The pool of the machine's top-level worker seats, one per running worker.
+pub const WORKER_POOL: &str = "lane";
+
+/// The pool of the machine's release gates, one per release check or release run.
+pub const GATE_POOL: &str = "gate";
 
 /// The lane settings an envelope carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,18 +78,18 @@ pub struct LanePoolFull {
     pub ceiling: u64,
 }
 
-fn lane_dir(lock_root: &Path) -> PathBuf {
-    lock_root.join("lane")
+fn pool_dir(lock_root: &Path, pool: &str) -> PathBuf {
+    lock_root.join(pool)
 }
 
-fn seat(lock_root: &Path, k: u64) -> Resource {
-    Resource::new("lane", lane_dir(lock_root).join(format!("{k}.lock")))
+fn seat(lock_root: &Path, pool: &str, k: u64) -> Resource {
+    Resource::new(pool, pool_dir(lock_root, pool).join(format!("{k}.lock")))
 }
 
-/// One sweep over seats `0..ceiling`: the first one that locks, `None` when all are held.
-fn sweep(lock_root: &Path, ceiling: u64) -> Result<Option<Lane>, TakeError> {
+/// One sweep over seats `0..ceiling` of `pool`: the first one that locks, `None` when all are held.
+fn sweep(lock_root: &Path, pool: &str, ceiling: u64) -> Result<Option<Lane>, TakeError> {
     for k in 0..ceiling {
-        match acquire(&seat(lock_root, k), Mode::Ex, Wait::Try, 0) {
+        match acquire(&seat(lock_root, pool, k), Mode::Ex, Wait::Try, 0) {
             Acquire::Acquired(handle) => return Ok(Some(Lane::Held { k, _handle: handle })),
             Acquire::Held { .. } | Acquire::Timeout { .. } => {}
             Acquire::Unavailable { reason, detail } => {
@@ -94,17 +103,22 @@ fn sweep(lock_root: &Path, ceiling: u64) -> Result<Option<Lane>, TakeError> {
     Ok(None)
 }
 
-/// Take the first free seat of a pool of `ceiling`, waiting at most `wait_ms` for one to free.
+/// Take the first free seat of `pool` out of `ceiling`, waiting at most `wait_ms` for one to free.
 /// `ceiling` `None` is unarmed: `Lane::None`, no file touched.
-pub fn take(lock_root: &Path, ceiling: Option<u64>, wait_ms: u64) -> Result<Lane, TakeError> {
+pub fn take(
+    lock_root: &Path,
+    pool: &str,
+    ceiling: Option<u64>,
+    wait_ms: u64,
+) -> Result<Lane, TakeError> {
     let Some(ceiling) = ceiling else {
         return Ok(Lane::None);
     };
-    std::fs::create_dir_all(lane_dir(lock_root))
-        .map_err(|why| TakeError::Unavailable(format!("lane directory: {why}")))?;
+    std::fs::create_dir_all(pool_dir(lock_root, pool))
+        .map_err(|why| TakeError::Unavailable(format!("pool directory {pool}: {why}")))?;
     let deadline = Instant::now() + Duration::from_millis(wait_ms);
     loop {
-        if let Some(lane) = sweep(lock_root, ceiling)? {
+        if let Some(lane) = sweep(lock_root, pool, ceiling)? {
             return Ok(lane);
         }
         let now = Instant::now();
@@ -115,10 +129,10 @@ pub fn take(lock_root: &Path, ceiling: Option<u64>, wait_ms: u64) -> Result<Lane
     }
 }
 
-/// [`take`] for the envelope's own settings.
+/// [`take`] of the worker pool, for the envelope's own settings.
 pub fn take_for(lock_root: &Path, envelope: &Value) -> Result<Lane, TakeError> {
     match config_of(envelope) {
-        Some(cfg) => take(lock_root, cfg.ceiling, cfg.wait_ms),
+        Some(cfg) => take(lock_root, WORKER_POOL, cfg.ceiling, cfg.wait_ms),
         None => Ok(Lane::None),
     }
 }
@@ -152,7 +166,7 @@ pub fn adopt(lock_root: &Path, envelope: Option<&Value>) -> (Lane, Option<&'stat
 
 fn take_for_try(lock_root: &Path, envelope: &Value) -> Result<Lane, TakeError> {
     match config_of(envelope) {
-        Some(cfg) => take(lock_root, cfg.ceiling, 0),
+        Some(cfg) => take(lock_root, WORKER_POOL, cfg.ceiling, 0),
         None => Ok(Lane::None),
     }
 }
@@ -189,9 +203,9 @@ fn is_held(resource: &Resource) -> bool {
     }
 }
 
-/// Read-only view of the pool: nothing is created or locked for good.
+/// Read-only view of the worker pool: nothing is created or locked for good.
 pub fn snapshot(lock_root: &Path, ceiling: u64) -> Snapshot {
-    let found: BTreeSet<u64> = std::fs::read_dir(lane_dir(lock_root))
+    let found: BTreeSet<u64> = std::fs::read_dir(pool_dir(lock_root, WORKER_POOL))
         .into_iter()
         .flatten()
         .flatten()
@@ -204,7 +218,7 @@ pub fn snapshot(lock_root: &Path, ceiling: u64) -> Snapshot {
         .into_iter()
         .map(|k| Seat {
             k,
-            held: is_held(&seat(lock_root, k)),
+            held: is_held(&seat(lock_root, WORKER_POOL, k)),
         })
         .collect();
     let live = seats.iter().filter(|s| s.held).count() as u64;

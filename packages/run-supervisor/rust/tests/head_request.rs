@@ -207,6 +207,7 @@ fn serve_config(
         cwd: dir.clone(),
         project_root: dir.clone(),
         env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+        lock_root: dir.join("gate-state/locks"),
         persona: "secretary".to_string(),
         role: "head:secretary-miu".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
@@ -1206,8 +1207,13 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
         &[],
         Duration::from_secs(5),
         |mut cfg| {
-            cfg.env
-                .insert("FGOS_STATE_ROOT".to_string(), "/live/state".to_string());
+            // A live state root the supervisor's step environment carries; the checks must still not inherit it.
+            let live = cfg
+                .run_dir
+                .join("live-state")
+                .to_string_lossy()
+                .into_owned();
+            cfg.env.insert("FGOS_STATE_ROOT".to_string(), live);
             cfg
         },
     );
@@ -1433,6 +1439,170 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
         &json!({"worktree": worktree.to_string_lossy()}),
     );
     assert_eq!(again["code"], "ticket-used", "{again}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+/// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
+/// child is how its holder dies.
+fn hold_gate_seat(root: &Path, k: u64) -> std::process::Child {
+    let dir = root.join("locks/gate");
+    fs::create_dir_all(&dir).unwrap();
+    let seat = dir.join(format!("{k}.lock"));
+    // The shell takes the lock on its own descriptor and becomes `sleep`, so one process holds the seat.
+    let mut child = std::process::Command::new("sh")
+        .arg("-c")
+        .arg("exec 9>\"$1\"; flock -x 9; exec sleep 300")
+        .arg("sh")
+        .arg(&seat)
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let probe = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&seat)
+            .unwrap();
+        use std::os::fd::AsRawFd;
+        let free = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        if !free {
+            return child;
+        }
+        assert!(Instant::now() < until, "the holder never took the seat");
+        drop(probe);
+        let _ = child.try_wait();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn gate_recipe(ceiling: u64, marker: &str) -> Value {
+    json!({
+        "reversible": false,
+        "gate": {"ceiling": ceiling, "waitSec": 1},
+        "checks": [["sh", "-c", format!("touch \"$OUT/{marker}\"")]],
+        "apply": ["touch", "applied"]
+    })
+}
+
+#[test]
+fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_makes_no_checkout() {
+    let (served, worktree) = serve_lead("gate-busy", &gate_recipe(1, "ran"));
+    let root = served.dir.join("gate-state");
+    let mut holder = hold_gate_seat(&root, 0);
+    let started = Instant::now();
+    check_request(
+        &served.socket,
+        "gb1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gb1.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(
+        started.elapsed() >= Duration::from_millis(900),
+        "it waited its configured second"
+    );
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let checkouts = served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{name}-worktrees"));
+    assert!(
+        !checkouts.join("release-check-chk-gb1").exists(),
+        "a refused gate makes no checkout"
+    );
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a refused gate runs no check"
+    );
+    // The killed holder's seat is free again: the kernel freed it with the process.
+    let _ = holder.kill();
+    let _ = holder.wait();
+    check_request(
+        &served.socket,
+        "gb2",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gb2.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(served.dir.join("ran").exists());
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and_makes_no_checkout()
+{
+    let body = release_host(&gate_recipe(1, "ran"), "free");
+    let served = serve("gate-run", &body, Ok(true), &[], Duration::from_secs(5));
+    commit_in(&served.dir);
+    let root = served.dir.join("gate-state");
+    let mut holder = hold_gate_seat(&root, 0);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "gr1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/gr1.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let checkouts = served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{name}-worktrees"));
+    assert!(
+        !checkouts.join("release-check-gr1").exists(),
+        "a refused gate makes no checkout"
+    );
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a refused gate runs no check"
+    );
+    assert!(
+        !served.dir.join("applied").exists(),
+        "a refused gate applies nothing"
+    );
+    let _ = holder.kill();
+    let _ = holder.wait();
+}
+
+#[test]
+fn two_gates_at_ceiling_two_both_run() {
+    let (served, worktree) = serve_lead("gate-two", &gate_recipe(2, "ran"));
+    let root = served.dir.join("gate-state");
+    let mut holder = hold_gate_seat(&root, 0);
+    check_request(
+        &served.socket,
+        "gt1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gt1.json"),
+    );
+    assert_eq!(
+        settled["state"], "done",
+        "the second seat was free: {settled}"
+    );
+    assert!(served.dir.join("ran").exists());
+    let _ = holder.kill();
+    let _ = holder.wait();
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -2453,6 +2623,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         cwd: dir.clone(),
         project_root: dir.clone(),
         env: BTreeMap::new(),
+        lock_root: dir.join("locks"),
         persona: "planner".to_string(),
         role: role.to_string(),
         writes: Vec::new(),
