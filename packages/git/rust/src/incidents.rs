@@ -570,6 +570,19 @@ pub(crate) struct ChainSettle {
     pub result: Result<Value, OperationError>,
 }
 
+/// The one proof that the writer of chain `id` is gone: `identity_proof` holds for the writer (Identity knows the
+/// session is dead), or the process facts recorded when the chain began are judged `Dead` (pid gone, start time
+/// changed, other boot). An `Alive` or `Unknown` judgement, and a chain with no recorded facts, are never proof.
+/// Every settle path (`recover`, a land's catch-up, retained-land release) takes its `writer_is_dead` from here.
+pub(crate) fn writer_proven_dead(
+    common: &Path,
+    id: &str,
+    writer: &str,
+    identity_proof: &dyn Fn(&str) -> bool,
+) -> bool {
+    identity_proof(writer) || wal::writer_process_dead(common, id)
+}
+
 /// The one door that settles a pending chain on behalf of the caller: a chain of the caller's own writer is settled
 /// directly, a chain of another writer proven dead by `writer_is_dead` is settled as recovered by the caller, and a
 /// chain of any other writer goes to the driver as the caller's own, which refuses it by its authority code. `held`
@@ -584,7 +597,8 @@ pub(crate) fn settle_pending_chain(
     writer_is_dead: &dyn Fn(&str) -> bool,
 ) -> ChainSettle {
     let is_other_writer = !chain_writer.is_empty() && chain_writer != caller_writer;
-    let dead = is_other_writer && writer_is_dead(chain_writer);
+    let dead = is_other_writer
+        && writer_proven_dead(repo.common_dir(), id, chain_writer, writer_is_dead);
     let authority = if dead {
         crate::recovery::RecoveryAuthority::recovered_by(chain_writer, caller_writer)
     } else {
@@ -632,7 +646,9 @@ pub(crate) fn free_retained_land(
                 &writer,
                 id,
                 "git-recover-retained",
-                writer_is_dead,
+                &|chain_writer: &str| {
+                    writer_proven_dead(repo.common_dir(), id, chain_writer, writer_is_dead)
+                },
                 &wal::OsFileSystem,
             )
         };

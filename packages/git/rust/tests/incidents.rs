@@ -724,3 +724,71 @@ fn recovery_keeps_live_writers_interrupted_chain_with_updated_notice() {
         "expected updated kept text in message, got: {msg}"
     );
 }
+
+/// Rewrites the recorded writer process of chain `id` from this process's own facts, with `edit` applied.
+fn set_writer_process(f: &Fixture, id: &str, edit: impl FnOnce(&mut Value)) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    edit(&mut facts);
+    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
+    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
+}
+
+fn kept_ids(recovered: &Value) -> Vec<String> {
+    recovered["kept"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["operationId"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn recovery_settles_a_chain_whose_recorded_writer_process_is_dead_with_no_identity_proof() {
+    let f = Fixture::new();
+    // Chains begun by this live process, for writers Identity knows nothing about.
+    interrupt_scoped_commit_as(&f, "live-writer", "ghost-a");
+    interrupt_scoped_commit_as(&f, "gone-pid", "ghost-b");
+    interrupt_scoped_commit_as(&f, "reused-pid", "ghost-c");
+    interrupt_scoped_commit_as(&f, "foreign-host", "ghost-d");
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let gone = child.id();
+    child.wait().unwrap();
+    set_writer_process(&f, "gone-pid", |v| v["pid"] = json!(gone));
+    // Same pid as a live process, other start time: the pid was reused.
+    set_writer_process(&f, "reused-pid", |v| v["startTime"] = json!("1"));
+    // Another host says nothing about this machine's pids, even for a pid that is gone.
+    set_writer_process(&f, "foreign-host", |v| {
+        v["pid"] = json!(gone);
+        v["host"] = json!("another-machine.invalid");
+    });
+
+    let recovered = recover_proving(&f, &|_| false);
+    let settled: Vec<&str> = recovered["recovered"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(settled.contains(&"gone-pid"), "{recovered}");
+    assert!(settled.contains(&"reused-pid"), "{recovered}");
+    let kept = kept_ids(&recovered);
+    assert!(kept.contains(&"live-writer".to_owned()), "{recovered}");
+    assert!(kept.contains(&"foreign-host".to_owned()), "{recovered}");
+}
+
+#[test]
+fn a_chain_with_no_recorded_writer_process_is_settled_only_by_the_identity_proof() {
+    let f = Fixture::new();
+    interrupt_scoped_commit_as(&f, "legacy", "ghost-legacy");
+    let path = wal::writer_process_path(f.repo.common_dir(), "legacy").unwrap();
+    fs::remove_file(path).unwrap();
+
+    let kept = recover_proving(&f, &|_| false);
+    assert_eq!(kept["recovered"], json!([]));
+    assert_eq!(kept_ids(&kept), vec!["legacy".to_owned()]);
+    let recovered = recover_proving(&f, &|w| w == "ghost-legacy");
+    assert_eq!(recovered["recovered"], json!(["legacy"]));
+}
