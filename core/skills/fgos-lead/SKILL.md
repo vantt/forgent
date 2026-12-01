@@ -95,6 +95,10 @@ never SIGKILL a test run.
 | `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen` as above; a change beyond approved acceptance criteria goes to the owner in the five-part form |
 
+## Runs that need an override
+
+`--override` and `--account` are the owner's argv: your request socket refuses them (`bad-args`, detail `flag-not-forwarded:--override`), and so any flag a frame does not list. When a run needs an override, put the exact argv into your one owner request for the plan (standing order 2026-11-30 11:01) for the owner to run from their own shell; never try to send `--override` through your socket. A read verb you lack answers `argv-not-allowed` (`read-not-granted:`) and files nothing.
+
 ## Never
 
 - Anything `core/agents/lead.yaml` puts outside the lead; widen the plan footprint except through `fgos supervisor widen`.

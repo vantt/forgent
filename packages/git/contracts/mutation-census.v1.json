@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "e87c26123862dca29376c4de634bfd94a9a1657f42e9328c3190d6a2d4989606",
+  "payloadDigest": "a5648f82e3ed210e830398199cab052edfcb60c694d3aca64d4fb0425594fddf",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -62,7 +62,7 @@
     ".agents/skills/fgos-fanout/references/wave-dispatch-mechanics.md": "a7c31848b31c51bf47228da7d60a13294654c8c55942e70cc17215881f23d4f0",
     ".agents/skills/fgos-group-thinking/SKILL.md": "dbd2f6677bda8b2abda9108aa092210c3d66d9b8478967de6ebe6a3f8cef7181",
     ".agents/skills/fgos-indexing/SKILL.md": "6ca1ab67e874beb7e8ac98c0f15b685d407c01d9c071fe4607d3ae159be2f960",
-    ".agents/skills/fgos-lead/SKILL.md": "bd55514c6da5577e2aa545b7482ef7abbe5cbffd63943342b3cf1f62f9ce6c8b",
+    ".agents/skills/fgos-lead/SKILL.md": "d66e5d0668c5005b0aafbe80ede6fcde435338592eb6c46d8c3c14247022abec",
     ".agents/skills/fgos-lock-fence/SKILL.md": "14fe7c0f0a389d9fda3b8f117a446a43d8bd7edd3df42f78ccd2f06a363e37e0",
     ".agents/skills/fgos-researching/SKILL.md": "970cc82725466f3d85785b0590a0c202f27476b627e75904f9e3de47ac074221",
     ".agents/skills/fgos-routing/SKILL.md": "6f4bd58fdea449a2b07f06868eef340108d9b4921700643ddb69078089360e17",
@@ -267,7 +267,7 @@
     "core/skills/fgos-fanout/references/wave-dispatch-mechanics.md": "f07268489e1a9645b2e4b6fc6cb78ad7d0b53f808a0bb996be85cdd42cec250e",
     "core/skills/fgos-group-thinking/SKILL.md": "0d41ab5a3cb8680bdfe0ad0ad7a53c99debe0e5edc2de34857d3c6b1bc10d814",
     "core/skills/fgos-indexing/SKILL.md": "fdfbe78a25b7119e9dd82f30e03dc2cd41dfe44ce537a6978a3199ad78bc9772",
-    "core/skills/fgos-lead/SKILL.md": "b92f8b000a9dde0a1eda4ee1cadc8ce377ff503e93d5f253818c8ebedca324d8",
+    "core/skills/fgos-lead/SKILL.md": "f1bbe8ae5512934bdb0b81757e05f52f54a6b3ff4a24412b1182e58e83d84103",
     "core/skills/fgos-lock-fence/SKILL.md": "fd6ce6121bc8605162df2b1556b651e16a70aeb0c0404b81d6cbaa6ff0df0398",
     "core/skills/fgos-researching/SKILL.md": "54f1faa62eca2a691bfa807ac564f030701156455125757f74e5c33f3b1bfdd1",
     "core/skills/fgos-routing/SKILL.md": "45374f9ac15c9198783f22790352718d620f7182f04e5ca94055eda995989142",
