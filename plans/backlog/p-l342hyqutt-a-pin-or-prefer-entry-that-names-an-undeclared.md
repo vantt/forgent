@@ -3,7 +3,7 @@ id: p-l342hyqutt
 title: A pin or prefer entry that names an undeclared invocation is not refused at load, so a rename leaves a dead pin unnoticed (runner, priority medium)
 status: proposed
 priority: P2
-area: execution-core
+area: config
 created: 2026-11-17
 ---
 

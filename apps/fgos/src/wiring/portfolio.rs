@@ -113,7 +113,16 @@ fn area_refusal(root: &Path, area: &str) -> Option<AddRefusal> {
     if area == UNPLACED_AREA {
         return None;
     }
-    let model = load_area_model(root).ok().flatten()?;
+    let model = match load_area_model(root) {
+        Ok(Some(model)) => model,
+        Ok(None) => return None,
+        Err(error) => {
+            return Some(AddRefusal::new(
+                "area-model-unreadable",
+                format!("the component model cannot be loaded to check area '{area}': {error}"),
+            ))
+        }
+    };
     (!area_names_component(&model, area)).then(|| {
         AddRefusal::new(
             "area-not-a-component",

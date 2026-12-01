@@ -26,7 +26,8 @@ Placed by scan tag: 217. Placed by judgment: 88. Unplaced: 66. Total open rows: 
 | general | unplaced | 8 |
 | session-host | session-host | 8 |
 | tests | unplaced | 8 |
-| execution | execution-core | 7 |
+| execution | execution-core | 6 |
+| execution | seat-binding | 1 |
 | platform-foundations | git | 7 |
 | mailbox | agent-mailbox | 6 |
 | collaboration-degree-part-b | workflow | 5 |
@@ -53,7 +54,7 @@ Placed by scan tag: 217. Placed by judgment: 88. Unplaced: 66. Total open rows: 
 | test | unplaced | 3 |
 | workflow-case-ledger-and-admission | workflow | 3 |
 | agent-mailbox | agent-mailbox | 2 |
-| config | config | 2 |
+| config | config | 3 |
 | gateway | fgos-gateway | 2 |
 | general | enduser-docs-index | 2 |
 | general | packaging-distribution | 2 |
@@ -77,7 +78,6 @@ Placed by scan tag: 217. Placed by judgment: 88. Unplaced: 66. Total open rows: 
 | collaboration-degree-part-b | execution-core | 1 |
 | component-authority | platform-foundations | 1 |
 | component-authority | runner | 1 |
-| config | execution-core | 1 |
 | context-engine | agent-context-engine | 1 |
 | context-engine | agent-start-context | 1 |
 | convention | convention | 1 |
@@ -133,7 +133,7 @@ Placed by scan tag: 217. Placed by judgment: 88. Unplaced: 66. Total open rows: 
 | security | config | 1 |
 | security | fgos-gateway | 1 |
 | security | unplaced | 1 |
-| session rotation | session-host | 1 |
+| session rotation | session-rotation | 1 |
 | session-host | agent-mailbox | 1 |
 | session-host | execution-core | 1 |
 | session-host | session-rotation | 1 |

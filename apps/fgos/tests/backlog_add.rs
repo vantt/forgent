@@ -351,6 +351,27 @@ fn an_area_that_names_no_component_is_refused_with_the_nearest_ids_and_writes_no
 }
 
 #[test]
+fn a_corrupt_component_model_refuses_the_row_instead_of_accepting_any_area() {
+    let scene = Scene::new("area-corrupt-model");
+    keep_the_component_model(&scene);
+    fs::write(
+        scene
+            .project
+            .join("packages/component-authority/model/components.yaml"),
+        "components: [unterminated\n",
+    )
+    .unwrap();
+    let before = scene.row_files();
+    let mut input = row("A row");
+    input["area"] = json!("anything-at-all");
+    let refusal = scene
+        .add(&input, "lead")
+        .expect_err("a corrupt model refuses");
+    assert_eq!(refusal.code, "area-model-unreadable");
+    assert_eq!(scene.row_files(), before);
+}
+
+#[test]
 fn only_the_secretary_may_open_a_p0_row() {
     let scene = Scene::new("p0");
     let mut input = row("The owner's own urgent row");
