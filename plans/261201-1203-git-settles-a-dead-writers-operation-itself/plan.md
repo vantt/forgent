@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Git settles a dead writer's unfinished operation itself: the WAL records the writer's process, and every door that meets such a chain settles it without the supervisor or the owner"
 description: "Lane 2B of the order of all work (D4 of ds-mqxkeqf44j, ring cause 3): each new WAL chain records its writer's process facts (pid, start time, boot); a chain whose writer those facts prove dead is settled by whichever door meets it (land catch-up, ref admission, event-store publication), not only by the supervisor's fgos git recover; writer liveness becomes a LandPorts field so session-write publish lands settle too; and doctor names a legacy chain no fact can prove dead with the owner's one argv."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: 0aab4ea6da6088c4a03d59d3a17dd8f88945f9f3
