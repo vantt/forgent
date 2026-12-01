@@ -340,7 +340,8 @@ export function findTierViolations(edges, tiers, stackOrder = manifest.layerings
 function manifestEdges() {
   const edges = [];
   for (const file of inManifest) {
-    for (const target of resolvedRelativeImports(file, fs.readFileSync(path.join(root, file), 'utf8'))) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    for (const target of resolvedRelativeImports(file, extractImports(source))) {
       if (target in manifest.files) edges.push([file, target]);
     }
   }
@@ -961,12 +962,12 @@ const WORK_LAYER_MODULES = [
 ];
 
 /**
- * Imports of `file` that name a file in the repo, as repo paths: relative specifiers, absolute
- * paths and file: URLs, with any `?query` or `#hash` dropped (bare and node: specifiers dropped).
+ * The `specifiers` of `file` that name a file in the repo, as repo paths: relative specifiers,
+ * absolute paths and file: URLs, with any `?query` or `#hash` dropped (bare and node: dropped).
  */
-function resolvedRelativeImports(file, source) {
+function resolvedRelativeImports(file, specifiers) {
   const toRepo = (abs) => path.relative(root, abs).split(path.sep).join('/');
-  return extractImports(source).flatMap((raw) => {
+  return specifiers.flatMap((raw) => {
     const spec = raw.replace(/[?#].*$/, '');
     if (spec.startsWith('.')) return [path.posix.normalize(path.posix.join(path.posix.dirname(file), spec))];
     if (spec.startsWith('file:')) {
@@ -990,7 +991,7 @@ export function findWorkLayerReach(file, readSource) {
     seen.add(current);
     const source = readSource(current);
     if (source === null) return;
-    for (const dep of resolvedRelativeImports(current, source)) {
+    for (const dep of resolvedRelativeImports(current, extractImports(source))) {
       if (WORK_LAYER_MODULES.some((re) => re.test(dep))) hits.push([...trail, dep].join(' -> '));
       else walk(dep, [...trail, dep]);
     }
@@ -999,9 +1000,14 @@ export function findWorkLayerReach(file, readSource) {
   return hits;
 }
 
+/** The text of tracked file `rel` under the repo root, or null when it is not a readable file. */
 function readRepoSource(rel) {
   const full = path.join(root, rel);
-  return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+  try {
+    return fs.statSync(full).isFile() ? fs.readFileSync(full, 'utf8') : null;
+  } catch {
+    return null;
+  }
 }
 
 test('A4 boundary guard: dispatch, execution, the dispatch barrel and src/workflow/** contain ZERO imports from state/ or workflow/', () => {
@@ -2788,17 +2794,6 @@ test('the node-file list guard catches an extra tracked file and a listed path t
 
 // ─── Model-driven layering rules, edge readers, coverage, and report-mode measurement ─────────────
 
-const LAYERING_REPORT_OUTPUT = path.join(root, 'plans/261127-1247-component-authority-layerings/reports/measure-layerings.md');
-
-function readRepoFile(rel) {
-  const full = path.join(root, rel);
-  try {
-    return fs.statSync(full).isFile() ? fs.readFileSync(full, 'utf8') : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Resolve the effective value of `layering` for `file` from component defaults and longest-prefix exceptions. */
 export function layeringValueForFile(file, layering, components) {
   if (layering.source === 'fromPaths') {
@@ -2899,16 +2894,21 @@ export function isolation(layering, edges, valueOf) {
 }
 
 /**
- * Violations of `port-wiring`: code other than `infra` and `entry` may not import `infra`, and
- * `infra` may import outside `infra` only through a port contract whose `implementers` names it.
+ * Violations of `port-wiring` (the port rules of the hexagon model): code at the outer end of the
+ * layering (`values`' first value) may reach anywhere; other code may not reach the innermost
+ * declared value it must go through a port for (`values`' last value); and code at that last value may reach outside it only through a port contract whose `implementers` names
+ * its component.
  */
 export function portWiring(layering, edges, valueOf, { ports = [], componentOf = null } = {}) {
+  const names = layering.values.map((v) => (typeof v === 'string' ? v : v.name));
+  const outer = names[0];
+  const inner = names[names.length - 1];
   const violations = [];
   for (const [from, to] of edges) {
     const fromVal = valueOf(from);
     const toVal = valueOf(to);
     if (fromVal === null || toVal === null) continue;
-    if (fromVal !== 'infra' && fromVal !== 'entry' && toVal === 'infra') {
+    if (fromVal !== outer && fromVal !== inner && toVal === inner) {
       violations.push({
         layering: layering.id,
         rule: 'port-wiring',
@@ -2918,7 +2918,7 @@ export function portWiring(layering, edges, valueOf, { ports = [], componentOf =
         toValue: toVal,
         message: `[${layering.id}/port-wiring] ${from} (${fromVal}) -> ${to} (${toVal})`,
       });
-    } else if (fromVal === 'infra' && toVal !== 'infra' && !isImplementedPort(from, to, ports, componentOf)) {
+    } else if (fromVal === inner && toVal !== inner && !isImplementedPort(from, to, ports, componentOf)) {
       violations.push({
         layering: layering.id,
         rule: 'port-wiring',
@@ -2948,30 +2948,18 @@ function extractReexportSpecifiers(source) {
   return specs;
 }
 
-function resolveSpecifiersToRepo(file, specifiers) {
-  const toRepo = (abs) => path.relative(root, abs).split(path.sep).join('/');
-  return specifiers.flatMap((raw) => {
-    const spec = raw.replace(/[?#].*$/, '');
-    if (spec.startsWith('.')) return [path.posix.normalize(path.posix.join(path.posix.dirname(file), spec))];
-    if (spec.startsWith('file:')) {
-      try { return [toRepo(fileURLToPath(spec))]; } catch { return []; }
-    }
-    if (path.isAbsolute(spec)) return [toRepo(spec)];
-    return [];
-  });
-}
-
 /**
- * Node dependency edges `[from, to]` over `files`, reusing `resolvedRelativeImports` (static,
- * dynamic `import()`, `require()`, and `export ... from`) plus one-hop re-exports.
+ * Node dependency edges `[from, to]` over `files`, reusing `extractImports` and
+ * `resolvedRelativeImports` (static, dynamic `import()`, `require()`, and `export ... from`) plus
+ * one-hop re-exports.
  */
-export function extractNodeEdges(files, readSource = readRepoFile) {
+export function extractNodeEdges(files, readSource = readRepoSource) {
   const fileSet = new Set(files);
   const reexportsOf = new Map();
   const getReexports = (rel) => {
     if (reexportsOf.has(rel)) return reexportsOf.get(rel);
     const src = readSource(rel);
-    const targets = src === null ? [] : resolveSpecifiersToRepo(rel, extractReexportSpecifiers(src));
+    const targets = src === null ? [] : resolvedRelativeImports(rel, extractReexportSpecifiers(src));
     reexportsOf.set(rel, targets);
     return targets;
   };
@@ -2988,7 +2976,7 @@ export function extractNodeEdges(files, readSource = readRepoFile) {
   for (const file of files) {
     const source = readSource(file);
     if (source === null) continue;
-    for (const target of resolvedRelativeImports(file, source)) {
+    for (const target of resolvedRelativeImports(file, extractImports(source))) {
       add(file, target);
       for (const reexported of getReexports(target)) {
         add(file, reexported);
@@ -2996,14 +2984,6 @@ export function extractNodeEdges(files, readSource = readRepoFile) {
     }
   }
   return edges;
-}
-
-function stripRustCommentsAndTests(source) {
-  const chars = lexRust(source).split('');
-  for (const [from, to] of rustTestRanges(chars.join(''))) {
-    for (let k = from; k <= to && k < chars.length; k++) if (chars[k] !== '\n') chars[k] = ' ';
-  }
-  return chars.join('');
 }
 
 function expandRustUsePaths(body) {
@@ -3048,7 +3028,7 @@ function expandRustUsePaths(body) {
  * Rust intra-crate `mod <name>;` and `use crate::...` edges over `.rs` files, blanking comments and
  * `#[cfg(test)]` modules with `lexRust` and `rustTestRanges`.
  */
-export function extractRustEdges(files, readSource = readRepoFile, crateDirs = null) {
+export function extractRustEdges(files, readSource = readRepoSource, crateDirs = null) {
   const rsSet = new Set(files);
   const fileExists = (f) => rsSet.has(f) || readSource(f) !== null;
   const dirHasFiles = (dir) => {
@@ -3108,7 +3088,7 @@ export function extractRustEdges(files, readSource = readRepoFile, crateDirs = n
     if (!crateDir || !file.startsWith(`${crateDir}/src/`)) continue;
     const source = readSource(file);
     if (source === null) continue;
-    const code = stripRustCommentsAndTests(source);
+    const code = doorText(file, source);
     for (const m of code.matchAll(/\bmod\s+([A-Za-z_]\w*)\s*;/g)) {
       add(file, resolveMod(file, m[1]));
     }
@@ -3125,7 +3105,7 @@ export function extractRustEdges(files, readSource = readRepoFile, crateDirs = n
  * Cargo crate path-dependency edges `[fromEntryFile, toEntryFile]` built from `Cargo.toml` files
  * using `parseCargoPathDependencies`.
  */
-export function extractCargoEdges(cargoFiles, readSource = readRepoFile) {
+export function extractCargoEdges(cargoFiles, readSource = readRepoSource) {
   const dirToEntry = new Map();
   for (const cf of cargoFiles) {
     const dir = path.posix.dirname(cf);
@@ -3153,7 +3133,7 @@ export function extractCargoEdges(cargoFiles, readSource = readRepoFile) {
 }
 
 /** Domain-scope coupling edges `[fromFile, normalizedTarget]` reusing `extractDomainCouplings`. */
-export function extractDomainScopeEdges(files, domainNames, readSource = readRepoFile) {
+export function extractDomainScopeEdges(files, domainNames, readSource = readRepoSource) {
   const seen = new Set();
   const edges = [];
   for (const file of files) {
@@ -3289,6 +3269,7 @@ test('layering rule portWiring catches non-infra-to-infra outside entry and unim
       ['src/adapter/fs.mjs', 'src/core/port.mjs'],
       ['src/cli/main.mjs', 'src/adapter/fs.mjs'],
       ['src/cli/main.mjs', 'src/core/port.mjs'],
+      ['src/adapter/fs.mjs', 'src/other/fs.mjs'],
     ],
     valueOf,
     { ports, componentOf },
@@ -3299,6 +3280,21 @@ test('layering rule portWiring catches non-infra-to-infra outside entry and unim
     '[hexagon/port-wiring] src/other/fs.mjs (infra) -> src/core/port.mjs (domain)',
     '[hexagon/port-wiring] src/adapter/fs.mjs (infra) -> src/core/rule.mjs (domain)',
   ]);
+});
+
+test('exceptionLinesNeeded counts one line for a uniformly departing directory, one per file in a mixed directory, and the outermost target for a file with two kinds of violation', () => {
+  const layering = { id: 'lay', values: ['a', 'b', 'c'] };
+  const comps = [{ id: 'x', paths: ['src/x/'], lay: 'c' }];
+  const owned = ['src/x/d1/p.mjs', 'src/x/d1/q.mjs', 'src/x/d2/r.mjs', 'src/x/d2/s.mjs'];
+  const v = (from, toValue) => ({ from, toValue });
+  const result = exceptionLinesNeeded(
+    layering,
+    [v('src/x/d1/p.mjs', 'b'), v('src/x/d1/q.mjs', 'b'), v('src/x/d2/r.mjs', 'b'), v('src/x/d2/s.mjs', 'c'), v('src/x/d2/s.mjs', 'a')],
+    comps,
+    owned,
+  );
+  // d1 departs uniformly (1 line); d2 is mixed (r -> b, s -> a, 1 line each).
+  assert.deepEqual(result, [{ component: 'x', files: 4, lines: 3 }]);
 });
 
 test('layering edge readers catch dynamic import(), require(), one-hop re-export, upward Cargo crate dependency, and wrong-rank Rust use', () => {
@@ -3342,9 +3338,10 @@ test('layering edge readers catch dynamic import(), require(), one-hop re-export
   // Rust intra-crate `use crate::...` / `mod` wrong-rank dependency for hexagon, ignoring comments and #[cfg(test)].
   const rustSources = {
     'packages/demo/rust/src/lib.rs': 'pub mod core;\npub mod adapter;\n// pub mod ignored;\n',
-    'packages/demo/rust/src/core.rs': 'use crate::adapter::Adapter;\n#[cfg(test)]\nmod tests { use crate::adapter::TestOnly; }\n',
+    'packages/demo/rust/src/core.rs': 'use crate::adapter::Adapter;\n#[cfg(test)]\nmod tests { use crate::fixture::Helper; }\n',
     'packages/demo/rust/src/adapter.rs': 'use crate::core::Rule;\n',
     'packages/demo/rust/src/ignored.rs': 'pub fn x() {}\n',
+    'packages/demo/rust/src/fixture.rs': 'pub struct Helper;\n',
   };
   const rustEdges = extractRustEdges(
     Object.keys(rustSources),
@@ -3352,6 +3349,7 @@ test('layering edge readers catch dynamic import(), require(), one-hop re-export
     ['packages/demo/rust'],
   );
   assert.ok(!rustEdges.some(([, t]) => t.endsWith('ignored.rs')));
+  assert.ok(!rustEdges.some(([, t]) => t.endsWith('fixture.rs')), 'a use made only by #[cfg(test)] code is not an edge');
   const hexLayering = { id: 'hexagon', values: [{ name: 'entry' }, { name: 'use-case' }, { name: 'domain' }, { name: 'kernel' }, { name: 'infra' }] };
   const hexComps = [
     {
@@ -3410,10 +3408,10 @@ function realTreeInputs() {
   const coreJsFiles = mjsFilesUnder('core');
   const domainScopeJsFiles = [...new Set([...jsFiles, ...coreJsFiles])].sort();
 
-  const nodeEdges = extractNodeEdges(jsFiles, readRepoFile);
-  const rustEdges = extractRustEdges(rsFiles, readRepoFile, crateDirs);
-  const cargoEdges = extractCargoEdges(cargoFiles, readRepoFile);
-  const domainScopeEdges = extractDomainScopeEdges(domainScopeJsFiles, manifest.domains, readRepoFile);
+  const nodeEdges = extractNodeEdges(jsFiles, readRepoSource);
+  const rustEdges = extractRustEdges(rsFiles, readRepoSource, crateDirs);
+  const cargoEdges = extractCargoEdges(cargoFiles, readRepoSource);
+  const domainScopeEdges = extractDomainScopeEdges(domainScopeJsFiles, manifest.domains, readRepoSource);
   return { coveredFiles, jsFiles, rsFiles, cargoFiles, nodeEdges, rustEdges, cargoEdges, domainScopeEdges };
 }
 
@@ -3430,9 +3428,58 @@ function countByComponent(violations, components) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
+/**
+ * Exception lines needed to clear `violations` of `layering`, per component. Each violating source
+ * file must depart to the value that clears its edges (the outermost value among its targets for an
+ * upward edge, the inner value for a wired-through-infra edge). Per component, a directory whose
+ * every owned file departs to the same value needs one line; otherwise each file needs its own.
+ */
+export function exceptionLinesNeeded(layering, violations, components, ownedFiles) {
+  const names = layering.values.map((v) => (typeof v === 'string' ? v : v.name));
+  const rank = new Map(names.map((n, i) => [n, i]));
+  const needed = new Map();
+  for (const v of violations) {
+    const want = v.toValue;
+    const prev = needed.get(v.from);
+    if (prev === undefined || rank.get(want) < rank.get(prev)) needed.set(v.from, want);
+  }
+  const byComponent = new Map();
+  for (const file of ownedFiles) {
+    const comp = resolveComponentForFile(file, components);
+    if (!comp) continue;
+    if (!byComponent.has(comp.id)) byComponent.set(comp.id, []);
+    byComponent.get(comp.id).push(file);
+  }
+  const result = [];
+  for (const [id, files] of byComponent) {
+    const departing = files.filter((f) => needed.has(f));
+    if (departing.length === 0) continue;
+    const covered = new Set();
+    let lines = 0;
+    const dirsOf = (f) => {
+      const parts = f.split('/').slice(0, -1);
+      return parts.map((_, i) => `${parts.slice(0, i + 1).join('/')}/`);
+    };
+    for (const file of departing) {
+      if (covered.has(file)) continue;
+      const dir = dirsOf(file).find((d) => {
+        const under = files.filter((f) => f.startsWith(d));
+        return under.length > 1 && under.every((f) => needed.get(f) === needed.get(file));
+      });
+      if (dir) files.filter((f) => f.startsWith(dir)).forEach((f) => covered.add(f));
+      else covered.add(file);
+      lines += 1;
+    }
+    result.push({ component: id, files: departing.length, lines });
+  }
+  return result.sort((a, b) => b.lines - a.lines || a.component.localeCompare(b.component));
+}
+
 function buildLayeringMeasurementReport(state, components) {
   const inputs = getRealInputs();
   const lines = [
+    'Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`',
+    '',
     '# Layering and Coverage Measurement Report',
     '',
     'Report-mode measurement on the real repository tree. Counts come from the model-driven rule-kind functions (`orderDownward`, `isolation`, `portWiring`) and model coverage (`coverage.roots` minus `coverage.ignore`).',
@@ -3450,16 +3497,27 @@ function buildLayeringMeasurementReport(state, components) {
 
   const hexAfterOrder = state.layeringResults.find((e) => e.layering === 'hexagon' && e.rule === 'order-downward' && e.variant === 'after re-rank')?.violations ?? [];
   const hexAfterPort = state.layeringResults.find((e) => e.layering === 'hexagon' && e.rule === 'port-wiring' && e.variant === 'after re-rank')?.violations ?? [];
-  const hexUniqueSources = new Set([...hexAfterOrder, ...hexAfterPort].map((v) => v.from));
-  const stopTriggered = hexUniqueSources.size > 150;
+  const hexLayering = manifest.layeringDefs.find((l) => l.id === 'hexagon');
+  const hexOwned = inputs.coveredFiles.filter((f) => resolveComponentForFile(f, components));
+  const hexViolations = [...hexAfterOrder, ...hexAfterPort];
+  const perComponent = exceptionLinesNeeded(hexLayering, hexViolations, components, hexOwned);
+  const totalFiles = perComponent.reduce((s, r) => s + r.files, 0);
+  const totalLines = perComponent.reduce((s, r) => s + r.lines, 0);
 
   lines.push('');
   lines.push('## Stop rule assessment (`hexagon` after re-rank)');
   lines.push('');
-  lines.push(`- **Stop rule threshold:** 150 new \`exceptions\` lines`);
-  lines.push(`- **Unique violating source files (after re-rank):** ${hexUniqueSources.size} (${hexAfterOrder.length} \`order-downward\` + ${hexAfterPort.length} \`port-wiring\` edges)`);
-  lines.push(`- **Stop rule status:** **${stopTriggered ? 'TRIGGERED' : 'CLEAR'}** (${hexUniqueSources.size} unique violating source files across ${countByComponent([...hexAfterOrder, ...hexAfterPort], components).length} components exceed 150 even at 1 exception per file, and changing a mixed file's rank without refactoring also shifts callers/callees).`);
+  lines.push('- **Threshold:** 150 new `exceptions` lines');
+  lines.push(`- **Violating edges (after re-rank):** ${hexViolations.length} (${hexAfterOrder.length} \`order-downward\` + ${hexAfterPort.length} \`port-wiring\`)`);
+  lines.push(`- **Files that must depart:** ${totalFiles}; **exception lines needed (lower-bound estimate):** ${totalLines} (a directory whose every owned file departs to the same value counts one line, otherwise one line per file)`);
+  lines.push(`- **Lines after re-rank exceed 150:** **${totalLines > 150 ? 'YES, stop rule triggered' : 'NO, stop rule clear'}**`);
   lines.push('');
+  if (perComponent.length > 0) {
+    lines.push('| Component | Files departing | Exception lines |');
+    lines.push('|---|---:|---:|');
+    for (const r of perComponent) lines.push(`| \`${r.component}\` | ${r.files} | ${r.lines} |`);
+    lines.push('');
+  }
 
   if (state.coverageResult) {
     const { total, unowned, ambiguous } = state.coverageResult;
@@ -3520,11 +3578,10 @@ for (const layering of manifest.layeringDefs) {
       const checkFn = RULE_KIND_CHECKS[rule];
       assert.ok(checkFn, `Unknown rule kind: ${rule}`);
       const inputs = getRealInputs();
-      const edges = layering.id === 'hexagon'
-        ? [...inputs.nodeEdges, ...inputs.rustEdges]
-        : layering.id === 'domain-scope'
-          ? inputs.domainScopeEdges
-          : [...inputs.nodeEdges, ...inputs.rustEdges, ...inputs.cargoEdges];
+      // Node imports, Rust uses and Cargo crate dependencies (crate entry file -> owning component -> value).
+      const edges = layering.id === 'domain-scope'
+        ? inputs.domainScopeEdges
+        : [...inputs.nodeEdges, ...inputs.rustEdges, ...inputs.cargoEdges];
 
       const runVariant = (comps, variant) => {
         const valueOf = (file) => layeringValueForFile(file, layering, comps);
@@ -3549,15 +3606,16 @@ test('layering report: model coverage measures all files under coverage roots', 
   reportState.coverageResult = { total: inputs.coveredFiles.length, unowned, ambiguous };
 });
 
+// The report is written only on request: FGOS_LAYERING_REPORT names the output path.
 after(() => {
+  const target = process.env.FGOS_LAYERING_REPORT;
+  if (!target) return;
   const expectedPairs = manifest.layeringDefs.reduce(
     (sum, l) => sum + l.rules.length * (l.id === 'hexagon' ? 2 : 1),
     0,
   );
   if (reportState.layeringResults.length !== expectedPairs || !reportState.coverageResult) return;
-  const target = process.env.FGOS_LAYERING_REPORT || LAYERING_REPORT_OUTPUT;
-  if (!fs.existsSync(path.dirname(target))) return;
-  const markdown = buildLayeringMeasurementReport(reportState, manifest.components);
-  const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
-  if (existing !== markdown) fs.writeFileSync(target, markdown, 'utf8');
+  const out = path.resolve(root, target);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, buildLayeringMeasurementReport(reportState, manifest.components), 'utf8');
 });
