@@ -1,7 +1,7 @@
 ---
 id: p-guquezcx6b
 title: "The land port carries the writer liveness proof as a defaulted CommandRunner::writer_is_dead instead of a LandPorts field, so session-write publish lands still refuse on a dead writer's chain (git, debt)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-29

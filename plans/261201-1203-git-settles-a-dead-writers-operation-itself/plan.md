@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Git settles a dead writer's unfinished operation itself: the WAL records the writer's process, and every door that meets such a chain settles it without the supervisor or the owner"
 description: "Lane 2B of the order of all work (D4 of ds-mqxkeqf44j, ring cause 3): each new WAL chain records its writer's process facts (pid, start time, boot); a chain whose writer those facts prove dead is settled by whichever door meets it (land catch-up, ref admission, event-store publication), not only by the supervisor's fgos git recover; writer liveness becomes a LandPorts field so session-write publish lands settle too; and doctor names a legacy chain no fact can prove dead with the owner's one argv."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: d87dee0fe4142e4de9348d0e24f72255a77d36a2
@@ -163,7 +163,7 @@ come from the `process` component's one door. Identity keeps the session half of
 | 2 | [Writer liveness is a LandPorts field](phase-02-landports-writer-liveness.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs | 1 | done |
 | 3 | [Admission doors settle a proven-dead writer's chain](phase-03-admission-settles-on-meet.md) | 1 | packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/publication.rs, packages/git/rust/tests/refs_remote.rs, `packages/git/rust/src/remote.rs`, `packages/git/rust/src/sync.rs`, `packages/git/rust/src/restore.rs`, `packages/git/rust/src/scoped_commit.rs`, `packages/git/rust/src/land.rs`, `packages/git/rust/tests/pending_op_liveness.rs`, `packages/git/rust/tests/scoped_commit_sync.rs`, `packages/git/rust/src/recovery.rs` | 2 | done |
 | 4 | [Doctor pointer, spec, changelog](phase-04-doctor-spec-changelog.md) | 1, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/distribution/rust/tests/goldens/doctor-base-release.json, docs/platform/git/spec.md, changelog.d/261201-1203-git-settles-dead-writer.md, `docs/how-to/install-fgos-in-a-project-and-use-doctor.md`, `test/git/commit-parent-death.test.mjs`, `test/git/refs.test.mjs` | 3 | done |
-| 5 | [Integrate and gate](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261201-1203-git-settles-a-dead-writers-operation-itself/reports/** | 4 | parked |
+| 5 | [Integrate and gate](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261201-1203-git-settles-a-dead-writers-operation-itself/reports/** | 4 | done |
 
 Phases 1 and 2 share no file and run at once. Phase 2 moves the Identity half of the proof into a port, and phase 1
 adds the process half inside git; they meet in the land use case through the existing `writer_is_dead` closure shape,

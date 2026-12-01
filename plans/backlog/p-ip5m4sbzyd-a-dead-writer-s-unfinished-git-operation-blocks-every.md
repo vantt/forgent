@@ -1,7 +1,7 @@
 ---
 id: p-ip5m4sbzyd
 title: "A dead writer's unfinished Git operation blocks every event-store write, and `fgos git recover` refuses to settle it because Identity no longer holds that session (git, priority high)"
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-11-26

@@ -1,6 +1,5 @@
 # Phase 5: Integrate and gate
 
-Parked: the integration gate on main `3734d734ea` (ticket `c-7859-1796140706783`) fails only `apps/fgos/tests/authority.rs` (2 tests expect `durable-file` at hexagon `kernel`; the model now says `infra`), from plan 261127-1247-component-authority-layerings; this plan's own tests are green. Rerun `fgos release check` on main once that is fixed; lifts: plans/261127-1247-component-authority-layerings
 
 Capability: `code:test`. Wave 4, after phases 1-4.
 

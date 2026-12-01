@@ -1,7 +1,7 @@
 ---
 id: p-dgsxugpdgd
 title: Every watcher and questions tick fails with event-store-io because a dead writer's git operation blocks it (operation-recovery-required)
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-11-25
