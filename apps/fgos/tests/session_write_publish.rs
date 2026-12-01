@@ -651,7 +651,137 @@ fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_fo
     );
     assert_ne!(scene.remote_tip(), tip);
 
+    a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(&scene);
     a_new_backlog_item_is_created_validated_and_indexed_in_one_commit(&scene);
+}
+
+/// The child half of the dead-writer proof: a real process that begins a land as its own writer on the scene's
+/// repository and state root, leaves the pending chain, then waits to be killed. Does nothing unless the parent
+/// started it.
+#[test]
+fn dead_writer_child_begins_a_land_and_waits() {
+    use fgos_git::{wal, GitDriver, LandRequest, ResolveRepo};
+    let Some(root) = std::env::var_os("FGOS_TEST_DEAD_WRITER_ROOT") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let driver = GitDriver::new(&root.join("state")).unwrap();
+    let project = root.join("project");
+    let repo = match driver.resolve_repo(&project, &project).unwrap() {
+        ResolveRepo::Repository(repo) => repo,
+        _ => panic!("not a repository"),
+    };
+    let request = LandRequest {
+        source: std::env::var("FGOS_TEST_DEAD_WRITER_SOURCE").unwrap(),
+        target: std::env::var("FGOS_TEST_DEAD_WRITER_TARGET").unwrap(),
+        destination: "refs/heads/trunk".into(),
+        message: "left by a killed writer".into(),
+        squash: false,
+        footprint: Some(vec![]),
+        subtree: None,
+        files: vec![],
+    };
+    // The writer is a session Identity holds, whose agent head is this very process.
+    let pid = std::process::id();
+    let head = fgos_identity::HeadRef {
+        pid,
+        start_time: fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+            .unwrap()
+            .start_time,
+    };
+    let key = fgos_identity::WriterKey {
+        source: "FGOS_SESSION_ID",
+        value: "att-killed",
+    };
+    let writer = fgos_identity::directory::register_writer(
+        &root.join("state"),
+        None,
+        &key,
+        &head,
+        &[],
+        false,
+        None,
+    )
+    .unwrap()
+    .id;
+    let _session = driver
+        .prepare_land(
+            &repo,
+            vec![],
+            &request,
+            &writer,
+            "killed-land",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    fs::write(root.join("child-began"), "").unwrap();
+    std::thread::sleep(Duration::from_secs(600));
+}
+
+/// A publish whose land meets the pending chain of a writer killed mid-land settles that chain through Identity's
+/// proof (a bare process id judged gone by the OS), then publishes, with no privileged verb.
+fn a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(scene: &Scene) {
+    git(&scene.project, &["checkout", "-qb", "left"]);
+    fs::write(scene.project.join("left.md"), "left\n").unwrap();
+    git(&scene.project, &["add", "left.md"]);
+    git(&scene.project, &["commit", "-qm", "left"]);
+    git(&scene.project, &["checkout", "-q", "trunk"]);
+    struct KillOnDrop(std::process::Child);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "dead_writer_child_begins_a_land_and_waits",
+            "--nocapture",
+        ])
+        .env("FGOS_TEST_DEAD_WRITER_ROOT", &scene.root)
+        .env(
+            "FGOS_TEST_DEAD_WRITER_SOURCE",
+            git(&scene.project, &["rev-parse", "refs/heads/left"]),
+        )
+        .env(
+            "FGOS_TEST_DEAD_WRITER_TARGET",
+            git(&scene.project, &["rev-parse", "refs/heads/trunk"]),
+        )
+        .spawn()
+        .unwrap();
+    let mut child = KillOnDrop(child);
+    let began = scene.root.join("child-began");
+    for _ in 0..600 {
+        if began.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        began.exists(),
+        "the writer began its land (child: {:?})",
+        child.0.try_wait()
+    );
+
+    // Killed and reaped, the writer is proven gone; the remote has moved, so the publish's catch-up must settle the
+    // dead writer's chain before the write can land.
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
+    let before = scene.remote_tip();
+    scene.move_remote("moved-after-kill.md");
+    let moved = scene.remote_tip();
+    assert_ne!(moved, before);
+    let reply = scene.write("docs/note.md", "after the dead writer\n");
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert_eq!(reply["data"]["commit"], scene.remote_tip().as_str());
+    assert_ne!(scene.remote_tip(), moved);
+    assert!(scene.project.join("moved-after-kill.md").exists());
+    assert_eq!(
+        fs::read_to_string(scene.project.join("docs/note.md")).unwrap(),
+        "after the dead writer\n"
+    );
 }
 
 /// A backlog item's text: the frontmatter contract and the three body sections.

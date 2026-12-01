@@ -948,7 +948,7 @@ fn a_paths_land_commits_exactly_the_named_paths_and_runs_only_matching_gates() {
 }
 
 #[test]
-fn catch_up_passes_the_runners_dead_writer_proof_to_settle_a_pending_land() {
+fn catch_up_settles_a_pending_land_only_for_a_writer_the_ports_prove_dead() {
     use fgos_git::{wal, LandRequest};
     let f = Fixture::new();
     f.topic("left", &[("b", "left\n")]);
@@ -986,6 +986,110 @@ fn catch_up_passes_the_runners_dead_writer_proof_to_settle_a_pending_land() {
     live.writer_is_dead = &proof;
     catch_up(&paths(&["a"]), &live).unwrap();
     assert_eq!(f.local_tip(), f.remote_tip());
+}
+
+/// The child half of the killed-writer proof: a real process that begins a land as its own writer, leaves the
+/// pending chain in the write-ahead log, then waits to be killed. Does nothing unless the parent started it.
+#[test]
+fn killed_writer_child_begins_a_land_and_waits() {
+    use fgos_git::{wal, LandRequest};
+    let Some(temp) = std::env::var_os("FGOS_TEST_KILLED_WRITER_TEMP") else {
+        return;
+    };
+    let temp = PathBuf::from(temp);
+    let env = Env::open(&temp);
+    let request = LandRequest {
+        source: std::env::var("FGOS_TEST_KILLED_WRITER_SOURCE").unwrap(),
+        target: std::env::var("FGOS_TEST_KILLED_WRITER_TARGET").unwrap(),
+        destination: "refs/heads/trunk".into(),
+        message: "left by a killed writer".into(),
+        squash: false,
+        footprint: Some(vec![]),
+        subtree: None,
+        files: vec![],
+    };
+    let _session = env
+        .driver
+        .prepare_land(
+            &env.repo,
+            vec![],
+            &request,
+            &std::process::id().to_string(),
+            "killed-land",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    fs::write(temp.join("child-began"), "").unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(600));
+}
+
+#[test]
+fn a_land_by_another_writer_settles_the_pending_chain_of_a_killed_writer_and_lands() {
+    let f = Fixture::new();
+    f.topic("left", &[("b", "left\n")]);
+    f.topic("next", &[("c", "next\n")]);
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "killed_writer_child_begins_a_land_and_waits",
+            "--nocapture",
+        ])
+        .env("FGOS_TEST_KILLED_WRITER_TEMP", &f.temp)
+        .env(
+            "FGOS_TEST_KILLED_WRITER_SOURCE",
+            git(&f.main, &["rev-parse", "refs/heads/left"]),
+        )
+        .env("FGOS_TEST_KILLED_WRITER_TARGET", f.local_tip())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    struct KillOnDrop(std::process::Child);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = KillOnDrop(child);
+    let began = f.temp.join("child-began");
+    for _ in 0..600 {
+        if began.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(began.exists(), "the writer began its land");
+
+    // Alive, the writer holds the merge slot with its chain: another writer's land is refused busy and the trunk is
+    // untouched. The guard kills the child if an assertion fails before the explicit kill below.
+    let tip = f.local_tip();
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    let proof = |writer: &str| writer == pid.to_string() && !process.exists();
+    let next = || format!("by-other-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut other = ports(&f.env, &next, 300);
+    other.writer = "other-writer";
+    other.writer_is_dead = &proof;
+    let cfg = config(vec![gate("true")]);
+    let refusal = land(&branch("next"), &cfg, &other).unwrap_err();
+    assert_eq!(refusal.code, "merge-slot-busy", "{refusal}");
+    assert_eq!(f.local_tip(), tip);
+
+    // Killed and reaped, the writer is proven gone by the OS: the same land settles the chain and lands.
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
+    assert!(!process.exists(), "the killed writer is gone");
+    other.wait_ms = 30_000;
+    other.slot_wait_ms = 30_000;
+    // The chain is the dead writer's, so the port's proof is what frees it: the catch-up of another writer settles
+    // it under the merge slot, with no privileged verb, and the land after it goes through.
+    f.move_remote("moved.txt", "from elsewhere\n");
+    catch_up(&paths(&["a"]), &other).expect("the catch-up settles the dead writer's chain");
+    assert_eq!(f.local_tip(), f.remote_tip());
+    let landed = land(&branch("next"), &cfg, &other).expect("the land goes through after the settle");
+    assert_eq!(landed.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert!(f.main.join("c").exists());
 }
 
 #[test]
