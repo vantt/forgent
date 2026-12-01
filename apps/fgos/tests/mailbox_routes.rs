@@ -1372,6 +1372,36 @@ fn a_handle_identity_resolves_to_a_session_that_is_not_a_head_of_this_record_is_
 }
 
 #[test]
+fn mailbox_list_shows_the_head_role_its_identity_entry_holds_and_none_for_a_head_without_one() {
+    let (scene, root) = scene_with_head("list-role");
+    let list = |scene: &Scene| {
+        let out = scene.run(&scene.main(), Some("sender-a"), &["mailbox", "list"], b"");
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    let handle = identity_of(&root, "CLAUDE_CODE_SESSION_ID", WRITER).handle;
+    assert!(
+        !list(&scene).contains(" role="),
+        "a head with no role prints no role"
+    );
+
+    register_identity(
+        &root,
+        "CLAUDE_CODE_SESSION_ID",
+        WRITER,
+        &["head:secretary-miu"],
+    );
+
+    assert_eq!(
+        list(&scene),
+        format!(
+            "{} {handle} agent=claude tier=turn alive role=head:secretary-miu\n",
+            scene.head_name()
+        )
+    );
+}
+
+#[test]
 fn send_to_a_role_reaches_the_head_of_this_record_that_holds_it_and_names_the_holder() {
     let (scene, root) = scene_with_head("alias-role");
     let handle = register_identity(&root, "CLAUDE_CODE_SESSION_ID", WRITER, &["lead:MAIL"]);
