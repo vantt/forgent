@@ -5,7 +5,7 @@ description: "Lane 2B of the order of all work (D4 of ds-mqxkeqf44j, ring cause 
 status: running
 priority: P1
 blockedBy: []
-base: a96b488838496fa4ecd32913893d1572154e0eda
+base: d87dee0fe4142e4de9348d0e24f72255a77d36a2
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -35,11 +35,14 @@ footprint:
   - packages/distribution/rust/tests/goldens/doctor-base-release.json
   - docs/platform/git/spec.md
   - changelog.d/261201-1203-git-settles-dead-writer.md
+  - packages/git/rust/src/land.rs
 lead: head:lead-forgent-261201-1203-git-se-cb6dc
 host: fg-server2-jdp2bv
 ---
 
 # Git settles a dead writer's unfinished operation itself
+
+Park lifted 2026-12-01 17:25: Step 1b plans 261201-1155 and 261201-1157 are done (1157 closed in 67539ec413); `ready` again by the owner order of 2026-12-01 12:50 (answer A), relayed by lead:SUPERVISOR. Restart from [the park note](reports/lead-261201-1254-park-note.md).
 
 Lane 2B of the order of all work (discussion `ds-mqxkeqf44j` D4 and §7 `#task-git-recovery`; ring cause 3 in
 `scan-ring.md`: 20 help events, the lowest blocking tier). The discussion's goal: "a land or write whose writer died
@@ -147,7 +150,7 @@ come from the `process` component's one door. Identity keeps the session half of
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The WAL records the writer process; one proof](phase-01-writer-process-and-one-proof.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, packages/git/rust/tests/pending_op_liveness.rs | 1 | ready |
+| 1 | [The WAL records the writer process; one proof](phase-01-writer-process-and-one-proof.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, packages/git/rust/tests/pending_op_liveness.rs, `packages/git/rust/src/land.rs` | 1 | ready |
 | 2 | [Writer liveness is a LandPorts field](phase-02-landports-writer-liveness.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs | 1 | ready |
 | 3 | [Admission doors settle a proven-dead writer's chain](phase-03-admission-settles-on-meet.md) | 1 | packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/publication.rs, packages/git/rust/tests/refs_remote.rs | 2 | ready |
 | 4 | [Doctor pointer, spec, changelog](phase-04-doctor-spec-changelog.md) | 1, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/distribution/rust/tests/goldens/doctor-base-release.json, docs/platform/git/spec.md, changelog.d/261201-1203-git-settles-dead-writer.md | 3 | ready |

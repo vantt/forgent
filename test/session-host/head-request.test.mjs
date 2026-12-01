@@ -1200,3 +1200,15 @@ test('a session stop with reason sleep carries wakeAt, plan and phase through to
   assert.deepEqual(reply.line.data, { stopped: true });
 });
 
+test('release check and release run frames carry keepCheckout without dropping it', async (t) => {
+  const socketPath = path.join(scratch(t), 'req.sock');
+  const seen = serveOnce(t, socketPath, (request) => ({ type: 'REPLY', id: request.id, result: 'done', data: { ticket: request.id, state: 'running' } }));
+  await listening();
+  assert.deepEqual(await requestHead('release check', { worktree: '/work/wt', keepCheckout: true }, { socketPath }), { ticket: seen[0].id, state: 'running' });
+  assert.deepEqual(await requestHead('release run', { keepCheckout: true }, { socketPath }), { ticket: seen[1].id, state: 'running' });
+  assert.deepEqual(seen.map((f) => [f.verb, f.args]), [
+    ['release check', { worktree: '/work/wt', keepCheckout: true }],
+    ['release run', { keepCheckout: true }],
+  ]);
+});
+

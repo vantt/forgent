@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "A new Node .mjs file under src/ or scripts/ turns npm test red unless it is added to a plain list with its reason"
 description: "Backlog p-2a3mlt6ufk as narrowed by the owner on 2026-11-30: a plain text list of today's src/**/*.mjs and scripts/**/*.mjs files, and one check in the architecture test that fails when a real .mjs file is not on the list (new code is Rust) or a listed file no longer exists (the list only shrinks)."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: ae41c98dc0ef0a5d76fb6c898ea3bd368aa9df3d
@@ -71,8 +71,8 @@ already guards structure and runs in `npm test`, reads the real tracked `.mjs` f
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The list and the check](phase-01-list-and-check.md) | - | test/node-files-baseline.txt, test/architecture.test.mjs | 1 | ready |
-| 2 | [Integrate and gate](phase-02-integrate-and-gate.md) | 1 | plans/261201-1155-no-new-node-files-guard/reports/** | 2 | ready |
+| 1 | [The list and the check](phase-01-list-and-check.md) | - | test/node-files-baseline.txt, test/architecture.test.mjs | 1 | done |
+| 2 | [Integrate and gate](phase-02-integrate-and-gate.md) | 1 | plans/261201-1155-no-new-node-files-guard/reports/** | 2 | done |
 
 One code phase; nothing to parallelise. Capabilities: phase 1 `code:implement`, phase 2 `code:test`.
 

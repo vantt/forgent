@@ -227,6 +227,114 @@ fn confirmed_dead_writers(
     Ok(request.confirm_dead.clone())
 }
 
+#[cfg(unix)]
+fn recover_with_release_reap(
+    root: &std::path::Path,
+    recovered: &fgos_git::incidents::GitRecovered,
+) -> Result<serde_json::Value, serde_json::Error> {
+    let reaped = fgos_run_supervisor::head_request::reap_release_checkouts(root, &|path, tip| {
+        fgos_run_supervisor::head_request::remove_check_checkout(
+            &|words| {
+                let os_words: Vec<OsString> = words.iter().map(OsString::from).collect();
+                let mut req = crate::wiring::worktree::project_worktree_request(&os_words)
+                    .map_err(|refusal| refusal.message)?;
+                if let crate::wiring::worktree::WorktreeRequest::Remove { cwd, .. } = &mut req {
+                    *cwd = root.to_path_buf();
+                }
+                crate::wiring::worktree::run(&req)
+                    .map(|_| ())
+                    .map_err(|refusal| refusal.message)
+            },
+            path,
+            tip,
+        )
+    });
+    let mut value = serde_json::to_value(recovered)?;
+    if let Some(obj) = value.as_object_mut() {
+        let mut extras = Vec::new();
+        if !reaped.removed_checkouts.is_empty() {
+            extras.push(format!(
+                "removed leftover release checkouts: {}",
+                reaped
+                    .removed_checkouts
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !reaped.settled_tickets.is_empty() {
+            extras.push(format!(
+                "settled dead release tickets: {}",
+                reaped
+                    .settled_tickets
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !reaped.unreadable_tickets.is_empty() {
+            extras.push(format!(
+                "leftover release checkouts with unreadable tickets: {}",
+                reaped
+                    .unreadable_tickets
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !reaped.ambiguous_tickets.is_empty() {
+            extras.push(format!(
+                "leftover release checkouts with ambiguous tickets: {}",
+                reaped
+                    .ambiguous_tickets
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !reaped.errors.is_empty() {
+            extras.push(format!(
+                "release checkout reap errors: {}",
+                reaped.errors.join("; ")
+            ));
+        }
+        if !extras.is_empty() {
+            let base = obj
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or_default();
+            let message = if recovered.recovered.is_empty()
+                && recovered.freed.is_empty()
+                && recovered.kept.is_empty()
+            {
+                extras.join("; ")
+            } else if base.is_empty() {
+                extras.join("; ")
+            } else {
+                format!("{base}; {}", extras.join("; "))
+            };
+            obj.insert("message".to_string(), serde_json::Value::String(message));
+        }
+        obj.insert(
+            "releaseCheckouts".to_string(),
+            serde_json::to_value(&reaped)?,
+        );
+    }
+    Ok(value)
+}
+
+#[cfg(not(unix))]
+fn recover_with_release_reap(
+    _root: &std::path::Path,
+    recovered: &fgos_git::incidents::GitRecovered,
+) -> Result<serde_json::Value, serde_json::Error> {
+    serde_json::to_value(recovered)
+}
+
 /// What a request answers: the data of the envelope, the caller's refusal, or a failure of the verb itself.
 enum Answer {
     Data(serde_json::Value),
@@ -274,7 +382,7 @@ fn answer(request: &GitRequest) -> Result<Answer, ProviderError> {
                     proof(writer) || confirmed.iter().any(|id| id == writer)
                 })
                 .map_err(|error| ProviderError::ProviderFailed(error.cause().to_owned()))?;
-            serde_json::to_value(recovered)
+            recover_with_release_reap(&root, &recovered)
         }
     };
     data.map(Answer::Data)

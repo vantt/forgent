@@ -18,3 +18,5 @@ An agy worker no longer dies at the 10 MB output limit (the output is bounded or
 # Notes
 
 Opened by the secretary on the owner's order, 2026-11-30. The shaper or lead gathers the concrete evidence (run id, log) before planning.
+
+Supervisor, 2026-12-01: the pi driver (DeepSeek) hits the same cap. Units unit-run-1796101684880-cb7ae0c2 and unit-run-1796101675710-7a05e3c1 (plan 261201-1203, phases 1 and 2) settled execution-failure / infra-exec-failed with no edits kept; their lead traced the flood to about 27,000 streamed thinking events in the pi transport, not command output. Plan 261201-1157 hit the DeepSeek stdout cap the same day. So the limit is per-transport, not agy-only.

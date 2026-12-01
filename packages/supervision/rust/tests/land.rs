@@ -709,7 +709,7 @@ fn a_land_command_builds_into_the_shared_cargo_target_unless_the_caller_names_on
         Ok(own) if !own.is_empty() => own,
         _ => fs::canonicalize(&f.main)
             .unwrap()
-            .join(fgos_supervision::land::LAND_CARGO_TARGET)
+            .join(fgos_git::LAND_CARGO_TARGET)
             .to_string_lossy()
             .into_owned(),
     };

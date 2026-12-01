@@ -13,7 +13,7 @@ use fgos_git::{
     wal, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect, InspectCursor,
     LandCandidate, LandEvidence, LandFile, LandRequest, ObjectType, Oid, OperationError,
     ReadObject, RefMapping, RefName, RefValue, Remote, RemoteGrant, RepoHandle, ResolveRepo,
-    ResultCode, Submodules, TrunkFact, TrunkSource, Untracked,
+    ResultCode, Submodules, TrunkFact, TrunkSource, Untracked, LAND_CARGO_TARGET,
 };
 use fgos_holder_lock::BorrowedHandle;
 use sha2::{Digest, Sha256};
@@ -26,8 +26,6 @@ use std::process::{Command, Stdio};
 
 /// Failed fetch/push retries after the first attempt before `land-retries-exhausted`.
 const MAX_RETRIES: u32 = 3;
-/// The Cargo target every land command builds into, under the main checkout: it outlives each candidate.
-pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
 /// Bytes of a failing command's output kept in a refusal.
 const TAIL_BYTES: usize = 4096;
 /// Lines of a failing command's output that name a failure, kept in a refusal.

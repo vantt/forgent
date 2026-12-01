@@ -10,6 +10,10 @@ use fgos_holder_lock::{BorrowedHandle, LockScope, Wait};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
+/// The Cargo target every land and release check command builds into, under the main checkout: it outlives each
+/// candidate or check checkout.
+pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
+
 /// Take lock `name`; a holder still there after `wait_ms` (Held or Timeout) is `busy_code`
 /// (Busy, retryable), any other lock error stays a refusal.
 fn acquire_or_busy(

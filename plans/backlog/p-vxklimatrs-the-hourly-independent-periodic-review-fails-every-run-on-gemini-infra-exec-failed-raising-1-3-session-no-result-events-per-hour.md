@@ -21,3 +21,5 @@ The periodic review completes on a working executor, or is disarmed while no exe
 Related: executor failover to the next pool member p-ppvhyiiwsq, queue size p-zhytdzq7x6.
 
 Evidence 2026-12-01 (plan 261201-0831 closing report, event e85d4869b256f10d): every gemini attempt for code:implement failed because agy rejects the configured model `gemini-3.8-flash-high`, which no longer exists (agy offers Gemini 4 Hydrogen); then account `tetnu` hit its quota. This stale model id is the likely cause of the review failures above.
+
+Supervisor, 2026-12-01 12:30: the review has failed every hour from 2026-11-30 22:17 to 2026-12-01 05:20 (8 runs in a row), alternating gemini `infra-exec-failed` and deepseek `infra-no-report`. The deepseek runs are the OpenRouter 402 credit refusal of p-h4iivn52op (unit-run-1796102459872-579ab674: 340 "requires more credits" lines, max_tokens 907608). After that run the keeper also raised `needs-judgement` `keeper-failed:session-start-exit-2` on the same run ref (event 8b901bba1491de58). Fixing the gemini model id alone leaves the deepseek half failing until p-h4iivn52op lands or the balance is topped up.
