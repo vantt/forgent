@@ -1111,10 +1111,7 @@ fn head_activity(
     if let Some(running) = lineage_tickets(root, lineage) {
         return running;
     }
-    let file = root
-        .join(".fgos/runtime/session-rotation")
-        .join(lineage)
-        .join("placement.json");
+    let file = placement_file(root, lineage);
     let Some(value) = std::fs::read(file)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -1193,10 +1190,7 @@ fn short_role_activity(
     let run_dir = lineage
         .as_deref()
         .and_then(|l| {
-            let file = root
-                .join(".fgos/runtime/session-rotation")
-                .join(l)
-                .join("placement.json");
+            let file = placement_file(root, l);
             let value = serde_json::from_slice::<Value>(&std::fs::read(file).ok()?).ok()?;
             value["runDir"].as_str().map(PathBuf::from)
         })
@@ -1395,13 +1389,8 @@ impl sources::OwnerInput for StoreOwnerInput {
         let failed = |e: String| sources::SourceError(format!("questions-unreadable: {e}"));
         let (persona, name) = head_target(SECRETARY_ROLE).unwrap_or_default();
         // A project that never ran a secretary has none to start or wake.
-        let Some(placement) = read_json(
-            &self
-                .root
-                .join(".fgos/runtime/session-rotation")
-                .join(format!("{persona}-{name}"))
-                .join("placement.json"),
-        ) else {
+        let Some(placement) = read_json(&placement_file(&self.root, &format!("{persona}-{name}")))
+        else {
             return Ok(None);
         };
         let started = placement["startedAt"]
@@ -1504,22 +1493,274 @@ impl keeper::Sleepers for KeeperSleepers {
 
 /// Retire the live heads whose records all wait and whose panes are idle. Never blocks the wake: a
 /// config that cannot be read, or a stop that fails, leaves the head for the next run.
-fn sleep_idle_heads(root: &Path, records: &[keeper::Input]) {
+fn sleep_idle_heads(
+    root: &Path,
+    records: &[keeper::Input],
+    sleepers: &KeeperSleepers,
+) -> BTreeSet<String> {
     let Ok(limit) = required_capacity(root, "watcher.conversationSleepMaxSec") else {
-        return;
+        return BTreeSet::new();
     };
     let settings = keeper::SleepSettings {
         conversation_max_sec: i64::try_from(limit).unwrap_or(i64::MAX),
         conversation_personas: config_strings(root, "watcher.conversationPersonas"),
     };
-    keeper::run_sleeps(
-        records,
-        now_secs(),
-        &settings,
-        &KeeperSleepers {
+    keeper::run_sleeps(records, now_secs(), &settings, sleepers)
+        .into_iter()
+        .map(|(order, _)| order.role)
+        .collect()
+}
+
+/// The placement record file of a head lineage (`<persona>-<name>`): where it was placed, the activation it
+/// started on and its run directory. The one place this path is spelled.
+fn placement_file(root: &Path, lineage: &str) -> PathBuf {
+    root.join(".fgos/runtime/session-rotation")
+        .join(lineage)
+        .join("placement.json")
+}
+
+/// A head's placement record, read by its role.
+fn head_placement(root: &Path, role: &str) -> Option<Value> {
+    let (persona, name) = head_target(role)?;
+    read_json(&placement_file(root, &format!("{persona}-{name}")))
+}
+
+/// The keeper's release rule over real heads: the activation the project runs now, the one a head recorded at
+/// start, the ledger of orders already given, and the existing `session rotate` door with reason `release`.
+struct KeeperReleases {
+    root: PathBuf,
+}
+
+impl KeeperReleases {
+    fn ledger_file(&self) -> PathBuf {
+        state_dir(&self.root, "keeper").join("release-orders.json")
+    }
+}
+
+impl keeper::Releases for KeeperReleases {
+    fn active(&self) -> Option<String> {
+        let activation = fgos_host_runtime::activation::ready_activation(&self.root)?;
+        activation["activationId"]
+            .as_str()
+            .map(str::to_owned)
+            .filter(|id| !id.is_empty())
+    }
+
+    fn started_on(&self, role: &str) -> Option<String> {
+        head_placement(&self.root, role)?["activationId"]
+            .as_str()
+            .map(str::to_owned)
+    }
+
+    fn ordered(&self, role: &str) -> Option<String> {
+        read_json(&self.ledger_file())?[role]
+            .as_str()
+            .map(str::to_owned)
+    }
+
+    fn rotate(&self, order: &keeper::ReleaseOrder) -> Result<(), String> {
+        let (persona, name) = head_target(&order.role).ok_or("keeper-release-role-unknown")?;
+        let ledger_of = |ordered: Option<&str>| -> Result<(), String> {
+            let mut ledger = read_json(&self.ledger_file())
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            match ordered {
+                Some(activation) => ledger.insert(order.role.clone(), json!(activation)),
+                None => ledger.remove(&order.role),
+            };
+            write_json(
+                &state_dir(&self.root, "keeper"),
+                "release-orders.json",
+                &Value::Object(ledger),
+            )
+        };
+        let before = keeper::Releases::ordered(self, &order.role);
+        ledger_of(Some(&order.activation))?;
+        let output = Command::new(host_binary())
+            .args(release_rotate_args(persona, name))
+            .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("session-rotate-unavailable: {e}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if stderr.contains("rotation-in-progress") || stdout.contains("rotation-in-progress") {
+            // No release rotation ran: the head is not ordered onto this activation, so the next tick asks again.
+            ledger_of(before.as_deref())?;
+            return Ok(());
+        }
+        Err(format!(
+            "session-rotate-exit-{}: {}",
+            output.status.code().unwrap_or(-1),
+            stderr.trim()
+        ))
+    }
+}
+
+/// The argv of the rotation the keeper orders for a head on an old release.
+fn release_rotate_args<'a>(persona: &'a str, name: &'a str) -> [&'a str; 8] {
+    [
+        "session", "rotate", persona, "--name", name, "--reason", "release", "--json",
+    ]
+}
+
+/// The keeper's login rule over real heads: a head's lease is the selection record in its run directory, and
+/// the refresh is `refresh_ahead`, which also pushes the store's login into every live home of the account.
+struct KeeperLogins {
+    root: PathBuf,
+    /// Account key to the lease facts `refresh_ahead` needs.
+    leases: RefCell<BTreeMap<String, Lease>>,
+}
+
+/// One account's lease facts from a head's selection record.
+#[derive(Clone)]
+struct Lease {
+    provider: String,
+    account_id: String,
+    source: Value,
+    /// The runtime directory the selection recorded for credential write-back; `None` takes the default.
+    runtime_dir: Option<PathBuf>,
+}
+
+/// How long the keeper waits for an account lock: a busy account is skipped and retried next tick.
+const KEEPER_LOGIN_LOCK_WAIT_MS: u64 = 2_000;
+
+impl keeper::Logins for KeeperLogins {
+    fn account_of(&self, role: &str) -> Option<String> {
+        let placement = head_placement(&self.root, role)?;
+        let run_dir = Path::new(placement["runDir"].as_str()?);
+        let selection = read_json(&run_dir.join("provider-capacity-selection.json"))?;
+        if selection["status"] != "selected" {
+            return None;
+        }
+        let provider = selection["provider"].as_str()?;
+        let account = selection["accountId"].as_str()?;
+        let source = selection["credentialSource"].clone();
+        if !source.is_object() {
+            return None;
+        }
+        let key = format!("{provider}/{account}");
+        let runtime_dir = selection
+            .pointer("/credentialWriteBack/runtimeDir")
+            .and_then(Value::as_str)
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from);
+        self.leases.borrow_mut().insert(
+            key.clone(),
+            Lease {
+                provider: provider.into(),
+                account_id: account.into(),
+                source,
+                runtime_dir,
+            },
+        );
+        Some(key)
+    }
+
+    fn refresh(&self, account: &str) -> Result<(), String> {
+        let lease = self
+            .leases
+            .borrow()
+            .get(account)
+            .cloned()
+            .ok_or("keeper-login-account-unknown")?;
+        let runtime_dir = lease
+            .runtime_dir
+            .or_else(fgos_execution_engine::accounts::host::default_runtime_dir)
+            .ok_or("keeper-login-runtime-dir-unknown")?;
+        let outcome = super::unit_run_host::execution::refresh_login(
+            &lease.provider,
+            &lease.account_id,
+            &lease.source,
+            &runtime_dir,
+            super::unit_run_host::execution::RefreshWindow {
+                seat_timeout_ms: None,
+                lock_wait_ms: Some(KEEPER_LOGIN_LOCK_WAIT_MS),
+            },
+        );
+        match outcome.status {
+            "renewed" | "skipped" | "fresh" => Ok(()),
+            status => Err(format!("{status}: {}", outcome.reason)),
+        }
+    }
+}
+
+/// The keeper's rules over live heads, after its wake: sleep the idle ones, rotate those on an old release
+/// (never one just put to sleep), and keep each live head's account login fresh. None blocks the wake.
+fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise) {
+    let sleepers = KeeperSleepers {
+        root: root.to_path_buf(),
+    };
+    let slept = sleep_idle_heads(root, records, &sleepers);
+    let heads = running_heads(root, records);
+    for (order, result) in keeper::run_release_rotations(
+        &heads,
+        &slept,
+        &sleepers,
+        &KeeperReleases {
             root: root.to_path_buf(),
         },
-    );
+    ) {
+        if let Err(code) = result {
+            raise_tending_failure(raise, "release-rotation", &order.role, &code);
+        }
+    }
+    for (account, result) in keeper::refresh_logins(
+        &heads,
+        &KeeperLogins {
+            root: root.to_path_buf(),
+            leases: RefCell::new(BTreeMap::new()),
+        },
+    ) {
+        if let Err(code) = result {
+            raise_tending_failure(raise, "login-refresh", &account, &code);
+        }
+    }
+}
+
+/// Every running head of this project: those Identity lists as holding a `head:` role here (the source
+/// `session list` reads), and those an open keeper record names. A head Identity cannot judge is left out;
+/// an unreadable directory falls back to the records alone.
+fn running_heads(root: &Path, records: &[keeper::Input]) -> BTreeSet<String> {
+    let mut heads = keeper::record_heads(records);
+    let (state, _) = fgos_holder_lock::state_root();
+    let ours = fgos_identity::project_info(&state, root).ok().map(|i| i.id);
+    if let (Some(ours), Ok(sessions)) = (ours, role_holders()) {
+        for session in sessions {
+            if session.project_id.as_deref() != Some(ours.as_str())
+                || !matches!(session.liveness, fgos_identity::Liveness::Alive)
+            {
+                continue;
+            }
+            heads.extend(
+                session
+                    .roles
+                    .into_iter()
+                    .filter(|role| keeper::head_persona(role).is_some()),
+            );
+        }
+    }
+    heads
+}
+
+/// One event per failed tending step, through the keeper's raise port. The id carries the rule, the subject and
+/// the failure code, so a failure that repeats every tick raises once; `code` holds a status or exit text, never
+/// a token.
+fn raise_tending_failure(raise: &dyn keeper::Raise, rule: &str, subject: &str, code: &str) {
+    let decision = keeper::Decision {
+        item: subject.to_owned(),
+        step: rule.to_owned(),
+        action: keeper::Action::Raise {
+            event: "needs-judgement".into(),
+            id: format!("tend:{rule}:{code}"),
+        },
+        reason: format!("{rule} failed: {code}"),
+    };
+    // A failed raise leaves the failure for the next tick's attempt; the wake never stops on it.
+    let _ = raise.raise(&decision, now_secs());
 }
 
 fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
@@ -2055,7 +2296,7 @@ fn run_wake(
             &wake_settings(root),
             wake::Trigger { trigger, subject },
         );
-        sleep_idle_heads(root, &snapshot.read.borrow());
+        tend_heads(root, &snapshot.read.borrow(), &queue);
         outcome
     })
 }
@@ -2281,11 +2522,7 @@ impl sources::Heads for KeeperPlayers<'_> {
                 let Some((persona, name)) = head_target(role) else {
                     return keeper::ActorState::Unknown;
                 };
-                let file = self
-                    .root
-                    .join(".fgos/runtime/session-rotation")
-                    .join(format!("{persona}-{name}"))
-                    .join("placement.json");
+                let file = placement_file(&self.root, &format!("{persona}-{name}"));
                 match std::fs::read(&file) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         keeper::ActorState::NotLive
@@ -2311,14 +2548,7 @@ impl sources::Heads for KeeperPlayers<'_> {
         }
     }
     fn sleep_until(&self, role: &str) -> Option<String> {
-        let (persona, name) = head_target(role)?;
-        let p = read_json(
-            &self
-                .root
-                .join(".fgos/runtime/session-rotation")
-                .join(format!("{persona}-{name}"))
-                .join("placement.json"),
-        )?;
+        let p = head_placement(&self.root, role)?;
         (p["retiredReason"] == "sleep")
             .then(|| p["wakeAt"].as_str().map(str::to_owned))
             .flatten()
@@ -3095,7 +3325,37 @@ fn run_tick(
         lock: &lock,
         queue: &queue,
     };
-    Ok(watcher::tick(&ports, &watcher_settings(root)))
+    let report = watcher::tick(&ports, &watcher_settings(root));
+    if tick_needs_tending(&report) {
+        tend_on_tick(root, &queue);
+    }
+    Ok(report)
+}
+
+/// A full tick that did not wake tends the heads itself: a wake already tends them once, and a tick that
+/// was idle or lost the watcher lock did no full pass. Without this a quiet project never rotates a head
+/// onto the active release or refreshes a login, because nothing wakes the supervisor there.
+fn tick_needs_tending(report: &watcher::TickReport) -> bool {
+    report.mode == watcher::Mode::Active
+        && report.wakes == 0
+        && report.outcome != watcher::Outcome::SkippedBusy
+}
+
+/// Reads the keeper's records, then runs the tending rules over them. An unreadable snapshot tends nothing.
+fn tend_on_tick(root: &Path, queue: &Queue) {
+    let history = KeeperHistory {
+        root: root.to_path_buf(),
+    };
+    let started = RefCell::new(BTreeSet::new());
+    let snapshot = KeeperSnapshot {
+        root: root.to_path_buf(),
+        history: &history,
+        started: &started,
+        read: RefCell::new(Vec::new()),
+    };
+    if keeper::Snapshot::read(&snapshot).is_ok() {
+        tend_heads(root, &snapshot.read.borrow(), queue);
+    }
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -4067,6 +4327,60 @@ impl OperationProvider for SupervisionProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keepers_release_rotation_argv_only_uses_flags_session_rotate_declares() {
+        let manifest: Value = serde_json::from_str(include_str!(
+            "../../../../packages/host-runtime/contracts/command-manifest.json"
+        ))
+        .unwrap();
+        let rotate = manifest["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "session")
+            .unwrap()["subcommands"]["rotate"]["parameters"]["properties"]
+            .clone();
+        let argv = release_rotate_args("lead", "x");
+        assert_eq!(&argv[..3], ["session", "rotate", "lead"]);
+        for flag in argv.iter().filter_map(|a| a.strip_prefix("--")) {
+            assert!(
+                flag == "json" || rotate.get(flag).is_some(),
+                "session rotate does not declare --{flag}"
+            );
+        }
+        assert!(argv.windows(2).any(|w| w == ["--reason", "release"]));
+    }
+
+    #[test]
+    fn a_full_tick_without_a_wake_tends_the_heads_and_no_other_tick_does() {
+        use watcher::{Mode, Outcome};
+        let report = |mode, outcome, wakes| watcher::TickReport {
+            mode,
+            outcome,
+            interval: 60,
+            raised: 0,
+            duplicate: 0,
+            wakes,
+            notifies: 0,
+            errors: 0,
+            unmeasured: 0,
+            problems: Vec::new(),
+        };
+        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Noop, 0)));
+        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Error, 0)));
+        assert!(!tick_needs_tending(&report(
+            Mode::Active,
+            Outcome::WokeSupervisor,
+            1
+        )));
+        assert!(!tick_needs_tending(&report(Mode::Idle, Outcome::Noop, 0)));
+        assert!(!tick_needs_tending(&report(
+            Mode::Active,
+            Outcome::SkippedBusy,
+            0
+        )));
+    }
 
     fn scratch_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("fgos-stop-{tag}-{}", std::process::id()));

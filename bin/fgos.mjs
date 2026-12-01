@@ -3276,6 +3276,7 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       const persona = byRole ? undefined : requireField(positional[1], `session ${sub} requires a persona: fgos session ${sub} <persona> --name <name>`);
       const name = byRole ? undefined : requireField(flags.name, `session ${sub} requires --name <name>`);
       const { startHead, rotateHead } = await import('../src/session-host/head-request.mjs');
+      const { ROTATION_REASONS } = await import('../src/session-rotation/rotate.mjs');
       const { resolveGitRoots } = await import('../src/git/inspect.mjs');
       if (sub === 'stop') {
         // Unconfined callers stop a head directly; a confined head's call is answered by the host through its socket,
@@ -3307,7 +3308,11 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
           result = await startHead({ persona, name, forQuestion, projectRoot });
         }
         if (sub === 'rotate') {
-          result = await rotateHead({ persona, name, reason: 'manual', projectRoot });
+          const reason = optionalField(flags.reason, 'session rotate --reason requires a rotation reason') ?? 'manual';
+          if (!ROTATION_REASONS.includes(reason)) {
+            throw new StoreError('validation', `bad-reason: session rotate --reason must be one of ${ROTATION_REASONS.join(', ')}, got ${JSON.stringify(reason)}`);
+          }
+          result = await rotateHead({ persona, name, reason, projectRoot });
         }
       } catch (err) {
         throw refused(err);

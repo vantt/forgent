@@ -17,6 +17,16 @@ function identitySessions(projectRoot) {
   return sessions;
 }
 
+/** The provider account a head's run leased, `provider/accountId`, from the run's selection record; null when it holds none. */
+function leasedAccount(runDir) {
+  if (typeof runDir !== 'string' || runDir === '') return null;
+  try {
+    const selection = JSON.parse(fs.readFileSync(path.join(runDir, 'provider-capacity-selection.json'), 'utf8'));
+    if (selection?.status !== 'selected' || !selection.provider || !selection.accountId) return null;
+    return `${selection.provider}/${selection.accountId}`;
+  } catch { return null; }
+}
+
 /** Reads only. `ports.identity(projectRoot)` supplies Identity's project sessions in tests. */
 export async function listHeads({ projectRoot }, ports = {}) {
   const sessions = await (ports.identity ?? identitySessions)(projectRoot);
@@ -40,6 +50,9 @@ export async function listHeads({ projectRoot }, ports = {}) {
       return head && `${head.persona}-${head.name}` === entry.name;
     });
     const row = { role: record.role, persona: record.persona, state: holder ? 'live' : record.retiredReason === 'sleep' ? 'sleeping' : 'retired', startedAt: record.startedAt };
+    const account = leasedAccount(record.runDir);
+    if (account) row.account = account;
+    if (record.activationId) row.activationId = record.activationId;
     if (!holder) for (const key of ['wakeAt', 'plan', 'phase', 'retiredAt']) if (record[key] != null) row[key] = record[key];
     rows.set(record.role, row);
     if (holder) for (const [role, s] of holders) if (s === holder) holders.delete(role);

@@ -5906,7 +5906,7 @@
           ]
         },
         "rotate": {
-          "description": "Ask for the rotation of a live head (reason manual); returns at once while a detached executor starts the successor and moves the role after it answered.",
+          "description": "Ask for the rotation of a live head (reason manual unless --reason says otherwise); returns at once while a detached executor starts the successor and moves the role after it answered.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -5917,6 +5917,10 @@
               "name": {
                 "type": "string",
                 "description": "The name of the head."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why the head is rotated; one of the rotation reasons (the keeper orders `release` for a head on an old release). Default manual."
               }
             },
             "positional": [
