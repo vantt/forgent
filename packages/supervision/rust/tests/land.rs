@@ -207,6 +207,7 @@ fn ports<'a>(env: &'a Env, next: &'a dyn Fn() -> String, wait_ms: u64) -> LandPo
         writer: "fixture",
         operation_id: next,
         runner: &ShellRunner,
+        host_bin: None,
         writer_is_dead: &|_| false,
         log_dir: &env.log_dir,
         wait_ms,
@@ -3387,4 +3388,93 @@ fn a_land_still_succeeds_when_the_closing_free_keeps_every_chain() {
     );
     let note = out.retained_note.expect("kept is named");
     assert!(note.contains("kept-dead-one"), "{note}");
+}
+
+#[test]
+fn a_land_command_exports_fgos_host_bin_unless_the_caller_names_one() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let seen = f.temp.join("host-seen");
+    let host = f.temp.join("fgos-host");
+    let next = || format!("host-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut p = ports(&f.env, &next, 30_000);
+    p.host_bin = Some(&host);
+    land(
+        &branch("topic"),
+        &config(vec![gate(&format!(
+            "printf %s \"$FGOS_HOST_BIN\" > {}",
+            seen.display()
+        ))]),
+        &p,
+    )
+    .unwrap();
+    let expected = match std::env::var("FGOS_HOST_BIN") {
+        Ok(own) if !own.is_empty() => own,
+        _ => host.to_string_lossy().into_owned(),
+    };
+    assert_eq!(fs::read_to_string(&seen).unwrap(), expected);
+}
+
+#[test]
+fn a_regenerated_tracked_fgos_file_reaches_the_landed_commit_and_a_branch_edit_still_refuses() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.other.join(".fgos")).unwrap();
+    f.move_remote(".fgos/rules.json", "trunk-rules\n");
+    git(&f.main, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+
+    f.topic("topic", &[("src.txt", "topic-src\n")]);
+    f.topic(
+        "bad",
+        &[("src.txt", "bad-src\n"), (".fgos/rules.json", "hand\n")],
+    );
+    f.move_remote(".fgos/rules.json", "moved-rules\n");
+
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "mkdir -p .fgos gen && cp src.txt .fgos/rules.json && cp src.txt gen/data.txt"
+                .into(),
+            files: vec![".fgos/rules.json".into(), "gen/**".into()],
+            when: Vec::new(),
+        }),
+    };
+
+    let mut bad_cmd = branch("bad");
+    bad_cmd.footprint = Some(vec!["src.txt".into(), ".fgos/rules.json".into()]);
+    let refusal = f.land(&bad_cmd, &cfg).unwrap_err();
+    assert_eq!(refusal.code, "land-outside-footprint");
+    assert_eq!(refusal.detail, ".fgos/rules.json");
+
+    let mut cmd = branch("topic");
+    cmd.footprint = Some(vec!["src.txt".into()]);
+    let out = f.land(&cmd, &cfg).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(
+        git(
+            &f.main,
+            &["show", &format!("{}:.fgos/rules.json", out.main_sha)]
+        ),
+        "topic-src"
+    );
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/rules.json")).unwrap(),
+        "topic-src\n"
+    );
+
+    // A non-footprint branch whose own .fgos/rules.json conflicts with trunk still lands regenerated.
+    f.topic(
+        "conflict",
+        &[("a", "after\n"), (".fgos/rules.json", "stale-rules\n")],
+    );
+    f.move_remote("src.txt", "latest-src\n");
+    f.move_remote(".fgos/rules.json", "other-rules\n");
+    let out2 = f.land(&branch("conflict"), &cfg).unwrap();
+    assert_eq!(out2.main_sha, f.remote_tip());
+    assert_eq!(
+        git(
+            &f.main,
+            &["show", &format!("{}:.fgos/rules.json", out2.main_sha)]
+        ),
+        "latest-src"
+    );
 }

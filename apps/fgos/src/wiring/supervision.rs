@@ -3451,6 +3451,7 @@ fn run_land(
     // Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
     // its agent head and CLI process are judged gone.
     let writer_is_dead = super::git_incidents::writer_is_dead(&state);
+    let host_bin = host_binary();
     let ports = LandPorts {
         git: &driver,
         repo: &repo,
@@ -3458,6 +3459,7 @@ fn run_land(
         writer: &writer,
         operation_id: &next,
         runner: &ShellRunner,
+        host_bin: Some(&host_bin),
         writer_is_dead: &writer_is_dead,
         log_dir: &log_dir,
         wait_ms: 30_000,
