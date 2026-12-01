@@ -1169,3 +1169,28 @@ lead: head:lead-proj-${planDir}
   assert.equal(allowed.line.data.state, 'running');
 });
 
+test('a lead run carries sync, plan, phase, timeout and effort to the host argv and refuses override as an unknown key', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  await ask('run', { prompt: 'do it', writes: ['src/a/b.mjs'], worktree: '../wt', sync: 'main', plan: 'plans/p', phase: '2', timeout: '30m', effort: 'high' });
+  assert.deepEqual(ticketArgv(ticketFile('t1')), ['run', 'do it', '--writes', 'src/a/b.mjs', '--worktree', '../wt', '--sync', 'main', '--plan', 'plans/p', '--phase', '2', '--timeout', '30m', '--effort', 'high', '--json']);
+  const refused = await ask('run', { prompt: 'x', override: 'claude' }, 't2');
+  assert.equal(refused.line.code, 'bad-args');
+  assert.match(JSON.stringify(refused.line), /override/);
+  assert.equal(fs.existsSync(ticketFile('t2')), false);
+  assert.match(JSON.stringify((await ask('run', { prompt: 'x', sync: '--writes' }, 't3')).line), /bad-args|dash|start with/);
+});
+
+test('a secretary run keeps its ceilings for a timeout in minutes and carries plan, phase and effort', async (t) => {
+  const { ask, ticketFile, ports } = secretaryRun(t);
+  assert.equal((await ask('run', { prompt: 'x', timeout: '5m', plan: 'plans/p', phase: '1', effort: 'low' }, 'v1', ports)).exit, 0);
+  assert.deepEqual(ticketArgv(ticketFile('v1')), ['run', 'x', '--timeout', '5m', '--override', '{"tier":"standard"}', '--plan', 'plans/p', '--phase', '1', '--effort', 'low', '--json']);
+  assert.equal((await ask('run', { prompt: 'x', timeout: '16m' }, 'v2', ports)).line.code, 'run-ceiling-exceeded');
+  assert.notEqual((await ask('run', { prompt: 'x', timeout: '90s' }, 'v3', ports)).exit, 0);
+});
+
+test('a session stop frame carries wakeAt, plan and phase to the stop door instead of refusing them as unknown keys', async (t) => {
+  const { ask, ports } = stopCase(t);
+  const reply = await ask('session stop', { persona: 'lead', name: 'proj-p', wakeAt: '2026-12-02T00:00:00Z', plan: 'plans/p', phase: '01' }, 's9', ports);
+  assert.match(JSON.stringify(reply.line), /wake-at-invalid/);
+});
+

@@ -145,6 +145,11 @@
         "capability": "string, optional; must not start with '-'",
         "writes": "array of strings, optional: each must be contained in the lead's plan footprint by the repo's write-scope semantics (write-outside-footprint); `src/**` is not contained in `src/*`",
         "worktree": "string, optional: a linked worktree; must not start with '-'",
+        "sync": "string, optional: a ref the runner merges into the unit's worktree first (--sync <ref>); needs writes; must not start with '-'",
+        "plan": "string, optional: the plans directory the run belongs to (--plan); must not start with '-'",
+        "phase": "string, optional: the phase id within plan (--phase); must not start with '-'",
+        "timeout": "string, optional: the unit's wall-clock duration (--timeout, e.g. 90m); a coordinator sends whole minutes such as 30m, held to the same ceiling as maxMinutes; must not start with '-'",
+        "effort": "string, optional: the reasoning effort (--effort); must not start with '-'. A confined head's --override and --account are never carried: the client refuses them as flag-not-forwarded before the socket call",
         "maxMinutes": "integer, optional, the two coordinators only: wall-clock minutes of the unit (--timeout), at most secretary.run.maxMinutes (default 15, the ceiling); the default is the ceiling",
         "tier": "string, optional, the two coordinators only: the unit's tier (--override), at most secretary.run.tier (default standard)"
       },
@@ -198,7 +203,10 @@
       "args": {
         "persona": "string, required",
         "name": "string, required",
-        "reason": "string, optional, at most 200 characters"
+        "reason": "string, optional, at most 200 characters",
+        "wakeAt": "string, optional: RFC 3339 wake time (--wake-at), required with reason sleep and refused otherwise",
+        "plan": "string, optional: the plans directory named in the sleep record (--plan)",
+        "phase": "string, optional: the phase named in the sleep record (--phase)"
       },
       "does": "stopHeadSession (src/session-host/head-stop.mjs): ends the live head the way a rotation ends the old head (writes retiredAt into the lineage's placement.json first, asks the head's own supervisor to stop it, waits for its attempt to close, then retires the pane through Session Host; a head that does not end is stop-not-ended and keeps its record), and retiredAt is what the head-state source reads as retired. Refused role-mismatch unless the persona-name is a lead or planner lineage of this project, the asker of an answered question, or the caller's own role The secretary and the supervisor may stop any head, and a target persona that holds no head grant is refused stop-target-not-head for them (a hand-started session is not stopped here).",
       "data": "{stopped: true} or {stopped: false, reason: not-live}",
