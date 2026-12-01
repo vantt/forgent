@@ -92,8 +92,7 @@ pub struct Component {
     pub canonical: String,
     pub aliases: Vec<String>,
     pub meaning: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
+    pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     pub paths: Vec<String>,
@@ -326,6 +325,9 @@ fn validate_loaded_components(layers: &Layers, components: &[Component]) -> Resu
     }
     for comp in components {
         let label = format!("component \"{}\"", comp.id);
+        if comp.summary.trim().is_empty() {
+            return Err(format!("{label}: summary must not be empty"));
+        }
         validate_layering_map(layers, &label, &comp.layerings)?;
         for exc in &comp.exceptions {
             let exc_label = format!("{label} exception \"{}\"", exc.path);
@@ -516,6 +518,7 @@ coverage:
   canonical: a
   aliases: []
   meaning: m
+  summary: Summarizes component a in one sentence.
   hexagon: kernel
   stack: T0-native
   paths: []
@@ -681,19 +684,19 @@ coverage:
                 "layer",
                 "hexagon",
                 "",
-                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  layer: kernel\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: s\n  layer: kernel\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
             ),
             (
                 "tier",
                 "stack",
                 "",
-                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  tier: 0\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: s\n  tier: 0\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
             ),
             (
                 "source",
                 "paths",
                 "",
-                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  source: []\n  status: live\n"),
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: s\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  source: []\n  status: live\n"),
             ),
         ] {
             let dir = scratch(&format!("retired-{old}"));
@@ -732,6 +735,30 @@ coverage:
         fs::remove_file(dir.join("contracts.yaml")).unwrap();
         let error = Model::load_dir(&dir).unwrap_err();
         assert!(matches!(error, ModelError::Missing(_)), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_component_without_summary_or_with_empty_summary_is_refused() {
+        let dir = scratch("missing-summary");
+        valid_model(&dir);
+        write(
+            &dir,
+            "components.yaml",
+            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  hexagon: kernel\n  stack: T0-native\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n",
+        );
+        let error = Model::load_dir(&dir).unwrap_err();
+        assert!(matches!(error, ModelError::Invalid { .. }), "{error}");
+        assert!(error.to_string().contains("summary"), "{error}");
+
+        write(
+            &dir,
+            "components.yaml",
+            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: \"   \"\n  hexagon: kernel\n  stack: T0-native\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n",
+        );
+        let error = Model::load_dir(&dir).unwrap_err();
+        assert!(matches!(error, ModelError::Invalid { .. }), "{error}");
+        assert!(error.to_string().contains("summary"), "{error}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

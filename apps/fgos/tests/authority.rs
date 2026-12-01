@@ -519,7 +519,7 @@ mod project_without_a_model {
         }
     }
 
-    const ROW: &str = r#"{"id":"billing","canonical":"billing","aliases":["invoicing"],"meaning":"charges customers","paths":["plans/"],"owns":[],"mustNotOwn":[],"spec":"plans/p/plan.md","status":"designed"}"#;
+    const ROW: &str = r#"{"id":"billing","canonical":"billing","aliases":["invoicing"],"meaning":"charges customers","summary":"Charges customers for usage.","paths":["plans/"],"owns":[],"mustNotOwn":[],"spec":"plans/p/plan.md","status":"designed"}"#;
 
     fn under_an_agent() -> bool {
         let tree = fgos_identity::os_process_tree();
