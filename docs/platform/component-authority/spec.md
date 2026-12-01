@@ -3,7 +3,7 @@
 ```txt
 Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent, tool author
-Purpose: Define the single structural model of layers, components, decision kinds, doors, contracts, and file-to-component mappings
+Purpose: Define the single structural model of layerings, components, doors, contracts, and file-to-component coverage, and the four owners of structure, rules, decision history and documentation
 Design status: Accepted (CA-D1..CA-D5, plans/discussions/ds-at6x3xj2ng-component-authority/DISCUSSION.md §4, signed by CA-D5)
 Canonical: Yes
 Owner: Component authority
@@ -23,8 +23,8 @@ Related:
 Implementation: Implemented
 Provenance: Created from plans/discussions/ds-at6x3xj2ng-component-authority/DISCUSSION.md and plan plans/261121-2109-component-authority/plan.md
 Writer type: Agent draft writer
-Canonical for: Who owns what: components, subcomponents, decision kinds, doors, contract index, file-to-component mappings, and the locate and declare doors
-Use this when: Finding which component owns a decision kind, door, contract, or path, declaring new structural elements, or understanding system authority boundaries
+Canonical for: Who owns what: layerings, components, subcomponents, doors, contract index, file-to-component coverage, and the locate and declare doors
+Use this when: Finding which component owns a door, contract, or path, or where a file stands in each layering, declaring new structural elements, or understanding system authority boundaries
 Do not use this for: Runtime agent confinement (Agent Confinement Authority), contract contents, RULs, L1-L10 platform laws, design principles, or decision records
 Supersedes: docs/platform/proposals/component-authority-boundary-map.md (retired; last commit e0d208e38)
 Superseded by: None recorded
@@ -32,7 +32,7 @@ Superseded by: None recorded
 
 ## 1. Purpose and boundary
 
-Component Authority is the platform component that answers "who owns what" across fgOS. It maintains a single machine-readable structural model of layers, components, subcomponents, decision kinds, doors, contracts, and file-to-component mappings.
+Component Authority is the platform component that answers "who owns what" across fgOS. It maintains a single machine-readable structural model of layerings, components, subcomponents, doors, contracts, and file-to-component coverage.
 
 **Component Authority holds design ownership and grants no runtime permission. It is not Agent Confinement Authority.** Runtime execution boundaries, sandbox containment, and isolation enforcement are owned exclusively by Agent Confinement Authority (`docs/platform/agent-confinement/spec.md`). Component Authority does not enforce runtime permissions, process containment, or operating system guards.
 
@@ -40,7 +40,7 @@ Component Authority is the platform component that answers "who owns what" acros
 
 - The single machine-readable structural model located at `packages/component-authority/model/`.
 - The structural model schema in `packages/component-authority/contracts/model.v1.json`.
-- The single decision kind: "who owns what" (components, subcomponents, decision kinds, doors, contract index, file-to-component mappings).
+- The structure of fgOS: who owns what (components, subcomponents, doors, contract index, file-to-component coverage) and the four layerings that rank every component.
 - The `locate` and `declare` doors for discovering and registering structural authority.
 - The generation of derived human-readable ownership views across platform documentation.
 
@@ -51,23 +51,89 @@ Component Authority is the platform component that answers "who owns what" acros
 - **Business rules and RULs**: Individual area specifications own their domain and architectural business rules.
 - **Platform foundation laws (L1–L10) and design principles**: Platform Foundations (`docs/platform/platform-foundations.md`) exclusively owns core locked design laws and system principles.
 - **Decision records and narratives**: Decision narratives (D-ADR, D-ID) remain in each owning area's decision directory or specification.
+- **Rule text**: What a rule says, who holds it and whom it applies to belongs to Agent Context Engineering (ACE); this component holds only the data and checks of the rules a machine verifies.
+
+### Four owners
+
+Each job has one owner (CAS-D25). No second component, and no document, does the same job.
+
+| Job | Owner | Boundary |
+|---|---|---|
+| Structure: who owns code, contracts and doors; the layerings | Component authority (this component) | The model at `packages/component-authority/model/`. |
+| Rules: the text, who holds it, whom it applies to through `when:`, overlap and conflict | ACE | A rule that an ADR produces is an ACE unit with `Source: D-ADR####`; superseding the ADR edits the unit in the same change. A machine-checked rule has its text in ACE and its data and check here; ACE points to this component, never the reverse. |
+| Decision history: why, when, and which decision replaced which | D-ADR records | An ADR's scope is the id of the component that holds the topic. The narrative lives in the "Lịch sử quyết định" section of the row's `spec`, or in the place the row names in its `decisions` field. An old scope id resolves through `aliases`. |
+| Documentation: `architecture-map.md`, `component-boundary.md`, `system-overview`, the governance tables | Renders and reading paths | Generated from the model, with no hand-written authority. |
+
+Decision kinds are removed as a model row kind: the holder table of `governance.md` and the scope column of the decision index are read from component rows, and a component row gains the field `decisions` (section 2.2). The code change (deleting `decision-kinds.yaml` and `--kind decision-kind`, adding `decisions`, resolving old scopes through `aliases`) lands with the later plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`; until it lands the model still carries `decision-kinds.yaml` and section 2.3 describes it.
 
 ## 2. Data model
 
-The structural model stores six distinct row kinds under `packages/component-authority/model/`, validated against `packages/component-authority/contracts/model.v1.json`:
+The structural model stores these row kinds under `packages/component-authority/model/`, validated against `packages/component-authority/contracts/model.v1.json`:
 
-The model files are YAML (`layers.yaml`, `components.yaml`, `decision-kinds.yaml`, `contracts.yaml`, `doors/<slug>.yaml`). Only the Rust crate reads them; every other reader, Node tests and code included, takes the loaded model from `fgos authority model --json`. The generated ownership views of the platform docs are written by `fgos authority render` (`--check` reports drift without writing).
+The model files are YAML (`layers.yaml`, `components.yaml`, `contracts.yaml`, `doors/<slug>.yaml`, and until the later plan named under "Four owners" lands, `decision-kinds.yaml`). Only the Rust crate reads them; every other reader, Node tests and code included, takes the loaded model from `fgos authority model --json`. The generated ownership views of the platform docs are written by `fgos authority render` (`--check` reports drift without writing).
 
-### 2.1 Layers, rules, domains, and tiers
+### 2.1 Layerings
 
-Defined in `layers.yaml` (migrated from `docs/architecture-manifest.json` (retired; last commit 00dddf7ae)):
-- `layers`: Ordered architectural layer names (`entry`, `use-case`, `infra`, `domain`, `kernel`) defining allowed one-directional import flows.
-- `rules`: Structural layering rules (`one-directional-layer`, `domain-siloing`, `tier-downward`).
-- `domains`: Registered business and execution domains (`coding`, `council`, `marketing`).
-- `tierNames`: Descriptive names for numeric tiers 0 through 9.
-- `tierExceptions`: Explicit exceptions with path, tier, and documented rationale.
+Defined in `layers.yaml`. The word "layer" never stands alone in this model: it always comes with the name of a layering.
 
-Tier numbers live on each component row and on the `tierExceptions` of `layers.yaml`; there is no separate tiers file.
+A **layering** is one view, in its own language, on the same system (CAS-D15 (1)). It answers its own group of questions, has ordered values and has its own rules. Every layering ranks every `live` or `designed` component, the views may coincide, and they are independent of each other: seeing a component through every layering together shows its role and whether it is organised sensibly (a component that needs many exceptions, or spreads over many values of one layering, plays several roles).
+
+The model declares each layering as one row of `layerings` with these fields:
+
+- `id`: The layering name, also the name of the field that carries its value on a component row.
+- `aliases`: Synonyms and legacy names, so `locate` finds the layering by an old word.
+- `questions`: The questions the layering answers (more than one).
+- `meaning`: One sentence stating what the layering is.
+- `granularity`: What gets a value: a component, a path inside a component, or a file path.
+- `distinctFrom`: Which other layering it is easily confused with, and how it differs.
+- `values`: The ordered values, from top to bottom, each with its own `meaning`. A value may carry `sameAs` (the value of another layering that means exactly the same) or `distinctFrom` (a value of another layering it shares a word with but must not be confused with).
+- `rules`: The rule kinds that check this layering (below).
+- `source`: Where a value comes from: `declared` (read from the field named after the layering on the component row, plus `exceptions`) or `fromPaths` (derived from a file's path). There is no other source; one that derives a layering from another is added only when a real layering needs it.
+
+The layering row carries no list of known violations. A real violation of a rule is a line in the component's `exceptions` with a reason (CAS-D23, CAS-D24 (5)); there is no baseline file.
+
+The schema, the Rust crate and the architecture test read the value lists from the model; no list of value names is written in code. `domains` stays as the list of domain names (`coding`, `council`, `marketing`) that the `domain-scope` layering reads.
+
+**Rule kinds.** The rule kinds are fixed in code; the model only says which layering uses which kind. There is no general rule interpreter, and adding a kind is a deliberate code change.
+
+| Rule kind | What it checks |
+|---|---|
+| `order-downward` | A file depends only on a file of its own value or a later one in `values`. A call that runs upward is allowed only as a callback through a port; the dependency still points downward. |
+| `isolation` | Files of values at the same level never touch each other. This is the former `domain-siloing`. |
+| `port-wiring` | The hexagon port rules: code that is not infra does not import infra and calls it through a port declared on its own side; infra imports only the port it implements; entry is the only place that wires a port to an adapter. |
+
+**The four layerings.**
+
+| Layering | Questions | Values (top to bottom) | Granularity | Rules | Source |
+|---|---|---|---|---|---|
+| `hexagon` | Where does a piece of code stand against the world outside fgOS? Who declares a port, who implements it, who wires it? | `entry`, `use-case`, `domain`, `kernel`, `infra` | A path inside a component: default by component plus path exceptions | `order-downward`, `port-wiring` | `declared` |
+| `stack` | Which capability is built on which? | `T0-native` to `T9-surface` (below) | A component, plus exceptions | `order-downward` | `declared` |
+| `orchestration-ring` | At what scope is an orchestration decision made? Which role does a component play? | `surface`, `orchestrator`, `launcher`, `router`, `driver`, `dispatcher`, `none` | A component, plus exceptions | `order-downward` on dependencies; shortcut calls downward are allowed and results flow back as return values or port callbacks | `declared` |
+| `domain-scope` | Is the code shared, or private to one field? | `core`, `domain` (`domains/<name>/`) | A file path | `isolation` | `fromPaths` |
+
+`hexagon` and `stack` are orthogonal: every stack value holds every hexagon value. `orchestration-ring` is close to `stack` but cannot be derived from it; the two cross-check each other, and a pair ordered in opposite directions is a wrong declaration. The word `domain` appears in three layerings and is told apart by the field name: `hexagon: domain` is the rule core inside a component, `stack: T7-domain` is the Domain capability level, and `domain-scope: domain` is a business domain.
+
+**`stack` values.** `T0-native`, `T1-identity`, `T2-workspace`, `T3-event`, `T4-agent-runtime`, `T5-execution`, `T6-workflow`, `T7-domain`, `T8-delivery`, `T9-surface`. `T4-agent-runtime` is the environment that runs one agent (`run-supervisor`, `launch-gate`, `agent-mailbox`; CAS-D18). `T8-delivery` takes a piece of work from the moment it is chosen to the moment it is delivered and durable on main (CAS-D15 (2)). Domain sits at tier 7 and delivery at tier 8: delivery is not a base level and stands above Domain. The old tier descriptions are the `meaning` of each value. The Work rows `work-state`, `runner` and `supervision` carry `T8-delivery`; the Domain rows `domain-components`, `coding-domain`, `group-thinking` and `domain-registry-loader` carry `T7-domain`; `src/report/knowledge-resolver.mjs` is a `T8-delivery` exception of its component.
+
+**`orchestration-ring` values.** The ring speaks the language of orchestration (CAS-D16, CAS-D18). The original ring names (`strategic`, `activation`, `flow`, `execution`) live in the `aliases` and `meaning` of the values. No value has a class or entity of its own.
+
+| Value | Role |
+|---|---|
+| `surface` | The only value that talks to the outside. |
+| `orchestrator` | Selects which work runs next and babysits work already running until it ends (watching, spotting a stall, recovering, telling a person), as `supervision` does. This differs from `run-supervisor` watching one process (deadline, kill, adopt), which enforces rules and decides no orchestration. |
+| `launcher` | Starts one work that was already chosen; called by `orchestrator` or `surface`. |
+| `router` | Chooses the domain or workflow by the work and its stage or status. |
+| `driver` | A workflow driving the work through its steps to execute it. |
+| `dispatcher` | Brokers one run. |
+| `none` | Plays no orchestration role: foundations, domain doctrine, documents. |
+
+The ring has `source: declared`, because its names do not map one to one onto `stack`, so no ring value carries `sameAs`. Its rule is `order-downward`: dependencies run only downward, shortcut calls downward are allowed (`surface` to `launcher`, `orchestrator` consulting `dispatcher` directly), and a result that flows back is a return value or a callback through a port, never a dependency.
+
+**Same word, same meaning (CAS-D15 (3)).** A word shared by two layerings must mean exactly the same thing, declared with `sameAs` on the value and checked at the declare door. `stack.T9-surface` and `orchestration-ring.surface` are `sameAs`, and `stack.T7-domain` and `domain-scope.domain` are `sameAs`. The one declared exception is `hexagon.domain`, which carries `distinctFrom` to `stack.T7-domain` and `domain-scope.domain`: it is the rule core inside a component, not a capability level or a business domain.
+
+**Rules of `hexagon`.** (1) Position runs entry, use-case, domain, kernel, infra. (2) An fgOS-internal level imports only downward. (3) Code that is not infra does not import infra; it calls through a port declared on its own side. (4) Infra imports only the port it implements. (5) Entry is the only place that wires a port to an adapter. There are two kinds of port: a driving port (its adapter sits at entry) and a driven port (its adapter sits in infra, or in another internal component through a callback). The side that needs the capability always declares the port.
+
+**Departures by path.** A layering with `declared` source takes a departure for one path in the component's `exceptions` (section 2.2); there is no second exception store. A component that mixes roles, such as `runner`, declares its departures by path with a reason: `anti-loop`, `recovery` and `rigor` are `domain`, and `github-adapter` and `worktree` are `infra`, in `hexagon`; `loop.mjs` is `orchestrator`, `operation-choice.mjs` is `router` and `work-dispatch.mjs` is `launcher` in `orchestration-ring`, while the component's own default stays `launcher`. Splitting such a component is its own item, done when worth doing.
 
 ### 2.2 Components and subcomponents
 
@@ -76,20 +142,33 @@ Defined in `components.yaml`:
 - `canonical`: Primary canonical display name.
 - `aliases`: Array of synonyms and alternate terms (e.g., `["ownership registry", "authority ledger"]`).
 - `meaning`: Clear single-sentence summary of component purpose.
+- `summary`: One sentence saying what the component does, written once when `declare` registers the component and again when its responsibility changes (CAS-D26 (5)). `declare` requires it. The rendered views print it; render writes no prose.
 - `parent`: Optional parent component ID for hierarchical subcomponents.
-- `layer`: Architectural layer (`entry`, `use-case`, `infra`, `domain`, `kernel`).
-- `tier`: Numeric tier assignment (0–9).
-- `paths`: Array of repository-relative directory or path prefixes owned by the component.
-- `exceptions`: Per-path overrides `{path, layer?, tier?, reason}`.
+- `hexagon`, `stack`, `orchestration-ring`: The component's value for each layering with source `declared`. The field is named after the layering id. Layering values apply only to `live` and `designed` rows.
+- `paths`: Array of repository-relative directory or path prefixes owned by the component. It is the one ownership field; there is no separate `source` field (CAS-D17 (1)). The rendered "Source links" read it. Where two components point at the same crate, the parent keeps the crate and the subcomponent keeps the deeper directory.
+- `exceptions`: Per-path overrides `{path, <layering id>?, reason}`; one line may carry a value for several layerings. A real violation of a rule is a line here with a reason.
 - `owns`: Array of responsibilities and boundaries owned.
 - `mustNotOwn`: Array of explicit non-goals and forbidden boundaries.
 - `spec`: Canonical specification path.
-- `source`: Array of primary implementation source paths.
-- `status`: Lifecycle state (`live`, `designed`, `planned`, `draft`, `retired`).
+- `decisions`: Where the component's decision narrative lives; default is the "Lịch sử quyết định" section of `spec` (CAS-D25). The field lands with the later plan named under "Four owners".
+- `aliases` also carry the id of every row merged into this one or deleted in its favour, so `locate` finds the old name.
+- `status`: Lifecycle state (`live`, `designed`, `planned`, `draft`). Status is checked against real code, not trusted from the field: a crate that runs makes the row `live`.
 
-### 2.3 Decision kinds
+**A component owns something.** A component row, subcomponent included, owns at least one of: code under `coverage.roots`, a contract it provides, a door; or it is `designed`/`planned` and points to the plan or backlog row that will make it (CAS-D20). A row that owns nothing is a section of another component's document, not a component. Documentation under a component's directory is covered by adding the directory to that component's `paths`, not by a row of its own.
 
-Defined in `decision-kinds.yaml`:
+**No retired rows.** A `retired` row owns nothing and is deleted: no contract, consumer or path stays on it, every `live` contract has a `live` or `designed` provider, and the old id moves into the `aliases` of the successor (CAS-D21). History stays in git and in the decision history. A retired component with no successor leaves no alias.
+
+A **component** is the unit of ownership; a **module** is the unit of packaging (a crate, a package, a directory). Every module belongs to exactly one component, checked through `paths`, so the model has no module row. Reopen this only for a question that `paths` cannot answer.
+
+### 2.3 Coverage
+
+The model declares `coverage.roots` and `coverage.ignore` next to `paths`: they are structural facts of the project, not runtime configuration. For fgOS the roots are `src/`, `bin/`, `packages/`, `apps/` and `domains/`. Every file under a root, minus the ignored ones, of any file type, belongs to exactly one component, resolved by longest `paths` prefix (CAS-D17 (2)).
+
+Edges are read per language behind one port. Node (import statements, including dynamic `import()`, `require()` and a one-hop re-export) and Rust (`use` and `mod`, plus crate dependencies in `Cargo.toml`) are the readers of step A. A reader for another language is added when a project needs it (CAS-D17 (3)).
+
+### 2.3.1 Decision kinds (removed by the later plan)
+
+Decision kinds are no longer a row kind of the model (see "Four owners"); the code change lands with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`. Until it lands, `decision-kinds.yaml` still holds:
 - `id`: Stable decision kind identifier.
 - `canonical`: Canonical name.
 - `aliases`: Alternative and legacy scope strings (derived from `docs/platform/governance.md#decision-scope-to-holder-table`).
@@ -124,6 +203,7 @@ Defined in `contracts.yaml`:
 - `provider`: Exactly one component ID responsible for publishing and maintaining the contract.
 - `consumers`: Array of component IDs consuming the contract.
 - `guards`: Optional array of guards or checking mechanisms.
+- `port`: Optional, present when the contract is a hexagon port: `{kind, implementers}`. `kind` is `driving` or `driven`; `implementers` is an array of component IDs that implement it. The provider is the side that declares the port, the side that needs the capability.
 - `version`: Version token or number.
 - `path`: Path to contract schema, specification, or definition file.
 - `evidence`: Array of test paths, golden vector files, or replay fixtures verifying the contract.
@@ -131,7 +211,7 @@ Defined in `contracts.yaml`:
 
 ### 2.6 Files
 
-The former file-to-layer mapping (`files.json`) moved from `docs/architecture-manifest.json` (retired; last commit 00dddf7ae) during model migration and is gone: layer and tier assignments are derived directly from component path mappings.
+The former file-to-layer mapping (`files.json`) moved from `docs/architecture-manifest.json` (retired; last commit 00dddf7ae) during model migration and is gone: layering values come from the component rows and their path `exceptions`.
 
 ## 3. Operations: `locate` and `declare`
 
@@ -139,18 +219,28 @@ Component Authority provides two operational doors (specified for implementation
 
 ### 3.1 `locate`
 
-`locate` accepts a natural language sentence describing an intended task or capability and returns matching components, decision kinds, doors, and contracts.
+`locate` accepts a natural language sentence describing an intended task or capability and returns matching components, doors, and contracts (and decision kinds until the later plan retires them).
 
-- First: Matches against canonical names, recorded aliases, and meaning sentences.
+- First: Matches against canonical names, recorded aliases, and meaning sentences. An old component id resolves through the `aliases` of its successor.
+- When it suggests where code belongs, it answers all four layerings, so the caller sees the component from every view at once (CAS-D14 (3)).
 - Once documentation H2 search lands: Integrates with the hybrid search mechanism (BM25 + embeddings, via pkm + OHS) from Documentation H2 (`docs/platform/documentation/subcomponents/document-identity/spec.md`).
 
 ### 3.2 `declare`
 
-`declare` registers a new structural row (component, decision kind, door, or contract), relocates a decision kind, or updates an existing component row with `--update`.
+`declare` registers a new structural row (component, door, or contract), or updates an existing component row with `--update`. (Today it still registers and relocates a decision kind; the later plan removes that.)
+
+Checks at the door, on a new row and on an update alike:
+
+- Every `declared` layering has a value for the component (`hexagon`, `stack`, `orchestration-ring`); a missing one is refused. `domain-scope` is derived from paths (CAS-D14 (1)).
+- The ring is checked against the stack: where `orchestration-ring` puts A above B and `stack` puts A below B, the declaration is refused and the answer names both layerings and the component pair (CAS-D14 (2)).
+- A `sameAs` pair whose two sides disagree on a component is refused (CAS-D15 (3)).
+- A row that owns nothing is refused (CAS-D20).
+- A `live` contract needs a `live` or `designed` provider (CAS-D21).
+- A component row carries a `summary` (CAS-D26 (5)).
 
 - Reuses the admission model from Documentation H2 (`docs/platform/documentation/subcomponents/admission/spec.md`): an independent reviewer verifies the declaration within an approved frame.
-- **A new component or new decision kind always requires project owner approval.**
-- Moving a decision kind between components requires an approved plan naming the surviving owner.
+- **A new component always requires project owner approval** (a new decision kind did too, until the later plan retires them).
+- Moving a decision kind between components requires an approved plan naming the surviving owner (same caveat).
 - When new synonyms are identified, they are recorded as aliases on the existing row to prevent duplicate implementations.
 - With `--kind component --update`, the row carries the existing `id` and the fields to change. Each supplied field replaces that field; omitted fields stay unchanged. The merged row passes the same checks as a new component row and needs no owner question or `--approved-by`. The `id` is the lookup key, not a rename target; an unknown id is refused, and changing `parent` is refused. Other row kinds do not support `--update`.
 - In the fgOS repository, a successful declaration also re-renders the generated ownership views. If that render fails after the model write, the answer reports the model write and the render failure separately.
@@ -172,11 +262,13 @@ Component Authority is invoked across the system lifecycle:
 2. **Planning**: During plan creation, every new capability, function, or module must map via `locate` to an existing authority row, or include a `declare` step. Any plan overlapping an existing component must explicitly name the survivor. Plan review gates reject plans lacking this mapping.
 3. **Implementation**: Implementers call `locate` before writing helper utilities, replacing ad-hoc prose searches in `domains/coding/skills/fgos-coding-implement/SKILL.md`.
 4. **Land gate and `npm test`**: Deterministic checks validate the structural model:
-   - Import direction conforms to layer definitions.
+   - Each layering's rules hold, per rule kind, on the values the model declares. A new rule runs first in report mode, counting violations per layering; each violation is either a wrong model value, fixed in the model, or a real one, recorded as a named `exceptions` line with a reason. The rule blocks only once its count is zero (CAS-D23). Step A changes data and checks only, never the code the rules measure.
    - Guarded doors are respected (matching primitive invocations and aliases, never plain keyword blacklists).
-   - Every source file maps to exactly one component.
+   - Every file under `coverage.roots` maps to exactly one component.
    - Every contract has exactly one provider component and an existing file.
 5. **Periodic review**: Automated reviews reconcile the model with codebase evolution.
+
+**Step B (future, not built).** The dependency-edge rules move into one Rust command, `fgos authority check` (CAS-D24): the edge readers are rewritten in Rust behind the port of section 2.3; the land door runs it on the files of the diff and a full scan runs by hand or in CI; the architecture tests that duplicate it are deleted in the same change; a file whose language has no reader is reported `unchecked` with its count, never green; content guards stay in tests. Until it lands the checks stay in `test/architecture.test.mjs`.
 
 ## 5. Generated views and retired ledgers
 
@@ -188,6 +280,10 @@ The model at `packages/component-authority/model/` is the single source of truth
 - Shared Entities tables in area specifications
 - The component owner table in `docs/platform/README.md`
 - The decision scope to holder table in `docs/platform/governance.md`
+
+`architecture-map.md` and `component-boundary.md` are renders with a short hand-written head (what question the page answers, how to read it, and the rule for changing it: edit the model, then run `fgos authority render`); the rest sits between markers and `render --check` catches drift (CAS-D26 (1)). Render writes no prose and calls no model; the sentences come from the model, written once by the agent that runs `declare` (the `summary` field and the `meaning`, `owns` and `mustNotOwn` sentences) and reviewed with the code. The reading path is `reading-map.md`, then `architecture-map.md`, then `component-boundary.md`, then the component spec; `fgos authority locate` answers a question about one file.
+
+**Layout of the rendered pages (decided; the render code lands with the later plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`, so today's renders do not have it yet).** `architecture-map.md` puts the layerings side by side from `layers.yaml`, one section per layering: the heading is the question it answers, then a paragraph of meaning, a Mermaid diagram generated from the order of the values, each value with its meaning and two or three representative components (the first live rows carrying it, in model order), a "differs from" line, and the rules written as sentences. `component-boundary.md` is the component and contract ledger: components grouped by `stack`, one brief card per component (`summary`, what it does from `owns`, what it does not do from `mustNotOwn`, its layering values, the contracts it provides, a link to its spec), and the contract ledger moves there from `architecture-map.md`. Both pages are briefs; the detail lives in the specs. What this plan changes in the model is the `summary` field and its value on every row.
 
 ### Retired ledgers
 
@@ -204,7 +300,23 @@ With the establishment of Component Authority, previous disparate ownership ledg
 5. Business rules (RULs), platform foundation laws (L1–L10), and decision records remain outside the structural model; the model points to their locations.
 6. The proposal map `docs/platform/proposals/component-authority-boundary-map.md` was retired; its rows and contract matrix were carried into `packages/component-authority/model/` (evidence `plans/261121-2109-component-authority/reports/proposal-map-coverage.md`), last commit `e0d208e38`.
 
+7. A layering is one cut of the whole system with ordered values and its own rules; the word "layer" never stands alone. The model declares four: `hexagon`, `stack`, `orchestration-ring`, `domain-scope`.
+8. Layering values sit on the component row under the layering id; path departures sit in `exceptions`. The model has no separate exception store and no per-layering fields other than the layering id.
+9. The rule kinds `order-downward`, `isolation` and `port-wiring` are fixed in code; the model chooses one per layering by its `rules` and nothing interprets a free-form rule.
+10. A component is the unit of ownership and a module the unit of packaging; every module belongs to exactly one component.
+11. A port is declared on the contract index, never guessed from a file name; the declaring side is the provider. A component not yet split declares its departures as `exceptions` lines with a reason; there is no list of known violations and no baseline.
+12. A layering is one view on the same system and ranks every `live` or `designed` component; a word shared by two layerings means exactly the same, declared with `sameAs`, except `hexagon.domain` (`distinctFrom`).
+13. A component owns code under `coverage.roots`, a contract it provides, a door, or points to the plan or backlog row that will make it; a `retired` row is deleted and its id becomes an alias of the successor.
+14. Four owners, one job each: structure here, rules in ACE (pointing here, never the reverse), decision history in D-ADR records, documentation as renders only.
+
 ## 7. Lịch sử quyết định
+
+### Component authority khai bốn layering như dữ liệu, luật như code (CAS-D1 đến CAS-D26)
+
+- **Ngày**: 2026-11-27 (CAS-D25, CAS-D26: 2026-11-28)
+- **Nguồn**: [discussion ds-zfqskcns7j](../../../plans/discussions/ds-zfqskcns7j-component-authority-scope-and-levels/DISCUSSION.md) §4 CAS-D1 đến CAS-D26, §6; plan [261127-1247-component-authority-layerings](../../../plans/261127-1247-component-authority-layerings/plan.md)
+- **Nội dung**: Component là đơn vị sở hữu, module là đơn vị đóng gói, mỗi module thuộc đúng một component, kiểm qua `paths` và không thêm hàng module (CAS-D1). Chữ "layer" không đứng một mình; bốn layering có tên `hexagon`, `stack`, `orchestration-ring`, `domain-scope` (CAS-D2, CAS-D6), giữ chữ `domain` cho một hạng của `hexagon` (CAS-D3). Năm luật `hexagon` cùng hai loại port driving và driven, port do bên cần năng lực khai (CAS-D4). Component-authority giữ layering là dữ liệu trong mô hình, luật là ba loại cố định trong code, không có bộ thông dịch luật tổng quát (CAS-D5, RUL104). Mỗi layering lưu định nghĩa gồm `id`, `aliases`, `questions`, `meaning`, `granularity`, `distinctFrom`, `values`, `rules`, `source` (CAS-D8). Giá trị nằm trên hàng component theo tên layering, ngoại lệ dùng chung `exceptions`, `tierExceptions` bị xoá (CAS-D9); `hexagon` mặc định theo component cộng ngoại lệ theo path, port khai qua chỉ mục contract, phần chưa tách là nợ có tên (CAS-D10). Giá trị `stack` dạng `T<N>-<name>` (CAS-D7), `orchestration-ring` là layering riêng với `source: declared` (CAS-D11), `source` chỉ còn `declared` và `fromPaths` (CAS-D12), và T7/T8 đổi chỗ thành `T7-domain`, `T8-work` (CAS-D13). Không chọn danh sách hạng viết cứng vì nghĩa đã trôi khi mô hình lớn lên; không chọn một thứ tự duy nhất vì `hexagon` và `stack` vuông góc nhau.
+- **CAS-D14 đến CAS-D26** (cùng discussion, 2026-11-27 và 2026-11-28): `declare` đòi giá trị cho mọi layering `declared`, từ chối khi `orchestration-ring` đặt A trên B mà `stack` đặt A dưới B và nêu cả hai layering cùng cặp component; `locate` trả đủ bốn layering (CAS-D14). Layering là góc nhìn lên cùng một hệ thống và mỗi layering xếp được mọi component; `T8-work` đổi thành `T8-delivery`; cùng chữ ở hai layering phải cùng nghĩa, khai bằng `sameAs`, ngoại lệ duy nhất `hexagon.domain` mang `distinctFrom` (CAS-D15; phần định nghĩa, `T8-delivery` và `sameAs` thay các phần tương ứng của CAS-D11, CAS-D12, CAS-D13; phần giá trị ring và `fromLayering` của CAS-D15 bị CAS-D16 thay, `fromLayering` không quay lại và CAS-D12 vẫn đứng). `orchestration-ring` dùng tên vai gốc `surface`, `orchestrator`, `launcher`, `router`, `driver`, `dispatcher`, `none`, `source: declared`, gọi tắt xuống được phép, kết quả đi ngược là giá trị trả về hoặc callback qua port (CAS-D16, thay phần ring của CAS-D11 và CAS-D15). Gộp `source` vào `paths`, phủ theo `coverage.roots` khai trong mô hình, bộ đọc cạnh theo ngôn ngữ sau một port (CAS-D17). `orchestrator` chọn việc và trông việc đang chạy, `T4-supervisor` đổi thành `T4-agent-runtime` (CAS-D18). Layering chỉ áp cho hàng `live` hoặc `designed`, trạng thái kiểm bằng code thật, tám hàng vướng được xếp (CAS-D19). Component phải sở hữu ít nhất một thứ (CAS-D20), hàng `retired` bị xoá và id cũ vào `aliases` của kế nhiệm, thêm component `host-runtime` (CAS-D21). `team-cognition-engine` retire, `work-driver` gộp vào `runner` (thay các phần `work-driver` của CAS-D15 và CAS-D19), `MODEL_DIR` thành backlog row riêng (CAS-D22). Bước A đo ở chế độ báo cáo trước khi chặn và không refactor code (CAS-D23); bước B là `fgos authority check`, chưa xây (CAS-D24). Bốn chủ, mỗi việc một chủ, bỏ `decision-kinds.yaml`, thêm trường `decisions`, scope ADR là id component, bỏ vế decision kind khỏi CAS-D20 (CAS-D25, thay phần decision kind của CAS-D20). `architecture-map.md` và `component-boundary.md` là bản render có đầu viết tay ngắn, trường `summary` viết một lần lúc declare, render không viết văn (CAS-D26). Phần xoá decision kind (CAS-D25) và bố cục render các layering (CAS-D26 (2)) được viết ở đây như đã quyết, còn mã chạy do plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`; plan [261127-1247-component-authority-layerings](../../../plans/261127-1247-component-authority-layerings/plan.md) làm phần còn lại gồm trường `summary`.
 
 ### Cập nhật component qua cửa `declare` duy nhất
 
