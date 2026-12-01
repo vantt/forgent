@@ -1,0 +1,22 @@
+{
+  "id": "fixture-trace",
+  "checks": [
+    {
+      "id": "routing-trace",
+      "kind": "trace",
+      "params": {
+        "mustCall": ["fgos-routing"],
+        "mustNotCall": ["legacy-router"],
+        "writesWithin": ["plans/**"]
+      },
+      "required": true,
+      "severity": "high",
+      "hardGate": true
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "fail",
+    "onMissingEvidence": "inconclusive"
+  }
+}

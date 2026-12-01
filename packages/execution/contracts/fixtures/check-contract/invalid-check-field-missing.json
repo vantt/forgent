@@ -1,0 +1,19 @@
+{
+  "id": "missing-required-contract",
+  "checks": [
+    {
+      "id": "missing-required",
+      "kind": "human",
+      "params": {
+        "question": "Should this pass?"
+      },
+      "severity": "medium",
+      "hardGate": false
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "escalate",
+    "onMissingEvidence": "inconclusive"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "fixture-human",
+  "checks": [
+    {
+      "id": "owner-signoff",
+      "kind": "human",
+      "params": {
+        "question": "Approve breaking schema migration?"
+      },
+      "required": true,
+      "severity": "critical",
+      "hardGate": true
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "escalate",
+    "onMissingEvidence": "inconclusive"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "fixture-command",
+  "checks": [
+    {
+      "id": "cargo-unit-check",
+      "kind": "command",
+      "params": {
+        "run": ["cargo", "test", "-p", "fgos-execution", "--lib"],
+        "timeoutMs": 60000,
+        "verdictJson": false
+      },
+      "required": true,
+      "severity": "high",
+      "hardGate": true
+    }
+  ],
+  "policy": {
+    "repairRounds": 1,
+    "onExhausted": "fail",
+    "onMissingEvidence": "inconclusive"
+  }
+}

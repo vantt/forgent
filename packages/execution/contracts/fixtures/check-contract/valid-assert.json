@@ -1,0 +1,24 @@
+{
+  "id": "fixture-assert",
+  "checks": [
+    {
+      "id": "result-json-outcome",
+      "kind": "assert",
+      "params": {
+        "artifact": "outbox/result-1.json",
+        "jsonPath": {
+          "path": "$.status",
+          "equals": "done"
+        }
+      },
+      "required": true,
+      "severity": "critical",
+      "hardGate": true
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "escalate",
+    "onMissingEvidence": "inconclusive"
+  }
+}

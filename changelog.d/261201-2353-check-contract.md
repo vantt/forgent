@@ -1,0 +1,1 @@
+- Added: declared check contract (`packages/execution/contracts/check-contract.v1.json`) and eval suite (`packages/execution/contracts/eval-suite.v1.json`) schemas, three-source loader and preregistration `freeze_digest` in `fgos-execution::check_contract`, golden fixtures, and authority contract declarations (`execution/check-contract.v1`, `execution/eval-suite.v1`).

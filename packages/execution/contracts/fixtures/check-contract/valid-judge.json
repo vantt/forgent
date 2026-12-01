@@ -1,0 +1,27 @@
+{
+  "id": "fixture-judge",
+  "checks": [
+    {
+      "id": "rubric-review",
+      "kind": "judge",
+      "params": {
+        "rubric": [
+          "decision-clarity",
+          {
+            "id": "evidence-discipline",
+            "criterion": "Every claim cites an observed tool output."
+          }
+        ],
+        "allowUnknown": true
+      },
+      "required": false,
+      "severity": "low",
+      "hardGate": false
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "escalate",
+    "onMissingEvidence": "inconclusive"
+  }
+}

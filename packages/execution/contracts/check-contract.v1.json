@@ -1,0 +1,252 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "execution/check-contract.v1",
+  "title": "Execution Check Contract v1",
+  "description": "Declared list of typed checks (command, assert, trace, state, judge, human) and failure policy, plus the four-state check verdict shape. Check contracts load from embedded sources, release payload (core/**/checks/*.json, domains/**/checks/*.json), and project (.fgos/checks/*.json), or inline inside an eval suite case. Contents are untrusted input and are never interpolated into a shell string.",
+  "type": "object",
+  "required": ["checks", "policy"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique check contract identifier; required for standalone contract files across the three sources, optional when embedded inline in an eval suite case."
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/check" }
+    },
+    "policy": { "$ref": "#/definitions/policy" }
+  },
+  "definitions": {
+    "severity": {
+      "type": "string",
+      "enum": ["low", "medium", "high", "critical"]
+    },
+    "policy": {
+      "type": "object",
+      "required": ["repairRounds", "onExhausted", "onMissingEvidence"],
+      "properties": {
+        "repairRounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "onExhausted": {
+          "type": "string",
+          "enum": ["escalate", "fail"]
+        },
+        "onMissingEvidence": {
+          "type": "string",
+          "const": "inconclusive"
+        }
+      }
+    },
+    "commandRun": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      ]
+    },
+    "jsonPathSpec": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "equals": {},
+            "exists": { "type": "boolean" },
+            "matches": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "assertionTarget": {
+      "oneOf": [
+        {
+          "required": ["schema"],
+          "not": { "anyOf": [{ "required": ["regex"] }, { "required": ["jsonPath"] }] }
+        },
+        {
+          "required": ["regex"],
+          "not": { "anyOf": [{ "required": ["schema"] }, { "required": ["jsonPath"] }] }
+        },
+        {
+          "required": ["jsonPath"],
+          "not": { "anyOf": [{ "required": ["schema"] }, { "required": ["regex"] }] }
+        }
+      ]
+    },
+    "commandParams": {
+      "type": "object",
+      "required": ["run", "timeoutMs"],
+      "properties": {
+        "run": { "$ref": "#/definitions/commandRun" },
+        "timeoutMs": { "type": "integer", "minimum": 1 },
+        "verdictJson": { "type": "boolean" }
+      }
+    },
+    "assertParams": {
+      "type": "object",
+      "required": ["artifact"],
+      "properties": {
+        "artifact": { "type": "string", "minLength": 1 },
+        "schema": { "type": ["object", "string"] },
+        "regex": { "type": "string", "minLength": 1 },
+        "jsonPath": { "$ref": "#/definitions/jsonPathSpec" }
+      },
+      "allOf": [{ "$ref": "#/definitions/assertionTarget" }]
+    },
+    "traceParams": {
+      "type": "object",
+      "properties": {
+        "mustCall": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "mustNotCall": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "writesWithin": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "anyOf": [
+        { "required": ["mustCall"] },
+        { "required": ["mustNotCall"] },
+        { "required": ["writesWithin"] }
+      ]
+    },
+    "stateParams": {
+      "type": "object",
+      "required": ["adapter", "assertion"],
+      "properties": {
+        "adapter": {
+          "oneOf": [
+            { "$ref": "#/definitions/commandRun" },
+            {
+              "type": "object",
+              "required": ["run"],
+              "properties": {
+                "run": { "$ref": "#/definitions/commandRun" },
+                "timeoutMs": { "type": "integer", "minimum": 1 }
+              }
+            }
+          ]
+        },
+        "timeoutMs": { "type": "integer", "minimum": 1 },
+        "assertion": {
+          "type": "object",
+          "properties": {
+            "schema": { "type": ["object", "string"] },
+            "regex": { "type": "string", "minLength": 1 },
+            "jsonPath": { "$ref": "#/definitions/jsonPathSpec" }
+          },
+          "allOf": [{ "$ref": "#/definitions/assertionTarget" }]
+        }
+      }
+    },
+    "judgeParams": {
+      "type": "object",
+      "required": ["rubric", "allowUnknown"],
+      "properties": {
+        "rubric": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              { "type": "object", "minProperties": 1 }
+            ]
+          }
+        },
+        "allowUnknown": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "humanParams": {
+      "type": "object",
+      "required": ["question"],
+      "properties": {
+        "question": { "type": "string", "minLength": 1 }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "kind", "params", "required", "severity", "hardGate"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["command", "assert", "trace", "state", "judge", "human"]
+        },
+        "params": { "type": "object" },
+        "required": { "type": "boolean" },
+        "severity": { "$ref": "#/definitions/severity" },
+        "hardGate": { "type": "boolean" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "command" } }, "required": ["kind"] },
+          "then": { "properties": { "params": { "$ref": "#/definitions/commandParams" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "assert" } }, "required": ["kind"] },
+          "then": { "properties": { "params": { "$ref": "#/definitions/assertParams" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "trace" } }, "required": ["kind"] },
+          "then": { "properties": { "params": { "$ref": "#/definitions/traceParams" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "state" } }, "required": ["kind"] },
+          "then": { "properties": { "params": { "$ref": "#/definitions/stateParams" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "judge" } }, "required": ["kind"] },
+          "then": { "properties": { "params": { "$ref": "#/definitions/judgeParams" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "human" } }, "required": ["kind"] },
+          "then": { "properties": { "params": { "$ref": "#/definitions/humanParams" } } }
+        }
+      ]
+    },
+    "verdict": {
+      "type": "object",
+      "description": "Four-state verdict returned per check. A required check whose verdict is inconclusive or an unknown outcome is never a pass.",
+      "required": ["verdict", "expected", "observed", "evidence", "severity", "hint"],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "enum": ["pass", "fail", "inconclusive", "not-applicable"]
+        },
+        "expected": {},
+        "observed": {},
+        "evidence": {},
+        "severity": { "$ref": "#/definitions/severity" },
+        "hint": { "type": ["string", "null"] },
+        "reason": { "type": "string", "minLength": 1 }
+      },
+      "if": {
+        "properties": { "verdict": { "const": "not-applicable" } },
+        "required": ["verdict"]
+      },
+      "then": {
+        "required": ["reason"],
+        "properties": {
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "id": "duplicate-check-id-contract",
+  "checks": [
+    {
+      "id": "same-id",
+      "kind": "human",
+      "params": {
+        "question": "First question?"
+      },
+      "required": true,
+      "severity": "low",
+      "hardGate": false
+    },
+    {
+      "id": "same-id",
+      "kind": "human",
+      "params": {
+        "question": "Second question?"
+      },
+      "required": true,
+      "severity": "low",
+      "hardGate": false
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "fail",
+    "onMissingEvidence": "inconclusive"
+  }
+}

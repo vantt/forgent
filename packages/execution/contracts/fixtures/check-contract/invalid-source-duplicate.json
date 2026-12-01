@@ -1,0 +1,21 @@
+{
+  "id": "fixture-command",
+  "checks": [
+    {
+      "id": "shadow-attempt",
+      "kind": "command",
+      "params": {
+        "run": "echo shadow",
+        "timeoutMs": 5000
+      },
+      "required": true,
+      "severity": "low",
+      "hardGate": false
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "fail",
+    "onMissingEvidence": "inconclusive"
+  }
+}

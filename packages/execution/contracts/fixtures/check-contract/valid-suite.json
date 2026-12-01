@@ -1,0 +1,44 @@
+{
+  "id": "fixture-suite",
+  "kind": "regression",
+  "subjects": [
+    "core/skills/fgos-routing/**"
+  ],
+  "k": 3,
+  "passK": 1.0,
+  "cases": [
+    {
+      "id": "case-referenced-command",
+      "prompt": "Route an open coding item through the pull door.",
+      "fixture": "core/eval/fixtures/basic",
+      "shouldTrigger": true,
+      "contract": "fixture-command",
+      "hardGate": true
+    },
+    {
+      "id": "case-negative-trigger",
+      "prompt": "Answer a general syntax question without routing.",
+      "shouldTrigger": false,
+      "contract": {
+        "checks": [
+          {
+            "id": "must-not-route",
+            "kind": "trace",
+            "params": {
+              "mustNotCall": ["fgos-routing"]
+            },
+            "required": true,
+            "severity": "high",
+            "hardGate": true
+          }
+        ],
+        "policy": {
+          "repairRounds": 0,
+          "onExhausted": "fail",
+          "onMissingEvidence": "inconclusive"
+        }
+      },
+      "hardGate": true
+    }
+  ]
+}

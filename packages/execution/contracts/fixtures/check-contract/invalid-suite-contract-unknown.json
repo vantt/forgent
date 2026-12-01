@@ -1,0 +1,15 @@
+{
+  "id": "unknown-contract-suite",
+  "kind": "regression",
+  "subjects": ["core/skills/fgos-routing/**"],
+  "k": 3,
+  "passK": 1.0,
+  "cases": [
+    {
+      "id": "case-missing-contract",
+      "prompt": "Check nonexistent contract.",
+      "contract": "does-not-exist",
+      "hardGate": true
+    }
+  ]
+}

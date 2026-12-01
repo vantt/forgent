@@ -1,0 +1,18 @@
+{
+  "id": "invalid-kind-contract",
+  "checks": [
+    {
+      "id": "bad-kind",
+      "kind": "regex-magic",
+      "params": {},
+      "required": true,
+      "severity": "high",
+      "hardGate": false
+    }
+  ],
+  "policy": {
+    "repairRounds": 0,
+    "onExhausted": "fail",
+    "onMissingEvidence": "inconclusive"
+  }
+}

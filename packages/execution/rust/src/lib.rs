@@ -20,6 +20,7 @@ pub mod assignment_layout;
 pub mod bind;
 pub mod capability_resolve;
 pub mod case_paths;
+pub mod check_contract;
 pub mod checks;
 pub mod custody;
 pub mod decide;

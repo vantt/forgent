@@ -1854,3 +1854,33 @@
   path: packages/supervision/contracts/scheduling-record.v1.json
   evidence: []
   status: live
+- id: execution/check-contract.v1
+  canonical: execution/check-contract.v1
+  aliases:
+    - check-contract
+  meaning: Declared list of typed checks (command, assert, trace, state, judge, human), failure policy, and four-state check verdicts loaded from embedded, payload, and project sources.
+  provider: execution-core
+  consumers:
+    - workflow
+    - observe
+  path: packages/execution/contracts/check-contract.v1.json
+  evidence:
+    - packages/execution/contracts/check-contract.v1.json
+    - packages/execution/contracts/fixtures/check-contract/**
+    - packages/execution/rust/tests/check_contract.rs
+  status: live
+- id: execution/eval-suite.v1
+  canonical: execution/eval-suite.v1
+  aliases:
+    - eval-suite
+  meaning: Declared evaluation suite of cases x k trials, subject globs, passK threshold, and preregistration freeze digest loaded from embedded, payload, and project sources.
+  provider: execution-core
+  consumers:
+    - workflow
+    - observe
+  path: packages/execution/contracts/eval-suite.v1.json
+  evidence:
+    - packages/execution/contracts/eval-suite.v1.json
+    - packages/execution/contracts/fixtures/check-contract/valid-suite.json
+    - packages/execution/rust/tests/check_contract.rs
+  status: live

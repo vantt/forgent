@@ -1,0 +1,29 @@
+{
+  "id": "fixture-state",
+  "checks": [
+    {
+      "id": "state-adapter-check",
+      "kind": "state",
+      "params": {
+        "adapter": {
+          "run": ["node", "scripts/state-probe.mjs"],
+          "timeoutMs": 5000
+        },
+        "assertion": {
+          "jsonPath": {
+            "path": "$.settled",
+            "equals": true
+          }
+        }
+      },
+      "required": true,
+      "severity": "medium",
+      "hardGate": false
+    }
+  ],
+  "policy": {
+    "repairRounds": 2,
+    "onExhausted": "escalate",
+    "onMissingEvidence": "inconclusive"
+  }
+}

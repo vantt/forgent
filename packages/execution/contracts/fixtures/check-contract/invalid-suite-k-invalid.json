@@ -1,0 +1,15 @@
+{
+  "id": "invalid-k-suite",
+  "kind": "capability",
+  "subjects": ["core/skills/fgos-routing/**"],
+  "k": 0,
+  "passK": 0.5,
+  "cases": [
+    {
+      "id": "case-one",
+      "prompt": "Run routing.",
+      "contract": "fixture-command",
+      "hardGate": false
+    }
+  ]
+}
