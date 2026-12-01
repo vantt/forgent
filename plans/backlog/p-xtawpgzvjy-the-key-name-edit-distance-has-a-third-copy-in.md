@@ -3,7 +3,7 @@ id: p-xtawpgzvjy
 title: The key-name edit distance has a third copy in the config schema
 status: proposed
 priority: P2
-area: packaging-distribution
+area: config
 created: 2026-11-21
 ---
 

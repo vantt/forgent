@@ -3,7 +3,7 @@ id: p-3ffeqh36dh
 title: A code:review run whose agent exited cleanly with a valid result is settled as an infrastructure failure (runner, priority medium)
 status: proposed
 priority: P2
-area: runner
+area: execution-core
 created: 2026-11-18
 ---
 

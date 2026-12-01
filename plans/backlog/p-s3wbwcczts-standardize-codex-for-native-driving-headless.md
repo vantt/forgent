@@ -3,7 +3,7 @@ id: p-s3wbwcczts
 title: "Standardize codex for native driving: headless codex seats hang on the 'Hooks need review' dialog (runner, priority high; owner order 2026-11-17: openai through pi first, then codex)"
 status: proposed
 priority: P1
-area: runner
+area: agent-protocol
 created: 2026-11-17
 ---
 

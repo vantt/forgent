@@ -3,7 +3,7 @@ id: p-5pdhc3hexl
 title: "Supervision land tests install a git shim through process-wide PATH because the git driver caches the git program in a OnceLock (tests, debt)"
 status: proposed
 priority: P3
-area: tests
+area: git
 created: 2026-11-29
 ---
 

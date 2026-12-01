@@ -3,7 +3,7 @@ id: p-msgissf743
 title: Tests leave their temp dirs in /tmp (tests, priority medium)
 status: proposed
 priority: P2
-area: tests
+area: unplaced
 created: 2026-11-19
 ---
 

@@ -3,7 +3,7 @@ id: p-irt4weqipe
 title: "Mailbox is re-tested without the Node agent hook table once component-authority-doors deletes it, and fixed if it is unstable (mailbox, priority P2; owner decision 2026-11-23)"
 status: proposed
 priority: P2
-area: mailbox
+area: agent-mailbox
 created: 2026-11-23
 ---
 

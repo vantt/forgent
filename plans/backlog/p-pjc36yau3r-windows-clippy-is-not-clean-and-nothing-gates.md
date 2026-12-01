@@ -3,7 +3,7 @@ id: p-pjc36yau3r
 title: Windows clippy is not clean and nothing gates it (CI, priority low)
 status: proposed
 priority: P3
-area: platform-foundations
+area: process
 created: 2026-11-21
 ---
 

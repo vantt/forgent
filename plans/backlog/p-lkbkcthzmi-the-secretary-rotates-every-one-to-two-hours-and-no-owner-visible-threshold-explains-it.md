@@ -3,7 +3,7 @@ id: p-lkbkcthzmi
 title: "The secretary session rotates every one to two hours and no owner-visible threshold explains it (session rotation, priority medium; source: owner via Miu, 2026-11-23)"
 status: proposed
 priority: P2
-area: session rotation
+area: session-host
 created: 2026-11-23
 ---
 

@@ -3,7 +3,7 @@ id: p-o2wgf5g52o
 title: The non-glibc spawn path still closes inherited descriptors from a parent-side snapshot (Process, priority low)
 status: proposed
 priority: P3
-area: platform-foundations
+area: process
 created: 2026-11-14
 ---
 

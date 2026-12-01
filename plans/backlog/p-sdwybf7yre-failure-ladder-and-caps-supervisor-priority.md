@@ -3,7 +3,7 @@ id: p-sdwybf7yre
 title: "Failure ladder and caps (supervisor, priority medium; source: supervisor-review §7 T4)"
 status: proposed
 priority: P2
-area: supervisor
+area: supervision
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-xz3rns7o52
 title: "Backlog-to-ready pipeline as an independent, domain-agnostic workflow for portfolio backlog rows (supervision/work; source: owner via shaper of ds-ipvis4jkpc, 2026-11-26)"
 status: proposed
 priority: P1
-area: work
+area: workflow
 created: 2026-11-26
 ---
 

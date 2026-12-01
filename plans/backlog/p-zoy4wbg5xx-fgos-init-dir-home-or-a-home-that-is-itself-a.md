@@ -3,7 +3,7 @@ id: p-zoy4wbg5xx
 title: "`fgos init --dir $HOME`, or a HOME that is itself a Git repository, creates `$HOME/.fgos` (init, priority low; needs the owner's decision)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: packaging-distribution
 created: 2026-11-21
 ---
 

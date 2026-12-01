@@ -3,7 +3,7 @@ id: p-oimxdmixfn
 title: "Nothing checks a model id against what its transport serves, so a stale standard id fails only at probe time (runner, priority medium; source: `plans/261117-1435-solo-driving-trial/reports/measures-template.md` (phase 1 baseline))"
 status: proposed
 priority: P2
-area: runner
+area: executor-model
 created: 2026-11-17
 ---
 

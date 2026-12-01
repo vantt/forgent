@@ -3,7 +3,7 @@ id: p-uys2d2jgrm
 title: A raced Git config read reaches the host's events child as message text, not a typed cause (Git and Event Store, priority low; needs OPC review, routed to OPC)
 status: proposed
 priority: P3
-area: platform-foundations
+area: event-store
 created: 2026-11-21
 ---
 

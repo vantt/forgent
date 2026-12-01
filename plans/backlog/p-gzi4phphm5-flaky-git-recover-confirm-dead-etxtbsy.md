@@ -3,7 +3,7 @@ id: p-gzi4phphm5
 title: "Test git_recover_confirm_dead fails with ETXTBSY under load (testing, priority P2; source: plan 261128-0942 closing report, 2026-11-28)"
 status: proposed
 priority: P2
-area: testing
+area: unplaced
 created: 2026-11-29
 ---
 

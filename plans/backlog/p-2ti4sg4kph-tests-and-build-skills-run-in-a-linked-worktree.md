@@ -3,7 +3,7 @@ id: p-2ti4sg4kph
 title: "Tests and `build:skills` run in a linked worktree silently skip every projection under `.fgos` (tests, git, priority medium; source: shaper report on `p-vxmrnkpykj`, 2026-11-19)"
 status: proposed
 priority: P2
-area: tests
+area: unplaced
 created: 2026-11-19
 ---
 

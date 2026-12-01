@@ -3,7 +3,7 @@ id: p-7eb9e65b
 title: fgOS and AgentKit (`ak`) overwrite each other's registrations
 status: proposed
 priority: P3
-area: general
+area: packaging-distribution
 created: 2026-10-16
 ---
 

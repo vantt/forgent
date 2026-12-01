@@ -3,7 +3,7 @@ id: p-jfa2jsuhil
 title: "The standing order to finish November work first is part of the always-loaded product priority rule"
 status: proposed
 priority: P1
-area: supervision
+area: unplaced
 created: 2026-11-30
 ---
 

@@ -3,7 +3,7 @@ id: p-lqjyc7umub
 title: "Semantic runner-config refusals carry no `config-*` code except retired pattern keys, so the dispatch hook allows a call the config refuses (runner/dispatch, priority medium; needs an owner decision before work; source: `plans/261115-2328-execution-read-door/reports/phase-261117-1351-erd-p01-executor-model.md`, backlog candidate 1)"
 status: proposed
 priority: P2
-area: runner-dispatch
+area: execution-core
 created: 2026-11-21
 ---
 

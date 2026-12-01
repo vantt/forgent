@@ -3,7 +3,7 @@ id: STR81
 title: Kiểm tra lệch giữa đầu-mô-tả (frontmatter) và log cho `enduser-docs-index`
 status: proposed
 priority: P2
-area: general
+area: enduser-docs-index
 created: 2026-07-22
 ---
 

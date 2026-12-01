@@ -3,7 +3,7 @@ id: p-r3qqgwtcai
 title: "Merge queue with independent review (supervisor, priority medium; source: supervisor-review §7 T3, §6 steps 2-7)"
 status: proposed
 priority: P2
-area: supervisor
+area: supervision
 created: 2026-11-21
 ---
 

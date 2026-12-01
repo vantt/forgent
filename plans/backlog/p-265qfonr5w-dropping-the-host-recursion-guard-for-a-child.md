@@ -3,7 +3,7 @@ id: p-265qfonr5w
 title: Dropping the host recursion guard for a child that calls `fgos` itself is hand-written in six places (one-door, priority low; needs OPC review, owner HARDEN or one-door-debt)
 status: proposed
 priority: P3
-area: platform-foundations
+area: unplaced
 created: 2026-11-21
 ---
 

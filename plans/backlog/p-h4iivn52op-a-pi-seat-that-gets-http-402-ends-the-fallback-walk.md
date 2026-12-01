@@ -3,7 +3,7 @@ id: p-h4iivn52op
 title: "A pi seat that gets HTTP 402 (OpenRouter out of credits) exits 0 with no report, so the fallback walk stops there instead of trying the next executor (runner, priority P1; source: supervisor wake, 2026-11-28)"
 status: proposed
 priority: P1
-area: runner
+area: run-result
 created: 2026-11-28
 ---
 

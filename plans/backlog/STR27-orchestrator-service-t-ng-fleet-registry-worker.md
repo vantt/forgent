@@ -3,7 +3,7 @@ id: STR27
 title: "Orchestrator service tầng fleet: registry worker + heartbeat + push assignment + lease/liveness + ca"
 status: proposed
 priority: P2
-area: general
+area: unplaced
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-99592f2a
 title: anti-loop suy ra co-nguoi-can-thiep tu su-kien-mang-vai-nguoi, va dai dien do suy thoai dan
 status: proposed
 priority: P2
-area: str46-io-contract
+area: unplaced
 created: 2026-11-21
 ---
 

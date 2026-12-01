@@ -3,7 +3,7 @@ id: p-nxr47yacrc
 title: Show the sender's role in the mailbox frame (mailbox, priority medium)
 status: proposed
 priority: P2
-area: mailbox
+area: agent-mailbox
 created: 2026-11-21
 ---
 

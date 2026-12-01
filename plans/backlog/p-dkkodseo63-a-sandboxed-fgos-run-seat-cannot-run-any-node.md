@@ -3,7 +3,7 @@ id: p-dkkodseo63
 title: "A sandboxed `fgos run` seat cannot run any Node test, so a solo seat cannot verify Node work (runner, priority high; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)"
 status: proposed
 priority: P1
-area: runner
+area: agent-confinement
 created: 2026-11-17
 ---
 

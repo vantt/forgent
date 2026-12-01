@@ -3,7 +3,7 @@ id: p-qqcf5lqqtn
 title: "`fgos doctor --fix` can install a persistent mailbox sync timer that runs a binary taken from the project tree"
 status: proposed
 priority: P2
-area: agent-mailbox
+area: packaging-distribution
 created: 2026-11-21
 ---
 

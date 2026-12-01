@@ -3,7 +3,7 @@ id: p-slv7twfhtz
 title: "`node scripts/project-agents.mjs` refuses the whole run when one unstamped file sits in its output directory (agent projection, priority low-to-medium: a normal-entry-point gap with a known workaround, but it blocks every regeneration until fixed)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: unplaced
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-ufct7fpugf
 title: "One decision component for fixed-option System One judgments: decide(kind, options, state) with pluggable adapters (core/platform; source: owner via the agent-start-door shaper, 2026-11-22 17:30)"
 status: proposed
 priority: P2
-area: core
+area: unplaced
 created: 2026-11-22
 ---
 

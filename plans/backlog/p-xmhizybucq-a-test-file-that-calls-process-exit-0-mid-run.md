@@ -3,7 +3,7 @@ id: p-xmhizybucq
 title: A test file that calls `process.exit(0)` mid-run reports one passing case, and its remaining tests vanish without a failure (tests, priority medium)
 status: proposed
 priority: P2
-area: platform-foundations
+area: unplaced
 created: 2026-11-15
 ---
 

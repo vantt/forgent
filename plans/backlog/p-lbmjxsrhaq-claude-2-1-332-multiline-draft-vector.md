@@ -3,7 +3,7 @@ id: p-lbmjxsrhaq
 title: "No claude 2.1.332 test vector for a multi-line draft cut off with an ellipsis (testing, priority P3; source: plan 261128-0942 closing report, 2026-11-28)"
 status: proposed
 priority: P3
-area: testing
+area: agent-protocol
 created: 2026-11-29
 ---
 

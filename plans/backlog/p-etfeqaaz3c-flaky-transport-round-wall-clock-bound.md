@@ -3,7 +3,7 @@ id: p-etfeqaaz3c
 title: "Test transport_round fails a wall-clock bound under load (testing, priority P2; source: plan 261128-0942 closing report, 2026-11-28)"
 status: proposed
 priority: P2
-area: testing
+area: execution-core
 created: 2026-11-29
 ---
 

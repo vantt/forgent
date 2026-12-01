@@ -3,7 +3,7 @@ id: p-qkrdwo5xj6
 title: The nightly mutation workflow (`selector-nightly`, job "Nightly Fault Injection and Coverage") has failed at its "Run mutation tests" step every night since 2026-11-11 (CI, priority medium)
 status: proposed
 priority: P2
-area: platform-foundations
+area: unplaced
 created: 2026-11-11
 ---
 

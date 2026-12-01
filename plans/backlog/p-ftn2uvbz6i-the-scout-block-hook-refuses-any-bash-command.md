@@ -3,7 +3,7 @@ id: p-ftn2uvbz6i
 title: "The scout-block hook refuses any Bash command that contains the word \"target\" (security, priority low; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)"
 status: proposed
 priority: P3
-area: security
+area: unplaced
 created: 2026-11-17
 ---
 

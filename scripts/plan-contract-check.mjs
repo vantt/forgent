@@ -30,6 +30,8 @@ export const BACKLOG_SOURCE_REQUIRED_FROM = '2026-11-22';
 export const AUTHORITY_MAP_REQUIRED_FROM = '2026-11-24';
 /** A plan created on or after this date must carry the Unattended run section to be `ready`. */
 export const UNATTENDED_RUN_REQUIRED_FROM = '2026-11-28';
+/** A plan created on or after this date carries a footprint at every status, not only when `ready` or `running`. */
+export const FOOTPRINT_REQUIRED_FROM = '2026-12-01';
 // The plan vocabulary has one source, shared with the Rust portfolio reader and the head-name resolver.
 const VOCABULARY = JSON.parse(fs.readFileSync(new URL('../packages/supervision/contracts/plan-vocabulary.v1.json', import.meta.url), 'utf8'));
 export const STATUSES = VOCABULARY.statuses;
@@ -467,8 +469,14 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   if (meta.lead !== undefined && !(typeof meta.lead === 'string' && LEAD_ROLE.test(meta.lead))) errors.push('lead must be an Identity role such as lead:S6A or head:lead-<handle>-<plan>');
   const hostWellFormed = typeof meta.host === 'string' && MACHINE_ID.test(meta.host);
   if (meta.host !== undefined && !hostWellFormed) errors.push('host must be an Identity machine id (2-63 characters of a-z, 0-9 and -)');
+  const footprintAtEveryStatus = typeof meta.created === 'string' && meta.created >= FOOTPRINT_REQUIRED_FROM;
+  const footprintMissing = !Array.isArray(meta.footprint) || meta.footprint.length === 0;
+  if (footprintAtEveryStatus && footprintMissing) {
+    errors.push(`footprint is required at every status for a plan created on or after ${FOOTPRINT_REQUIRED_FROM}`);
+  } else if ((meta.status === 'ready' || meta.status === 'running') && footprintMissing) {
+    errors.push(`footprint is required when status is ${meta.status}`);
+  }
   if (meta.status === 'ready' || meta.status === 'running') {
-    if (!Array.isArray(meta.footprint) || meta.footprint.length === 0) errors.push(`footprint is required when status is ${meta.status}`);
     if (meta.base === undefined) errors.push(`base is required when status is ${meta.status}`);
   }
   if (meta.status === 'running' && meta.lead === undefined) {

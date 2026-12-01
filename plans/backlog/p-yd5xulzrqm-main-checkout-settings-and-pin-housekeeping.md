@@ -3,7 +3,7 @@ id: p-yd5xulzrqm
 title: "Main checkout housekeeping: move the permissions.allow block of tracked .claude/settings.json into ignored settings.local.json, then restore .fgos/distribution.json to main's version (owner, housekeeping)"
 status: proposed
 priority: P2
-area: main-checkout
+area: unplaced
 created: 2026-11-29
 ---
 

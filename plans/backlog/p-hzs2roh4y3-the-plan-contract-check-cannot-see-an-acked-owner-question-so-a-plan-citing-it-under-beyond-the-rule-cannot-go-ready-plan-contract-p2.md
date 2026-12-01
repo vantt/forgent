@@ -3,7 +3,7 @@ id: p-hzs2roh4y3
 title: The plan contract check cannot see an acked owner question, so a plan citing it under Beyond the rule cannot go ready (plan-contract, P2)
 status: proposed
 priority: P2
-area: plan-contract
+area: unplaced
 created: 2026-12-01
 createdBy: planner:fgos-qx7x@fg-server2
 ---

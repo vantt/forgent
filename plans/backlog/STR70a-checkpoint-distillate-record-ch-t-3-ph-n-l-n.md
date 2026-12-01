@@ -3,7 +3,7 @@ id: STR70a
 title: Checkpoint distillate + record chốt 3-phần lên gate (fgOS core, KHÔNG bị chặn)
 status: proposed
 priority: P2
-area: general
+area: work-state
 created: 2026-07-21
 ---
 

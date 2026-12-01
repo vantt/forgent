@@ -3,7 +3,7 @@ id: p-7bpw76lws4
 title: "A release still rewrites the pin: the recipe's apply is bare fgctl upgrade, so .fgos/distribution.json can move to a new tag after fgos release run; doctor fix text still says commit the moved pin (distribution, debt)"
 status: proposed
 priority: P2
-area: distribution
+area: packaging-distribution
 created: 2026-11-29
 ---
 

@@ -3,7 +3,7 @@ id: p-vub24ygqlv
 title: "An agy worker dies when its output reaches the 10 MB limit and the Unit fails without a usable result (execution, P1; source: owner order, 2026-11-30)"
 status: proposed
 priority: P1
-area: execution
+area: execution-core
 created: 2026-11-30
 ---
 

@@ -3,7 +3,7 @@ id: p-or42hivv6m
 title: "The claude worker (claude-cli-bwrap) is refused cargo and node, so claude units cannot build or test (runner, priority medium; source: lead:SUPERVISOR, 2026-11-23)"
 status: proposed
 priority: P2
-area: runner
+area: agent-confinement
 created: 2026-11-23
 ---
 

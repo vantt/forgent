@@ -3,7 +3,7 @@ id: p-yrhsr6wf7v
 title: "Render the fixed part of each agent start context to a digest-named file and inject it at start; long situational rules load by path (context engine, priority P1; source: owner via Miu, 2026-11-27 23:2x)"
 status: proposed
 priority: P1
-area: context-engine
+area: agent-start-context
 created: 2026-11-27
 ---
 

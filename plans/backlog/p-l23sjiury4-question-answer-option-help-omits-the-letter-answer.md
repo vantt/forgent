@@ -3,7 +3,7 @@ id: p-l23sjiury4
 title: "`fgos questions answer --option` help still says label only; it does not mention the letter answer A-D (cli, priority low; source: closing report of plan 261122-1950)"
 status: proposed
 priority: P3
-area: cli
+area: host-surface
 created: 2026-11-28
 ---
 

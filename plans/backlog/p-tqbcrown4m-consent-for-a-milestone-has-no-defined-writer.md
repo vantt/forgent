@@ -3,7 +3,7 @@ id: p-tqbcrown4m
 title: Consent for a milestone has no defined writer, subject or digest rule
 status: proposed
 priority: P3
-area: collaboration-degree-part-b
+area: workflow
 created: 2026-10-24
 ---
 

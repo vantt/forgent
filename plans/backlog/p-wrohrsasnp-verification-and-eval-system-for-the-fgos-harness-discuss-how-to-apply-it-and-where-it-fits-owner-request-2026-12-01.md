@@ -3,7 +3,7 @@ id: p-wrohrsasnp
 title: "Verification and eval system for the fgOS harness: discuss how to apply it and where it fits (owner request 2026-12-01)"
 status: proposed
 priority: P2
-area: platform-foundations
+area: unplaced
 created: 2026-12-01
 createdBy: secretary:fgos-25mg@fg-server2
 ---

@@ -3,7 +3,7 @@ id: p-rnruofhvvi
 title: The host lists retired flags in its unknown-flag text; Node leaves them out (host routing, priority low, must land before any Work verb ports; needs OPC review)
 status: proposed
 priority: P3
-area: platform-foundations
+area: host-surface
 created: 2026-11-21
 ---
 

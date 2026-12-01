@@ -3,7 +3,7 @@ id: p-olifa4mlty
 title: "Test suites leak temp dirs into the shared /tmp until it runs out of inodes (test, priority high; source: lead:S6A and the supervisor, 2026-11-19 23:30, machine incident on fg-server2)"
 status: proposed
 priority: P1
-area: test
+area: unplaced
 created: 2026-11-19
 ---
 

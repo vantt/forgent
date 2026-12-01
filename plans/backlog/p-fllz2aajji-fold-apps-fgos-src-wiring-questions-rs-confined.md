@@ -3,7 +3,7 @@ id: p-fllz2aajji
 title: Fold `apps/fgos/src/wiring/questions.rs` confined routing (it keys on the socket variable) onto the host's one confined arm (supervision, host; priority low; follow-up from plan 261118-1045 phase 16, decision PS-20)
 status: proposed
 priority: P3
-area: host
+area: host-surface
 created: 2026-11-21
 ---
 

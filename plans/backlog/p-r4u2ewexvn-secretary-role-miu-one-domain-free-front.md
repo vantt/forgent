@@ -3,7 +3,7 @@ id: p-r4u2ewexvn
 title: "Secretary role Miu: one domain-free front session for the owner, a shared start door for head sessions, and automatic session rotation (core, priority high; owner 2026-11-17, shaped and settled in `docs/discussions/secretary-miu/DISCUSSION.md`)"
 status: proposed
 priority: P1
-area: core
+area: unplaced
 created: 2026-11-17
 ---
 

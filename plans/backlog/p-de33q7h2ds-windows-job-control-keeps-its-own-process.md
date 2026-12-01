@@ -3,7 +3,7 @@ id: p-de33q7h2ds
 title: Windows job control keeps its own process-handle open and creation-time read (one door, priority low)
 status: proposed
 priority: P3
-area: platform-foundations
+area: process
 created: 2026-11-21
 ---
 

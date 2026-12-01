@@ -3,7 +3,7 @@ id: p-io2gcpqudb
 title: Read-only Git calls can recreate a removed state root (Git, priority medium; needs OPC review, routed to OPC)
 status: proposed
 priority: P2
-area: platform-foundations
+area: git
 created: 2026-11-21
 ---
 

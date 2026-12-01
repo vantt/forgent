@@ -3,7 +3,7 @@ id: p-ed6pdv7kgn
 title: "Write-once self record for the hot mutex (Work layer idea, priority low; source: HARDEN ledger hand-off `plans/handoffs/harden-ledger-open-handoffs-20261118-1830.md`, ledger row H22)"
 status: proposed
 priority: P3
-area: work
+area: work-state
 created: 2026-11-18
 ---
 

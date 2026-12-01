@@ -3,7 +3,7 @@ id: p-2a39f940
 title: Neither fgOS trigger path (interactive pick, headless runner) reaches an MVP2-equivalent outcome on
 status: proposed
 priority: P2
-area: mvp2-scope-test-infra
+area: host-surface
 created: 2026-11-21
 ---
 

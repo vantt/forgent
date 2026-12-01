@@ -3,7 +3,7 @@ id: p-ivmvh7y2hf
 title: "Plans split the switch to a new path from deleting the old one, and a deletion estimate counts the tests it retires (planning, priority medium; source: owner, 2026-11-22 18:40, lesson from s6a phase 21)"
 status: proposed
 priority: P2
-area: planning
+area: unplaced
 created: 2026-11-22
 ---
 

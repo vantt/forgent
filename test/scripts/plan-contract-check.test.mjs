@@ -10,6 +10,7 @@ import {
   AUTHORITY,
   AUTHORITY_MAP_REQUIRED_FROM,
   BACKLOG_SOURCE_REQUIRED_FROM,
+  FOOTPRINT_REQUIRED_FROM,
   IDENTITY,
   QUESTIONS,
   questionRowsOf,
@@ -55,6 +56,24 @@ test('a plan with every key, section and a disjoint phase table passes', () => {
   const res = checkPlanDir(path.join(r, 'good'));
   assert.deepEqual(res.errors, []);
   assert.equal(res.legacy, false);
+});
+
+test('a draft plan created on or after the footprint day needs a footprint; an older draft is exempt', () => {
+  const draft = (created, footprint) => planText({
+    fm: { status: 'draft', created, footprint, base: undefined, source: '["DISCUSSION.md", "p-abcdef2345"]' },
+    rows: ['| 1 | a | - | `src/a/` | 1 | pending |'],
+  });
+  const r = root({
+    'new-bare': draft(FOOTPRINT_REQUIRED_FROM, undefined),
+    'new-empty': draft(FOOTPRINT_REQUIRED_FROM, '[]'),
+    'new-with': draft(FOOTPRINT_REQUIRED_FROM, '[src/a/]'),
+    'old-bare': draft('2026-11-30', undefined),
+  });
+  const footprintErrors = (name) => checkPlanDir(path.join(r, name)).errors.filter((e) => e.startsWith('footprint'));
+  assert.deepEqual(footprintErrors('new-bare'), [`footprint is required at every status for a plan created on or after ${FOOTPRINT_REQUIRED_FROM}`]);
+  assert.equal(footprintErrors('new-empty').length, 1);
+  assert.deepEqual(footprintErrors('new-with'), []);
+  assert.deepEqual(footprintErrors('old-bare'), []);
 });
 
 test('a missing key and a missing section are each named', () => {

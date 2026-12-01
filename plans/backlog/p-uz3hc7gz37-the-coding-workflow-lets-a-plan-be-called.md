@@ -3,7 +3,7 @@ id: p-uz3hc7gz37
 title: The coding workflow lets a plan be called validated without a validation step, and its consent subject is documented wrongly
 status: proposed
 priority: P3
-area: collaboration-degree-part-b
+area: coding-domain
 created: 2026-10-24
 ---
 

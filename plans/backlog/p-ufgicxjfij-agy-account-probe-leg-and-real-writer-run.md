@@ -3,7 +3,7 @@ id: p-ufgicxjfij
 title: "Probe leg for agy accounts so quota quarantine can be lifted, then one real agy-cli-bwrap writer run (invocation config debt left open when that plan closed)"
 status: proposed
 priority: P2
-area: execution
+area: execution-core
 created: 2026-11-30
 ---
 
