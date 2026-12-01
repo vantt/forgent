@@ -4,7 +4,7 @@ title: "Outside-tool instructions held and selected: text other tools write into
 description: "Settled discussion ds-2la64d7syu (D1-D11): any text in a file an agent CLI reads whole that fgOS did not render is outside text; it is cut at the tool's own boundaries, held byte-exact with tool, version and digest, labelled by an agent (job, kind, tool dependency, when:), selected at start like an fgOS rule (inline, as a skill line, or not at all), shown per persona and tool in the start table, and re-captured when an installer writes it back."
 status: ready
 priority: P1
-blockedBy: []
+blockedBy: [261201-1155-no-new-node-files-guard, 261201-1157-one-release-gate-per-machine-and-no-leftover-checkouts]
 base: a6c9fef5c5e8c367d21d5d6365349dec8d6d4c38
 source:
   - plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md
