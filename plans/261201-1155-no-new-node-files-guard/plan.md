@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "A new Node .mjs file under src/ or scripts/ turns npm test red unless it is added to a plain list with its reason"
 description: "Backlog p-2a3mlt6ufk as narrowed by the owner on 2026-11-30: a plain text list of today's src/**/*.mjs and scripts/**/*.mjs files, and one check in the architecture test that fails when a real .mjs file is not on the list (new code is Rust) or a listed file no longer exists (the list only shrinks)."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: f4ff0f0daaf72cfa28d7dfdabe50ae774b23b488
