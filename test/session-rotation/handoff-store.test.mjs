@@ -38,6 +38,7 @@ test('a hard or manual handoff carries the last assistant message and the pendin
 // Sleep is a new handoff kind, not a successor-launching rotation; the old rotation contract stays unchanged.
 test('sleep is accepted as a handoff reason and names the plan, phase and wake time without launching a rotation', () => {
   assert.ok(HANDOFF_REASONS.includes('sleep'));
+  assert.ok(HANDOFF_REASONS.includes('release') && ROTATION_REASONS.includes('release') && ROTATION_REASONS.includes('login'), 'release and login rotate like a soft one');
   assert.ok(!ROTATION_REASONS.includes('sleep'));
   const d = fgosDir();
   writeHandoff({ fgosDir: d, ...base, rotate: 'sleep', plan: 'plans/example', phase: '02', wakeAt: '2026-11-27T01:00:00Z' });

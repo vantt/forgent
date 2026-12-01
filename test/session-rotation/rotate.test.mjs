@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { checkStopFacts, markSuccessorAnswered, requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
+import { ROTATION_REASONS, checkStopFacts, markSuccessorAnswered, requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
 import { lineageDirOf, readHeadPlacement, writeHeadPlacement } from '../../src/session-host/head-start.mjs';
 import { taskOfHead } from '../../src/session-host/head-plan.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
@@ -20,6 +20,7 @@ import { providerCapacityStatePaths } from '../../src/runner/dispatch/provider-c
 ensureGitAddon();
 process.env.FGOS_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-rotate-state-root-'));
 
+const ACTIVE = { activeRelease: () => ({ payloadRoot: '/releases/active' }) };
 const OLD = { host: 'terminal', key: 'cmd_old' };
 const NEW = { host: 'terminal', key: 'cmd_new' };
 
@@ -297,7 +298,7 @@ test('when Identity cannot say who holds the role at the deadline nothing is end
 test('a request is checked, written beside the lineage and handed to one detached executor entry, returning at once', (t) => {
   const { root, dir } = project(t);
   const spawned = [];
-  const ports = { holds: () => false, spawn: (spec) => { spawned.push(spec); return { pid: 4242 }; } };
+  const ports = { ...ACTIVE, holds: () => false, spawn: (spec) => { spawned.push(spec); return { pid: 4242 }; } };
   const result = requestRotation({ persona: 'planner', name: 'x', reason: 'hard', projectRoot: root, stopFacts: { pendingQuestion: 'q?' } }, ports);
   assert.deepEqual(result, { started: true, pid: 4242 });
   assert.equal(spawned[0].executable, process.execPath);
@@ -308,7 +309,7 @@ test('a request is checked, written beside the lineage and handed to one detache
   assert.equal(path.dirname(spawned[0].args[2]), dir);
 
   assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'soft', projectRoot: root }, { holds: () => true, spawn: () => assert.fail('no executor') }), { started: false, reason: 'rotation-in-progress' });
-  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'soft', projectRoot: root }, { holds: () => false, spawn: () => ({ pid: null, error: 'ENOENT' }) }), { started: false, reason: 'spawn-failed' });
+  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'soft', projectRoot: root }, { ...ACTIVE, holds: () => false, spawn: () => ({ pid: null, error: 'ENOENT' }) }), { started: false, reason: 'spawn-failed' });
   assert.throws(() => requestRotation({ persona: 'planner', name: 'x', reason: 'sometimes', projectRoot: root }, ports), { code: 'bad-reason' });
   assert.throws(() => requestRotation({ persona: 'planner', name: 'x', reason: 'soft', projectRoot: root, stopFacts: { extra: 1 } }, ports), { code: 'bad-stop-facts' });
 });
@@ -433,7 +434,7 @@ test('every stop request leaves one trace line with its measure and outcome; bel
   const measure = (fraction, decision) => ({ fraction, source: 'transcript', stale: true, decision });
   const never = { holds: () => assert.fail('a below-threshold stop takes no lock'), spawn: () => assert.fail('no executor') };
   assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'none', projectRoot: root, measure: measure(0.33, 'below-soft') }, never), { started: false, reason: 'below-threshold' });
-  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'soft', projectRoot: root, measure: measure(0.5, 'at-or-above-soft') }, { holds: () => true, spawn: never.spawn }), { started: false, reason: 'rotation-in-progress' });
+  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'soft', projectRoot: root, measure: measure(0.5, 'at-or-above-soft') }, { ...ACTIVE, holds: () => true, spawn: never.spawn }), { started: false, reason: 'rotation-in-progress' });
   assert.throws(() => requestRotation({ persona: 'planner', name: 'x', reason: 'none', projectRoot: root }, never), (err) => err.code === 'bad-reason', 'none needs a measure');
   assert.throws(() => requestRotation({ persona: 'planner', name: 'x', reason: 'none', projectRoot: root, measure: { ...measure(2, 'x'), extra: 1 } }, never), (err) => err.code === 'bad-measure');
   const lines = fs.readFileSync(path.join(dir, 'stop-trace.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -615,6 +616,46 @@ test('a stop whose host-side start throws leaves a best-effort incident before r
     holds: () => { throw Object.assign(new Error('probe unavailable'), { code: 'lock-driver-unavailable' }); },
   }), { code: 'lock-driver-unavailable' });
   assert.deepEqual(orphanEvents(dir).map(({ event, code }) => [event, code]), [['stop-failed', 'lock-driver-unavailable']]);
+});
+
+function releaseFixture(t) {
+  const { root, dir } = project(t);
+  const releases = {};
+  for (const id of ['old', 'new']) {
+    const releasePath = path.join(root, 'releases', id);
+    fs.mkdirSync(path.join(releasePath, 'payload', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(releasePath, 'payload', 'bin', 'fgos.mjs'), '');
+    fs.writeFileSync(path.join(releasePath, 'manifest.json'), JSON.stringify({ components: { legacyNode: { root: 'payload', entry: 'bin/fgos.mjs' } } }));
+    releases[id] = releasePath;
+  }
+  const activate = (id) => {
+    fs.mkdirSync(path.join(root, '.fgos', 'installation'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', activationId: `act-${id}`, releasePath: releases[id] }));
+  };
+  return { root, dir, releases, activate };
+}
+
+test('a release rotation starts its executor from the active release, not the release the requester runs', (t) => {
+  const { root, releases, activate } = releaseFixture(t);
+  const spawned = [];
+  const ports = { holds: () => false, spawn: (spec) => { spawned.push(spec); return { pid: 7 }; } };
+  activate('old');
+  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'release', projectRoot: root }, ports), { started: true, pid: 7 });
+  activate('new');
+  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'release', projectRoot: root }, ports), { started: true, pid: 7 });
+  assert.equal(spawned[0].args[0], path.join(releases.old, 'payload', 'src', 'session-rotation', 'rotate.mjs'));
+  assert.equal(spawned[1].args[0], path.join(releases.new, 'payload', 'src', 'session-rotation', 'rotate.mjs'));
+  assert.ok(ROTATION_REASONS.includes('release'));
+});
+
+test('a rotation whose activation cannot be read is refused by name and leaves no request file', (t) => {
+  const { root, dir, activate } = releaseFixture(t);
+  const ports = { holds: () => false, spawn: () => assert.fail('no executor from the old payload') };
+  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'release', projectRoot: root }, ports), { started: false, reason: 'activation-unreadable' });
+  activate('new');
+  fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), '{ not json');
+  assert.deepEqual(requestRotation({ persona: 'planner', name: 'x', reason: 'soft', projectRoot: root }, ports), { started: false, reason: 'activation-unreadable' });
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('request-')), []);
 });
 
 test('the stop trace keeps its newest lines once it passes its size bound', (t) => {

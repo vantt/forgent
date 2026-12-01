@@ -5,7 +5,9 @@
 // `{ pid: null, error }` and decides what the missing child costs.
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installationDir, readActivationFile } from './host-bin-path.mjs';
 
 /** The CLI entry a detached child runs: the entry of the release payload this module sits in. */
 export const OWN_CLI = fileURLToPath(new URL('../../bin/fgos.mjs', import.meta.url));
@@ -32,4 +34,34 @@ export function spawnDetachedCli({ args, cwd = process.cwd(), env = process.env,
   } finally {
     if (logFd !== null) fs.closeSync(logFd);
   }
+}
+
+export class ActiveReleaseError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'ActiveReleaseError';
+    this.code = code;
+  }
+}
+
+/**
+ * The payload root and legacy-node entry of the release the project's activation names, read from the activation
+ * record and that release's manifest (`components.legacyNode.root` / `.entry`). Never falls back to the running
+ * payload: an unreadable activation throws `ActiveReleaseError` (`activation-unreadable`).
+ * @returns {{ activationId: string | null, releasePath: string, payloadRoot: string, cliPath: string }}
+ */
+export function activeReleaseEntry(projectRoot) {
+  const refuse = (detail) => new ActiveReleaseError('activation-unreadable', `the active release of ${projectRoot} cannot be read: ${detail}`);
+  let activation;
+  try { activation = readActivationFile(path.join(installationDir(projectRoot), 'activation.json')); } catch (err) { throw refuse(err.message); }
+  if (activation?.status !== 'ready' || typeof activation.releasePath !== 'string' || !activation.releasePath) throw refuse('no ready activation');
+  const releasePath = path.resolve(activation.releasePath);
+  let legacy;
+  try { legacy = JSON.parse(fs.readFileSync(path.join(releasePath, 'manifest.json'), 'utf8')).components?.legacyNode; } catch (err) { throw refuse(`manifest: ${err.message}`); }
+  const safe = (p) => typeof p === 'string' && p !== '' && !path.isAbsolute(p) && !p.split(/[\\/]/).includes('..');
+  if (!safe(legacy?.root) || !safe(legacy?.entry)) throw refuse('the manifest names no legacy-node root and entry');
+  const payloadRoot = path.join(releasePath, legacy.root);
+  const cliPath = path.join(payloadRoot, legacy.entry);
+  if (!fs.existsSync(cliPath)) throw refuse(`entry ${cliPath} is missing`);
+  return { activationId: typeof activation.activationId === 'string' ? activation.activationId : null, releasePath, payloadRoot, cliPath };
 }

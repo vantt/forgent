@@ -34,7 +34,7 @@ import { taskOfHead } from '../session-host/head-plan.mjs';
 import { requestHeadRestoreRole } from '../session-host/head-request-client.mjs';
 import { readLastAssistantMessage } from '../session-host/client.mjs';
 import { seatSessionDir } from '../runner/dispatch/confinement/authority.mjs';
-import { spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
+import { activeReleaseEntry, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
 import { HANDOFF_REASONS, redactText, writeHandoff } from './handoff-store.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 import { providerCapacityStatePaths, quarantineProviderAccount } from '../runner/dispatch/provider-capacity.mjs';
@@ -654,8 +654,15 @@ function startRotation(checked, dir, ports) {
   if ((ports.holds ?? rotationHolds)(checked)) return { started: false, reason: 'rotation-in-progress' };
   const file = path.join(dir, `request-${crypto.randomBytes(6).toString('hex')}.json`);
   writeJson(dir, path.basename(file), { ...checked, requestedAt: new Date().toISOString() });
+  // The executor, and with it the successor it starts, runs from the active release, never the payload this process sits in.
+  let release;
+  try { release = (ports.activeRelease ?? activeReleaseEntry)(checked.projectRoot); } catch (err) {
+    fs.rmSync(file, { force: true });
+    incident(dir, { event: 'rotation-not-started', code: err.code ?? 'activation-unreadable', detail: String(err.message ?? err).slice(0, 300) });
+    return { started: false, reason: err.code ?? 'activation-unreadable' };
+  }
   const spawned = (ports.spawn ?? spawnDetachedCli)({
-    executable: process.execPath, args: [ENTRY, '--request', file], cwd: checked.projectRoot, env: ports.env ?? process.env, logPath: path.join(dir, 'rotation.log'),
+    executable: process.execPath, args: [path.join(release.payloadRoot, 'src', 'session-rotation', 'rotate.mjs'), '--request', file], cwd: checked.projectRoot, env: ports.env ?? process.env, logPath: path.join(dir, 'rotation.log'),
   });
   if (spawned.pid === null) {
     fs.rmSync(file, { force: true });
