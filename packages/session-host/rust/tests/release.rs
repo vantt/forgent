@@ -166,7 +166,10 @@ fn reversible() -> Value {
 fn a_recipe_without_apply_answers_no_recipe_and_runs_nothing() {
     for recipe in [Value::Null, json!({}), json!({"checks": [["x"]]})] {
         let fixture = Fixture::with(recipe);
-        assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::NoRecipe);
+        assert_eq!(
+            run(&fixture, RunOptions::default()).outcome,
+            Outcome::NoRecipe
+        );
         assert!(fixture.ran.borrow().is_empty());
     }
 }
@@ -175,14 +178,20 @@ fn a_recipe_without_apply_answers_no_recipe_and_runs_nothing() {
 fn a_trunk_tip_equal_to_the_recorded_release_is_nothing_new_and_no_record_counts_as_new() {
     let fixture = Fixture::with(reversible());
     *fixture.released.borrow_mut() = Some(TIP.to_string());
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::NothingNew);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::NothingNew
+    );
     assert!(fixture.ran.borrow().is_empty());
     assert!(fixture.reports.borrow().is_empty());
 
     // A record naming another commit is a trunk that moved on.
     let fixture = Fixture::with(reversible());
     *fixture.released.borrow_mut() = Some("0000000".to_string());
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
 
     // No record at all: the trunk is new.
     assert_eq!(
@@ -194,10 +203,16 @@ fn a_trunk_tip_equal_to_the_recorded_release_is_nothing_new_and_no_record_counts
 #[test]
 fn a_released_outcome_records_the_trunk_commit_it_put_in_place() {
     let fixture = Fixture::with(reversible());
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
     assert_eq!(fixture.released.borrow().as_deref(), Some(TIP));
     // The same trunk is then nothing new.
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::NothingNew);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::NothingNew
+    );
 
     // A rolled-back release records nothing.
     let mut fixture = Fixture::with(reversible());
@@ -309,7 +324,10 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
 
     // Every check passes: made after the first look, removed before the second look and the apply.
     let fixture = Fixture::with(reversible());
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
     assert_eq!(
         *fixture.events.borrow(),
         [
@@ -379,7 +397,10 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     let mut recipe = reversible();
     recipe["checks"] = json!([]);
     let fixture = Fixture::with(recipe);
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
     assert!(fixture
         .events
         .borrow()
@@ -400,7 +421,10 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     // A checkout that cannot be removed is reported and logged; the outcome stands.
     let mut fixture = Fixture::with(reversible());
     fixture.remove_fails = true;
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
     let expected = format!(
         "the release check checkout at {CHECKOUT} was not removed: worktree-dirty-preserved"
     );
@@ -435,7 +459,10 @@ fn an_irreversible_recipe_files_a_question_with_the_apply_argv_and_applies_nothi
 #[test]
 fn a_passing_probe_releases_and_a_failing_probe_runs_the_rollback() {
     let fixture = Fixture::with(reversible());
-    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::Released
+    );
     assert_eq!(
         *fixture.ran.borrow(),
         ["check one", "check two", "fixture-fgctl upgrade", "probe"]
@@ -540,7 +567,11 @@ fn the_recipe_and_the_merge_slot_are_read_out_of_the_hosts_real_data_shapes() {
     let unset = json!({"path": "release", "present": false, "value": null, "provenance": null});
     assert_eq!(release_subtree(&unset), Value::Null);
     assert_eq!(
-        run(&Fixture::with(release_subtree(&unset)), RunOptions::default()).outcome,
+        run(
+            &Fixture::with(release_subtree(&unset)),
+            RunOptions::default()
+        )
+        .outcome,
         Outcome::NoRecipe
     );
 
@@ -649,7 +680,8 @@ impl CheckPorts for CheckFixture {
 fn a_checks_only_run_is_green_when_every_check_exits_zero_and_runs_them_in_a_checkout_of_the_committed_tip(
 ) {
     let fixture = CheckFixture::with(reversible());
-    let report = run_checks_in(&fixture, Path::new("/work/lead-wt"), RunOptions::default()).unwrap();
+    let report =
+        run_checks_in(&fixture, Path::new("/work/lead-wt"), RunOptions::default()).unwrap();
     assert!(report.green);
     assert_eq!(report.note, None);
     assert_eq!(report.tip.as_deref(), Some(TIP));
@@ -731,8 +763,7 @@ fn a_checks_only_run_is_red_and_still_reports_every_check_when_one_fails_or_cann
 fn a_checks_only_run_with_no_checks_is_green_with_a_note_and_runs_nothing() {
     for recipe in [Value::Null, json!({}), json!({"apply": ["x"]})] {
         let fixture = CheckFixture::with(recipe);
-        let report =
-            run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+        let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
         assert!(report.green);
         assert!(report.checks.is_empty());
         assert!(report.note.unwrap().contains("no checks"));
@@ -801,11 +832,7 @@ fn a_check_that_panics_through_a_test_port_still_removes_the_checkout() {
     assert!(caught.is_err());
     assert_eq!(
         *check_fixture.events.borrow(),
-        [
-            "tip of /work/wt".to_string(),
-            make,
-            remove,
-        ]
+        ["tip of /work/wt".to_string(), make, remove,]
     );
 }
 

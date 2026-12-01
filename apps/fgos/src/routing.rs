@@ -2121,7 +2121,14 @@ mod confined_tests {
             json!({"worktree": "/w", "keepCheckout": true})
         );
         assert!(call(
-            &["release", "check", "--worktree", "/w", "--keep-checkout", "yes"],
+            &[
+                "release",
+                "check",
+                "--worktree",
+                "/w",
+                "--keep-checkout",
+                "yes"
+            ],
             true,
         )
         .unwrap()
