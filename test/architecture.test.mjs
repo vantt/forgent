@@ -13,6 +13,8 @@
 //       file tier N chỉ import tier <= N, trừ các ngoại lệ tier có tên trong manifest.tierExceptions.
 //   (f) doors — mỗi job một cửa: tên/mẫu của job chỉ xuất hiện ở file `allowed` hoặc `debt` của row (xem checkDoors).
 //   (e) src/workflow không gọi tên cơ chế giữ worktree (cwd-lock, scope unit-custody / workflow-worktree).
+//   (g) node-files — mọi file .mjs đang được git track trong src/ + scripts/ có đúng một dòng trong
+//       test/node-files-baseline.txt, và mỗi dòng còn trỏ một file thật: danh sách chỉ ngắn đi, không dài ra.
 import './helpers/process-tmp-root.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -2688,4 +2690,65 @@ test('door row for making, provisioning and removing a checkout catches each cal
   for (const owner of owners) {
     assert.deepEqual(doorHits(row, owner, 'let made = fgos_checkout::create(&request)?;\ndriver.create_worktree(&main, held, &request, &writer, id)?;\n'), [], owner);
   }
+});
+
+// ─── Node files only shrink: a new .mjs in src/ or scripts/ is a Rust file the author owes ────────
+// test/node-files-baseline.txt is the plain list of the .mjs files those two trees still carry. It
+// only shrinks: a tracked file with no line is red (write Rust, or add the line with its `# reason:`),
+// and a line whose file is gone is red until the same change deletes it.
+
+/** The path a baseline line names: the text before its `# reason:` comment, or null for a comment line. */
+export function baselinePath(line) {
+  const named = line.split('#')[0].trim();
+  return named === '' ? null : named;
+}
+
+/**
+ * `{unlisted, missing}` for `listed` baseline lines against `tracked` files: the tracked files no line
+ * names, and the named paths no tracked file answers. Both sorted; a trailing comment is not a path.
+ */
+export function checkNodeFileList(listed, tracked) {
+  const named = new Set(listed.map(baselinePath).filter((file) => file !== null));
+  const onDisk = new Set(tracked);
+  return {
+    unlisted: tracked.filter((file) => !named.has(file)).sort(),
+    missing: [...named].filter((file) => !onDisk.has(file)).sort(),
+  };
+}
+
+/** The tracked `.mjs` files of src/ and scripts/ under `dir`: git's index, never the working tree, so an untracked scratch file never counts. */
+function trackedSourceFiles(dir = root) {
+  return execFileSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8' })
+    .split('\0')
+    .filter((file) => /^(?:src|scripts)\/.*\.mjs$/.test(file));
+}
+
+test('node files only shrink: every tracked src/ and scripts/ .mjs file has a line in test/node-files-baseline.txt, and every line still names one', () => {
+  const listed = fs.readFileSync(path.join(root, 'test/node-files-baseline.txt'), 'utf8').split('\n');
+  const { unlisted, missing } = checkNodeFileList(listed, trackedSourceFiles());
+  assert.deepEqual(unlisted, [], `new code is Rust; or add the path with \`# reason:\`:\n${unlisted.join('\n')}`);
+  assert.deepEqual(missing, [], `remove the deleted path from the list:\n${missing.join('\n')}`);
+});
+
+test('the node-file list guard catches an extra tracked file and a listed path that is gone, reads a trailing reason as no part of the path, and counts only what git tracks', () => {
+  const tracked = ['scripts/a.mjs', 'src/keep.mjs'];
+  assert.deepEqual(checkNodeFileList(['# the list', 'src/keep.mjs'], tracked), { unlisted: ['scripts/a.mjs'], missing: [] });
+  assert.deepEqual(checkNodeFileList(['src/keep.mjs', 'src/gone.mjs'], tracked), {
+    unlisted: ['scripts/a.mjs'],
+    missing: ['src/gone.mjs'],
+  });
+  assert.deepEqual(
+    checkNodeFileList(['scripts/a.mjs # reason: a fixture generator', 'src/keep.mjs'], tracked),
+    { unlisted: [], missing: [] },
+  );
+
+  // A scratch .mjs in the working tree never reaches the check: only git's index does.
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-node-files-'));
+  fs.mkdirSync(path.join(scratch, 'src'));
+  fs.writeFileSync(path.join(scratch, 'src/tracked.mjs'), '');
+  fs.writeFileSync(path.join(scratch, 'src/scratch.mjs'), '');
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: scratch });
+  execFileSync('git', ['add', 'src/tracked.mjs'], { cwd: scratch });
+  assert.deepEqual(trackedSourceFiles(scratch), ['src/tracked.mjs']);
+  assert.deepEqual(checkNodeFileList(['src/tracked.mjs'], trackedSourceFiles(scratch)), { unlisted: [], missing: [] });
 });

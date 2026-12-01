@@ -205,6 +205,8 @@ pub struct Config {
     pub project_root: PathBuf,
     /// The step environment: the route child starts with exactly this.
     pub env: BTreeMap<String, String>,
+    /// The machine lock root the release gate pool lives under.
+    pub lock_root: PathBuf,
     /// The caller's persona (`envelope.session.persona`, else the persona its role spells): the key the permission
     /// table is read with. The sandbox cannot change it; the envelope is digest-protected.
     pub persona: String,
@@ -376,6 +378,7 @@ impl HeadRequests {
             cwd: cwd.clone(),
             project_root,
             env: step_env,
+            lock_root: fgos_holder_lock::lock_root(),
             persona,
             role: role.clone(),
             writes,
@@ -2051,9 +2054,10 @@ impl HostRelease {
     /// goes to the run's log file, since a pipe whose reader is gone would end the child with SIGPIPE.
     ///
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
-    /// one sets it itself, so it never reads this machine's live state or reaches the supervisor) and with `TMPDIR`
-    /// at `<dir>/.fgos/runtime/tmp`, an ignored disk directory made here, so no check fills the shared `/tmp`.
-    /// Without it the argv runs from the project root with the inherited environment.
+    /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
+    /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
+    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/land/cargo-target` so every check shares the land
+    /// door's Cargo target. Without `dir` the argv runs from the project root with the inherited environment.
     fn recipe_command(
         &self,
         program: &str,
@@ -2078,13 +2082,19 @@ impl HostRelease {
         let mut cmd = Command::new(program);
         cmd.args(args).env_clear();
         if let Some(tmp) = &tmp {
+            let main = fgos_git::main_checkout_root(&self.cfg.cwd)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| self.cfg.cwd.clone());
+            let cargo_target = main.join(fgos_git::LAND_CARGO_TARGET);
             cmd.envs(
                 self.cfg
                     .env
                     .iter()
                     .filter(|(key, _)| !key.starts_with("FGOS_")),
             )
-            .env("TMPDIR", tmp);
+            .env("TMPDIR", tmp)
+            .env("CARGO_TARGET_DIR", cargo_target);
         } else {
             cmd.envs(self.cfg.env.iter());
         }
@@ -2128,6 +2138,395 @@ impl HostRelease {
     }
 }
 
+/// The release gate pool: how many gates the machine runs at once and how long one waits for a seat.
+const GATE_CEILING_DEFAULT: u64 = 1;
+const GATE_WAIT_SEC_DEFAULT: u64 = 1800;
+
+impl HostRelease {
+    /// `release.gate.ceiling` and `release.gate.waitSec` out of `fgos config show --path release`, the standard's
+    /// defaults when the answer carries none (a ceiling below 1 reads as 1).
+    fn gate_settings(&self) -> (u64, u64) {
+        let answer = self
+            .host_json(&["config", "show", "--path", "release", "--json"])
+            .unwrap_or(Value::Null);
+        let gate = &answer["value"]["gate"];
+        (
+            gate["ceiling"]
+                .as_u64()
+                .unwrap_or(GATE_CEILING_DEFAULT)
+                .max(1),
+            gate["waitSec"].as_u64().unwrap_or(GATE_WAIT_SEC_DEFAULT),
+        )
+    }
+
+    /// One seat of the machine's gate pool, held by the returned lane until it drops. A full pool after the
+    /// configured wait is `gate-lane-busy`; nothing has been made by then.
+    fn take_gate(&self) -> Result<crate::lanes::Lane, (&'static str, String)> {
+        let (ceiling, wait_sec) = self.gate_settings();
+        crate::lanes::take(
+            &self.cfg.lock_root,
+            crate::lanes::GATE_POOL,
+            Some(ceiling),
+            wait_sec.saturating_mul(1000),
+        )
+        .map_err(|why| match why {
+            crate::lanes::TakeError::PoolFull(full) => (
+                "gate-lane-busy",
+                format!(
+                    "all {} release gate seats of this machine stayed busy for {wait_sec}s",
+                    full.ceiling
+                ),
+            ),
+            crate::lanes::TakeError::Unavailable(detail) => ("gate-lane-unavailable", detail),
+        })
+    }
+
+    fn reap_leftovers(&self) {
+        use fgos_session_host::release::CheckoutPorts;
+        let report = reap_release_checkouts(&self.cfg.cwd, &|path, tip| {
+            self.remove_check_checkout(path, tip)
+        });
+        self.log_reap_report(&report);
+    }
+
+    fn log_reap_report(&self, report: &ReapReport) {
+        use fgos_session_host::release::ReleasePorts;
+        for path in &report.removed_checkouts {
+            self.log(&format!("reaped leftover checkout {}", path.display()));
+        }
+        for ticket in &report.settled_tickets {
+            self.log(&format!("settled dead runner ticket {}", ticket.display()));
+        }
+        for path in &report.unreadable_tickets {
+            self.log(&format!(
+                "leftover checkout {} has no readable ticket; left alone",
+                path.display()
+            ));
+        }
+        for path in &report.ambiguous_tickets {
+            self.log(&format!(
+                "leftover checkout {} has ambiguous matching tickets; left alone",
+                path.display()
+            ));
+        }
+        for err in &report.errors {
+            self.log(&format!("reaper error: {err}"));
+        }
+    }
+}
+
+/// How long a kept check checkout (`--keep-checkout`) stays on disk before the reaper removes it.
+const KEPT_CHECKOUT_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
+
+/// What one pass of [`reap_release_checkouts`] removed, settled and left alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReapReport {
+    /// Leftover `release-check-*` checkouts removed through [`remove_check_checkout`].
+    pub removed_checkouts: Vec<PathBuf>,
+    /// Running release tickets whose runner was judged dead and that were written `failed` (`runner-gone`).
+    pub settled_tickets: Vec<PathBuf>,
+    /// `release-check-*` directories left alone because no readable release ticket matched them.
+    pub unreadable_tickets: Vec<PathBuf>,
+    /// `release-check-*` directories left alone because more than one release ticket matched them.
+    pub ambiguous_tickets: Vec<PathBuf>,
+    /// Removal or ticket-write errors encountered during the pass.
+    pub errors: Vec<String>,
+}
+
+struct ReleaseTicketEntry {
+    file: PathBuf,
+    id: String,
+    verb: String,
+    value: Value,
+    dead_runner: bool,
+}
+
+fn check_worktrees_dir(project_root: &Path) -> Option<PathBuf> {
+    let name = project_root.file_name()?.to_string_lossy();
+    let parent = project_root.parent()?;
+    Some(parent.join(format!("{name}-worktrees")))
+}
+
+fn checkout_head_tip(worktree: &Path) -> Result<String, String> {
+    use fgos_git::{HeadFact, Inspect};
+    let (driver, repo) = fgos_git::GitDriver::open_at(worktree)
+        .map_err(|e| format!("git did not run: {e:?}"))?
+        .ok_or_else(|| "the worktree is not a git repository".to_string())?;
+    match driver.resolve_head(&repo) {
+        Ok(HeadFact::Attached { commit, .. } | HeadFact::Detached { commit }) => {
+            Ok(commit.as_str().to_string())
+        }
+        Ok(HeadFact::Unborn { .. }) => Err("the worktree has no commit".to_string()),
+        Err(e) => Err(format!("the worktree HEAD was not resolved: {e:?}")),
+    }
+}
+
+fn ticket_runner_verdict(ticket: &Value) -> fgos_process::facts::Verdict {
+    ticket
+        .get("runner")
+        .filter(|v| v.is_object())
+        .map(|runner| judge_here(&fgos_process::facts::Record::from_json(runner)))
+        .unwrap_or(fgos_process::facts::Verdict::Unknown)
+}
+
+fn is_release_ticket(ticket: &Value) -> bool {
+    matches!(
+        ticket.get("verb").and_then(Value::as_str),
+        Some(RELEASE_VERB | RELEASE_CHECK_VERB)
+    )
+}
+
+fn is_kept_checkout(ticket: &Value) -> bool {
+    ticket
+        .get("result")
+        .and_then(|r| r.get("checkout"))
+        .and_then(Value::as_str)
+        .is_some()
+}
+
+fn kept_checkout_expired(ticket: &Value, now_ms: i64) -> bool {
+    let timestamp = ticket
+        .get("endedAt")
+        .and_then(Value::as_str)
+        .or_else(|| ticket.get("startedAt").and_then(Value::as_str));
+    let Some(recorded_ms) = timestamp.and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+    else {
+        return false;
+    };
+    now_ms.saturating_sub(recorded_ms) >= KEPT_CHECKOUT_TTL_MS
+}
+
+fn sorted_dir_entries(dir: &Path) -> io::Result<Vec<std::fs::DirEntry>> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(Result::ok).collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    Ok(entries)
+}
+
+fn scan_release_tickets(project_root: &Path, report: &mut ReapReport) -> Vec<ReleaseTicketEntry> {
+    let tickets_root = project_root.join(".fgos/runtime/head-tickets");
+    let role_dirs = match sorted_dir_entries(&tickets_root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => {
+            report
+                .errors
+                .push(format!("{}: {e}", tickets_root.display()));
+            return Vec::new();
+        }
+    };
+    let mut out = Vec::new();
+    for role_entry in role_dirs {
+        if !role_entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+            continue;
+        }
+        let files = match sorted_dir_entries(&role_entry.path()) {
+            Ok(entries) => entries,
+            Err(e) => {
+                report
+                    .errors
+                    .push(format!("{}: {e}", role_entry.path().display()));
+                continue;
+            }
+        };
+        for file_entry in files {
+            let file_name = file_entry.file_name();
+            let Some(name_str) = file_name.to_str() else {
+                continue;
+            };
+            if name_str.starts_with('.') || !name_str.ends_with(".json") {
+                continue;
+            }
+            if !file_entry.file_type().is_ok_and(|ft| ft.is_file()) {
+                continue;
+            }
+            let file = file_entry.path();
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(ticket) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            if !ticket.is_object() || !is_release_ticket(&ticket) {
+                continue;
+            }
+            let verb = ticket["verb"].as_str().unwrap_or_default().to_string();
+            let id = ticket
+                .get("id")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .unwrap_or_else(|| name_str.trim_end_matches(".json").to_string());
+            if id.is_empty() {
+                continue;
+            }
+            let dead_runner = ticket.get("state").and_then(Value::as_str) == Some("running")
+                && ticket_runner_verdict(&ticket) == fgos_process::facts::Verdict::Dead;
+            out.push(ReleaseTicketEntry {
+                file,
+                id,
+                verb,
+                value: ticket,
+                dead_runner,
+            });
+        }
+    }
+    out
+}
+
+/// The checkout directory name under `<project>-worktrees/` that a release ticket of `verb` and `id` makes.
+fn checkout_dir_name(verb: &str, id: &str) -> Option<String> {
+    let tag = match verb {
+        RELEASE_CHECK_VERB => "chk-",
+        RELEASE_VERB => "",
+        _ => return None,
+    };
+    Some(format!("release-check-{tag}{id}"))
+}
+
+fn matching_tickets_for_checkout(tickets: &[ReleaseTicketEntry], dir_name: &str) -> Vec<usize> {
+    tickets
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, ticket)| {
+            (checkout_dir_name(&ticket.verb, &ticket.id).as_deref() == Some(dir_name))
+                .then_some(idx)
+        })
+        .collect()
+}
+
+/// Reaps leftover `release-check-*` checkouts under `<project>-worktrees/` and settles any
+/// `running` release tickets whose runner is judged dead as `failed` (`runner-gone`).
+///
+/// A checkout is removed only through `remove` (the [`remove_check_checkout`] door) when its ticket's
+/// runner was judged dead or its ticket is settled (and, for a kept checkout, at least 24 hours after
+/// `endedAt`). A checkout with no matching ticket is named in [`ReapReport::unreadable_tickets`] and left
+/// alone; a checkout matched by more than one ticket is named in [`ReapReport::ambiguous_tickets`] and left
+/// alone (never removed, and none of its matching tickets is settled); a checkout whose runner is alive
+/// (or whose liveness is unknown) is never touched.
+pub fn reap_release_checkouts(
+    project_root: &Path,
+    remove: &dyn Fn(&Path, &str) -> Result<(), String>,
+) -> ReapReport {
+    let mut report = ReapReport::default();
+    let mut tickets = scan_release_tickets(project_root, &mut report);
+    let mut ambiguous = vec![false; tickets.len()];
+    let mut pending_checkouts: Vec<(PathBuf, usize)> = Vec::new();
+
+    if let Some(worktrees_dir) = check_worktrees_dir(project_root) {
+        match sorted_dir_entries(&worktrees_dir) {
+            Ok(entries) => {
+                for entry in entries {
+                    if !entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+                        continue;
+                    }
+                    let Some(name) = entry.file_name().to_str().map(String::from) else {
+                        continue;
+                    };
+                    if !name.starts_with("release-check-") {
+                        continue;
+                    }
+                    let path = entry.path();
+                    let matches = matching_tickets_for_checkout(&tickets, &name);
+                    match matches.as_slice() {
+                        [] => report.unreadable_tickets.push(path),
+                        [idx] => pending_checkouts.push((path, *idx)),
+                        many => {
+                            for &idx in many {
+                                ambiguous[idx] = true;
+                            }
+                            report.ambiguous_tickets.push(path);
+                        }
+                    }
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                report
+                    .errors
+                    .push(format!("{}: {e}", worktrees_dir.display()));
+            }
+        }
+    }
+
+    for (idx, ticket) in tickets.iter_mut().enumerate() {
+        if ambiguous[idx] || !ticket.dead_runner {
+            continue;
+        }
+        ticket.value["state"] = json!("failed");
+        ticket.value["code"] = json!("runner-gone");
+        ticket.value["endedAt"] = json!(utc_now_iso());
+        match write_ticket(&ticket.file, &ticket.value, false) {
+            Ok(()) => report.settled_tickets.push(ticket.file.clone()),
+            Err(e) => report
+                .errors
+                .push(format!("{}: {e}", ticket.file.display())),
+        }
+    }
+
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    for (path, idx) in pending_checkouts {
+        let ticket = &tickets[idx];
+        let should_remove = if ticket.dead_runner {
+            true
+        } else {
+            match ticket.value.get("state").and_then(Value::as_str) {
+                Some("done" | "failed") => {
+                    !is_kept_checkout(&ticket.value) || kept_checkout_expired(&ticket.value, now_ms)
+                }
+                _ => false,
+            }
+        };
+        if !should_remove {
+            continue;
+        }
+        let tip = match ticket
+            .value
+            .get("result")
+            .and_then(|r| r.get("tip"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+        {
+            Some(tip) => tip,
+            None => match checkout_head_tip(&path) {
+                Ok(tip) => tip,
+                Err(why) => {
+                    report.errors.push(format!("{}: {why}", path.display()));
+                    continue;
+                }
+            },
+        };
+        match remove(&path, &tip) {
+            Ok(()) => report.removed_checkouts.push(path),
+            Err(why) => report.errors.push(format!("{}: {why}", path.display())),
+        }
+    }
+    report
+}
+
+/// Removes one release check checkout through the `fgos worktree remove --delivered-to <tip> --discard-ignored --json`
+/// door, invoked via `run_host`. Defined once for both the release gate and `fgos git recover`.
+pub fn remove_check_checkout(
+    run_host: &dyn Fn(&[&str]) -> Result<(), String>,
+    path: &Path,
+    tip: &str,
+) -> Result<(), String> {
+    let text = path.to_string_lossy().into_owned();
+    run_host(&[
+        "worktree",
+        "remove",
+        &text,
+        "--delivered-to",
+        tip,
+        "--discard-ignored",
+        "--json",
+    ])
+    .map_err(|why| format!("fgos worktree remove: {why}"))
+}
+
 /// The one check checkout both doors use.
 impl fgos_session_host::release::CheckoutPorts for HostRelease {
     /// A detached checkout of `tip` at `<parent of the project root>/<project name>-worktrees/release-check-<id>`
@@ -2147,14 +2546,9 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
             .cwd
             .parent()
             .ok_or_else(|| "the project root has no parent directory".to_string())?;
-        let tag = if self.request.verb == RELEASE_CHECK_VERB {
-            "chk-"
-        } else {
-            ""
-        };
-        let path = parent
-            .join(format!("{name}-worktrees"))
-            .join(format!("release-check-{tag}{}", self.request.id));
+        let dir_name = checkout_dir_name(&self.request.verb, &self.request.id)
+            .ok_or_else(|| format!("unsupported release verb: {}", self.request.verb))?;
+        let path = parent.join(format!("{name}-worktrees")).join(dir_name);
         let text = path.to_string_lossy().into_owned();
         self.host_json(&[
             "worktree", "create", &text, "--detach", "--base", tip, "--json",
@@ -2184,18 +2578,7 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
     }
 
     fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
-        let text = path.to_string_lossy().into_owned();
-        self.host_json(&[
-            "worktree",
-            "remove",
-            &text,
-            "--delivered-to",
-            tip,
-            "--discard-ignored",
-            "--json",
-        ])
-        .map(|_| ())
-        .map_err(|why| format!("fgos worktree remove: {why}"))
+        remove_check_checkout(&|words| self.host_json(words).map(|_| ()), path, tip)
     }
 }
 
@@ -2203,17 +2586,7 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
 /// checkout the same way a release run does, and nothing more.
 impl fgos_session_host::release::CheckPorts for HostRelease {
     fn head_tip(&self, worktree: &Path) -> Result<String, String> {
-        use fgos_git::{HeadFact, Inspect};
-        let (driver, repo) = fgos_git::GitDriver::open_at(worktree)
-            .map_err(|e| format!("git did not run: {e:?}"))?
-            .ok_or_else(|| "the worktree is not a git repository".to_string())?;
-        match driver.resolve_head(&repo) {
-            Ok(HeadFact::Attached { commit, .. } | HeadFact::Detached { commit }) => {
-                Ok(commit.as_str().to_string())
-            }
-            Ok(HeadFact::Unborn { .. }) => Err("the worktree has no commit".to_string()),
-            Err(e) => Err(format!("the worktree HEAD was not resolved: {e:?}")),
-        }
+        checkout_head_tip(worktree)
     }
 
     fn recipe(&self) -> Result<Value, String> {
@@ -2412,23 +2785,64 @@ impl Mode0600 for std::fs::OpenOptions {
     }
 }
 
+fn panic_payload_message(panicked: &(dyn std::any::Any + Send)) -> String {
+    panicked
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| panicked.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no message".to_string())
+}
+
+fn settle_panicked_release_ticket(
+    ticket: &mut Value,
+    log: &dyn Fn(&str),
+    id: &str,
+    kind: &str,
+    panicked: Box<dyn std::any::Any + Send>,
+) {
+    let why = loggable_detail(&panic_payload_message(&*panicked));
+    log(&format!(
+        "head-request {id} {kind}: the runner panicked: {why}"
+    ));
+    ticket["state"] = json!("failed");
+    ticket["code"] = json!("runner-panicked");
+    ticket["message"] = json!(format!("the runner panicked: {why}"));
+    ticket["endedAt"] = json!(utc_now_iso());
+}
+
 /// [`RELEASE_VERB`]: writes the ticket where `request result` reads it (`.fgos/runtime/head-tickets/<role>/<id>.json`,
 /// the id the request's) and answers at once; a detached thread runs the release rule (`{rollback: true}` runs only
 /// the recipe's rollback) and rewrites the ticket `done` or `failed` with the outcome as its result.
 fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
-    let args = request.args.as_object();
-    let rollback = match args {
-        Some(map) if map.is_empty() => false,
-        Some(map) if map.len() == 1 && map.get("rollback").is_some_and(Value::is_boolean) => {
-            map["rollback"] == true
-        }
-        _ => {
-            return Outcome::Refused {
-                code: "bad-args",
-                detail: Some("args is {} or {rollback: boolean} and nothing else".to_string()),
-            }
-        }
+    let Some(map) = request.args.as_object() else {
+        return Outcome::Refused {
+            code: "bad-args",
+            detail: Some(
+                "args is {} or {rollback?: boolean, keepCheckout?: boolean} and nothing else"
+                    .to_string(),
+            ),
+        };
     };
+    if !map
+        .iter()
+        .all(|(k, v)| matches!(k.as_str(), "rollback" | "keepCheckout") && v.is_boolean())
+    {
+        return Outcome::Refused {
+            code: "bad-args",
+            detail: Some(
+                "args is {} or {rollback?: boolean, keepCheckout?: boolean} and nothing else"
+                    .to_string(),
+            ),
+        };
+    }
+    let rollback = map
+        .get("rollback")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let keep_checkout = map
+        .get("keepCheckout")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let name = match head_role_name(cfg) {
         Ok(name) => name,
         Err(refusal) => return refusal,
@@ -2487,28 +2901,70 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
     let spawned = std::thread::Builder::new()
         .name("release-run".to_string())
         .spawn(move || {
-            use fgos_session_host::release::{run, run_rollback};
-            // Held for the whole run, the secretary's rollback included, and released before the ticket settles:
-            // dropping the handle scans /proc for leftover holders and can be slow on a busy machine, so a reader
-            // that sees the settled ticket must already find the release lock free to start the next release.
-            let lock = lock;
-            let outcome = if rollback {
-                run_rollback(&ports)
-            } else {
-                run(&ports)
-            };
-            drop(lock);
-            ticket["state"] = json!(if outcome.is_answer() {
-                "done"
-            } else {
-                "failed"
-            });
-            ticket["endedAt"] = json!(utc_now_iso());
-            ticket["result"] = outcome.to_value();
-            if !outcome.is_answer() {
-                ticket["code"] = json!(outcome.code());
-                if let Some(detail) = outcome.to_value()["detail"].as_str() {
-                    ticket["message"] = json!(loggable_detail(detail));
+            use fgos_session_host::release::{run, run_rollback, RunOptions, RunReport};
+            // A panic inside the run or one of its ports drops the checkout guard, gate seat and release lock
+            // on unwind, and still settles the ticket so a live supervisor never leaves it `running` forever.
+            let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // Held for the whole run, the secretary's rollback included, and released before the ticket settles:
+                // dropping the handle scans /proc for leftover holders and can be slow on a busy machine, so a reader
+                // that sees the settled ticket must already find the release lock free to start the next release.
+                let lock = lock;
+                // A rollback is the secretary's repair and takes no gate seat; a release run holds one until it ends.
+                let gate = if rollback {
+                    Ok(crate::lanes::Lane::None)
+                } else {
+                    ports.take_gate()
+                };
+                let report = match gate {
+                    Err(err) => Err(err),
+                    Ok(gate) => {
+                        let report = if rollback {
+                            RunReport {
+                                outcome: run_rollback(&ports),
+                                checkout: None,
+                            }
+                        } else {
+                            ports.reap_leftovers();
+                            run(&ports, RunOptions { keep_checkout })
+                        };
+                        drop(gate);
+                        Ok(report)
+                    }
+                };
+                drop(lock);
+                report
+            }));
+            match settled {
+                Ok(Ok(report)) => {
+                    ticket["state"] = json!(if report.outcome.is_answer() {
+                        "done"
+                    } else {
+                        "failed"
+                    });
+                    ticket["endedAt"] = json!(utc_now_iso());
+                    let result = report.to_value();
+                    if !report.outcome.is_answer() {
+                        ticket["code"] = json!(report.outcome.code());
+                        if let Some(detail) = result["detail"].as_str() {
+                            ticket["message"] = json!(loggable_detail(detail));
+                        }
+                    }
+                    ticket["result"] = result;
+                }
+                Ok(Err((code, detail))) => {
+                    ticket["state"] = json!("failed");
+                    ticket["endedAt"] = json!(utc_now_iso());
+                    ticket["code"] = json!(code);
+                    ticket["message"] = json!(loggable_detail(&detail));
+                }
+                Err(panicked) => {
+                    settle_panicked_release_ticket(
+                        &mut ticket,
+                        &*log.log,
+                        &id,
+                        "release ticket",
+                        panicked,
+                    );
                 }
             }
             if let Err(e) = write_ticket(&file, &ticket, false) {
@@ -2646,18 +3102,12 @@ fn wait_busy(
                     ticket["message"] = json!(message);
                 }
                 Err(panicked) => {
-                    let why = panicked
-                        .downcast_ref::<&str>()
-                        .map(|s| s.to_string())
-                        .or_else(|| panicked.downcast_ref::<String>().cloned())
-                        .unwrap_or_else(|| "no message".to_string());
+                    let why = loggable_detail(&panic_payload_message(&*panicked));
                     (cfg.log)(&format!(
-                        "head-request busy ticket: the retry panicked: {}",
-                        loggable_detail(&why)
+                        "head-request busy ticket: the retry panicked: {why}"
                     ));
                     ticket["code"] = json!("verb-failed");
-                    ticket["message"] =
-                        json!(format!("the retry panicked: {}", loggable_detail(&why)));
+                    ticket["message"] = json!(format!("the retry panicked: {why}"));
                 }
             }
             if let Err(e) = write_ticket(&file, &ticket, false) {
@@ -2749,15 +3199,38 @@ fn registered_linked_worktree(root: &Path, asked: &str) -> Option<PathBuf> {
 /// else (the release rule, its record and its lock are not reached). Answers at once with a ticket; the detached
 /// thread rewrites it `done` with `{green, checks}` as its result, a red check being an answer, not a failure.
 fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
-    let worktree = match request.args.as_object() {
-        Some(map) if map.len() == 1 => map.get("worktree").and_then(Value::as_str),
-        _ => None,
-    };
-    let Some(worktree) = worktree else {
-        return Outcome::Refused {
-            code: "bad-args",
-            detail: Some("args is {worktree: absolute path} and nothing else".to_string()),
-        };
+    let (worktree, keep_checkout) = match request.args.as_object() {
+        Some(map)
+            if map.keys().all(|k| k == "worktree" || k == "keepCheckout")
+                && map.get("keepCheckout").is_none_or(Value::is_boolean) =>
+        {
+            match map.get("worktree").and_then(Value::as_str) {
+                Some(worktree) => (
+                    worktree,
+                    map.get("keepCheckout")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                ),
+                None => {
+                    return Outcome::Refused {
+                        code: "bad-args",
+                        detail: Some(
+                            "args is {worktree: absolute path, keepCheckout?: boolean} and nothing else"
+                                .to_string(),
+                        ),
+                    };
+                }
+            }
+        }
+        _ => {
+            return Outcome::Refused {
+                code: "bad-args",
+                detail: Some(
+                    "args is {worktree: absolute path, keepCheckout?: boolean} and nothing else"
+                        .to_string(),
+                ),
+            };
+        }
     };
     let name = match head_role_name(cfg) {
         Ok(name) => name,
@@ -2814,8 +3287,21 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     let spawned = std::thread::Builder::new()
         .name("release-check".to_string())
         .spawn(move || {
-            match fgos_session_host::release::run_checks_in(&ports, &worktree) {
-                Ok(report) => {
+            // A panic inside the checks or one of its ports drops the checkout guard and gate seat on unwind,
+            // and still settles the ticket so a live supervisor never leaves it `running` forever.
+            let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let gate = ports.take_gate()?;
+                ports.reap_leftovers();
+                let checked = fgos_session_host::release::run_checks_in(
+                    &ports,
+                    &worktree,
+                    fgos_session_host::release::RunOptions { keep_checkout },
+                );
+                drop(gate);
+                Ok::<_, (&'static str, String)>(checked)
+            }));
+            match settled {
+                Ok(Ok(Ok(report))) => {
                     ticket["state"] = json!("done");
                     ticket["result"] = report.to_value();
                     // Red is still an answer (state done, result carried), but the ticket's exit is the first
@@ -2827,8 +3313,9 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                             .filter(|code| *code != 0)
                             .unwrap_or(1));
                     }
+                    ticket["endedAt"] = json!(utc_now_iso());
                 }
-                Err(why) => {
+                Ok(Ok(Err(why))) => {
                     ticket["state"] = json!("failed");
                     ticket["code"] = json!(if why.starts_with("check-checkout-failed") {
                         "check-checkout-failed"
@@ -2836,9 +3323,24 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                         "recipe-invalid"
                     });
                     ticket["message"] = json!(loggable_detail(&why));
+                    ticket["endedAt"] = json!(utc_now_iso());
+                }
+                Ok(Err((code, detail))) => {
+                    ticket["state"] = json!("failed");
+                    ticket["code"] = json!(code);
+                    ticket["message"] = json!(loggable_detail(&detail));
+                    ticket["endedAt"] = json!(utc_now_iso());
+                }
+                Err(panicked) => {
+                    settle_panicked_release_ticket(
+                        &mut ticket,
+                        &*log.log,
+                        &id,
+                        "release check ticket",
+                        panicked,
+                    );
                 }
             }
-            ticket["endedAt"] = json!(utc_now_iso());
             if let Err(e) = write_ticket(&file, &ticket, false) {
                 (log.log)(&format!("head-request {id} release check ticket: {e}"));
             }

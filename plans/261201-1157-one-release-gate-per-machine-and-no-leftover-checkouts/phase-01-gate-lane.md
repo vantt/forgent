@@ -1,5 +1,7 @@
 # Phase 1: Gate lane, one per machine
 
+Done: landed on main 82540ccc2a. Decisions made while running it: a release run takes its ReleaseLock before the gate seat (not after, as Step 4 said), which keeps the immediate release-in-progress refusal and cannot deadlock because release check never takes ReleaseLock; a rollback takes no gate seat; the registry gains a new `gate` row and keeps `full-suite`, which scripts/lib/full-suite-queue.mjs still reads; `release.gate` is `global-only` like `workerSlots`, since the pool is per machine; the lock root is a `head_request::Config` field set from `fgos_holder_lock::lock_root()`.
+
 Capability: `code:implement`. Wave 1, no dependencies. Decision: D1 of `ds-sk6z2kthec` (q-tsonah3u7m, answer A).
 
 ## Inputs

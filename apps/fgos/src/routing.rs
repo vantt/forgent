@@ -733,8 +733,8 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "worktree create" => &["branch", "base"],
         "request result" => &["wait"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
-        "release run" => &["rollback"],
-        "release check" => &["worktree"],
+        "release run" => &["rollback", "keep-checkout"],
+        "release check" => &["worktree", "keep-checkout"],
         "supervisor widen" => &["phase", "path", "criterion"],
         _ => &[],
     }
@@ -994,24 +994,38 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             "release run" => {
                 if !words.is_empty() {
                     return Err(
-                        "bad-args: release run takes no argument besides --rollback".to_owned()
+                        "bad-args: release run takes no argument besides --rollback and --keep-checkout"
+                            .to_owned(),
                     );
                 }
                 if call.flags().flag("rollback").is_some() {
                     args.insert("rollback".to_owned(), json!(true));
+                }
+                if call
+                    .switch("keep-checkout")
+                    .map_err(|e| format!("bad-args: {e}"))?
+                {
+                    args.insert("keepCheckout".to_owned(), json!(true));
                 }
             }
             // The worktree is the only thing the caller names; the supervisor checks it is a linked worktree of the project.
             "release check" => {
                 if !words.is_empty() {
                     return Err(
-                        "bad-args: release check takes no argument besides --worktree".to_owned(),
+                        "bad-args: release check takes no argument besides --worktree and --keep-checkout"
+                            .to_owned(),
                     );
                 }
                 if call.value("worktree")?.is_none() {
                     return Err("bad-args: release check needs --worktree <path>".to_owned());
                 }
                 text(&mut args, "worktree", "worktree")?;
+                if call
+                    .switch("keep-checkout")
+                    .map_err(|e| format!("bad-args: {e}"))?
+                {
+                    args.insert("keepCheckout".to_owned(), json!(true));
+                }
             }
             // The caller names the plan, the phase, the paths (`--path` repeats or is comma-separated) and the
             // criterion; the supervisor checks the plan against the caller's own role.
@@ -2062,6 +2076,17 @@ mod confined_tests {
             .unwrap()
             .unwrap();
         assert_eq!(rollback.args, json!({"rollback": true}));
+        let keep = call(&["release", "run", "--keep-checkout"], true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(keep.args, json!({"keepCheckout": true}));
+        let both = call(&["release", "run", "--rollback", "--keep-checkout"], true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(both.args, json!({"rollback": true, "keepCheckout": true}));
+        assert!(call(&["release", "run", "--keep-checkout", "yes"], true)
+            .unwrap()
+            .is_err());
         assert!(call(&["release", "run", "deploy"], true).unwrap().is_err());
         assert!(call(&["release", "run", "--force"], true).unwrap().is_err());
     }
@@ -2078,6 +2103,36 @@ mod confined_tests {
             .unwrap()
             .unwrap();
         assert_eq!(frame.args, json!({"worktree": "/w"}));
+        let kept = call(
+            &["release", "check", "--worktree", "/w", "--keep-checkout"],
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(kept.args, json!({"worktree": "/w", "keepCheckout": true}));
+        let kept_first = call(
+            &["release", "check", "--keep-checkout", "--worktree", "/w"],
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            kept_first.args,
+            json!({"worktree": "/w", "keepCheckout": true})
+        );
+        assert!(call(
+            &[
+                "release",
+                "check",
+                "--worktree",
+                "/w",
+                "--keep-checkout",
+                "yes"
+            ],
+            true,
+        )
+        .unwrap()
+        .is_err());
         assert!(call(&["release", "check"], true).unwrap().is_err());
         assert!(call(&["release", "check", "/w"], true).unwrap().is_err());
         assert!(call(

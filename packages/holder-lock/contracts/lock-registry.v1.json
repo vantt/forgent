@@ -12,7 +12,7 @@
     "58": { "kinds": ["mutex"], "note": "event-seal" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
-    "80": { "kinds": ["mutex", "lease"], "note": "leaves: advance, reconcile, recovery, observe, provider account, activation, install, full-suite, repo-config, git-operation, mailbox, session-rotation" }
+    "80": { "kinds": ["mutex", "lease"], "note": "leaves: advance, reconcile, recovery, observe, provider account, activation, install, gate, full-suite, repo-config, git-operation, mailbox, session-rotation" }
   },
   "locks": [
     {
@@ -104,6 +104,15 @@
       "v3Path": "<lockRoot>/lane/<k>.lock",
       "owner": "run-supervisor",
       "note": "new lock, no v1 predecessor; one seat of the machine's worker pool, k in 0..workerSlots.ceiling. The run supervisor of a top-level worker seat holds one from before it launches the agent until the agent exits (packages/run-supervisor/rust/src/lanes.rs); a head session and a nested dispatch take none"
+    },
+    {
+      "name": "gate",
+      "kind": "mutex",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/gate/<k>.lock",
+      "owner": "run-supervisor",
+      "note": "new lock, no v1 predecessor; one seat of the machine's release gate pool, k in 0..release.gate.ceiling. A release run or release check holds one seat from before it makes its checkout until the gate ends (packages/run-supervisor/rust/src/lanes.rs GATE_POOL); a worker seat takes the lane pool instead, so the two pools never share a seat"
     },
     {
       "name": "watcher",
