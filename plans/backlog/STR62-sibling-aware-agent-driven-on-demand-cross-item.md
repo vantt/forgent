@@ -3,7 +3,7 @@ id: STR62
 title: Sibling-aware / agent-driven on-demand cross-item context
 status: proposed
 priority: P2
-area: general
+area: unplaced
 created: 2026-07-19
 ---
 

@@ -14,6 +14,7 @@ use std::pin::Pin;
 use fgos_agent_context_engine::store::{
     nearest_rows, row_thresholds, EmbedderChoice, RowSearchPaths, PROFILE,
 };
+use fgos_component_authority::{locate, MatchKind, Model, MODEL_DIR};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -61,6 +62,76 @@ impl From<io::Error> for PortfolioRefusal {
     fn from(err: io::Error) -> Self {
         PortfolioRefusal::IoError(err.to_string())
     }
+}
+
+/// The one word an open row's `area` may say when no component owns the code the row changes.
+pub const UNPLACED_AREA: &str = "unplaced";
+
+/// Where a project other than the fgOS repository keeps its component model.
+const PROJECT_MODEL_DIR: &str = ".fgos/authority/model";
+
+/// The component model of the project at `repo_root`, or `None` when the project keeps none: a project with no
+/// model has no component to name, so its rows' areas are free text.
+fn load_area_model(repo_root: &Path) -> Result<Option<Model>, String> {
+    for dir in [repo_root.join(MODEL_DIR), repo_root.join(PROJECT_MODEL_DIR)] {
+        if let Some(model) = Model::load_dir_if_present(&dir).map_err(|e| e.to_string())? {
+            return Ok(Some(model));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `area` is the id, the canonical name or an alias of one component of `model`.
+fn area_names_component(model: &Model, area: &str) -> bool {
+    model
+        .components
+        .iter()
+        .any(|c| c.id == area || c.canonical == area || c.aliases.iter().any(|alias| alias == area))
+}
+
+/// The refusal text's pointer to the ids nearest the word that names no component.
+fn nearest_components_hint(model: &Model, area: &str) -> String {
+    let near: Vec<String> = locate(model, area)
+        .into_iter()
+        .filter(|m| m.kind == MatchKind::Component)
+        .take(3)
+        .map(|m| m.id)
+        .collect();
+    if near.is_empty() {
+        format!("use a component id (`fgos authority locate`) or '{UNPLACED_AREA}'")
+    } else {
+        format!(
+            "nearest component ids: {}; or use '{UNPLACED_AREA}'",
+            near.join(", ")
+        )
+    }
+}
+
+/// The refusal for a new row whose `area` names no component of the project's model; `None` when it does, or when
+/// the project keeps no model.
+fn area_refusal(root: &Path, area: &str) -> Option<AddRefusal> {
+    if area == UNPLACED_AREA {
+        return None;
+    }
+    let model = match load_area_model(root) {
+        Ok(Some(model)) => model,
+        Ok(None) => return None,
+        Err(error) => {
+            return Some(AddRefusal::new(
+                "area-model-unreadable",
+                format!("the component model cannot be loaded to check area '{area}': {error}"),
+            ))
+        }
+    };
+    (!area_names_component(&model, area)).then(|| {
+        AddRefusal::new(
+            "area-not-a-component",
+            format!(
+                "area '{area}' is not a component id or alias; {}",
+                nearest_components_hint(&model, area)
+            ),
+        )
+    })
 }
 
 /// A parsed backlog item.
@@ -610,7 +681,7 @@ pub fn create_item(
 
     let status = req.status.as_deref().unwrap_or("proposed");
     let priority = req.priority.as_deref().unwrap_or("P2");
-    let area = req.area.as_deref().unwrap_or("general");
+    let area = req.area.as_deref().unwrap_or(UNPLACED_AREA);
     let created = req.created.as_str();
     let why = req.why.as_deref().unwrap_or("...");
     let done_when = req.done_when.as_deref().unwrap_or("...");
@@ -1047,6 +1118,38 @@ pub fn check_portfolio(
         }
     }
 
+    // 3b. An open row names its component, or says it has none yet
+    match load_area_model(repo_root) {
+        Ok(Some(model)) => {
+            let mut unplaced = Vec::new();
+            for it in items.iter().filter(|it| it.status == "proposed") {
+                if it.area == UNPLACED_AREA {
+                    unplaced.push(it.id.as_str());
+                } else if !area_names_component(&model, &it.area) {
+                    errors.push(format!(
+                        "{}: area-not-a-component: backlog item '{}' has area '{}'; {}",
+                        it.rel_path.display(),
+                        it.id,
+                        it.area,
+                        nearest_components_hint(&model, &it.area)
+                    ));
+                }
+            }
+            if !unplaced.is_empty() {
+                unplaced.sort_unstable();
+                warnings.push(format!(
+                    "unplaced: {} open backlog rows name no component: {}",
+                    unplaced.len(),
+                    unplaced.join(", ")
+                ));
+            }
+        }
+        Ok(None) => {}
+        Err(why) => warnings.push(format!(
+            "area-model-unreadable: the component model could not be read, so open rows' areas were not checked: {why}"
+        )),
+    }
+
     // 4. Citation integrity: referenced ids must exist
     let item_ids: std::collections::HashSet<&str> = items.iter().map(|it| it.id.as_str()).collect();
     let disc_ids: std::collections::HashSet<&str> =
@@ -1271,6 +1374,7 @@ impl AddRefusal {
                 | "priority-unknown"
                 | "status-unknown"
                 | "frontmatter-invalid"
+                | "area-not-a-component"
         )
     }
 }
@@ -1579,6 +1683,9 @@ pub fn add_backlog_row(
             "priority-owner-only",
             "P0 is the owner's: only the secretary, relaying the owner, opens a P0 row",
         ));
+    }
+    if let Some(refusal) = area_refusal(root, &row.area) {
+        return Err(refusal);
     }
     // The checkout reads what origin holds before a row is written beside the rows it holds.
     (env.publisher.catch_up)(root, &caller.writer).map_err(|why| match why {

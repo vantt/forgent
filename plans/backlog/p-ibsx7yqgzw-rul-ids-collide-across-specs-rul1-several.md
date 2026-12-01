@@ -3,7 +3,7 @@ id: p-ibsx7yqgzw
 title: "RUL ids collide across specs: RUL1 (several meanings), RUL2 (several meanings), RUL3 (several meanings), RUL10 (several meanings), RUL24 (several meanings) and RUL101 (several meanings) each carry different meanings in different places (governance, priority medium; source: shaper of component-authority via Miu, 2026-11-21, out of scope of that discussion, item T8)"
 status: proposed
 priority: P2
-area: governance
+area: unplaced
 created: 2026-11-21
 ---
 

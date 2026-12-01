@@ -3,7 +3,7 @@ id: p-i2nsdjgwuz
 title: A launch can wait up to about 90 s for a credential renewal before its agent starts
 status: proposed
 priority: P2
-area: dispatch
+area: execution-core
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-xpc327btjz
 title: The Work arms and the Work REST and MCP argv still hold their own logic in `bin/fgos.mjs` (Host surface, priority low, left by decision 78)
 status: proposed
 priority: P3
-area: platform-foundations
+area: host-surface
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-kkkgpg6dzc
 title: "The head-session and rotation use cases landed in Node and should move to Rust (session-host, priority medium; source: owner 2026-11-18, new code goes to Rust when it can)"
 status: proposed
 priority: P2
-area: session-host
+area: session-rotation
 created: 2026-11-18
 ---
 

@@ -3,7 +3,7 @@ id: STR38
 title: "Human-UI listener (web/chat) trên đất Host Adapter (D b2d18cc7): translator nhận transport (HTTP/cha"
 status: proposed
 priority: P2
-area: general
+area: unplaced
 created: 2026-07-17
 ---
 

@@ -3,7 +3,7 @@ id: p-t5cqbsbdnd
 title: "`fgos worktree remove` refuses a worktree whose commit is already on origin/main with `worktree-delivery-unproven` (worktree, priority medium; source: owner 2026-11-18 review of the OPS-METRICS lane)"
 status: proposed
 priority: P2
-area: worktree
+area: git
 created: 2026-11-18
 ---
 

@@ -3,7 +3,7 @@ id: STR73
 title: Done-flip của PBI phải KIỂM từng mệnh đề CoS thực-giao, không chỉ "feature tham chiếu đã đóng" — nếu không, PBI có CoS rộng hơn scope feature bị mark `done` NON (premature)
 status: proposed
 priority: P2
-area: general
+area: supervision
 created: 2026-07-21
 ---
 

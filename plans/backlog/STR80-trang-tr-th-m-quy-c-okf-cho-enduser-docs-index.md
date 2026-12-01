@@ -3,7 +3,7 @@ id: STR80
 title: "Trang trí thêm quy ước OKF cho enduser-docs-index: `index.md` mỗi ngăn (progressive disclosure) + `log.md` lịch sử đổi theo ngày"
 status: proposed
 priority: P2
-area: general
+area: enduser-docs-index
 created: 2026-07-22
 ---
 

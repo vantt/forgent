@@ -3,7 +3,7 @@ id: p-hbpacxb3mw
 title: "Mess found around agent start and ambient context, outside the start-door scope (core; source: agent-start-door shaper scan, 2026-11-22)"
 status: proposed
 priority: P2
-area: core
+area: unplaced
 created: 2026-11-22
 ---
 

@@ -3,7 +3,7 @@ id: p-riuh7xxdga
 title: "`fgctl init` writes `root.json` with a plain `std::fs::write` (one door, priority medium)"
 status: proposed
 priority: P2
-area: platform-foundations
+area: packaging-distribution
 created: 2026-11-21
 ---
 

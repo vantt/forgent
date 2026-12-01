@@ -3,7 +3,7 @@ id: p-bazzipipk5
 title: The committed `.claude/agents/*.md` are stale against `scripts/project-agents.mjs` (agent projection, priority medium; owner question Q1 of the YAML write door plan)
 status: proposed
 priority: P2
-area: platform-foundations
+area: unplaced
 created: 2026-11-17
 ---
 

@@ -3,7 +3,7 @@ id: p-dc785743
 title: bee write-guard's control-root resolution races against concurrent sessions for git/write checks in
 status: proposed
 priority: P2
-area: str92
+area: unplaced
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-kit7zjkw55
 title: "`node scripts/project-agents.mjs` exits 1 before writing (tooling, priority low)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: unplaced
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-b822cf9f
 title: "STR46 buoc merge: viet lai kho .fgos song tu checkout chinh, cung luc ma moi dap xuong main"
 status: proposed
 priority: P2
-area: str46-io-contract
+area: unplaced
 created: 2026-11-21
 ---
 

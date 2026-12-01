@@ -3,7 +3,7 @@ id: STR52
 title: "Domain thứ hai THẬT: marketing"
 status: proposed
 priority: P2
-area: general
+area: domain-components
 created: 2026-07-18
 ---
 

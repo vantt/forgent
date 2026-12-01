@@ -3,7 +3,7 @@ id: p-bv4xcs2xdl
 title: The `executor-skills-installed` message still says a worktree gets skills "only from worktreeSetup provisioning"
 status: proposed
 priority: P2
-area: domainization
+area: packaging-distribution
 created: 2026-11-21
 ---
 

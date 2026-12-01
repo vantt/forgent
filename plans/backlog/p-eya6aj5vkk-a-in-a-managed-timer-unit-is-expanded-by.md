@@ -3,7 +3,7 @@ id: p-eya6aj5vkk
 title: A `$` in a managed timer unit is expanded by systemd even inside quotes (packaging, priority low; needs OPC review)
 status: proposed
 priority: P3
-area: platform-foundations
+area: packaging-distribution
 created: 2026-11-21
 ---
 

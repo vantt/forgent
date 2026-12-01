@@ -3,7 +3,7 @@ id: p-i33nf2avje
 title: "Restore the gateway, split it into components, and join gateways of many machines into one cluster that carries coordination events fast (gateway, priority high; source: owner, 2026-11-27)"
 status: proposed
 priority: P1
-area: gateway
+area: fgos-gateway
 created: 2026-11-27
 ---
 

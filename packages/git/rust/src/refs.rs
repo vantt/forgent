@@ -1201,11 +1201,6 @@ fn acquire_admin<'a>(
     mut scope: LockScope<'a>,
     wait: Wait,
 ) -> Result<LockScope<'a>> {
-    // A caller that already holds worktree-admin lends it; nothing waits on it again.
-    if scope.handle("worktree-admin").is_some() {
-        scope.validate().map_err(failure)?;
-        return Ok(scope);
-    }
     scope
         .assert_can_acquire("worktree-admin")
         .map_err(failure)?;
@@ -1380,6 +1375,17 @@ impl GitDriver {
         authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
     ) -> Result<Outcome> {
+        self.recover_ref_operation_with_admin(repo, held, authority, id, false)
+    }
+
+    pub(crate) fn recover_ref_operation_with_admin<'a>(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
+        id: &str,
+        allow_lent_admin: bool,
+    ) -> Result<Outcome> {
         let authority = authority.into();
         // A main-checkout catch-up journals as RefUpdate under its own binding; its recovery
         // holds the main-checkout authority, not a linked checkout's lease.
@@ -1387,9 +1393,19 @@ impl GitDriver {
         if wal.inspect(id)?.intent().authority_binding
             == crate::land::catch_up_binding(wal.repository_identity(), repo)?
         {
-            return self.recover_main_checkout_catch_up(repo, held, authority, id);
+            return self.recover_main_checkout_catch_up(
+                repo,
+                held,
+                authority,
+                id,
+                allow_lent_admin,
+            );
         }
-        let mut scope = acquire_worktree_admin(repo, held, Wait::Ms(5000))?;
+        let mut scope = if allow_lent_admin {
+            adopt_worktree_admin(repo, held)?
+        } else {
+            acquire_worktree_admin(repo, held, Wait::Ms(5000))?
+        };
         crate::recovery::leaf(&mut scope, repo)?;
         let chain = wal.inspect(id)?;
         let i = chain.intent();

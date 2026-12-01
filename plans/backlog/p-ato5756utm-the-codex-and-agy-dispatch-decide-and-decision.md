@@ -3,7 +3,7 @@ id: p-ato5756utm
 title: The Codex and agy `dispatch-decide` and `decision-question` hook registrations still fail every Agent call when the project shim is gone (Packaging, priority low)
 status: proposed
 priority: P3
-area: packaging
+area: packaging-distribution
 created: 2026-11-21
 ---
 

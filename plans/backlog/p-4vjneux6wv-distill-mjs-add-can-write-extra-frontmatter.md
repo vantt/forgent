@@ -3,7 +3,7 @@ id: p-4vjneux6wv
 title: "`distill.mjs add` can write extra frontmatter keys into its own index file from a crafted url (distill skill, priority low)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: unplaced
 created: 2026-11-21
 ---
 

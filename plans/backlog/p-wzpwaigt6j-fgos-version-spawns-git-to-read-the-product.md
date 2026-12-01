@@ -3,7 +3,7 @@ id: p-wzpwaigt6j
 title: "`fgos version` spawns Git to read the product HEAD (Packaging, priority low)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: git
 created: 2026-11-21
 ---
 

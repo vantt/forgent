@@ -3,7 +3,7 @@ id: p-wgbzcazoak
 title: Fold `fgos ask`, Workflow gates and the five-part checker into the owner-question store (Work layer, owner questions; priority medium; when the Work layer resumes)
 status: proposed
 priority: P2
-area: owner-questions
+area: questions
 created: 2026-11-21
 ---
 

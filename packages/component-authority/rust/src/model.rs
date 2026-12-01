@@ -92,8 +92,7 @@ pub struct Component {
     pub canonical: String,
     pub aliases: Vec<String>,
     pub meaning: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
+    pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     pub paths: Vec<String>,
@@ -238,6 +237,357 @@ pub struct Model {
     pub doors: Vec<Door>,
 }
 
+/// One rule failure produced by a shared structural or layering check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleViolation {
+    pub code: &'static str,
+    pub detail: String,
+}
+
+impl std::fmt::Display for RuleViolation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.detail)
+    }
+}
+
+/// Derives a component's value for a `fromPaths` layering from its declared `paths`.
+pub fn derive_from_paths_value(layering: &Layering, paths: &[String]) -> Option<String> {
+    if layering.source != "fromPaths" {
+        return None;
+    }
+    let is_domain = paths
+        .iter()
+        .any(|p| p == "domains" || p.starts_with("domains/"));
+    let candidate = if is_domain { "domain" } else { "core" };
+    layering.has_value(candidate).then(|| candidate.to_owned())
+}
+
+/// All effective layering values for `component`: its declared layerings plus derived `fromPaths` layerings.
+pub fn component_layering_values(
+    layers: &Layers,
+    component: &Component,
+) -> BTreeMap<String, String> {
+    let mut values = component.layerings.clone();
+    for layering in &layers.layerings {
+        if let Some(derived) = derive_from_paths_value(layering, &component.paths) {
+            values.entry(layering.id.clone()).or_insert(derived);
+        }
+    }
+    values
+}
+
+/// Checks that every non-retired component supplies a value for every `declared` layering.
+pub fn check_declared_layerings(
+    layers: &Layers,
+    component: &Component,
+) -> Result<(), RuleViolation> {
+    if component.status != "retired" {
+        for layering in layers.declared_layerings() {
+            if !component.layerings.contains_key(&layering.id) {
+                return Err(RuleViolation {
+                    code: "row-invalid",
+                    detail: format!(
+                        "component \"{}\" is missing value for declared layering \"{}\"",
+                        component.id, layering.id
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses `retired` status on a component row.
+pub fn check_not_retired(component: &Component) -> Result<(), RuleViolation> {
+    if component.status == "retired" {
+        return Err(RuleViolation {
+            code: "retired-status",
+            detail: format!(
+                "component \"{}\" cannot have status \"retired\"; delete the row and add its id to the successor's aliases",
+                component.id
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Checks every declared `sameAs` value pair on `component`; disagrees if one side matches and the other does not.
+pub fn check_same_as(layers: &Layers, component: &Component) -> Vec<RuleViolation> {
+    let values = component_layering_values(layers, component);
+    let mut violations = Vec::new();
+    for layering in &layers.layerings {
+        for val in &layering.values {
+            for target in &val.same_as {
+                let Some((other_layering, other_value)) = target.split_once('.') else {
+                    continue;
+                };
+                let (Some(actual_here), Some(actual_there)) =
+                    (values.get(&layering.id), values.get(other_layering))
+                else {
+                    continue;
+                };
+                if (actual_here == &val.name) != (actual_there == other_value) {
+                    violations.push(RuleViolation {
+                        code: "same-as-mismatch",
+                        detail: format!(
+                            "component \"{}\": sameAs pair {}.{} and {target} disagree ({}=\"{}\", {other_layering}=\"{}\")",
+                            component.id, layering.id, val.name, layering.id, actual_here, actual_there
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    violations
+}
+
+fn value_rank(layering: &Layering, value: &str) -> Option<usize> {
+    layering.values.iter().position(|v| v.name == value)
+}
+
+fn check_ring_stack_pair(
+    ring: &Layering,
+    stack: &Layering,
+    a: &Component,
+    b: &Component,
+    edge: &str,
+) -> Option<RuleViolation> {
+    if a.id == b.id {
+        return None;
+    }
+    let (Some(ring_a), Some(ring_b)) = (
+        a.layerings.get("orchestration-ring"),
+        b.layerings.get("orchestration-ring"),
+    ) else {
+        return None;
+    };
+    if ring_a == "none" || ring_b == "none" {
+        return None;
+    }
+    let (Some(stack_a), Some(stack_b)) = (a.layerings.get("stack"), b.layerings.get("stack"))
+    else {
+        return None;
+    };
+    let (Some(ra), Some(rb), Some(sa), Some(sb)) = (
+        value_rank(ring, ring_a),
+        value_rank(ring, ring_b),
+        value_rank(stack, stack_a),
+        value_rank(stack, stack_b),
+    ) else {
+        return None;
+    };
+    let (above_ring, below_ring) = if ra < rb && sa > sb {
+        (a, b)
+    } else if rb < ra && sb > sa {
+        (b, a)
+    } else {
+        return None;
+    };
+    Some(RuleViolation {
+        code: "layering-order-conflict",
+        detail: format!(
+            "orchestration-ring puts \"{}\" ({}) above \"{}\" ({}), while stack puts \"{}\" ({}) below \"{}\" ({}) along {edge}",
+            above_ring.id,
+            above_ring.layerings["orchestration-ring"],
+            below_ring.id,
+            below_ring.layerings["orchestration-ring"],
+            above_ring.id,
+            above_ring.layerings["stack"],
+            below_ring.id,
+            below_ring.layerings["stack"],
+        ),
+    })
+}
+
+/// Checks `orchestration-ring` against `stack` along every `parent` and contract edge touching `component`.
+pub fn check_component_ring_stack_order(
+    model: &Model,
+    component: &Component,
+) -> Vec<RuleViolation> {
+    let mut violations: Vec<RuleViolation> = Vec::new();
+    let subject = Some(component);
+    violations.extend(check_parent_ring_stack_edge(model, subject, component));
+    for child in &model.components {
+        if child.parent.as_deref() == Some(component.id.as_str()) {
+            violations.extend(check_parent_ring_stack_edge(model, subject, child));
+        }
+    }
+    for contract in &model.contracts {
+        violations.extend(check_contract_ring_stack_edges(
+            model,
+            subject,
+            contract,
+            |consumer, provider| consumer.id == component.id || provider.id == component.id,
+        ));
+    }
+    violations
+}
+
+/// Finds a component by id, preferring `subject` (the row being declared) over the stored one.
+fn resolve_component<'a>(
+    model: &'a Model,
+    subject: Option<&'a Component>,
+    id: &str,
+) -> Option<&'a Component> {
+    subject
+        .filter(|c| c.id == id)
+        .or_else(|| model.components.iter().find(|c| c.id == id))
+}
+
+/// Checks one component against its `parent` for `orchestration-ring` versus `stack` order.
+fn check_parent_ring_stack_edge<'a>(
+    model: &'a Model,
+    subject: Option<&'a Component>,
+    child: &Component,
+) -> Option<RuleViolation> {
+    let ring = model.layers.layering("orchestration-ring")?;
+    let stack = model.layers.layering("stack")?;
+    let parent = resolve_component(model, subject, child.parent.as_deref()?)?;
+    check_ring_stack_pair(
+        ring,
+        stack,
+        child,
+        parent,
+        &format!("parent \"{}\"", parent.id),
+    )
+}
+
+/// Checks the consumer->provider edges of `contract` that `keep` accepts.
+fn check_contract_ring_stack_edges<'a>(
+    model: &'a Model,
+    subject: Option<&'a Component>,
+    contract: &Contract,
+    keep: impl Fn(&Component, &Component) -> bool,
+) -> Vec<RuleViolation> {
+    let (Some(ring), Some(stack)) = (
+        model.layers.layering("orchestration-ring"),
+        model.layers.layering("stack"),
+    ) else {
+        return Vec::new();
+    };
+    let Some(provider) = resolve_component(model, subject, &contract.provider) else {
+        return Vec::new();
+    };
+    let edge = format!("contract \"{}\"", contract.id);
+    contract
+        .consumers
+        .iter()
+        .filter_map(|id| resolve_component(model, subject, id))
+        .filter(|consumer| keep(consumer, provider))
+        .filter_map(|consumer| check_ring_stack_pair(ring, stack, consumer, provider, &edge))
+        .collect()
+}
+
+/// Checks `orchestration-ring` against `stack` along every consumer->provider edge of `contract`.
+pub fn check_contract_ring_stack_order(model: &Model, contract: &Contract) -> Vec<RuleViolation> {
+    check_contract_ring_stack_edges(model, None, contract, |_, _| true)
+}
+
+/// Checks `orchestration-ring` against `stack` across every `parent` and contract dependency in `model`.
+pub fn check_all_ring_stack_orders(model: &Model) -> Vec<RuleViolation> {
+    let mut violations: Vec<RuleViolation> = model
+        .components
+        .iter()
+        .filter_map(|c| check_parent_ring_stack_edge(model, None, c))
+        .collect();
+    for contract in &model.contracts {
+        violations.extend(check_contract_ring_stack_order(model, contract));
+    }
+    violations
+}
+
+fn path_under_root(path: &str, root: &str) -> bool {
+    let trimmed = root.trim_end_matches('/');
+    !trimmed.is_empty() && (path == trimmed || path.starts_with(&format!("{trimmed}/")))
+}
+
+fn has_plan_or_backlog_pointer(text: &str) -> bool {
+    text.split(|c: char| {
+        c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | ',' | ';' | '"' | '\'' | '`')
+    })
+    .map(|tok| tok.trim_end_matches(['.', ':']))
+    .any(|tok| {
+        tok.strip_prefix("plans/")
+            .is_some_and(|rest| !rest.is_empty())
+            || tok.strip_prefix("p-").is_some_and(|rest| {
+                rest.len() >= 4
+                    && rest
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            })
+    })
+}
+
+/// Checks that `component` owns code under `coverage.roots`, a decision kind, a provided contract, a door,
+/// or is `designed`/`planned` with a plan or backlog pointer.
+pub fn check_component_owns_something(
+    model: &Model,
+    component: &Component,
+) -> Result<(), RuleViolation> {
+    let has_code = if model.layers.coverage.roots.is_empty() {
+        !component.paths.is_empty()
+    } else {
+        component.paths.iter().any(|p| {
+            model
+                .layers
+                .coverage
+                .roots
+                .iter()
+                .any(|root| path_under_root(p, root))
+        })
+    };
+    let has_decision_kind = model
+        .decision_kinds
+        .iter()
+        .any(|dk| dk.owner == component.id);
+    let has_contract = model.contracts.iter().any(|c| c.provider == component.id);
+    let has_door = model
+        .doors
+        .iter()
+        .any(|d| d.owner.as_deref() == Some(component.id.as_str()));
+    let has_pointer = matches!(component.status.as_str(), "designed" | "planned")
+        && (component
+            .reason
+            .as_deref()
+            .is_some_and(has_plan_or_backlog_pointer)
+            || has_plan_or_backlog_pointer(&component.spec));
+
+    if has_code || has_decision_kind || has_contract || has_door || has_pointer {
+        Ok(())
+    } else {
+        Err(RuleViolation {
+            code: "owns-nothing",
+            detail: format!(
+                "component \"{}\" owns nothing: no path under coverage.roots, no decision kind, no contract it provides, no door, and not designed/planned with a plan or backlog pointer",
+                component.id
+            ),
+        })
+    }
+}
+
+/// Checks that a `live` contract's provider component has status `live` or `designed`.
+pub fn check_live_contract_provider(
+    model: &Model,
+    contract: &Contract,
+) -> Result<(), RuleViolation> {
+    if contract.status != "live" {
+        return Ok(());
+    }
+    let Some(provider) = model.components.iter().find(|c| c.id == contract.provider) else {
+        return Ok(());
+    };
+    if !matches!(provider.status.as_str(), "live" | "designed") {
+        return Err(RuleViolation {
+            code: "provider-not-ready",
+            detail: format!(
+                "live contract \"{}\" provider \"{}\" has status \"{}\"; must be live or designed",
+                contract.id, contract.provider, provider.status
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Refuses retired fields in `layers.yaml` by name and points to their replacement field.
 pub fn refuse_old_layers_fields(value: &serde_json::Value) -> Option<String> {
     let map = value.as_object()?;
@@ -326,6 +676,9 @@ fn validate_loaded_components(layers: &Layers, components: &[Component]) -> Resu
     }
     for comp in components {
         let label = format!("component \"{}\"", comp.id);
+        if comp.summary.trim().is_empty() {
+            return Err(format!("{label}: summary must not be empty"));
+        }
         validate_layering_map(layers, &label, &comp.layerings)?;
         for exc in &comp.exceptions {
             let exc_label = format!("{label} exception \"{}\"", exc.path);
@@ -516,6 +869,7 @@ coverage:
   canonical: a
   aliases: []
   meaning: m
+  summary: Summarizes component a in one sentence.
   hexagon: kernel
   stack: T0-native
   paths: []
@@ -681,19 +1035,19 @@ coverage:
                 "layer",
                 "hexagon",
                 "",
-                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  layer: kernel\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: s\n  layer: kernel\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
             ),
             (
                 "tier",
                 "stack",
                 "",
-                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  tier: 0\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: s\n  tier: 0\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
             ),
             (
                 "source",
                 "paths",
                 "",
-                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  source: []\n  status: live\n"),
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: s\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  source: []\n  status: live\n"),
             ),
         ] {
             let dir = scratch(&format!("retired-{old}"));
@@ -732,6 +1086,30 @@ coverage:
         fs::remove_file(dir.join("contracts.yaml")).unwrap();
         let error = Model::load_dir(&dir).unwrap_err();
         assert!(matches!(error, ModelError::Missing(_)), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_component_without_summary_or_with_empty_summary_is_refused() {
+        let dir = scratch("missing-summary");
+        valid_model(&dir);
+        write(
+            &dir,
+            "components.yaml",
+            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  hexagon: kernel\n  stack: T0-native\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n",
+        );
+        let error = Model::load_dir(&dir).unwrap_err();
+        assert!(matches!(error, ModelError::Invalid { .. }), "{error}");
+        assert!(error.to_string().contains("summary"), "{error}");
+
+        write(
+            &dir,
+            "components.yaml",
+            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  summary: \"   \"\n  hexagon: kernel\n  stack: T0-native\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n",
+        );
+        let error = Model::load_dir(&dir).unwrap_err();
+        assert!(matches!(error, ModelError::Invalid { .. }), "{error}");
+        assert!(error.to_string().contains("summary"), "{error}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

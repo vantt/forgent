@@ -3,7 +3,7 @@ id: p-rypvkc3kai
 title: The herdr driver resolves the installation shim path on its own (one door, priority low)
 status: proposed
 priority: P3
-area: platform-foundations
+area: herdr-transport
 created: 2026-11-21
 ---
 

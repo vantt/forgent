@@ -3,7 +3,7 @@ id: p-xqkchdr6iy
 title: A live same-user process whose argv cannot be read counts as not fgOS in the quiesce gate (Process, holder-lock, priority medium, gate-contract change)
 status: proposed
 priority: P2
-area: platform-foundations
+area: process
 created: 2026-11-13
 ---
 

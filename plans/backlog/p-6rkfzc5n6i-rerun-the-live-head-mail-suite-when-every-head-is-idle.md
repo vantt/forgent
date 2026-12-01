@@ -3,7 +3,7 @@ id: p-6rkfzc5n6i
 title: "Rerun the live head-mail suite when every head is idle (mailbox, test; source: lead of plan 261125-2313, 2026-11-26)"
 status: proposed
 priority: P2
-area: mailbox
+area: agent-mailbox
 created: 2026-11-26
 ---
 

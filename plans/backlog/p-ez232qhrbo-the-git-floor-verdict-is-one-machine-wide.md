@@ -3,7 +3,7 @@ id: p-ez232qhrbo
 title: The Git floor verdict is one machine-wide record, so every differently built `fgos` evicts the others' (Git, priority medium)
 status: proposed
 priority: P2
-area: platform-foundations
+area: git
 created: 2026-11-21
 ---
 

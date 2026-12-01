@@ -3,7 +3,7 @@ id: p-tnxbnqboeb
 title: The gateway's caller record is not durable for most verbs (Work later)
 status: proposed
 priority: P2
-area: work-state
+area: host-surface
 created: 2026-11-21
 ---
 

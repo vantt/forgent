@@ -43,26 +43,22 @@ Area rows from the model: one row per area listing its top-level components. Spe
 
 | Area | Components | What it owns | Owner doc |
 | --- | --- | --- | --- |
-| `(cross-area)` | `canonical-json`, `coding-domain`, `domain-components`, `domain-registry-loader`, `durable-file`, `group-thinking`, `host-surface`, `platform-foundations`, `work-driver` | Authority for canonical JSON bytes per RFC 8785.; Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine.; Domain-specific behavior, workflows, skills, task specs, and doctrine.; General runtime definition registry and config loader for domains, workflows, and declarations.; Authority for how records reach disk durably: temp file, fsync, atomic install.; Versioned group-thinking protocol pack definitions and skill for structured multi-agent deliberation.; CLI entrypoints, top-level verbs, argument parsing, and command execution.; Core platform utilities, foundation laws L1-L10, and cross-cutting helpers.; Ready-work selection, Stage Operation choice, cross-flow routing, park/halt and recovery around Work execution; invokes lifecycle verbs and dispatch surfaces without owning domain workflow semantics. | `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/platform-foundations.md` |
+| `(cross-area)` | `canonical-json`, `coding-domain`, `domain-components`, `domain-registry-loader`, `durable-file`, `group-thinking`, `host-surface`, `platform-foundations` | Authority for canonical JSON bytes per RFC 8785.; Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine.; Domain-specific behavior, workflows, skills, task specs, and doctrine.; General runtime definition registry and config loader for domains, workflows, and declarations.; Authority for how records reach disk durably: temp file, fsync, atomic install.; Versioned group-thinking protocol pack definitions and skill for structured multi-agent deliberation.; CLI entrypoints, top-level verbs, argument parsing, and command execution.; Core platform utilities, foundation laws L1-L10, and cross-cutting helpers. | `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/platform-foundations.md` |
 | `agent-confinement` | `agent-confinement` | Single authority for agent isolation, container boundaries, and sandboxing. | `docs/platform/agent-confinement/spec.md` |
 | `agent-context-engine` | `agent-context-engine` | One checked store of every fgOS rule: the rule schema, the when: key registry, composition and write-time checks; it hands the start-context component one effective rule set with a digest. | `docs/platform/agent-context-engine/spec.md` |
-| `agent-coordination` | `agent-coordination`, `agent-coordination-engine`, `team-cognition-engine` | Agent coordination area portal; former coordination engine retired, execution uses runner/Workflow.; Authority for CoordinationSession manifest/events, actor bounds, session recovery, and synthesis boundary.; Typed deliberation interpretation, aggregation-method semantics, and cognitive outcomes. | `docs/platform/agent-coordination/spec.md` |
 | `agent-mailbox` | `agent-mailbox` | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` |
 | `agent-protocol` | `agent-protocol` | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` |
 | `agent-start-context` | `agent-start-context` | The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. | `docs/platform/agent-start-context/spec.md` |
-| `claude-plugin` | `claude-plugin` | Claude Code slash-command surface and plugin wrappers. | `docs/platform/claude-plugin/spec.md` |
 | `component-authority` | `component-authority` | Defines the single structural model of layers, components, decision kinds, doors, contracts, and file-to-component mappings. | `docs/platform/component-authority/spec.md` |
 | `config` | `config` | Configuration authority: project and global config, schema and facade. | `docs/platform/config/spec.md` |
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
-| `decision-citation-drift` | `decision-citation-drift` | Read-only detection check for bare citations and decision drift. | `docs/platform/decision-citation-drift/spec.md` |
-| `distillery` | `distillery` | Porting lifecycle and state consumer for external repository extraction. | `docs/platform/distillery/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
 | `event-store` | `event-store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
-| `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport`, `herdr-web-dashboard` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin.; Web dashboard surface and interface daemon for fgOS work observation. | `docs/platform/herdr-web-dashboard/spec.md` |
+| `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin. | `docs/platform/herdr-web-dashboard/spec.md` |
 | `holder-lock` | `holder-lock` | Authority for who holds which resource as kernel sees it, lock registry, and state root resolution. | `docs/platform/holder-lock/spec.md` |
-| `host-invocation-routing` | `host-invocation-routing`, `host-runtime` | Host invocation routing, provider routing, legacy CLI transition, and external provider docs.; The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` |
+| `host-invocation-routing` | `host-runtime` | The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
@@ -76,7 +72,6 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `session-host` | `session-host` | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` |
 | `supervision` | `supervision` | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` |
 | `terminal-control` | `terminal-control` | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` |
-| `ui-spec` | `ui-spec` | Visual contracts and UI specifications for fgOS web surfaces. | `docs/platform/ui-spec/spec.md` |
 | `work-state` | `enduser-docs-authoring`, `enduser-docs-index`, `learning-docs-registry`, `work-state` | Authority for authoring and maintaining end-user documentation.; Authority for tag-based indexing of end-user documentation.; Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals.; Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/spec.md`, `docs/platform/work-state/contracts/knowledge-registry.md` |
 | `workflow` | `workflow` | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` |
 | `write-scope` | `write-scope` | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` |
@@ -109,7 +104,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 | Entity | Owner | Owner doc |
 | --- | --- | --- |
-| documentation admission frame and review gate | `admission` | `docs/platform/documentation/subcomponents/admission/spec.md` |
 | agent confinement enforcement | `agent-confinement` | `docs/platform/agent-confinement/spec.md` |
 | bwrap isolation driver | `agent-confinement` | `docs/platform/agent-confinement/spec.md` |
 | private home hiding | `agent-confinement` | `docs/platform/agent-confinement/spec.md` |
@@ -117,14 +111,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | when: key registry | `agent-context-engine` | `docs/platform/agent-context-engine/spec.md` |
 | composition of rules and the effective set with its digest | `agent-context-engine` | `docs/platform/agent-context-engine/spec.md` |
 | write-time checks of a rule | `agent-context-engine` | `docs/platform/agent-context-engine/spec.md` |
-| coordination area navigation and historical evidence | `agent-coordination` | `docs/platform/agent-coordination/spec.md` |
-| CoordinationSession manifest/events | `agent-coordination-engine` | `docs/platform/agent-coordination/spec.md` |
-| Assignment membership | `agent-coordination-engine` | `docs/platform/agent-coordination/spec.md` |
-| actor/topology/bounds | `agent-coordination-engine` | `docs/platform/agent-coordination/spec.md` |
-| session recovery | `agent-coordination-engine` | `docs/platform/agent-coordination/spec.md` |
-| session synthesis boundary | `agent-coordination-engine` | `docs/platform/agent-coordination/spec.md` |
-| Team Cognition invocation | `agent-coordination-engine` | `docs/platform/agent-coordination/spec.md` |
-| optional protocol/dynamic planning consumption | `agent-coordination-engine` | `docs/platform/agent-coordination/spec.md` |
 | agent mailbox delivery and head registration | `agent-mailbox` | `docs/platform/agent-mailbox/spec.md` |
 | agent CLI output parsing and protocol status mapping | `agent-protocol` | `docs/platform/agent-protocol/spec.md` |
 | selection of rules for a start | `agent-start-context` | `docs/platform/agent-start-context/spec.md` |
@@ -133,13 +119,11 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | per-delivery byte budget | `agent-start-context` | `docs/platform/agent-start-context/spec.md` |
 | the per-start record | `agent-start-context` | `docs/platform/agent-start-context/spec.md` |
 | RFC 8785 canonical JSON serialization | `canonical-json` | `docs/platform/component-boundary.md` |
-| claude code slash-command surface | `claude-plugin` | `docs/platform/claude-plugin/spec.md` |
 | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine | `coding-domain` | `docs/platform/component-boundary.md` |
 | product/design, cook, bugfix, and small-change policies | `coding-domain` | `docs/platform/component-boundary.md` |
 | repo scope, footprint, worktree/branch/isolation | `coding-domain` | `docs/platform/component-boundary.md` |
 | merge/catchup, technical approval | `coding-domain` | `docs/platform/component-boundary.md` |
 | coding evidence adapters | `coding-domain` | `docs/platform/component-boundary.md` |
-| collaboration loop definitions and preset configurations | `collaboration-patterns` | `docs/platform/runner/spec.md` |
 | who owns what: components, subcomponents, decision kinds, doors, contract index, file-to-component mappings | `component-authority` | `docs/platform/component-authority/spec.md` |
 | single structural model at packages/component-authority/model/ | `component-authority` | `docs/platform/component-authority/spec.md` |
 | locate and declare doors for structural registration | `component-authority` | `docs/platform/component-authority/spec.md` |
@@ -149,15 +133,12 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | artifact placement rules | `convention` | `docs/platform/convention/spec.md` |
 | path conventions and slugs | `convention` | `docs/platform/convention/spec.md` |
 | convention check | `convention` | `docs/platform/convention/spec.md` |
-| citation-format defect checks | `decision-citation-drift` | `docs/platform/decision-citation-drift/spec.md` |
 | dispatch planning and launch | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | executor adapter invocation | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | confinement request assembly | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | Assignment-to-DispatchPlan resolution | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | governance/egress | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | launch, timeout, cancellation, retry attempt metadata | `dispatch-transport` | `docs/platform/runner/spec.md` |
-| porting lifecycle and reference analysis | `distillery` | `docs/platform/distillery/spec.md` |
-| doc health checks and body rules | `doc-checks` | `docs/platform/documentation/subcomponents/doc-checks/spec.md` |
 | document axis model, locate before write, and claim units | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | locate port and its pkm adapter (packages/documentation/rust, third-party/pkm) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
@@ -191,21 +172,10 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | versioned data-first protocol pack definitions | `group-thinking` | `docs/platform/component-boundary.md` |
 | fgos-group-thinking skill | `group-thinking` | `docs/platform/component-boundary.md` |
 | selects an explicit registered protocol, builds a public request, launches/resumes through coordination surfaces, renders public replay/evidence | `group-thinking` | `docs/platform/component-boundary.md` |
-| runner data dictionary definitions | `h-02842f76ffd2` | `docs/platform/runner/subcomponents/h-02842f76ffd2/spec.md` |
-| runner gap tracking and known limits | `h-2e032393add1` | `docs/platform/runner/subcomponents/h-2e032393add1/spec.md` |
-| runner settled edge case records | `h-37aced3896a8` | `docs/platform/runner/subcomponents/h-37aced3896a8/spec.md` |
-| runner business rules | `h-6979005beaf7` | `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md` |
-| runner actors and access controls | `h-6df5686d0d54` | `docs/platform/runner/subcomponents/h-6df5686d0d54/spec.md` |
-| runner entry point triggers and routes | `h-ce5b9771a26a` | `docs/platform/runner/subcomponents/h-ce5b9771a26a/spec.md` |
-| runner visual architecture diagrams | `h-d3b49ef7edf5` | `docs/platform/runner/subcomponents/h-d3b49ef7edf5/spec.md` |
-| runner implementation pointers | `h-f34e0d170d89` | `docs/platform/runner/subcomponents/h-f34e0d170d89/spec.md` |
 | herdr transport, pane liveness, and dashboard plugin adapter | `herdr-transport` | `docs/platform/herdr-web-dashboard/spec.md` |
-| web dashboard portal | `herdr-web-dashboard` | `docs/platform/herdr-web-dashboard/spec.md` |
 | kernel locks and lock scopes | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | main checkout mutex | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | lock registry | `holder-lock` | `docs/platform/holder-lock/spec.md` |
-| host invocation routing | `host-invocation-routing` | `docs/platform/host-invocation-routing/spec.md` |
-| provider routing | `host-invocation-routing` | `docs/platform/host-invocation-routing/spec.md` |
 | host command routing and its route, manifest and annotation contracts | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | host exit codes | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | operation provider routing | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
@@ -262,6 +232,13 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | attempt timeout enforcement | `run-supervisor` | `docs/platform/run-supervisor/spec.md` |
 | runner paths and repo locks | `runner` | `docs/platform/runner/spec.md` |
 | agent definitions and rigor rules | `runner` | `docs/platform/runner/spec.md` |
+| Ready-work selection | `runner` | `docs/platform/runner/spec.md` |
+| automation loop policy | `runner` | `docs/platform/runner/spec.md` |
+| declared Stage Operation choice | `runner` | `docs/platform/runner/spec.md` |
+| cross-flow routing | `runner` | `docs/platform/runner/spec.md` |
+| park/halt behavior | `runner` | `docs/platform/runner/spec.md` |
+| recovery/anti-loop around Work execution | `runner` | `docs/platform/runner/spec.md` |
+| invoking lifecycle verbs and dispatch surfaces | `runner` | `docs/platform/runner/spec.md` |
 | seat ranking and tier ladder | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | account assignment policy | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | executor binding | `seat-binding` | `docs/platform/seat-binding/spec.md` |
@@ -274,20 +251,8 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | session handoff contract | `session-rotation` | `docs/platform/runner/spec.md` |
 | project supervisor orchestration | `supervision` | `docs/platform/supervision/spec.md` |
 | portfolio status and plan lane pool | `supervision` | `docs/platform/supervision/spec.md` |
-| typed deliberation interpretation | `team-cognition-engine` | `docs/platform/agent-coordination/spec.md` |
-| aggregation-method semantics | `team-cognition-engine` | `docs/platform/agent-coordination/spec.md` |
-| source/dissent/omission coverage validation | `team-cognition-engine` | `docs/platform/agent-coordination/spec.md` |
-| cognitive outcomes linked to immutable RunResult/artifact evidence | `team-cognition-engine` | `docs/platform/agent-coordination/spec.md` |
 | terminal pane allocation and lifecycle | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | multiplexer driver port | `terminal-control` | `docs/platform/terminal-control/spec.md` |
-| visual contracts and dashboard UI specification | `ui-spec` | `docs/platform/ui-spec/spec.md` |
-| Ready-work selection | `work-driver` | `docs/platform/component-boundary.md` |
-| automation loop policy | `work-driver` | `docs/platform/component-boundary.md` |
-| declared Stage Operation choice | `work-driver` | `docs/platform/component-boundary.md` |
-| cross-flow routing | `work-driver` | `docs/platform/component-boundary.md` |
-| park/halt behavior | `work-driver` | `docs/platform/component-boundary.md` |
-| recovery/anti-loop around Work execution | `work-driver` | `docs/platform/component-boundary.md` |
-| invoking lifecycle verbs and dispatch surfaces | `work-driver` | `docs/platform/component-boundary.md` |
 | work item identity, status, and stage | `work-state` | `docs/platform/work-state/spec.md` |
 | claim and return lifecycle | `work-state` | `docs/platform/work-state/spec.md` |
 | lifecycle event truth | `work-state` | `docs/platform/work-state/spec.md` |

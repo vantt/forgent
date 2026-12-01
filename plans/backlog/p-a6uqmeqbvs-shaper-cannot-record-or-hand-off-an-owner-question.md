@@ -3,7 +3,7 @@ id: p-a6uqmeqbvs
 title: "A shaper that cannot record an owner question, and cannot ask Miu to record it, blocks the human badly (supervision, priority P1; source: owner order 2026-11-30)"
 status: proposed
 priority: P1
-area: supervision
+area: questions
 created: 2026-11-30
 ---
 

@@ -3,7 +3,7 @@ id: p-kxvb3kyj6s
 title: "The runner commits a Unit's declared writes even when the worker was cut off by quota exhaustion, so a partial result lands (execution, P1; source: owner order, 2026-11-30)"
 status: proposed
 priority: P1
-area: execution
+area: execution-core
 created: 2026-11-30
 ---
 

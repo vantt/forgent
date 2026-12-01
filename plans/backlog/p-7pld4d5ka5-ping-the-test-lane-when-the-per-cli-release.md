@@ -3,7 +3,7 @@ id: p-7pld4d5ka5
 title: "Ping the TEST lane when the per-CLI release check (H13) is confirmed (tests, priority low; source: HARDEN ledger hand-off `plans/handoffs/harden-ledger-open-handoffs-20261118-1830.md`, ledger rows H3 and H13)"
 status: proposed
 priority: P3
-area: tests
+area: unplaced
 created: 2026-11-21
 ---
 

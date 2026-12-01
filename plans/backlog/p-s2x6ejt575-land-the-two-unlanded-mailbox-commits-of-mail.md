@@ -3,7 +3,7 @@ id: p-s2x6ejt575
 title: "Land the two unlanded mailbox commits of `mail/live-confined-zombie` (mailbox, priority medium; source: owner via Miu, 2026-11-21, branch verdict table group C)"
 status: proposed
 priority: P2
-area: mailbox
+area: agent-mailbox
 created: 2026-11-21
 ---
 

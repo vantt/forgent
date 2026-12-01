@@ -3,7 +3,7 @@ id: p-2wb2lfgky3
 title: "Head start preflight (supervisor, priority medium; source: supervisor-review §7 T2)"
 status: proposed
 priority: P2
-area: supervisor
+area: session-host
 created: 2026-11-21
 ---
 

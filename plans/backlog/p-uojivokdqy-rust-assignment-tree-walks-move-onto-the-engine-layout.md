@@ -3,7 +3,7 @@ id: p-uojivokdqy
 title: The Rust assignment-tree walks (run-result lib.rs, run-supervisor adopt_scan.rs) move onto the engine layout
 status: proposed
 priority: P2
-area: runner
+area: run-supervisor
 created: 2026-11-25
 ---
 

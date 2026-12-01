@@ -3,7 +3,7 @@ id: p-vhbgs3rtva
 title: "Two rules for one token shape: a word after a switch (host routing, priority low; co-owner MAIL for the mailbox verbs; needs OPC review)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: unplaced
 created: 2026-11-21
 ---
 

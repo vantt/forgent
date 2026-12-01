@@ -3,7 +3,7 @@ id: p-j6xjp7vyzm
 title: "Entry persona: a user who opens a session in an fgOS project always lands on one predefined agent, by default the secretary Miu (core; source: owner via the agent-start-door shaper, 2026-11-22 17:35)"
 status: proposed
 priority: P2
-area: core
+area: unplaced
 created: 2026-11-22
 ---
 

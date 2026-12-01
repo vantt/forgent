@@ -3,7 +3,7 @@ id: p-q7rjys3wgu
 title: "`npm test` fails with EDQUOT (-122) on /tmp under heavy load, because the per-user quota runs out while the filesystem still has space (test, priority P2; source: owner confirmation 2026-11-23, reported by forgent-claude-a3)"
 status: proposed
 priority: P2
-area: test
+area: unplaced
 created: 2026-11-23
 ---
 

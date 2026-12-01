@@ -3,7 +3,7 @@ id: p-h2bwtllngz
 title: A claude headless invocation that gets the outbox `--add-dir` grant without `acceptEdits` is refused at config check (Dispatch, priority low)
 status: proposed
 priority: P3
-area: general
+area: execution-core
 created: 2026-11-21
 ---
 

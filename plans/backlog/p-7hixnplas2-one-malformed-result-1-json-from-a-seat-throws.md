@@ -3,7 +3,7 @@ id: p-7hixnplas2
 title: "One malformed `result-1.json` from a seat throws away the whole round (runner, priority medium; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)"
 status: proposed
 priority: P2
-area: runner
+area: execution-core
 created: 2026-11-17
 ---
 

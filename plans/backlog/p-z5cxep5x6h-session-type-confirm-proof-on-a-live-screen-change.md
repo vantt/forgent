@@ -3,7 +3,7 @@ id: p-z5cxep5x6h
 title: "The session type confirm proof runs on a static fake screen (testing, priority P3; source: plan 261128-0942 closing report, 2026-11-28)"
 status: proposed
 priority: P3
-area: testing
+area: unplaced
 created: 2026-11-29
 ---
 

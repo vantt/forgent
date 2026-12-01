@@ -3,7 +3,7 @@ id: p-52uy2agwoq
 title: "Stabilize and clean the system before any new plan: component-authority first, no new Node unless truly needed, keep the node/rust/wasm router (platform, priority high; owner order via Miu, 2026-11-23)"
 status: proposed
 priority: P1
-area: platform
+area: supervision
 created: 2026-11-23
 ---
 

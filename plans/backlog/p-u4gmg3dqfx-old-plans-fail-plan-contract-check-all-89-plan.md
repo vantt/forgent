@@ -3,7 +3,7 @@ id: p-u4gmg3dqfx
 title: "Old plans fail `plan-contract-check --all`: 89 plan directories are unreadable to the supervisor (plans, priority medium; source: owner via Miu, 2026-11-21, from the work-data-model lead's criterion 7 question)"
 status: proposed
 priority: P2
-area: plans
+area: supervision
 created: 2026-11-21
 ---
 

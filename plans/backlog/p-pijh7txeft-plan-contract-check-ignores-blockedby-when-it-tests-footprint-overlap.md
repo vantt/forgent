@@ -3,7 +3,7 @@ id: p-pijh7txeft
 title: "plan-contract-check ignores blockedBy when it tests footprint overlap between plans (tooling; source: planner of plan 0837, 2026-11-24)"
 status: proposed
 priority: P3
-area: tooling
+area: unplaced
 created: 2026-11-24
 ---
 

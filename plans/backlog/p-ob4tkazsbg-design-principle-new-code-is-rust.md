@@ -3,7 +3,7 @@ id: p-ob4tkazsbg
 title: "Design principles say new code is Rust, Node is only a thin caller into Rust, and every new .mjs names its reason"
 status: proposed
 priority: P1
-area: platform-foundations
+area: unplaced
 created: 2026-11-30
 ---
 

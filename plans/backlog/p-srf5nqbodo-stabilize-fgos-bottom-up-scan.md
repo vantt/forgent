@@ -3,7 +3,7 @@ id: p-srf5nqbodo
 title: "Stabilize fgOS step by step: scan the layers and components bottom-up with small read-only agents, list the backlog that blocks each layer, and settle it before moving up (platform, priority P1; source: owner order 2026-11-30)"
 status: proposed
 priority: P1
-area: platform-foundations
+area: unplaced
 created: 2026-11-30
 ---
 

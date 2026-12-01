@@ -3,7 +3,7 @@ id: p-c3a41d07
 title: Bind the confinement ownership marker to its herdr pane when the pane is created, not only on failur
 status: proposed
 priority: P2
-area: dispatch-worker-hygiene-and-recovery
+area: execution-core
 created: 2026-11-21
 ---
 

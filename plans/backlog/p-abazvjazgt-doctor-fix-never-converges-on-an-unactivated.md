@@ -3,7 +3,7 @@ id: p-abazvjazgt
 title: doctor --fix never converges on an unactivated project (packaging, priority low; found by the S4 facts phase)
 status: proposed
 priority: P3
-area: platform-foundations
+area: packaging-distribution
 created: 2026-11-21
 ---
 

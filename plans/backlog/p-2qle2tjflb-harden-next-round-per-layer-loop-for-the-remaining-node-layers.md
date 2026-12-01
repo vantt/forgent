@@ -3,7 +3,7 @@ id: p-2qle2tjflb
 title: "HARDEN vòng tiếp: làm cứng từng tầng còn Node theo vòng lặp của HARDEN, Work để cuối (HARDEN, priority P1; source: ds-wham5txfkv Closing note round 4, owner order 2026-11-23)"
 status: proposed
 priority: P1
-area: harden
+area: unplaced
 created: 2026-11-23
 ---
 

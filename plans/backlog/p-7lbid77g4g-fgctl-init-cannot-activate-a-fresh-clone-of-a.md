@@ -3,7 +3,7 @@ id: p-7lbid77g4g
 title: "`fgctl init` cannot activate a fresh clone of a repository that already uses fgOS"
 status: proposed
 priority: P3
-area: distribution
+area: packaging-distribution
 created: 2026-10-25
 ---
 

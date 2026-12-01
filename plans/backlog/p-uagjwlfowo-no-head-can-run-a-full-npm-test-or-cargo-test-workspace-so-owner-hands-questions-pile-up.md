@@ -3,7 +3,7 @@ id: p-uagjwlfowo
 title: "No head can run a full `npm test` or `cargo test --workspace`, so about 45 owner 'hands' questions came from this (runner/test; source: supervisor via mail, from the when-to-ask shaper, 2026-11-26)"
 status: proposed
 priority: P1
-area: runner
+area: unplaced
 created: 2026-11-26
 ---
 

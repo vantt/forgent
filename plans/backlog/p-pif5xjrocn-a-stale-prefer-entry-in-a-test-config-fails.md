@@ -3,7 +3,7 @@ id: p-pif5xjrocn
 title: "A stale `prefer` entry in a test config fails three test files away from its cause (test helpers, priority low; source: main red on 2026-11-17 in the workflow seats and CLI tests, fixed in `fix/workflow-red-after-p15`)"
 status: proposed
 priority: P3
-area: test-helpers
+area: unplaced
 created: 2026-11-17
 ---
 

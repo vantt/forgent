@@ -731,10 +731,26 @@ impl GitDriver {
         authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
     ) -> Result<Outcome> {
+        self.recover_transfer_with_admin(repo, held, authority, id, false)
+    }
+
+    /// Internal entry used by `reconcile_settled_operation`, which may lend an
+    /// already-acquired `worktree-admin` handle from the settle pass.
+    pub(crate) fn recover_transfer_with_admin<'a>(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
+        id: &str,
+        allow_lent_admin: bool,
+    ) -> Result<Outcome> {
         let authority = authority.into();
         let writer = authority.authority;
-        let mut scope =
-            crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?;
+        let mut scope = if allow_lent_admin {
+            crate::refs::adopt_worktree_admin(repo, held)?
+        } else {
+            crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?
+        };
         crate::recovery::leaf(&mut scope, repo)?;
         let wal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem)?;
         let chain = wal.inspect(id)?;

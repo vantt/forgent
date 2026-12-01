@@ -3,7 +3,7 @@ id: p-menbgsmgoc
 title: "A worker brief renders the claim instructions a second time instead of reusing the prompt's (execution, priority low; source: plan 261122-1946-agent-start-context phase 5, 2026-11-27)"
 status: proposed
 priority: P3
-area: execution
+area: execution-core
 created: 2026-11-27
 ---
 

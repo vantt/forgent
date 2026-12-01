@@ -3,7 +3,7 @@ id: p-ogziciqtrb
 title: "`session-no-result` wakes the supervisor about 116 times a day and looks false: measure it before any change (supervisor, priority medium; source: owner via Miu, 2026-11-23, evidence from heads-stable phase 9)"
 status: proposed
 priority: P2
-area: supervisor
+area: supervision
 created: 2026-11-23
 ---
 

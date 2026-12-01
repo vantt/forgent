@@ -3,7 +3,7 @@ id: p-c7e90b52
 title: OMP and Pi extension hook commands still resolve from the session cwd. The codex and agy hook files
 status: proposed
 priority: P2
-area: dispatch-worker-hygiene-and-recovery
+area: packaging-distribution
 created: 2026-11-21
 ---
 

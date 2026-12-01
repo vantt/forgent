@@ -3,7 +3,7 @@ id: p-cf1280a6
 title: A codex council seat in a worktree without project hooks stopped at `Continue anyway? [y/N]` once (c
 status: proposed
 priority: P3
-area: dispatch-worker-hygiene-and-recovery
+area: unplaced
 created: 2026-10-09
 ---
 

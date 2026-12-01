@@ -3,7 +3,7 @@ id: p-7vhbq46shs
 title: "Retire session.verbs in the execution engine, make fgos can-i answer outside a head, and pay the 4 remaining door-row allowance lines (session-host/execution, priority high; source: owner answer q-ulx4nkztpq, 2026-11-25 10:59)"
 status: proposed
 priority: P1
-area: session-host
+area: execution-core
 created: 2026-11-25
 ---
 

@@ -721,7 +721,7 @@
     },
     {
       "id": "git-operation-journal",
-      "description": "Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`",
+      "description": "Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead",
       "owner": "rust:git"
     },
     {

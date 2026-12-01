@@ -3,7 +3,7 @@ id: p-8da4b370
 title: Command values in a pulled project config run without anyone approving them
 status: proposed
 priority: P2
-area: security
+area: config
 created: 2026-11-06
 ---
 
