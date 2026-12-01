@@ -5,9 +5,10 @@
 
 use super::{Rows, Run};
 use crate::wiring::git_incidents::describe_operation_error as describe;
+use crate::wiring::git_incidents::writer_is_dead;
 use fgos_config::event_store::EventStoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
-use fgos_git::incidents::{FactError, JournalFacts};
+use fgos_git::incidents::{read_git_status, FactError, GitStatus, JournalFacts, Part};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
 use fgos_git::{granted_fetch_mappings, GitDriver, RepositoryConfig, ResolveRepo};
 use serde_json::{json, Value};
@@ -321,7 +322,42 @@ fn repository_config(run: &Run, context: &Context, facts: &RepositoryFacts) -> R
     }
 }
 
-fn operation_journal(facts: &RepositoryFacts) -> RowResult {
+/// The pending chains whose writer nothing can prove dead: Identity does not hold the writer dead and the chain
+/// records no writer process judged dead. Each is `(operation id, writer)`. The proofs are the ones recovery uses.
+fn undecided_pending_writers(run: &Run, facts: &RepositoryFacts) -> Vec<(String, String)> {
+    if facts.journal.pending_count == 0 {
+        return Vec::new();
+    }
+    let GitStatus::Report(report) = read_git_status(&run.state_root, run.root) else {
+        return Vec::new();
+    };
+    let Part::Read(pending) = report.pending_operations else {
+        return Vec::new();
+    };
+    let identity_dead = writer_is_dead(&run.state_root);
+    let common = Path::new(&facts.common_dir);
+    pending
+        .iter()
+        .filter_map(|operation| {
+            let id = operation.operation_id.as_str()?;
+            let writer = operation.writer.as_str()?;
+            let decided = identity_dead(writer) || fgos_git::wal::writer_process_dead(common, id);
+            (!decided).then(|| (id.to_owned(), writer.to_owned()))
+        })
+        .collect()
+}
+
+/// One warning per undecided chain: it names the operation, its writer and the owner's one command.
+fn undecided_writer_warnings(undecided: &[(String, String)]) -> Vec<String> {
+    undecided
+        .iter()
+        .map(|(id, writer)| {
+            format!("warning: pending Git operation {id} of writer {writer} cannot be proven dead; once that writer is gone for certain, run `fgos git recover --confirm-writer-dead {writer}`")
+        })
+        .collect()
+}
+
+fn operation_journal(run: &Run, facts: &RepositoryFacts) -> RowResult {
     let journal = &facts.journal;
     let fence_missing = journal.initialized && !facts.activation_fence;
     // Without the fence no `fgos` fix can help: opening a missing WAL needs it, and a WAL that exists refuses every
@@ -362,6 +398,19 @@ fn operation_journal(facts: &RepositoryFacts) -> RowResult {
     );
     if let Some(command) = activation_command {
         verdict.fix_command = Some(command.to_owned());
+    }
+    let undecided = undecided_pending_writers(run, facts);
+    if verdict.passed && !undecided.is_empty() {
+        verdict.message = verdict
+            .message
+            .map(|ok| format!("{ok}; {}", undecided_writer_warnings(&undecided).join("; ")));
+        verdict.detail = Some(json!({
+            "journal": journal,
+            "undecidedWriters": undecided
+                .iter()
+                .map(|(id, writer)| json!({"operationId": id, "writer": writer}))
+                .collect::<Vec<_>>(),
+        }));
     }
     verdict
 }
@@ -548,7 +597,7 @@ pub fn judge(run: &Run, id: &str) -> Option<RowResult> {
     Some(match id {
         "git-component-compatible" => component_compatible(&context.inspection),
         "git-repository-config" => repository_config(run, context, facts),
-        "git-operation-journal" => operation_journal(facts),
+        "git-operation-journal" => operation_journal(run, facts),
         _ => incidents(context, facts, now_ms()),
     })
 }
@@ -765,6 +814,15 @@ mod tests {
         assert_eq!(describe(&error), "cause");
         error.stderr = b"fatal: nope\n".to_vec();
         assert_eq!(describe(&error), "cause: fatal: nope");
+    }
+
+    #[test]
+    fn an_undecided_writer_is_a_warning_naming_the_operation_the_writer_and_the_confirm_argv() {
+        let lines = undecided_writer_warnings(&[("op-1".to_owned(), "sess-a".to_owned())]);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("warning: "), "{}", lines[0]);
+        assert!(lines[0].contains("op-1") && lines[0].contains("sess-a"));
+        assert!(lines[0].contains("`fgos git recover --confirm-writer-dead sess-a`"));
     }
 
     #[test]
