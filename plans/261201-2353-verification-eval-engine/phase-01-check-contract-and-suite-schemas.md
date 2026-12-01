@@ -1,7 +1,5 @@
 # Phase 1: Check contract and eval suite schemas
 
-Parked: `fgos run` through the lead request socket answers `busy` with no detail and no ticket (event a20e3a242fc5c88c); lifts: supervisor
-
 Capability: `code:implement`. Wave 1, no dependencies. Acceptance criterion 1.
 
 ## Inputs
