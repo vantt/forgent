@@ -1650,6 +1650,7 @@ impl GitDriver {
         held: Vec<BorrowedHandle<'_>>,
         authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
+        allow_lent_admin: bool,
     ) -> Result<Outcome> {
         let authority = authority.into();
         let main = match self.resolve_repo(repo.trusted_main_root(), repo.trusted_main_root())? {
@@ -1658,8 +1659,11 @@ impl GitDriver {
         };
         let operation_repo = self.checkout_repository(&main)?;
         let repo = &operation_repo;
-        let mut scope =
-            crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?;
+        let mut scope = if allow_lent_admin {
+            crate::refs::adopt_worktree_admin(repo, held)?
+        } else {
+            crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?
+        };
         acquire_or_busy(
             &mut scope,
             "main-checkout",
