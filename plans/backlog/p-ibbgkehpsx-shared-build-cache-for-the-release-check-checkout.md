@@ -1,7 +1,7 @@
 ---
 id: p-ibbgkehpsx
 title: "Shared build cache for the release check checkout: a cold check checkout builds everything and nears the step timeout (release, priority P2; source: lead of plan 261127-1224, 2026-11-27)"
-status: proposed
+status: done
 priority: P2
 area: release
 created: 2026-11-27

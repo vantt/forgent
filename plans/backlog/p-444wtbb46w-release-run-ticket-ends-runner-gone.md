@@ -1,7 +1,7 @@
 ---
 id: p-444wtbb46w
 title: "A supervisor's fgos release run ticket ends runner-gone twice in a row: the release runner process is lost before any check runs (release, priority high; source: supervisor wake 2026-11-28 23:36)"
-status: proposed
+status: done
 priority: P1
 area: release
 created: 2026-11-28

@@ -1,7 +1,7 @@
 ---
 id: p-4bz6upn27k
 title: "`fgos release check` and `fgos release run` leave their 14-50 GB check checkout behind after the run, so a few gates fill the disk (release, priority P1; source: lead:SUPERVISOR on fg-server2, 2026-11-28)"
-status: proposed
+status: done
 priority: P1
 area: release
 created: 2026-11-28
