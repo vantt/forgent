@@ -4,7 +4,7 @@
   "files": {
     "latest.json": {
       "writer": "handoff store, replaced atomically after the handoff file exists",
-      "shape": { "file": "string, <yymmdd>-<hhmm>-<sid8>.md, the newest handoff file of the folder", "session": "string, the rotating session", "rotate": "soft | hard | manual", "writtenAt": "ISO-8601 UTC" },
+      "shape": { "file": "string, <yymmdd>-<hhmm>-<sid8>.md, the newest handoff file of the folder", "session": "string, the rotating session", "rotate": "soft | hard | manual | release | login", "writtenAt": "ISO-8601 UTC" },
       "readerRule": "a pointer that is missing, not one JSON object, or names a file that is not a handoff file name or is gone means no handoff"
     },
     "handoff file": {
