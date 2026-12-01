@@ -1,7 +1,7 @@
 ---
 id: ds-ydthwymix3
 title: "Hệ thống verification và eval cho harness fgOS — Discussion"
-status: open
+status: settled
 source:
   - p-wrohrsasnp
 created: 2026-12-01
@@ -9,33 +9,61 @@ created: 2026-12-01
 
 # Hệ thống verification và eval cho harness fgOS — Discussion
 
-discussion: open
+discussion: settled
+
+> **Hand-off cho planner** (plan contract `core/skills/_shared/plan-contract.md`; tên và thư mục plan lấy bằng
+> `fgos convention path --kind plan`).
+> - **Outcome:** fgOS có một engine verification/eval chung, dùng được cho chính fgOS và cho mọi project dùng fgOS:
+>   một bộ checker kind cố định, contract khai báo dạng dữ liệu theo từng chức năng, cửa verify chạy danh sách check và
+>   trả verdict có bằng chứng, và chế độ eval chạy bộ case × k trial trong môi trường sạch dưới trần quota, ghi kết quả
+>   lên record v2 để `fgos metrics query` trả pass^k, false pass/reject của verifier, token cho mỗi thành công đã
+>   verify, và so điểm theo revision của skill/rule (§6).
+> - **Constraints:** VE-D1..VE-D9; L3 (truth ở JSONL, record v2), L5 (một proof sở hữu mỗi hành vi, không cờ
+>   test-only), L10 (cửa verify một-lệnh và eval journal cũ chuyển hết caller rồi xoá trong cùng đợt), RUL104 (không
+>   store, runner hay checker thứ hai), nguyên tắc 3 (công cụ ngoài là driver sau port), nguyên tắc 4 (nền tảng mới
+>   viết Rust), config key mới chỉ qua `core/config-standard` + `core/config-schema`, mọi lần chạy model thật đi qua
+>   `fgos run` và ledger trần quota; nội dung case/contract là untrusted input.
+> - **Non-goals:** thước đo bộ lái 4/5/6 (backlog riêng, OM-D6); chi phí tiền (OM-D2, chỉ token); cổng chặn ở
+>   `release check` hay sửa L5 (VE-D3); lấy Inspect/promptfoo/DeepEval/Harbor làm lõi (VE-D9); adapter nhập log ngoài;
+>   routing executor theo bằng chứng và benchmark Harbor (lộ trình sau); adapter `state` cho hệ của project khác
+>   (project tự viết); chọn tên verb và thư mục cụ thể (để planner, theo phạm vi câu trả lời Q2).
+> - **Acceptance (đánh dấu theo `ready-plan-runs-unattended`):**
+>   1. `[core]` Contract check khai báo (kind `command|assert|trace|state|judge|human`, `required`, `severity`,
+>      `hardGate`, failure policy) nạp từ release payload và `.fgos/` của project, kiểm schema với lỗi có tên; golden
+>      fixture cho mỗi kind.
+>   2. `[core]` Cửa verify của Execution chạy danh sách check và trả mỗi check một verdict
+>      `pass|fail|inconclusive|not-applicable` kèm expected/observed/evidence; `item.verify` một lệnh cũ chạy như một
+>      check `command`, mọi caller chuyển sang, không còn đường cũ song song.
+>   3. `[core]` Bộ eval khai báo (case + contract + k + nhãn hard gate) được freeze trước khi chạy; agent bị eval
+>      không đọc/ghi được file case và phần chấm (proof qua confinement/write scope).
+>   4. `[core]` Chế độ eval chạy mỗi case k trial qua `fgos run`/`fgos workflow`, mỗi trial worktree sạch; vượt trần
+>      quota thì từ chối trước khi chạy.
+>   5. `[core]` Kết quả check và trial là kind khai báo trên record v2; eval journal `observe.eval.v1` chuyển sang
+>      record contract và writer cũ bị xoá (gộp p-w7xxmhttze).
+>   6. `[core]` `fgos metrics query` trả pass^k, pass@k theo suite và revision skill/rule, và token cho mỗi thành
+>      công đã verify; định nghĩa đặt ở tầng dùng (OM-D5).
+>   7. `[core]` Case gắn hard gate VÀ chấm tất định tụt dưới pass^k đã khai thành finding chặn ở lead/validating;
+>      case chấm bằng judge không bao giờ chặn.
+>   8. `[core]` Kind `judge` có lối `unknown` và chấm từng chiều riêng; một bộ eval-verifier với output biết trước
+>      đúng/sai báo false pass và false reject cho ít nhất một judge.
+>   9. `[debt-ok]` Bộ regression đầu tiên 10–20 case lấy từ lỗi thật cho một skill của fgOS, có ít nhất một case
+>      `should_trigger=false` và mốc chạy không có skill.
+>   10. `[debt-ok]` `test/live/mailbox-behaviour` chuyển sang engine chung (preregistration, ledger, pin dùng chung);
+>       nếu không kịp, phần còn lại thành dòng backlog theo L10.
+>   11. `[core]` `npm test` và `cargo test --workspace` xanh; mỗi hành vi mới có đúng một owning proof.
+> - **Open, chặn một phần:** không có câu hỏi owner nào mở. `fgos authority locate` lỗi trong worktree này (V10):
+>   planner chạy lại để xác định row chủ (dự kiến Execution cho checker, Workflow cho eval runner, Observe cho kết
+>   quả) và xét có cần `fgos authority declare` không; nếu cần một component hay decision kind mới thì đó là một
+>   câu hỏi owner trước `ready`.
+> - **Sources:** backlog p-wrohrsasnp, p-w7xxmhttze; câu trả lời owner q-sg7zamcu7f (A), q-q6mbuw7qgb (A),
+>   q-mwswnxqfrq (A); seed AH-261201-01; nguồn research ở §5.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 3 (2026-12-01). Owner dán bản **đầy đủ** của seed AH-261201-01 (thêm §6–§11: eval suite Browser Worker,
-eval-driven development và ablation, KPI và hard gate, lộ trình, danh sách đọc, sáu nguyên tắc) và một link chia sẻ
-ChatGPT. Link đó không đọc được từ phía này (trang chia sẻ chỉ trả "Check out this chat"); nếu nó có gì ngoài seed thì
-cần dán text.
-
-Đọc chung cả seed: vòng **Verification** fgOS đã có gần đủ; vòng **Eval** là chỗ thiếu (giữ nguyên kết luận vòng 2,
-§6.1). Phần mới của seed thêm ba điều:
-1. **Dashboard KPI phần lớn đã đo được** trên record v2 (§6.3): first-pass success là thước đo bộ lái 7,
-   inconclusive rate có trong `metrics harness`, retry có trong `fgos.unit.settled`. Thiếu: pass^k, false pass /
-   false reject của verifier, regression rate, "token cho mỗi thành công đã verify". Phần lớn là **định nghĩa ở tầng
-   trên** (OM-D5), không phải cơ chế mới.
-2. **Hard gate cho lỗi nghiêm trọng**, không gộp mọi thứ thành một điểm → Q3 cũ thiếu lựa chọn này; đã thay bằng
-   `q-mwswnxqfrq` (§3 V16).
-3. **Ablation**: dùng eval để chứng minh một verifier, panel hay persona có đáng giá hay không thay vì tin cảm tính.
-   Đây là lý do mạnh nhất cho mission #1/#2: chọn executor/pattern cho project dùng fgOS dựa trên bằng chứng.
-
-Nguồn mới đã kiểm: OpenAI *Testing Agent Skills Systematically with Evals* (đọc trực tiếp), OpenAI cookbook *Agent
-improvement loop* và Anthropic *skill-creator evals* (qua tóm tắt và đọc trang). Cả hai nhà đều đi đúng hình §6.2: case
-nhỏ lấy từ lỗi thật, chấm tất định trên trace và file trước, rubric sau, có case âm (skill **không** được kích hoạt), so
-sánh có skill với không có skill.
-
-Mở, owner: **Q1** `q-sg7zamcu7f`, **Q2** `q-q6mbuw7qgb`, **Q3** `q-mwswnxqfrq` (thay `q-nv7dz4zzqt`, thêm lựa chọn
-hard gate hẹp), mặc định A cả ba sau 2026-12-03. Chưa mint D-ID nào.
+Vòng 7 (2026-12-01): **settled**. Owner trả lời trong chat "A A A": Q1 `q-sg7zamcu7f` = A (eval hành vi trước, dựng qua
+record v2 và `fgos run`), Q2 `q-q6mbuw7qgb` = A (cửa sản phẩm, nạp ba nguồn), Q3 `q-mwswnxqfrq` = A (báo cáo + hard gate
+hẹp). Câu trả lời đã chuyển cho secretary (mailbox `fc4a7e90d279f1f5`) để ghi vào store; shaper ack khi chúng tới store.
+Đã mint VE-D1..VE-D9 (§4). Hình chốt ở §6, hạng mục ở §7, hand-off ở đầu file. Không còn câu hỏi owner nào mở.
 
 ## 2. Mục tiêu & đề bài
 
@@ -56,9 +84,9 @@ có trần và được ghi sổ.
 | V2 | Tầng đo vận hành có chưa? | rõ: có, còn lỗ | record v2 + `fgos metrics query`; `fgos metrics harness` trên main: 2124 run, ok 1196, exec_failed 469, provider_limited 212; friction `verify-miss` 24 lần. Lỗ: thước đo bộ lái 4/5/6 trả `unmeasured` (OM-D6) |
 | V3 | Có cơ chế eval hành vi agent chưa? | rõ: có hai mảnh rời, không có cửa chung | `test/live/mailbox-behaviour.live.mjs` (preregistration, freeze, pin worktree, ledger trần quota, scorer riêng `scripts/lib/mailbox-behaviour-score.mjs`, chỉ chạy theo tên); `fgos metrics eval record|list` + rubric `docs/reference/discussion-quality-rubric.md` + how-to blind judge |
 | V4 | Eval journal có nối được với run/plan không? | rõ: không | journal ghi ngoài cửa record v2 → không join bằng `metrics query`; đã có backlog p-w7xxmhttze (P3) để chuyển |
-| V5 | Ưu tiên tầng nào trước? | chưa rõ → **Q1** `q-sg7zamcu7f` | |
-| V6 | Cửa eval dành cho ai: chỉ skill/rule của fgOS, hay project dùng fgOS khai báo eval của chính họ? | chưa rõ → **Q2** `q-q6mbuw7qgb` | tiền lệ: record v2 nhận khai báo kind từ binary, release payload và `.fgos/observe/kinds/` của project |
-| V7 | Kết quả eval chặn land/release hay chỉ báo cáo? | chưa rõ → **Q3** `q-mwswnxqfrq` (thay `q-nv7dz4zzqt`) | eval model không tất định và tốn quota; mailbox-behaviour cố ý nằm ngoài `npm test` |
+| V5 | Ưu tiên tầng nào trước? | chốt VE-D1 | |
+| V6 | Cửa eval dành cho ai: chỉ skill/rule của fgOS, hay project dùng fgOS khai báo eval của chính họ? | chốt VE-D2 | tiền lệ: record v2 nhận khai báo kind từ binary, release payload và `.fgos/observe/kinds/` của project |
+| V7 | Kết quả eval chặn land/release hay chỉ báo cáo? | chốt VE-D3 | eval model không tất định và tốn quota; mailbox-behaviour cố ý nằm ngoài `npm test` |
 | V8 | Đơn vị bị eval là gì (một skill, một rule, một persona, một cấu hình routing, một pattern)? | chưa rõ, chờ Q1 | |
 | V9 | Ai chấm: scorer tất định, LLM judge mù, hay owner? | chưa rõ, chờ Q1 | mailbox dùng scorer tất định pre-registered; discussion dùng judge mù theo rubric 0–2 |
 | V10 | `fgos authority locate` không chạy trong worktree này | ghi nhận, không chặn | release đang active không đọc được trường `layerings` mới của `layers.yaml` (lệch release vs checkout). Khi chốt hình sẽ chạy lại để tìm row owner (dự kiến `observe`) |
@@ -67,7 +95,7 @@ có trần và được ghi sổ.
 | V13 | Có eval chính các verifier không (false pass / false reject)? | nghiêng: có, tách hai loại; chờ Q1 | verifier tất định: `test/test-ownership-mutants.mjs` đã là eval kiểu này (mutant phải làm test đỏ). Verifier LLM (judge, panel, review): chưa có gì. Nghiên cứu: judge nhận ra hack mà vẫn chấm HONEST; "master key" token lừa judge; judge kém hơn hẳn trên task mơ hồ/repo lớn |
 | V14 | Đo độ ổn định thế nào? | nghiêng: pass^k cho regression, pass@k cho capability | τ-bench (ICLR 2025): gpt-4o τ-retail pass^1 ~61% → pass^8 ~25%. Đòi k lần chạy → tốn quota, cần trần (nối Q3) |
 | V15 | Có cần "verification contract" dạng YAML nhiều check như seed §2.4? | mở, không chặn | fgOS hôm nay: acceptance criteria `[core]/[debt-ok]` mỗi cái một lệnh + `item.verify` một lệnh shell phán bằng exit status. Seed muốn nhiều check có kiểu (deterministic/executable/llm_judge), kết quả có evidence. Đây là mở rộng tầng verification, không phải eval; có thể thành backlog riêng nếu owner muốn |
-| V16 | Q3 thiếu lựa chọn hard gate | chưa rõ → **Q3** `q-mwswnxqfrq` (thay `q-nv7dz4zzqt`) | seed §8: lỗi nghiêm trọng là hard gate, không bù trừ bằng điểm. Bản thay đề xuất A = báo cáo + hard gate hẹp: chỉ case gắn nhãn nghiêm trọng VÀ chấm tất định, tụt dưới pass^k đã khai thì thành finding chặn; điểm LLM không bao giờ chặn land. B = chỉ báo cáo; C = cổng ở release check |
+| V16 | Q3 thiếu lựa chọn hard gate | chốt VE-D3 | seed §8: lỗi nghiêm trọng là hard gate, không bù trừ bằng điểm. Bản thay đề xuất A = báo cáo + hard gate hẹp: chỉ case gắn nhãn nghiêm trọng VÀ chấm tất định, tụt dưới pass^k đã khai thì thành finding chặn; điểm LLM không bao giờ chặn land. B = chỉ báo cáo; C = cổng ở release check |
 | V17 | Eval cho skill có cần case âm và mốc "không có skill" không? | nghiêng: có cả hai | OpenAI eval-skills: mỗi dòng có `should_trigger`, ít nhất một case `false`; 10–20 prompt đủ bắt regression cho một skill. Anthropic skill-creator: so có skill với không có skill, comparator chấm mù, mỗi run một context sạch. fgOS: `fgos-routing` và mô tả skill quyết định skill nào được nạp, nên eval kích hoạt là chỗ đo được |
 | V18 | KPI dashboard là cơ chế mới hay định nghĩa trên record v2? | nghiêng: định nghĩa (OM-D5) | §6.3; chỉ pass^k, false pass/reject và regression rate cần nguồn mới, và nguồn đó chính là kind điểm eval |
 | V19 | Ablation (so cấu hình) có thuộc phạm vi không? | nghiêng: có, là một cách dùng của cùng cửa eval | seed §7.1; how-to so sánh discussion setup đã làm tay một lần. "Chi phí cho mỗi thành công đã verify" tính bằng token, không bằng tiền (OM-D2) |
@@ -78,7 +106,15 @@ có trần và được ghi sổ.
 
 | ID | Quyết định | Nguồn | Ngày |
 |----|-----------|-------|------|
-| — | (chưa có; không chốt từ một vòng) | | |
+| VE-D1 | Làm vòng eval hành vi agent trước (tầng 2), dựng qua cửa sẵn có: chạy qua `fgos run`/`fgos workflow`, kết quả lên record v2 (gộp p-w7xxmhttze). Thước đo bộ lái 4/5/6 ở backlog riêng | owner, Q1 `q-sg7zamcu7f` = A | 2026-12-01 |
+| VE-D2 | Cửa sản phẩm: contract và bộ eval nạp từ release payload (`core`/`domains`) và `.fgos/` của project dùng fgOS, theo đúng hình gộp ba nguồn của record v2; fgOS dogfood chính cửa này. Tên verb và thư mục để planner chọn | owner, Q2 `q-q6mbuw7qgb` = A | 2026-12-01 |
+| VE-D3 | Eval khi đổi skill/rule là bằng chứng kèm thay đổi: điểm trước–sau là finding có disposition. Riêng case gắn hard gate VÀ chấm tất định tụt dưới pass^k đã khai thì là finding chặn, không được tự bác bỏ nếu không hỏi owner. Điểm judge không bao giờ chặn land; không sửa L5, land door, `release check` | owner, Q3 `q-mwswnxqfrq` = A | 2026-12-01 |
+| VE-D4 | Verification và eval là hai cơ chế, dùng chung một bộ checker kind và một store kết quả; eval gọi chính cửa verify của Execution, không có checker thứ hai | V11, giữ từ vòng 2 tới vòng 7 | 2026-12-01 |
+| VE-D5 | Engine chung, contract theo chức năng dạng dữ liệu; checker kind ít và cố định (`command`, `assert`, `trace`, `state`, `judge`, `human`); lối thoát là `command` trả JSON theo contract verdict; không dựng ngôn ngữ luật đa năng. Luật viết bằng lời được biên dịch một lần thành check tất định, phần còn lại thành `judge` có rubric, người duyệt rồi freeze | V20, vòng 5–7 | 2026-12-01 |
+| VE-D6 | Verdict bốn trạng thái `pass|fail|inconclusive|not-applicable` kèm bằng chứng; `inconclusive` và outcome lạ không bao giờ là pass cho check bắt buộc | V15, seed §2.5, khớp luật "no verdict, never a pass" của unit-run-result; vòng 2–7 | 2026-12-01 |
+| VE-D7 | Mỗi trial chạy từ môi trường sạch, case và phần chấm nằm ngoài tầm đọc/ghi của agent bị eval; bộ eval freeze trước khi chạy; mọi lần chạy model thật ghi vào ledger có trần | V12, vòng 2–7 | 2026-12-01 |
+| VE-D8 | Đo độ ổn định bằng pass^k cho regression, pass@k cho capability; judge phải qua bộ eval-verifier (false pass / false reject) trước khi được tin | V13, V14, vòng 2–7 | 2026-12-01 |
+| VE-D9 | Không lấy engine ngoài (Inspect AI, promptfoo, DeepEval, Harbor) làm lõi: chúng tự chạy agent và tự lưu log (cửa thứ hai, store song song). Mượn mô hình và từ vựng; project dùng chúng như checker `command`; adapter nhập log và Harbor để sau | V21, vòng 6–7 | 2026-12-01 |
 
 ## 5. Q&A log
 
@@ -151,9 +187,21 @@ có trần và được ghi sổ.
   futureagi.com, morphllm.com; viết bởi nhà bán nên chỉ dùng để liệt kê). Chưa kiểm trực tiếp: reducer epoch của
   Inspect, cách chấm của Harbor. Thêm V21.
 
+- 2026-12-01 ~15:55 — Owner xem ba câu hỏi và trả lời trong chat: "A A A". Chuyển cho secretary để ghi vào store
+  (mailbox `fc4a7e90d279f1f5`). Mint VE-D1..VE-D9; settled; hand-off cho planner.
+
 ## 6. Thiết kế đã chốt {#design}
 
-*Nháp khung, chưa chốt — chờ Q1–Q3. Viết lại ở vòng 2 sau seed AH-261201-01.*
+*Chốt ở vòng 7 (VE-D1..VE-D9). §6.1, §6.3 và §6.5 là bằng chứng nền; hình nằm ở §6.0, §6.2 và §6.4.*
+
+### 6.0 Tóm tắt cho người lạ
+
+fgOS đã có vòng verification ở runtime (write scope, cửa verify, outcome table, land gate) nhưng chưa có vòng eval:
+không ai biết một thay đổi skill/rule làm agent tốt lên hay tệ đi. Thiết kế này dựng **một engine chung** cho cả hai
+vòng bằng cách mở rộng cửa sẵn có chứ không dựng song song: Execution giữ bộ checker kind và chạy danh sách check
+(verify), Workflow chạy bộ case × k trial qua `fgos run` (eval), Observe giữ kết quả trên record v2 và trả các chỉ
+số. Mỗi chức năng, của fgOS hay của project dùng fgOS, chỉ khai báo contract (danh sách check) và case; không viết
+runner, store hay báo cáo. Kết quả eval là bằng chứng kèm thay đổi; chỉ số ít case nghiêm trọng chấm tất định mới chặn.
 
 Hai vòng phản hồi (theo seed): **Verification** sửa lần chạy này, **Eval** sửa các lần chạy sau. Hai vòng dùng chung
 cửa checker và chung store bằng chứng, nhưng là hai cơ chế khác nhau. Ở fgOS, vòng thứ nhất đã có; việc của discussion
@@ -298,4 +346,46 @@ rõ nên ghi là hướng nghiêng, không hỏi thêm; owner đổi được kh
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-*Chưa điền — chờ hình chốt.*
+Một plan; các task dưới đây là ứng viên phase, planner quyết định chia và thứ tự.
+
+### task-check-contract {#task-check-contract}
+- **Goal:** schema contract check + nạp ba nguồn + kiểm lỗi có tên (acceptance 1).
+- **§6:** 6.4 phần 2. **D-IDs:** VE-D2, VE-D5. **Anh em:** mọi task sau đọc contract này.
+- **Verify nháp:** `cargo test --workspace` với golden fixture mỗi kind và fixture contract hỏng.
+
+### task-verify-door-checks {#task-verify-door-checks}
+- **Goal:** cửa verify của Execution chạy danh sách check, verdict bốn trạng thái có bằng chứng; `item.verify` cũ
+  thành một check `command`, chuyển mọi caller (acceptance 2).
+- **§6:** 6.4 phần 1, 3. **D-IDs:** VE-D4, VE-D5, VE-D6. **Anh em:** cần task-check-contract.
+- **Verify nháp:** `cargo test --workspace` + `npm test` (runner/goal-check, e2e pr-gate vẫn xanh).
+
+### task-eval-runner {#task-eval-runner}
+- **Goal:** chạy suite × k trial qua `fgos run`/`fgos workflow`, trial sạch, freeze, ledger trần quota; case và phần
+  chấm ngoài tầm agent (acceptance 3, 4).
+- **§6:** 6.2, 6.4 phần 4, 6. **D-IDs:** VE-D1, VE-D7. **Anh em:** cần task-verify-door-checks; lấy máy
+  preregistration/ledger/pin từ `mailbox-behaviour`.
+- **Verify nháp:** e2e với executor giả: suite 2 case × k=3, kiểm từ chối khi vượt trần và khi agent ghi vào file case.
+
+### task-eval-records-metrics {#task-eval-records-metrics}
+- **Goal:** kind kết quả check/trial trên record v2; chuyển eval journal và xoá writer cũ; định nghĩa pass^k, pass@k,
+  token cho mỗi thành công đã verify (acceptance 5, 6).
+- **§6:** 6.3. **D-IDs:** VE-D1, VE-D8. **Anh em:** song song với task-eval-runner sau khi kind được khai.
+- **Verify nháp:** golden fixture ghi → `fgos metrics query` trả đúng số trên fixture.
+
+### task-hard-gate-wiring {#task-hard-gate-wiring}
+- **Goal:** lead/validating chạy suite liên quan khi đổi skill/rule; case hard gate chấm tất định tụt → finding chặn
+  (acceptance 7).
+- **D-IDs:** VE-D3. **Anh em:** cần task-eval-runner, task-eval-records-metrics. Sửa skill nguồn ở `core/skills`,
+  rebuild bằng `npm run build:skills`.
+- **Verify nháp:** test skill/contract cho một case hard gate tụt và một case judge tụt (chỉ cái đầu chặn).
+
+### task-judge-calibration {#task-judge-calibration}
+- **Goal:** kind `judge` có `unknown`, chấm từng chiều; bộ eval-verifier báo false pass / false reject (acceptance 8).
+- **D-IDs:** VE-D5, VE-D8. **Anh em:** cần task-eval-runner.
+- **Verify nháp:** suite output biết trước đúng/sai, kiểm báo cáo nhầm lẫn bốn ô.
+
+### task-first-skill-suite {#task-first-skill-suite} `[debt-ok]`
+- **Goal:** 10–20 case từ lỗi thật cho một skill của fgOS, có case `should_trigger=false` và mốc không có skill;
+  chuyển `mailbox-behaviour` sang engine chung (acceptance 9, 10).
+- **D-IDs:** VE-D1, VE-D8. **Anh em:** cuối cùng; nguồn case: friction `verify-miss`, run `exec_failed`.
+- **Verify nháp:** chạy suite trong trần quota, điểm có trong `fgos metrics query`.
