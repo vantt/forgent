@@ -1406,7 +1406,7 @@ fn every_component_owns_something_or_points_to_a_plan_or_backlog_item() {
 }
 
 #[test]
-fn reports_every_same_as_pair_disagreement_across_components() {
+fn every_component_agrees_on_every_same_as_pair() {
     let model = model();
     let disagreements: Vec<String> = model
         .components
@@ -1414,10 +1414,12 @@ fn reports_every_same_as_pair_disagreement_across_components() {
         .flat_map(|comp| check_same_as(&model.layers, comp))
         .map(|v| v.detail)
         .collect();
-    eprintln!("sameAs disagreements ({}):", disagreements.len());
-    for line in &disagreements {
-        eprintln!("{line}");
-    }
+    assert!(
+        disagreements.is_empty(),
+        "sameAs disagreements ({}):\n{}",
+        disagreements.len(),
+        disagreements.join("\n")
+    );
 }
 
 #[test]

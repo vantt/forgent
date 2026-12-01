@@ -53,9 +53,9 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `canonical-json` | — | Authority for canonical JSON bytes per RFC 8785. | `docs/platform/component-boundary.md` | `packages/canonical-json/` |
 | `coding-domain` | — | Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine. | `docs/platform/component-boundary.md` | `domains/coding/` |
 | `component-authority` | — | Defines the single structural model of layers, components, decision kinds, doors, contracts, and file-to-component mappings. | `docs/platform/component-authority/spec.md` | `packages/component-authority/`, `docs/platform/component-authority/` |
-| `config` | — | Configuration authority: project and global config, schema and facade. | `docs/platform/config/spec.md` | `src/config/`, `packages/config/rust/` |
+| `config` | — | Configuration authority: project and global config, schema and facade. | `docs/platform/config/spec.md` | `src/config/`, `packages/config/rust/`, `packages/config/` |
 | `containment-port` | `process` | OS-neutral process domain per attempt with drivers and containment guarantees. | `docs/platform/process/spec.md` | `packages/process/contracts/`, `packages/process/rust/src/containment/` |
-| `convention` | — | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` | `src/convention/`, `packages/convention/rust/` |
+| `convention` | — | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` | `src/convention/`, `packages/convention/rust/`, `packages/convention/` |
 | `dispatch-transport` | — | Supervised attempt dispatch, execution planning, isolation request, and executor adapters. | `docs/platform/runner/spec.md` | `src/runner/dispatch/` |
 | `document-identity` | `documentation` | Defines how maintained documentation is placed in axes so writers find before create. | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/`, `packages/documentation/` |
 | `documentation` | — | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` | `docs/platform/documentation/` |
@@ -64,36 +64,36 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `durable-file` | — | Authority for how records reach disk durably: temp file, fsync, atomic install. | `docs/platform/component-boundary.md` | `packages/durable-file/` |
 | `enduser-docs-authoring` | — | Authority for authoring and maintaining end-user documentation. | `docs/platform/work-state/spec.md` | — |
 | `enduser-docs-index` | — | Authority for tag-based indexing of end-user documentation. | `docs/platform/work-state/spec.md` | — |
-| `event-store` | — | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` | `src/event-store/`, `packages/event-store/rust/` |
-| `execution-core` | — | Single authority for how a Unit runs (mechanism, posture, gates) through run door. | `docs/platform/runner/spec.md` | `src/runner/execution/`, `packages/execution/engine/`, `packages/execution/rust/` |
+| `event-store` | — | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` | `src/event-store/`, `packages/event-store/rust/`, `packages/event-store/` |
+| `execution-core` | — | Single authority for how a Unit runs (mechanism, posture, gates) through run door. | `docs/platform/runner/spec.md` | `src/runner/execution/`, `packages/execution/engine/`, `packages/execution/rust/`, `packages/execution/` |
 | `executor-model` | `execution-core` | Authority for what an executor entry means and facts derived from it. | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/`, `packages/execution/rust/src/executor_model.rs` |
 | `fgos-gateway` | — | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard. | `docs/platform/herdr-web-dashboard/spec.md` | `apps/fgos-gateway/` |
-| `git` | — | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` | `src/git/`, `packages/git/rust/`, `packages/git/node-addon/` |
+| `git` | — | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` | `src/git/`, `packages/git/rust/`, `packages/git/node-addon/`, `packages/git/` |
 | `graph` | — | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` | `packages/graph/` |
 | `group-thinking` | — | Versioned group-thinking protocol pack definitions and skill for structured multi-agent deliberation. | `docs/platform/component-boundary.md` | `.agents/skills/fgos-group-thinking/` |
 | `herdr-transport` | — | Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin. | `docs/platform/herdr-web-dashboard/spec.md` | `packages/herdr-fgos-common/rust/` |
-| `holder-lock` | — | Authority for who holds which resource as kernel sees it, lock registry, and state root resolution. | `docs/platform/holder-lock/spec.md` | `src/holder-lock/`, `packages/holder-lock/rust/` |
+| `holder-lock` | — | Authority for who holds which resource as kernel sees it, lock registry, and state root resolution. | `docs/platform/holder-lock/spec.md` | `src/holder-lock/`, `packages/holder-lock/rust/`, `packages/holder-lock/` |
 | `host-runtime` | — | The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` | `packages/host-runtime/` |
-| `host-surface` | — | CLI entrypoints, top-level verbs, argument parsing, and command execution. | `docs/platform/README.md` | `bin/`, `src/cli/`, `src/verbs/` |
-| `identity` | — | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` | `src/identity/`, `packages/identity/rust/` |
+| `host-surface` | — | CLI entrypoints, top-level verbs, argument parsing, and command execution. | `docs/platform/README.md` | `bin/`, `src/cli/`, `src/verbs/`, `apps/fgos/`, `apps/fgctl/` |
+| `identity` | — | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` | `src/identity/`, `packages/identity/rust/`, `packages/identity/` |
 | `launch-gate` | `run-supervisor` | Process root of the agent inside containment domain, owns IO, GO signal, and ceiling. | `docs/platform/run-supervisor/spec.md` | `packages/run-supervisor/rust/src/gate/` |
 | `learning-docs-registry` | — | Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals. | `docs/platform/work-state/contracts/knowledge-registry.md` | `src/report/` |
-| `observe` | — | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. | `docs/platform/observe/spec.md` | `src/observe/`, `packages/observe/rust/` |
+| `observe` | — | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. | `docs/platform/observe/spec.md` | `src/observe/`, `packages/observe/rust/`, `packages/observe/` |
 | `packaging-distribution` | — | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` | `src/setup/`, `packages/distribution/` |
 | `platform-foundations` | — | Core platform utilities, foundation laws L1-L10, and cross-cutting helpers. | `docs/platform/platform-foundations.md` | `src/util/` |
 | `process` | — | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` | `src/native/`, `packages/process/rust/` |
 | `questions` | — | One authority for questions a session sends to owner: asked, stored, answered, received. | `docs/platform/questions/spec.md` | `packages/questions/`, `docs/platform/questions/` |
 | `resource-referee` | — | Applying ruleset data to facts about units and resource claims. | `docs/platform/resource-referee/spec.md` | `packages/resource-referee/` |
 | `run-result` | — | Evidence and confidence boundary for assignment run results. | `docs/platform/runner/spec.md` | `packages/run-result/` |
-| `run-supervisor` | — | Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door. | `docs/platform/run-supervisor/spec.md` | `src/run-supervisor/`, `packages/run-supervisor/rust/` |
+| `run-supervisor` | — | Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door. | `docs/platform/run-supervisor/spec.md` | `src/run-supervisor/`, `packages/run-supervisor/rust/`, `packages/run-supervisor/` |
 | `runner` | — | Top-level runner orchestration, paths, locks, rigor, and agent definitions. | `docs/platform/runner/spec.md` | `src/runner/`, `docs/platform/runner/` |
-| `seat-binding` | — | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/` |
+| `seat-binding` | — | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/`, `packages/seat-binding/` |
 | `secrets` | — | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` | `packages/secrets/` |
-| `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `src/session-host/` |
+| `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `src/session-host/`, `packages/session-host/` |
 | `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/runner/spec.md` | `src/session-rotation/` |
 | `supervision` | — | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` | `src/portfolio/`, `packages/supervision/`, `packages/portfolio/` |
-| `terminal-control` | — | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` | `src/terminal-control/`, `packages/terminal-control/rust/` |
-| `work-state` | — | Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/spec.md` | `src/state/`, `src/intake/`, `src/evolve/` |
+| `terminal-control` | — | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` | `src/terminal-control/`, `packages/terminal-control/rust/`, `packages/terminal-control/` |
+| `work-state` | — | Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/spec.md` | `src/state/`, `src/intake/`, `src/evolve/`, `packages/work-state/` |
 | `workflow` | — | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` | `src/workflow/` |
 | `write-door` | `documentation` | Defines the one door through which any agent writes, changes, or moves documentation. | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/` |
 | `write-scope` | — | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` | `packages/write-scope/` |
