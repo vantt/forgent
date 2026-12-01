@@ -6,7 +6,7 @@ Capability: `code:test`.
 
 ## Inputs
 
-- Every phase branch; `reports/measure-layerings.md`, `reports/measure-layerings-after.md`.
+- Every phase branch; `reports/measure-layerings.md`, `reports/measure-layerings-after.md`, `reports/area-mapping.md`.
 - `changelog.d/README.md` (fragment scheme).
 
 ## Files this phase may write
@@ -18,11 +18,13 @@ Capability: `code:test`.
 1. Changelog fragment: other projects' models with `layer`, `tier` or `source` are refused by
    name and must rename to `hexagon`, `stack`, `paths`; layerings are declared in `layers.yaml`;
    `declare` now needs every declared layering and a `summary`; `locate` answers four layerings;
-   `decision-kinds.yaml` and `--kind decision-kind` are gone (a component's narrative home is its
-   `spec` or its `decisions` field).
+   an open backlog row's `area` must be a component id, alias or `unplaced`, and a new plan needs a
+   footprint at every status.
 2. Host step (lead): `fgos release check --worktree <integration worktree>`; plus `npm test` and
    `cargo test --workspace` on the same tree.
-3. `reports/closing.md`: acceptance criteria 1-16 each with its evidence; the measure before and
+3. `reports/closing.md`: acceptance criteria 1-5, 7-14 and 17 each with its evidence (6, 15 and 16 moved to plan
+   `261201-1206-component-authority-decision-kinds-and-rendered-prose`); the `area` mapping counts per tier from
+   `reports/area-mapping.md`; the measure before and
    after; the list of named-debt exceptions (component, reason).
 4. The backlog rows the discussion asked for already exist (p-glsrogszi7 `MODEL_DIR`,
    p-3kjg52xfaa `src/util/`, p-c6au2dlxpt runner split, p-kconyfduxm step B, p-xtgvunuvxy

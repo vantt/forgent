@@ -3,12 +3,14 @@ contract: plan-v1
 title: "Component authority declares four layerings as data, with fixed rule kinds in code"
 description: "Step A of CAS-D5 against CAS-D1..D26: the model declares hexagon, stack, orchestration-ring and domain-scope with their definitions; values sit on component rows; the checks run per fixed rule kind read from the model, measured before they block; ownerless and retired rows are cleaned; decision kinds give way to component rows; architecture-map renders the layerings and every row has a summary; no hardcoded layer or tier list remains."
 status: draft
-priority: P2
+priority: P1
 blockedBy: []
-base: 89a347aeab781be7070386e1992a03b3110f2d07
+base: a96b488838496fa4ecd32913893d1572154e0eda
 source:
   - plans/discussions/ds-zfqskcns7j-component-authority-scope-and-levels/DISCUSSION.md
   - p-adv35azsca
+  - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
+  - plans/standing-orders.md
 created: 2026-11-27
 footprint:
   - plans/261127-1247-component-authority-layerings/**
@@ -27,23 +29,18 @@ footprint:
   - docs/platform/system-overview/spec.md
   - docs/platform/observe/spec.md
   - docs/platform/workflow/spec.md
-  - docs/platform/vision.md
   - changelog.d/261127-1247-component-authority-layerings.md
-  - apps/fgos/src/wiring/authority.rs
-  - src/report/decision-index.mjs
   - scripts/plan-contract-check.mjs
   - test/scripts/plan-contract-check.test.mjs
-  - core/instructions/design-principles.md
-  - core/instructions/ready-plan-runs-unattended.md
   - core/skills/_shared/plan-contract.md
-  - core/skills/fgos-shaping/SKILL.md
-  - domains/coding/skills/fgos-coding-implement/SKILL.md
-  - AGENTS.md
-  - .fgos/instructions/effective/rules.json
   - .agents/skills/**
   - plugins/fgOS/skills/**
-  - docs/reading-map.md
-  - docs/decisions/index.md
+  - .claude/skills/**
+  - apps/fgos/src/wiring/portfolio.rs
+  - apps/fgos/tests/backlog_add.rs
+  - apps/fgos/tests/portfolio_check.rs
+  - packages/portfolio/contracts/backlog-item.schema.v1.json
+  - plans/backlog/*.md
 ---
 
 # Component authority declares four layerings
@@ -65,6 +62,15 @@ other phase numbers stay as they were. CAS-D26's step-A part goes into phase 2 (
 field), phase 3 (a summary on every row) and phase 8 (the layering render layout and the
 reading path).
 
+Amended 2026-12-01 for lane 2A of the order of all work (discussion `ds-mqxkeqf44j` D4, owner approved; owner
+order of 2026-11-30 evening in `plans/standing-orders.md`): lane 2A is phases 1-7 plus "every item names its
+component" (new phase 11, R16 of that discussion), then the integration. Phases 10 (decision kinds retired) and 8
+(rendered definitions and prose) come later by that order, so they moved, unchanged, to the draft plan
+`261201-1206-component-authority-decision-kinds-and-rendered-prose`, with their acceptance criteria (6, 15, 16).
+Phase 3 now follows phase 2 directly and leaves decision kinds alone. `q-o2r2zblera` is answered (A), so every phase
+is `ready`. Re-based on current main: since `89a347aeab` the model changed only in four door rows, and the facts the
+phases cite (8 `h-*` rows, `work-driver`, `team-cognition-engine`) still hold.
+
 ## Outcome
 
 `packages/component-authority/model/layers.yaml` declares four layerings, `hexagon`, `stack`,
@@ -82,13 +88,10 @@ into `paths`, and every file under the model's `coverage.roots` belongs to exact
 no retired rows, no `h-*` rows, no `team-cognition-engine` and no `work-driver`; old ids resolve
 through `aliases`; `host-runtime` owns `packages/host-runtime/` (CAS-D20..D22). `stack` is
 `T0-native` .. `T9-surface` with `T4-agent-runtime`, `T7-domain`, `T8-delivery` (CAS-D7, D13,
-D15, D18). The layering definitions are rendered into `architecture-map.md` §3 from the model
-and the prose uses the new vocabulary.
-The model has no decision kinds. Each live row is a decision scope whose narrative home is its
-`spec` or its `decisions` field. The governance holder table, `fgos decision-index` and the plan
-contract check read from component rows, and design principle 7 says "each component does one
-job" (CAS-D25). `architecture-map.md` renders the four layerings in the CAS-D26 (2) layout, and
-every component row carries a one-sentence `summary` that `declare` requires (CAS-D26).
+D15, D18). Every component row carries a one-sentence `summary` that `declare` requires (CAS-D26 (5)).
+Every open backlog row names its component (or `unplaced`) in `area`, and every new plan carries a footprint, so
+every item sits on a `stack` tier mechanically (phase 11). Rendering the layerings into `architecture-map.md`,
+the prose, and retiring decision kinds are the later plan's.
 
 ## Acceptance criteria
 
@@ -115,10 +118,6 @@ Numbers in brackets are the hand-off acceptance numbers of the discussion.
    remaining real violation is a named `exceptions` line with a reason (no baseline list). (4, 15, 16)
 5. [core] `npm test` and `cargo test --workspace` green on the integrated tree;
    `fgos release check --worktree <integration worktree>` passes. (5)
-6. [core] `docs/platform/component-boundary.md` §4 (module = packaging unit, CAS-D1),
-   `docs/platform/architecture-map.md` §3 (layering definitions rendered from the model) and
-   `docs/platform/vision.md` §6 Known gaps use the new vocabulary; the Work/Domain order gap is
-   closed; `fgos authority render --check` reports no drift. (6, 7)
 7. [core] `stack` values: Work rows (`work-state`, `runner`, `supervision`) carry `T8-delivery`;
    Domain rows (`domain-components`, `coding-domain`, `group-thinking`, `domain-registry-loader`)
    carry `T7-domain`; `run-supervisor`, `launch-gate`, `agent-mailbox` carry
@@ -148,24 +147,16 @@ Numbers in brackets are the hand-off acceptance numbers of the discussion.
 14. [core] `reports/measure-layerings.md` records, per layering and rule, the violation count
     measured in report mode, and how each was resolved (model fix or named exception); no new
     rule blocks before its count is zero. (16)
-15. [core] `decision-kinds.yaml`, the `DecisionKind` type and `--kind decision-kind` are gone;
-    every live row has a narrative home (`decisions`, default its `spec`); the governance holder
-    table and `fgos decision-index` read scopes from component rows, and an old scope id
-    (`architecture-map`, the nine kind ids and their aliases) resolves to its successor; design
-    principle 7 reads "Each component does one job, and no second component does a similar job";
-    no `enduser-docs-authoring` or `enduser-docs-index` row, and `fgos authority locate` of either
-    returns `learning-docs-registry`. Checked by `cargo test -p component-authority`,
-    `node --test test/report/decision-index.test.mjs test/scripts/plan-contract-check.test.mjs`
-    and the `rg` of phase 10. (17)
-16. [core] `architecture-map.md` carries one rendered section per layering from `layers.yaml` in
-    the CAS-D26 (2) layout (heading = the question, meaning paragraph, Mermaid diagram from the
-    value order, values with meaning and two or three representative components, a "distinct
-    from" line, rules as sentences) between markers that `fgos authority render --check` guards;
-    every component row has a one-sentence `summary`, and `fgos authority declare` requires it;
-    a render unit test and a declare test prove each. (18)
+17. [core] Every open backlog row's `area` is a model component id or alias, or `unplaced` (listed with its reason in
+    `reports/area-mapping.md`); a land that writes a row with any other area is refused; `fgos backlog add` refuses
+    `area-not-a-component`; a plan created on or after phase 11's land day fails the contract check without a
+    footprint at any status (`cargo test -p fgos --test portfolio_check --test backlog_add`,
+    `node --test test/scripts/plan-contract-check.test.mjs`). (D4, R16 of `ds-mqxkeqf44j`)
 
 ## Non-goals
 
+- Phases 10 and 8 and criteria 6, 15, 16: moved to `261201-1206-component-authority-decision-kinds-and-rendered-prose`
+  (D4 of `ds-mqxkeqf44j`: later).
 - Step B, `fgos authority check` (CAS-D24): the checks stay in `test/architecture.test.mjs`.
 - `paths: []` of `domain-components`, `coding-domain`, `group-thinking` (hand-off "open").
 - Splitting `runner` or any other mixed-role component (CAS-D10 "áp dần", CAS-D22 (2)); the
@@ -193,38 +184,34 @@ Numbers in brackets are the hand-off acceptance numbers of the discussion.
 | Declare-door checks: every declared layering, ring-vs-stack, `sameAs`, owns-something, live-contract provider | component-authority | Extends `rust/src/declare.rs`; no new door. |
 | `locate` answers four layerings and resolves old ids by `aliases` | component-authority | Extends `rust/src/locate.rs`. |
 | Port on a contract row (`port: {kind, implementers}`) | component-authority | Extends the contract index (CAS-D10). |
-| Rendered view `architecture-map-layerings` | component-authority | New view in `render.rs` `view_definitions`, same marker contract. |
 | Component `host-runtime` | declare: component host-runtime | CAS-D21; owner approval `q-o2r2zblera`; row draft `reports/host-runtime-row.json`. Overlaps retired `host-invocation-routing`: survivor: host-runtime; retired: components.yaml row `host-invocation-routing`. |
-| Component field `decisions` (narrative home) | component-authority | survivor: component rows as decision scopes; retired: `decision-kinds.yaml`, `DecisionKind`, `--kind decision-kind`, the `decisionKinds` reads in `src/report/decision-index.mjs` and `scripts/plan-contract-check.mjs` (CAS-D25). |
 | Component field `summary` | component-authority | Extends the component row and the declare door (CAS-D26 (5)); no new door. |
-| Principle 7 wording | agent-context-engine | Rules belong to ACE (CAS-D25 (2)); `locate` names no path owner for `core/instructions/` today. Edits the existing unit `core/instructions/design-principles.md`; rendered copies regenerate. |
-| Rows merged into survivors | component-authority | survivor: runner; retired: rows `work-driver` and `h-*` (CAS-D20, CAS-D22). survivor: fgos-gateway; retired: rows `herdr-web-dashboard`, `ui-spec`. survivor: workflow and run-result; retired: row `agent-coordination` (CAS-D21). survivor: learning-docs-registry; retired: rows `enduser-docs-authoring`, `enduser-docs-index` (CAS-D25). |
+| Backlog `area` is a component id, alias or `unplaced`; plan footprint required at every status for new plans | portfolio/backlog-item.schema.v1 | check in `check_portfolio` (the land's index regeneration) and `fgos backlog add`; ids and aliases read from the component-authority model; no new door |
+| Rows merged into survivors | component-authority | survivor: runner; retired: rows `work-driver` and `h-*` (CAS-D20, CAS-D22). survivor: fgos-gateway; retired: rows `herdr-web-dashboard`, `ui-spec`. survivor: workflow and run-result; retired: row `agent-coordination` (CAS-D21). |
 
 ## Phases
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Spec first](phase-01-spec-first.md) | - | docs/platform/component-authority/spec.md | 1 | ready |
-| 2 | [Model shape, values and every caller](phase-02-model-shape.md) | 1 | packages/component-authority/model/, packages/component-authority/contracts/model.v1.json, packages/component-authority/rust/src/, packages/component-authority/rust/tests/, apps/fgos/tests/authority.rs, test/architecture.test.mjs, test/report/decision-index.test.mjs, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 2 | draft |
-| 10 | [Decision kinds retired, four owners](phase-10-decision-kinds-retired.md) | 2 | packages/component-authority/model/, packages/component-authority/contracts/model.v1.json, packages/component-authority/rust/src/, packages/component-authority/rust/tests/, apps/fgos/src/wiring/authority.rs, apps/fgos/tests/authority.rs, src/report/decision-index.mjs, test/report/decision-index.test.mjs, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, test/architecture.test.mjs, core/instructions/design-principles.md, core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/plan-contract.md, core/skills/fgos-shaping/SKILL.md, domains/coding/skills/fgos-coding-implement/SKILL.md, AGENTS.md, .fgos/instructions/effective/rules.json, .agents/skills/, plugins/fgOS/skills/, docs/decisions/index.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 3 | draft |
-| 3 | [Row cleanup: owners, retired rows, merges, summaries](phase-03-row-cleanup.md) | 10 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/component-authority/contracts/model.v1.json, packages/component-authority/rust/src/model.rs, packages/component-authority/rust/src/render.rs, packages/component-authority/rust/tests/, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 4 | draft |
-| 4 | [Declare and locate see every layering](phase-04-declare-and-locate.md) | 3 | packages/component-authority/model/layers.yaml, packages/component-authority/rust/src/declare.rs, packages/component-authority/rust/src/locate.rs, packages/component-authority/rust/src/model.rs, packages/component-authority/rust/tests/, apps/fgos/tests/authority.rs | 5 | draft |
-| 5 | [Rule kinds in report mode, measured](phase-05-rule-kinds-measured.md) | 3 | test/architecture.test.mjs, plans/261127-1247-component-authority-layerings/reports/measure-layerings.md | 5 | draft |
-| 6 | [Data to clean: ranks, exceptions, ports, owners](phase-06-data-to-clean.md) | 4, 5 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 6 | draft |
-| 7 | [Rules block, hand guards folded](phase-07-rules-block.md) | 6 | test/architecture.test.mjs | 7 | draft |
-| 8 | [Rendered definitions and prose](phase-08-rendered-definitions-and-prose.md) | 6 | packages/component-authority/rust/src/render.rs, docs/platform/architecture-map.md, docs/platform/component-boundary.md, docs/platform/vision.md, docs/reading-map.md | 7 | draft |
-| 9 | [Integrate](phase-09-integrate.md) | 7, 8 | changelog.d/261127-1247-component-authority-layerings.md, plans/261127-1247-component-authority-layerings/reports/closing.md | 8 | draft |
+| 2 | [Model shape, values and every caller](phase-02-model-shape.md) | 1 | packages/component-authority/model/, packages/component-authority/contracts/model.v1.json, packages/component-authority/rust/src/, packages/component-authority/rust/tests/, apps/fgos/tests/authority.rs, test/architecture.test.mjs, test/report/decision-index.test.mjs, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 2 | ready |
+| 3 | [Row cleanup: owners, retired rows, merges, summaries](phase-03-row-cleanup.md) | 2 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/component-authority/contracts/model.v1.json, packages/component-authority/rust/src/model.rs, packages/component-authority/rust/src/render.rs, packages/component-authority/rust/tests/, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 3 | ready |
+| 4 | [Declare and locate see every layering](phase-04-declare-and-locate.md) | 3 | packages/component-authority/model/layers.yaml, packages/component-authority/rust/src/declare.rs, packages/component-authority/rust/src/locate.rs, packages/component-authority/rust/src/model.rs, packages/component-authority/rust/tests/, apps/fgos/tests/authority.rs | 4 | ready |
+| 5 | [Rule kinds in report mode, measured](phase-05-rule-kinds-measured.md) | 3 | test/architecture.test.mjs, plans/261127-1247-component-authority-layerings/reports/measure-layerings.md | 4 | ready |
+| 6 | [Data to clean: ranks, exceptions, ports, owners](phase-06-data-to-clean.md) | 4, 5 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 5 | ready |
+| 11 | [Every item names its component](phase-11-every-item-names-its-component.md) | 4 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/portfolio_check.rs, packages/portfolio/contracts/backlog-item.schema.v1.json, plans/backlog/*.md, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, plans/261127-1247-component-authority-layerings/reports/area-mapping.md | 5 | ready |
+| 7 | [Rules block, hand guards folded](phase-07-rules-block.md) | 6 | test/architecture.test.mjs | 6 | ready |
+| 9 | [Integrate](phase-09-integrate.md) | 7, 11 | changelog.d/261127-1247-component-authority-layerings.md, plans/261127-1247-component-authority-layerings/reports/closing.md | 7 | ready |
 
-Phase 1 is `ready` (the owner question does not touch it). Phases 2-9 are `draft` until
-`q-o2r2zblera` is answered, because phase 2 starts with the `host-runtime` declare and every
-later phase builds on phase 2.
+Every phase is `ready`: `q-o2r2zblera` is answered (A).
 
 Why mostly serial: `components.yaml`, `contracts.yaml`, `test/architecture.test.mjs` and the
-seven rendered docs are hot files with one writer per wave. Phase 10 sits between 2 and 3
-because it rewrites the same model files and Rust modules. Phases 4 and 5 run together (the
-door code and the test file are disjoint); phases 7 and 8 run together (test file vs. render
-code and prose). Every phase leaves `npm test` and `cargo test --workspace` green on its own, so
-the gate holds on a tree with only the first phases landed. Contract check:
+seven rendered docs are hot files with one writer per wave. Phases 4 and 5 run together (the
+door code and the test file are disjoint); phases 6 and 11 run together (model data vs. the
+portfolio check, the plan check and the backlog rows). Phase 11 waits for phase 4 so the ids,
+merges and aliases it writes into `area` are final. Every phase leaves `npm test` and
+`cargo test --workspace` green on its own, so the gate holds on a tree with only the first
+phases landed. Contract check:
 `node scripts/plan-contract-check.mjs --plan plans/261127-1247-component-authority-layerings`;
 footprint check: `fgos resource-check --plan plans/261127-1247-component-authority-layerings`.
 
@@ -241,7 +228,7 @@ the declare door's existing approval, alias and provider checks are extended, no
 | step | argv | executor |
 |---|---|---|
 | declare `host-runtime` before the model shape changes (phase 2 step 1, in the phase-2 worktree) | fgos authority declare --kind component --row plans/261127-1247-component-authority-layerings/reports/host-runtime-row.json --approved-by q-o2r2zblera --dir <phase-2 worktree> | lead |
-| render the ownership views after each model change (phases 2, 10, 3, 6, 8) | fgos authority render --dir <phase worktree> | lead |
+| render the ownership views after each model change (phases 2, 3, 6) | fgos authority render --dir <phase worktree> | lead |
 | full gate on the integrated tree (phase 9) | fgos release check --worktree <integration worktree> | lead |
 
 `fgos can-i` on 2026-11-28 answered `ask` for `authority declare` (no head row grants it), so
@@ -270,7 +257,7 @@ a per-phase merge revert with no state outside the worktree.
 
 ## Owner questions
 
-- `q-o2r2zblera`: Approve declaring the new component host-runtime (CAS-D21) so the layerings
+- `q-o2r2zblera` (answered A): Approve declaring the new component host-runtime (CAS-D21) so the layerings
   plan can go ready?
 
 Decided by the planner inside the approved frame, not asked:
@@ -316,15 +303,17 @@ Decided by the planner inside the approved frame, not asked:
 - **No baseline proof here.** The planner's sandbox cannot load the native addon
   (`git-addon-not-shipped`), so `test/architecture.test.mjs` was not run on `base`; phase 2's
   first step records the baseline result.
-- **Phase 10 regenerates shared render surfaces** (`AGENTS.md`, `.fgos/instructions/effective/rules.json`,
-  `.agents/skills/`, `plugins/fgOS/skills/`) that other plans also regenerate. The lead reruns
+- **Phase 11 regenerates shared render surfaces** (`.agents/skills/`, `plugins/fgOS/skills/`,
+  `.claude/skills/`) that other plans also regenerate. The lead reruns
   `npm run build:skills` on the rebased branch right before land, so the generated bytes come
   from the merged sources rather than being hand-merged.
+- **Rewriting `area` on ~366 open rows (phase 11).** Rows are edited by the secretary too; a row
+  changed on main after phase 11's base is merged at land like any file, and the phase's land
+  regenerates the index once. A bad area later refuses only the land that writes it.
 - **Rollback**: each phase is one branch; revert its merge commits in reverse wave order.
   Phase 2 is the only shape change; reverting it restores `layer`/`tier`/`source`. The
   `host-runtime` row is removed by reverting phase 2.
 
 ## Outstanding questions
 
-- `q-o2r2zblera`: Approve declaring the new component host-runtime (CAS-D21) so the layerings
-  plan can go ready?
+None open. `q-o2r2zblera` is answered (A).

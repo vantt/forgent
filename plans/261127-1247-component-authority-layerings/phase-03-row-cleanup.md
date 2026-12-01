@@ -2,14 +2,16 @@
 
 Every component row owns something, carries a one-sentence `summary`, and no retired row is
 left (CAS-D19..D22, CAS-D26 (5)). Data and the governance render only; the door rules that keep
-it so come in phase 4. Runs after phase 10, so the model has no decision kinds any more.
+it so come in phase 4. Runs after phase 2. Decision kinds (`decision-kinds.yaml`) are still in the model here and
+this phase leaves them alone; plan `261201-1206-component-authority-decision-kinds-and-rendered-prose` retires them
+later (order D4 of `ds-mqxkeqf44j`: phases 10 and 8 after lane 2A).
 
 Capability: `code:implement`.
 
 ## Inputs
 
 - DISCUSSION §4 CAS-D19, D20, D21, D22, D26 (5); §3 row 22.
-- `packages/component-authority/model/{components,contracts}.yaml` after phase 10.
+- `packages/component-authority/model/{components,contracts}.yaml` after phase 2.
 - `packages/component-authority/rust/src/render.rs` `governance_holder_body`;
   `docs/platform/governance.md:558` (spec files listed through `h-*` rows).
 
@@ -27,7 +29,7 @@ Its footprint row in plan.md.
    infra; agent-mailbox `store` infra; runner `anti-loop`, `recovery`, `rigor` domain,
    `github-adapter`, `worktree` infra). Each exception carries its reason.
 2. CAS-D20: delete the 8 `h-*` rows; add `docs/platform/runner/` to `runner.paths`; change
-   `governance_holder_body` (one line per component since phase 10) to also list a component's
+   `governance_holder_body` to also list a component's
    spec files found under its `paths`, so the governance table still lists every runner spec
    file. For each `documentation`-family row (`documentation`,
    `admission`, `doc-checks`, `document-identity`, `write-door`): keep it only if it points to the
