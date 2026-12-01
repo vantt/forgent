@@ -557,14 +557,20 @@ impl GitDriver {
                 wal.append(&prior, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;
             }
         }
+        let slot_held = held(&session.slot)?;
         crate::refs::admission_land(
+            &crate::refs::Settle {
+                driver: self,
+                repo,
+                held: &slot_held,
+                writer,
+            },
             &wal,
             id,
             std::slice::from_ref(&req.destination),
             &land_binding,
-            self,
-            repo,
         )?;
+        drop(slot_held);
         if self.land_target_checkout(repo, &session.slot, &destination)? {
             self.land_gate(repo, &session.slot, req, &req.source)?;
         }
@@ -689,7 +695,20 @@ impl GitDriver {
             };
             let mut resources = vec![req.destination.clone()];
             resources.extend(checkout_resources(&candidate_repo)?);
-            crate::refs::admission_land(&wal, id, &resources, &land_binding, self, repo)?;
+            let slot_held = held(&session.slot)?;
+            crate::refs::admission_land(
+                &crate::refs::Settle {
+                    driver: self,
+                    repo,
+                    held: &slot_held,
+                    writer,
+                },
+                &wal,
+                id,
+                &resources,
+                &land_binding,
+            )?;
+            drop(slot_held);
             let kind = OperationKind::Land(Box::new(wal::LandIntent {
                 request: wal::LandIntentRequest::of(req, self.intent_files(repo, &req.files)?),
                 candidate: view.clone(),
@@ -1359,6 +1378,21 @@ impl GitDriver {
         }
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
+        // The settle runs before worktree-admin is taken, because the recovery takes it itself.
+        let settled = match Wal::open_with(repo, filesystem) {
+            Ok(wal) => crate::refs::settle_dead_writer_chains(
+                &crate::refs::Settle {
+                    driver: self,
+                    repo,
+                    held: &held,
+                    writer,
+                },
+                &wal,
+                id,
+                std::slice::from_ref(&target.as_str().to_owned()),
+            ),
+            Err(_) => crate::refs::Settled::default(),
+        };
         let mut scope =
             crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?;
         acquire_or_busy(
@@ -1380,7 +1414,7 @@ impl GitDriver {
         let new = ExpectedTip::Oid(next.clone());
         let wal = Wal::open_with(repo, filesystem)?;
         let resources = vec![target.as_str().to_owned()];
-        crate::refs::admission(&wal, id, &resources)?;
+        settled.admit(&wal, id, &resources)?;
         let kind = OperationKind::RefUpdate {
             worktree: Some(repo.trusted_main_root().to_string_lossy().into_owned()),
         };

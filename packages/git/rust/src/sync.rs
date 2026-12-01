@@ -173,7 +173,7 @@ impl GitDriver {
             .map_err(failure)?
             .trim()
             .to_owned();
-        let admission_warnings = self.admit_checkout(repo, &scope, &wal, id)?;
+        let admission_warnings = self.admit_checkout(repo, &scope, &wal, writer, id)?;
         if self.merge_head(repo, &scope)?.is_some() {
             return Err(failure("foreign-merge-head"));
         }

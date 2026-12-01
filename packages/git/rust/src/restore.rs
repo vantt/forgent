@@ -757,7 +757,18 @@ impl GitDriver {
             return self.restore_observe(&repo, &scope, &wal, &chain, writer);
         }
         self.restore_patch_gate(&repo)?;
-        crate::refs::admission(&wal, id, &checkout::checkout_resources(&repo)?)?;
+        let lent = [BorrowedHandle::new(checkout::handle(&scope, &repo)?).map_err(failure)?];
+        crate::refs::admission_settling(
+            &crate::refs::Settle {
+                driver: self,
+                repo: &repo,
+                held: &lent,
+                writer,
+            },
+            &wal,
+            id,
+            &checkout::checkout_resources(&repo)?,
+        )?;
         let preview = self.restore_checks(&repo, &scope, request)?;
         let snapshot = self.restore_capture(&repo, &scope, &preview, id, confirmed)?;
         if request.require_clean_baseline && !snapshot.local_paths.is_empty() {

@@ -78,6 +78,123 @@ pub(crate) fn classify_ref_attempt(
     }
     Ok(false)
 }
+/// What a ref-admission door needs to settle another writer's dead chain before it refuses: the driver and repository
+/// that run the recovery, the locks the door already holds (lent to the recovery), and the caller's own writer.
+pub(crate) struct Settle<'a, 'b> {
+    pub driver: &'a GitDriver,
+    pub repo: &'a RepoHandle,
+    pub held: &'a [BorrowedHandle<'b>],
+    pub writer: &'a str,
+}
+/// The chains a settle pass tried and failed to settle, with the cause, so the refusal that follows names it.
+#[derive(Default)]
+pub(crate) struct Settled(Vec<(String, String)>);
+impl Settled {
+    pub(crate) fn attach(&self, error: OperationError) -> OperationError {
+        match error.operation_id.clone() {
+            Some(id) => self.attach_for(error, &id),
+            None => error,
+        }
+    }
+    /// Names the failed settle of chain `id` on the refusal that chain causes.
+    pub(crate) fn attach_for(&self, error: OperationError, id: &str) -> OperationError {
+        match self.0.iter().find(|(failed, _)| failed == id) {
+            Some((_, cause)) => {
+                error.with_diagnostic(format!("settling the dead writer's chain failed: {cause}"))
+            }
+            None => error,
+        }
+    }
+    /// Admission after the settle pass: refuses as before, naming a failed settle.
+    pub(crate) fn admit<F: wal::FileSystem>(
+        &self,
+        wal: &Wal<F>,
+        id: &str,
+        resources: &[String],
+    ) -> Result<()> {
+        admission_with_land(wal, id, resources, None).map_err(|e| self.attach(e))
+    }
+    /// The same, exempting the land's own pre-attempt chain on its destination.
+    pub(crate) fn admit_land<F: wal::FileSystem>(
+        &self,
+        wal: &Wal<F>,
+        id: &str,
+        resources: &[String],
+        binding: &str,
+        driver: &GitDriver,
+        repo: &RepoHandle,
+    ) -> Result<()> {
+        admission_with_land(wal, id, resources, Some((binding, driver, repo)))
+            .map_err(|e| self.attach(e))
+    }
+}
+/// The one step that settles another writer's unfinished chain on `resources` before admission answers
+/// `resource-recovery-required`: the chain's writer is another writer than the caller's, proven dead by the process
+/// facts the chain recorded (this door holds no Identity proof), the chain has no outcome, and its git-operation
+/// lock is not held. A Land chain (settled by a land's own catch-up), a publication CAS and a worktree chain are not
+/// settled here. Runs before the door takes worktree-admin, because the recovery takes it itself.
+pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
+    settle: &Settle<'_, '_>,
+    wal: &Wal<F>,
+    id: &str,
+    resources: &[String],
+) -> Settled {
+    let mut settled = Settled::default();
+    let Ok(active) = wal.active(crate::wal::WAL_SCAN_BOUND) else {
+        return settled;
+    };
+    for chain in active {
+        let intent = chain.intent();
+        let chain_id = &chain.last().operation_id;
+        if chain_id == id
+            || !intent.resource_set.iter().any(|r| resources.contains(r))
+            || !matches!(
+                intent.kind,
+                OperationKind::RefUpdate { .. }
+                    | OperationKind::RefDelete
+                    | OperationKind::RemoteFetch { .. }
+                    | OperationKind::RemotePush { .. }
+                    | OperationKind::ScopedCommit(_)
+                    | OperationKind::Sync(_)
+                    | OperationKind::Restore(_)
+            )
+            || intent.writer_identity == settle.writer
+            || wal.operation_live(chain_id)
+            || !crate::incidents::writer_proven_dead(
+                settle.repo.common_dir(),
+                chain_id,
+                &intent.writer_identity,
+                &|_| false,
+            )
+        {
+            continue;
+        }
+        let lent = settle
+            .held
+            .iter()
+            .map(|h| BorrowedHandle::new(h.as_ref()))
+            .collect::<std::result::Result<Vec<_>, _>>();
+        let outcome = match lent {
+            Ok(lent) => crate::incidents::settle_pending_chain(
+                settle.driver,
+                settle.repo,
+                lent,
+                chain_id,
+                &intent.writer_identity,
+                settle.writer,
+                &|_| false,
+            )
+            .result
+            .map(|_| ()),
+            Err(e) => Err(failure(format!("{e:?}"))),
+        };
+        if let Err(error) = outcome {
+            settled.0.push((chain_id.clone(), error.cause));
+        }
+    }
+    settled
+}
+/// Ref admission without a settle pass, for a door that cannot recover another writer's chain (worktree doors).
 pub(crate) fn admission<F: wal::FileSystem>(
     wal: &Wal<F>,
     id: &str,
@@ -85,15 +202,30 @@ pub(crate) fn admission<F: wal::FileSystem>(
 ) -> Result<()> {
     admission_with_land(wal, id, resources, None)
 }
+/// Ref admission after the one settle step: a dead writer's chain on `resources` is settled first.
+pub(crate) fn admission_settling<F: wal::FileSystem>(
+    settle: &Settle<'_, '_>,
+    wal: &Wal<F>,
+    id: &str,
+    resources: &[String],
+) -> Result<()> {
+    settle_dead_writer_chains(settle, wal, id, resources).admit(wal, id, resources)
+}
 pub(crate) fn admission_land<F: wal::FileSystem>(
+    settle: &Settle<'_, '_>,
     wal: &Wal<F>,
     id: &str,
     resources: &[String],
     binding: &str,
-    driver: &GitDriver,
-    repo: &RepoHandle,
 ) -> Result<()> {
-    admission_with_land(wal, id, resources, Some((binding, driver, repo)))
+    settle_dead_writer_chains(settle, wal, id, resources).admit_land(
+        wal,
+        id,
+        resources,
+        binding,
+        settle.driver,
+        settle.repo,
+    )
 }
 fn admission_with_land<F: wal::FileSystem>(
     wal: &Wal<F>,
@@ -629,6 +761,20 @@ impl GitDriver {
         if !name.as_str().starts_with("refs/heads/") || writer.is_empty() || old == next {
             return Err(failure("invalid-refs-request"));
         }
+        let settled = match Wal::open_with(repo, filesystem) {
+            Ok(wal) => settle_dead_writer_chains(
+                &Settle {
+                    driver: self,
+                    repo,
+                    held: &held,
+                    writer,
+                },
+                &wal,
+                id,
+                std::slice::from_ref(&name.as_str().to_owned()),
+            ),
+            Err(_) => Settled::default(),
+        };
         let custody_path = held
             .iter()
             .find(|h| h.as_ref().name() == "dispatch-cwd")
@@ -711,7 +857,7 @@ impl GitDriver {
         };
         let wal = Wal::open_with(repo, filesystem)?;
         let resources = vec![name.as_str().into()];
-        admission(&wal, id, &resources)?;
+        settled.admit(&wal, id, &resources)?;
         let binding =
             wal::canonical_digest(&(wal.repository_identity(), "refs", repo.trusted_main_root()))?;
         let authority = Authority {
