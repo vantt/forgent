@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Component authority declares four layerings as data, with fixed rule kinds in code"
 description: "Step A of CAS-D5 against CAS-D1..D26: the model declares hexagon, stack, orchestration-ring and domain-scope with their definitions; values sit on component rows; the checks run per fixed rule kind read from the model, measured before they block; ownerless and retired rows are cleaned; decision kinds give way to component rows; architecture-map renders the layerings and every row has a summary; no hardcoded layer or tier list remains."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: a96b488838496fa4ecd32913893d1572154e0eda
+base: d013f2c318b001452c623bcd666bd0099e6255aa
 source:
   - plans/discussions/ds-zfqskcns7j-component-authority-scope-and-levels/DISCUSSION.md
   - p-adv35azsca
@@ -41,6 +41,8 @@ footprint:
   - apps/fgos/tests/portfolio_check.rs
   - packages/portfolio/contracts/backlog-item.schema.v1.json
   - plans/backlog/*.md
+lead: head:lead-forgent-261127-1247-compon-477ba
+host: fg-server2-jdp2bv
 ---
 
 # Component authority declares four layerings
