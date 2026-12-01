@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "8227795785e726f25170d9a0ab65b7dcdb81a643c07ef5e12134e9ccfbeec684",
+  "payloadDigest": "e87c26123862dca29376c4de634bfd94a9a1657f42e9328c3190d6a2d4989606",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -654,7 +654,7 @@
     "packages/execution/engine/src/credentials/layout.rs": "33be40bd940ef0510bae927c47be8fe2db4c7d199b7e1c8a8ce89dd10ddf5365",
     "packages/execution/engine/src/credentials/mod.rs": "e5c64538bf8258a20030f5ba2b3f414a85ee57723788bae60f4280de030b10a8",
     "packages/execution/engine/src/credentials/ports.rs": "1f6d04c2b1f55393818952ade3cc349e682c1d6011ed0d96deb8c76e88d56262",
-    "packages/execution/engine/src/credentials/renew.rs": "9ef75cfe7dab26487250a09467f0ce8c4194eb7d29f8dec08ba9a24c2a3599dc",
+    "packages/execution/engine/src/credentials/renew.rs": "f377b56512f8cf9fd3c7b68945a1a80515a4c691f132b70e56a746ad4beae73f",
     "packages/execution/engine/src/credentials/sqlite.rs": "1c86e7ef600ebfbe930b4bd4a126481688c33ef40432eb1aa8de22315c9cba85",
     "packages/execution/engine/src/credentials/store.rs": "93763dfec525951de6fb7635eff6d19456684c608e6426d95e555258fa17b422",
     "packages/execution/engine/src/lib.rs": "cf98841b6656b10ef73f9f7560c667c04d6c1c753de9f31c83993e19314d0613",
@@ -712,7 +712,7 @@
     "packages/execution/engine/tests/confinement_policy.rs": "9f8e6a919e0bcc4d78c74ae983411f7991abf074caa51c6ec1664be2b0dda730",
     "packages/execution/engine/tests/confinement_request.rs": "fccae18d8decb885a2a3ce22a3ab8943b6efc625da00673fbafe39b851bfd3dc",
     "packages/execution/engine/tests/contract.rs": "fc9d1086d9409390a24ed28915bd0edfea4d57baf98c99ed26c70405416b5c22",
-    "packages/execution/engine/tests/credentials.rs": "f7b3aac1de387e2f467bffea2be66bfe1cd4540d8c0ab6b39d35f993df397ea3",
+    "packages/execution/engine/tests/credentials.rs": "dcb08293310a0bcc1209dfcc0377acddb16be126d2bb4c83466ed323839d77c1",
     "packages/execution/engine/tests/credentials_sqlite.rs": "1d3a17e00b64a2f9efcfb1b6c676e97b5dc1237d9a36b91be009e26002805c43",
     "packages/execution/engine/tests/handoff.rs": "d5d7f887187b6d50808e345deceed88196d57d9e9001899629830dc78efae131",
     "packages/execution/engine/tests/planning.rs": "0b84b9245c9419352ed5c02c648102902ae4cb5a51fa707e5c8082155fa15c42",
