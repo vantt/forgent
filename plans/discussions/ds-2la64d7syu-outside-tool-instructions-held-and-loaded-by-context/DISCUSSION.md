@@ -11,28 +11,26 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Round 2 (2026-11-30, shaper `outside-tool-instructions`). Round 1 measured every outside block and its writer
-(§3 F1-F7); round 2 read pi and agy's own loaders (F8, F9) and listed the outside units with their clashes against
-fgOS rules (F10). Nothing is locked yet; no D-ID, because no point has held across two rounds with new evidence.
+Round 3 (2026-12-01, shaper `outside-tool-instructions`). The owner reframed the topic (§5, 2026-12-01) and,
+through Miu, asked for a closer-reading brief before choosing on `q-ih7l4xeldo`. The question stays open; nothing
+is captured or moved. The brief is §3 "Closer-reading brief" (B1-B4); new facts are F11-F14.
 
-- **Settled by the agent (provisional, §3):** the parent-folder copy `~/projects/.claude/rules` stays out of scope
-  (O6); units are cut only at the tool's own boundaries (O3); which persona loads an outside unit is an fgOS-owned
-  map beside the text, an unmapped unit stays standing (O4). All three held through round 2; they become D-IDs
-  in round 3 if nothing contradicts them.
-- **New in round 2:** pi loads one file per folder (`AGENTS.md` before `CLAUDE.md`), whole, with no size cap; agy
-  loads `AGENTS.md` cut at 24,000 B and stops at the repository root. So the AgentKit block reaches neither Codex
-  nor agy, and reaches pi and Claude Code. "Loaded once per session" is now measured for every CLI except an omp
-  re-check (O8).
-- **Conflicts (O5):** five of the eight AgentKit units give a rule that an fgOS rule already owns differently
-  (plan path, reports path, docs door, workflow order, commit trailer); the other three and MDView/GitNexus do not
-  clash. Draft: hold all of them, exclude the five from every fgOS persona with a recorded reason, report-only.
-- **Open, parked for the owner:** `q-ih7l4xeldo` (§3 O1, asked 2026-11-28, still open on 2026-11-30): may fgOS move
-  a whole outside block, unchanged, out of the always-loaded files of a project it manages? It holds up only O1/O2
-  (capture and drift); the store shape, the map and the measurement go on.
+- **The owner's two points:** (1) outside tools write instructions in many places; how to find them, isolate and
+  hold them through ACE, and see when a tool updates them. (2) The most important goal: load the right text, the
+  best fit, and as little as possible. Outside tools put one big block that does many jobs, so the approach is
+  unclear; should each tool get its own adapter? Kept as O10 (adapter) and §2's first goal.
+- **New in round 3:** the problem is live. On 2026-11-30 18:16 a `gitnexus analyze` rewrote the GitNexus block in
+  `AGENTS.md` and wrote a second copy into `CLAUDE.md`, in the main checkout, uncommitted (F11). AgentKit writes
+  per target to four places, not three: `.claude/rules`, `.omp/rules`, `.codex/AGENTS.md` and the `AGENTS.md` block
+  (F12). The writers' own controls (AgentKit `--target`, `--exclude-skills`; GitNexus `--skip-agents-md`,
+  `gitnexus:keep`) can stop many writes without fgOS editing any tool's file (F13).
+- **Provisional, held through round 3 but not minted** (the owner reopened the framing): O3, O4, O6.
+- **Open for the owner:** `q-ih7l4xeldo` (O1). The owner discusses next, from the brief.
 
 ## 2. Mục tiêu & đề bài
 
-Outside tools integrate with agent CLIs by writing instruction text into the files every agent reads at start:
+The owner's first goal (2026-12-01): every agent loads the right outside text, the best fit for its persona and
+context, and as little of it as possible; everything else below serves that. Outside tools integrate with agent CLIs by writing instruction text into the files every agent reads at start:
 AgentKit writes eight rule files into `.claude/rules/` and the same eight as the `AGENTKIT-OMP` block of
 `AGENTS.md`, GitNexus writes its block into `AGENTS.md` and `CLAUDE.md`, MDView writes its block into `AGENTS.md`.
 The Agent Context Engine (ACE) and the Agent Start Context composer (ASC) select fgOS's own rules by persona and
@@ -59,6 +57,54 @@ the tool's text, and show the before/after bytes and tokens per persona and per 
 | F8 | **pi** (v1.3.0, `pi-coding-agent/dist/core/resource-loader.js` `loadProjectContextFiles`): loads the global agent dir's file, then walks from cwd up to `/`, taking **one** file per folder in the order `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`; a linked worktree nested inside the main checkout shadows the main copy. No size cap in the loader. Does not read `.claude/rules/`. On this machine no account dir and no ancestor (`~/projects`, `~`) holds such a file, so pi loads exactly the worktree's `AGENTS.md`, whole: every outside block once, AgentKit once. `--no-context-files` turns it off. | source lines 115-196 |
 | F9 | **agy** (Antigravity CLI binary, its embedded docs): reads `GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md`, `.agents/rules.json` from cwd up to the repository root (so a linked worktree never sees the main checkout's files), plus `~/.gemini/config/` (empty on every account here). Each rule file is cut at **24,000 B** on a line boundary; always-on rules share a 20,000-token budget, over-budget rules are demoted to a file reference. Does not read `CLAUDE.md` or `.claude/rules/`. So agy sees `AGENTS.md` bytes 1-24,000: the head, MDView and GitNexus blocks and the first ~18.5 KB of fgOS's block; the AgentKit block never reaches it. `.agents/rules/` is a per-rule door agy offers (frontmatter `trigger`), unused today (this repo's `.agents/` holds only `skills/`). | `strings` on `~/.local/bin/agy` |
 | F10 | **Outside units on main** (`AGENTS.md` 55,294 B on 2026-11-30, grown 461 B since F1): MDView 1 unit (806 B), GitNexus 1 unit (2,902 B), AgentKit 8 units cut at its own `#` headings, matching its eight files: skill-domain-routing 3,878, primary-workflow 2,369, orchestration-protocol 2,162, process-management 2,020, skill-workflow-routing 1,879, development-rules 1,643, documentation-management 1,535, review-audit-self-decision 1,430. Clashes with fgOS rules are in O5. | `awk` over the AGENTKIT-OMP markers (lines 553-918) |
+| F11 | **An installer rewrite, live.** Main checkout, 2026-11-30 18:16:15 (same second as `.gitnexus/meta.json`): `AGENTS.md` and `CLAUDE.md` modified, uncommitted. The GitNexus block grew 2,902 → 3,574 B with new rules (graph first; `UNKNOWN` is not low risk); `CLAUDE.md` got a 3,574 B copy of the same block, which commit `40c667c835` (2026-10-17) had removed on purpose. Claude Code now reads that block twice in the main checkout (`CLAUDE.md` + `@AGENTS.md`). A dirty tracked file in main refuses other heads' lands (rule writes-to-main). `.claude/settings.json` is also modified there; owner unknown. | `git status`, `git diff`, `stat` in `/home/vantt/projects/forgent` |
+| F12 | **Where AgentKit writes, per target (all gitignored):** `.claude/rules/` (8 files, 16,867 B; claude-code), `.omp/rules/` (8 files; omp, which does not read them, F3), `.omp/agents/` (16 agents), `.codex/AGENTS.md` (16,962 B, `ak-managed-rules-engineer` marker; Codex reads `$CODEX_HOME/AGENTS.md`, default `~/.codex`, so this copy is read only if `CODEX_HOME` points at the project's `.codex`), `.codex/agents/*.toml`, and the tracked `AGENTS.md` block (16,953 B). Skills: `.claude/skills/ak-*` (gitignored). GitNexus also writes `.claude/skills/gitnexus-*` (6, tracked). | `ls`, `git check-ignore`, `wc -c`; `src/runner/dispatch/llm-accounts.mjs:215` |
+| F13 | **Writers' own controls.** AgentKit 3.0.0: `--target` picks the emitters (default `claude-code`), `--skills` and `--exclude-skills` pick skills, `ak kit refresh` removes stale generated files, `ak kit uninstall` removes a kit. GitNexus: `--skip-agents-md`, `<!-- gitnexus:keep -->`, `--index-only` (index without rewriting files). MDView: `doctor --fix` / `uninstall` only. | `ak kit install --help`; F4; the GitNexus block's own text |
+| F14 | **omp re-check:** `omp` is not on PATH on this machine, so no re-read; the 2026-10-16 measurement (reads only `AGENTS.md`) stands, unconfirmed. | `command -v omp` |
+
+### Closer-reading brief (round 3, for the owner)
+
+**B1. Which files each agent CLI reads, and which copy reaches it** (bytes of outside text, main as of 2026-12-01):
+
+| CLI | Reads | AgentKit (16.9 KB) | GitNexus (3.6 KB) | MDView (0.8 KB) |
+|---|---|---|---|---|
+| Claude Code, linked worktree | `CLAUDE.md` → `@AGENTS.md`; every `.claude/rules` from cwd up | 2× (parent folder + block) | 1×, or 2× if the worktree's `CLAUDE.md` carries the block | 1× |
+| Claude Code, main checkout | same, plus the project's `.claude/rules` | 3× | 2× today (F11) | 1× |
+| Codex | `AGENTS.md` up to 32 KiB | 0 (block starts at byte 39,013) | 1× | 1× |
+| pi | one file per folder, `AGENTS.md` whole | 1× | 1× | 1× |
+| agy | `AGENTS.md` up to 24,000 B | 0 | 1× | 1× |
+| omp | `AGENTS.md` (F14) | 1× (block), not `.omp/rules` | 1× | 1× |
+
+Every persona that gets a copy gets all of it, whatever its job. Only Claude Code gets duplicates.
+
+**B2. What the move costs in the two standing rules, and whether dropping duplicates is enough for AgentKit.**
+- *"fgOS-owned text only"* (ACE/ASC, owner 2026-11-22): today ACE/ASC never read outside text. The move makes them
+  hold it as data (stored unchanged, with tool, version and digest) and select it. The other part of that rule,
+  never edit rule text, can stay as it is: units are cut only at the tool's own boundaries (O3).
+- *"Do not modify ak/ck files"* (2026-10-06; the owner's 2026-11-25 note: "touches only fgOS-owned surfaces, never
+  AgentKit's installer or the global files"): the move takes AgentKit's block out of a file AgentKit wrote, and the
+  next `ak kit install` puts it back (O2). There is a softer path (F13): change which targets AgentKit is installed
+  with, so it stops writing the copies nobody reads or that are duplicates. That uses AgentKit's own switch and edits
+  no AgentKit file.
+- *Dropping duplicates alone, for AgentKit:* it fixes the extra copies but not goal 2. Measured effect: Claude Code
+  in main goes from 3 copies to 1 (about −34 KB), in a worktree from 2 to 1 (about −17 KB); Codex, agy and pi do not
+  change. One full 16.9 KB copy still loads for every persona, including the five units that state rules fgOS owns
+  differently (O5). It also does not need the "fgOS-owned text only" rule lifted. So it is a safe first step, not the
+  end state.
+
+**B3. Codex 32 KiB against `AGENTS.md`:** `AGENTS.md` is 55,294 B committed (55,966 B dirty in main, F11). fgOS's
+own block plus the head is 34,630 B, over 32,768 on its own. Codex today gets the head, MDView, GitNexus and most of
+fgOS's block; it never gets AgentKit and loses fgOS's tail. Removing all outside text cuts about 21.3 KB and leaves
+about 34.6 KB, still over. Getting under the limit needs `p-yrhsr6wf7v` (load long fgOS rules by path); this topic
+only removes the outside part.
+
+**B4. Between an installer rewrite and the next setup.** Measured case F11: the rewrite lands in the working tree
+at once, every new session loads the new text (and any re-added duplicate) from that moment, and nothing reports it.
+In the main checkout it also leaves tracked files dirty, which blocks other heads' lands until someone commits or
+restores them. A digest check run only in `fgos setup` would see it only when setup runs next. To catch it sooner,
+something has to run at session start or before land (a read-only check that reports "outside block changed: tool,
+bytes, digest") or the tool has to be told not to write there (F13). Both are options, not choices; the owner
+decides with O1/O2.
 
 `authority: ` not yet located; run `fgos authority locate` once the store's shape is settled (§7).
 
@@ -73,7 +119,8 @@ the tool's text, and show the before/after bytes and tokens per persona and per 
 | O5 | **Conflicts with fgOS rules.** | open, draft in notes | From F10, units that state a rule fgOS already owns differently: **primary-workflow** ("create or update a plan in `plans/`", "update docs" → fgOS plan contract and `convention-paths`, documentation write door); **orchestration-protocol** (reports at `{work_context}/plans/reports/` → `convention-paths`; its `kongming` escalation vs fgOS `dispatch decide`); **skill-workflow-routing** (brainstorm → plan → implement order → fgOS stage skills via `fgos-routing`); **documentation-management** ("update the smallest owning surface" → `fgos doc locate` write door); **development-rules** (commit "without AI references" vs the harness's co-author trailer; `/ak-preview`). No clash: skill-domain-routing, process-management, review-audit-self-decision, MDView, GitNexus (fgOS's `impact-analysis-capability-gate` already wraps GitNexus's rules). Draft: hold all ten units; the map excludes the five clashing ones from every fgOS persona, each with its reason; a project without fgOS personas keeps them standing; ACE's conflict check runs over outside units, report only. |
 | O6 | **Parent folder `~/projects/.claude/rules`.** | provisional (agent) | Out of scope: it is machine-level and loaded for every project under `~/projects`, not a file of a project fgOS manages; touching it widens a trust boundary. The start table shows it as an unselectable outside source with its size. Reversal trigger: owner asks to manage the machine level too. |
 | O7 | **Codex limit.** | settled as a fact (F1) | Holding outside text removes about 20.6 KB from `AGENTS.md`; still 34.2 KB, over 32 KiB. The rest is `p-yrhsr6wf7v` (load long fgOS rules by path). Acceptance here measures the outside part only. |
-| O8 | **Readers per CLI.** | measured (F3, F8, F9) except omp | Claude Code: `CLAUDE.md` → `@AGENTS.md` + every `.claude/rules` from cwd up (2 copies in a worktree, 3 in main). Codex: `AGENTS.md` to 32 KiB. pi: `AGENTS.md` whole, once. agy: `AGENTS.md` to 24,000 B, once. omp: `AGENTS.md` only (measured 2026-10-16, re-check before the plan relies on it). Only Claude Code loads AgentKit twice or three times; the fix there is the `.claude/rules` copies, which O6 keeps out (parent) and O1 covers (project). |
+| O8 | **Readers per CLI.** | measured (F3, F8, F9) except omp | Claude Code: `CLAUDE.md` → `@AGENTS.md` + every `.claude/rules` from cwd up (2 copies in a worktree, 3 in main). Codex: `AGENTS.md` to 32 KiB. pi: `AGENTS.md` whole, once. agy: `AGENTS.md` to 24,000 B, once. omp: `AGENTS.md` only (measured 2026-10-16; not on PATH on 2026-12-01, F14). Only Claude Code loads AgentKit twice or three times; the fix there is the `.claude/rules` copies, which O6 keeps out (parent) and O1 covers (project). |
+| O10 | **One adapter per tool?** (owner, 2026-12-01) | open, draft in notes | Draft: yes, but thin, and mostly data: per tool, the paths it writes and its marker syntax (F11, F12), its own unit boundaries (O3), its own switches to write less (F13), how to read its version. One shared engine does capture, digest, selection and the start table; no per-tool selection logic. A tool with no adapter is reported as "unknown outside text, N bytes, loaded whole". For one big block doing many jobs, the lightest correct load is: unmapped or clashing units off for fgOS personas, a long narrow unit loaded by path (one line saying when to read it) rather than inline, which agy already does above its budget (F9) and `p-yrhsr6wf7v` proposes for fgOS's own rules. |
 | O9 | **Relation to `p-7eb9e65b`** (installer ownership contract, hooks in `settings.json`, doctor duplicates). | open | Instruction text is this discussion; hooks and `settings.json` stay in `p-7eb9e65b`. Propose to the secretary that `p-7eb9e65b` narrows to hooks once this settles. |
 
 ## 4. Quyết định đã chốt
@@ -94,6 +141,16 @@ the tool's text, and show the before/after bytes and tokens per persona and per 
 - **2026-11-30, shaper round 2:** read pi's loader source and agy's embedded docs (F8, F9) instead of paid runs;
   listed the ten outside units and their sizes (F10) and drafted O5 (five AgentKit units clash with fgOS rules).
   `q-ih7l4xeldo` still open; nothing changed in O1-O4, O6.
+- **2026-12-01, owner (relayed by the supervisor, verbatim):** "các vấn đề cần thảo luận bao gồm: 1) các tool ngoài ghi
+  instructions khắp nơi, làm sao nhận ra để cách ly và lưu trữ bằng ace và nhận ra nó có update để cập nhật. 2) đây là
+  mục tiêu quan trọng nhất: load đúng, phù hợp nhất  và load nhẹ nhất . các tool ngoài thường nhét cả khối
+  instruction lớn làm đủ các thứ việc khác nhau cùng lúc cho nên không rõ cách tiếp cận ra sao. liệu mỗi tool có nên
+  làm một adapter để quản lý riêng."
+- **2026-12-01 10:50, owner via Miu:** no choice yet on `q-ih7l4xeldo`; wants a closer discussion first; keep it
+  open, capture or move nothing; asked for a brief on four points (readers per CLI; cost of lifting the two rules and
+  whether dropping duplicates is enough for AgentKit; Codex 32 KiB; what happens between a rewrite and the next setup).
+- **2026-12-01, shaper round 3:** measured F11-F14, wrote brief B1-B4, drafted O10 (thin adapter per tool, mostly
+  data). Found the live GitNexus rewrite in the main checkout (F11).
 
 ## 6. Thiết kế đã chốt {#design}
 
