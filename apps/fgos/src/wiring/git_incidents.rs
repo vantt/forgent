@@ -233,14 +233,21 @@ fn recover_with_release_reap(
     recovered: &fgos_git::incidents::GitRecovered,
 ) -> Result<serde_json::Value, serde_json::Error> {
     let reaped = fgos_run_supervisor::head_request::reap_release_checkouts(root, &|path, tip| {
-        crate::wiring::worktree::run(&crate::wiring::worktree::WorktreeRequest::Remove {
-            cwd: root.to_path_buf(),
-            path: path.to_string_lossy().into_owned(),
-            delivered_to: tip.to_string(),
-            discard_ignored: true,
-        })
-        .map(|_| ())
-        .map_err(|refusal| format!("fgos worktree remove: {}", refusal.message))
+        fgos_run_supervisor::head_request::remove_check_checkout(
+            &|words| {
+                let os_words: Vec<OsString> = words.iter().map(OsString::from).collect();
+                let mut req = crate::wiring::worktree::project_worktree_request(&os_words)
+                    .map_err(|refusal| refusal.message)?;
+                if let crate::wiring::worktree::WorktreeRequest::Remove { cwd, .. } = &mut req {
+                    *cwd = root.to_path_buf();
+                }
+                crate::wiring::worktree::run(&req)
+                    .map(|_| ())
+                    .map_err(|refusal| refusal.message)
+            },
+            path,
+            tip,
+        )
     });
     let mut value = serde_json::to_value(recovered)?;
     if let Some(obj) = value.as_object_mut() {
@@ -272,6 +279,17 @@ fn recover_with_release_reap(
                 "leftover release checkouts with unreadable tickets: {}",
                 reaped
                     .unreadable_tickets
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !reaped.ambiguous_tickets.is_empty() {
+            extras.push(format!(
+                "leftover release checkouts with ambiguous tickets: {}",
+                reaped
+                    .ambiguous_tickets
                     .iter()
                     .map(|p| p.display().to_string())
                     .collect::<Vec<_>>()

@@ -324,6 +324,34 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
     let unreadable_co = worktrees.join("release-check-chk-unreadable");
     add_check_worktree(&f.main, &unreadable_co, &tip);
 
+    // 6. Checkout matched by two tickets across role folders -> named ambiguous, never removed, never settled.
+    let ambig_co = worktrees.join("release-check-chk-ambig");
+    add_check_worktree(&f.main, &ambig_co, &tip);
+    let ambig_a = write_release_ticket(
+        &f.main,
+        "lead-a",
+        "ambig",
+        &serde_json::json!({
+            "id": "ambig",
+            "verb": "release check",
+            "state": "running",
+            "runner": dead_runner_json(),
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+    let ambig_b = write_release_ticket(
+        &f.main,
+        "lead-b",
+        "ambig",
+        &serde_json::json!({
+            "id": "ambig",
+            "verb": "release check",
+            "state": "running",
+            "runner": dead_runner_json(),
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+
     let recovered = recover_as_owner(&f, &[]);
     assert_eq!(recovered.code, 0, "{}", recovered.text);
 
@@ -334,11 +362,13 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
         unreadable_co.exists(),
         "unreadable ticket checkout must be left alone"
     );
+    assert!(ambig_co.exists(), "ambiguous checkout must be left alone");
 
     let listing = git(&f.main, &["worktree", "list", "--porcelain"]);
     assert!(!listing.contains("release-check-chk-settled1"), "{listing}");
     assert!(!listing.contains("release-check-dead1"), "{listing}");
     assert!(listing.contains("release-check-chk-live1"), "{listing}");
+    assert!(listing.contains("release-check-chk-ambig"), "{listing}");
 
     for file in [&dead_ticket, &dead_no_co_ticket] {
         let val: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
@@ -348,6 +378,13 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
     }
     let live_val: Value = serde_json::from_str(&fs::read_to_string(&live_ticket).unwrap()).unwrap();
     assert_eq!(live_val["state"], "running", "{live_val}");
+    for file in [&ambig_a, &ambig_b] {
+        let val: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(
+            val["state"], "running",
+            "ambiguous ticket must never settle: {val}"
+        );
+    }
 
     let reap = &recovered.json["data"]["releaseCheckouts"];
     let removed_arr = reap["removedCheckouts"].as_array().unwrap();
@@ -356,12 +393,15 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
     assert_eq!(settled_arr.len(), 2, "{reap}");
     let unreadable_arr = reap["unreadableTickets"].as_array().unwrap();
     assert_eq!(unreadable_arr.len(), 1, "{reap}");
+    let ambiguous_arr = reap["ambiguousTickets"].as_array().unwrap();
+    assert_eq!(ambiguous_arr.len(), 1, "{reap}");
     assert!(reap["errors"].as_array().unwrap().is_empty(), "{reap}");
     let message = recovered.json["data"]["message"].as_str().unwrap();
     assert!(
         message.contains("removed leftover release checkouts")
             && message.contains("settled dead release tickets")
-            && message.contains("unreadable tickets"),
+            && message.contains("unreadable tickets")
+            && message.contains("ambiguous tickets"),
         "{message}"
     );
 

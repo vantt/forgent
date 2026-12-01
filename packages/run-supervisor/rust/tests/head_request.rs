@@ -1890,7 +1890,7 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         }),
     );
 
-    // 3. Dead runner running ticket with no checkout (carried from phase 2 drop guard panic): still settled runner-gone.
+    // 3. Dead runner running ticket with no checkout: still settled runner-gone.
     let dead_no_checkout_file = write_ticket_json(
         &served.dir,
         "lead-old",
@@ -2028,6 +2028,320 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
     let _ = live_child.wait();
     let _ = fs::remove_dir_all(&checkouts);
     let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_tickets() {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["true"]],
+        "apply": ["touch", "applied"]
+    });
+    let body = release_host_recording_removals(&recipe, "free");
+    let served = serve_config(
+        "reaper-ambiguous",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg.role = "head:lead-x".to_string();
+            cfg
+        },
+    );
+    let main_tip = commit_in(&served.dir);
+    let worktree = PathBuf::from(format!("{}-wt", served.dir.display()));
+    let _ = fs::remove_dir_all(&worktree);
+    add_detached_worktree(&served.dir, &worktree, "HEAD");
+    let worktree = fs::canonicalize(worktree).unwrap();
+
+    let name = served
+        .dir
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let checkouts = served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{name}-worktrees"));
+
+    // 1. Two matching `release check` tickets across role folders for `release-check-chk-dup` (both dead runners):
+    // ambiguous -> checkout is named ambiguous and left alone, and neither ticket is settled.
+    let dup_checkout = checkouts.join("release-check-chk-dup");
+    add_detached_worktree(&served.dir, &dup_checkout, &main_tip);
+    let dup_a = write_ticket_json(
+        &served.dir,
+        "lead-a",
+        "dup",
+        &json!({
+            "id": "dup",
+            "verb": "release check",
+            "state": "running",
+            "runner": dead_runner_record(),
+            "startedAt": iso_hours_ago(1)
+        }),
+    );
+    let dup_b = write_ticket_json(
+        &served.dir,
+        "lead-b",
+        "dup",
+        &json!({
+            "id": "dup",
+            "verb": "release check",
+            "state": "running",
+            "runner": dead_runner_record(),
+            "startedAt": iso_hours_ago(1)
+        }),
+    );
+
+    // 2. Wrong-verb tickets never match another verb's checkout:
+    // a `release check` ticket with id `wrong1` does NOT match `release-check-wrong1` (`release run`'s path),
+    // and a `release run` ticket with id `wrong2` does NOT match `release-check-chk-wrong2` (`release check`'s path).
+    let wrong_run_path = checkouts.join("release-check-wrong1");
+    add_detached_worktree(&served.dir, &wrong_run_path, &main_tip);
+    write_ticket_json(
+        &served.dir,
+        "lead-a",
+        "wrong1",
+        &json!({
+            "id": "wrong1",
+            "verb": "release check",
+            "state": "done",
+            "startedAt": iso_hours_ago(1),
+            "endedAt": iso_hours_ago(1),
+            "result": {"green": true, "tip": main_tip, "checks": []}
+        }),
+    );
+    let wrong_check_path = checkouts.join("release-check-chk-wrong2");
+    add_detached_worktree(&served.dir, &wrong_check_path, &main_tip);
+    write_ticket_json(
+        &served.dir,
+        "secretary-miu",
+        "wrong2",
+        &json!({
+            "id": "wrong2",
+            "verb": "release run",
+            "state": "done",
+            "startedAt": iso_hours_ago(1),
+            "endedAt": iso_hours_ago(1),
+            "result": {"outcome": "asked", "question": "q-1"}
+        }),
+    );
+
+    let report =
+        fgos_run_supervisor::head_request::reap_release_checkouts(&served.dir, &|path, _| {
+            Err(format!("unexpected removal of {}", path.display()))
+        });
+    assert_eq!(report.ambiguous_tickets, vec![dup_checkout.clone()]);
+    assert_eq!(
+        report.unreadable_tickets,
+        vec![wrong_check_path.clone(), wrong_run_path.clone()]
+    );
+    assert!(report.removed_checkouts.is_empty(), "{report:?}");
+    assert!(report.settled_tickets.is_empty(), "{report:?}");
+    assert!(report.errors.is_empty(), "{report:?}");
+
+    // Also run through a live gate start so the supervisor logs the ambiguous checkout and leaves everything alone.
+    let reply = check_request(
+        &served.socket,
+        "chk-ambig-gate",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/chk-ambig-gate.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+
+    assert!(dup_checkout.exists(), "ambiguous checkout must stay");
+    assert!(wrong_run_path.exists(), "wrong-verb checkout must stay");
+    assert!(wrong_check_path.exists(), "wrong-verb checkout must stay");
+    for file in [&dup_a, &dup_b] {
+        let ticket: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(
+            ticket["state"], "running",
+            "ambiguous ticket must never settle: {ticket}"
+        );
+        assert!(ticket.get("code").is_none(), "{ticket}");
+    }
+    let log_lines = served.log.lock().unwrap().join("\n");
+    assert!(
+        log_lines.contains(&format!(
+            "leftover checkout {} has ambiguous matching tickets; left alone",
+            dup_checkout.display()
+        )),
+        "{log_lines}"
+    );
+
+    let _ = fs::remove_dir_all(&checkouts);
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_panicked_with_no_checkout_left(
+) {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["true"]],
+        "apply": ["touch", "applied"]
+    });
+    let body = release_host(&recipe, "free");
+
+    // 1. Live supervisor `release check` panicking on an existing `Config` port (`request_host_bin`)
+    // after acquiring the gate seat: settles `failed` / `runner-panicked`, names the panic payload,
+    // writes `endedAt`, leaves no checkout, and frees the gate seat on unwind.
+    let check_calls = Arc::new(AtomicU32::new(0));
+    let check_calls_port = check_calls.clone();
+    let check_served = serve_config(
+        "check-panic",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        move |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg.role = "head:lead-x".to_string();
+            let host = PathBuf::from(&cfg.host_bin);
+            cfg.request_host_bin = Some(Box::new(move || {
+                // Call 0: gate_settings inside take_gate; Call 1: ports.recipe() inside run_checks_in.
+                if check_calls_port.fetch_add(1, Ordering::SeqCst) == 1 {
+                    panic!("check port exploded inside live supervisor");
+                }
+                Ok(host.clone())
+            }));
+            cfg
+        },
+    );
+    commit_in(&check_served.dir);
+    let worktree = PathBuf::from(format!("{}-wt", check_served.dir.display()));
+    let _ = fs::remove_dir_all(&worktree);
+    add_detached_worktree(&check_served.dir, &worktree, "HEAD");
+    let worktree = fs::canonicalize(worktree).unwrap();
+    let check_name = check_served.dir.file_name().unwrap().to_string_lossy();
+    let check_worktrees = check_served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{check_name}-worktrees"));
+
+    let reply = check_request(
+        &check_served.socket,
+        "chk-panic",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &check_served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/chk-panic.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "runner-panicked", "{settled}");
+    assert!(
+        settled["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("check port exploded inside live supervisor")),
+        "{settled}"
+    );
+    assert!(settled["endedAt"].as_str().is_some(), "{settled}");
+    assert!(
+        !check_worktrees.join("release-check-chk-chk-panic").exists(),
+        "no check checkout may remain after panic"
+    );
+
+    // Gate seat dropped on unwind: a second check succeeds right away.
+    let follow_up = check_request(
+        &check_served.socket,
+        "chk-after",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(follow_up["result"], "done", "{follow_up}");
+    let after_ticket = settled_ticket(
+        &check_served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/chk-after.json"),
+    );
+    assert_eq!(after_ticket["state"], "done", "{after_ticket}");
+    let _ = fs::remove_dir_all(&check_worktrees);
+    let _ = fs::remove_dir_all(&worktree);
+
+    // 2. Live supervisor `release run` panicking after checks made and removed the checkout:
+    // settles `failed` / `runner-panicked`, names the panic payload, writes `endedAt`,
+    // leaves no checkout, and frees both the gate seat and the release lock on unwind.
+    let run_calls = Arc::new(AtomicU32::new(0));
+    let run_calls_port = run_calls.clone();
+    let run_served = serve_config(
+        "run-panic",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        move |mut cfg| {
+            let host = PathBuf::from(&cfg.host_bin);
+            cfg.request_host_bin = Some(Box::new(move || {
+                // Calls 0..=4: gate_settings, recipe, land_in_progress, make_check_checkout, remove_check_checkout.
+                // Call 5: ask_owner (inside release::run after checkout is cleaned up).
+                if run_calls_port.fetch_add(1, Ordering::SeqCst) == 5 {
+                    panic!("release runner exploded inside live supervisor");
+                }
+                Ok(host.clone())
+            }));
+            cfg
+        },
+    );
+    commit_in(&run_served.dir);
+    let run_name = run_served.dir.file_name().unwrap().to_string_lossy();
+    let run_worktrees = run_served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{run_name}-worktrees"));
+
+    let run_reply = request(
+        &run_served.socket,
+        &json!({"type": "REQUEST", "id": "run-panic", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(run_reply["result"], "done", "{run_reply}");
+    let run_settled = settled_ticket(
+        &run_served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/run-panic.json"),
+    );
+    assert_eq!(run_settled["state"], "failed", "{run_settled}");
+    assert_eq!(run_settled["code"], "runner-panicked", "{run_settled}");
+    assert!(
+        run_settled["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("release runner exploded inside live supervisor")),
+        "{run_settled}"
+    );
+    assert!(run_settled["endedAt"].as_str().is_some(), "{run_settled}");
+    assert!(
+        !run_worktrees.join("release-check-run-panic").exists(),
+        "no release checkout may remain after panic"
+    );
+
+    // Release lock and gate seat both dropped on unwind: a second release run succeeds right away.
+    let run_after = request(
+        &run_served.socket,
+        &json!({"type": "REQUEST", "id": "run-after", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(run_after["result"], "done", "{run_after}");
+    let run_after_settled = settled_ticket(
+        &run_served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/run-after.json"),
+    );
+    assert_eq!(run_after_settled["state"], "done", "{run_after_settled}");
+    let _ = fs::remove_dir_all(&run_worktrees);
 }
 
 #[test]
