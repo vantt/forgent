@@ -18,7 +18,9 @@ writer's process-facts record (host, boot id, pid namespace, pid, start time), w
   forced edits to all of them.
 - The record is best effort, as the lock is. A chain without it (begun before this change, or when the write failed)
   has no process proof and settles only through Identity or the owner's `--confirm-writer-dead`.
-- `remove_operation` deletes the record together with the lock file.
+- The record is deleted when the outcome is written (as the lock is released there), and again by `remove_operation`.
+  The process proof therefore holds only for a pending chain: a finished Land whose short-lived begin process exited is
+  never judged a dead writer, so retained-land release still needs the Identity proof.
 - Active releases were not enumerated. The sibling format needs no answer to that, because it is invisible to every
   reader.
 
@@ -26,12 +28,18 @@ writer's process-facts record (host, boot id, pid namespace, pid, start time), w
 
 `incidents::writer_proven_dead(common, id, writer, identity_proof)` is true when `identity_proof(writer)` holds, or
 when `wal::writer_process_dead` finds the recorded facts judged `Dead` by `fgos_process::facts::judge_here`.
-`settle_pending_chain` (recover and the land catch-up) and `free_retained_land` (which feeds `release_dead_writer_land`
-through its closure) both go through it.
+`settle_pending_chain` (recover) and `free_retained_land` (which feeds `release_dead_writer_land` through its closure)
+go through it. Since the record is gone once a chain finishes, `free_retained_land` in practice gets proof only from
+Identity.
 
-## Foreign boot
+## Boot id and host
 
-`judge` answers `Dead` for a different boot id on the same host (a reboot) and `Unknown` for a different host. The plan
-text says "a foreign boot answers Unknown". The judge's own contract is that a reboot is `Dead` and another host is
-`Unknown`. The test uses a foreign host for the not-proof case. A chain written on another machine carries that
-machine's host name, so it stays `Unknown`.
+`judge` answers `Dead` for a different boot id on the same host (a reboot kills the writer) and `Unknown` for a
+different host. The plan text says "a foreign boot answers Unknown"; the judge's contract is the rule above. Tests
+cover both: a foreign host is not proof, the same host with another boot id is dead.
+
+## Land catch-up still on Identity
+
+`packages/git/rust/src/land.rs` (about line 1306, the land catch-up) still passes the bare Identity closure instead of
+`writer_proven_dead`. It is outside this phase's write scope, so it is pending a footprint widen; until then a land's
+catch-up does not use the process proof. `recover` does.

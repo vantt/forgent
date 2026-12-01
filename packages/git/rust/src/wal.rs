@@ -2480,6 +2480,11 @@ impl<F: FileSystem> Wal<F> {
             if let Ok(mut held) = self.op_locks.lock() {
                 held.remove(id);
             }
+            // The process proof belongs to a pending chain only: once the
+            // outcome exists the writer's process says nothing about it.
+            if let Some(record) = writer_process_path(&self.common.path(), id) {
+                let _ = fs::remove_file(record);
+            }
         }
         let mut records = chain.records.clone();
         records.push(r);
