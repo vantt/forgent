@@ -2128,6 +2128,73 @@ impl HostRelease {
     }
 }
 
+/// The release gate pool: how many gates the machine runs at once and how long one waits for a seat.
+const GATE_CEILING_DEFAULT: u64 = 1;
+const GATE_WAIT_SEC_DEFAULT: u64 = 1800;
+
+impl HostRelease {
+    /// `release.gate.ceiling` and `release.gate.waitSec` out of `fgos config show --path release`, the standard's
+    /// defaults when the answer carries none (a ceiling below 1 reads as 1).
+    fn gate_settings(&self) -> (u64, u64) {
+        fn leaf(value: &Value) -> &Value {
+            match value {
+                Value::Object(object) if object.contains_key("value") => leaf(&object["value"]),
+                other => other,
+            }
+        }
+        fn gate_of(value: &Value) -> Option<&Value> {
+            match value {
+                Value::Object(object) => object
+                    .get("gate")
+                    .or_else(|| object.values().find_map(gate_of)),
+                _ => None,
+            }
+        }
+        let answer = self
+            .host_json(&["config", "show", "--path", "release", "--json"])
+            .unwrap_or(Value::Null);
+        let gate = gate_of(answer.get("value").unwrap_or(&answer));
+        let read = |key: &str| {
+            gate.and_then(|g| leaf(g).get(key))
+                .map(leaf)
+                .and_then(Value::as_u64)
+        };
+        (
+            read("ceiling").unwrap_or(GATE_CEILING_DEFAULT).max(1),
+            read("waitSec").unwrap_or(GATE_WAIT_SEC_DEFAULT),
+        )
+    }
+
+    /// One seat of the machine's gate pool, held by the returned lane until it drops. A full pool after the
+    /// configured wait is `gate-lane-busy`; nothing has been made by then.
+    fn take_gate(&self) -> Result<crate::lanes::Lane, (&'static str, String)> {
+        let (ceiling, wait_sec) = self.gate_settings();
+        let (root, _) = fgos_holder_lock::state_root::state_root_from(|key| {
+            self.cfg
+                .env
+                .get(key)
+                .cloned()
+                .or_else(|| std::env::var(key).ok())
+        });
+        crate::lanes::take(
+            &root.join("locks"),
+            crate::lanes::GATE_POOL,
+            Some(ceiling),
+            wait_sec.saturating_mul(1000),
+        )
+        .map_err(|why| match why {
+            crate::lanes::TakeError::PoolFull(full) => (
+                "gate-lane-busy",
+                format!(
+                    "all {} release gate seats of this machine stayed busy for {wait_sec}s",
+                    full.ceiling
+                ),
+            ),
+            crate::lanes::TakeError::Unavailable(detail) => ("gate-lane-unavailable", detail),
+        })
+    }
+}
+
 /// The one check checkout both doors use.
 impl fgos_session_host::release::CheckoutPorts for HostRelease {
     /// A detached checkout of `tip` at `<parent of the project root>/<project name>-worktrees/release-check-<id>`
@@ -2492,12 +2559,30 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
             // dropping the handle scans /proc for leftover holders and can be slow on a busy machine, so a reader
             // that sees the settled ticket must already find the release lock free to start the next release.
             let lock = lock;
-            let outcome = if rollback {
-                run_rollback(&ports)
+            // A rollback is the secretary's repair and takes no gate seat; a release run holds one until it ends.
+            let gate = if rollback {
+                Ok(crate::lanes::Lane::None)
             } else {
-                run(&ports)
+                ports.take_gate()
+            };
+            let outcome = match &gate {
+                Err(_) => None,
+                Ok(_) if rollback => Some(run_rollback(&ports)),
+                Ok(_) => Some(run(&ports)),
             };
             drop(lock);
+            let Some(outcome) = outcome else {
+                let (code, detail) = gate.err().expect("no outcome means no seat");
+                ticket["state"] = json!("failed");
+                ticket["endedAt"] = json!(utc_now_iso());
+                ticket["code"] = json!(code);
+                ticket["message"] = json!(loggable_detail(&detail));
+                if let Err(e) = write_ticket(&file, &ticket, false) {
+                    (log.log)(&format!("head-request {id} release ticket: {e}"));
+                }
+                return;
+            };
+            drop(gate);
             ticket["state"] = json!(if outcome.is_answer() {
                 "done"
             } else {
@@ -2814,7 +2899,22 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     let spawned = std::thread::Builder::new()
         .name("release-check".to_string())
         .spawn(move || {
-            match fgos_session_host::release::run_checks_in(&ports, &worktree) {
+            let gate = match ports.take_gate() {
+                Ok(gate) => gate,
+                Err((code, detail)) => {
+                    ticket["state"] = json!("failed");
+                    ticket["code"] = json!(code);
+                    ticket["message"] = json!(loggable_detail(&detail));
+                    ticket["endedAt"] = json!(utc_now_iso());
+                    if let Err(e) = write_ticket(&file, &ticket, false) {
+                        (log.log)(&format!("head-request {id} release check ticket: {e}"));
+                    }
+                    return;
+                }
+            };
+            let checked = fgos_session_host::release::run_checks_in(&ports, &worktree);
+            drop(gate);
+            match checked {
                 Ok(report) => {
                     ticket["state"] = json!("done");
                     ticket["result"] = report.to_value();

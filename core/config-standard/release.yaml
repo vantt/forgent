@@ -12,3 +12,9 @@ release:
   probe: null
   # @fgos:doc The command that returns to the previous release, a list of words; required when reversible is true.
   rollback: null
+  # @fgos:doc How many release gates (release runs and release checks) the machine runs at once, and how long one waits for a seat.
+  gate:
+    # @fgos:doc The most release gates that hold a checkout at one time on this machine; a gate beyond it waits for a seat. Default: 1.
+    ceiling: 1
+    # @fgos:doc Seconds a gate waits for a seat before it fails gate-lane-busy and makes no checkout. Default: 1800.
+    waitSec: 1800

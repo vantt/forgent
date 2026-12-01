@@ -50,3 +50,20 @@ properties:
       minLength: 1
     x-fgos-scope: project-only
     x-fgos-sensitivity: command
+  gate:
+    description: How many release gates (release runs and release checks) the machine runs at once, and how long one waits for a seat.
+    type: object
+    x-fgos-scope: project-only
+    properties:
+      ceiling:
+        $comment: "justification: a head cannot change this key (it is a protected config path); only a landed change or the owner sets it"
+        description: The most release gates that hold a checkout at one time on this machine; a gate beyond it waits for a seat.
+        type: integer
+        minimum: 1
+        x-fgos-scope: project-only
+      waitSec:
+        $comment: "justification: a head cannot change this key (it is a protected config path); only a landed change or the owner sets it"
+        description: Seconds a gate waits for a seat before it fails gate-lane-busy and makes no checkout.
+        type: integer
+        minimum: 0
+        x-fgos-scope: project-only

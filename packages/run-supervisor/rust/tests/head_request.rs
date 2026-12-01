@@ -206,7 +206,13 @@ fn serve_config(
         request_host_bin: None,
         cwd: dir.clone(),
         project_root: dir.clone(),
-        env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+        env: BTreeMap::from([
+            ("OUT".to_string(), dir.to_string_lossy().into_owned()),
+            (
+                "FGOS_STATE_ROOT".to_string(),
+                dir.join("gate-state").to_string_lossy().into_owned(),
+            ),
+        ]),
         persona: "secretary".to_string(),
         role: "head:secretary-miu".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
@@ -1206,8 +1212,10 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
         &[],
         Duration::from_secs(5),
         |mut cfg| {
-            cfg.env
-                .insert("FGOS_STATE_ROOT".to_string(), "/live/state".to_string());
+            // A live state root the supervisor's step environment carries (the gate pool's seats live under it);
+            // the checks must still not inherit it.
+            let live = cfg.run_dir.join("live-state").to_string_lossy().into_owned();
+            cfg.env.insert("FGOS_STATE_ROOT".to_string(), live);
             cfg
         },
     );
@@ -1314,7 +1322,13 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
 
 /// A lead's request socket over a project that is a git repository with one linked worktree beside it.
 fn serve_lead(name: &str, recipe: &Value) -> (Served, PathBuf) {
+    serve_lead_in(name, recipe, None)
+}
+
+/// [`serve_lead`] whose step environment pins the machine state root (where the gate pool's seats live).
+fn serve_lead_in(name: &str, recipe: &Value, state_root: Option<&Path>) -> (Served, PathBuf) {
     let body = release_host(recipe, "free");
+    let pinned = state_root.map(|root| root.to_string_lossy().into_owned());
     let served = serve_config(
         name,
         &body,
@@ -1325,6 +1339,9 @@ fn serve_lead(name: &str, recipe: &Value) -> (Served, PathBuf) {
         |mut cfg| {
             cfg.persona = "lead".to_string();
             cfg.role = "head:lead-x".to_string();
+            if let Some(root) = &pinned {
+                cfg.env.insert("FGOS_STATE_ROOT".to_string(), root.clone());
+            }
             cfg
         },
     );
@@ -1434,6 +1451,112 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
     );
     assert_eq!(again["code"], "ticket-used", "{again}");
     let _ = fs::remove_dir_all(&worktree);
+}
+
+fn gate_state_root(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("fgos-gate-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    root
+}
+
+/// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
+/// child is how its holder dies.
+fn hold_gate_seat(root: &Path, k: u64) -> std::process::Child {
+    let dir = root.join("locks/gate");
+    fs::create_dir_all(&dir).unwrap();
+    let seat = dir.join(format!("{k}.lock"));
+    // The shell takes the lock on its own descriptor and becomes `sleep`, so one process holds the seat.
+    let mut child = std::process::Command::new("sh")
+        .arg("-c")
+        .arg("exec 9>\"$1\"; flock -x 9; exec sleep 300")
+        .arg("sh")
+        .arg(&seat)
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let probe = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&seat)
+            .unwrap();
+        use std::os::fd::AsRawFd;
+        let free = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        if !free {
+            return child;
+        }
+        assert!(Instant::now() < until, "the holder never took the seat");
+        drop(probe);
+        let _ = child.try_wait();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn gate_recipe(ceiling: u64, marker: &str) -> Value {
+    json!({
+        "reversible": false,
+        "gate": {"ceiling": ceiling, "waitSec": 1},
+        "checks": [["sh", "-c", format!("touch \"$OUT/{marker}\"")]],
+        "apply": ["touch", "applied"]
+    })
+}
+
+#[test]
+fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_makes_no_checkout() {
+    let root = gate_state_root("busy");
+    let (served, worktree) = serve_lead_in("gate-busy", &gate_recipe(1, "ran"), Some(&root));
+    let mut holder = hold_gate_seat(&root, 0);
+    let started = Instant::now();
+    check_request(
+        &served.socket,
+        "gb1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/lead-x/gb1.json"));
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(started.elapsed() >= Duration::from_millis(900), "it waited its configured second");
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let checkouts = served.dir.parent().unwrap().join(format!("{name}-worktrees"));
+    assert!(
+        !checkouts.join("release-check-chk-gb1").exists(),
+        "a refused gate makes no checkout"
+    );
+    assert!(!served.dir.join("ran").exists(), "a refused gate runs no check");
+    // The killed holder's seat is free again: the kernel freed it with the process.
+    let _ = holder.kill();
+    let _ = holder.wait();
+    check_request(
+        &served.socket,
+        "gb2",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/lead-x/gb2.json"));
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(served.dir.join("ran").exists());
+    let _ = fs::remove_dir_all(&worktree);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn two_gates_at_ceiling_two_both_run() {
+    let root = gate_state_root("two");
+    let (served, worktree) = serve_lead_in("gate-two", &gate_recipe(2, "ran"), Some(&root));
+    let mut holder = hold_gate_seat(&root, 0);
+    check_request(
+        &served.socket,
+        "gt1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/lead-x/gt1.json"));
+    assert_eq!(settled["state"], "done", "the second seat was free: {settled}");
+    assert!(served.dir.join("ran").exists());
+    let _ = holder.kill();
+    let _ = holder.wait();
+    let _ = fs::remove_dir_all(&worktree);
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
