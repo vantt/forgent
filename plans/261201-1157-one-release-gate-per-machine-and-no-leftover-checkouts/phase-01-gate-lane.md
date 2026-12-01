@@ -1,5 +1,7 @@
 # Phase 1: Gate lane, one per machine
 
+Parked: no executor finishes a code:implement unit (gemini provider-limit on both accounts; the deepseek fallback via pi is stopped by output-limit, backlog p-3jtwwzchjl; event 00a205779a29e7f0). Partial work is kept uncommitted in worktree 261201-1157-one-release-gate-per-machine-and-no-leftover-checkouts-p01; lifts: supervisor
+
 Capability: `code:implement`. Wave 1, no dependencies. Decision: D1 of `ds-sk6z2kthec` (q-tsonah3u7m, answer A).
 
 ## Inputs
