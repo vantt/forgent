@@ -252,6 +252,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
     /// evidence and is retried by a later call.
     fn admit_pending(&self, repo: &RepoHandle, wal: &Wal<&F>, id: &str) -> Result<()> {
         self.warnings.take();
+        let settled = self.settle_dead_writers(repo, wal, id);
         let mut terminal = Vec::new();
         for chain in wal.retained(crate::wal::WAL_SCAN_BOUND).map_err(|e| {
             let mut error = OperationError::from(e);
@@ -268,11 +269,15 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             {
                 continue;
             }
+            if settled.settled(blocking) {
+                continue;
+            }
+            let named = |e: OperationError| settled.attach_for(e, blocking);
             if let Err(cause) = self.authority.validate_publication_borrow(chain.intent()) {
                 let mut e = OperationError::from(cause);
                 e.operation_id = Some(blocking.clone());
                 e.cause = format!("blocking operation {blocking}: {}", e.cause);
-                return Err(e);
+                return Err(named(e));
             }
             if chain.outcome().is_some() {
                 terminal.push((wal.last_change(blocking), blocking.clone()));
@@ -286,7 +291,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
                 let mut e = recovery("operation-recovery-required");
                 e.operation_id = Some(blocking.clone());
                 e.cause = format!("blocking operation {blocking}: {}", e.cause);
-                return Err(e);
+                return Err(named(e));
             }
         }
         // Newest first; an unreadable change time sorts oldest.
@@ -295,6 +300,64 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             self.compact_or_warn(repo, &old);
         }
         Ok(())
+    }
+
+    /// Settles every unfinished chain of ANOTHER writer on the bound ref whose writer is proven dead by the
+    /// process facts its chain recorded, through the one shared step (`refs::dead_writer_chains` picks them and
+    /// `refs::settle_chains` settles them; this authority holds no Identity proof). A failed settle is kept with its
+    /// cause, so the refusal that follows names it.
+    ///
+    /// The caller already holds event-seal (rank 58) and the recovery needs worktree-admin (rank 40), against the lock
+    /// order. The seal is taken by the caller before this port exists, so worktree-admin is taken here without
+    /// waiting and lent to the recovery, which then waits on nothing while the seal is held; a busy worktree-admin
+    /// skips the settle and the refusal reports it.
+    fn settle_dead_writers(
+        &self,
+        repo: &RepoHandle,
+        wal: &Wal<&F>,
+        id: &str,
+    ) -> crate::refs::Settled {
+        let due = crate::refs::dead_writer_chains(
+            repo,
+            wal,
+            &self.authority.writer,
+            id,
+            &[self.authority.reference.as_str().to_owned()],
+        );
+        if due.is_empty() {
+            return Default::default();
+        }
+        let probe = match crate::refs::acquire_worktree_admin(
+            repo,
+            vec![],
+            fgos_holder_lock::Wait::Ms(0),
+        ) {
+            Ok(probe) => probe,
+            Err(e) => {
+                return crate::refs::Settled::failed_all(
+                    due,
+                    &format!("worktree-admin busy: {}", e.cause),
+                )
+            }
+        };
+        let held: Vec<_> = probe
+            .handle("worktree-admin")
+            .into_iter()
+            .map(|h| fgos_holder_lock::BorrowedHandle::new(h))
+            .collect::<std::result::Result<_, _>>()
+            .unwrap_or_default();
+        if held.is_empty() {
+            return crate::refs::Settled::failed_all(due, "worktree-admin could not be lent");
+        }
+        crate::refs::settle_chains(
+            &crate::refs::Settle {
+                driver: self.driver,
+                repo,
+                held: &held,
+                writer: &self.authority.writer,
+            },
+            due,
+        )
     }
 
     fn compact_or_warn(&self, repo: &RepoHandle, id: &str) {

@@ -502,10 +502,23 @@ impl GitDriver {
         repo: &RepoHandle,
         scope: &LockScope<'_>,
         wal: &Wal,
+        writer: &str,
         id: &str,
     ) -> Result<Vec<String>> {
         let mut warnings = vec![];
         let resources = checkout_resources(repo)?;
+        let held = [BorrowedHandle::new(handle(scope, repo)?).map_err(failure)?];
+        let settled = crate::refs::settle_dead_writer_chains(
+            &crate::refs::Settle {
+                driver: self,
+                repo,
+                held: &held,
+                writer,
+            },
+            wal,
+            id,
+            &resources,
+        );
         let legacy = legacy_resource(repo)?;
         let current_binding = binding(handle(scope, repo)?)?;
         for mut chain in wal.retained(crate::wal::WAL_SCAN_BOUND)? {
@@ -590,10 +603,13 @@ impl GitDriver {
             if chain.outcome().is_some() {
                 self.compact_checkout(repo, scope, wal, &chain)?;
             } else {
-                return Err(recovery("resource-recovery-required"));
+                return Err(settled.attach_for(
+                    recovery("resource-recovery-required"),
+                    &chain.last().operation_id,
+                ));
             }
         }
-        crate::refs::admission(wal, id, &resources)?;
+        settled.admit(wal, id, &resources)?;
         Ok(warnings)
     }
     pub(crate) fn compact_checkout(
@@ -1460,7 +1476,7 @@ impl GitDriver {
                 _ => Err(recovery("commit-attempt-recovery-required")),
             };
         }
-        let admission_warnings = self.admit_checkout(repo, scope, &wal, id)?;
+        let admission_warnings = self.admit_checkout(repo, scope, &wal, writer, id)?;
         if self.merge_head(repo, scope)?.is_some() {
             return Err(failure("foreign-merge-head"));
         }

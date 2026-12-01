@@ -919,6 +919,21 @@ fn terminal_commit_history_is_bounded_and_compacted_receipts_replay() {
 }
 
 #[test]
+fn a_sync_chain_settled_for_a_dead_writer_records_the_settling_writer() {
+    let f = Fixture::new();
+    interrupted(&f, "interrupted", 1, true);
+    let result = f
+        .driver
+        .inspect_sync(&f.repo, f.held(), ("fixture", "other"), "interrupted")
+        .unwrap();
+    assert!(
+        result.warnings.iter().any(|w| w == "recovered by other"),
+        "{:?}",
+        result.warnings
+    );
+}
+
+#[test]
 fn sync_inspection_closes_interruption_before_merge_and_allows_fresh_commit() {
     for phase in [0, 1, 2] {
         let f = Fixture::new();
@@ -2152,4 +2167,75 @@ fn scoped_commit_drops_store_paths_and_ignores_absent_skip_worktree_paths() {
         fs::read_to_string(f.tree.join(".fgos/config.yaml")).unwrap(),
         "fresh config\n"
     );
+}
+/// Records which process began the chain: this live one, or a pid that is not running.
+fn record_writer_process(f: &Fixture, id: &str, dead: bool) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    if dead {
+        facts["pid"] = serde_json::json!(4_194_305u64);
+    }
+    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
+}
+fn is_settled(f: &Fixture, id: &str) -> bool {
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    // A settled chain may already be compacted into its receipt.
+    match wal.inspect(id) {
+        Ok(chain) => chain.outcome().is_some(),
+        Err(_) => wal.compacted(id).unwrap().is_some(),
+    }
+}
+#[test]
+fn a_scoped_commit_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_one() {
+    let f = Fixture::new();
+    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    interrupted(&f, "interrupted", 2, false);
+    fs::write(f.tree.join("fresh"), "fresh").unwrap();
+    let request = CommitRequest {
+        writes: vec!["fresh".into()],
+        message: "fresh".into(),
+    };
+    let commit = |id: &str| {
+        f.driver.scoped_commit(
+            &f.repo,
+            f.held(),
+            &baseline,
+            &request,
+            "other",
+            id,
+            &wal::OsFileSystem,
+        )
+    };
+    // The chain's recorded process is this live one: the door refuses and settles nothing.
+    record_writer_process(&f, "interrupted", false);
+    let live = commit("live").unwrap_err();
+    assert_eq!(live.cause, "resource-recovery-required", "{live:?}");
+    assert!(!is_settled(&f, "interrupted"));
+    record_writer_process(&f, "interrupted", true);
+    assert_eq!(commit("dead").unwrap().status, ResultCode::Committed);
+    assert!(is_settled(&f, "interrupted"));
+}
+#[test]
+fn a_sync_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_one() {
+    let f = Fixture::new();
+    interrupted(&f, "interrupted", 2, true);
+    fs::write(f.main.join("incoming"), "target\n").unwrap();
+    git(&f.main, &["add", "."]);
+    git(&f.main, &["commit", "-qm", "target"]);
+    let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
+    let sync = |id: &str| {
+        f.driver
+            .start_sync(&f.repo, f.held(), &oid, "consumer sync", "other", id)
+    };
+    record_writer_process(&f, "interrupted", false);
+    let live = sync("live").unwrap_err();
+    assert_eq!(live.cause, "resource-recovery-required", "{live:?}");
+    assert!(!is_settled(&f, "interrupted"));
+    record_writer_process(&f, "interrupted", true);
+    assert_eq!(sync("dead").unwrap().state, "done");
+    assert!(is_settled(&f, "interrupted"));
 }

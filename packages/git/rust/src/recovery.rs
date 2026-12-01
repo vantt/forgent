@@ -250,12 +250,8 @@ impl GitDriver {
                 }
                 value(outcome?)
             }
-            OperationKind::Sync(_) => {
-                value(self.inspect_sync(repo, held, authority.authority, id)?)
-            }
-            OperationKind::Restore(_) => {
-                value(self.recover_restore(repo, held, authority.authority, id)?)
-            }
+            OperationKind::Sync(_) => value(self.inspect_sync(repo, held, authority, id)?),
+            OperationKind::Restore(_) => value(self.recover_restore(repo, held, authority, id)?),
             OperationKind::WorktreeCreate { .. }
             | OperationKind::WorktreeMove { .. }
             | OperationKind::WorktreeRemove { .. } => {
@@ -274,10 +270,17 @@ impl GitDriver {
                 }
             }
             OperationKind::RefUpdate { .. } | OperationKind::RefDelete => {
-                value(self.recover_ref_operation(repo, held, authority, id)?)
+                // The journaled ref outcomes carry no free text, so the settling writer rides on the receipt.
+                let mut receipt = value(self.recover_ref_operation(repo, held, authority, id)?)?;
+                if let (Some(recorder), Some(fields)) =
+                    (authority.recorder, receipt.as_object_mut())
+                {
+                    fields.insert("recoveredBy".into(), recorder.into());
+                }
+                Ok(receipt)
             }
             OperationKind::RemoteFetch { .. } | OperationKind::RemotePush { .. } => {
-                value(self.recover_transfer(repo, held, authority.authority, id)?)
+                value(self.recover_transfer(repo, held, authority, id)?)
             }
             OperationKind::PublicationCas => value(
                 publication
@@ -309,6 +312,13 @@ impl<'a> RecoveryAuthority<'a> {
             authority,
             recorder: Some(recorder),
         }
+    }
+}
+
+/// `(chain writer, settling recorder)`: a dead writer's chain settled by another writer.
+impl<'a> From<(&'a str, &'a str)> for RecoveryAuthority<'a> {
+    fn from((authority, recorder): (&'a str, &'a str)) -> Self {
+        Self::recovered_by(authority, recorder)
     }
 }
 

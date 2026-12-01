@@ -95,7 +95,7 @@ fn spawn_parked() -> (Child, BufReader<std::process::ChildStdout>, PathBuf) {
     }
 }
 /// A catch-up of trunk from this process, beside the child's pending push.
-fn second(temp: &Path) -> OperationError {
+fn second(temp: &Path) -> std::result::Result<(), OperationError> {
     let main = temp.join("repo");
     let driver = GitDriver::new(&temp.join("state")).unwrap();
     let repo = match driver.resolve_repo(&main, &main).unwrap() {
@@ -103,24 +103,23 @@ fn second(temp: &Path) -> OperationError {
         _ => panic!(),
     };
     let old = Oid::parse(&git(&main, &["rev-parse", "trunk"]), repo.object_format()).unwrap();
-    match driver.catch_up_main_checkout(
-        &repo,
-        vec![],
-        &name("refs/heads/trunk"),
-        &old,
-        &name("refs/remotes/origin/trunk"),
-        "other",
-        "second",
-        &wal::OsFileSystem,
-    ) {
-        Ok(_) => panic!("a catch-up must not be admitted beside a pending operation"),
-        Err(e) => e,
-    }
+    driver
+        .catch_up_main_checkout(
+            &repo,
+            vec![],
+            &name("refs/heads/trunk"),
+            &old,
+            &name("refs/remotes/origin/trunk"),
+            "other",
+            "second",
+            &wal::OsFileSystem,
+        )
+        .map(|_| ())
 }
 #[test]
-fn a_live_writers_pending_operation_answers_busy_and_a_killed_one_recovery_required() {
+fn a_live_writers_pending_operation_answers_busy_and_a_killed_ones_chain_is_settled_on_meet() {
     let (mut child, _out, temp) = spawn_parked();
-    let live = second(&temp);
+    let live = second(&temp).expect_err("a catch-up must not be admitted beside a live writer");
     assert_eq!(
         (live.code, live.cause.as_str(), live.retryable),
         (ResultCode::Busy, "resource-busy", true),
@@ -129,13 +128,20 @@ fn a_live_writers_pending_operation_answers_busy_and_a_killed_one_recovery_requi
     assert_eq!(live.operation_id.as_deref(), Some("pushing"));
     child.kill().unwrap();
     child.wait().unwrap();
-    let dead = second(&temp);
-    assert_eq!(
-        (dead.code, dead.cause.as_str()),
-        (ResultCode::RecoveryRequired, "resource-recovery-required"),
-        "{dead:?}"
+    // The killed writer's chain is settled by the catch-up that meets it, and the catch-up goes through.
+    second(&temp)
+        .expect("a catch-up beside a killed writer's pending push settles it and proceeds");
+    let driver = GitDriver::new(&temp.join("state")).unwrap();
+    let main = temp.join("repo");
+    let repo = match driver.resolve_repo(&main, &main).unwrap() {
+        ResolveRepo::Repository(r) => r,
+        _ => panic!(),
+    };
+    let chain = wal::Wal::open(&repo).unwrap().inspect("pushing").unwrap();
+    assert!(
+        chain.outcome().is_some(),
+        "the killed writer's chain has an outcome"
     );
-    assert_eq!(dead.operation_id.as_deref(), Some("pushing"));
     fs::remove_dir_all(&temp).unwrap();
 }
 /// A compaction caller with no candidate ref and an always-valid borrow.
