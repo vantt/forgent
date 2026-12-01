@@ -154,6 +154,13 @@ decides with O1/O2.
 - **2026-12-01, owner (directly, same two points):** shaper answered in the chat: detection by "not rendered by fgOS,
   in a path a CLI reads", digest per unit with volatile lines skipped, thin adapters, three load levers; asked the
   owner one question: the default load for an outside unit fgOS cannot classify (O10).
+- **2026-12-01, owner:** "giải pháp có vẻ chưa tốt lắm." Shaper's own critique of the capture-and-select shape:
+  it chases installers after they write, it grows a store, a map and adapters (RUL104), the persona map needs manual
+  upkeep, and load-by-path depends on the agent choosing to read. Offered two other framings: (B) fgOS is the only
+  writer of instruction files and tools are told not to write (their own switches), their text becomes source
+  material; (C) split outside text by kind: a few always-on lines, how-to as on-demand skills (every CLI here loads
+  skills by description), clashing doctrine off. Asked the owner what feels wrong. The default-load question is
+  withdrawn until the frame is chosen.
 
 ## 6. Thiết kế đã chốt {#design}
 
