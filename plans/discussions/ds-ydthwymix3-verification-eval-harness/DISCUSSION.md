@@ -13,24 +13,30 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-01). Owner đưa seed **AH-261201-01** ("Verification & Eval trong Agent Harness", bản sưu tầm, cuối bị
-cắt ở bảng eval Browser Worker) và yêu cầu research thêm. Đã kiểm nguồn gốc mà seed dẫn (Anthropic, OpenAI, τ-bench) và
-tìm thêm nghiên cứu về độ tin cậy của LLM judge (§5 vòng 2).
+Vòng 3 (2026-12-01). Owner dán bản **đầy đủ** của seed AH-261201-01 (thêm §6–§11: eval suite Browser Worker,
+eval-driven development và ablation, KPI và hard gate, lộ trình, danh sách đọc, sáu nguyên tắc) và một link chia sẻ
+ChatGPT. Link đó không đọc được từ phía này (trang chia sẻ chỉ trả "Check out this chat"); nếu nó có gì ngoài seed thì
+cần dán text.
 
-Seed tách hai vòng: **Verification** (lần chạy này đúng chưa → verdict + bằng chứng, runtime) và **Eval** (hệ thống tốt
-đến đâu → điểm + chẩn đoán, cải tiến). Đối chiếu với fgOS (§6.1): vòng Verification **đã có gần đủ** ở runtime —
-outcome table đóng, "không rõ thì không phải pass", cửa verify một-cửa `pass|findings` vs `timeout|not-run`,
-`evaluations[]` làm receipt, acceptance criteria chạy được, "claim không phải bằng chứng". Vòng Eval **thiếu**: không có
-suite capability/regression cho skill/rule, không đo độ tin cậy qua nhiều lần chạy (pass^k), không eval chính các
-verifier bằng LLM (judge, panel, review). Seed vì vậy **củng cố** khuyến nghị Q1-A, không đổi nó; chưa cần thay câu
-hỏi nào.
+Đọc chung cả seed: vòng **Verification** fgOS đã có gần đủ; vòng **Eval** là chỗ thiếu (giữ nguyên kết luận vòng 2,
+§6.1). Phần mới của seed thêm ba điều:
+1. **Dashboard KPI phần lớn đã đo được** trên record v2 (§6.3): first-pass success là thước đo bộ lái 7,
+   inconclusive rate có trong `metrics harness`, retry có trong `fgos.unit.settled`. Thiếu: pass^k, false pass /
+   false reject của verifier, regression rate, "token cho mỗi thành công đã verify". Phần lớn là **định nghĩa ở tầng
+   trên** (OM-D5), không phải cơ chế mới.
+2. **Hard gate cho lỗi nghiêm trọng**, không gộp mọi thứ thành một điểm → Q3 cũ thiếu lựa chọn này; đã soạn câu thay
+   (§3 V16) nhưng **chưa gửi được**: store câu hỏi đang lỗi (`ETIMEDOUT`, `repository-config-changed-during-read`) cùng
+   lúc supervisor xử lý event store (`q-2zyuy4bxol`). Gửi lại ở vòng sau.
+3. **Ablation**: dùng eval để chứng minh một verifier, panel hay persona có đáng giá hay không thay vì tin cảm tính.
+   Đây là lý do mạnh nhất cho mission #1/#2: chọn executor/pattern cho project dùng fgOS dựa trên bằng chứng.
 
-Seed thêm ba ý đáng giữ vào hình (§3 V11–V14): eval dùng **chung cửa checker** với verification nhưng phải có
-checker/case **giữ kín** khỏi agent; **eval chính verifier** (false pass / false reject); và **pass^k** cho độ ổn định.
+Nguồn mới đã kiểm: OpenAI *Testing Agent Skills Systematically with Evals* (đọc trực tiếp), OpenAI cookbook *Agent
+improvement loop* và Anthropic *skill-creator evals* (qua tóm tắt và đọc trang). Cả hai nhà đều đi đúng hình §6.2: case
+nhỏ lấy từ lỗi thật, chấm tất định trên trace và file trước, rubric sau, có case âm (skill **không** được kích hoạt), so
+sánh có skill với không có skill.
 
-Mở, đã hỏi owner (một lô, mặc định A cả ba nếu chưa trả lời trước 2026-12-03): **Q1** `q-sg7zamcu7f` phạm vi/thứ tự
-tầng, **Q2** `q-q6mbuw7qgb` khách hàng của cửa eval (chỉ fgOS hay project dùng fgOS), **Q3** `q-nv7dz4zzqt` độ cứng
-của cổng (báo cáo hay chặn). Chưa mint D-ID nào.
+Mở, owner: **Q1** `q-sg7zamcu7f`, **Q2** `q-q6mbuw7qgb`, **Q3** `q-nv7dz4zzqt` (sẽ được thay bằng bản V16), mặc định
+A cả ba sau 2026-12-03. Chưa mint D-ID nào.
 
 ## 2. Mục tiêu & đề bài
 
@@ -62,6 +68,10 @@ có trần và được ghi sổ.
 | V13 | Có eval chính các verifier không (false pass / false reject)? | nghiêng: có, tách hai loại; chờ Q1 | verifier tất định: `test/test-ownership-mutants.mjs` đã là eval kiểu này (mutant phải làm test đỏ). Verifier LLM (judge, panel, review): chưa có gì. Nghiên cứu: judge nhận ra hack mà vẫn chấm HONEST; "master key" token lừa judge; judge kém hơn hẳn trên task mơ hồ/repo lớn |
 | V14 | Đo độ ổn định thế nào? | nghiêng: pass^k cho regression, pass@k cho capability | τ-bench (ICLR 2025): gpt-4o τ-retail pass^1 ~61% → pass^8 ~25%. Đòi k lần chạy → tốn quota, cần trần (nối Q3) |
 | V15 | Có cần "verification contract" dạng YAML nhiều check như seed §2.4? | mở, không chặn | fgOS hôm nay: acceptance criteria `[core]/[debt-ok]` mỗi cái một lệnh + `item.verify` một lệnh shell phán bằng exit status. Seed muốn nhiều check có kiểu (deterministic/executable/llm_judge), kết quả có evidence. Đây là mở rộng tầng verification, không phải eval; có thể thành backlog riêng nếu owner muốn |
+| V16 | Q3 thiếu lựa chọn hard gate | chưa rõ → **Q3 bản thay** (chưa gửi được, thay `q-nv7dz4zzqt`) | seed §8: lỗi nghiêm trọng là hard gate, không bù trừ bằng điểm. Bản thay đề xuất A = báo cáo + hard gate hẹp: chỉ case gắn nhãn nghiêm trọng VÀ chấm tất định, tụt dưới pass^k đã khai thì thành finding chặn; điểm LLM không bao giờ chặn land. B = chỉ báo cáo; C = cổng ở release check |
+| V17 | Eval cho skill có cần case âm và mốc "không có skill" không? | nghiêng: có cả hai | OpenAI eval-skills: mỗi dòng có `should_trigger`, ít nhất một case `false`; 10–20 prompt đủ bắt regression cho một skill. Anthropic skill-creator: so có skill với không có skill, comparator chấm mù, mỗi run một context sạch. fgOS: `fgos-routing` và mô tả skill quyết định skill nào được nạp, nên eval kích hoạt là chỗ đo được |
+| V18 | KPI dashboard là cơ chế mới hay định nghĩa trên record v2? | nghiêng: định nghĩa (OM-D5) | §6.3; chỉ pass^k, false pass/reject và regression rate cần nguồn mới, và nguồn đó chính là kind điểm eval |
+| V19 | Ablation (so cấu hình) có thuộc phạm vi không? | nghiêng: có, là một cách dùng của cùng cửa eval | seed §7.1; how-to so sánh discussion setup đã làm tay một lần. "Chi phí cho mỗi thành công đã verify" tính bằng token, không bằng tiền (OM-D2) |
 
 ## 4. Quyết định đã chốt
 
@@ -107,6 +117,24 @@ có trần và được ghi sổ.
     dùng làm hướng.
 - 2026-12-01 ~12:50 — Đối chiếu seed với fgOS (§6.1). Seed củng cố Q1-A; không thay câu hỏi nào. Thêm V11–V15.
 
+- 2026-12-01 ~14:20 — Owner dán bản đầy đủ của seed (thêm §6–§11) và link chia sẻ ChatGPT
+  (chatgpt.com/share/6b0ed95a-…); link không đọc được, trang chỉ trả câu mời.
+- 2026-12-01 ~14:30 — Research thêm, nguồn mới:
+  - OpenAI, *Testing Agent Skills Systematically with Evals* (developers.openai.com/blog/eval-skills, 2026-01-22), đọc
+    trực tiếp: case = prompt + trace JSONL + file sinh ra + bộ check; check tất định trên trace và filesystem; rubric
+    qua một lượt read-only có output schema; cột `should_trigger` với ít nhất một case âm; 10–20 prompt đủ bắt
+    regression; "để lỗi thật dẫn độ phủ"; không bàn lặp nhiều lần (nên pass^k là phần fgOS tự thêm).
+  - Anthropic, *Improving skill-creator: test, measure, and refine Agent Skills* (claude.com/blog), đọc trang:
+    benchmark theo dõi pass rate, thời gian, token; A/B hai bản skill hoặc có skill với không có skill, comparator
+    chấm mù; eval mô tả skill để giảm kích hoạt sai; mỗi run một context sạch. Nếu model nền qua eval khi không có
+    skill thì skill có thể đã thừa.
+  - OpenAI cookbook, *Build an Agent Improvement Loop with Traces, Evals, and Codex* (developers.openai.com/cookbook/examples/agents_sdk/agent_improvement_loop, 2026-05),
+    qua tóm tắt: trace thật → phản hồi người và model → eval chạy lại được → xếp hạng thay đổi harness → handoff cho
+    Codex. fgOS có sẵn nửa sau: `evolve` (friction → item) và handoff.
+- 2026-12-01 ~14:40 — Soạn câu thay Q3 (V16). `fgos questions ask` lỗi hai lần (`ETIMEDOUT`, rồi
+  `event-store-read-failed: repository-config-changed-during-read`); store không ghi nhận câu mới. Không thử thêm; gửi
+  lại ở vòng sau.
+
 ## 6. Thiết kế đã chốt {#design}
 
 *Nháp khung, chưa chốt — chờ Q1–Q3. Viết lại ở vòng 2 sau seed AH-261201-01.*
@@ -135,6 +163,24 @@ này là vòng thứ hai, dựng qua các cửa sẵn có.
 | Eval verifier LLM (judge, panel, review) | không | **thiếu** |
 | Efficiency (token, thời gian, retry) | `metrics harness`, `fgos.run.attempt` | chưa gắn vào một case eval |
 | Đo production (online) | metrics harness, friction, bộ lái 1/2/3/7 | 4/5/6 `unmeasured` (OM-D6) |
+
+### 6.3 KPI của seed trên dữ liệu fgOS
+
+| KPI (seed §8) | Nguồn fgOS hôm nay | Trạng thái |
+|---------------|--------------------|-----------|
+| Task success rate | thước đo bộ lái 1 (hoàn tất); `metrics harness` `ok` / `total` | có |
+| First-pass success | thước đo bộ lái 7 (qua cổng lần đầu) | có |
+| pass^k | — | thiếu, cần kind điểm eval có k trial |
+| False pass rate | proxy: friction `verify-miss`, block `verify-fail-post-merge` | chỉ proxy; số thật cần suite eval-verifier |
+| False reject rate | — | thiếu, cùng suite eval-verifier |
+| Inconclusive rate | `metrics harness` `inconclusive` (79/2124) | có |
+| Repair success, retry | `fgos.unit.settled` `fgos.attempts`, rounds, fallback | có, chưa có định nghĩa có tên |
+| Chi phí cho mỗi thành công đã verify | token của `fgos.run.attempt` ÷ unit có `fgos.unit.verify` = `pass` | đo được, chưa có định nghĩa; token, không tiền (OM-D2) |
+| P50/P95 latency | `fgos.duration` | có |
+| Policy violation | `policy_refused`, `outOfScope` | có |
+| Regression rate | — | thiếu, cần điểm eval theo revision skill/rule |
+
+Ngoài phần "thiếu", các dòng còn lại là **định nghĩa** đặt ở tầng dùng (OM-D5), chạy qua `fgos metrics query`.
 
 ### 6.2 Hình đề xuất
 
