@@ -24,6 +24,11 @@ pub enum ModelError {
     Invalid { path: PathBuf, reason: String },
 }
 
+/// The rule kinds a layering may name; the schema's `rules` enum lists the same values.
+pub const LAYERING_RULE_KINDS: [&str; 3] = ["order-downward", "isolation", "port-wiring"];
+/// The sources a layering's values may come from; the schema's `source` enum lists the same values.
+pub const LAYERING_SOURCES: [&str; 2] = ["declared", "fromPaths"];
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Exception {
     pub path: String,
@@ -304,14 +309,14 @@ fn validate_loaded_components(layers: &Layers, components: &[Component]) -> Resu
         if !ids.insert(layering.id.as_str()) {
             return Err(format!("duplicate layering id \"{}\"", layering.id));
         }
-        if !matches!(layering.source.as_str(), "declared" | "fromPaths") {
+        if !LAYERING_SOURCES.contains(&layering.source.as_str()) {
             return Err(format!(
                 "layering \"{}\" invalid source \"{}\"",
                 layering.id, layering.source
             ));
         }
         for rule in &layering.rules {
-            if !matches!(rule.as_str(), "order-downward" | "isolation" | "port-wiring") {
+            if !LAYERING_RULE_KINDS.contains(&rule.as_str()) {
                 return Err(format!(
                     "layering \"{}\" unknown rule kind \"{rule}\"",
                     layering.id

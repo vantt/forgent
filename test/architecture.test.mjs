@@ -10,7 +10,7 @@
 //   (c) domain-siloing (D12) — core (src/, bin/, core/) không import domain cụ thể
 //       (domains/<name>/); domain A không import domain B (cross-domain siloing).
 //   (d) tier-downward — mỗi file có một tier T0-T9 (manifest.tiers, khớp tiền tố dài nhất);
-//       file tier N chỉ import tier <= N, trừ các ngoại lệ tier có tên trong manifest.tierExceptions.
+//       file tier N chỉ import tier <= N, trừ các ngoại lệ stack khai trong exceptions của component.
 //   (f) doors — mỗi job một cửa: tên/mẫu của job chỉ xuất hiện ở file `allowed` hoặc `debt` của row (xem checkDoors).
 //   (e) src/workflow không gọi tên cơ chế giữ worktree (cwd-lock, scope unit-custody / workflow-worktree).
 //   (g) node-files — mọi file .mjs đang được git track trong src/ + scripts/ có đúng một dòng trong
@@ -273,9 +273,8 @@ test('import một chiều xuống: không file nào import ngược lên tầng
       if (!targetInManifestedTree) continue;
       const fromHex = manifest.files[file];
       const toHex = manifest.files[target];
-      // Phase 2 preserves pre-CAS-D4 check semantics while reading hexagon order from the model:
-      // domain/kernel -> infra remains forbidden until port-wiring owns it (Phase 7), while
-      // infra -> domain/kernel is deferred until Phase 5 measures and Phase 6 cleans it (CAS-D23).
+      // Hexagon order comes from the model. domain/kernel -> infra stays forbidden;
+      // infra -> domain/kernel is not checked yet.
       const upward = (fromHex === 'domain' || fromHex === 'kernel') && toHex === 'infra'
         ? true
         : (fromHex === 'infra' && (toHex === 'domain' || toHex === 'kernel')
@@ -326,8 +325,13 @@ export function tierOf(file, tiers) {
  */
 export function findTierViolations(edges, tiers, stackOrder = manifest.layerings.stack) {
   const stackRank = new Map(stackOrder.map((value, i) => [value, i]));
+  const rankOf = (file) => {
+    const tier = tierOf(file, tiers);
+    if (!stackRank.has(tier)) throw new Error(`${file}: stack tier ${JSON.stringify(tier)} is not in the model's stack order`);
+    return stackRank.get(tier);
+  };
   return edges
-    .filter(([from, to]) => stackRank.get(tierOf(from, tiers)) > stackRank.get(tierOf(to, tiers)))
+    .filter(([from, to]) => rankOf(from) > rankOf(to))
     .map(([from, to]) => `${from} (${tierOf(from, tiers)}) -> ${to} (${tierOf(to, tiers)})`);
 }
 

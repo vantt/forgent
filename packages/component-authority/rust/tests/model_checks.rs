@@ -6,7 +6,9 @@
 //! a row missing a field, carrying an unnamed field or holding the wrong type cannot be loaded, so the
 //! tests below start from a loaded model.
 
-use fgos_component_authority::model::{DoorPathReason, Exception, Severity};
+use fgos_component_authority::model::{
+    DoorPathReason, Exception, Severity, LAYERING_RULE_KINDS, LAYERING_SOURCES,
+};
 use fgos_component_authority::{
     Component, Contract, Coverage, DecisionKind, Door, DoorPath, Layering, LayeringValue, Layers,
     Model, Port,
@@ -825,8 +827,16 @@ fn assert_row_matches_schema<T: DeserializeOwned + Serialize>(
     assert_eq!(schema_properties, properties, "{label} schema properties");
     assert_eq!(string_set(&def["required"]), required, "{label} required");
 
+    // A schema that types `additionalProperties` (a layering-id map) lets the sample carry keys it does not name.
+    let open_map = def["additionalProperties"].is_object();
     let sample_fields: BTreeSet<String> = sample.as_object().unwrap().keys().cloned().collect();
-    assert_eq!(sample_fields, properties, "{label} sample fields");
+    let extra: BTreeSet<String> = if open_map {
+        sample_fields.difference(&properties).cloned().collect()
+    } else {
+        BTreeSet::new()
+    };
+    let named: BTreeSet<String> = sample_fields.difference(&extra).cloned().collect();
+    assert_eq!(named, properties, "{label} sample fields");
     let row: T = serde_json::from_value(sample.clone())
         .unwrap_or_else(|error| panic!("{label} sample does not load: {error}"));
     let mut serialized: BTreeSet<String> = serde_json::to_value(&row)
@@ -838,6 +848,9 @@ fn assert_row_matches_schema<T: DeserializeOwned + Serialize>(
         .collect();
     for name in serialized_only {
         serialized.remove(*name);
+    }
+    for name in &extra {
+        serialized.remove(name);
     }
     assert_eq!(serialized, properties, "{label} serialized fields");
 
@@ -861,21 +874,38 @@ fn assert_row_matches_schema<T: DeserializeOwned + Serialize>(
 }
 
 #[test]
+fn the_layering_rule_kinds_and_sources_equal_the_schema_enums() {
+    let schema = schema();
+    let layering = &schema["$defs"]["layering"]["properties"];
+    assert_eq!(
+        string_set(&layering["rules"]["items"]["enum"]),
+        names(&LAYERING_RULE_KINDS)
+    );
+    assert_eq!(
+        string_set(&layering["source"]["enum"]),
+        names(&LAYERING_SOURCES)
+    );
+}
+
+#[test]
 fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
     let schema = schema();
     let defs = &schema["$defs"];
     let component = &defs["component"]["properties"];
     let exception = &component["exceptions"]["items"];
 
+    let string_map = serde_json::json!({ "type": "string" });
+    assert_eq!(
+        defs["component"]["additionalProperties"], string_map,
+        "component layering values are a string map keyed by any layering id"
+    );
+    assert_eq!(
+        exception["additionalProperties"], string_map,
+        "exception layering values are a string map keyed by any layering id"
+    );
     for field in ["hexagon", "stack", "orchestration-ring"] {
-        assert!(
-            component[field].get("enum").is_none(),
-            "component.{field} must carry no hardcoded enum in schema"
-        );
-        assert!(
-            exception["properties"][field].get("enum").is_none(),
-            "exception.{field} must carry no hardcoded enum in schema"
-        );
+        assert!(component.get(field).is_none(), "component.{field} is not named by hand");
+        assert!(exception["properties"].get(field).is_none(), "exception.{field} is not named by hand");
     }
     assert_eq!(
         string_set(&component["status"]["enum"]),
@@ -897,9 +927,6 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "meaning",
             "summary",
             "parent",
-            "hexagon",
-            "stack",
-            "orchestration-ring",
             "paths",
             "exceptions",
             "owns",
@@ -930,7 +957,7 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
     assert_row_matches_schema::<Exception>(
         "component exception",
         exception,
-        &["path", "hexagon", "stack", "orchestration-ring", "reason"],
+        &["path", "reason"],
         &["path", "reason"],
         &[],
         serde_json::json!({

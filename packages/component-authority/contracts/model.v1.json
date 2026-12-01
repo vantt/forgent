@@ -106,7 +106,7 @@
         "spec",
         "status"
       ],
-      "additionalProperties": false,
+      "additionalProperties": { "type": "string" },
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
         "canonical": { "type": "string" },
@@ -117,9 +117,6 @@
         "meaning": { "type": "string" },
         "summary": { "type": "string" },
         "parent": { "type": "string" },
-        "hexagon": { "type": "string" },
-        "stack": { "type": "string" },
-        "orchestration-ring": { "type": "string" },
         "paths": {
           "type": "array",
           "items": { "type": "string" }
@@ -129,12 +126,9 @@
           "items": {
             "type": "object",
             "required": ["path", "reason"],
-            "additionalProperties": false,
+            "additionalProperties": { "type": "string" },
             "properties": {
               "path": { "type": "string" },
-              "hexagon": { "type": "string" },
-              "stack": { "type": "string" },
-              "orchestration-ring": { "type": "string" },
               "reason": { "type": "string" }
             }
           }
