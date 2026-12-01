@@ -9,7 +9,7 @@ Canonical: Yes
 Owner: Component authority
 Source: packages/component-authority/
 Contracts: packages/component-authority/contracts/
-Last reviewed: 2026-11-24
+Last reviewed: 2026-12-01
 Related:
 - docs/platform/component-boundary.md
 - docs/platform/architecture-map.md
@@ -20,7 +20,7 @@ Related:
 - docs/platform/documentation/subcomponents/admission/spec.md
 - docs/platform/agent-confinement/spec.md
 - docs/platform/system-overview/spec.md
-Implementation: Implemented
+Implementation: Partially implemented
 Provenance: Created from plans/discussions/ds-at6x3xj2ng-component-authority/DISCUSSION.md and plan plans/261121-2109-component-authority/plan.md
 Writer type: Agent draft writer
 Canonical for: Who owns what: layerings, components, subcomponents, doors, contract index, file-to-component coverage, and the locate and declare doors
@@ -64,9 +64,11 @@ Each job has one owner (CAS-D25). No second component, and no document, does the
 | Decision history: why, when, and which decision replaced which | D-ADR records | An ADR's scope is the id of the component that holds the topic. The narrative lives in the "Lịch sử quyết định" section of the row's `spec`, or in the place the row names in its `decisions` field. An old scope id resolves through `aliases`. |
 | Documentation: `architecture-map.md`, `component-boundary.md`, `system-overview`, the governance tables | Renders and reading paths | Generated from the model, with no hand-written authority. |
 
-Decision kinds are removed as a model row kind: the holder table of `governance.md` and the scope column of the decision index are read from component rows, and a component row gains the field `decisions` (section 2.2). The code change (deleting `decision-kinds.yaml` and `--kind decision-kind`, adding `decisions`, resolving old scopes through `aliases`) lands with the later plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`; until it lands the model still carries `decision-kinds.yaml` and section 2.3 describes it.
+Decision kinds are removed as a model row kind: the holder table of `governance.md` and the scope column of the decision index are read from component rows, and a component row gains the field `decisions` (section 2.2). The code change (deleting `decision-kinds.yaml` and `--kind decision-kind`, adding `decisions`, resolving old scopes through `aliases`) lands with the later plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`; until it lands the model still carries `decision-kinds.yaml` and section 2.7 describes it.
 
 ## 2. Data model
+
+Sections 2.1-2.3, the `summary` field, the new section 3.2 checks and the section 4 checks are designed and land with plan `261127-1247-component-authority-layerings` phases 2-7; decision-kind removal and the render layout land with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`.
 
 The structural model stores these row kinds under `packages/component-authority/model/`, validated against `packages/component-authority/contracts/model.v1.json`:
 
@@ -141,8 +143,8 @@ Defined in `components.yaml`:
 - `id`: Unique identifier (e.g., `component-authority`).
 - `canonical`: Primary canonical display name.
 - `aliases`: Array of synonyms and alternate terms (e.g., `["ownership registry", "authority ledger"]`).
-- `meaning`: Clear single-sentence summary of component purpose.
-- `summary`: One sentence saying what the component does, written once when `declare` registers the component and again when its responsibility changes (CAS-D26 (5)). `declare` requires it. The rendered views print it; render writes no prose.
+- `meaning`: Clear single-sentence statement of component purpose, used for `locate` matching (a layering `meaning` is likewise matched by `locate`).
+- `summary`: The one sentence the rendered views print for the component (distinct from `meaning`, which `locate` matches). It says what the component does, written once when `declare` registers the component and again when its responsibility changes (CAS-D26 (5)). `declare` requires it. The rendered views print it; render writes no prose.
 - `parent`: Optional parent component ID for hierarchical subcomponents.
 - `hexagon`, `stack`, `orchestration-ring`: The component's value for each layering with source `declared`. The field is named after the layering id. Layering values apply only to `live` and `designed` rows.
 - `paths`: Array of repository-relative directory or path prefixes owned by the component. It is the one ownership field; there is no separate `source` field (CAS-D17 (1)). The rendered "Source links" read it. Where two components point at the same crate, the parent keeps the crate and the subcomponent keeps the deeper directory.
@@ -165,16 +167,6 @@ A **component** is the unit of ownership; a **module** is the unit of packaging 
 The model declares `coverage.roots` and `coverage.ignore` next to `paths`: they are structural facts of the project, not runtime configuration. For fgOS the roots are `src/`, `bin/`, `packages/`, `apps/` and `domains/`. Every file under a root, minus the ignored ones, of any file type, belongs to exactly one component, resolved by longest `paths` prefix (CAS-D17 (2)).
 
 Edges are read per language behind one port. Node (import statements, including dynamic `import()`, `require()` and a one-hop re-export) and Rust (`use` and `mod`, plus crate dependencies in `Cargo.toml`) are the readers of step A. A reader for another language is added when a project needs it (CAS-D17 (3)).
-
-### 2.3.1 Decision kinds (removed by the later plan)
-
-Decision kinds are no longer a row kind of the model (see "Four owners"); the code change lands with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`. Until it lands, `decision-kinds.yaml` still holds:
-- `id`: Stable decision kind identifier.
-- `canonical`: Canonical name.
-- `aliases`: Alternative and legacy scope strings (derived from `docs/platform/governance.md#decision-scope-to-holder-table`).
-- `meaning`: Sentence explaining the scope of decisions covered.
-- `owner`: Exactly one component ID that owns this decision kind.
-- `narrative`: Canonical path where decision narratives live.
 
 ### 2.4 Doors
 
@@ -212,6 +204,16 @@ Defined in `contracts.yaml`:
 ### 2.6 Files
 
 The former file-to-layer mapping (`files.json`) moved from `docs/architecture-manifest.json` (retired; last commit 00dddf7ae) during model migration and is gone: layering values come from the component rows and their path `exceptions`.
+
+### 2.7 Decision kinds (removed by the later plan)
+
+Decision kinds are no longer a row kind of the model (see "Four owners"); the code change lands with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`. Until it lands, `decision-kinds.yaml` still holds:
+- `id`: Stable decision kind identifier.
+- `canonical`: Canonical name.
+- `aliases`: Alternative and legacy scope strings (derived from `docs/platform/governance.md#decision-scope-to-holder-table`).
+- `meaning`: Sentence explaining the scope of decisions covered.
+- `owner`: Exactly one component ID that owns this decision kind.
+- `narrative`: Canonical path where decision narratives live.
 
 ## 3. Operations: `locate` and `declare`
 
@@ -281,9 +283,9 @@ The model at `packages/component-authority/model/` is the single source of truth
 - The component owner table in `docs/platform/README.md`
 - The decision scope to holder table in `docs/platform/governance.md`
 
-`architecture-map.md` and `component-boundary.md` are renders with a short hand-written head (what question the page answers, how to read it, and the rule for changing it: edit the model, then run `fgos authority render`); the rest sits between markers and `render --check` catches drift (CAS-D26 (1)). Render writes no prose and calls no model; the sentences come from the model, written once by the agent that runs `declare` (the `summary` field and the `meaning`, `owns` and `mustNotOwn` sentences) and reviewed with the code. The reading path is `reading-map.md`, then `architecture-map.md`, then `component-boundary.md`, then the component spec; `fgos authority locate` answers a question about one file.
+`architecture-map.md` and `component-boundary.md` are renders with a short hand-written head (neither page has this head or the markers today; both land with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`) (what question the page answers, how to read it, and the rule for changing it: edit the model, then run `fgos authority render`); the rest sits between markers and `render --check` catches drift (CAS-D26 (1)). Render writes no prose and calls no model; the sentences come from the model, written once by the agent that runs `declare` (the `summary` field and the `meaning`, `owns` and `mustNotOwn` sentences) and reviewed with the code. The reading path is `reading-map.md`, then `architecture-map.md`, then `component-boundary.md`, then the component spec; `fgos authority locate` answers a question about one file.
 
-**Layout of the rendered pages (decided; the render code lands with the later plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`, so today's renders do not have it yet).** `architecture-map.md` puts the layerings side by side from `layers.yaml`, one section per layering: the heading is the question it answers, then a paragraph of meaning, a Mermaid diagram generated from the order of the values, each value with its meaning and two or three representative components (the first live rows carrying it, in model order), a "differs from" line, and the rules written as sentences. `component-boundary.md` is the component and contract ledger: components grouped by `stack`, one brief card per component (`summary`, what it does from `owns`, what it does not do from `mustNotOwn`, its layering values, the contracts it provides, a link to its spec), and the contract ledger moves there from `architecture-map.md`. Both pages are briefs; the detail lives in the specs. What this plan changes in the model is the `summary` field and its value on every row.
+**Layout of the rendered pages (decided; the render code lands with the later plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`, so today's renders do not have it yet).** `architecture-map.md` puts the layerings side by side from `layers.yaml`, one section per layering: the heading is the question it answers, then a paragraph of meaning, a Mermaid diagram generated from the order of the values, each value with its meaning and two or three representative components (the first live rows carrying it, in model order), a "differs from" line, and the rules written as sentences. `component-boundary.md` is the component and contract ledger: components grouped by `stack`, one brief card per component (`summary`, what it does from `owns`, what it does not do from `mustNotOwn`, its layering values, the contracts it provides, a link to its spec), and the contract ledger moves there from `architecture-map.md`. Both pages are briefs; the detail lives in the specs. What plan `261127-1247-component-authority-layerings` changes in the model is the `summary` field and its value on every row.
 
 ### Retired ledgers
 
@@ -315,7 +317,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 
 - **Ngày**: 2026-11-27 (CAS-D25, CAS-D26: 2026-11-28)
 - **Nguồn**: [discussion ds-zfqskcns7j](../../../plans/discussions/ds-zfqskcns7j-component-authority-scope-and-levels/DISCUSSION.md) §4 CAS-D1 đến CAS-D26, §6; plan [261127-1247-component-authority-layerings](../../../plans/261127-1247-component-authority-layerings/plan.md)
-- **Nội dung**: Component là đơn vị sở hữu, module là đơn vị đóng gói, mỗi module thuộc đúng một component, kiểm qua `paths` và không thêm hàng module (CAS-D1). Chữ "layer" không đứng một mình; bốn layering có tên `hexagon`, `stack`, `orchestration-ring`, `domain-scope` (CAS-D2, CAS-D6), giữ chữ `domain` cho một hạng của `hexagon` (CAS-D3). Năm luật `hexagon` cùng hai loại port driving và driven, port do bên cần năng lực khai (CAS-D4). Component-authority giữ layering là dữ liệu trong mô hình, luật là ba loại cố định trong code, không có bộ thông dịch luật tổng quát (CAS-D5, RUL104). Mỗi layering lưu định nghĩa gồm `id`, `aliases`, `questions`, `meaning`, `granularity`, `distinctFrom`, `values`, `rules`, `source` (CAS-D8). Giá trị nằm trên hàng component theo tên layering, ngoại lệ dùng chung `exceptions`, `tierExceptions` bị xoá (CAS-D9); `hexagon` mặc định theo component cộng ngoại lệ theo path, port khai qua chỉ mục contract, phần chưa tách là nợ có tên (CAS-D10). Giá trị `stack` dạng `T<N>-<name>` (CAS-D7), `orchestration-ring` là layering riêng với `source: declared` (CAS-D11), `source` chỉ còn `declared` và `fromPaths` (CAS-D12), và T7/T8 đổi chỗ thành `T7-domain`, `T8-work` (CAS-D13). Không chọn danh sách hạng viết cứng vì nghĩa đã trôi khi mô hình lớn lên; không chọn một thứ tự duy nhất vì `hexagon` và `stack` vuông góc nhau.
+- **Nội dung**: Component là đơn vị sở hữu, module là đơn vị đóng gói, mỗi module thuộc đúng một component, kiểm qua `paths` và không thêm hàng module (CAS-D1). Chữ "layer" không đứng một mình; bốn layering có tên `hexagon`, `stack`, `orchestration-ring`, `domain-scope` (CAS-D2, CAS-D6), giữ chữ `domain` cho một hạng của `hexagon` (CAS-D3). Năm luật `hexagon` cùng hai loại port driving và driven, port do bên cần năng lực khai (CAS-D4). Component-authority giữ layering là dữ liệu trong mô hình, luật là ba loại cố định trong code, không có bộ thông dịch luật tổng quát (CAS-D5, RUL104). Mỗi layering lưu định nghĩa gồm `id`, `aliases`, `questions`, `meaning`, `granularity`, `distinctFrom`, `values`, `rules`, `source` (CAS-D8). Giá trị nằm trên hàng component theo tên layering, ngoại lệ dùng chung `exceptions`, `tierExceptions` bị xoá (CAS-D9); `hexagon` mặc định theo component cộng ngoại lệ theo path, port khai qua chỉ mục contract, phần chưa tách là nợ có tên (ghi thành dòng exceptions có lý do) (CAS-D10). Giá trị `stack` dạng `T<N>-<name>` (CAS-D7), `orchestration-ring` là layering riêng với `source: declared` (CAS-D11), `source` chỉ còn `declared` và `fromPaths` (CAS-D12), và T7/T8 đổi chỗ thành `T7-domain`, `T8-work` (CAS-D13). Không chọn danh sách hạng viết cứng vì nghĩa đã trôi khi mô hình lớn lên; không chọn một thứ tự duy nhất vì `hexagon` và `stack` vuông góc nhau.
 - **CAS-D14 đến CAS-D26** (cùng discussion, 2026-11-27 và 2026-11-28): `declare` đòi giá trị cho mọi layering `declared`, từ chối khi `orchestration-ring` đặt A trên B mà `stack` đặt A dưới B và nêu cả hai layering cùng cặp component; `locate` trả đủ bốn layering (CAS-D14). Layering là góc nhìn lên cùng một hệ thống và mỗi layering xếp được mọi component; `T8-work` đổi thành `T8-delivery`; cùng chữ ở hai layering phải cùng nghĩa, khai bằng `sameAs`, ngoại lệ duy nhất `hexagon.domain` mang `distinctFrom` (CAS-D15; phần định nghĩa, `T8-delivery` và `sameAs` thay các phần tương ứng của CAS-D11, CAS-D12, CAS-D13; phần giá trị ring và `fromLayering` của CAS-D15 bị CAS-D16 thay, `fromLayering` không quay lại và CAS-D12 vẫn đứng). `orchestration-ring` dùng tên vai gốc `surface`, `orchestrator`, `launcher`, `router`, `driver`, `dispatcher`, `none`, `source: declared`, gọi tắt xuống được phép, kết quả đi ngược là giá trị trả về hoặc callback qua port (CAS-D16, thay phần ring của CAS-D11 và CAS-D15). Gộp `source` vào `paths`, phủ theo `coverage.roots` khai trong mô hình, bộ đọc cạnh theo ngôn ngữ sau một port (CAS-D17). `orchestrator` chọn việc và trông việc đang chạy, `T4-supervisor` đổi thành `T4-agent-runtime` (CAS-D18). Layering chỉ áp cho hàng `live` hoặc `designed`, trạng thái kiểm bằng code thật, tám hàng vướng được xếp (CAS-D19). Component phải sở hữu ít nhất một thứ (CAS-D20), hàng `retired` bị xoá và id cũ vào `aliases` của kế nhiệm, thêm component `host-runtime` (CAS-D21). `team-cognition-engine` retire, `work-driver` gộp vào `runner` (thay các phần `work-driver` của CAS-D15 và CAS-D19), `MODEL_DIR` thành backlog row riêng (CAS-D22). Bước A đo ở chế độ báo cáo trước khi chặn và không refactor code (CAS-D23); bước B là `fgos authority check`, chưa xây (CAS-D24). Bốn chủ, mỗi việc một chủ, bỏ `decision-kinds.yaml`, thêm trường `decisions`, scope ADR là id component, bỏ vế decision kind khỏi CAS-D20 (CAS-D25, thay phần decision kind của CAS-D20). `architecture-map.md` và `component-boundary.md` là bản render có đầu viết tay ngắn, trường `summary` viết một lần lúc declare, render không viết văn (CAS-D26). Phần xoá decision kind (CAS-D25) và bố cục render các layering (CAS-D26 (2)) được viết ở đây như đã quyết, còn mã chạy do plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`; plan [261127-1247-component-authority-layerings](../../../plans/261127-1247-component-authority-layerings/plan.md) làm phần còn lại gồm trường `summary`.
 
 ### Cập nhật component qua cửa `declare` duy nhất
