@@ -427,7 +427,7 @@ function pushPassthrough(argv, args, skip = []) {
  */
 function secretaryRunArgv({ args, projectRoot, ports }) {
   if (args.unit !== undefined || args.units !== undefined) throw Object.assign(new Error('a secretary run is one unit built from a prompt'), { code: 'run-one-unit' });
-  exactKeys(args, ['prompt', 'writes', 'worktree', 'maxMinutes', 'tier', 'timeout', ...RUN_PASSTHROUGH_KEYS.filter((k) => k !== 'timeout')]);
+  exactKeys(args, ['prompt', 'writes', 'worktree', 'maxMinutes', 'tier', ...RUN_PASSTHROUGH_KEYS]);
   if (typeof args.prompt !== 'string' || args.prompt === '') throw badArgs('prompt must be a non-empty string');
   noDash('prompt', args.prompt);
   const ceilings = secretaryCeilings(projectRoot, ports);
@@ -470,7 +470,7 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   exactKeys(args, ['prompt', 'provider', 'capability', 'writes', 'worktree', ...RUN_PASSTHROUGH_KEYS]);
   if (personaOf(envelope) !== 'lead') throw roleErr('only a lead, the secretary or the supervisor runs');
   if (args.prompt === undefined) throw badArgs('prompt is required');
-  for (const key of ['prompt', 'provider', 'capability', 'worktree', ...RUN_PASSTHROUGH_KEYS]) {
+  for (const key of ['prompt', 'provider', 'capability', 'worktree']) {
     if (args[key] !== undefined && (typeof args[key] !== 'string' || args[key] === '')) throw badArgs(`${key} must be a non-empty string`);
     noDash(key, args[key]);
   }

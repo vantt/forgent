@@ -705,21 +705,49 @@ const BUILT_FRAMES: &[&str] = &[
     "metrics record",
 ];
 
-/// The flags the `run` frame carries; any other flag of the host verb is refused by name, never dropped.
-const RUN_FRAME_FLAGS: &[&str] = &[
-    "provider",
-    "capability",
-    "worktree",
-    "writes",
-    "sync",
-    "plan",
-    "phase",
-    "timeout",
-    "effort",
-];
+/// The flags each frame carries; any other flag of the host verb is refused by name, never dropped. `land` lists the
+/// three it refuses with its own text. A frame's positionals (a path, a plan, a persona) are not flags here: the
+/// host verb's same-named flag is refused.
+fn frame_flags(verb: &str) -> &'static [&'static str] {
+    match verb {
+        "land" => &[
+            "branch",
+            "paths",
+            "test",
+            "message",
+            "footprint",
+            "target",
+            "squash",
+        ],
+        "run" => &[
+            "provider",
+            "capability",
+            "worktree",
+            "writes",
+            "sync",
+            "plan",
+            "phase",
+            "timeout",
+            "effort",
+        ],
+        "worktree create" => &["branch", "base"],
+        "request result" => &["wait"],
+        "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
+        "release run" => &["rollback"],
+        "release check" => &["worktree"],
+        "supervisor widen" => &["phase", "path", "criterion"],
+        _ => &[],
+    }
+}
 
-/// The flags the `session stop` frame carries.
-const SESSION_STOP_FRAME_FLAGS: &[&str] = &["name", "reason", "wake-at", "plan", "phase"];
+/// The first flag of the call named `name`, written `--name` or `--name=value`.
+fn named_with_value(call: &Call, name: &str) -> bool {
+    let with_value = format!("{name}=");
+    call.flags_scope
+        .names_in_node_order()
+        .into_iter()
+        .any(|n| n == name || n.starts_with(&with_value))
+}
 
 /// The refusal of a flag a frame does not carry (the `flag_outside` door of every framed verb).
 fn not_forwarded(flag: &str) -> String {
@@ -865,6 +893,23 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     .collect(),
             ))
         };
+        if verb == "run" {
+            if let Some(flag) = ["override", "account"]
+                .iter()
+                .find(|f| named_with_value(&call, f))
+            {
+                return Err(format!(
+                    "flag-not-forwarded:--{flag}: --{flag} pins an executor or a login, which only the owner sets; the owner runs that argv from their own shell"
+                ));
+            }
+        }
+        // `--dir` aims a call at a project; the cage already fixes it, so a head naming one is refused, not dropped.
+        if named_with_value(&call, "dir") {
+            return Err(not_forwarded("dir"));
+        }
+        if let Some(flag) = call.flag_outside(frame_flags(verb)) {
+            return Err(not_forwarded(flag));
+        }
         match verb {
             "land" => {
                 if let Some(flag) = ["footprint", "target", "squash"]
@@ -894,16 +939,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 let [prompt] = words.as_slice() else {
                     return Err("bad-args: run takes one prompt".to_owned());
                 };
-                for flag in ["override", "account"] {
-                    if call.flags().flag(flag).is_some() {
-                        return Err(format!(
-                            "flag-not-forwarded:--{flag}: --{flag} pins an executor or a login, which only the owner sets; the owner runs that argv from their own shell"
-                        ));
-                    }
-                }
-                if let Some(flag) = call.flag_outside(RUN_FRAME_FLAGS) {
-                    return Err(not_forwarded(flag));
-                }
                 args.insert("prompt".to_owned(), json!(prompt));
                 for flag in [
                     "provider",
@@ -948,9 +983,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 let [persona] = words.as_slice() else {
                     return Err("bad-args: session stop takes one persona".to_owned());
                 };
-                if let Some(flag) = call.flag_outside(SESSION_STOP_FRAME_FLAGS) {
-                    return Err(not_forwarded(flag));
-                }
                 args.insert("persona".to_owned(), json!(persona));
                 text(&mut args, "name", "name")?;
                 text(&mut args, "reason", "reason")?;
@@ -965,9 +997,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                         "bad-args: release run takes no argument besides --rollback".to_owned()
                     );
                 }
-                if let Some(flag) = call.flag_outside(&["rollback"]) {
-                    return Err(format!("bad-args: release run takes no --{flag}"));
-                }
                 if call.flags().flag("rollback").is_some() {
                     args.insert("rollback".to_owned(), json!(true));
                 }
@@ -978,9 +1007,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     return Err(
                         "bad-args: release check takes no argument besides --worktree".to_owned(),
                     );
-                }
-                if let Some(flag) = call.flag_outside(&["worktree"]) {
-                    return Err(format!("bad-args: release check takes no --{flag}"));
                 }
                 if call.value("worktree")?.is_none() {
                     return Err("bad-args: release check needs --worktree <path>".to_owned());
@@ -999,7 +1025,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 let repeated =
                     fgos_host_runtime::cli_args::parse_args_repeating(&cli_args[1..], &["--path"])
                         .map_err(|e| format!("bad-args: {e:?}"))?;
-                let mut paths: Vec<String> = match repeated.flag("path") {
+                let paths: Vec<String> = match repeated.flag("path") {
                     None => Vec::new(),
                     Some(FlagValue::One(FlagScalar::Str(t))) => vec![t.clone()],
                     Some(FlagValue::Many(items)) => items
@@ -1016,7 +1042,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 .filter(|w| !w.is_empty())
                 .map(str::to_owned)
                 .collect();
-                paths.extend(list("paths")?.unwrap_or_default());
                 args.insert("paths".to_owned(), json!(paths));
                 if let Some(criterion) = call.value("criterion")? {
                     let number: u64 = criterion.parse().map_err(|_| {
@@ -1655,53 +1680,106 @@ mod confined_tests {
 
     #[test]
     fn every_flag_the_host_run_and_session_stop_verbs_accept_is_in_the_frame_or_refused_by_name() {
-        let walks: [(&[&str], &[&str], &[(&str, &str)]); 2] = [
-            (
-                &["run", "p"],
-                &[
-                    "account", "activity", "capability", "case", "effort", "input", "override",
-                    "param", "params", "pattern", "persona", "phase", "plan", "provider",
-                    "resume", "rigor", "route", "stance-options", "sync", "timeout", "unit",
-                    "verify", "worktree", "writes", "reason",
-                ],
-                &[],
-            ),
-            (
-                &["session", "stop", "lead"],
-                &["name", "reason", "role", "wake-at", "plan", "phase"],
-                &[("wake-at", "wakeAt")],
-            ),
-        ];
-        for (base, flags, renamed) in walks {
+        // The flags a host verb accepts, read from the data that registers it, never typed here: the native route
+        // table, or the command manifest for a verb the Node registry serves.
+        fn host_flags(frame: &str) -> Vec<String> {
+            let words: Vec<&str> = frame.split(' ').collect();
+            let routes = command_routes();
+            if let Some(route) = routes.get(words[0]) {
+                if route.route_kind == "native" {
+                    let found = match (&route.subcommand_flags, words.get(1)) {
+                        (Some(by_sub), Some(sub)) => by_sub.get(*sub),
+                        _ => route.accepted_flags.as_ref(),
+                    };
+                    return found.unwrap_or_else(|| panic!("{frame}: no flags")).clone();
+                }
+            }
+            let manifest: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../packages/host-runtime/contracts/command-manifest.json"
+            ))
+            .unwrap();
+            let command = manifest["commands"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == words[0])
+                .unwrap_or_else(|| panic!("{frame}: not in the manifest"));
+            let params = match words.get(1) {
+                Some(sub) => &command["subcommands"][*sub]["parameters"],
+                None => &command["parameters"],
+            };
+            params["properties"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{frame}: no parameters"))
+                .keys()
+                .cloned()
+                .collect()
+        }
+        let mut walked = 0;
+        for frame in BUILT_FRAMES {
+            let prefix: Vec<String> = frame.split(' ').map(str::to_owned).collect();
+            let base = argv_of(&prefix);
+            let baseline = confined(&base.iter().map(String::as_str).collect::<Vec<_>>())
+                .expect("a framed verb")
+                .unwrap_or_else(|e| panic!("{frame}: {e}"));
+            let mut flags = host_flags(frame);
+            flags.retain(|f| f != "help" && f != "json");
+            flags.push("dir".to_owned());
             for flag in flags {
-                let mut argv: Vec<&str> = base.to_vec();
-                let dashed = format!("--{flag}");
-                argv.push(&dashed);
-                argv.push("x");
-                match confined(&argv).expect("a framed verb") {
-                    Ok(call) => {
-                        let key = renamed
-                            .iter()
-                            .find(|(f, _)| f == flag)
-                            .map_or(*flag, |(_, k)| *k);
-                        assert!(
-                            call.args.get(key).is_some(),
-                            "{base:?} --{flag} was dropped without a word: {:?}",
+                for written in [
+                    vec![format!("--{flag}"), "x".to_owned()],
+                    vec![format!("--{flag}=x")],
+                ] {
+                    let mut argv: Vec<&str> = base.iter().map(String::as_str).collect();
+                    argv.extend(written.iter().map(String::as_str));
+                    match confined(&argv).expect("a framed verb") {
+                        Ok(call) => assert!(
+                            call.args != baseline.args,
+                            "{frame} {written:?} was dropped without a word: {:?}",
                             call.args
-                        );
+                        ),
+                        Err(refusal) => assert!(
+                            refusal.starts_with(&format!("flag-not-forwarded:--{flag}"))
+                                || refusal.contains(&format!("--{flag}")),
+                            "{frame} {written:?}: {refusal}"
+                        ),
                     }
-                    Err(refusal) => assert!(
-                        refusal.starts_with(&format!("flag-not-forwarded:--{flag}")),
-                        "{base:?} --{flag}: {refusal}"
-                    ),
+                    walked += 1;
                 }
             }
         }
+        assert!(walked > 50, "{walked}");
     }
 
     #[test]
-    fn a_run_from_a_head_that_pins_an_executor_or_login_is_refused_naming_the_flag_and_the_owner_path()
-    {
+    fn a_flag_is_refused_by_name_before_the_arity_of_the_call_is_read() {
+        let refusal = confined(&["session", "stop", "--role", "lead:X"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(
+            refusal.starts_with("flag-not-forwarded:--role"),
+            "{refusal}"
+        );
+        let refusal = confined(&["run", "--override", "x"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(
+            refusal.contains("--override") && refusal.contains("own shell"),
+            "{refusal}"
+        );
+        let refusal = confined(&["run", "p", "--account=x"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(refusal.contains("own shell"), "{refusal}");
+        let refusal = confined(&["supervisor", "done", "--x", "y"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(refusal.starts_with("flag-not-forwarded:--x"), "{refusal}");
+    }
+
+    #[test]
+    fn a_run_from_a_head_that_pins_an_executor_or_login_is_refused_naming_the_flag_and_the_owner_path(
+    ) {
         for flag in ["override", "account"] {
             let refusal = confined(&["run", "p", &format!("--{flag}"), "x", "--sync", "main"])
                 .expect("a framed verb")
@@ -1814,16 +1892,37 @@ mod confined_tests {
         );
         assert_eq!(
             built(&[
-                "session", "stop", "lead", "--name", "p-x", "--reason", "sleep", "--wake-at",
-                "2026-12-02T00:00:00Z", "--plan", "plans/p", "--phase", "01"
+                "session",
+                "stop",
+                "lead",
+                "--name",
+                "p-x",
+                "--reason",
+                "sleep",
+                "--wake-at",
+                "2026-12-02T00:00:00Z",
+                "--plan",
+                "plans/p",
+                "--phase",
+                "01"
             ])
             .args,
             json!({"persona": "lead", "name": "p-x", "reason": "sleep", "wakeAt": "2026-12-02T00:00:00Z", "plan": "plans/p", "phase": "01"})
         );
         assert_eq!(
             built(&[
-                "run", "do it", "--sync", "main", "--plan", "plans/p", "--phase", "2",
-                "--timeout", "30m", "--effort", "high"
+                "run",
+                "do it",
+                "--sync",
+                "main",
+                "--plan",
+                "plans/p",
+                "--phase",
+                "2",
+                "--timeout",
+                "30m",
+                "--effort",
+                "high"
             ])
             .args,
             json!({"prompt": "do it", "sync": "main", "plan": "plans/p", "phase": "2", "timeout": "30m", "effort": "high"})

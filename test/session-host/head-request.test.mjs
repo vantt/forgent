@@ -1185,12 +1185,18 @@ test('a secretary run keeps its ceilings for a timeout in minutes and carries pl
   assert.equal((await ask('run', { prompt: 'x', timeout: '5m', plan: 'plans/p', phase: '1', effort: 'low' }, 'v1', ports)).exit, 0);
   assert.deepEqual(ticketArgv(ticketFile('v1')), ['run', 'x', '--timeout', '5m', '--override', '{"tier":"standard"}', '--plan', 'plans/p', '--phase', '1', '--effort', 'low', '--json']);
   assert.equal((await ask('run', { prompt: 'x', timeout: '16m' }, 'v2', ports)).line.code, 'run-ceiling-exceeded');
-  assert.notEqual((await ask('run', { prompt: 'x', timeout: '90s' }, 'v3', ports)).exit, 0);
+  assert.equal((await ask('run', { prompt: 'x', timeout: '90s' }, 'v3', ports)).line.code, 'bad-args');
 });
 
 test('a session stop frame carries wakeAt, plan and phase to the stop door instead of refusing them as unknown keys', async (t) => {
   const { ask, ports } = stopCase(t);
   const reply = await ask('session stop', { persona: 'lead', name: 'proj-p', wakeAt: '2026-12-02T00:00:00Z', plan: 'plans/p', phase: '01' }, 's9', ports);
   assert.match(JSON.stringify(reply.line), /wake-at-invalid/);
+});
+
+test('a session stop with reason sleep carries wakeAt, plan and phase through to a stopped head', async (t) => {
+  const { ask, ports } = stopCase(t);
+  const reply = await ask('session stop', { persona: 'lead', name: 'proj-p', reason: 'sleep', wakeAt: '2099-01-01T00:00:00Z', plan: 'plans/p', phase: '01' }, 's10', ports);
+  assert.deepEqual(reply.line.data, { stopped: true });
 });
 
