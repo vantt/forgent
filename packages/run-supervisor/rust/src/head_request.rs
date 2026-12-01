@@ -2054,9 +2054,10 @@ impl HostRelease {
     /// goes to the run's log file, since a pipe whose reader is gone would end the child with SIGPIPE.
     ///
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
-    /// one sets it itself, so it never reads this machine's live state or reaches the supervisor) and with `TMPDIR`
-    /// at `<dir>/.fgos/runtime/tmp`, an ignored disk directory made here, so no check fills the shared `/tmp`.
-    /// Without it the argv runs from the project root with the inherited environment.
+    /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
+    /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
+    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/land/cargo-target` so every check shares the land
+    /// door's Cargo target. Without `dir` the argv runs from the project root with the inherited environment.
     fn recipe_command(
         &self,
         program: &str,
@@ -2081,13 +2082,19 @@ impl HostRelease {
         let mut cmd = Command::new(program);
         cmd.args(args).env_clear();
         if let Some(tmp) = &tmp {
+            let main = fgos_git::main_checkout_root(&self.cfg.cwd)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| self.cfg.cwd.clone());
+            let cargo_target = main.join(fgos_git::LAND_CARGO_TARGET);
             cmd.envs(
                 self.cfg
                     .env
                     .iter()
                     .filter(|(key, _)| !key.starts_with("FGOS_")),
             )
-            .env("TMPDIR", tmp);
+            .env("TMPDIR", tmp)
+            .env("CARGO_TARGET_DIR", cargo_target);
         } else {
             cmd.envs(self.cfg.env.iter());
         }
@@ -2463,19 +2470,35 @@ impl Mode0600 for std::fs::OpenOptions {
 /// the id the request's) and answers at once; a detached thread runs the release rule (`{rollback: true}` runs only
 /// the recipe's rollback) and rewrites the ticket `done` or `failed` with the outcome as its result.
 fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
-    let args = request.args.as_object();
-    let rollback = match args {
-        Some(map) if map.is_empty() => false,
-        Some(map) if map.len() == 1 && map.get("rollback").is_some_and(Value::is_boolean) => {
-            map["rollback"] == true
-        }
-        _ => {
-            return Outcome::Refused {
-                code: "bad-args",
-                detail: Some("args is {} or {rollback: boolean} and nothing else".to_string()),
-            }
-        }
+    let Some(map) = request.args.as_object() else {
+        return Outcome::Refused {
+            code: "bad-args",
+            detail: Some(
+                "args is {} or {rollback?: boolean, keepCheckout?: boolean} and nothing else"
+                    .to_string(),
+            ),
+        };
     };
+    if !map
+        .iter()
+        .all(|(k, v)| matches!(k.as_str(), "rollback" | "keepCheckout") && v.is_boolean())
+    {
+        return Outcome::Refused {
+            code: "bad-args",
+            detail: Some(
+                "args is {} or {rollback?: boolean, keepCheckout?: boolean} and nothing else"
+                    .to_string(),
+            ),
+        };
+    }
+    let rollback = map
+        .get("rollback")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let keep_checkout = map
+        .get("keepCheckout")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let name = match head_role_name(cfg) {
         Ok(name) => name,
         Err(refusal) => return refusal,
@@ -2534,7 +2557,7 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
     let spawned = std::thread::Builder::new()
         .name("release-run".to_string())
         .spawn(move || {
-            use fgos_session_host::release::{run, run_rollback};
+            use fgos_session_host::release::{run, run_rollback, RunOptions, RunReport};
             // Held for the whole run, the secretary's rollback included, and released before the ticket settles:
             // dropping the handle scans /proc for leftover holders and can be slow on a busy machine, so a reader
             // that sees the settled ticket must already find the release lock free to start the next release.
@@ -2545,13 +2568,16 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
             } else {
                 ports.take_gate()
             };
-            let outcome = match &gate {
+            let report = match &gate {
                 Err(_) => None,
-                Ok(_) if rollback => Some(run_rollback(&ports)),
-                Ok(_) => Some(run(&ports)),
+                Ok(_) if rollback => Some(RunReport {
+                    outcome: run_rollback(&ports),
+                    checkout: None,
+                }),
+                Ok(_) => Some(run(&ports, RunOptions { keep_checkout })),
             };
             drop(lock);
-            let Some(outcome) = outcome else {
+            let Some(report) = report else {
                 let (code, detail) = gate.err().expect("no outcome means no seat");
                 ticket["state"] = json!("failed");
                 ticket["endedAt"] = json!(utc_now_iso());
@@ -2563,19 +2589,20 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
                 return;
             };
             drop(gate);
-            ticket["state"] = json!(if outcome.is_answer() {
+            ticket["state"] = json!(if report.outcome.is_answer() {
                 "done"
             } else {
                 "failed"
             });
             ticket["endedAt"] = json!(utc_now_iso());
-            ticket["result"] = outcome.to_value();
-            if !outcome.is_answer() {
-                ticket["code"] = json!(outcome.code());
-                if let Some(detail) = outcome.to_value()["detail"].as_str() {
+            let result = report.to_value();
+            if !report.outcome.is_answer() {
+                ticket["code"] = json!(report.outcome.code());
+                if let Some(detail) = result["detail"].as_str() {
                     ticket["message"] = json!(loggable_detail(detail));
                 }
             }
+            ticket["result"] = result;
             if let Err(e) = write_ticket(&file, &ticket, false) {
                 (log.log)(&format!("head-request {id} release ticket: {e}"));
             }
@@ -2814,15 +2841,38 @@ fn registered_linked_worktree(root: &Path, asked: &str) -> Option<PathBuf> {
 /// else (the release rule, its record and its lock are not reached). Answers at once with a ticket; the detached
 /// thread rewrites it `done` with `{green, checks}` as its result, a red check being an answer, not a failure.
 fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
-    let worktree = match request.args.as_object() {
-        Some(map) if map.len() == 1 => map.get("worktree").and_then(Value::as_str),
-        _ => None,
-    };
-    let Some(worktree) = worktree else {
-        return Outcome::Refused {
-            code: "bad-args",
-            detail: Some("args is {worktree: absolute path} and nothing else".to_string()),
-        };
+    let (worktree, keep_checkout) = match request.args.as_object() {
+        Some(map)
+            if map.keys().all(|k| k == "worktree" || k == "keepCheckout")
+                && map.get("keepCheckout").is_none_or(Value::is_boolean) =>
+        {
+            match map.get("worktree").and_then(Value::as_str) {
+                Some(worktree) => (
+                    worktree,
+                    map.get("keepCheckout")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                ),
+                None => {
+                    return Outcome::Refused {
+                        code: "bad-args",
+                        detail: Some(
+                            "args is {worktree: absolute path, keepCheckout?: boolean} and nothing else"
+                                .to_string(),
+                        ),
+                    };
+                }
+            }
+        }
+        _ => {
+            return Outcome::Refused {
+                code: "bad-args",
+                detail: Some(
+                    "args is {worktree: absolute path, keepCheckout?: boolean} and nothing else"
+                        .to_string(),
+                ),
+            };
+        }
     };
     let name = match head_role_name(cfg) {
         Ok(name) => name,
@@ -2892,7 +2942,11 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     return;
                 }
             };
-            let checked = fgos_session_host::release::run_checks_in(&ports, &worktree);
+            let checked = fgos_session_host::release::run_checks_in(
+                &ports,
+                &worktree,
+                fgos_session_host::release::RunOptions { keep_checkout },
+            );
             drop(gate);
             match checked {
                 Ok(report) => {
