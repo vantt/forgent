@@ -1,6 +1,6 @@
 # Layering Measurement After Phase 6
 
-Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`. Phase 5 counts come from `measure-layerings.md`. The `count after` column is left for the lead to fill from that run (this sandbox cannot run the test; the same rule functions were run over the model through `fgos authority model --json`, and every row below measured 0 except `domain-scope`, see its section).
+Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`. Phase 5 counts come from `measure-layerings.md`. The `count after` column is left for the lead to fill from that run (this sandbox cannot run the test). Violations that came back in the second round, because a file no longer stands at `entry` where it does not belong, are expected and stay in report mode.
 
 ## Counts by layering and rule
 
@@ -15,7 +15,7 @@ Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`. P
 | `domain-scope` | `isolation` | as declared | 1 | |
 | model coverage | unowned files | as declared | 480 | |
 
-Hexagon exception lines: 114 new `hexagon:` lines on exception entries (91 before, 205 after), under the 150 stop line. 59 of the 166 file or directory entries listed below were already in the model (their value changed); the other 107 are new entries.
+Hexagon exception lines: 19 net new `hexagon:` lines on exception entries (91 before phase 6, 110 after). Every file carries the value that describes what it does, per the value meanings in `layers.yaml`; a file whose value is the same as its component default carries no exception line.
 
 ## How resolved: `hexagon`
 
@@ -27,51 +27,59 @@ Hexagon exception lines: 114 new `hexagon:` lines on exception entries (91 befor
 | `domain-components`, `coding-domain`, `group-thinking` | component default `domain` to `use-case`: the rows hold workflows and doctrine that call kernel and infra, not pure rules |
 | `git`, `holder-lock`, `process`, `herdr-transport` | already `infra` as declared; the measured as-declared count only dropped for `durable-file` and the three domain rows (238 to 229, 483 to 479) |
 
-### Named exceptions (real violations)
+`group-thinking` and `domain-registry-loader` stay as they are (owner question pending).
 
-A file that imports both inner logic and infra adapters directly, with no port between them, can only stand at `entry` (the one place that wires adapters); a kernel, domain or use-case file that does I/O or is imported by adapters stands at `infra`. Each exception line carries a reason; components that mix roles and are not split name a backlog row to be opened (listed in the summary of phase 6 and in the phase 9 input below). Directory lines cover every file under them.
+### Named exceptions
 
-| Component | Lines | New | Changed existing | Paths (value) |
-|---|---:|---:|---:|---|
-| `event-store` | 27 | 22 | 5 | `packages/event-store/rust/src/append.rs` (entry), `packages/event-store/rust/src/checkpoint.rs` (entry), `packages/event-store/rust/src/cursor.rs` (entry), `packages/event-store/rust/src/diagnostics.rs` (entry), `packages/event-store/rust/src/export.rs` (entry), `packages/event-store/rust/src/fence.rs` (entry), `packages/event-store/rust/src/fsio.rs` (entry), `packages/event-store/rust/src/legacy_import.rs` (entry), `packages/event-store/rust/src/lib.rs` (entry), `packages/event-store/rust/src/lifecycle.rs` (entry), `packages/event-store/rust/src/locks.rs` (entry), `packages/event-store/rust/src/open_read.rs` (entry), `packages/event-store/rust/src/order.rs` (entry), `packages/event-store/rust/src/promote.rs` (entry), `packages/event-store/rust/src/publish.rs` (entry), `packages/event-store/rust/src/read.rs` (entry), `packages/event-store/rust/src/receipt.rs` (entry), `packages/event-store/rust/src/reconcile.rs` (entry), `packages/event-store/rust/src/refs.rs` (entry), `packages/event-store/rust/src/refspec.rs` (entry), `packages/event-store/rust/src/rotate.rs` (entry), `packages/event-store/rust/src/seal.rs` (entry), `packages/event-store/rust/src/sync.rs` (entry), `packages/event-store/rust/src/walk.rs` (entry), `src/event-store/config.mjs` (infra), `src/event-store/consumers.mjs` (infra), `src/event-store/seal-coalescing.mjs` (infra) |
-| `work-state` | 27 | 13 | 14 | `src/intake/classify.mjs` (entry), `src/intake/discovery.mjs` (entry), `src/intake/plan.mjs` (entry), `src/state/cleanup-harness.mjs` (entry), `src/state/cleanup-pool.mjs` (entry), `src/state/cursor.mjs` (entry), `src/state/dep-graph.mjs` (entry), `src/state/discover-pool.mjs` (entry), `src/state/domain-registry.mjs` (entry), `src/state/drift-status.mjs` (entry), `src/state/frontier.mjs` (entry), `src/state/gate-bypass.mjs` (entry), `src/state/graph-adapter.mjs` (entry), `src/state/graph-harness.mjs` (entry), `src/state/graph-metrics.mjs` (entry), `src/state/handoff.mjs` (entry), `src/state/impact.mjs` (entry), `src/state/plan-pool.mjs` (entry), `src/state/porting-store.mjs` (entry), `src/state/replay.mjs` (entry), `src/state/runtime-coordination.mjs` (entry), `src/state/status-fsm.mjs` (entry), `src/state/step-fsm.mjs` (entry), `src/state/store.mjs` (entry), `src/state/work-event-store.mjs` (entry), `src/state/work.mjs` (entry), `packages/work-state/rust/src/lib.rs` (entry) |
-| `runner` | 22 | 14 | 8 | `src/runner/agent-definitions.mjs` (entry), `src/runner/agent-roster.mjs` (entry), `src/runner/attestation-guard.mjs` (entry), `src/runner/claim-liveness.mjs` (entry), `src/runner/claim-port.mjs` (entry), `src/runner/fanout-batch.mjs` (entry), `src/runner/goal-check.mjs` (infra), `src/runner/iron-law-gate.mjs` (entry), `src/runner/loop.mjs` (entry), `src/runner/main-checkout-activity.mjs` (infra), `src/runner/main-checkout-reset-guard.mjs` (entry), `src/runner/merge.mjs` (entry), `src/runner/operation-choice.mjs` (entry), `src/runner/promote-engine.mjs` (entry), `src/runner/promote-preflight.mjs` (infra), `src/runner/prompt-templates.mjs` (entry), `src/runner/repo-locks.mjs` (infra), `src/runner/root-affinity.mjs` (entry), `src/runner/stray-writes.mjs` (infra), `src/runner/work-compat.mjs` (entry), `src/runner/work-dispatch.mjs` (entry), `src/runner/worker-log.mjs` (infra) |
-| `identity` | 15 | 14 | 1 | `packages/identity/rust/src/attempt.rs` (entry), `packages/identity/rust/src/current.rs` (entry), `packages/identity/rust/src/directory.rs` (entry), `packages/identity/rust/src/lib.rs` (entry), `packages/identity/rust/src/machine.rs` (entry), `packages/identity/rust/src/mint.rs` (entry), `packages/identity/rust/src/pins.rs` (entry), `packages/identity/rust/src/project.rs` (entry), `packages/identity/rust/src/provider.rs` (entry), `packages/identity/rust/src/refusal.rs` (entry), `packages/identity/rust/src/resolve.rs` (entry), `packages/identity/rust/src/session.rs` (entry), `packages/identity/rust/src/shared.rs` (entry), `packages/identity/rust/src/signing.rs` (entry), `src/identity/directory-store.mjs` (infra) |
-| `platform-foundations` | 13 | 12 | 1 | `src/util/capped-jsonl-log.mjs` (infra), `src/util/domain-compile.mjs` (entry), `src/util/fgos-file-registry.mjs` (infra), `src/util/git-paths.mjs` (infra), `src/util/host-bin-path.mjs` (infra), `src/util/identity-mint.mjs` (infra), `src/util/payload-root.mjs` (infra), `src/util/refuse-symlink.mjs` (infra), `src/util/session-identity.mjs` (infra), `src/util/spawn-detached-fgos.mjs` (infra), `src/util/store-error.mjs` (infra), `src/util/unique-tmp-tag.mjs` (infra), `src/util/yaml.mjs` (infra) |
-| `workflow` | 12 | 4 | 8 | `src/workflow/admission-peer.mjs` (infra), `src/workflow/case-start.mjs` (entry), `src/workflow/case-verbs.mjs` (entry), `src/workflow/checked.mjs` (entry), `src/workflow/definition.mjs` (entry), `src/workflow/guide-schema.mjs` (infra), `src/workflow/index.mjs` (entry), `src/workflow/loader.mjs` (entry), `src/workflow/propose.mjs` (entry), `src/workflow/runner.mjs` (entry), `src/workflow/seats.mjs` (entry), `src/workflow/units-source.mjs` (entry) |
-| `packaging-distribution` | 8 | 2 | 6 | `packages/distribution/rust/src/lib.rs` (entry), `src/setup/blind-steps-proven-pools.mjs` (entry), `src/setup/checks.mjs` (entry), `src/setup/doctor-bridge.mjs` (entry), `src/setup/registrations.mjs` (entry), `src/setup/seat-binding-checks.mjs` (entry), `src/setup/skill-wrappers.mjs` (entry), `src/setup/workflow-catalog-reader.mjs` (entry) |
-| `session-host` | 6 | 1 | 5 | `src/session-host/head-grants.mjs` (infra), `src/session-host/head-list.mjs` (entry), `src/session-host/head-request.mjs` (entry), `src/session-host/head-start.mjs` (entry), `src/session-host/head-stop.mjs` (entry), `packages/session-host/rust/src/lib.rs` (entry) |
-| `host-surface` | 5 | 2 | 3 | `src/cli/verb-exit.mjs` (infra), `src/verbs/events/context.mjs` (infra), `src/verbs/events/rebuild.mjs` (entry), `src/verbs/merge/` (entry), `src/verbs/state/` (entry) |
-| `learning-docs-registry` | 4 | 1 | 3 | `src/report/decision-index.mjs` (entry), `src/report/enduser-index-generate.mjs` (entry), `src/report/knowledge-lints.mjs` (entry), `src/report/knowledge-projection.mjs` (infra) |
-| `execution-core` | 3 | 3 | 0 | `packages/execution/engine/src/lib.rs` (entry), `packages/execution/rust/src/lib.rs` (entry), `packages/execution/checkout/src/lib.rs` (entry) |
-| `supervision` | 3 | 1 | 2 | `packages/supervision/rust/src/lib.rs` (entry), `packages/supervision/rust/src/notify.rs` (entry), `packages/supervision/rust/src/watcher.rs` (entry) |
-| `config` | 2 | 2 | 0 | `packages/config/rust/src/lib.rs` (entry), `src/config/facade.mjs` (infra) |
-| `git` | 2 | 2 | 0 | `packages/git/node-addon/src/lib.rs` (entry), `packages/git/rust/src/lib.rs` (entry) |
-| `holder-lock` | 2 | 1 | 1 | `packages/holder-lock/rust/src/lib.rs` (entry), `src/holder-lock/hot-guard.mjs` (infra) |
-| `agent-context-engine` | 1 | 1 | 0 | `packages/agent-context-engine/rust/src/lib.rs` (entry) |
-| `agent-mailbox` | 1 | 1 | 0 | `packages/mailbox/rust/store/src/lib.rs` (entry) |
-| `agent-start-context` | 1 | 1 | 0 | `packages/agent-start-context/rust/src/lib.rs` (entry) |
-| `coding-domain` | 1 | 1 | 0 | `domains/coding/harness/enrich-and-validate-contract.mjs` (entry) |
-| `component-authority` | 1 | 1 | 0 | `packages/component-authority/rust/src/lib.rs` (entry) |
-| `herdr-transport` | 1 | 1 | 0 | `packages/herdr-fgos-common/rust/src/lib.rs` (entry) |
-| `observe` | 1 | 1 | 0 | `packages/observe/rust/src/lib.rs` (entry) |
-| `process` | 1 | 0 | 1 | `src/native/door.mjs` (infra) |
-| `questions` | 1 | 1 | 0 | `packages/questions/rust/src/lib.rs` (entry) |
-| `run-result` | 1 | 1 | 0 | `packages/run-result/rust/src/lib.rs` (entry) |
-| `run-supervisor` | 1 | 1 | 0 | `packages/run-supervisor/rust/src/lib.rs` (entry) |
-| `seat-binding` | 1 | 1 | 0 | `packages/seat-binding/rust/src/lib.rs` (entry) |
-| `session-rotation` | 1 | 0 | 1 | `src/session-rotation/rotate.mjs` (entry) |
-| `terminal-control` | 1 | 1 | 0 | `packages/terminal-control/rust/src/lib.rs` (entry) |
-| `write-scope` | 1 | 1 | 0 | `packages/write-scope/src/lib.rs` (infra) |
+A file that does I/O, process or native-addon work directly, while its component default is a rule layer, stands at `infra`; the specific reason on each line says what the file does. Files that are pure logic or application sequences carry the value they had before phase 6 (their component default, or their old exception value), so the rules still read them; the violations this brings back stay in report mode. Only a real boundary file stands at `entry`.
 
-Components whose reason says they mix roles and are not split (a backlog row is to be opened for each): `agent-context-engine`, `agent-mailbox`, `agent-start-context`, `coding-domain`, `component-authority`, `config`, `event-store`, `execution-core`, `git`, `herdr-transport`, `holder-lock`, `host-surface`, `identity`, `learning-docs-registry`, `observe`, `packaging-distribution`, `process`, `questions`, `run-result`, `run-supervisor`, `runner`, `seat-binding`, `session-host`, `session-rotation`, `supervision`, `terminal-control`, `work-state`, `workflow`, `write-scope`, and `platform-foundations` (one row to split `src/util/` by role).
+Files kept at `entry`:
+
+| File | Why |
+|---|---|
+| `packages/git/node-addon/src/lib.rs` | napi-rs module root: the boundary where Node calls enter native code (git component; the addon mixes roles in the git package, backlog row opened at the plan's close) |
+| `src/cli/`, `src/verbs/` (the `host-surface` default, no exception line) | CLI entry points and verb handlers; `src/verbs/merge/`, `src/verbs/state/` and `src/verbs/events/rebuild.mjs` lose their exception lines and take this default |
+
+Every other file labelled `entry` in the first round of phase 6 (about 100 files: the event-store, identity, work-state, runner, workflow, util, setup and report files and every Rust crate root except the addon) lost that exception. Where the file had an exception before phase 6 it is back at that value; otherwise it falls to the component default.
+
+Exception lines that differ from the state before phase 6 (value in brackets):
+
+| Component | Paths |
+|---|---|
+| `event-store` | `src/event-store/config.mjs` (infra), `src/event-store/consumers.mjs` (infra), `src/event-store/seal-coalescing.mjs` (infra) |
+| `runner` | `src/runner/goal-check.mjs` (infra), `src/runner/main-checkout-activity.mjs` (infra), `src/runner/promote-preflight.mjs` (infra), `src/runner/repo-locks.mjs` (infra), `src/runner/stray-writes.mjs` (infra), `src/runner/worker-log.mjs` (infra); `src/runner/operation-choice.mjs` is back to ring `router` with no hexagon line, `src/runner/loop.mjs`, `agent-definitions.mjs` and `work-dispatch.mjs` carry no hexagon line; `src/runner/rigor.mjs` stays at kernel (owner question pending) |
+| `platform-foundations` | `src/util/capped-jsonl-log.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `yaml.mjs` (all infra: each does file, process or native-door work); `fgos-file-registry.mjs`, `git-paths.mjs`, `store-error.mjs`, `unique-tmp-tag.mjs` import no adapter and carry no exception |
+| `host-surface` | `src/cli/verb-exit.mjs` (infra), `src/verbs/events/context.mjs` (infra) |
+| `config` | `src/config/facade.mjs` (infra) |
+| `identity` | `src/identity/directory-store.mjs` (infra) |
+| `holder-lock` | `src/holder-lock/hot-guard.mjs` (infra, was kernel) |
+| `process` | `src/native/door.mjs` (infra, was kernel) |
+| `session-host` | `src/session-host/head-grants.mjs` (infra, was kernel) |
+| `workflow` | `src/workflow/admission-peer.mjs` (infra, was use-case) |
+| `git` | `packages/git/node-addon/src/lib.rs` (entry) |
+
+`src/workflow/guide-schema.mjs` (imports nothing) and `src/workflow/definition.mjs` (pure validator) are kernel, as before phase 6. `packages/write-scope/src/lib.rs` imports only the standard library and carries no exception. `src/report/knowledge-projection.mjs` is a pure projection and carries no exception.
+
+Components whose exception reason says they mix roles and are not split (a backlog row is opened at the plan's close for each): `config`, `git`, `herdr-transport`, `host-surface`, `identity`, `session-host`, `session-rotation`, `workflow`.
+
+### Ports declared
+
+Five port contracts in `contracts.yaml` now carry `port: {kind, implementers}`, read from each contract's own files:
+
+| Contract | Kind | Implementers | Basis |
+|---|---|---|---|
+| `git/ports.v1` | driving | `git` | typed ports of the git spec, called by consumers and implemented by the git crate and its addon |
+| `holder-lock/holder-lock.port.v1` | driving | `holder-lock` | OS-neutral lock port; callers see the operations and the driver lives in the crate |
+| `process/containment.port.v1` | driving | `containment-port` | the run supervisor calls the port; one driver per platform behind it |
+| `session-host/host-port.v1` | driven | `terminal-control` | the contract names the terminal adapter (Terminal Control) as its only adapter |
+| `terminal-control/terminal-control.port.v1` | driven | `herdr-transport` | herdr is the pane multiplexer driver behind the port |
 
 ## How resolved: `stack`
 
 | Group | Edges | How resolved |
 |---|---:|---|
 | `host-runtime` (T3-event) imported by `config`, `convention`, `holder-lock`, `identity`, `terminal-control` crates (T1/T2) | 5 | model fix: `host-runtime` stack `T3-event` to `T0-native` (it is a leaf the lower crates already depend on) |
-| `config` and `identity` crate roots call the `git` crate (T2) | 2 | named exceptions `packages/config/rust/src/lib.rs`, `packages/identity/rust/src/lib.rs` stack `T2-workspace` |
+| `config` and `identity` crate roots call the `git` crate (T2) | 2 | named exceptions `packages/config/rust/src/lib.rs`, `packages/identity/rust/src/lib.rs` stack `T2-workspace` (stack only, no hexagon line) |
 | `herdr-transport` crate root calls `config`, now T2 | 1 (follow-on) | named exception `packages/herdr-fgos-common/rust/src/lib.rs` stack `T2-workspace` |
 | `git/node-addon` imports event-store, agent-protocol, run-supervisor, run-result, execution crates | 5 | named exception `packages/git/node-addon/` stack `T5-execution` (the addon mixes tiers in the git package; backlog row to move it out) |
 | `domains/coding/harness/enrich-and-validate-contract.mjs` (T7) imports `src/state/domain-registry.mjs` (T8) | 1 | named exception `src/state/domain-registry.mjs` stack `T7-domain` under `work-state`, as the `domain-registry-loader` row says |
@@ -82,7 +90,7 @@ Components whose reason says they mix roles and are not split (a backlog row is 
 |---|---:|---|
 | `packaging-distribution` (`src/setup/`, 22) and `learning-docs-registry` (`src/report/`, 4) at `none` calling every ring | 26 | model fix: ring `none` to `surface` (these are T9-surface rows, which also clears the `sameAs` disagreement) |
 | Helpers called from every ring: `runner/paths.mjs`, `capability-config.mjs`, `worktree.mjs`, `agent-definitions.mjs`, `rigor.mjs`, `state/domain-registry.mjs`, `state/knowledge-registry.mjs`, `cli/exit-codes.mjs`, `report/knowledge-resolver.mjs`, `workflow/definition.mjs`, `workflow/steps.mjs`, `workflow/guide-schema.mjs`, `dispatch/run-timeout.mjs`, `dispatch/runner-config-error.mjs`, `execution/outcome.mjs`, `execution/legacy-seat-read.mjs` | 14 | model fixes recorded as ring `none` exceptions (they play no orchestration role) |
-| `runner/operation-choice.mjs` (router) calls the launcher `work-dispatch` | 6 | named exception: ring `launcher` (router and launcher roles mixed; backlog row to separate them) |
+| `runner/operation-choice.mjs` (router) calls the launcher `work-dispatch` | 6 | not resolved in the model: the file stays at ring `router`, as its reason says it routes work; the violation is a real router-to-launcher edge and stays in report mode |
 | `session-host/head-start.mjs`, `head-list.mjs`, `head-request.mjs`, `head-stop.mjs` and `session-rotation/rotate.mjs` at `none` or `dispatcher` calling launcher and dispatcher files | 6 | named exceptions: ring `launcher` on those files |
 | `git/node-addon` at `none` calls the execution crate | 1 | named exception `packages/git/node-addon/` ring `dispatcher` |
 
@@ -112,21 +120,21 @@ Components whose reason says they mix roles and are not split (a backlog row is 
 | `packages/terminal-control/` | 5 | `terminal-control` | path `packages/terminal-control/` added |
 | `packages/work-state/` | 8 | `work-state` | path `packages/work-state/` added |
 
-The new crate roots this exposed (`packages/execution/checkout`, `packages/session-host/rust`, `packages/work-state/rust`) each call adapter crates directly and are `entry` exceptions under `hexagon` above.
+The crate roots this exposed (`packages/execution/checkout`, `packages/session-host/rust`, `packages/work-state/rust`) take their component defaults; the calls they make into adapter crates are violations that stay in report mode.
 
 ## `sameAs` disagreements (nine rows)
 
 | Component | Was | Now |
 |---|---|---|
 | `packaging-distribution`, `learning-docs-registry` | stack T9-surface, ring none | ring `surface` |
-| `documentation`, `document-identity`, `write-door` | stack T9-surface, ring none | stack `T1-identity` (documents and ids, not a surface) |
-| `domain-registry-loader`, `group-thinking` | stack T7-domain, domain-scope core | stack `T6-workflow` |
+| `documentation`, `document-identity`, `write-door` | stack T9-surface, ring none | stack `T8-delivery`, one documentation tier for all three (as `enduser-docs-*` already are) |
+| `domain-registry-loader`, `group-thinking` | stack T7-domain, domain-scope core | stack `T6-workflow` (owner question pending, left as is) |
 | `enduser-docs-authoring`, `enduser-docs-index` | stack T7-domain, domain-scope core | stack `T8-delivery` |
 
 `every_component_agrees_on_every_same_as_pair` in `packages/component-authority/rust/tests/model_checks.rs` now fails on any disagreement.
 
 ## For the phase 9 backlog rows
 
-- Split `src/util/` by role: the per-file exceptions under `platform-foundations` (`src/util/capped-jsonl-log.mjs`, `fgos-file-registry.mjs`, `git-paths.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `store-error.mjs`, `unique-tmp-tag.mjs`, `yaml.mjs`, `domain-compile.mjs`) are the list.
-- One row per mixed-role component named above (wiring separated from logic), and one to move `packages/git/node-addon/` out of the git package.
-- Hexagon ports: no contract in `contracts.yaml` names a code file an infra adapter implements, so none could carry a `port` that clears a measured edge; the port declarations stay open.
+- Split `src/util/` by role: the per-file infra exceptions under `platform-foundations` (`src/util/capped-jsonl-log.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `yaml.mjs`, `domain-compile.mjs`) are the list.
+- One row per mixed-role component named above (`config`, `git`, `herdr-transport`, `host-surface`, `identity`, `session-host`, `session-rotation`, `workflow`), and one to move `packages/git/node-addon/` out of the git package.
+- Hexagon ports: the five port contracts above now declare `port: {kind, implementers}`; no contract names a code file an infra adapter implements beyond them, so the remaining port-wiring edges stay open.

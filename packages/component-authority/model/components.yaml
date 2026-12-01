@@ -13,10 +13,7 @@
   paths:
     - packages/component-authority/
     - docs/platform/component-authority/
-  exceptions:
-    - path: packages/component-authority/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; component-authority mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - "who owns what: components, subcomponents, decision kinds, doors, contract index, file-to-component mappings"
     - single structural model at packages/component-authority/model/
@@ -46,29 +43,23 @@
     - packages/distribution/
   exceptions:
     - path: src/setup/blind-steps-proven-pools.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "doctor check that explains the seat binding of every blind workflow unit against the proven provider pairs; it sequences the Seat Binding door and the workflow catalog, so it is a use case"
     - path: src/setup/workflow-catalog-reader.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "doctor-side reader of the workflow catalog; it sequences the Workflow loader and main-checkout path resolution for the checks, so it is a use case"
     - path: src/setup/seat-binding-checks.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "doctor row seat-binding-dry-bind; it drives the Seat Binding client and the workflow catalog to dry-bind every unit, so it is a use case"
     - path: src/setup/checks.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "thin re-export shim of the doctor check registry kept for existing importers; it does no adapter work and stands with registrations.mjs as a use case"
     - path: src/setup/doctor-bridge.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "the one script the Rust host starts to run the doctor rows Node still owns; it sequences check bodies and reports their results, so it is a use case behind the host door"
     - path: src/setup/registrations.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/distribution/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/setup/skill-wrappers.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; packaging-distribution mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "the doctor check and fix registry; it sequences the registered check and fix bodies for doctor, so it is a use case"
   owns:
     - "packaging, release artifacts, and distribution"
     - doctor readiness registry and check execution
@@ -105,7 +96,7 @@
   exceptions:
     - path: src/cli/command-registry.mjs
       hexagon: kernel
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the single source of truth for the CLI's machine-readable verb manifest; plain data that every CLI layer reads"
     - path: src/cli/exit-codes.mjs
       hexagon: kernel
       stack: T0-native
@@ -113,29 +104,20 @@
       reason: "table of exit-code constants; it plays no orchestration role, so it sits at none and every ring may read it"
     - path: src/cli/flag-check.mjs
       hexagon: kernel
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "rejects a flag the command registry does not declare for the verb being run; pure data in, message out"
     - path: src/cli/parse-args.mjs
       hexagon: kernel
       stack: T0-native
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the CLI's argv parser; it has no dependency, so it sits at the native tier with the kernel"
     - path: src/cli/verb-exit.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; host-surface mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
-    - path: src/verbs/merge/
-      hexagon: entry
-      reason: "these files import both inner logic and infra adapters directly with no port between them, so they stand at entry, the one place that wires adapters; host-surface mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/verbs/state/
-      hexagon: entry
-      reason: "these files import both inner logic and infra adapters directly with no port between them, so they stand at entry, the one place that wires adapters; host-surface mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "the exit code a verb's own result asks for; it reads Execution's outcome table through the native execution door, so it reaches an infra adapter; host-surface mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/verbs/events/
       hexagon: use-case
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the events verbs sequence event-store reads and rebuilds for the CLI, so they are use cases rather than entry points"
     - path: src/verbs/events/context.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; host-surface mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
-    - path: src/verbs/events/rebuild.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; host-surface mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "builds the events verbs' context from the event-store facts, config and prepared store, so it reaches the event-store adapter directly; host-surface mixes roles here and is not split: a backlog row is opened at the plan's close"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -170,12 +152,11 @@
     - packages/config/
   exceptions:
     - path: packages/config/rust/src/lib.rs
-      hexagon: entry
       stack: T2-workspace
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; config mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "the config crate root calls the git crate for its host provider, which is a workspace-tier capability, so its stack is T2-workspace; config mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/config/facade.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; config mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "the Node facade over the native config namespace: the one module that reads or writes a config file from Node, each function one door call plus marshalling, so it is an infra adapter"
   owns:
     - "configuration files, schemas, and effective config snapshot"
     - config facade src/config/facade.mjs
@@ -204,7 +185,7 @@
   exceptions:
     - path: src/convention/convention-client.mjs
       hexagon: infra
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "client of the host binary's convention door; it starts the host binary through host-bin, so it is an infra adapter"
   owns:
     - artifact placement rules
     - path conventions and slugs
@@ -231,19 +212,19 @@
     - packages/event-store/
   exceptions:
     - path: packages/event-store/rust/src/fsio.rs
-      hexagon: entry
+      hexagon: infra
       reason: file I/O adapter for durable event store reads and writes
     - path: packages/event-store/rust/src/refs.rs
-      hexagon: entry
+      hexagon: infra
       reason: git refs adapter for sealing and reading refs/fgos/*
     - path: packages/event-store/rust/src/publish.rs
-      hexagon: entry
+      hexagon: infra
       reason: git publication adapter pushing event refs to remotes
     - path: packages/event-store/rust/src/sync.rs
-      hexagon: entry
+      hexagon: infra
       reason: git fetch and mirror sync adapter for event streams
     - path: packages/event-store/rust/src/locks.rs
-      hexagon: entry
+      hexagon: infra
       reason: filesystem lock adapter protecting event stream appends
     - path: src/event-store/native.mjs
       hexagon: infra
@@ -254,72 +235,15 @@
     - path: src/event-store/index.mjs
       hexagon: infra
       reason: re-exports native.mjs event-store adapter for JS callers
-    - path: packages/event-store/rust/src/append.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/checkpoint.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/cursor.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/diagnostics.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/export.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/fence.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/legacy_import.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/lifecycle.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/open_read.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/order.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/promote.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/read.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/receipt.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/reconcile.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/refspec.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/rotate.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/seal.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/event-store/rust/src/walk.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; event-store mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
     - path: src/event-store/config.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; event-store mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "reads and validates the Event Store config section through the config facade, which calls the native config namespace, so it reaches an infra adapter"
     - path: src/event-store/consumers.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; event-store mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "loads the consumer registry data from files under the payload root, so it reads the filesystem directly"
     - path: src/event-store/seal-coalescing.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; event-store mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "seal policy of a writer: records pending seals and hands them to one short detached child process, so it spawns processes directly"
   owns:
     - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
@@ -347,14 +271,11 @@
   exceptions:
     - path: packages/git/node-addon/src/lib.rs
       hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; git mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/git/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; git mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "napi-rs module root that exposes the native crates to Node callers; it is the boundary file where Node calls enter native code, so it is an entry point"
     - path: packages/git/node-addon/
       orchestration-ring: dispatcher
       stack: T5-execution
-      reason: "the native addon bundles the execution crate with the git crates, so it calls a dispatcher; the addon mixes roles in the git package and is not split: a backlog row is to be opened to move it out"
+      reason: "the native addon bundles the execution crate with the git crates, so it calls a dispatcher; the addon mixes roles in the git package and is not split: a backlog row is opened at the plan's close to move it out"
   owns:
     - git repository operations
     - worktree allocation and removal
@@ -382,10 +303,7 @@
   exceptions:
     - path: src/holder-lock/hot-guard.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; holder-lock mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
-    - path: packages/holder-lock/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; holder-lock mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "shared critical-section depth and child-process guard; it wraps the child_process module to stop spawns inside a critical section, so it reaches the process adapter"
   owns:
     - kernel locks and lock scopes
     - main checkout mutex
@@ -415,54 +333,17 @@
       hexagon: infra
       reason: reads OS process tree via /proc and ps to resolve caller ancestry
     - path: packages/identity/rust/src/machine.rs
-      hexagon: entry
+      hexagon: infra
       reason: reads and persists host machine identity files and signing keys
     - path: packages/identity/rust/src/cli_dirs.rs
       hexagon: infra
       reason: resolves OS and CLI data and state directories for identity storage
-    - path: packages/identity/rust/src/attempt.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/current.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/directory.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
     - path: packages/identity/rust/src/lib.rs
-      hexagon: entry
       stack: T2-workspace
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/mint.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/pins.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/project.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/provider.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/refusal.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/resolve.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/session.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/shared.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/identity/rust/src/signing.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; identity mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "the identity crate root builds the directory feature on the git crate, which is a workspace-tier capability, so its stack is T2-workspace; identity mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/identity/directory-store.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; identity mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "the identity consumer of the Event Store: the shared directory of other machines' sessions, read and cached on disk; its fold and signature check belong to the Rust crate, so this file is the filesystem and event-store adapter"
   owns:
     - writer identity minting and verification
     - machine and project id minting
@@ -488,10 +369,7 @@
     - src/observe/
     - packages/observe/rust/
     - packages/observe/
-  exceptions:
-    - path: packages/observe/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; observe mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - friction repository and metrics collection
     - case lifecycle journals and telemetry
@@ -526,10 +404,7 @@
     - src/run-supervisor/
     - packages/run-supervisor/rust/
     - packages/run-supervisor/
-  exceptions:
-    - path: packages/run-supervisor/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; run-supervisor mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - attempt supervision and receipts
     - adopt door and cleanup
@@ -556,10 +431,7 @@
     - src/seat-binding/
     - packages/seat-binding/rust/
     - packages/seat-binding/
-  exceptions:
-    - path: packages/seat-binding/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; seat-binding mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - seat ranking and tier ladder
     - account assignment policy
@@ -592,10 +464,7 @@
     - src/terminal-control/
     - packages/terminal-control/rust/
     - packages/terminal-control/
-  exceptions:
-    - path: packages/terminal-control/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; terminal-control mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - terminal pane allocation and lifecycle
     - multiplexer driver port
@@ -621,31 +490,28 @@
     - packages/session-host/
   exceptions:
     - path: src/session-host/head-start.mjs
-      hexagon: entry
+      hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; session-host mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "the use case behind a head session's start; it starts one chosen head session, so it stands at launcher and the execution tier; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/session-host/head-grants.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; session-host mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "the cage size of a head session's role: what it may write and which machine doors it binds; it binds those doors through the native door, so it reaches an infra adapter; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/session-host/head-request.mjs
-      hexagon: entry
+      hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; session-host mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic; asks for head starts and rotations through head-start and rotate, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is to be opened"
+      reason: "a head session's request for one host verb through its single request socket; it asks for head starts and rotations through head-start and rotate, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/session-host/head-list.mjs
-      hexagon: entry
+      hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "read-only head listing is a use case joining Identity sessions with lineage placements through head-start; lists heads through head-start, which is a launcher, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is to be opened"
+      reason: "read-only head listing is a use case joining Identity sessions with lineage placements through head-start; it lists heads through head-start, which is a launcher, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/session-host/head-stop.mjs
-      hexagon: entry
+      hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; session-host mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic; stops and restarts heads through head-start and rotate, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is to be opened"
-    - path: packages/session-host/rust/src/lib.rs
-      hexagon: entry
-      reason: "the session-host crate root calls the terminal-control, start-context, host-runtime and yaml crates directly with no port between them, so it stands at entry, the one place that wires adapters; session-host mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "ends a head session on purpose, a use case; it stops and restarts heads through head-start and rotate, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
   owns:
     - agent session placement port
     - direct and terminal adapters
@@ -672,47 +538,35 @@
     - src/workflow/
   exceptions:
     - path: src/workflow/definition.mjs
-      hexagon: entry
+      hexagon: kernel
       orchestration-ring: none
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic; workflow definition schema read by the domain registry; it plays no orchestration role, so it sits at none and every ring may read it"
+      reason: "Workflow definition contract and schema validator, pure validation that imports no state or runner code and is read by the domain registry; it plays no orchestration role, so it sits at none and every ring may read it"
     - path: src/workflow/guide-schema.mjs
-      hexagon: infra
+      hexagon: kernel
       orchestration-ring: none
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; workflow mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic; guide schema read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it"
+      reason: "the one guide model of a Workflow definition, pure functions of plain data that import nothing and are read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it"
     - path: src/workflow/propose.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "the workflow propose verb: turns a plan's slices into one proposal for the owner to approve, an application sequence over the workflow doors"
     - path: src/workflow/admission-peer.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; workflow mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "serves the Workflow's case admission port to a native unit run through the native execution door and the process streams, so it reaches infra adapters; workflow mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/workflow/case-start.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "how a Workflow case begins: the start sources, the opening events and the detached spawn, an application sequence"
     - path: src/workflow/case-verbs.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "the case verbs start, status, answer, resume and close, sequenced over the case doors"
     - path: src/workflow/runner.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "the Playbook proposer: proposes the routes a guide lists at each decision point, an application sequence"
     - path: src/workflow/index.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "the verbs the CLI door calls into the workflow component; each verb sequences the file that owns the work"
     - path: src/workflow/steps.mjs
       hexagon: kernel
       orchestration-ring: none
       reason: "workflow step table; it plays no orchestration role, so it sits at none and every ring may read it"
-    - path: src/workflow/checked.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/workflow/loader.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/workflow/seats.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/workflow/units-source.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; workflow mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
   owns:
     - workflow guide and case ledger
     - admission port implementation
@@ -742,112 +596,73 @@
     - packages/work-state/
   exceptions:
     - path: src/state/drift-status.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "read-only drift checks over item branches that inspect git directly, so it reaches an infra adapter"
     - path: src/state/store.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "Work's single mutation door: it catches up its consumer gate, locks, folds the stream tail and acknowledges staged writes through the event-store and lock adapters"
     - path: src/state/gate-bypass.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "decides whether a skill-embedded confirmation gate is skipped; it reads project files and the config facade directly, so it reaches an infra adapter"
     - path: src/state/cursor.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "opaque pagination cursor for the CLI verb surface, an application helper on top of the store error type; pure, with no filesystem or git import"
     - path: src/state/porting-store.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "the single write door for porting records: it writes the project:porting stream through the event-store consumer gate and the filesystem"
     - path: src/state/cleanup-harness.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "the skill and harness gate for cleanup to done; it inspects git and the filesystem directly, so it reaches infra adapters"
     - path: src/state/cleanup-pool.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "picks the next item for a cleanup iteration; it keeps the infra value it had before because it is built on cleanup-harness.mjs, which inspects git"
     - path: src/intake/discovery.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "context-discovery engine for the clarify stage: a use case that resolves a work item's context through the doors it needs"
     - path: src/intake/plan.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "planning-stage engine that splits an item into work, an application sequence over the store"
     - path: src/intake/plan-verdict-from-plan-md.mjs
       hexagon: use-case
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "derives a plan verdict from the raw text of plan.md; pure application logic with no store access"
     - path: src/intake/verify-pattern-check.mjs
       hexagon: kernel
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "mechanical verify-pattern check that replaced the retired model second pass; pure, with no I/O"
     - path: src/state/event-log.mjs
       hexagon: kernel
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the error type the state layer raises; zero-dependency, Node builtins only, no I/O of its own"
     - path: src/state/hot-lock.mjs
       hexagon: infra
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the hot mutex of the state store, backed by the holder-lock contract; it takes a real lock on disk, so it is an infra adapter"
     - path: src/state/consumer-event-gate.mjs
       hexagon: infra
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the shared read-check-append gate over the Event Store that consumers fold through; it reads and appends events, so it is an infra adapter"
     - path: src/state/work-event-store.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "Work's consumer policy over the Event Store: it prepares the work stream cache and replays through the event-store adapter"
     - path: src/state/work.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: kernel
+      reason: "schema and validation of the single flat work item entity; a thin library with no CLI and no transitions, so it is core state schema"
     - path: src/state/envelope.mjs
       hexagon: kernel
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos"
     - path: src/intake/risk-keywords.mjs
       hexagon: kernel
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the single shared heavy-risk keyword list, read by classify.mjs and every shallower layer; pure data"
     - path: src/intake/classify.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: use-case
+      reason: "intake logic for fgos submit: classification with no store, filesystem or model call, a use case that applies the domain rules"
     - path: src/state/runtime-coordination.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters"
     - path: src/state/domain-registry.mjs
-      hexagon: entry
+      hexagon: kernel
       orchestration-ring: none
       stack: T7-domain
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/dep-graph.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/discover-pool.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/frontier.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/graph-adapter.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/graph-harness.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/graph-metrics.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/handoff.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/impact.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/plan-pool.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/replay.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/status-fsm.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/state/step-fsm.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "the Work-lifecycle domain registry, read by work.mjs and the workflow definition; it plays no orchestration role (ring none) and reads compiled domain files at the domain tier (stack T7-domain)"
     - path: src/state/knowledge-registry.mjs
       orchestration-ring: none
       reason: "knowledge registry reader; it plays no orchestration role, so it sits at none and every ring may read it"
-    - path: packages/work-state/rust/src/lib.rs
-      hexagon: entry
-      reason: "the work-state crate root calls the event-store, git, holder-lock, observe and config crates directly with no port between them, so it stands at entry, the one place that wires adapters; work-state mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
   owns:
     - "work item identity, status, and stage"
     - claim and return lifecycle
@@ -883,10 +698,10 @@
     - packages/portfolio/
   exceptions:
     - path: packages/supervision/rust/src/watcher.rs
-      hexagon: entry
+      hexagon: infra
       reason: polls filesystem and store state on a timer for supervision wake events
     - path: packages/supervision/rust/src/notify.rs
-      hexagon: entry
+      hexagon: infra
       reason: delivers notifications and wake messages across external session channels
     - path: packages/supervision/rust/src/queue.rs
       hexagon: domain
@@ -894,9 +709,6 @@
     - path: packages/supervision/rust/src/portfolio.rs
       hexagon: domain
       reason: portfolio scheduling, plan eligibility, and footprint overlap rules
-    - path: packages/supervision/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; supervision mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
   owns:
     - project supervisor orchestration
     - portfolio status and plan lane pool
@@ -921,10 +733,10 @@
     - src/session-rotation/
   exceptions:
     - path: src/session-rotation/rotate.mjs
-      hexagon: entry
+      hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; session-rotation mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic; brokers the replacement run and restarts the head through head-start, which is a launcher, so it stands at launcher"
+      reason: "replaces a long-lived head session by a fresh one in two steps, a use case; it brokers the replacement run and restarts the head through head-start, which is a launcher, so it stands at launcher; session-rotation mixes roles here and is not split: a backlog row is opened at the plan's close"
   owns:
     - session rotation mechanics
     - session handoff contract
@@ -948,24 +760,21 @@
     - src/report/
   exceptions:
     - path: src/report/enduser-index-generate.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; learning-docs-registry mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "generation layer of the end-user doc index: it reads docs and frontmatter from the filesystem and Work items, so it reaches infra adapters"
     - path: src/report/decision-index.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; learning-docs-registry mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: infra
+      reason: "generates the decisions index, a projection of platform decisions; it reads Work items, writes the file and calls the host binary"
     - path: src/report/capability-plan-lint.mjs
       hexagon: infra
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "static read-only lint that checks a plan's own text against the declared capabilities; it imports fs and the native door directly, so it reaches infra adapters"
     - path: src/report/knowledge-resolver.mjs
       stack: T8-delivery
       orchestration-ring: none
       reason: "resolves knowledge entries for callers; it plays no orchestration role, so it sits at none and every ring may call it"
     - path: src/report/knowledge-lints.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; learning-docs-registry mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/report/knowledge-projection.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not domain; learning-docs-registry mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "lints over the knowledge registry and the docs tree; they read the filesystem and git history directly, so they reach infra adapters"
   owns:
     - knowledge registry and resolution
     - retrospective learning and doc indexing
@@ -997,10 +806,10 @@
   exceptions:
     - path: src/native/door.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; process mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "the one in-process door that locates, verifies and loads the combined native addon once per process; it loads native code, so it is an infra adapter"
     - path: src/native/dispatch-depth.mjs
       hexagon: kernel
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "reads how deep in a chain of dispatches this process runs without loading anything, so bin/fgos.mjs can ask it on every verb; pure, no I/O"
   owns:
     - process liveness judgement
     - process signalling and process domain facts
@@ -1026,50 +835,38 @@
     - src/util/
   exceptions:
     - path: src/util/domain-compile.mjs
-      hexagon: entry
-      reason: "does I/O, process or native-addon work and stands at entry; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      hexagon: infra
+      reason: "compiles each domain's YAML into compiled.json and judges whether the committed files are in step; it reads and writes files directly, so it reaches the filesystem adapter"
     - path: src/util/host-bin.mjs
       hexagon: infra
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "starts the host binary as a child process and reads its answer; it execs processes directly, so it is an infra adapter"
     - path: src/util/start-context.mjs
       hexagon: infra
       reason: "a client of the host binary's start-context door, through host-bin"
     - path: src/util/capped-jsonl-log.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
-    - path: src/util/fgos-file-registry.mjs
-      hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
-    - path: src/util/git-paths.mjs
-      hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "appends to a size-capped JSONL log through temp files on disk, so it reaches the filesystem adapter"
     - path: src/util/host-bin-path.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "resolves the active host binary path by reading the filesystem"
     - path: src/util/identity-mint.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "mints identities through the session-identity door and reads files, so it reaches infra adapters"
     - path: src/util/payload-root.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "locates the running payload's root by reading the filesystem"
     - path: src/util/refuse-symlink.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "refuses a path that is a symlink by inspecting it with the filesystem"
     - path: src/util/session-identity.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "resolves the writer identity through the native door, so it reaches an infra adapter"
     - path: src/util/spawn-detached-fgos.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
-    - path: src/util/store-error.mjs
-      hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
-    - path: src/util/unique-tmp-tag.mjs
-      hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "spawns a detached fgos child process, so it reaches the process adapter"
     - path: src/util/yaml.mjs
       hexagon: infra
-      reason: "does I/O, process or native-addon work and stands at infra; src/util mixes roles per file and is not split: a backlog row is to be opened to split src/util by role"
+      reason: "parses and writes YAML through the native yaml door, so it reaches an infra adapter"
   owns:
     - pure foundation utilities
     - common path and text helpers
@@ -1106,15 +903,6 @@
       hexagon: kernel
       orchestration-ring: none
       reason: "outcome vocabulary read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it"
-    - path: packages/execution/engine/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; execution-core mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/execution/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; execution-core mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: packages/execution/checkout/src/lib.rs
-      hexagon: entry
-      reason: "the checkout crate root calls the git, config and holder-lock crates directly with no port between them, so it stands at entry, the one place that wires adapters; execution-core mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
   owns:
     - unit run execution loop
     - run admission and settlement
@@ -1184,7 +972,6 @@
   exceptions:
     - path: src/runner/loop.mjs
       orchestration-ring: orchestrator
-      hexagon: entry
       reason: selects ready work and parks or halts the runner automation loop
     - path: src/runner/paths.mjs
       hexagon: infra
@@ -1194,7 +981,7 @@
     - path: src/runner/operation-capability.mjs
       hexagon: domain
       stack: T0-native
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "derives the dispatch capability of a canonical operation; a leaf module shared by coordination binding and assignment policy, so it sits at the native tier"
     - path: src/runner/rigor.mjs
       hexagon: kernel
       stack: T0-native
@@ -1208,12 +995,11 @@
     - path: src/runner/stray-writes.mjs
       stack: T2-workspace
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; runner mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "collects evidence of work done outside the workspace a dispatch handed its worker; it inspects the filesystem and git directly, so it is infra at the workspace tier"
     - path: src/runner/agent-definitions.mjs
       stack: T5-execution
-      hexagon: entry
       orchestration-ring: none
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none"
     - path: src/runner/github-adapter.mjs
       hexagon: infra
       reason: external adapter invoking GitHub CLI and API operations for PR merges
@@ -1225,14 +1011,14 @@
     - path: src/runner/goal-check.mjs
       stack: T1-identity
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; runner mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "the goal-check primitive: runs the item's own verify command through a shell in a given directory, so it spawns a process directly and reaches an infra adapter; it stands at the identity tier"
     - path: src/runner/frozen-judge.mjs
       hexagon: domain
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "the post-execution frozen-judge rule of fgOS, a judgement over a finished run"
     - path: src/runner/repo-locks.mjs
       stack: T2-workspace
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; runner mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it is infra at the workspace tier"
     - path: src/runner/recovery.mjs
       hexagon: domain
       reason: recovery matrix mapping declared error classes to retry, park, or halt actions and resolving stale-doing states
@@ -1241,60 +1027,25 @@
       reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
     - path: src/runner/write-queue.mjs
       hexagon: domain
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: "a sequential async write-queue primitive; it orders writes in memory and does no I/O of its own"
     - path: src/runner/root-affinity.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      hexagon: domain
+      reason: "the root-affinity claim rule: keeps every leaf of one lineage tree under a single owning identity, a domain rule of the runner"
     - path: src/runner/operation-choice.mjs
-      orchestration-ring: launcher
-      hexagon: entry
+      orchestration-ring: router
       reason: selects the declared Stage Operation and routes work to its domain workflow
     - path: src/runner/work-dispatch.mjs
       orchestration-ring: launcher
-      hexagon: entry
       reason: launches one chosen work item through the execution and workflow doors
-    - path: src/runner/agent-roster.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/attestation-guard.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/claim-liveness.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/claim-port.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/fanout-batch.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/iron-law-gate.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
     - path: src/runner/main-checkout-activity.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; runner mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
-    - path: src/runner/main-checkout-reset-guard.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/merge.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/promote-engine.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there, so it reaches the filesystem adapter"
     - path: src/runner/promote-preflight.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; runner mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
-    - path: src/runner/prompt-templates.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
-    - path: src/runner/work-compat.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; runner mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+      reason: "read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly, so it reaches the git adapter"
     - path: src/runner/worker-log.mjs
       hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not use-case; runner mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+      reason: "the sole writer of .fgos/logs; it appends worker dispatch logs to disk, so it reaches the filesystem adapter"
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
@@ -1347,10 +1098,7 @@
   paths:
     - packages/questions/
     - docs/platform/questions/
-  exceptions:
-    - path: packages/questions/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; questions mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - owner question shape and states
     - questions verbs and receipt hook
@@ -1395,10 +1143,7 @@
   orchestration-ring: none
   paths:
     - packages/run-result/
-  exceptions:
-    - path: packages/run-result/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; run-result mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - Worker result parsing
     - evidence collection coordination
@@ -1426,7 +1171,7 @@
   meaning: "Platform documentation umbrella, architecture docs, and maintained doc tree."
   summary: "Governs the maintained platform documentation corpus and coordinates the Knowledge and Documentation Engine."
   hexagon: domain
-  stack: T1-identity
+  stack: T8-delivery
   orchestration-ring: none
   paths:
     - docs/platform/documentation/
@@ -1455,7 +1200,7 @@
   meaning: Defines how maintained documentation is placed in axes so writers find before create.
   summary: "Indexes maintained documentation and runs hybrid search plus exact scan through fgos doc locate."
   hexagon: domain
-  stack: T1-identity
+  stack: T8-delivery
   orchestration-ring: none
   paths:
     - docs/platform/documentation/subcomponents/document-identity/
@@ -1484,7 +1229,7 @@
   meaning: "Defines the one door through which any agent writes, changes, or moves documentation."
   summary: "Defines the locate-first procedure agents follow to grow existing documentation units instead of creating duplicates."
   hexagon: domain
-  stack: T1-identity
+  stack: T8-delivery
   orchestration-ring: none
   paths:
     - docs/platform/documentation/subcomponents/write-door/
@@ -1580,9 +1325,6 @@
     - path: packages/mailbox/rust/store/
       hexagon: infra
       reason: persistence, adapters, hooks, and delivery recording for mailbox messages
-    - path: packages/mailbox/rust/store/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; agent-mailbox mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
   owns:
     - agent mailbox delivery and head registration
   mustNotOwn:
@@ -1666,10 +1408,7 @@
   orchestration-ring: none
   paths:
     - packages/write-scope/
-  exceptions:
-    - path: packages/write-scope/src/lib.rs
-      hexagon: infra
-      reason: "this file does filesystem, process or native-addon work, or reach an infra adapter directly, so it is infra and not kernel; write-scope mixes roles here and is not split: a backlog row is to be opened to separate the adapters from the logic"
+  exceptions: []
   owns:
     - "write scope parsing, overlap detection, and set-level collisions"
   mustNotOwn:
@@ -1774,9 +1513,8 @@
     - packages/herdr-fgos-common/rust/
   exceptions:
     - path: packages/herdr-fgos-common/rust/src/lib.rs
-      hexagon: entry
       stack: T2-workspace
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; herdr-transport mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic; the herdr crate calls the config crate, which now stands at the workspace tier because it calls the git crate; a real upward dependency kept as a named exception"
+      reason: "the herdr crate calls the config crate, which now stands at the workspace tier because it calls the git crate; a real upward dependency kept as a named exception; herdr-transport mixes roles here and is not split: a backlog row is opened at the plan's close"
   owns:
     - "herdr transport, pane liveness, and dashboard plugin adapter"
   mustNotOwn:
@@ -1839,10 +1577,7 @@
   orchestration-ring: none
   paths:
     - domains/coding/
-  exceptions:
-    - path: domains/coding/harness/enrich-and-validate-contract.mjs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; coding-domain mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - "coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine"
     - "product/design, cook, bugfix, and small-change policies"
@@ -1941,10 +1676,7 @@
   paths:
     - packages/agent-context-engine/
     - docs/platform/agent-context-engine/
-  exceptions:
-    - path: packages/agent-context-engine/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; agent-context-engine mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - rule unit schema and states
     - "when: key registry"
@@ -1969,10 +1701,7 @@
   paths:
     - packages/agent-start-context/
     - docs/platform/agent-start-context/
-  exceptions:
-    - path: packages/agent-start-context/rust/src/lib.rs
-      hexagon: entry
-      reason: "this file imports both inner logic and infra adapters directly with no port between them, so it stands at entry, the one place that wires adapters; agent-start-context mixes roles here and is not split: a backlog row is to be opened to separate the wiring from the logic"
+  exceptions: []
   owns:
     - selection of rules for a start
     - start facts and their live values
