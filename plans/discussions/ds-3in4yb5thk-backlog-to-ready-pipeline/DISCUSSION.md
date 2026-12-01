@@ -1,20 +1,20 @@
 ---
 id: ds-3in4yb5thk
 title: "Backlog-to-ready pipeline: an independent, domain-agnostic workflow that brings portfolio backlog rows to a ready plan just in time"
-status: open
+status: paused
 source:
   - p-xz3rns7o52
 created: 2026-11-26
 ---
 
-discussion: open
+discussion: paused
 
-## Exit block (draft, round 43, awaiting the owner's marks and exit choice)
+## Exit block (round 43; owner confirmed the marks and the exit, 2026-12-01)
 
 - **Outcome:** a domain-agnostic path that brings a backlog item to a `ready` plan just in time: the item record (structured facts in a store, prose in markdown, D24), several short workflows per item joined by declared artifacts through the `workflowFor` seam (D23), pulled in D4's order when the capacity gate has room (D22), bounded by the item's `ceiling` (D7), on the one case engine (D21), with the status design of D13-D20.
 - **Constraints:** L1-L10, L3 in particular; D-ADR0082 is superseded only for structured facts, by a newly minted record, never edited in place (D24); grow the existing `fgos backlog` door, no second door (L10); component-authority rows standardised in the same change (row 41); no new component and no new decision kind (round 43); improve, do not invent (RUL104); learn a mechanism's history before replacing it (D8); retirements ship with a `changelog.d/` entry (row 7).
 - **Non-goals:** no pipeline engine; fgOS manages no boards; no numeric priority score; no fixed pull count; no prose in the store; not handed to a planner (D1).
-- **Acceptance criteria (proposed marks; the owner confirms or changes them):**
+- **Acceptance criteria (marks confirmed by the owner, "marks ok"):**
   1. `[core]` An item's structured facts are written only through the `fgos backlog` door as changeset events; the db view rebuilds from zero by replay.
   2. `[core]` Frontmatter and `plans/backlog.md` are rendered from the store; at land a valid hand edit of frontmatter is imported with its writer, an invalid one is refused, a field changed on both sides since the last render raises one owner question.
   3. `[core]` Every workflow declares its input and output artifact; the `workflowFor` seam names the next workflow from the item and the artifact; the supervisor's two hard-coded hand-offs (settled discussion → planner, ready plan → lead) go through the seam.
@@ -27,7 +27,7 @@ discussion: open
   10. `[debt-ok]` The 298 open frozen Work items imported as `parked` and agent-triaged, the uncertain ones put to the owner as one list (D25).
 - **Open points blocking only some parts:** none on the design; p-kvqp2ih4mf (capacity gate) is a dependency of criterion 5, covered by the stopgap.
 - **Source ids:** p-xz3rns7o52.
-- **Exit (owner's choice pending):** see §1.
+- **Exit:** `paused`, ready for the lifecycle table (D1, §7). Not settled on purpose: `settled` would fire `discussion-settled` and start a planner. Whoever builds the lifecycle table takes this block as one input.
 
 ## Seed
 
@@ -41,7 +41,7 @@ Opened by the supervisor on the owner order of 2026-11-26 11:16, relayed by the 
 
 **Recap (rewritten 2026-12-01, after round 39).** Settled: D1-D25 (§4). Status design settled (D13-D20, §6 "Thiết kế status"); one engine for every workflow, and the engine manages the case, not the item (D21, row 40, D-ADR0076); N and pull timing belong to the capacity gate p-kvqp2ih4mf (D22, row 42); standing constraint: every resulting plan standardises its component-authority rows in the same change (row 41).
 
-**Ready to settle (2026-12-01, round 43):** D1-D25 recorded, §6 regenerated, no open owner question. Exit block drafted at the top. Owner question Q-D: confirm the criteria marks, and the exit marker: `settled` fires `discussion-settled` and the supervisor starts a planner, against D1; so the shaper recommends `paused` with the note "ready for the lifecycle table" (A), else `settled` with a coordination note to the supervisor not to start a planner (B).
+**Paused, ready for the lifecycle table (2026-12-01, round 44).** Design complete: D1-D25, §6 regenerated, exit block at the top with the owner-confirmed marks. Marker is `paused`, not `settled`, by the owner's choice (Q-D: A), so no planner starts. Resume or reuse: read the exit block, then §6; this discussion is one input of the lifecycle table (§7).
 
 **Still open:** nothing on the design; only the settle confirmation.
 
@@ -278,6 +278,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-12-01 — Owner chose A on Q-A (faster); if it works, build an integration kit and a guide so other agent systems use the write door; accepts that a reverse load is needed for agents that only write markdown → D24. No council.
 - 2026-12-01 — Owner: "sao rồi". Ran two read-only scans (old Work graph and frozen items; mission #1 usage), rechecked their key claims. Row 7 answered; rows 47 (L28, Q-C) and 48 (L29) written.
 - 2026-12-01 — Owner: "chọn A, p-jxwb7vi6a3 ok" → D25; the triage-row correction handed to the secretary as supervision event `796dac21ab7f3a33`. Found the existing decision kind `work-state`, so no new kind is needed (row 43). §6 regenerated for D1-D25.
+- 2026-12-01 — Owner: "A, marks ok" (Q-D). Marker set to `paused` with "ready for the lifecycle table"; acceptance-criteria marks confirmed; branch landed once.
 
 ## 6. Thiết kế đã chốt {#design}
 
