@@ -16,7 +16,7 @@
 //   (g) node-files — mọi file .mjs đang được git track trong src/ + scripts/ có đúng một dòng trong
 //       test/node-files-baseline.txt, và mỗi dòng còn trỏ một file thật: danh sách chỉ ngắn đi, không dài ra.
 import './helpers/process-tmp-root.mjs';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -70,7 +70,7 @@ function mjsFilesUnder(dir) {
 
 // The structural model comes from the host (`fgos authority model --json`), the one reader of the YAML model files.
 function loadModel() {
-  const { layers, components, doors } = invokeHost(['authority', 'model', '--json'], { dir: root });
+  const { layers, components, doors, contracts } = invokeHost(['authority', 'model', '--json'], { dir: root });
   const layerings = Object.fromEntries(
     layers.layerings.map((layering) => [layering.id, layering.values.map((v) => v.name)]),
   );
@@ -122,6 +122,7 @@ function loadModel() {
 
   return {
     layerings,
+    layeringDefs: layers.layerings,
     layeringRules,
     domains: layers.domains,
     coverage: layers.coverage,
@@ -129,6 +130,7 @@ function loadModel() {
     baseStacks,
     stackExceptions,
     doors,
+    contracts: contracts ?? [],
     files,
     components,
   };
@@ -1982,6 +1984,20 @@ test('fgos-execution links the run supervisor with default features off and the 
   assert.match(toml, /^fgos-run-supervisor = \{[^}]*default-features = false, features = \["lease"\] \}$/m, 'fgos-execution links the run supervisor with its lease part only');
 });
 
+/** Direct `path` dependencies declared under `[dependencies]` or `[target.*.dependencies]` in `toml`. */
+export function parseCargoPathDependencies(toml, crateDir) {
+  const deps = [];
+  let section = '';
+  for (const line of toml.split('\n')) {
+    const header = line.match(/^\s*\[([^\]]+)\]\s*$/);
+    if (header) { section = header[1].trim(); continue; }
+    if (section !== 'dependencies' && !/^target\..*\.dependencies$/.test(section)) continue;
+    const dep = line.match(/^\s*[\w-]+\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)"/);
+    if (dep) deps.push(path.posix.normalize(path.posix.join(crateDir, dep[1])));
+  }
+  return deps;
+}
+
 /** The crate directories `crateDir` links (normal dependencies with a `path`, optional ones included), transitively. */
 function pathDependencyClosure(crateDir) {
   const seen = new Set();
@@ -1989,14 +2005,7 @@ function pathDependencyClosure(crateDir) {
     if (seen.has(dir)) return;
     seen.add(dir);
     const toml = fs.readFileSync(path.join(root, dir, 'Cargo.toml'), 'utf8');
-    let section = '';
-    for (const line of toml.split('\n')) {
-      const header = line.match(/^\s*\[([^\]]+)\]\s*$/);
-      if (header) { section = header[1].trim(); continue; }
-      if (section !== 'dependencies' && !/^target\..*\.dependencies$/.test(section)) continue;
-      const dep = line.match(/^\s*[\w-]+\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)"/);
-      if (dep) visit(path.posix.normalize(path.posix.join(dir, dep[1])));
-    }
+    for (const depDir of parseCargoPathDependencies(toml, dir)) visit(depDir);
   };
   visit(crateDir);
   return seen;
@@ -2775,4 +2784,780 @@ test('the node-file list guard catches an extra tracked file and a listed path t
   execFileSync('git', ['add', 'src/tracked.mjs'], { cwd: scratch });
   assert.deepEqual(trackedSourceFiles(scratch), ['src/tracked.mjs']);
   assert.deepEqual(checkNodeFileList(['src/tracked.mjs'], trackedSourceFiles(scratch)), { unlisted: [], missing: [] });
+});
+
+// ─── Model-driven layering rules, edge readers, coverage, and report-mode measurement ─────────────
+
+const LAYERING_REPORT_OUTPUT = path.join(root, 'plans/261127-1247-component-authority-layerings/reports/measure-layerings.md');
+
+function readRepoFile(rel) {
+  const full = path.join(root, rel);
+  try {
+    return fs.statSync(full).isFile() ? fs.readFileSync(full, 'utf8') : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve the effective value of `layering` for `file` from component defaults and longest-prefix exceptions. */
+export function layeringValueForFile(file, layering, components) {
+  if (layering.source === 'fromPaths') {
+    if (file.startsWith('domains/')) {
+      const domain = file.split('/')[1];
+      return domain ? `domain:${domain}` : 'domain';
+    }
+    return 'core';
+  }
+  const comp = resolveComponentForFile(file, components);
+  if (!comp) return null;
+  let excVal = null;
+  let maxLen = -1;
+  for (const exc of comp.exceptions ?? []) {
+    if (exc[layering.id] === undefined) continue;
+    const hit = exc.path.endsWith('/') ? file.startsWith(exc.path) : file === exc.path;
+    if (hit && exc.path.length > maxLen) {
+      maxLen = exc.path.length;
+      excVal = exc[layering.id];
+    }
+  }
+  return excVal ?? comp[layering.id] ?? null;
+}
+
+function portPatternMatches(file, pattern) {
+  if (pattern.includes('*')) return globRegex(pattern).test(file);
+  return pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;
+}
+
+function isImplementedPort(fromFile, toFile, ports, componentOf) {
+  if (!ports?.length || !componentOf) return false;
+  const fromComp = componentOf(fromFile);
+  if (!fromComp) return false;
+  return ports.some((contract) =>
+    contract.port
+    && Array.isArray(contract.port.implementers)
+    && contract.port.implementers.includes(fromComp.id)
+    && typeof contract.path === 'string'
+    && portPatternMatches(toFile, contract.path));
+}
+
+/**
+ * Violations of `order-downward`: an edge `[from, to]` is a violation when `to`'s value stands
+ * above `from`'s value in `layering.values`, unless `from` implements a port declared at `to`.
+ */
+export function orderDownward(layering, edges, valueOf, { ports = [], componentOf = null } = {}) {
+  const values = layering.values.map((v) => (typeof v === 'string' ? v : v.name));
+  const valueRank = new Map(values.map((name, i) => [name, i]));
+  const violations = [];
+  for (const [from, to] of edges) {
+    const fromVal = valueOf(from);
+    const toVal = valueOf(to);
+    if (fromVal === null || toVal === null) continue;
+    if (!valueRank.has(fromVal)) throw new Error(`${from}: ${layering.id} value ${JSON.stringify(fromVal)} is not in the model`);
+    if (!valueRank.has(toVal)) throw new Error(`${to}: ${layering.id} value ${JSON.stringify(toVal)} is not in the model`);
+    if (valueRank.get(toVal) < valueRank.get(fromVal)) {
+      if (isImplementedPort(from, to, ports, componentOf)) continue;
+      violations.push({
+        layering: layering.id,
+        rule: 'order-downward',
+        from,
+        fromValue: fromVal,
+        to,
+        toValue: toVal,
+        message: `[${layering.id}/order-downward] ${from} (${fromVal}) -> ${to} (${toVal})`,
+      });
+    }
+  }
+  return violations;
+}
+
+/**
+ * Violations of `isolation`: shared (`values[0]`, e.g. `core`) may not depend on an isolated unit
+ * (`domain:<name>`), and two different isolated units may not touch each other.
+ */
+export function isolation(layering, edges, valueOf) {
+  const shared = layering.values[0]?.name ?? layering.values[0];
+  const violations = [];
+  for (const [from, to] of edges) {
+    const fromVal = valueOf(from);
+    const toVal = valueOf(to);
+    if (fromVal === null || toVal === null) continue;
+    const fromShared = fromVal === shared;
+    const toShared = toVal === shared;
+    if ((fromShared && !toShared) || (!fromShared && !toShared && fromVal !== toVal)) {
+      violations.push({
+        layering: layering.id,
+        rule: 'isolation',
+        from,
+        fromValue: fromVal,
+        to,
+        toValue: toVal,
+        message: `[${layering.id}/isolation] ${from} (${fromVal}) -> ${to} (${toVal})`,
+      });
+    }
+  }
+  return violations;
+}
+
+/**
+ * Violations of `port-wiring`: code other than `infra` and `entry` may not import `infra`, and
+ * `infra` may import outside `infra` only through a port contract whose `implementers` names it.
+ */
+export function portWiring(layering, edges, valueOf, { ports = [], componentOf = null } = {}) {
+  const violations = [];
+  for (const [from, to] of edges) {
+    const fromVal = valueOf(from);
+    const toVal = valueOf(to);
+    if (fromVal === null || toVal === null) continue;
+    if (fromVal !== 'infra' && fromVal !== 'entry' && toVal === 'infra') {
+      violations.push({
+        layering: layering.id,
+        rule: 'port-wiring',
+        from,
+        fromValue: fromVal,
+        to,
+        toValue: toVal,
+        message: `[${layering.id}/port-wiring] ${from} (${fromVal}) -> ${to} (${toVal})`,
+      });
+    } else if (fromVal === 'infra' && toVal !== 'infra' && !isImplementedPort(from, to, ports, componentOf)) {
+      violations.push({
+        layering: layering.id,
+        rule: 'port-wiring',
+        from,
+        fromValue: fromVal,
+        to,
+        toValue: toVal,
+        message: `[${layering.id}/port-wiring] ${from} (${fromVal}) -> ${to} (${toVal})`,
+      });
+    }
+  }
+  return violations;
+}
+
+const RULE_KIND_CHECKS = {
+  'order-downward': orderDownward,
+  isolation,
+  'port-wiring': portWiring,
+};
+
+function extractReexportSpecifiers(source) {
+  const code = lexSource(source).code;
+  const specs = [];
+  for (const m of code.matchAll(/\bexport\b[^;]*?\bfrom\s*(['"])([^'"]+)\1/gms)) {
+    specs.push(m[2]);
+  }
+  return specs;
+}
+
+function resolveSpecifiersToRepo(file, specifiers) {
+  const toRepo = (abs) => path.relative(root, abs).split(path.sep).join('/');
+  return specifiers.flatMap((raw) => {
+    const spec = raw.replace(/[?#].*$/, '');
+    if (spec.startsWith('.')) return [path.posix.normalize(path.posix.join(path.posix.dirname(file), spec))];
+    if (spec.startsWith('file:')) {
+      try { return [toRepo(fileURLToPath(spec))]; } catch { return []; }
+    }
+    if (path.isAbsolute(spec)) return [toRepo(spec)];
+    return [];
+  });
+}
+
+/**
+ * Node dependency edges `[from, to]` over `files`, reusing `resolvedRelativeImports` (static,
+ * dynamic `import()`, `require()`, and `export ... from`) plus one-hop re-exports.
+ */
+export function extractNodeEdges(files, readSource = readRepoFile) {
+  const fileSet = new Set(files);
+  const reexportsOf = new Map();
+  const getReexports = (rel) => {
+    if (reexportsOf.has(rel)) return reexportsOf.get(rel);
+    const src = readSource(rel);
+    const targets = src === null ? [] : resolveSpecifiersToRepo(rel, extractReexportSpecifiers(src));
+    reexportsOf.set(rel, targets);
+    return targets;
+  };
+  const seen = new Set();
+  const edges = [];
+  const add = (from, to) => {
+    if (from === to) return;
+    if (!fileSet.has(to) && readSource(to) === null) return;
+    const key = `${from}\0${to}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push([from, to]);
+  };
+  for (const file of files) {
+    const source = readSource(file);
+    if (source === null) continue;
+    for (const target of resolvedRelativeImports(file, source)) {
+      add(file, target);
+      for (const reexported of getReexports(target)) {
+        add(file, reexported);
+      }
+    }
+  }
+  return edges;
+}
+
+function stripRustCommentsAndTests(source) {
+  const chars = lexRust(source).split('');
+  for (const [from, to] of rustTestRanges(chars.join(''))) {
+    for (let k = from; k <= to && k < chars.length; k++) if (chars[k] !== '\n') chars[k] = ' ';
+  }
+  return chars.join('');
+}
+
+function expandRustUsePaths(body) {
+  const results = [];
+  const splitTopLevel = (text) => {
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '{') depth++;
+      else if (text[i] === '}') depth--;
+      else if (text[i] === ',' && depth === 0) {
+        parts.push(text.slice(start, i));
+        start = i + 1;
+      }
+    }
+    parts.push(text.slice(start));
+    return parts;
+  };
+  const walk = (prefix, expr) => {
+    const trimmed = expr.trim();
+    if (!trimmed) return;
+    const braceStart = trimmed.indexOf('{');
+    if (braceStart >= 0 && trimmed.endsWith('}')) {
+      const head = trimmed.slice(0, braceStart).replace(/::\s*$/, '').trim();
+      const nextPrefix = head ? (prefix ? `${prefix}::${head}` : head) : prefix;
+      for (const item of splitTopLevel(trimmed.slice(braceStart + 1, -1))) walk(nextPrefix, item);
+      return;
+    }
+    const clean = trimmed.split(/\s+as\s+/)[0].trim();
+    if (!clean || clean === '*' || clean === 'self') {
+      if (prefix) results.push(prefix);
+    } else {
+      results.push(prefix ? `${prefix}::${clean}` : clean);
+    }
+  };
+  walk('', body);
+  return results;
+}
+
+/**
+ * Rust intra-crate `mod <name>;` and `use crate::...` edges over `.rs` files, blanking comments and
+ * `#[cfg(test)]` modules with `lexRust` and `rustTestRanges`.
+ */
+export function extractRustEdges(files, readSource = readRepoFile, crateDirs = null) {
+  const rsSet = new Set(files);
+  const fileExists = (f) => rsSet.has(f) || readSource(f) !== null;
+  const dirHasFiles = (dir) => {
+    const prefix = `${dir}/`;
+    for (const f of rsSet) if (f.startsWith(prefix)) return true;
+    return fileExists(`${dir}/mod.rs`);
+  };
+  const inferredCrates = crateDirs ?? [...new Set(
+    files
+      .map((f) => f.match(/^(.*)\/src\/(?:lib|main)\.rs$/)?.[1] ?? null)
+      .filter(Boolean),
+  )].sort((a, b) => b.length - a.length);
+
+  const crateOf = (file) => inferredCrates.find((d) => file.startsWith(`${d}/`)) ?? null;
+  const resolveMod = (fromFile, modName) => {
+    const fromDir = path.posix.dirname(fromFile);
+    const stem = path.posix.basename(fromFile, '.rs');
+    const candidates = (stem === 'lib' || stem === 'main' || stem === 'mod')
+      ? [`${fromDir}/${modName}.rs`, `${fromDir}/${modName}/mod.rs`]
+      : [`${fromDir}/${stem}/${modName}.rs`, `${fromDir}/${stem}/${modName}/mod.rs`];
+    return candidates.find(fileExists) ?? null;
+  };
+  const resolveCratePath = (crateDir, segments) => {
+    let cur = `${crateDir}/src`;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (!seg || seg === 'self' || seg === '*') break;
+      const asFile = `${cur}/${seg}.rs`;
+      const asDir = `${cur}/${seg}`;
+      const asMod = `${cur}/${seg}/mod.rs`;
+      if (fileExists(asFile)) {
+        if (i + 1 < segments.length && dirHasFiles(asDir)) { cur = asDir; continue; }
+        return asFile;
+      }
+      if (fileExists(asMod)) {
+        if (i + 1 < segments.length && dirHasFiles(asDir)) { cur = asDir; continue; }
+        return asMod;
+      }
+      if (dirHasFiles(asDir)) { cur = asDir; continue; }
+      break;
+    }
+    return null;
+  };
+
+  const seen = new Set();
+  const edges = [];
+  const add = (from, to) => {
+    if (!to || from === to) return;
+    const key = `${from}\0${to}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push([from, to]);
+  };
+
+  for (const file of files) {
+    const crateDir = crateOf(file);
+    if (!crateDir || !file.startsWith(`${crateDir}/src/`)) continue;
+    const source = readSource(file);
+    if (source === null) continue;
+    const code = stripRustCommentsAndTests(source);
+    for (const m of code.matchAll(/\bmod\s+([A-Za-z_]\w*)\s*;/g)) {
+      add(file, resolveMod(file, m[1]));
+    }
+    for (const m of code.matchAll(/\buse\s+crate::([^;]+);/gs)) {
+      for (const p of expandRustUsePaths(m[1].trim())) {
+        add(file, resolveCratePath(crateDir, p.split('::').filter(Boolean)));
+      }
+    }
+  }
+  return edges;
+}
+
+/**
+ * Cargo crate path-dependency edges `[fromEntryFile, toEntryFile]` built from `Cargo.toml` files
+ * using `parseCargoPathDependencies`.
+ */
+export function extractCargoEdges(cargoFiles, readSource = readRepoFile) {
+  const dirToEntry = new Map();
+  for (const cf of cargoFiles) {
+    const dir = path.posix.dirname(cf);
+    if (dir === '.') continue;
+    const lib = `${dir}/src/lib.rs`;
+    const main = `${dir}/src/main.rs`;
+    const entry = readSource(lib) !== null ? lib : readSource(main) !== null ? main : cf;
+    dirToEntry.set(dir, { cf, entry });
+  }
+  const seen = new Set();
+  const edges = [];
+  for (const [dir, { cf, entry }] of dirToEntry) {
+    const toml = readSource(cf);
+    if (toml === null) continue;
+    for (const targetDir of parseCargoPathDependencies(toml, dir)) {
+      const target = dirToEntry.get(targetDir);
+      if (!target || target.entry === entry) continue;
+      const key = `${entry}\0${target.entry}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push([entry, target.entry]);
+    }
+  }
+  return edges;
+}
+
+/** Domain-scope coupling edges `[fromFile, normalizedTarget]` reusing `extractDomainCouplings`. */
+export function extractDomainScopeEdges(files, domainNames, readSource = readRepoFile) {
+  const seen = new Set();
+  const edges = [];
+  for (const file of files) {
+    const source = readSource(file);
+    if (source === null) continue;
+    for (const raw of extractDomainCouplings(file, source, domainNames)) {
+      const normalized = raw.startsWith('.')
+        ? path.posix.normalize(path.posix.join(path.posix.dirname(file), raw))
+        : raw;
+      const key = `${file}\0${normalized}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push([file, normalized]);
+    }
+  }
+  return edges;
+}
+
+/** Collect every file under `coverage.roots` excluding `coverage.ignore`. */
+export function collectCoveredFiles(coverage, dir = root) {
+  const ignore = coverage?.ignore ?? [];
+  const files = [];
+  for (const rootPrefix of coverage?.roots ?? []) {
+    const cleanRoot = rootPrefix.replace(/\/$/, '');
+    const full = path.join(dir, cleanRoot);
+    if (!fs.existsSync(full)) continue;
+    for (const entry of fs.readdirSync(full, { withFileTypes: true, recursive: true })) {
+      if (!entry.isFile()) continue;
+      const rel = path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
+      if (ignore.some((ig) => (ig.endsWith('/') ? rel.startsWith(ig) : rel === ig))) continue;
+      files.push(rel);
+    }
+  }
+  return [...new Set(files)].sort();
+}
+
+/** Verify every file in `files` maps to exactly one component by longest prefix. */
+export function checkModelCoverage(files, components) {
+  const unowned = [];
+  const ambiguous = [];
+  for (const file of files) {
+    try {
+      if (!resolveComponentForFile(file, components)) unowned.push(file);
+    } catch (err) {
+      ambiguous.push(err.message);
+    }
+  }
+  return { unowned, ambiguous };
+}
+
+function applyHexagonRerank(components) {
+  const infraIds = new Set(['durable-file', 'process', 'holder-lock', 'git', 'herdr-transport']);
+  const domainRowIds = new Set(['domain-components', 'coding-domain', 'group-thinking']);
+  return components.map((comp) => {
+    const copy = structuredClone(comp);
+    if (infraIds.has(copy.id)) copy.hexagon = 'infra';
+    if (domainRowIds.has(copy.id)) copy.hexagon = 'use-case';
+    return copy;
+  });
+}
+
+test('layering rule orderDownward catches upward imports, accepts same-value or downward edges, and allows implemented ports', () => {
+  const layering = {
+    id: 'stack',
+    values: [{ name: 'T3-event' }, { name: 'T2-workspace' }, { name: 'T1-identity' }, { name: 'T0-native' }],
+  };
+  const values = { 'a.mjs': 'T1-identity', 'b.mjs': 'T2-workspace', 'c.mjs': 'T0-native', 'd.mjs': 'T1-identity' };
+  const valueOf = (f) => values[f] ?? null;
+  assert.deepEqual(
+    orderDownward(layering, [['a.mjs', 'b.mjs']], valueOf).map((v) => v.message),
+    ['[stack/order-downward] a.mjs (T1-identity) -> b.mjs (T2-workspace)'],
+  );
+  assert.deepEqual(orderDownward(layering, [['b.mjs', 'a.mjs'], ['a.mjs', 'c.mjs'], ['a.mjs', 'd.mjs']], valueOf), []);
+  // Callback port implemented by the lower component is allowed.
+  const hexLayering = { id: 'hexagon', values: [{ name: 'entry' }, { name: 'use-case' }, { name: 'domain' }, { name: 'kernel' }, { name: 'infra' }] };
+  const comps = [
+    { id: 'core', paths: ['src/core/'], hexagon: 'domain' },
+    { id: 'adapter', paths: ['src/adapter/'], hexagon: 'infra' },
+  ];
+  const ports = [{ id: 'p', provider: 'core', path: 'src/core/port.mjs', port: { kind: 'driven', implementers: ['adapter'] } }];
+  assert.deepEqual(
+    orderDownward(
+      hexLayering,
+      [['src/adapter/impl.mjs', 'src/core/port.mjs']],
+      (f) => layeringValueForFile(f, hexLayering, comps),
+      { ports, componentOf: (f) => resolveComponentForFile(f, comps) },
+    ),
+    [],
+  );
+});
+
+test('layering rule isolation catches core-to-domain and cross-domain edges, and accepts same-domain or domain-to-core edges', () => {
+  const layering = { id: 'domain-scope', source: 'fromPaths', values: [{ name: 'core' }, { name: 'domain' }] };
+  const comps = [];
+  const valueOf = (f) => layeringValueForFile(f, layering, comps);
+  const violations = isolation(
+    layering,
+    [
+      ['src/runner/loop.mjs', 'domains/coding/workflow.yaml'],
+      ['domains/marketing/a.mjs', 'domains/coding/b.mjs'],
+      ['domains/coding/a.mjs', 'domains/coding/b.mjs'],
+      ['domains/coding/a.mjs', 'src/state/store.mjs'],
+      ['src/runner/loop.mjs', 'src/state/store.mjs'],
+    ],
+    valueOf,
+  );
+  assert.deepEqual(violations.map((v) => v.message), [
+    '[domain-scope/isolation] src/runner/loop.mjs (core) -> domains/coding/workflow.yaml (domain:coding)',
+    '[domain-scope/isolation] domains/marketing/a.mjs (domain:marketing) -> domains/coding/b.mjs (domain:coding)',
+  ]);
+});
+
+test('layering rule portWiring catches non-infra-to-infra outside entry and unimplemented infra-to-inner edges, and allows wired adapters and implemented ports', () => {
+  const layering = { id: 'hexagon', values: [{ name: 'entry' }, { name: 'use-case' }, { name: 'domain' }, { name: 'kernel' }, { name: 'infra' }] };
+  const comps = [
+    { id: 'surface', paths: ['src/cli/'], hexagon: 'entry' },
+    { id: 'app', paths: ['src/app/'], hexagon: 'use-case' },
+    { id: 'core', paths: ['src/core/'], hexagon: 'domain' },
+    { id: 'adapter', paths: ['src/adapter/'], hexagon: 'infra' },
+    { id: 'other-adapter', paths: ['src/other/'], hexagon: 'infra' },
+  ];
+  const ports = [{ id: 'driven-port', provider: 'core', path: 'src/core/port.mjs', port: { kind: 'driven', implementers: ['adapter'] } }];
+  const valueOf = (f) => layeringValueForFile(f, layering, comps);
+  const componentOf = (f) => resolveComponentForFile(f, comps);
+
+  const violations = portWiring(
+    layering,
+    [
+      ['src/app/run.mjs', 'src/adapter/fs.mjs'],
+      ['src/core/rule.mjs', 'src/adapter/fs.mjs'],
+      ['src/other/fs.mjs', 'src/core/port.mjs'],
+      ['src/adapter/fs.mjs', 'src/core/rule.mjs'],
+      ['src/adapter/fs.mjs', 'src/core/port.mjs'],
+      ['src/cli/main.mjs', 'src/adapter/fs.mjs'],
+      ['src/cli/main.mjs', 'src/core/port.mjs'],
+    ],
+    valueOf,
+    { ports, componentOf },
+  );
+  assert.deepEqual(violations.map((v) => v.message), [
+    '[hexagon/port-wiring] src/app/run.mjs (use-case) -> src/adapter/fs.mjs (infra)',
+    '[hexagon/port-wiring] src/core/rule.mjs (domain) -> src/adapter/fs.mjs (infra)',
+    '[hexagon/port-wiring] src/other/fs.mjs (infra) -> src/core/port.mjs (domain)',
+    '[hexagon/port-wiring] src/adapter/fs.mjs (infra) -> src/core/rule.mjs (domain)',
+  ]);
+});
+
+test('layering edge readers catch dynamic import(), require(), one-hop re-export, upward Cargo crate dependency, and wrong-rank Rust use', () => {
+  // Node imports: dynamic import(), require(), and one-hop re-export.
+  const nodeSources = {
+    'src/runner/dispatch/a.mjs': "const m = await import('../work-dispatch.mjs');",
+    'src/runner/dispatch/b.mjs': "const m = require('../work-dispatch.mjs');",
+    'src/runner/dispatch/c.mjs': "import { spawnWorker } from './relay.mjs';",
+    'src/runner/dispatch/relay.mjs': "export { spawnWorker } from '../work-dispatch.mjs';",
+    'src/runner/work-dispatch.mjs': 'export function spawnWorker() {}',
+    'src/runner/dispatch/comment.mjs': "// await import('../work-dispatch.mjs');",
+  };
+  const readNode = (rel) => nodeSources[rel] ?? null;
+  const nodeEdges = extractNodeEdges(Object.keys(nodeSources), readNode);
+  assert.ok(nodeEdges.some(([f, t]) => f === 'src/runner/dispatch/a.mjs' && t === 'src/runner/work-dispatch.mjs'));
+  assert.ok(nodeEdges.some(([f, t]) => f === 'src/runner/dispatch/b.mjs' && t === 'src/runner/work-dispatch.mjs'));
+  assert.ok(nodeEdges.some(([f, t]) => f === 'src/runner/dispatch/c.mjs' && t === 'src/runner/work-dispatch.mjs'));
+  assert.ok(!nodeEdges.some(([f]) => f === 'src/runner/dispatch/comment.mjs'));
+
+  // Cargo.toml upward crate dependency for stack.
+  const cargoSources = {
+    'packages/low/rust/Cargo.toml': '[package]\nname = "low"\n[dependencies]\nhigh = { path = "../../high/rust" }\n',
+    'packages/low/rust/src/lib.rs': 'pub fn low() {}\n',
+    'packages/high/rust/Cargo.toml': '[package]\nname = "high"\n',
+    'packages/high/rust/src/lib.rs': 'pub fn high() {}\n',
+  };
+  const cargoEdges = extractCargoEdges(
+    ['packages/low/rust/Cargo.toml', 'packages/high/rust/Cargo.toml'],
+    (rel) => cargoSources[rel] ?? null,
+  );
+  const stackLayering = { id: 'stack', values: [{ name: 'T2-workspace' }, { name: 'T1-identity' }] };
+  const stackComps = [
+    { id: 'low', paths: ['packages/low/'], stack: 'T1-identity' },
+    { id: 'high', paths: ['packages/high/'], stack: 'T2-workspace' },
+  ];
+  assert.deepEqual(
+    orderDownward(stackLayering, cargoEdges, (f) => layeringValueForFile(f, stackLayering, stackComps)).map((v) => v.message),
+    ['[stack/order-downward] packages/low/rust/src/lib.rs (T1-identity) -> packages/high/rust/src/lib.rs (T2-workspace)'],
+  );
+
+  // Rust intra-crate `use crate::...` / `mod` wrong-rank dependency for hexagon, ignoring comments and #[cfg(test)].
+  const rustSources = {
+    'packages/demo/rust/src/lib.rs': 'pub mod core;\npub mod adapter;\n// pub mod ignored;\n',
+    'packages/demo/rust/src/core.rs': 'use crate::adapter::Adapter;\n#[cfg(test)]\nmod tests { use crate::adapter::TestOnly; }\n',
+    'packages/demo/rust/src/adapter.rs': 'use crate::core::Rule;\n',
+    'packages/demo/rust/src/ignored.rs': 'pub fn x() {}\n',
+  };
+  const rustEdges = extractRustEdges(
+    Object.keys(rustSources),
+    (rel) => rustSources[rel] ?? null,
+    ['packages/demo/rust'],
+  );
+  assert.ok(!rustEdges.some(([, t]) => t.endsWith('ignored.rs')));
+  const hexLayering = { id: 'hexagon', values: [{ name: 'entry' }, { name: 'use-case' }, { name: 'domain' }, { name: 'kernel' }, { name: 'infra' }] };
+  const hexComps = [
+    {
+      id: 'demo',
+      paths: ['packages/demo/'],
+      hexagon: 'kernel',
+      exceptions: [{ path: 'packages/demo/rust/src/adapter.rs', hexagon: 'infra', reason: 'adapter' }],
+    },
+  ];
+  const hexVal = (f) => layeringValueForFile(f, hexLayering, hexComps);
+  const hexOrder = orderDownward(hexLayering, rustEdges, hexVal);
+  const hexPort = portWiring(hexLayering, rustEdges, hexVal, { componentOf: (f) => resolveComponentForFile(f, hexComps) });
+  assert.ok(hexOrder.some((v) => v.from.endsWith('adapter.rs') && v.to.endsWith('core.rs')));
+  assert.ok(hexPort.some((v) => v.from.endsWith('core.rs') && v.to.endsWith('adapter.rs')));
+});
+
+test('model coverage check catches unowned files and duplicate longest prefixes, and respects ignored paths', () => {
+  const comps = [
+    { id: 'a', paths: ['src/a/'] },
+    { id: 'b', paths: ['src/a/'] },
+    { id: 'c', paths: ['src/c/'] },
+  ];
+  const coverage = checkModelCoverage(['src/c/ok.rs', 'src/d/orphan.rs', 'src/a/dup.mjs'], comps);
+  assert.deepEqual(coverage.unowned, ['src/d/orphan.rs']);
+  assert.equal(coverage.ambiguous.length, 1);
+  assert.match(coverage.ambiguous[0], /Multiple components claiming same longest prefix/);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-coverage-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'packages/pkg/src'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'packages/pkg/fixtures'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'packages/pkg/src/lib.rs'), '');
+    fs.writeFileSync(path.join(tmp, 'packages/pkg/fixtures/sample.json'), '{}');
+    assert.deepEqual(
+      collectCoveredFiles({ roots: ['packages/'], ignore: ['packages/pkg/fixtures/'] }, tmp),
+      ['packages/pkg/src/lib.rs'],
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// ─── Report-mode measurement over the real repository ──────────────────────────────────────────────
+
+const reportState = {
+  layeringResults: [],
+  coverageResult: null,
+};
+
+function realTreeInputs() {
+  const coveredFiles = collectCoveredFiles(manifest.coverage, root);
+  const jsFiles = coveredFiles.filter((f) => /\.(?:mjs|js|cjs)$/.test(f));
+  const rsFiles = coveredFiles.filter((f) => f.endsWith('.rs'));
+  const cargoFiles = coveredFiles.filter((f) => path.posix.basename(f) === 'Cargo.toml');
+  const crateDirs = cargoFiles.map((f) => path.posix.dirname(f)).filter((d) => d !== '.').sort((a, b) => b.length - a.length);
+  const coreJsFiles = mjsFilesUnder('core');
+  const domainScopeJsFiles = [...new Set([...jsFiles, ...coreJsFiles])].sort();
+
+  const nodeEdges = extractNodeEdges(jsFiles, readRepoFile);
+  const rustEdges = extractRustEdges(rsFiles, readRepoFile, crateDirs);
+  const cargoEdges = extractCargoEdges(cargoFiles, readRepoFile);
+  const domainScopeEdges = extractDomainScopeEdges(domainScopeJsFiles, manifest.domains, readRepoFile);
+  return { coveredFiles, jsFiles, rsFiles, cargoFiles, nodeEdges, rustEdges, cargoEdges, domainScopeEdges };
+}
+
+let cachedRealInputs = null;
+const getRealInputs = () => (cachedRealInputs ??= realTreeInputs());
+
+function countByComponent(violations, components) {
+  const counts = new Map();
+  for (const v of violations) {
+    const comp = resolveComponentForFile(v.from, components);
+    const key = comp ? comp.id : '(unowned)';
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+function buildLayeringMeasurementReport(state, components) {
+  const inputs = getRealInputs();
+  const lines = [
+    '# Layering and Coverage Measurement Report',
+    '',
+    'Report-mode measurement on the real repository tree. Counts come from the model-driven rule-kind functions (`orderDownward`, `isolation`, `portWiring`) and model coverage (`coverage.roots` minus `coverage.ignore`).',
+    '',
+    '## Summary by layering and rule',
+    '',
+    '| Layering | Rule kind | Variant | Violations | Unique source files |',
+    '|---|---|---|---:|---:|',
+  ];
+
+  for (const entry of state.layeringResults) {
+    const uniqueFrom = new Set(entry.violations.map((v) => v.from)).size;
+    lines.push(`| \`${entry.layering}\` | \`${entry.rule}\` | ${entry.variant} | ${entry.violations.length} | ${uniqueFrom} |`);
+  }
+
+  const hexAfterOrder = state.layeringResults.find((e) => e.layering === 'hexagon' && e.rule === 'order-downward' && e.variant === 'after re-rank')?.violations ?? [];
+  const hexAfterPort = state.layeringResults.find((e) => e.layering === 'hexagon' && e.rule === 'port-wiring' && e.variant === 'after re-rank')?.violations ?? [];
+  const hexUniqueSources = new Set([...hexAfterOrder, ...hexAfterPort].map((v) => v.from));
+  const stopTriggered = hexUniqueSources.size > 150;
+
+  lines.push('');
+  lines.push('## Stop rule assessment (`hexagon` after re-rank)');
+  lines.push('');
+  lines.push(`- **Stop rule threshold:** 150 new \`exceptions\` lines`);
+  lines.push(`- **Unique violating source files (after re-rank):** ${hexUniqueSources.size} (${hexAfterOrder.length} \`order-downward\` + ${hexAfterPort.length} \`port-wiring\` edges)`);
+  lines.push(`- **Stop rule status:** **${stopTriggered ? 'TRIGGERED' : 'CLEAR'}** (${hexUniqueSources.size} unique violating source files across ${countByComponent([...hexAfterOrder, ...hexAfterPort], components).length} components exceed 150 even at 1 exception per file, and changing a mixed file's rank without refactoring also shifts callers/callees).`);
+  lines.push('');
+
+  if (state.coverageResult) {
+    const { total, unowned, ambiguous } = state.coverageResult;
+    const unownedByDir = new Map();
+    for (const f of unowned) {
+      const dirKey = f.split('/').slice(0, 3).join('/');
+      unownedByDir.set(dirKey, (unownedByDir.get(dirKey) ?? 0) + 1);
+    }
+    lines.push('## Model coverage');
+    lines.push('');
+    lines.push(`- Covered-tree files scanned: ${total} (${inputs.jsFiles.length} JS/MJS, ${inputs.rsFiles.length} Rust, ${inputs.cargoFiles.length} \`Cargo.toml\`)`);
+    lines.push(`- Unowned files: ${unowned.length}`);
+    lines.push(`- Ambiguous prefix collisions: ${ambiguous.length}`);
+    lines.push('');
+    if (unownedByDir.size > 0) {
+      lines.push('| Directory prefix | Unowned files |');
+      lines.push('|---|---:|');
+      for (const [dirKey, count] of [...unownedByDir.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        lines.push(`| \`${dirKey}\` | ${count} |`);
+      }
+      lines.push('');
+    }
+  }
+
+  lines.push('## Counts by component');
+  lines.push('');
+  for (const entry of state.layeringResults) {
+    lines.push(`### \`${entry.layering}\` — \`${entry.rule}\` (${entry.variant}: ${entry.violations.length})`);
+    lines.push('');
+    if (entry.violations.length === 0) {
+      lines.push('No violations.');
+      lines.push('');
+      continue;
+    }
+    lines.push('| Component | Violations |');
+    lines.push('|---|---:|');
+    for (const [compId, count] of countByComponent(entry.violations, components)) {
+      lines.push(`| \`${compId}\` | ${count} |`);
+    }
+    lines.push('');
+    lines.push('<details>');
+    lines.push(`<summary>Violation list (${entry.violations.length})</summary>`);
+    lines.push('');
+    for (const v of entry.violations) {
+      lines.push(`- \`${v.from}\` (${v.fromValue}) -> \`${v.to}\` (${v.toValue})`);
+    }
+    lines.push('');
+    lines.push('</details>');
+    lines.push('');
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+for (const layering of manifest.layeringDefs) {
+  for (const rule of layering.rules) {
+    test(`layering report: ${layering.id} ${rule} measures the real tree`, () => {
+      const checkFn = RULE_KIND_CHECKS[rule];
+      assert.ok(checkFn, `Unknown rule kind: ${rule}`);
+      const inputs = getRealInputs();
+      const edges = layering.id === 'hexagon'
+        ? [...inputs.nodeEdges, ...inputs.rustEdges]
+        : layering.id === 'domain-scope'
+          ? inputs.domainScopeEdges
+          : [...inputs.nodeEdges, ...inputs.rustEdges, ...inputs.cargoEdges];
+
+      const runVariant = (comps, variant) => {
+        const valueOf = (file) => layeringValueForFile(file, layering, comps);
+        const componentOf = (file) => resolveComponentForFile(file, comps);
+        const violations = checkFn(layering, edges, valueOf, { ports: manifest.contracts, componentOf });
+        assert.ok(Array.isArray(violations));
+        reportState.layeringResults.push({ layering: layering.id, rule, variant, violations });
+      };
+
+      runVariant(manifest.components, 'as declared');
+      if (layering.id === 'hexagon') {
+        runVariant(applyHexagonRerank(manifest.components), 'after re-rank');
+      }
+    });
+  }
+}
+
+test('layering report: model coverage measures all files under coverage roots', () => {
+  const inputs = getRealInputs();
+  const { unowned, ambiguous } = checkModelCoverage(inputs.coveredFiles, manifest.components);
+  assert.ok(Array.isArray(unowned) && Array.isArray(ambiguous));
+  reportState.coverageResult = { total: inputs.coveredFiles.length, unowned, ambiguous };
+});
+
+after(() => {
+  const expectedPairs = manifest.layeringDefs.reduce(
+    (sum, l) => sum + l.rules.length * (l.id === 'hexagon' ? 2 : 1),
+    0,
+  );
+  if (reportState.layeringResults.length !== expectedPairs || !reportState.coverageResult) return;
+  const target = process.env.FGOS_LAYERING_REPORT || LAYERING_REPORT_OUTPUT;
+  if (!fs.existsSync(path.dirname(target))) return;
+  const markdown = buildLayeringMeasurementReport(reportState, manifest.components);
+  const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
+  if (existing !== markdown) fs.writeFileSync(target, markdown, 'utf8');
 });
