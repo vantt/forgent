@@ -625,7 +625,7 @@ pub(crate) fn settle_pending_chain(
     };
     ChainSettle {
         dead,
-        result: driver.reconcile_operation(repo, held, authority, id, None),
+        result: driver.reconcile_settled_operation(repo, held, authority, id),
     }
 }
 

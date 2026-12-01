@@ -228,7 +228,30 @@ impl GitDriver {
         id: &str,
         publication: Option<&PublicationPort<'_>>,
     ) -> Result<Value> {
-        let authority = authority.into();
+        self.reconcile_operation_inner(repo, held, authority.into(), id, publication, false)
+    }
+
+    /// Internal entry used by `incidents::settle_pending_chain`, which may lend an
+    /// already-acquired `worktree-admin` handle from the settle pass.
+    pub(crate) fn reconcile_settled_operation<'a>(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        authority: impl Into<RecoveryAuthority<'a>>,
+        id: &str,
+    ) -> Result<Value> {
+        self.reconcile_operation_inner(repo, held, authority.into(), id, None, true)
+    }
+
+    fn reconcile_operation_inner(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        authority: RecoveryAuthority<'_>,
+        id: &str,
+        publication: Option<&PublicationPort<'_>>,
+        allow_lent_admin: bool,
+    ) -> Result<Value> {
         let wal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem)?;
         if let Some(c) = wal.compacted(id)? {
             return value(c.outcome()?);
@@ -271,7 +294,13 @@ impl GitDriver {
             }
             OperationKind::RefUpdate { .. } | OperationKind::RefDelete => {
                 // The journaled ref outcomes carry no free text, so the settling writer rides on the receipt.
-                let mut receipt = value(self.recover_ref_operation(repo, held, authority, id)?)?;
+                let mut receipt = value(self.recover_ref_operation_with_admin(
+                    repo,
+                    held,
+                    authority,
+                    id,
+                    allow_lent_admin,
+                )?)?;
                 if let (Some(recorder), Some(fields)) =
                     (authority.recorder, receipt.as_object_mut())
                 {
@@ -279,9 +308,9 @@ impl GitDriver {
                 }
                 Ok(receipt)
             }
-            OperationKind::RemoteFetch { .. } | OperationKind::RemotePush { .. } => {
-                value(self.recover_transfer(repo, held, authority, id)?)
-            }
+            OperationKind::RemoteFetch { .. } | OperationKind::RemotePush { .. } => value(
+                self.recover_transfer_with_admin(repo, held, authority, id, allow_lent_admin)?,
+            ),
             OperationKind::PublicationCas => value(
                 publication
                     .ok_or_else(|| failure("publication-borrow-unavailable"))?

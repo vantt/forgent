@@ -460,7 +460,7 @@ to refresh them.
 | `event-store-incidents` | Event Store incidents | none registered |
 | `git-component-compatible` | Combined addon contracts and Git feature floor, with the repository layout and measured durability | none registered |
 | `git-repository-config` | Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings | `fgos doctor --fix --only git-publication-refspecs` |
-| `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents` | `fgos doctor --fix --only git-wal-dir` |
+| `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead | `fgos doctor --fix --only git-wal-dir` |
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
 | `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | none registered |
 | `workflow-case-bindings` | every worktree binding record matches the ledger of its case, and every bound open case has its record | `fgos doctor --fix --only workflow-case-bindings` |
