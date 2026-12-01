@@ -2557,7 +2557,7 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
     let spawned = std::thread::Builder::new()
         .name("release-run".to_string())
         .spawn(move || {
-            use fgos_session_host::release::{run_rollback, run_with, RunOptions, RunReport};
+            use fgos_session_host::release::{run, run_rollback, RunOptions, RunReport};
             // Held for the whole run, the secretary's rollback included, and released before the ticket settles:
             // dropping the handle scans /proc for leftover holders and can be slow on a busy machine, so a reader
             // that sees the settled ticket must already find the release lock free to start the next release.
@@ -2574,7 +2574,7 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     outcome: run_rollback(&ports),
                     checkout: None,
                 }),
-                Ok(_) => Some(run_with(&ports, RunOptions { keep_checkout })),
+                Ok(_) => Some(run(&ports, RunOptions { keep_checkout })),
             };
             drop(lock);
             let Some(report) = report else {
@@ -2942,7 +2942,7 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     return;
                 }
             };
-            let checked = fgos_session_host::release::run_checks_in_with(
+            let checked = fgos_session_host::release::run_checks_in(
                 &ports,
                 &worktree,
                 fgos_session_host::release::RunOptions { keep_checkout },

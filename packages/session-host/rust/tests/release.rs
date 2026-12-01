@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, merge_slot_hold, release_subtree, run, run_checks_in, run_checks_in_with,
-    run_rollback, run_with, CheckPorts, CheckoutPorts, Outcome, Recipe, ReleasePorts, RunOptions,
+    envelope_data, merge_slot_hold, release_subtree, run, run_checks_in, run_rollback, CheckPorts,
+    CheckoutPorts, Outcome, Recipe, ReleasePorts, RunOptions,
 };
 use serde_json::{json, Value};
 
@@ -166,7 +166,7 @@ fn reversible() -> Value {
 fn a_recipe_without_apply_answers_no_recipe_and_runs_nothing() {
     for recipe in [Value::Null, json!({}), json!({"checks": [["x"]]})] {
         let fixture = Fixture::with(recipe);
-        assert_eq!(run(&fixture), Outcome::NoRecipe);
+        assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::NoRecipe);
         assert!(fixture.ran.borrow().is_empty());
     }
 }
@@ -175,31 +175,37 @@ fn a_recipe_without_apply_answers_no_recipe_and_runs_nothing() {
 fn a_trunk_tip_equal_to_the_recorded_release_is_nothing_new_and_no_record_counts_as_new() {
     let fixture = Fixture::with(reversible());
     *fixture.released.borrow_mut() = Some(TIP.to_string());
-    assert_eq!(run(&fixture), Outcome::NothingNew);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::NothingNew);
     assert!(fixture.ran.borrow().is_empty());
     assert!(fixture.reports.borrow().is_empty());
 
     // A record naming another commit is a trunk that moved on.
     let fixture = Fixture::with(reversible());
     *fixture.released.borrow_mut() = Some("0000000".to_string());
-    assert_eq!(run(&fixture), Outcome::Released);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
 
     // No record at all: the trunk is new.
-    assert_eq!(run(&Fixture::with(reversible())), Outcome::Released);
+    assert_eq!(
+        run(&Fixture::with(reversible()), RunOptions::default()).outcome,
+        Outcome::Released
+    );
 }
 
 #[test]
 fn a_released_outcome_records_the_trunk_commit_it_put_in_place() {
     let fixture = Fixture::with(reversible());
-    assert_eq!(run(&fixture), Outcome::Released);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
     assert_eq!(fixture.released.borrow().as_deref(), Some(TIP));
     // The same trunk is then nothing new.
-    assert_eq!(run(&fixture), Outcome::NothingNew);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::NothingNew);
 
     // A rolled-back release records nothing.
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["probe"];
-    assert!(matches!(run(&fixture), Outcome::RolledBack { .. }));
+    assert!(matches!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::RolledBack { .. }
+    ));
     assert_eq!(*fixture.released.borrow(), None);
 }
 
@@ -208,7 +214,7 @@ fn a_land_holding_the_merge_slot_refuses_the_release_and_reports_it() {
     let mut fixture = Fixture::with(reversible());
     fixture.land = Some("a land holds the merge slot");
     assert_eq!(
-        run(&fixture),
+        run(&fixture, RunOptions::default()).outcome,
         Outcome::LandInProgress {
             reason: "a land holds the merge slot".into()
         }
@@ -223,7 +229,10 @@ fn a_land_that_takes_the_slot_during_the_checks_stops_the_release_before_apply()
     let mut fixture = Fixture::with(reversible());
     fixture.land = Some("a land holds the merge slot");
     fixture.free_looks = 1;
-    assert_eq!(run(&fixture).code(), "land-in-progress");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "land-in-progress"
+    );
     assert_eq!(*fixture.ran.borrow(), ["check one", "check two"]);
     assert!(fixture.steps_written.borrow().is_empty());
 }
@@ -232,12 +241,18 @@ fn a_land_that_takes_the_slot_during_the_checks_stops_the_release_before_apply()
 fn every_outcome_that_changed_or_refused_something_reports_to_the_owner() {
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["check one"];
-    assert_eq!(run(&fixture).code(), "checks-failed");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "checks-failed"
+    );
     assert_eq!(fixture.reports.borrow().len(), 1);
 
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["probe", "fixture-fgctl repair"];
-    assert_eq!(run(&fixture).code(), "rollback-failed");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "rollback-failed"
+    );
     assert_eq!(fixture.reports.borrow().len(), 1);
 
     let mut fixture = Fixture::with(reversible());
@@ -249,7 +264,7 @@ fn every_outcome_that_changed_or_refused_something_reports_to_the_owner() {
     // Nothing changed: no report.
     let fixture = Fixture::with(reversible());
     *fixture.released.borrow_mut() = Some(TIP.to_string());
-    run(&fixture);
+    run(&fixture, RunOptions::default());
     assert!(fixture.reports.borrow().is_empty());
 }
 
@@ -259,7 +274,10 @@ fn a_question_that_cannot_be_filed_goes_to_the_log_not_to_the_question_route() {
     recipe["reversible"] = json!(false);
     let mut fixture = Fixture::with(recipe);
     fixture.ask_fails = true;
-    assert_eq!(run(&fixture).code(), "ask-failed");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "ask-failed"
+    );
     assert!(fixture.reports.borrow().is_empty());
     let logs = fixture.logs.borrow();
     assert_eq!(logs.len(), 1);
@@ -271,7 +289,7 @@ fn the_first_failing_check_refuses_the_release_before_anything_is_applied() {
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["check two"];
     assert_eq!(
-        run(&fixture),
+        run(&fixture, RunOptions::default()).outcome,
         Outcome::ChecksFailed {
             argv: vec!["check".into(), "two".into()],
             exit: 1
@@ -291,7 +309,7 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
 
     // Every check passes: made after the first look, removed before the second look and the apply.
     let fixture = Fixture::with(reversible());
-    assert_eq!(run(&fixture), Outcome::Released);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
     assert_eq!(
         *fixture.events.borrow(),
         [
@@ -309,7 +327,10 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     // The first failing check ends the checks; the checkout is still removed.
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["check one"];
-    assert_eq!(run(&fixture).code(), "checks-failed");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "checks-failed"
+    );
     assert_eq!(
         *fixture.events.borrow(),
         [
@@ -323,7 +344,10 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     // A check that cannot be started ends as not run; the checkout is still removed and nothing later runs.
     let mut fixture = Fixture::with(reversible());
     fixture.unrunnable = vec!["check one"];
-    assert_eq!(run(&fixture).code(), "check-not-run");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "check-not-run"
+    );
     assert_eq!(
         *fixture.events.borrow(),
         [
@@ -338,7 +362,7 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     // A rollback after a failed probe runs from the root too.
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["probe"];
-    run(&fixture);
+    run(&fixture, RunOptions::default());
     assert_eq!(
         fixture.events.borrow().last().map(String::as_str),
         Some("run fixture-fgctl repair in root")
@@ -355,7 +379,7 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     let mut recipe = reversible();
     recipe["checks"] = json!([]);
     let fixture = Fixture::with(recipe);
-    assert_eq!(run(&fixture), Outcome::Released);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
     assert!(fixture
         .events
         .borrow()
@@ -365,7 +389,7 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     // A checkout that cannot be made refuses the release with nothing run.
     let mut fixture = Fixture::with(reversible());
     fixture.make_fails = true;
-    let outcome = run(&fixture);
+    let outcome = run(&fixture, RunOptions::default()).outcome;
     assert_eq!(outcome.code(), "check-checkout-failed");
     assert!(!outcome.is_answer());
     assert!(fixture.ran.borrow().is_empty());
@@ -376,7 +400,7 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     // A checkout that cannot be removed is reported and logged; the outcome stands.
     let mut fixture = Fixture::with(reversible());
     fixture.remove_fails = true;
-    assert_eq!(run(&fixture), Outcome::Released);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
     let expected = format!(
         "the release check checkout at {CHECKOUT} was not removed: worktree-dirty-preserved"
     );
@@ -385,7 +409,10 @@ fn the_checks_run_in_a_checkout_of_the_tip_made_before_them_and_removed_after_th
     let mut fixture = Fixture::with(reversible());
     fixture.remove_fails = true;
     fixture.failing = vec!["check two"];
-    assert_eq!(run(&fixture).code(), "checks-failed");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "checks-failed"
+    );
     assert_eq!(fixture.reports.borrow().len(), 2);
 }
 
@@ -395,7 +422,7 @@ fn an_irreversible_recipe_files_a_question_with_the_apply_argv_and_applies_nothi
     recipe["reversible"] = json!(false);
     let fixture = Fixture::with(recipe);
     assert_eq!(
-        run(&fixture),
+        run(&fixture, RunOptions::default()).outcome,
         Outcome::Asked {
             question: "q-1".into()
         }
@@ -408,7 +435,7 @@ fn an_irreversible_recipe_files_a_question_with_the_apply_argv_and_applies_nothi
 #[test]
 fn a_passing_probe_releases_and_a_failing_probe_runs_the_rollback() {
     let fixture = Fixture::with(reversible());
-    assert_eq!(run(&fixture), Outcome::Released);
+    assert_eq!(run(&fixture, RunOptions::default()).outcome, Outcome::Released);
     assert_eq!(
         *fixture.ran.borrow(),
         ["check one", "check two", "fixture-fgctl upgrade", "probe"]
@@ -417,7 +444,10 @@ fn a_passing_probe_releases_and_a_failing_probe_runs_the_rollback() {
 
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["probe"];
-    assert!(matches!(run(&fixture), Outcome::RolledBack { .. }));
+    assert!(matches!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::RolledBack { .. }
+    ));
     assert_eq!(
         fixture.ran.borrow().last().map(String::as_str),
         Some("fixture-fgctl repair")
@@ -426,13 +456,16 @@ fn a_passing_probe_releases_and_a_failing_probe_runs_the_rollback() {
 
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["fixture-fgctl upgrade"];
-    assert!(matches!(run(&fixture), Outcome::RolledBack { .. }));
+    assert!(matches!(
+        run(&fixture, RunOptions::default()).outcome,
+        Outcome::RolledBack { .. }
+    ));
 }
 
 #[test]
 fn the_step_in_progress_is_recorded_before_apply_and_probe_and_cleared_on_every_terminal_outcome() {
     let fixture = Fixture::with(reversible());
-    run(&fixture);
+    run(&fixture, RunOptions::default());
     assert_eq!(
         *fixture.steps_written.borrow(),
         [Some("applying".into()), Some("probing".into()), None]
@@ -441,14 +474,17 @@ fn the_step_in_progress_is_recorded_before_apply_and_probe_and_cleared_on_every_
 
     let mut fixture = Fixture::with(reversible());
     fixture.failing = vec!["probe", "fixture-fgctl repair"];
-    assert_eq!(run(&fixture).code(), "rollback-failed");
+    assert_eq!(
+        run(&fixture, RunOptions::default()).outcome.code(),
+        "rollback-failed"
+    );
     assert_eq!(*fixture.step.borrow(), None);
 
     // A run that never reached apply leaves another run's step alone.
     let mut fixture = Fixture::with(reversible());
     *fixture.step.borrow_mut() = Some("applying".into());
     fixture.failing = vec!["check one"];
-    run(&fixture);
+    run(&fixture, RunOptions::default());
     assert_eq!(*fixture.step.borrow(), Some("applying".into()));
 }
 
@@ -479,7 +515,12 @@ fn a_malformed_recipe_is_refused_by_name() {
         json!({"apply": ["a"], "shell": "x"}),
         json!({"checks": [[]]}),
     ] {
-        assert_eq!(run(&Fixture::with(recipe)).code(), "recipe-invalid");
+        assert_eq!(
+            run(&Fixture::with(recipe), RunOptions::default())
+                .outcome
+                .code(),
+            "recipe-invalid"
+        );
     }
     assert!(Recipe::from_value(&json!({"reversible": false, "apply": ["a"]})).is_ok());
 }
@@ -499,7 +540,7 @@ fn the_recipe_and_the_merge_slot_are_read_out_of_the_hosts_real_data_shapes() {
     let unset = json!({"path": "release", "present": false, "value": null, "provenance": null});
     assert_eq!(release_subtree(&unset), Value::Null);
     assert_eq!(
-        run(&Fixture::with(release_subtree(&unset))),
+        run(&Fixture::with(release_subtree(&unset)), RunOptions::default()).outcome,
         Outcome::NoRecipe
     );
 
@@ -608,7 +649,7 @@ impl CheckPorts for CheckFixture {
 fn a_checks_only_run_is_green_when_every_check_exits_zero_and_runs_them_in_a_checkout_of_the_committed_tip(
 ) {
     let fixture = CheckFixture::with(reversible());
-    let report = run_checks_in(&fixture, Path::new("/work/lead-wt")).unwrap();
+    let report = run_checks_in(&fixture, Path::new("/work/lead-wt"), RunOptions::default()).unwrap();
     assert!(report.green);
     assert_eq!(report.note, None);
     assert_eq!(report.tip.as_deref(), Some(TIP));
@@ -642,7 +683,7 @@ fn a_checks_only_run_removes_its_checkout_when_checks_are_red_or_cannot_run_and_
     let mut fixture = CheckFixture::with(reversible());
     fixture.failing = vec!["check one"];
     fixture.unrunnable = vec!["check two"];
-    let report = run_checks_in(&fixture, Path::new("/work/wt")).unwrap();
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(!report.green);
     assert_eq!(
         fixture.events.borrow().last(),
@@ -651,7 +692,7 @@ fn a_checks_only_run_removes_its_checkout_when_checks_are_red_or_cannot_run_and_
 
     let mut fixture = CheckFixture::with(reversible());
     fixture.remove_fails = true;
-    let report = run_checks_in(&fixture, Path::new("/work/wt")).unwrap();
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(report.green);
     assert_eq!(
         report.note.as_deref(),
@@ -663,7 +704,7 @@ fn a_checks_only_run_removes_its_checkout_when_checks_are_red_or_cannot_run_and_
 fn a_checks_only_run_whose_checkout_cannot_be_made_is_an_error_that_runs_no_check() {
     let mut fixture = CheckFixture::with(reversible());
     fixture.make_fails = true;
-    let why = run_checks_in(&fixture, Path::new("/work/wt")).unwrap_err();
+    let why = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap_err();
     assert_eq!(why, "check-checkout-failed: no room for a checkout");
     assert!(fixture.ran.borrow().is_empty());
 }
@@ -672,7 +713,7 @@ fn a_checks_only_run_whose_checkout_cannot_be_made_is_an_error_that_runs_no_chec
 fn a_checks_only_run_is_red_and_still_reports_every_check_when_one_fails_or_cannot_run() {
     let mut fixture = CheckFixture::with(reversible());
     fixture.failing = vec!["check one"];
-    let report = run_checks_in(&fixture, Path::new("/work/wt")).unwrap();
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(!report.green);
     assert_eq!(fixture.ran.borrow().len(), 2);
     assert_eq!(report.checks[0].exit, Some(1));
@@ -680,7 +721,7 @@ fn a_checks_only_run_is_red_and_still_reports_every_check_when_one_fails_or_cann
 
     let mut fixture = CheckFixture::with(reversible());
     fixture.unrunnable = vec!["check two"];
-    let report = run_checks_in(&fixture, Path::new("/work/wt")).unwrap();
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(!report.green);
     assert_eq!(report.checks[1].exit, None);
     assert_eq!(report.checks[1].error.as_deref(), Some("no such program"));
@@ -690,7 +731,8 @@ fn a_checks_only_run_is_red_and_still_reports_every_check_when_one_fails_or_cann
 fn a_checks_only_run_with_no_checks_is_green_with_a_note_and_runs_nothing() {
     for recipe in [Value::Null, json!({}), json!({"apply": ["x"]})] {
         let fixture = CheckFixture::with(recipe);
-        let report = run_checks_in(&fixture, Path::new("/work/wt")).unwrap();
+        let report =
+            run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
         assert!(report.green);
         assert!(report.checks.is_empty());
         assert!(report.note.unwrap().contains("no checks"));
@@ -711,7 +753,7 @@ fn a_checks_only_run_never_touches_apply_probe_or_rollback_and_refuses_an_invali
     // The port set has no apply, probe, rollback, merge-slot or record call; the recipe's other steps are
     // never run.
     let fixture = CheckFixture::with(reversible());
-    run_checks_in(&fixture, Path::new("/work/wt")).unwrap();
+    run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(fixture
         .ran
         .borrow()
@@ -719,13 +761,13 @@ fn a_checks_only_run_never_touches_apply_probe_or_rollback_and_refuses_an_invali
         .all(|(line, _)| line.starts_with("check ")));
 
     let invalid = CheckFixture::with(json!({"reversible": true}));
-    let why = run_checks_in(&invalid, Path::new("/work/wt")).unwrap_err();
+    let why = run_checks_in(&invalid, Path::new("/work/wt"), RunOptions::default()).unwrap_err();
     assert!(why.starts_with("recipe-invalid"));
 
     // A tip that cannot be read ends as check-checkout-failed and runs no check.
     let mut no_tip = CheckFixture::with(reversible());
     no_tip.tip_fails = true;
-    let why = run_checks_in(&no_tip, Path::new("/work/wt")).unwrap_err();
+    let why = run_checks_in(&no_tip, Path::new("/work/wt"), RunOptions::default()).unwrap_err();
     assert!(why.starts_with("check-checkout-failed"), "{why}");
     assert!(no_tip.ran.borrow().is_empty());
 }
@@ -737,7 +779,9 @@ fn a_check_that_panics_through_a_test_port_still_removes_the_checkout() {
 
     let mut release_fixture = Fixture::with(reversible());
     release_fixture.panics = vec!["check one"];
-    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&release_fixture)));
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(&release_fixture, RunOptions::default())
+    }));
     assert!(caught.is_err());
     assert_eq!(
         *release_fixture.events.borrow(),
@@ -752,7 +796,7 @@ fn a_check_that_panics_through_a_test_port_still_removes_the_checkout() {
     let mut check_fixture = CheckFixture::with(reversible());
     check_fixture.panics = vec!["check one"];
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ = run_checks_in(&check_fixture, Path::new("/work/wt"));
+        let _ = run_checks_in(&check_fixture, Path::new("/work/wt"), RunOptions::default());
     }));
     assert!(caught.is_err());
     assert_eq!(
@@ -772,7 +816,7 @@ fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
     };
 
     let release_fixture = Fixture::with(reversible());
-    let release_report = run_with(&release_fixture, keep);
+    let release_report = run(&release_fixture, keep);
     assert_eq!(release_report.outcome, Outcome::Released);
     assert_eq!(release_report.checkout, Some(PathBuf::from(CHECKOUT)));
     assert_eq!(release_report.to_value()["checkout"], CHECKOUT);
@@ -784,7 +828,7 @@ fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
 
     let mut failing_release = Fixture::with(reversible());
     failing_release.failing = vec!["check one"];
-    let failed_report = run_with(&failing_release, keep);
+    let failed_report = run(&failing_release, keep);
     assert_eq!(failed_report.outcome.code(), "checks-failed");
     assert_eq!(failed_report.checkout, Some(PathBuf::from(CHECKOUT)));
     assert_eq!(failed_report.to_value()["checkout"], CHECKOUT);
@@ -795,7 +839,7 @@ fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
         .all(|event| !event.starts_with("remove ")));
 
     let check_fixture = CheckFixture::with(reversible());
-    let check_report = run_checks_in_with(&check_fixture, Path::new("/work/wt"), keep).unwrap();
+    let check_report = run_checks_in(&check_fixture, Path::new("/work/wt"), keep).unwrap();
     assert!(check_report.green);
     assert_eq!(check_report.checkout, Some(PathBuf::from(CHECKOUT)));
     assert_eq!(check_report.to_value()["checkout"], CHECKOUT);
@@ -808,7 +852,7 @@ fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
     let mut no_checks = reversible();
     no_checks["checks"] = json!([]);
     let empty_report =
-        run_checks_in_with(&CheckFixture::with(no_checks), Path::new("/work/wt"), keep).unwrap();
+        run_checks_in(&CheckFixture::with(no_checks), Path::new("/work/wt"), keep).unwrap();
     assert_eq!(empty_report.checkout, None);
     assert!(empty_report.to_value().get("checkout").is_none());
 }

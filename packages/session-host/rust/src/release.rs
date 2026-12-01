@@ -353,13 +353,8 @@ impl Drop for CheckoutGuard<'_> {
 /// the exact apply argv), land in progress again, apply, probe, rollback on a failure. The step in progress is
 /// recorded before apply and probe and cleared on every terminal outcome of this run; a `released` outcome records
 /// the trunk commit it put in place. The owner gets one report line for every outcome that changed or refused
-/// something.
-pub fn run(ports: &dyn ReleasePorts) -> Outcome {
-    run_with(ports, RunOptions::default()).outcome
-}
-
-/// [`run`] with [`RunOptions`], returning the kept check checkout path when `options.keep_checkout` kept one.
-pub fn run_with(ports: &dyn ReleasePorts, options: RunOptions) -> RunReport {
+/// something. Returns the kept check checkout path in [`RunReport::checkout`] when `options.keep_checkout` kept one.
+pub fn run(ports: &dyn ReleasePorts, options: RunOptions) -> RunReport {
     let mut marked = false;
     let mut kept_checkout = None;
     let outcome = steps(
@@ -650,17 +645,12 @@ impl CheckReport {
 }
 
 /// The project's `checks`, each argv with no shell, run in a check checkout of the worktree's committed `HEAD` (the
-/// checkout `release run` uses, carrying the committed `.fgos`) and removed afterwards however the checks ended.
+/// checkout `release run` uses, carrying the committed `.fgos`) and removed afterwards however the checks ended
+/// unless `options.keep_checkout` is true (in which case its path is returned in [`CheckReport::checkout`]).
 /// Edits not committed in `worktree` are not checked. All checks run so the report names every red one. An empty
 /// list is green with a note and makes no checkout. A recipe that cannot be read, a tip that cannot be resolved or a
 /// checkout that cannot be made is the `Err`; a checkout that cannot be removed is named in the report's note.
-pub fn run_checks_in(ports: &dyn CheckPorts, worktree: &Path) -> Result<CheckReport, String> {
-    run_checks_in_with(ports, worktree, RunOptions::default())
-}
-
-/// [`run_checks_in`] with [`RunOptions`]; when `options.keep_checkout` is true and checks run, the checkout is kept
-/// and its path is returned in `CheckReport::checkout`.
-pub fn run_checks_in_with(
+pub fn run_checks_in(
     ports: &dyn CheckPorts,
     worktree: &Path,
     options: RunOptions,
