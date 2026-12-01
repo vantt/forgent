@@ -3,7 +3,7 @@ id: p-ol7sca34qj
 title: "`withKillTimeout` in `provider-credential-probe.mjs` searches PATH by hand"
 status: proposed
 priority: P2
-area: packaging
+area: dispatch-transport
 created: 2026-11-21
 ---
 

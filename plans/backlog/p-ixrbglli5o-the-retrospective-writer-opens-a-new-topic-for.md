@@ -3,7 +3,7 @@ id: p-ixrbglli5o
 title: "A core write door adds evidence to the unit that already carries a claim; the retrospective writer is its first caller (documentation, H2 build step 2)"
 status: proposed
 priority: P2
-area: documentation
+area: write-door
 created: 2026-11-06
 ---
 

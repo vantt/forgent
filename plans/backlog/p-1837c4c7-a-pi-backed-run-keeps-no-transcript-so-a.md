@@ -3,7 +3,7 @@ id: p-1837c4c7
 title: A pi-backed run keeps no transcript, so a blocked or failed claim cannot be audited afterwards
 status: proposed
 priority: P3
-area: general
+area: execution-core
 created: 2026-10-22
 ---
 

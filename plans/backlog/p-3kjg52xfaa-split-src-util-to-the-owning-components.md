@@ -3,7 +3,7 @@ id: p-3kjg52xfaa
 title: "Split src/util/ to the components that own its files (component-authority, priority P2; source: ds-zfqskcns7j, owner via Miu, 2026-11-28)"
 status: proposed
 priority: P2
-area: component-authority
+area: platform-foundations
 created: 2026-11-28
 ---
 

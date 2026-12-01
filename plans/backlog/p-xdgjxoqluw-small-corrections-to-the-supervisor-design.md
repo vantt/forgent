@@ -3,7 +3,7 @@ id: p-xdgjxoqluw
 title: "Small corrections to the supervisor design (supervisor, priority medium; source: `docs/discussions/supervisor-review/DISCUSSION.md` §7 T0)"
 status: proposed
 priority: P2
-area: supervisor
+area: supervision
 created: 2026-11-21
 ---
 

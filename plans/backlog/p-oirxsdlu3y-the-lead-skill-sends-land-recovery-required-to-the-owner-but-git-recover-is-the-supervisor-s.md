@@ -3,7 +3,7 @@ id: p-oirxsdlu3y
 title: "The lead skill sends `land-recovery-required` to the owner, but `git recover` is granted to the supervisor (skills; source: supervisor via mail, 2026-11-26)"
 status: proposed
 priority: P1
-area: supervision
+area: unplaced
 created: 2026-11-26
 ---
 

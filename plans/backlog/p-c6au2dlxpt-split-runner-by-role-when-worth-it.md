@@ -3,7 +3,7 @@ id: p-c6au2dlxpt
 title: "Split runner by role when it is worth it: runner carries three orchestration-ring roles today (selection, routing, launching) (component-authority, priority P3; source: ds-zfqskcns7j, owner via Miu, 2026-11-28)"
 status: proposed
 priority: P3
-area: component-authority
+area: runner
 created: 2026-11-28
 ---
 

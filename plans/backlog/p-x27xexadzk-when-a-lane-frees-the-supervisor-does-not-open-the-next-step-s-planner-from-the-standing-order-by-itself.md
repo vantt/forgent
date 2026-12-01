@@ -3,7 +3,7 @@ id: p-x27xexadzk
 title: When a lane frees, the supervisor does not open the next step's planner from the standing order by itself
 status: proposed
 priority: P1
-area: supervisor
+area: supervision
 created: 2026-12-01
 createdBy: secretary:fgos-y2re@fg-server2
 ---

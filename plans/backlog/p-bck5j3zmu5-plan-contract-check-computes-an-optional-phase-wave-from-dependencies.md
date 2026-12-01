@@ -3,7 +3,7 @@ id: p-bck5j3zmu5
 title: "plan-contract-check computes an optional phase wave from the phase dependencies instead of requiring a written wave (tooling; source: supervisor sweep of old worktrees, 2026-11-25)"
 status: proposed
 priority: P3
-area: tooling
+area: unplaced
 created: 2026-11-25
 ---
 

@@ -3,7 +3,7 @@ id: p-pwk2jfpvqv
 title: "One general way to hold the instruction text that outside tools write into AGENTS.md or .claude/rules (AgentKit, GitNexus, MDView, any later tool) and load it by persona and context, so it is neither triplicated nor always loaded (context engine, priority P1; source: owner via Miu, 2026-11-28 16:1x)"
 status: proposed
 priority: P1
-area: context-engine
+area: agent-context-engine
 created: 2026-11-28
 ---
 

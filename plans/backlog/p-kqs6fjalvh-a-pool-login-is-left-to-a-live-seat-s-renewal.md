@@ -3,7 +3,7 @@ id: p-kqs6fjalvh
 title: "A pool login is left to a live seat's renewal and expires once the seat ends, so the next start or run on that account is refused (execution, priority high; source: supervisor and lead:WINCUSTODY, 2026-11-21)"
 status: proposed
 priority: P1
-area: execution
+area: seat-binding
 created: 2026-11-21
 ---
 

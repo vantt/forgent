@@ -3,7 +3,7 @@ id: p-56oslt7ejt
 title: "The lead skill does not say how a lead picks the worker that fits each task (supervisor, priority medium; source: owner via Miu, 2026-11-21)"
 status: proposed
 priority: P2
-area: supervisor
+area: unplaced
 created: 2026-11-21
 ---
 

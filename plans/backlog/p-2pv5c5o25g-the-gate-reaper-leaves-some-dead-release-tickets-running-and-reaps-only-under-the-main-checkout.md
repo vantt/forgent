@@ -3,7 +3,7 @@ id: p-2pv5c5o25g
 title: The gate reaper leaves some dead release tickets running and reaps only under the main checkout
 status: proposed
 priority: P2
-area: release
+area: run-supervisor
 created: 2026-12-01
 createdBy: supervisor:fgos-q7p5@fg-server2
 ---

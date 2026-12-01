@@ -3,7 +3,7 @@ id: p-28dd950c
 title: "Multi-focus: support more than one simultaneously active goal, each with its own goal-scoped ranking"
 status: proposed
 priority: P2
-area: general
+area: work-state
 created: 2026-11-21
 ---
 

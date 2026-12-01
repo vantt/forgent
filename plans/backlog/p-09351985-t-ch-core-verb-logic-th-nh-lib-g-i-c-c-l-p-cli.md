@@ -3,7 +3,7 @@ id: p-09351985
 title: Tách core verb-logic thành lib gọi được độc lập CLI
 status: proposed
 priority: P3
-area: general
+area: host-surface
 created: 2026-07-27
 ---
 

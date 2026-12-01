@@ -3,7 +3,7 @@ id: p-7voq66pfrn
 title: "No head can create a discussion for a ready backlog row: the planner refuses discussion-not-found and the secretary's session write cannot make a new file (supervision, source: supervisor:forgent, 2026-11-22)"
 status: proposed
 priority: P2
-area: supervision
+area: session-host
 created: 2026-11-22
 ---
 

@@ -3,7 +3,7 @@ id: STR71
 title: Chất lượng câu hỏi gate (ask self-sufficiency, phòng ngừa — bổ trợ STR70a)
 status: proposed
 priority: P2
-area: general
+area: unplaced
 created: 2026-11-21
 ---
 

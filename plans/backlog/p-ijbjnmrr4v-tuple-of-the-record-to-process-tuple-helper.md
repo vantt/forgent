@@ -3,7 +3,7 @@ id: p-ijbjnmrr4v
 title: "`tuple_of`, the record-to-process-tuple helper, exists in three places (one-door, priority low; needs OPC review)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: process
 created: 2026-11-21
 ---
 

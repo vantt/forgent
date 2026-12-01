@@ -3,7 +3,7 @@ id: p-zxtqzvrpy3
 title: "Mounted-default invocation fallback in executor_config.rs accepts any requested invocation id when an entry equals the mount, debt left open when the invocation config plan closed"
 status: proposed
 priority: P2
-area: execution
+area: executor-model
 created: 2026-11-30
 ---
 

@@ -3,7 +3,7 @@ id: p-782e25aa
 title: "STR46 buoc merge: viet lai kho fgos-test-drive tu ngoai worktree str46"
 status: proposed
 priority: P2
-area: str46-io-contract
+area: unplaced
 created: 2026-11-21
 ---
 

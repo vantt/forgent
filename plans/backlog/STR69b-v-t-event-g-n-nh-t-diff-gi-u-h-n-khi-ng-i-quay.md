@@ -3,7 +3,7 @@ id: STR69b
 title: Vệt event gần nhất + diff giàu hơn khi người quay lại gate (cần chốt lại STR61's own "material" decision trước)
 status: proposed
 priority: P2
-area: general
+area: work-state
 created: 2026-11-21
 ---
 

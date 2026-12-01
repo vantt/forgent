@@ -3,7 +3,7 @@ id: p-gjurdvd6a7
 title: Measure two release gates meeting on the new host and the warm npm test time after the gate-lane release is activated
 status: proposed
 priority: P2
-area: release
+area: unplaced
 created: 2026-12-01
 createdBy: supervisor:fgos-q7p5@fg-server2
 ---

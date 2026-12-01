@@ -3,7 +3,7 @@ id: p-lndtbwbjjl
 title: Upgrading a third machine (design-lap) to rc.10 surfaced five setup/runtime faults (runner and config, priority medium)
 status: proposed
 priority: P2
-area: runner
+area: config
 created: 2026-11-15
 ---
 

@@ -3,7 +3,7 @@ id: p-jsmlktofj4
 title: "`test/architecture.test.mjs` case A4 is red on main with no owning plan (tests, priority high; source: closing note of plan 261121-2110-component-authority-doors)"
 status: proposed
 priority: P1
-area: tests
+area: unplaced
 created: 2026-11-24
 ---
 

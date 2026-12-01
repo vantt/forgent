@@ -3,7 +3,7 @@ id: p-a4763bywbo
 title: "Doc edits for the DOC lane have no receiver (docs, priority medium; source: HARDEN ledger hand-off `plans/handoffs/harden-ledger-open-handoffs-20261118-1830.md`, ledger row H12)"
 status: proposed
 priority: P2
-area: docs
+area: unplaced
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-gd4clo7tkn
 title: "Run the phase 7 and 11 global config cleanups on fg-server and design-lap (invocation config debt left open when that plan closed)"
 status: proposed
 priority: P2
-area: execution
+area: unplaced
 created: 2026-11-30
 ---
 

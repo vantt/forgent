@@ -3,7 +3,7 @@ id: wf-nested-frame-refund
 title: "Trả phần frame chưa dùng của case con về case cha khi case con đóng. Hiện nay: lúc mở case con (nest"
 status: proposed
 priority: P2
-area: workflow-case-ledger-and-admission
+area: workflow
 created: 2026-11-21
 ---
 

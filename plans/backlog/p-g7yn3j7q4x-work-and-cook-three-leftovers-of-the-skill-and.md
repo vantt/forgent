@@ -3,7 +3,7 @@ id: p-g7yn3j7q4x
 title: "WORK and COOK: three leftovers of the skill and domain audit sit in their files"
 status: proposed
 priority: P2
-area: domainization
+area: domain-registry-loader
 created: 2026-11-21
 ---
 

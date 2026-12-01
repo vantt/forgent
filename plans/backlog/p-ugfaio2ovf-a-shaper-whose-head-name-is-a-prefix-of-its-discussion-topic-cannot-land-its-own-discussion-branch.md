@@ -3,7 +3,7 @@ id: p-ugfaio2ovf
 title: A shaper whose head name is a prefix of its discussion topic cannot land its own discussion branch
 status: proposed
 priority: P1
-area: supervision
+area: session-host
 created: 2026-12-01
 createdBy: supervisor:fgos-y4zk@fg-server2
 ---

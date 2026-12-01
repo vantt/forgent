@@ -3,7 +3,7 @@ id: p-ond3qatb7k
 title: "Spike: compare Zenoh and iroh-gossip for the event bus and the cross-machine connector, measured between fg-server and fg-server2 (gateway-cluster, priority medium; source: owner approval 2026-11-27 18:17 via ds-64l3h22msc shaper)"
 status: proposed
 priority: P1
-area: gateway
+area: fgos-gateway
 created: 2026-11-28
 ---
 

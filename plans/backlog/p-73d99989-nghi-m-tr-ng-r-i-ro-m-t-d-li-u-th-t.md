@@ -3,7 +3,7 @@ id: p-73d99989
 title: "[NGHIÊM TRỌNG — rủi ro mất dữ liệu thật]"
 status: proposed
 priority: P3
-area: general
+area: host-surface
 created: 2026-07-28
 ---
 

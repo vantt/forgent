@@ -3,7 +3,7 @@ id: wf-physical-rename
 title: "F13: đổi tên vật lý theo một bước L10 riêng (`fgos-runner`, `src/runner/**`) sau khi lõi case đã lan"
 status: proposed
 priority: P2
-area: workflow-case-ledger-and-admission
+area: runner
 created: 2026-10-24
 ---
 

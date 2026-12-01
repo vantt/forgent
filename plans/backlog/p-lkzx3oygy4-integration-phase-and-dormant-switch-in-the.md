@@ -3,7 +3,7 @@ id: p-lkzx3oygy4
 title: "Integration phase and dormant switch in the plan contract (supervisor, priority medium; source: supervisor-review §7 T5, §6 steps 8-10)"
 status: proposed
 priority: P2
-area: supervisor
+area: unplaced
 created: 2026-11-21
 ---
 

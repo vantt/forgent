@@ -3,7 +3,7 @@ id: p-36af7086
 title: "`research-260929-1203-herdr-cook-plan-vs-fgos-dispatch-coordination.md` đề xuất chạy thật một plan 3"
 status: proposed
 priority: P2
-area: general
+area: unplaced
 created: 2026-11-21
 ---
 

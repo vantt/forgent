@@ -3,7 +3,7 @@ id: p-t2dhvgxby5
 title: "`check-decision-citation-drift` silently builds Rust into the default output dir (test, priority low; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)"
 status: proposed
 priority: P3
-area: test
+area: unplaced
 created: 2026-11-17
 ---
 

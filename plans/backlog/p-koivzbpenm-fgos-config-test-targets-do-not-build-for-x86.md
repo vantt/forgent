@@ -3,7 +3,7 @@ id: p-koivzbpenm
 title: "`fgos-config` test targets do not build for `x86_64-pc-windows-msvc` (config, priority low; needs OPC review)"
 status: proposed
 priority: P3
-area: platform-foundations
+area: config
 created: 2026-11-21
 ---
 

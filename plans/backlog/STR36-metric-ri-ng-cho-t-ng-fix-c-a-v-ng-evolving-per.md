@@ -3,7 +3,7 @@ id: STR36
 title: Metric riêng cho từng fix của vòng evolving (per STR13), chỉ mở khi entropy-trend chứng minh không đ
 status: proposed
 priority: P2
-area: general
+area: work-state
 created: 2026-11-21
 ---
 

@@ -3,7 +3,7 @@ id: p-ze62ygxmgw
 title: "Three branches hold finished documents that never reached main, and 88 branches count as unmerged although most are not (git, priority medium; source: owner via Miu, 2026-11-21)"
 status: proposed
 priority: P2
-area: git
+area: unplaced
 created: 2026-11-21
 ---
 

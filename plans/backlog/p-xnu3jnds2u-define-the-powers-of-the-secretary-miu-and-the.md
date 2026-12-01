@@ -3,7 +3,7 @@ id: p-xnu3jnds2u
 title: "Define the powers of the secretary (Miu) and the supervisor (supervisor, priority medium; source: owner 2026-11-19)"
 status: proposed
 priority: P2
-area: supervisor
+area: supervision
 created: 2026-11-19
 ---
 

@@ -3,7 +3,7 @@ id: p-6ock5utzfd
 title: "A shaper can write its files, land its own discussion branch, answer questions, and talk directly to Miu and the supervisor (shaper grants, priority P1; source: owner via Miu, 2026-11-29)"
 status: proposed
 priority: P1
-area: supervision
+area: session-host
 created: 2026-11-29
 ---
 

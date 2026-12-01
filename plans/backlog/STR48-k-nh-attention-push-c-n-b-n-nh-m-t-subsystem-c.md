@@ -3,7 +3,7 @@ id: STR48
 title: Kênh attention/push ("cần bạn") như một subsystem có delivery-semantics
 status: proposed
 priority: P2
-area: general
+area: unplaced
 created: 2026-11-21
 ---
 

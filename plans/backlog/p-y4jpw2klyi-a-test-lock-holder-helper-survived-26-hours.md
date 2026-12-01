@@ -3,7 +3,7 @@ id: p-y4jpw2klyi
 title: "A test lock-holder helper survived 26 hours after its worktree was deleted (tests, priority medium; source: owner 2026-11-18, process 636582 seen while reviewing the OPC lane)"
 status: proposed
 priority: P2
-area: tests
+area: unplaced
 created: 2026-11-18
 ---
 

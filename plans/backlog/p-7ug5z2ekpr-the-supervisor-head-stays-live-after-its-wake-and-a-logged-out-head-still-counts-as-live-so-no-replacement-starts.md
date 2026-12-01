@@ -3,7 +3,7 @@ id: p-7ug5z2ekpr
 title: The supervisor head stays live after its wake and a logged-out head still counts as live, so no replacement starts
 status: proposed
 priority: P1
-area: supervisor
+area: supervision
 created: 2026-12-01
 createdBy: secretary:fgos-y2re@fg-server2
 ---

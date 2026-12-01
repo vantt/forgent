@@ -3,7 +3,7 @@ id: p-pgmxt7n7hx
 title: The domain registry does not list the domains that exist, and an unsure classification defaults to `coding` (state and skills, priority medium; found 2026-11-17 in `docs/discussions/secretary-miu/DISCUSSION.md`)
 status: proposed
 priority: P2
-area: core
+area: domain-registry-loader
 created: 2026-11-17
 ---
 

@@ -3,7 +3,7 @@ id: p-ufv3u65p3s
 title: "No door takes an existing draft plan to ready: a planner head binds only to a discussion, so the supervisor cannot act on an order to push drafts (supervision, priority P1; source: head:supervisor-forgent, help event e68bd7baa379cb01, 2026-11-29)"
 status: proposed
 priority: P1
-area: supervision
+area: session-host
 created: 2026-11-29
 ---
 

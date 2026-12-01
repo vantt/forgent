@@ -3,7 +3,7 @@ id: p-d3vxsgz6to
 title: "`fgos dispatch probe-account` has four loose ends found in the rc.10 live smoke (runner, priority low)"
 status: proposed
 priority: P3
-area: runner
+area: execution-core
 created: 2026-11-15
 ---
 

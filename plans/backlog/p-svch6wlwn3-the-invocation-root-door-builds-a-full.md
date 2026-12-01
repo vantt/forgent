@@ -3,7 +3,7 @@ id: p-svch6wlwn3
 title: The invocation root door builds a full `GitDriver` only to read topology (Git, priority low)
 status: proposed
 priority: P3
-area: platform-foundations-half-done-on-branch-rust-verb-migration-program-s23-p01-gitdriver-topology-at-now-reads-the-disk-without-building-a-driver-so-a-root-read-no-longer-runs-the-floor-probe-or-creates-the-state-root-for-the-topology-step-opc-reviewed-2026-11-15-the-lazy-driver-for-the-rest-of-the-door-is-still-open
+area: git
 created: 2026-11-21
 ---
 

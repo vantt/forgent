@@ -3,7 +3,7 @@ id: p-oisgk74z6a
 title: "Measure the real effect of the Agent Context Engine and the start-context composer after they are released: real tokens per start, rules refused at write, and how often heads ask the owner for missing context (tests, priority P1; source: owner via Miu, 2026-11-27 23:3x)"
 status: proposed
 priority: P1
-area: tests
+area: unplaced
 created: 2026-11-27
 ---
 

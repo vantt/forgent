@@ -3,7 +3,7 @@ id: STR70b
 title: Raw backstop cho cuộc bàn ở gate — CHỜ Q1 (chưa có nhà hợp lệ)
 status: proposed
 priority: P2
-area: general
+area: unplaced
 created: 2026-07-21
 ---
 

@@ -3,7 +3,7 @@ id: p-du3gbevrs5
 title: "The watcher's oldest-unhandled-event fallback wakes the supervisor even for kinds whose action is none (supervisor, priority high; source: owner via Miu, 2026-11-23, evidence from heads-stable phase 9)"
 status: proposed
 priority: P1
-area: supervisor
+area: supervision
 created: 2026-11-23
 ---
 
