@@ -3325,7 +3325,37 @@ fn run_tick(
         lock: &lock,
         queue: &queue,
     };
-    Ok(watcher::tick(&ports, &watcher_settings(root)))
+    let report = watcher::tick(&ports, &watcher_settings(root));
+    if tick_needs_tending(&report) {
+        tend_on_tick(root, &queue);
+    }
+    Ok(report)
+}
+
+/// A full tick that did not wake tends the heads itself: a wake already tends them once, and a tick that
+/// was idle or lost the watcher lock did no full pass. Without this a quiet project never rotates a head
+/// onto the active release or refreshes a login, because nothing wakes the supervisor there.
+fn tick_needs_tending(report: &watcher::TickReport) -> bool {
+    report.mode == watcher::Mode::Active
+        && report.wakes == 0
+        && report.outcome != watcher::Outcome::SkippedBusy
+}
+
+/// Reads the keeper's records, then runs the tending rules over them. An unreadable snapshot tends nothing.
+fn tend_on_tick(root: &Path, queue: &Queue) {
+    let history = KeeperHistory {
+        root: root.to_path_buf(),
+    };
+    let started = RefCell::new(BTreeSet::new());
+    let snapshot = KeeperSnapshot {
+        root: root.to_path_buf(),
+        history: &history,
+        started: &started,
+        read: RefCell::new(Vec::new()),
+    };
+    if keeper::Snapshot::read(&snapshot).is_ok() {
+        tend_heads(root, &snapshot.read.borrow(), queue);
+    }
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -4320,6 +4350,28 @@ mod tests {
             );
         }
         assert!(argv.windows(2).any(|w| w == ["--reason", "release"]));
+    }
+
+    #[test]
+    fn a_full_tick_without_a_wake_tends_the_heads_and_no_other_tick_does() {
+        use watcher::{Mode, Outcome};
+        let report = |mode, outcome, wakes| watcher::TickReport {
+            mode,
+            outcome,
+            interval: 60,
+            raised: 0,
+            duplicate: 0,
+            wakes,
+            notifies: 0,
+            errors: 0,
+            unmeasured: 0,
+            problems: Vec::new(),
+        };
+        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Noop, 0)));
+        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Error, 0)));
+        assert!(!tick_needs_tending(&report(Mode::Active, Outcome::WokeSupervisor, 1)));
+        assert!(!tick_needs_tending(&report(Mode::Idle, Outcome::Noop, 0)));
+        assert!(!tick_needs_tending(&report(Mode::Active, Outcome::SkippedBusy, 0)));
     }
 
     fn scratch_root(tag: &str) -> PathBuf {

@@ -65,6 +65,17 @@ test('a head row names the provider account its run leased, and omits it when th
   ]);
 });
 
+test('a head row names the activation its placement recorded, and omits it when none was recorded', async () => {
+  const projectRoot = rootOf();
+  placement(projectRoot, 'a', { activationId: 'act-1' });
+  placement(projectRoot, 'b');
+  const rows = await listHeads({ projectRoot }, { identity: () => [] });
+  assert.deepEqual(rows.map(({ role, activationId }) => ({ role, activationId })), [
+    { role: 'head:lead-a', activationId: 'act-1' },
+    { role: 'head:lead-b', activationId: undefined },
+  ]);
+});
+
 test('a missing lineage directory stays missing and unplaced live heads and short-role leads still appear', async () => {
   const projectRoot = rootOf();
   const rows = await listHeads({ projectRoot }, { identity: () => [

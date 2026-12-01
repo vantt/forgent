@@ -52,6 +52,7 @@ export async function listHeads({ projectRoot }, ports = {}) {
     const row = { role: record.role, persona: record.persona, state: holder ? 'live' : record.retiredReason === 'sleep' ? 'sleeping' : 'retired', startedAt: record.startedAt };
     const account = leasedAccount(record.runDir);
     if (account) row.account = account;
+    if (record.activationId) row.activationId = record.activationId;
     if (!holder) for (const key of ['wakeAt', 'plan', 'phase', 'retiredAt']) if (record[key] != null) row[key] = record[key];
     rows.set(record.role, row);
     if (holder) for (const [role, s] of holders) if (s === holder) holders.delete(role);
