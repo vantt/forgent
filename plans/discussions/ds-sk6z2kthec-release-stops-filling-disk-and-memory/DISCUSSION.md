@@ -27,6 +27,16 @@ raise it settled. Facts are in the source backlog rows.
 
 ## 1. Trạng thái hiện tại
 
+Round 4 (2026-12-01, shaper). Facts phase on main `5770c50bbc`. F2 is confirmed and the F9 mechanism is found: the
+gate's controller is a thread inside the requesting head's run supervisor and each check is its child with a
+parent-death signal, so any end of the head's run ends the checks and the controller, and nothing after that line
+(checkout removal, ticket settle) runs (F12). The harm keeps growing: 4 new dead `release run` checkouts today, 8.4G
+each, tickets still `running`, root disk 78G free (F4). G3 confirmed: the gate's checks get no `CARGO_TARGET_DIR`.
+`release` is a protected config key, so dropping the `/tmp/r` wrapper is a beyond-the-rule item (G6). G2-G8, which
+held since round 1 or 2, are now D4-D8. Draft acceptance criteria with proposed `core` / `debt-ok` marks are in §7;
+one batched owner question (Q3, q-aqrbewdqu3) asks to confirm the marks and the protected-key edit. Once answered, the discussion
+settles and goes to a planner.
+
 Round 3 (2026-12-01, shaper). The owner answered G1 (Q2, q-tsonah3u7m): A, one gate per machine, ceiling
 configurable; recorded as D1. By owner order relayed by the secretary, discussion ds-e6j4mqobei (land and release:
 build once; sources p-vyzy7isj3z, p-7ww4jlg745) is merged here: its settled metric and order are carried as D2 and D3,
@@ -71,9 +81,10 @@ only suit this repo.
 | # | Point | State | Evidence / note |
 |---|---|---|---|
 | F1 | Normal-path cleanup already exists | clear | `run_checks` and `run_checks_in` call `remove_check_checkout` after the checks, pass or fail (`packages/session-host/rust/src/release.rs` lines 349-386 and 557-603). Leftovers come from paths that never reach that line, or from a refused `fgos worktree remove`. |
-| F2 | Checks run inside the requesting head's scope | likely, facts phase must confirm | The request is served by the head's own run supervisor (`HostRelease::run`, `packages/run-supervisor/rust/src/head_request.rs`), and every run supervisor lives in `fgos-run-<attemptId>.scope` with `OOMPolicy=stop` and `MemoryMax` = `runner.supervisorScope.memoryMax` (12G, `.fgos/config.yaml` line 272; `docs/platform/run-supervisor/spec.md` line 114). |
+| F2 | Checks run inside the requesting head's scope | clear, round 4 | Confirmed on `5770c50bbc`: `ReleasePorts::run` / `CheckPorts::run` in `packages/run-supervisor/rust/src/head_request.rs` (about lines 2223 and 2282) run each check synchronously through `run_bounded_command` (30-min `RELEASE_STEP_TIMEOUT`, line 1993) as a child of the head's run supervisor. Earlier note: the request is served by the head's own run supervisor (`HostRelease::run`, `packages/run-supervisor/rust/src/head_request.rs`), and every run supervisor lives in `fgos-run-<attemptId>.scope` with `OOMPolicy=stop` and `MemoryMax` = `runner.supervisorScope.memoryMax` (12G, `.fgos/config.yaml` line 272; `docs/platform/run-supervisor/spec.md` line 114). |
 | F3 | Today the heads themselves were OOM-killed | clear | `journalctl --user` 2026-11-29: `fgos-run-cmd_1795940838069_42d42439.scope` (head-supervisor-forgent-968) and `fgos-run-cmd_1795928146985_a7457b3b.scope` (lead of plan 261129-0800) `Failed with result 'oom-kill'`; two more run scopes too; `fgos-watcher-e9756c48.service` OOM-killed at 11:45; `app.slice` and `-.slice` OOM kills at 11:51, 12:31, 13:58, 15:50. |
-| F4 | Leftovers right now | clear | Round 1: 2 checkouts, root disk 143G free. Round 2 (2026-11-30 08:40 +07): 8 `forgent-worktrees/release-check-c-*` checkouts, 8.4G each (about 67G), no process in any (`fuser`), root disk 92G free. All 8 belong to `release run` tickets of head-supervisor-forgent (`.fgos/runtime/head-tickets/supervisor-forgent/`). |
+| F4 | Leftovers right now | clear | Round 1: 2 checkouts, root disk 143G free. Round 2 (2026-11-30 08:40 +07): 8 `forgent-worktrees/release-check-c-*` checkouts, 8.4G each (about 67G), no process in any (`fuser`), root disk 92G free. All 8 belong to `release run` tickets of head-supervisor-forgent (`.fgos/runtime/head-tickets/supervisor-forgent/`). Round 4 (2026-12-01 ~12:10 +07): those 8 are gone (removed by someone else), 4 new ones from today (09:59, 10:09, 11:31, 11:57), 8.4G each, no process has its cwd in them, all `release run` of supervisor-forgent with `state: running` and dead runner pids (1110192, 1950324, 4092738, 2124782); root disk 78G free. One OOM line in `journalctl --user` today. |
+| F12 | Why the gate dies with its head (mechanism of F9) | clear, round 4 | `recipe_command` (`head_request.rs` about line 2057) arms `arm_parent_death_signal()` in each check's `pre_exec` ("the child dies with the supervisor that started it"), and the controller that would remove the checkout and settle the ticket is a thread of that same supervisor. So a head's run ending for any reason (rotation, stop, wake end, OOM) kills the checks and the controller at once. Checks also run with `env_clear()` plus the supervisor's env minus `FGOS_*`, and `TMPDIR` set to `<checkout>/.fgos/runtime/tmp` (lines 2079-2087). |
 | F9 | A gate dies with its head even without an OOM, and its ticket is never settled | clear (cause of each death not seen) | The 8 tickets of F4 still read `state: running` with no `endedAt`; their runner pids (e.g. 1457976, 1623023, 3969588, 2814626) are gone on the same boot. `journalctl --user` has no OOM line after 2026-11-29 18:30, yet 4 of them died after that (e.g. c-2904426, started 2026-11-30 00:08Z: its log ends with the green suite summary, then nothing). So the head's own run ending (rotation, stop, wake end) also kills the gate, and nothing turns a dead runner's ticket into `runner-gone` until someone reads it. |
 | F10 | The supervisor's failed release of 2026-11-29 16:04Z is a different cause | clear, out of scope | Ticket c-420473-1795968267669 log: checks green, then "no local release given; downloading latest release ... fgos-v0.1.0 ... from GitHub", then `git-addon-missing: ... linux-x64 requires components.nativeAddon with git-wal-v1` (apply) and `git-wal-unreadable: incomplete or corrupt operation scan` (rollback). That is a packaging/rollback defect, not disk or memory; it needs its own backlog row (handed to the supervisor, §5). |
 | F11 | Tests inside a gate start scopes outside the gate's cgroup | clear | `journalctl --user` 2026-11-29 23:08 +07: during gate c-420473 the suite started many `fgos-run-cmd_*.scope` units via `systemd-run` from the check checkout's own `fgos internal supervise`. Those scopes are siblings in the user manager, not children of the gate, so a gate-scope `MemoryMax` does not count them. |
@@ -82,21 +93,21 @@ only suit this repo.
 | F7 | Each checkout builds cold | clear | p-ibbgkehpsx: `npm test` alone 1435 s in a cold checkout; each checkout carries its own cargo `target/`. |
 | F8 | A machine-lane primitive already exists | clear | Worker seats take `<lockRoot>/lane/<k>.lock` (holder-lock `lane`, rank 80, freed by the kernel on process death) up to `lanes.ceiling` (`docs/platform/run-supervisor/spec.md` line 190). Reuse candidate for gate admission (design principle 1, one door). |
 | G1 {#Q2} | Should gates queue, one (or N) at a time per machine? | settled round 3: D1 | Owner chose A on q-tsonah3u7m (2026-12-01): one gate per machine, ceiling configurable, a waiting gate gets a bounded wait then a named refusal. |
-| G2 | Where the gate runs, and who owns its lifetime | provisional, widened round 2 | Round 1 proposal (own memory scope) does not cover F9 or F11. Round 2 proposal: the gate (controller plus checks) runs in its own transient unit under one `fgos-gate.slice` with its own `MemoryMax`, started by the request door and not a child of the head's run, so the head ending does not end the gate and a gate OOM does not kill the head. Scopes the tests start are placed in the same slice (the gate passes the slice to them), so the cap covers them. An OOM settles `checks-failed` with code `check-oom-killed`. |
-| G8 | A dead gate's ticket must settle | provisional, new round 2 | Proposal: the reaper of G4 also settles a `running` ticket whose runner is gone (same boot, pid dead) as `runner-gone`, so a reader never sees a stale `running`. Reuses the ticket's recorded runner identity (`host`, `bootId`, `pid`, `startTime`). |
-| G3 | Shared build cache in this scope | provisional, narrowed round 3 | Proposal: yes, because it is the disk fix, not polish. Round 3: the land door already builds every candidate into one target, `LAND_CARGO_TARGET` = `.fgos/runtime/land/cargo-target` under the main checkout (`packages/supervision/rust/src/land.rs` lines 30 and 1230-1236; L2). Gate checkouts should build into that same target through the same door (design principle 1), not a second machine target; safe with D1 because cargo locks a target dir. npm cache likewise. Facts phase: confirm the gate's checks do not already pick it up. |
-| G4 | Reaping leftovers | provisional | Proposal: each gate, before it makes its checkout, removes `release-check-*` checkouts whose ticket is settled and no live process is in them, through `fgos worktree remove --discard-ignored`; `fgos git recover` does the same. Never hand-rolled `rm` (destructive-cleanup rule). |
-| G5 | Debug keep flag | provisional | p-4bz6upn27k asks for "unless a named debug flag keeps it". Proposal: `--keep-checkout` on both verbs; a kept checkout is reaped by G4 after 24 h. |
-| G6 | Recipe `TMPDIR=/tmp/r` wrapper | provisional | Remove it (F5). This edits `release.checks`; check whether that path is in `protectedConfigPaths` (if yes, it is a beyond-the-rule item for the planner). |
+| G2 | Where the gate runs, and who owns its lifetime | settled round 4: D4 (F12 confirms the cause) | Round 1 proposal (own memory scope) does not cover F9 or F11. Round 2 proposal: the gate (controller plus checks) runs in its own transient unit under one `fgos-gate.slice` with its own `MemoryMax`, started by the request door and not a child of the head's run, so the head ending does not end the gate and a gate OOM does not kill the head. Scopes the tests start are placed in the same slice (the gate passes the slice to them), so the cap covers them. An OOM settles `checks-failed` with code `check-oom-killed`. |
+| G8 | A dead gate's ticket must settle | settled round 4: part of D6 | Proposal: the reaper of G4 also settles a `running` ticket whose runner is gone (same boot, pid dead) as `runner-gone`, so a reader never sees a stale `running`. Reuses the ticket's recorded runner identity (`host`, `bootId`, `pid`, `startTime`). |
+| G3 | Shared build cache in this scope | settled round 4: D5 | Round 4: confirmed the gate's checks do not pick it up today (`env_clear()`, no `CARGO_TARGET_DIR`, F12); `LAND_CARGO_TARGET` has no user outside `land.rs`. Proposal: yes, because it is the disk fix, not polish. Round 3: the land door already builds every candidate into one target, `LAND_CARGO_TARGET` = `.fgos/runtime/land/cargo-target` under the main checkout (`packages/supervision/rust/src/land.rs` lines 30 and 1230-1236; L2). Gate checkouts should build into that same target through the same door (design principle 1), not a second machine target; safe with D1 because cargo locks a target dir. npm cache likewise. Facts phase: confirm the gate's checks do not already pick it up. |
+| G4 | Reaping leftovers | settled round 4: D6 | Proposal: each gate, before it makes its checkout, removes `release-check-*` checkouts whose ticket is settled and no live process is in them, through `fgos worktree remove --discard-ignored`; `fgos git recover` does the same. Never hand-rolled `rm` (destructive-cleanup rule). |
+| G5 | Debug keep flag | settled round 4: D7 | p-4bz6upn27k asks for "unless a named debug flag keeps it". Proposal: `--keep-checkout` on both verbs; a kept checkout is reaped by G4 after 24 h. |
+| G6 {#Q3} | Recipe `TMPDIR=/tmp/r` wrapper | settled round 4 as D8, edit waits on Q3 | Remove it (F5). Round 4: `release` is in `protectedConfigPaths` (`packages/session-host/contracts/head-permissions.v1.json` line 11), so the edit is a beyond-the-rule item; asked in the batched Q3. The key's own doc line (`.fgos/config.yaml` line 402) already says a recipe needs no `env TMPDIR=...` wrapper. |
 | L1 | Land/release metric | settled (carried): D2 | ds-e6j4mqobei row T, owner "ok" 2026-11-24 09:33, held three rounds there. |
 | L2 | Land target and retry reuse | clear, landed | `b5b2e09e29` (2026-11-27): land commands share one Cargo target; a retry after the remote moved reruns regeneration and gates only when trunk moved a path they name. This is ds-e6j4mqobei option C and the core of option G. Whether the D2 numbers are now met is not measured. |
-| L3 | A. Per-step timing of a land | open | ds-e6j4mqobei V1/N6: the land log has no time per regeneration step and per gate. Needed to tell whether D2 is met. Facts phase: check whether `b5b2e09e29`'s phase 3 ("one census scan and measure") already added it. |
+| L3 | A. Per-step timing of a land | open | ds-e6j4mqobei V1/N6: the land log has no time per regeneration step and per gate. Needed to tell whether D2 is met. Round 4: it did not. That phase recorded before/after times of one land in a report only; `land.rs` on `5770c50bbc` has no per-step elapsed time (grep for elapsed/duration/took finds none). Still open, task A. |
 | L4 | B. A land that does not change Rust builds nothing | open | Gates and regeneration would use the active release's addon and host when the candidate's Rust input hash equals that release's. Needs a trustworthy input hash; a wrong hash runs old tools on new code. Shares the hash with G. |
 | L5 | D. Land gates without sccache | open | ds-e6j4mqobei V2: the machine-wide `rustc-wrapper` (sccache, 8 GiB) hung two builds at once on 2026-11-24; cause never proven. Proposal there: set `RUSTC_WRAPPER=` in the gate's own environment only (no shared config change). Applies to release gates too. |
 | L6 | E. CI builds the release, machines download it | open | ds-e6j4mqobei V3/V4: a release is built on each machine after a land; `release.yml` already builds and publishes with `SHA256SUMS` on tag. CI was red for six causes owned by other areas (V4 there). Large, many owners; ordered last by D3. Related: F10 (a downloaded bundle missing the git-wal addon) shows the download path is not yet trustworthy. |
 | L7 | F. git-timeout under load (p-7ww4jlg745) | open | ds-e6j4mqobei V5: three lands failed `fast-forward main: git-timeout` at load 10-15 against a fixed 30 s deadline; one `git status` timeout was classed `retryable: false`. The row asks to first say which step waited and how long. |
 | L8 | Side tools build the whole workspace | open | ds-e6j4mqobei V6: `plan-contract-check.mjs` in a fresh worktree compiled the whole workspace (4.1 GB) to check one plan file. |
-| G7 | Relation to p-qetjbjkmwr (OOM takes down user systemd manager) | provisional: sibling, not in scope | That row covers every heavy run and the watcher's own survival. This discussion fixes the gate's share; p-qetjbjkmwr stays its own row. |
+| G7 | Relation to p-qetjbjkmwr (OOM takes down user systemd manager) | settled round 4: D9 (non-goal) | That row covers every heavy run and the watcher's own survival. This discussion fixes the gate's share; p-qetjbjkmwr stays its own row. |
 
 ## 4. Quyết định đã chốt
 
@@ -106,6 +117,12 @@ only suit this repo.
 | D1 | At most one release gate (`release check` or `release run`) runs per machine at a time; the ceiling is configurable; a gate that cannot get a slot waits a bounded time, then is refused with a named code. | owner answer | q-tsonah3u7m, option A, 2026-12-01 |
 | D2 | "Cheap" for land and release (carried from ds-e6j4mqobei D1): a land with no Rust change < 2 min and writes < 0.5 GB; with a Rust change < 5 min and < 1.5 GB; the machine-wide build cache at most about 25 GB, self-pruning, never cleaned by hand; no machine builds a release; no land fails from cache or timeout at load < 8. | 3 (in ds-e6j4mqobei) | owner "ok" 2026-11-24 09:33 |
 | D3 | Order of the land track (carried from ds-e6j4mqobei D2): fix the land gate first. A (per-step timing), then B with G (no build when Rust input is unchanged; retry does not redo everything, one shared input hash), then C and D (one target per machine; land gates without sccache). E (CI builds the release) after, CI faults fixed by each area's owner; F follows p-7ww4jlg745. C and part of G have landed (L2). | 2 (in ds-e6j4mqobei) | owner 2026-11-24 14:00 |
+| D4 | A gate (controller and checks) runs in its own transient systemd unit under one `fgos-gate.slice` with its own `MemoryMax`, started by the request door, not a child of the requesting head's run and without a parent-death link to it; the head ending does not end the gate, and a memory kill in the checks does not kill the head. Scopes the tests start are placed in the same slice so the cap counts them. A memory kill in the checks settles `checks-failed` with code `check-oom-killed`. | 3 (rounds 2-4) | F2, F9, F11, F12 |
+| D5 | Gate checkouts build into the land door's existing shared Cargo target (`LAND_CARGO_TARGET`) through the same door and share the npm cache; no second machine target. Gate checks run with `RUSTC_WRAPPER=` set in their own environment only (D3's D, no shared config change). | 4 (rounds 1-4) | F7, L2, L5, F12 |
+| D6 | Leftovers are reaped through an existing door: at each gate start and in `fgos git recover`, a `release-check-*` checkout whose ticket is settled, or whose runner is gone (same boot, pid dead), and that no live process uses, is removed with `fgos worktree remove --discard-ignored`, and a dead runner's `running` ticket is settled `runner-gone`. Never a hand-rolled `rm`. | 3-4 (G4 rounds 1-4, G8 rounds 2-4) | F1, F4, F9, destructive-cleanup rule |
+| D7 | `--keep-checkout` on `release check` and `release run` keeps the checkout for debugging; D6 reaps a kept one after 24 h. | 4 | p-4bz6upn27k |
+| D8 | The recipe drops its `env TMPDIR=/tmp/r` (and redundant `env -u FGOS_STATE_ROOT`) wrapper; temp files go to the checkout's disk-backed `TMPDIR` the run already sets. The edit touches the protected `release` key, so it waits on Q3. | 4 | F5, F12, G6 |
+| D9 | Non-goals: the user systemd manager's own OOM survival and other heavy runs (p-qetjbjkmwr); the downloaded-bundle git-wal defect (F10, own row); changing ak, ck, rtk or shared machine config such as the global `rustc-wrapper`. | 4 | G7, F10, §2 |
 
 Other points get a D-ID only after they hold across more than one round.
 
@@ -124,10 +141,16 @@ Other points get a D-ID only after they hold across more than one round.
   settled metric and order (D2, D3), and its open points (L1-L8); added p-vyzy7isj3z and p-7ww4jlg745 to the sources.
   Its own Q&A log stays in its file, which the secretary parks as paused with a pointer here. Found on main that C and
   part of G landed in `b5b2e09e29`; G3 now reuses that land target.
+- 2026-12-01 ~12:15 (shaper, round 4): facts phase on main `5770c50bbc`. Confirmed F2 and found the F9 mechanism
+  (F12: parent-death signal, controller thread in the head's supervisor). Re-observed leftovers: 4 new dead
+  `release run` checkouts today (F4). Confirmed G3 (no `CARGO_TARGET_DIR` in the gate), found `release` is a protected
+  config key (G6), and that L3 per-step timing was not added. Moved G2-G8 to D4-D9, wrote AC1-AC14 with proposed
+  marks, and parked one batched owner question as Q3, q-aqrbewdqu3 (marks plus the protected-key edit; default A at 2026-12-02 12:00 +07).
 
 ## 6. Thiết kế đã chốt {#design}
 
-Provisional, not settled, except the gate ceiling (D1). A gate runs in three layers, each with one job:
+Settled in round 4 as D1 and D4-D9; only the acceptance marks and the protected-key edit (D8) wait on Q3. A gate runs
+in three layers, each with one job:
 
 1. **Admission (one door), settled by D1.** Before it makes a checkout, a gate takes a machine-scope gate lane through
    the same holder-lock lane mechanism worker seats use (F8), up to a configured ceiling (default 1). A gate that cannot
@@ -165,7 +188,32 @@ flowchart TD
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Draft, filled once §6 settles.
+One plan, two tracks (owner order of round 3: merge, no separate plan). The gate track goes first; the land track
+follows D3.
+
+### Acceptance criteria {#acceptance}
+
+Marks are the shaper's proposal, waiting for the owner on Q3. Unmarked counts as `core`.
+
+| # | Criterion | Mark | Proof |
+|---|---|---|---|
+| AC1 | With ceiling 1, a second gate started while one runs never runs beside it: it waits its bounded time, then is refused `gate-lane-busy`, or starts after the first frees the lane (D1). | core | a test of two gates against ceiling 1 |
+| AC2 | Ending the requesting head's run (stop, rotation) while its gate runs does not end the gate: the gate finishes, removes its checkout and settles its ticket with the real result (D4). | core | a test that ends the head mid-gate |
+| AC3 | A check that allocates past the gate's cap is killed alone: the head lives, the checkout is gone, the ticket reads `checks-failed` / `check-oom-killed`; memory of scopes the tests start counts toward the cap (D4). | core | a test with a small cap |
+| AC4 | Every exit path (green, red, timeout, memory kill) removes the checkout; at the next gate start and in `fgos git recover`, leftovers of settled or dead-runner tickets are removed through `fgos worktree remove`, and a dead runner's ticket reads `runner-gone` (D6). | core | a test with a killed gate's leftover |
+| AC5 | Gate checks build into the land door's shared Cargo target with `RUSTC_WRAPPER=`; a checkout holds no `target/` of its own, and a second gate on the same tree builds measurably faster than the first (D5). | core | measured on fg-server2, numbers in the plan report |
+| AC6 | The recipe no longer writes check temp files to tmpfs (D8). | core | `release.checks` without the wrapper, suite green |
+| AC7 | `--keep-checkout` keeps one checkout; it is reaped after 24 h (D7). | debt-ok | a test of the reaper's age rule |
+| AC8 | On fg-server2, two leads asking for a gate at the same time cause no ENOSPC, EDQUOT or OOM kill outside the gate, and the supervisor cuts a release through its door without anyone building by hand (§2). | core | one live run, journal and ticket evidence in the closing report |
+| AC9 | The land log records the time of each regeneration command and each gate (D3's A, L3). | core | a land log line per step |
+| AC10 | A land with no Rust change builds nothing, using the active release's addon and host on a trustworthy input-hash match (D3's B, L4). | debt-ok | measured land |
+| AC11 | The D2 numbers hold for land (no-Rust < 2 min and < 0.5 GB; Rust < 5 min and < 1.5 GB; shared cache about 25 GB, self-pruning). | debt-ok | AC9 timings |
+| AC12 | CI builds the release and machines download it (D3's E, L6). | debt-ok | after AC9-AC11; CI faults go to their owners |
+| AC13 | A land's `git-timeout` under load names which step waited and how long before any deadline change (D3's F, L7). | debt-ok | per p-7ww4jlg745 |
+| AC14 | Side tools such as `plan-contract-check.mjs` stop compiling the whole workspace (L8). | debt-ok | own row if not met |
+
+Why the land track is mostly `debt-ok`: the owner's P1 order is the disk and memory harm (§2), which AC1-AC8 and AC9
+close; B, E and F are large, many-owner or need diagnosis first, and must not hold the gate fix.
 
 ### Gate admission lane {#task-gate-lane}
 Goal: at most `ceiling` gates per machine. §6 layer 1. Sibling of task-check-scope. Draft verify: a test that starts
