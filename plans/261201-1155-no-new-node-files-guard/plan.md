@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "A new Node .mjs file under src/ or scripts/ turns npm test red unless it is added to a plain list with its reason"
 description: "Backlog p-2a3mlt6ufk as narrowed by the owner on 2026-11-30: a plain text list of today's src/**/*.mjs and scripts/**/*.mjs files, and one check in the architecture test that fails when a real .mjs file is not on the list (new code is Rust) or a listed file no longer exists (the list only shrinks)."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: f4ff0f0daaf72cfa28d7dfdabe50ae774b23b488
+base: ae41c98dc0ef0a5d76fb6c898ea3bd368aa9df3d
 source:
   - p-2a3mlt6ufk
   - plans/standing-orders.md
@@ -14,6 +14,8 @@ footprint:
   - plans/261201-1155-no-new-node-files-guard/**
   - test/node-files-baseline.txt
   - test/architecture.test.mjs
+lead: head:lead-forgent-261201-1155-no-new-be848
+host: fg-server2-jdp2bv
 ---
 
 # A new Node .mjs file under src/ or scripts/ turns npm test red unless it is added to a plain list with its reason
