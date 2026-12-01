@@ -22,8 +22,7 @@
 #     - domains/**
 
 - set: land.regenerate.run
-  value: >-
-    npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && node --input-type=module -e "import { computeInstructionProjection } from './src/setup/instruction-projections.mjs'; computeInstructionProjection('.');"
+  value: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census
 - set: land.regenerate.files
   value:
     - packages/git/contracts/mutation-census.v1.json
@@ -42,7 +41,5 @@
     - scripts/**
     - core/**
     - domains/**
-    - core/instructions/**
     - components/*/instructions/**
-    - domains/*/instructions/**
     - fgos/agents/**

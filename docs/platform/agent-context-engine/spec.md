@@ -155,9 +155,10 @@ whitespace, UTF-8) of the `rules` array. The vector `vectors/effective-set.json`
 
 When a branch changes a rule unit (`core/instructions/**`, `components/*/instructions/**`, `domains/*/instructions/**`)
 or another compile input, the unit changes only rule-unit sources — never `.fgos/instructions/effective/rules.json`
-(which units cannot write and which stays skip-worktree in worker worktrees). The land (`fgos land`) regenerates
-`.fgos/instructions/effective/rules.json` from the candidate tree's rule units through `land.regenerate` and commits
-the compiled file onto trunk.
+(which units cannot write and which stays skip-worktree in worker worktrees). During `fgos land`, `land.regenerate`'s
+existing `npm run build:skills` step recompiles `.fgos/instructions/effective/rules.json` from the candidate tree
+(staging a host built from that candidate), and `land.regenerate.files` keeps `.fgos/instructions/effective/rules.json`
+so the land commits the compiled file onto trunk.
 
 ## 8. Read path
 

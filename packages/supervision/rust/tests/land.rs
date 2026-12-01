@@ -207,7 +207,6 @@ fn ports<'a>(env: &'a Env, next: &'a dyn Fn() -> String, wait_ms: u64) -> LandPo
         writer: "fixture",
         operation_id: next,
         runner: &ShellRunner,
-        host_bin: None,
         writer_is_dead: &|_| false,
         log_dir: &env.log_dir,
         wait_ms,
@@ -3388,31 +3387,6 @@ fn a_land_still_succeeds_when_the_closing_free_keeps_every_chain() {
     );
     let note = out.retained_note.expect("kept is named");
     assert!(note.contains("kept-dead-one"), "{note}");
-}
-
-#[test]
-fn a_land_command_exports_fgos_host_bin_unless_the_caller_names_one() {
-    let f = Fixture::new();
-    f.topic("topic", &[("a", "incoming\n")]);
-    let seen = f.temp.join("host-seen");
-    let host = f.temp.join("fgos-host");
-    let next = || format!("host-{}", f.ids.fetch_add(1, Ordering::Relaxed));
-    let mut p = ports(&f.env, &next, 30_000);
-    p.host_bin = Some(&host);
-    land(
-        &branch("topic"),
-        &config(vec![gate(&format!(
-            "printf %s \"$FGOS_HOST_BIN\" > {}",
-            seen.display()
-        ))]),
-        &p,
-    )
-    .unwrap();
-    let expected = match std::env::var("FGOS_HOST_BIN") {
-        Ok(own) if !own.is_empty() => own,
-        _ => host.to_string_lossy().into_owned(),
-    };
-    assert_eq!(fs::read_to_string(&seen).unwrap(), expected);
 }
 
 #[test]
