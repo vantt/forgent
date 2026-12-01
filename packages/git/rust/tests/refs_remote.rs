@@ -1094,3 +1094,79 @@ fn non_event_transfer_accepts_main_checkout_loan_without_worktree_admin() {
     );
     assert!(!f.path.join(".fgos/locks/worktree-admin.lock").exists());
 }
+
+/// Rewrites the recorded writer process of chain `id`: this process's own facts, with `pid` replaced when given.
+fn record_writer_process(f: &Fixture, id: &str, pid: Option<u64>) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    if let Some(pid) = pid {
+        facts["pid"] = serde_json::json!(pid);
+    }
+    fs::write(
+        wal::writer_process_path(f.repo.common_dir(), id).unwrap(),
+        serde_json::to_vec(&facts).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn ref_admission_settles_a_dead_writers_chain_and_keeps_refusing_a_live_one() {
+    let f = Fixture::new("files");
+    let name = RefName::parse("refs/heads/topic").unwrap();
+    git(&f.path, &["update-ref", name.as_str(), f.first.as_str()]);
+    f.driver
+        .change_ref(
+            &f.repo,
+            vec![],
+            &name,
+            &ExpectedTip::Oid(f.first.clone()),
+            &ExpectedTip::Oid(f.second.clone()),
+            false,
+            "killed-writer",
+            "crash",
+            &Stop("after-target-cas"),
+        )
+        .unwrap_err();
+    let advance = |writer: &str, id: &str| {
+        f.driver.change_ref(
+            &f.repo,
+            vec![],
+            &name,
+            &ExpectedTip::Oid(f.second.clone()),
+            &ExpectedTip::Oid(f.first.clone()),
+            false,
+            writer,
+            id,
+            &wal::OsFileSystem,
+        )
+    };
+    // The recorded process is this live one, so the chain is not settled and admission refuses it as before.
+    record_writer_process(&f, "crash", None);
+    let live = advance("other", "retry-live").unwrap_err();
+    assert_eq!(live.code, ResultCode::RecoveryRequired, "{live:?}");
+    assert_eq!(live.cause, "resource-recovery-required");
+    assert!(wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("crash")
+        .unwrap()
+        .outcome()
+        .is_none());
+    // The caller's own writer is never judged dead, whatever process the record names.
+    record_writer_process(&f, "crash", Some(4_194_305));
+    let own = advance("killed-writer", "retry-own").unwrap_err();
+    assert_eq!(own.cause, "resource-recovery-required", "{own:?}");
+    // Another writer meeting a chain whose recorded process is gone settles it and goes on.
+    advance("other", "retry-dead").unwrap();
+    assert!(wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("crash")
+        .unwrap()
+        .outcome()
+        .is_some());
+    assert_eq!(
+        git(&f.path, &["rev-parse", name.as_str()]),
+        f.first.as_str()
+    );
+}

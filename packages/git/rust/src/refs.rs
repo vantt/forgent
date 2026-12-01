@@ -613,6 +613,65 @@ impl GitDriver {
             &wal::OsFileSystem,
         )
     }
+    /// Before ref admission answers `resource-recovery-required`, settles each unfinished ref or transfer chain on
+    /// `name` whose writer is another writer than `writer` and proven dead by the process facts the chain recorded
+    /// (this door holds no Identity proof). The settle records `writer` as the recorder. A chain whose operation
+    /// lock is held, a live, unknown or foreign-host writer, and a settle that fails are left for admission, which
+    /// refuses as before. Runs before the worktree-admin lock is taken, because the recovery takes it itself.
+    fn settle_dead_writer_chains<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        held: &[BorrowedHandle<'_>],
+        name: &RefName,
+        writer: &str,
+        filesystem: &F,
+    ) {
+        let Ok(wal) = Wal::open_with(repo, filesystem) else {
+            return;
+        };
+        let Ok(active) = wal.active(crate::wal::WAL_SCAN_BOUND) else {
+            return;
+        };
+        for chain in active {
+            let intent = chain.intent();
+            let id = &chain.last().operation_id;
+            if !intent.resource_set.iter().any(|r| r == name.as_str())
+                || !matches!(
+                    intent.kind,
+                    OperationKind::RefUpdate { .. }
+                        | OperationKind::RefDelete
+                        | OperationKind::RemoteFetch { .. }
+                        | OperationKind::RemotePush { .. }
+                )
+                || intent.writer_identity == writer
+                || wal.operation_live(id)
+                || !crate::incidents::writer_proven_dead(
+                    repo.common_dir(),
+                    id,
+                    &intent.writer_identity,
+                    &|_| false,
+                )
+            {
+                continue;
+            }
+            let Ok(lent) = held
+                .iter()
+                .map(|h| BorrowedHandle::new(h.as_ref()))
+                .collect::<std::result::Result<Vec<_>, _>>()
+            else {
+                return;
+            };
+            let _ = crate::incidents::settle_pending_chain(
+                self,
+                repo,
+                lent,
+                id,
+                &intent.writer_identity,
+                writer,
+                &|_| false,
+            );
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn change_ref<F: wal::FileSystem>(
         &self,
@@ -629,6 +688,7 @@ impl GitDriver {
         if !name.as_str().starts_with("refs/heads/") || writer.is_empty() || old == next {
             return Err(failure("invalid-refs-request"));
         }
+        self.settle_dead_writer_chains(repo, &held, name, writer, filesystem);
         let custody_path = held
             .iter()
             .find(|h| h.as_ref().name() == "dispatch-cwd")

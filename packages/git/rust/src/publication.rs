@@ -268,6 +268,9 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             {
                 continue;
             }
+            if self.settled_dead_writer_chain(repo, &chain) {
+                continue;
+            }
             if let Err(cause) = self.authority.validate_publication_borrow(chain.intent()) {
                 let mut e = OperationError::from(cause);
                 e.operation_id = Some(blocking.clone());
@@ -295,6 +298,40 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             self.compact_or_warn(repo, &old);
         }
         Ok(())
+    }
+
+    /// Settles an unfinished chain of ANOTHER writer on the bound ref when that writer is proven dead by the
+    /// process facts its chain recorded (the publication authority holds no Identity proof, so that half answers
+    /// no). Returns whether the chain is now settled. The caller's own writer, a chain with an outcome, a publication
+    /// CAS (settled only through the port's own recover), an `Alive` or `Unknown` writer, and a failed settle all
+    /// answer `false`, so the caller refuses as before.
+    fn settled_dead_writer_chain(&self, repo: &RepoHandle, chain: &wal::Chain) -> bool {
+        let intent = chain.intent();
+        let id = &chain.last().operation_id;
+        if chain.outcome().is_some()
+            || intent.kind == wal::OperationKind::PublicationCas
+            || intent.writer_identity.is_empty()
+            || intent.writer_identity == self.authority.writer
+            || !crate::incidents::writer_proven_dead(
+                repo.common_dir(),
+                id,
+                &intent.writer_identity,
+                &|_| false,
+            )
+        {
+            return false;
+        }
+        crate::incidents::settle_pending_chain(
+            self.driver,
+            repo,
+            vec![],
+            id,
+            &intent.writer_identity,
+            &self.authority.writer,
+            &|_| false,
+        )
+        .result
+        .is_ok()
     }
 
     fn compact_or_warn(&self, repo: &RepoHandle, id: &str) {

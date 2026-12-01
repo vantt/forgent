@@ -3309,3 +3309,174 @@ fn a_mail_body_push_built_on_a_mirror_that_differs_from_the_remote_is_refused_an
         format!("{moved}\n").as_bytes()
     );
 }
+
+/// Leaves an attempted RemoteFetch chain of `writer` on the bound ref, with the process facts of this process
+/// as its recorded writer process.
+fn leave_transfer_chain(repo: &RepoHandle, id: &str, writer: &str) {
+    struct Seed;
+    impl wal::PublicationAuthority for Seed {
+        fn validate_publication_borrow(&self, _: &wal::Intent) -> wal::WalResult<()> {
+            Ok(())
+        }
+    }
+    let journal = wal::Wal::open(repo).unwrap();
+    let mut intent = journal
+        .retained(1000)
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+        .intent()
+        .clone();
+    intent.kind = wal::OperationKind::RemoteFetch {
+        url: "file:///nowhere".into(),
+        refspecs: vec!["+refs/fgos/events/*:refs/fgos/remotes/origin/events/*".into()],
+        targets: vec![],
+    };
+    intent.writer_identity = writer.into();
+    intent.expected = wal::Tip::Absent;
+    intent.next = wal::Tip::Absent;
+    let chain = match journal.begin(id, intent, &Seed).unwrap() {
+        wal::Begin::Created(c) => c,
+        _ => panic!(),
+    };
+    let chain = journal.append(&chain, Phase::Prepared).unwrap();
+    journal
+        .append(
+            &chain,
+            Phase::TargetAttempt {
+                prior_target_attempt: None,
+                expected: wal::Tip::Absent,
+                next: wal::Tip::Absent,
+            },
+        )
+        .unwrap();
+    set_recorded_writer_pid(repo, id, None);
+}
+
+/// Rewrites the recorded writer process of chain `id`: this process's own facts, with `pid` when given.
+fn set_recorded_writer_pid(repo: &RepoHandle, id: &str, pid: Option<u64>) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    if let Some(pid) = pid {
+        facts["pid"] = serde_json::json!(pid);
+    }
+    fs::write(
+        wal::writer_process_path(repo.common_dir(), id).unwrap(),
+        serde_json::to_vec(&facts).unwrap(),
+    )
+    .unwrap();
+}
+
+/// A pid above Linux's largest `pid_max`, so no live process can hold it.
+const NEVER_A_PID: u64 = 4_194_305;
+
+#[test]
+fn a_publication_settles_a_dead_writers_transfer_chain_and_refuses_a_live_writers() {
+    let t = Temp::new();
+    let root = t.0.join("repo");
+    init(&root, "sha1", "files");
+    let driver = GitDriver::new(&t.0).unwrap();
+    let repo = resolve(&driver, &root);
+    let mut h = handle(&t.0.join("seal.lock"));
+    let port = PublicationPort::new(&driver, authority(&repo, &mut h));
+    let a = commit(&port, &repo, vec![], "a");
+    port.compare_and_swap(
+        &repo,
+        &reference(),
+        &ExpectedTip::Absent,
+        &ExpectedTip::Oid(a.clone()),
+        "seed",
+    )
+    .unwrap();
+    let journal = wal::Wal::open(&repo).unwrap();
+    // This process is alive: its chain is not settled and publication refuses it.
+    leave_transfer_chain(&repo, "live-transfer", "other-writer");
+    let b = commit(&port, &repo, vec![a.clone()], "b");
+    let blocked = port
+        .compare_and_swap(
+            &repo,
+            &reference(),
+            &ExpectedTip::Oid(a.clone()),
+            &ExpectedTip::Oid(b.clone()),
+            "blocked",
+        )
+        .unwrap_err();
+    assert_eq!(blocked.code, ResultCode::Refused, "{blocked:?}");
+    assert_eq!(
+        blocked.cause,
+        "blocking operation live-transfer: publication-borrow-unavailable"
+    );
+    assert!(journal
+        .inspect("live-transfer")
+        .unwrap()
+        .outcome()
+        .is_none());
+    // The same chain, its recorded writer process now gone, is settled and the publication lands.
+    set_recorded_writer_pid(&repo, "live-transfer", Some(NEVER_A_PID));
+    port.compare_and_swap(
+        &repo,
+        &reference(),
+        &ExpectedTip::Oid(a),
+        &ExpectedTip::Oid(b),
+        "after-dead",
+    )
+    .unwrap();
+    let settled = journal
+        .compacted("live-transfer")
+        .unwrap()
+        .map(|c| c.outcome().is_ok())
+        .unwrap_or_else(|| {
+            journal
+                .inspect("live-transfer")
+                .unwrap()
+                .outcome()
+                .is_some()
+        });
+    assert!(settled);
+}
+
+#[test]
+fn a_publication_never_settles_its_own_writers_transfer_chain_even_with_a_dead_recorded_process() {
+    let t = Temp::new();
+    let root = t.0.join("repo");
+    init(&root, "sha1", "files");
+    let driver = GitDriver::new(&t.0).unwrap();
+    let repo = resolve(&driver, &root);
+    let mut h = handle(&t.0.join("seal.lock"));
+    let port = PublicationPort::new(&driver, authority(&repo, &mut h));
+    let a = commit(&port, &repo, vec![], "a");
+    port.compare_and_swap(
+        &repo,
+        &reference(),
+        &ExpectedTip::Absent,
+        &ExpectedTip::Oid(a.clone()),
+        "seed",
+    )
+    .unwrap();
+    leave_transfer_chain(&repo, "own-transfer", "test-writer");
+    set_recorded_writer_pid(&repo, "own-transfer", Some(NEVER_A_PID));
+    let b = commit(&port, &repo, vec![a.clone()], "b");
+    let blocked = port
+        .compare_and_swap(
+            &repo,
+            &reference(),
+            &ExpectedTip::Oid(a),
+            &ExpectedTip::Oid(b),
+            "blocked",
+        )
+        .unwrap_err();
+    assert_eq!(blocked.code, ResultCode::RecoveryRequired, "{blocked:?}");
+    assert_eq!(
+        blocked.cause,
+        "blocking operation own-transfer: operation-recovery-required"
+    );
+    assert!(wal::Wal::open(&repo)
+        .unwrap()
+        .inspect("own-transfer")
+        .unwrap()
+        .outcome()
+        .is_none());
+}
