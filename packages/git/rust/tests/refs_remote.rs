@@ -1170,3 +1170,98 @@ fn ref_admission_settles_a_dead_writers_chain_and_keeps_refusing_a_live_one() {
         f.first.as_str()
     );
 }
+
+#[test]
+fn ref_admission_refuses_busy_and_does_not_settle_while_a_dead_writers_operation_lock_is_held() {
+    let f = Fixture::new("files");
+    let name = RefName::parse("refs/heads/topic").unwrap();
+    git(&f.path, &["update-ref", name.as_str(), f.first.as_str()]);
+    f.driver
+        .change_ref(
+            &f.repo,
+            vec![],
+            &name,
+            &ExpectedTip::Oid(f.first.clone()),
+            &ExpectedTip::Oid(f.second.clone()),
+            false,
+            "killed-writer",
+            "crash",
+            &Stop("after-target-cas"),
+        )
+        .unwrap_err();
+    record_writer_process(&f, "crash", Some(4_194_305));
+    let params = std::collections::BTreeMap::from([
+        (
+            "common".to_owned(),
+            f.repo.common_dir().to_str().unwrap().to_owned(),
+        ),
+        ("operationId".to_owned(), "crash".to_owned()),
+    ]);
+    let path = fgos_holder_lock::lock_path("git-operation", &params).unwrap();
+    let Acquire::Acquired(held) = acquire(
+        &Resource::new("git-operation", path),
+        Mode::Ex,
+        Wait::Ms(0),
+        0,
+    ) else {
+        panic!("the operation lock is free once the crashed writer's handle is gone");
+    };
+    let advance = |id: &str| {
+        f.driver.change_ref(
+            &f.repo,
+            vec![],
+            &name,
+            &ExpectedTip::Oid(f.second.clone()),
+            &ExpectedTip::Oid(f.first.clone()),
+            false,
+            "other",
+            id,
+            &wal::OsFileSystem,
+        )
+    };
+    let busy = advance("retry-held").unwrap_err();
+    assert_eq!(busy.cause, "resource-busy", "{busy:?}");
+    assert!(wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("crash")
+        .unwrap()
+        .outcome()
+        .is_none());
+    drop(held);
+    advance("retry-free").unwrap();
+}
+
+#[test]
+fn a_transfer_settles_a_dead_writers_transfer_chain_on_its_destination_before_admission() {
+    let f = Fixture::new("files");
+    let remote = f.remote();
+    let mappings = [RefMapping {
+        source: RefName::parse("refs/heads/trunk").unwrap(),
+        destination: RefName::parse("refs/heads/shared").unwrap(),
+    }];
+    f.driver
+        .transfer_refs(
+            &f.repo,
+            vec![],
+            &remote,
+            &mappings,
+            "killed-writer",
+            "push-crash",
+            true,
+            &Stop("after-remote-transfer"),
+        )
+        .unwrap_err();
+    record_writer_process(&f, "push-crash", Some(4_194_305));
+    let result = f
+        .driver
+        .push_refs(&f.repo, vec![], &remote, &mappings, "other", "push-next");
+    if let Err(error) = &result {
+        assert_ne!(error.cause, "resource-recovery-required", "{error:?}");
+    }
+    assert!(wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("push-crash")
+        .unwrap()
+        .outcome()
+        .is_some());
+}

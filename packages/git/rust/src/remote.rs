@@ -1,9 +1,7 @@
 //! Explicit non-event transfers. Remote transport is never enabled by another port.
 use crate::{
     driver::{Output, Policy},
-    refs::{
-        admission, admission_land, direct, pending, receipt, sync_refs, tip, zero_oid, Authority,
-    },
+    refs::{direct, pending, receipt, sync_refs, tip, zero_oid, Authority},
     wal::{self, Begin, Intent, OperationKind, Outcome, Phase, Tip, Wal},
     *,
 };
@@ -234,6 +232,27 @@ impl GitDriver {
         filesystem: &F,
         land: Option<&LandPush>,
     ) -> Result<Receipt> {
+        // The settle runs before the scope takes the lent locks and before worktree-admin, which the recovery takes.
+        let settled = match Wal::open_with(repo, filesystem) {
+            Ok(wal) if !mappings.is_empty() && mappings.len() <= 256 => {
+                let wanted: Vec<String> = mappings
+                    .iter()
+                    .map(|m| m.destination.as_str().to_owned())
+                    .collect();
+                crate::refs::settle_dead_writer_chains(
+                    &crate::refs::Settle {
+                        driver: self,
+                        repo,
+                        held: &held,
+                        writer,
+                    },
+                    &wal,
+                    id,
+                    &wanted,
+                )
+            }
+            _ => crate::refs::Settled::default(),
+        };
         let scope = self.remote_scope(held)?;
         if writer.is_empty() || mappings.is_empty() || mappings.len() > 256 {
             return Err(failure("invalid-remote-mappings"));
@@ -261,9 +280,9 @@ impl GitDriver {
                 {
                     return Err(failure("invalid-remote-mappings"));
                 }
-                admission_land(&wal, id, &resources, &l.binding, self, repo)?
+                settled.admit_land(&wal, id, &resources, &l.binding, self, repo)?
             }
-            None => admission(&wal, id, &resources)?,
+            None => settled.admit(&wal, id, &resources)?,
         }
         let digest = wal::canonical_digest(&(push, &url, mappings, writer))?;
         // Terminal replay returns its recorded acknowledgement, without a new
@@ -705,13 +724,15 @@ fn is_scp_form(url: &str) -> bool {
 
 impl GitDriver {
     /// A transport timeout stays unknown: observation never repeats the request.
-    pub fn recover_transfer(
+    pub fn recover_transfer<'a>(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
-        writer: &str,
+        authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
     ) -> Result<Outcome> {
+        let authority = authority.into();
+        let writer = authority.authority;
         let mut scope =
             crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?;
         crate::recovery::leaf(&mut scope, repo)?;
@@ -753,7 +774,13 @@ impl GitDriver {
                 acknowledged: false,
                 unknown: true,
                 observations,
-                details: vec!["outcome-unknown; query remote before any new request".into()],
+                details: [
+                    Some("outcome-unknown; query remote before any new request".to_owned()),
+                    authority.recorder.map(|rec| format!("recovered by {rec}")),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
             }
         };
         wal.append(&chain, Phase::Outcome(outcome.clone()))?;

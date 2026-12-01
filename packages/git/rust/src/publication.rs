@@ -188,6 +188,11 @@ pub struct RemoteGrant {
 /// Terminal chains of a ref kept whole by admission before compaction.
 const RECENT_TERMINAL: usize = 4;
 
+enum Settling {
+    Settled,
+    NotApplicable,
+    Failed(String),
+}
 pub struct PublicationPort<'a, F = wal::OsFileSystem> {
     driver: &'a GitDriver,
     authority: HolderAuthority<'a>,
@@ -268,14 +273,22 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             {
                 continue;
             }
-            if self.settled_dead_writer_chain(repo, &chain) {
-                continue;
-            }
+            let failed = match self.settled_dead_writer_chain(repo, &chain) {
+                Settling::Settled => continue,
+                Settling::NotApplicable => None,
+                Settling::Failed(cause) => Some(cause),
+            };
+            let named = |e: OperationError| match &failed {
+                Some(cause) => {
+                    e.with_diagnostic(format!("settling the dead writer's chain failed: {cause}"))
+                }
+                None => e,
+            };
             if let Err(cause) = self.authority.validate_publication_borrow(chain.intent()) {
                 let mut e = OperationError::from(cause);
                 e.operation_id = Some(blocking.clone());
                 e.cause = format!("blocking operation {blocking}: {}", e.cause);
-                return Err(e);
+                return Err(named(e));
             }
             if chain.outcome().is_some() {
                 terminal.push((wal.last_change(blocking), blocking.clone()));
@@ -289,7 +302,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
                 let mut e = recovery("operation-recovery-required");
                 e.operation_id = Some(blocking.clone());
                 e.cause = format!("blocking operation {blocking}: {}", e.cause);
-                return Err(e);
+                return Err(named(e));
             }
         }
         // Newest first; an unreadable change time sorts oldest.
@@ -302,10 +315,15 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
 
     /// Settles an unfinished chain of ANOTHER writer on the bound ref when that writer is proven dead by the
     /// process facts its chain recorded (the publication authority holds no Identity proof, so that half answers
-    /// no). Returns whether the chain is now settled. The caller's own writer, a chain with an outcome, a publication
-    /// CAS (settled only through the port's own recover), an `Alive` or `Unknown` writer, and a failed settle all
-    /// answer `false`, so the caller refuses as before.
-    fn settled_dead_writer_chain(&self, repo: &RepoHandle, chain: &wal::Chain) -> bool {
+    /// no). The caller's own writer, a chain with an outcome, a publication CAS (settled only through the port's own
+    /// recover), and an `Alive` or `Unknown` writer are `NotApplicable`; a failed settle is `Failed` with its cause,
+    /// so the caller refuses as before and names it.
+    ///
+    /// The caller already holds event-seal (rank 58) and the recovery takes worktree-admin (rank 40), against the
+    /// lock order. The seal is taken by the caller before this port exists, so the settle cannot move ahead of it;
+    /// instead worktree-admin is probed without waiting, and a busy one skips the settle (`Failed`), which the
+    /// refusal reports. The probe never blocks while the seal is held, so it cannot join a wait cycle.
+    fn settled_dead_writer_chain(&self, repo: &RepoHandle, chain: &wal::Chain) -> Settling {
         let intent = chain.intent();
         let id = &chain.last().operation_id;
         if chain.outcome().is_some()
@@ -319,9 +337,13 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
                 &|_| false,
             )
         {
-            return false;
+            return Settling::NotApplicable;
         }
-        crate::incidents::settle_pending_chain(
+        match crate::refs::acquire_worktree_admin(repo, vec![], fgos_holder_lock::Wait::Ms(0)) {
+            Ok(probe) => drop(probe),
+            Err(e) => return Settling::Failed(format!("worktree-admin busy: {}", e.cause)),
+        }
+        match crate::incidents::settle_pending_chain(
             self.driver,
             repo,
             vec![],
@@ -331,7 +353,10 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             &|_| false,
         )
         .result
-        .is_ok()
+        {
+            Ok(_) => Settling::Settled,
+            Err(e) => Settling::Failed(e.cause),
+        }
     }
 
     fn compact_or_warn(&self, repo: &RepoHandle, id: &str) {
