@@ -1,7 +1,7 @@
 ---
 id: p-psn35hzcfi
 title: "mailbox list shows each head's role so a head can find the secretary and the supervisor (agent-mailbox, Step 1b)"
-status: proposed
+status: done
 priority: P1
 area: agent-mailbox
 created: 2026-11-30

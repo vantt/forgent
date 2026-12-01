@@ -1,7 +1,7 @@
 ---
 id: p-hrdctochba
 title: "A head's `fgos run` through the request socket drops `--override` and `--sync`, so an owner-approved override binds the default pool instead (run-supervisor, P1; source: lead of plan 261117-0833, 2026-11-30)"
-status: proposed
+status: done
 priority: P1
 area: run-supervisor
 created: 2026-11-30

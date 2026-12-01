@@ -1,7 +1,7 @@
 ---
 id: p-u6bhpvo7h5
 title: "Read verbs must not file owner questions (supervision, Step 1b)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-30
