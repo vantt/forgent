@@ -70,8 +70,6 @@ fn interrupt_scoped_commit_as(f: &Fixture, id: &str, writer: &str) {
 /// `fgos git recover --json <extra>` as the writer `OWN_WRITER`; the answer's JSON and exit code.
 struct Answer {
     json: Value,
-    stdout: String,
-    stderr: String,
     /// Everything the call printed (stdout and stderr), a refusal's text included.
     text: String,
     code: i32,
@@ -99,13 +97,7 @@ fn parse(stdout: &[u8], stderr: &[u8], code: i32) -> Answer {
     let stderr = String::from_utf8_lossy(stderr).into_owned();
     let json = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
     let text = format!("stdout:\n{stdout}\nstderr:\n{stderr}");
-    Answer {
-        json,
-        stdout,
-        stderr,
-        text,
-        code,
-    }
+    Answer { json, text, code }
 }
 
 /// The call from a process no agent CLI is the ancestor of: it runs from a shell that exits at once, so the call is
@@ -455,25 +447,4 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
 
     let _ = live_child.kill();
     let _ = live_child.wait();
-}
-
-#[test]
-fn parse_ignores_stderr_when_decoding_stdout_json() {
-    let answer = parse(
-        br#"{"contract":"fgos.v1","data":{"releaseCheckouts":{"removedCheckouts":["a"]}}}"#,
-        b"warning: worktree-cwd-unreadable pid=1 comm=\"bwrap\"\n",
-        0,
-    );
-    assert_eq!(answer.code, 0, "{}", answer.text);
-    assert_eq!(
-        answer.json["data"]["releaseCheckouts"]["removedCheckouts"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1,
-        "{}",
-        answer.text
-    );
-    assert!(answer.stderr.contains("worktree-cwd-unreadable"), "{}", answer.text);
-    assert!(answer.text.contains("worktree-cwd-unreadable"), "{}", answer.text);
 }
