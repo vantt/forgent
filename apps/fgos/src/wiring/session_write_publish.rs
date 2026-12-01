@@ -403,7 +403,11 @@ fn checked_out_branch(checkout: &Checkout) -> Result<String, PublishRefusal> {
 /// agent head and CLI process are judged gone.
 fn writer_is_dead(state: &Path) -> impl Fn(&str) -> bool + '_ {
     move |writer| {
-        fgos_identity::directory::session_proven_dead(state, writer, &fgos_process::facts::judge_here)
+        fgos_identity::directory::session_proven_dead(
+            state,
+            writer,
+            &fgos_process::facts::judge_here,
+        )
     }
 }
 

@@ -1084,7 +1084,8 @@ fn a_land_by_another_writer_settles_the_pending_chain_of_a_killed_writer_and_lan
     // The chain is the dead writer's, so the port's proof is what frees it: the retried land itself settles it under
     // the merge slot, with no privileged verb, and lands.
     f.move_remote("moved.txt", "from elsewhere\n");
-    let landed = land(&branch("next"), &cfg, &other).expect("the retried land settles the dead writer's chain and lands");
+    let landed = land(&branch("next"), &cfg, &other)
+        .expect("the retried land settles the dead writer's chain and lands");
     assert_eq!(landed.main_sha, f.remote_tip());
     assert_eq!(f.local_tip(), f.remote_tip());
     assert!(f.main.join("c").exists());
