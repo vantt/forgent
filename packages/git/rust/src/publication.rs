@@ -188,11 +188,6 @@ pub struct RemoteGrant {
 /// Terminal chains of a ref kept whole by admission before compaction.
 const RECENT_TERMINAL: usize = 4;
 
-enum Settling {
-    Settled,
-    NotApplicable,
-    Failed(String),
-}
 pub struct PublicationPort<'a, F = wal::OsFileSystem> {
     driver: &'a GitDriver,
     authority: HolderAuthority<'a>,
@@ -257,6 +252,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
     /// evidence and is retried by a later call.
     fn admit_pending(&self, repo: &RepoHandle, wal: &Wal<&F>, id: &str) -> Result<()> {
         self.warnings.take();
+        let settled = self.settle_dead_writers(repo, wal, id);
         let mut terminal = Vec::new();
         for chain in wal.retained(crate::wal::WAL_SCAN_BOUND).map_err(|e| {
             let mut error = OperationError::from(e);
@@ -273,17 +269,10 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             {
                 continue;
             }
-            let failed = match self.settled_dead_writer_chain(repo, &chain) {
-                Settling::Settled => continue,
-                Settling::NotApplicable => None,
-                Settling::Failed(cause) => Some(cause),
-            };
-            let named = |e: OperationError| match &failed {
-                Some(cause) => {
-                    e.with_diagnostic(format!("settling the dead writer's chain failed: {cause}"))
-                }
-                None => e,
-            };
+            if settled.settled(blocking) {
+                continue;
+            }
+            let named = |e: OperationError| settled.attach_for(e, blocking);
             if let Err(cause) = self.authority.validate_publication_borrow(chain.intent()) {
                 let mut e = OperationError::from(cause);
                 e.operation_id = Some(blocking.clone());
@@ -313,50 +302,62 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
         Ok(())
     }
 
-    /// Settles an unfinished chain of ANOTHER writer on the bound ref when that writer is proven dead by the
-    /// process facts its chain recorded (the publication authority holds no Identity proof, so that half answers
-    /// no). The caller's own writer, a chain with an outcome, a publication CAS (settled only through the port's own
-    /// recover), and an `Alive` or `Unknown` writer are `NotApplicable`; a failed settle is `Failed` with its cause,
-    /// so the caller refuses as before and names it.
+    /// Settles every unfinished chain of ANOTHER writer on the bound ref whose writer is proven dead by the
+    /// process facts its chain recorded, through the one shared step (`refs::dead_writer_chains` picks them and
+    /// `refs::settle_chains` settles them; this authority holds no Identity proof). A failed settle is kept with its
+    /// cause, so the refusal that follows names it.
     ///
-    /// The caller already holds event-seal (rank 58) and the recovery takes worktree-admin (rank 40), against the
-    /// lock order. The seal is taken by the caller before this port exists, so the settle cannot move ahead of it;
-    /// instead worktree-admin is probed without waiting, and a busy one skips the settle (`Failed`), which the
-    /// refusal reports. The probe never blocks while the seal is held, so it cannot join a wait cycle.
-    fn settled_dead_writer_chain(&self, repo: &RepoHandle, chain: &wal::Chain) -> Settling {
-        let intent = chain.intent();
-        let id = &chain.last().operation_id;
-        if chain.outcome().is_some()
-            || intent.kind == wal::OperationKind::PublicationCas
-            || intent.writer_identity.is_empty()
-            || intent.writer_identity == self.authority.writer
-            || !crate::incidents::writer_proven_dead(
-                repo.common_dir(),
-                id,
-                &intent.writer_identity,
-                &|_| false,
-            )
-        {
-            return Settling::NotApplicable;
+    /// The caller already holds event-seal (rank 58) and the recovery needs worktree-admin (rank 40), against the lock
+    /// order. The seal is taken by the caller before this port exists, so worktree-admin is taken here without
+    /// waiting and lent to the recovery, which then waits on nothing while the seal is held; a busy worktree-admin
+    /// skips the settle and the refusal reports it.
+    fn settle_dead_writers(
+        &self,
+        repo: &RepoHandle,
+        wal: &Wal<&F>,
+        id: &str,
+    ) -> crate::refs::Settled {
+        let due = crate::refs::dead_writer_chains(
+            repo,
+            wal,
+            &self.authority.writer,
+            id,
+            &[self.authority.reference.as_str().to_owned()],
+        );
+        if due.is_empty() {
+            return Default::default();
         }
-        match crate::refs::acquire_worktree_admin(repo, vec![], fgos_holder_lock::Wait::Ms(0)) {
-            Ok(probe) => drop(probe),
-            Err(e) => return Settling::Failed(format!("worktree-admin busy: {}", e.cause)),
-        }
-        match crate::incidents::settle_pending_chain(
-            self.driver,
+        let probe = match crate::refs::acquire_worktree_admin(
             repo,
             vec![],
-            id,
-            &intent.writer_identity,
-            &self.authority.writer,
-            &|_| false,
-        )
-        .result
-        {
-            Ok(_) => Settling::Settled,
-            Err(e) => Settling::Failed(e.cause),
+            fgos_holder_lock::Wait::Ms(0),
+        ) {
+            Ok(probe) => probe,
+            Err(e) => {
+                return crate::refs::Settled::failed_all(
+                    due,
+                    &format!("worktree-admin busy: {}", e.cause),
+                )
+            }
+        };
+        let held: Vec<_> = probe
+            .handle("worktree-admin")
+            .into_iter()
+            .map(|h| fgos_holder_lock::BorrowedHandle::new(h))
+            .collect::<std::result::Result<_, _>>()
+            .unwrap_or_default();
+        if held.is_empty() {
+            return crate::refs::Settled::failed_all(due, "worktree-admin could not be lent");
         }
+        crate::refs::settle_chains(
+            &crate::refs::Settle {
+                driver: self.driver,
+                repo,
+                held: &held,
+                writer: &self.authority.writer,
+            },
+            due,
+        )
     }
 
     fn compact_or_warn(&self, repo: &RepoHandle, id: &str) {

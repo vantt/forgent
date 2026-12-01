@@ -19,9 +19,22 @@
 ## Choices
 
 - Lock order (publication): the event-seal (58) is taken by the caller before the port exists, so settle-before-seal is
-  impossible. The settle now probes worktree-admin with `Wait::Ms(0)` first and skips the settle when it is busy
-  (reported on the refusal). Residual: after the probe the recovery takes worktree-admin with its own 5000 ms wait
-  (hard-coded in `recovery.rs`/`incidents.rs`, outside this scope); that wait is bounded, not a deadlock.
+  impossible. The settle takes worktree-admin with `Wait::Ms(0)` and lends that held handle to the recovery
+  (`acquire_admin` reuses a lent worktree-admin instead of acquiring it again), so nothing waits on worktree-admin
+  while the seal is held. A busy worktree-admin skips the settle and the refusal reports it
+  (`worktree-admin busy`). Only worktree-admin is lent, never the seal.
+- One door for the filter: `refs::dead_writer_chains` picks the due chains (one `wal.active` read) and
+  `refs::settle_chains` settles them; `settle_dead_writer_chains` is the two together. Publication calls the two
+  halves (it must probe worktree-admin only when a chain is due); its own copy of the filter is deleted. The shared
+  filter already excludes a publication CAS, a Land and a worktree chain, and an empty writer.
+- `transfer_refs_with` validates the request first (scope, empty writer, mappings, target) and settles after, lending
+  the scope's locks; an invalid request or empty writer never settles.
+- Recorder: `recover_transfer` writes `recovered by <recorder>` into the transfer outcome; `inspect_sync` and
+  `recover_restore` take the full authority and add `recovered by <recorder>` to the result warnings; a ref recovery
+  adds `recoveredBy` to the receipt (the journaled ref outcomes have no free-text field, and changing the log schema
+  was out of scope). `RecoveryAuthority` also converts from `(chain writer, recorder)`.
+- Cost: each admission reads `wal.active` once more for the settle pass; the scan is bounded in practice by
+  compaction, and no mechanism was added for it.
 - Doors that hold worktree-admin themselves settle before taking it (`change_ref`, `catch_up_once`, `transfer_refs_with`
   settle ahead of their scope); checkout doors lend their checkout lock to the recovery.
 - A failed settle is kept (`Settled`) and attached as `detail.diagnostic` ("settling the dead writer's chain failed:
@@ -35,7 +48,12 @@
 - `tests/refs_remote.rs`: `ref_admission_settles_a_dead_writers_chain_and_keeps_refusing_a_live_one`,
   `ref_admission_refuses_busy_and_does_not_settle_while_a_dead_writers_operation_lock_is_held`,
   `a_transfer_settles_a_dead_writers_transfer_chain_on_its_destination_before_admission`.
-- `tests/publication.rs`: the two publication tests from the earlier round, unchanged.
+- `tests/publication.rs`: the two publication tests from the earlier round, unchanged, plus
+  `a_failed_settle_of_a_dead_writers_chain_is_named_on_the_refusal` (worktree-admin held by another holder: the
+  refusal carries "settling the dead writer's chain failed: worktree-admin busy").
+- `tests/refs_remote.rs` `a_ref_chain_settled_for_a_dead_writer_records_the_settling_writer_on_the_receipt` and
+  `tests/scoped_commit_sync.rs` `a_sync_chain_settled_for_a_dead_writer_records_the_settling_writer`. The restore
+  recorder is not asserted: its fixture lives in `tests/safe_restore.rs`, outside this round's scope.
 - `tests/pending_op_liveness.rs`
   `a_live_writers_pending_operation_answers_busy_and_a_killed_ones_chain_is_settled_on_meet`: a catch-up beside a
   live writer's pending push answers busy; once the writer is killed the catch-up settles its chain (the chain gets

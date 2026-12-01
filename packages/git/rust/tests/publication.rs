@@ -3439,6 +3439,70 @@ fn a_publication_settles_a_dead_writers_transfer_chain_and_refuses_a_live_writer
 }
 
 #[test]
+fn a_failed_settle_of_a_dead_writers_chain_is_named_on_the_refusal() {
+    let t = Temp::new();
+    let root = t.0.join("repo");
+    init(&root, "sha1", "files");
+    let driver = GitDriver::new(&t.0).unwrap();
+    let repo = resolve(&driver, &root);
+    let mut h = handle(&t.0.join("seal.lock"));
+    let port = PublicationPort::new(&driver, authority(&repo, &mut h));
+    let a = commit(&port, &repo, vec![], "a");
+    port.compare_and_swap(
+        &repo,
+        &reference(),
+        &ExpectedTip::Absent,
+        &ExpectedTip::Oid(a.clone()),
+        "seed",
+    )
+    .unwrap();
+    leave_transfer_chain(&repo, "dead-transfer", "other-writer");
+    set_recorded_writer_pid(&repo, "dead-transfer", Some(NEVER_A_PID));
+    // Another holder owns worktree-admin, so the settle cannot run and must say so.
+    let admin = match acquire(
+        &Resource::new(
+            "worktree-admin",
+            root.join(".fgos/locks/worktree-admin.lock"),
+        ),
+        Mode::Ex,
+        Wait::Ms(5000),
+        1000,
+    ) {
+        Acquire::Acquired(h) => h,
+        other => panic!("{other:?}"),
+    };
+    let b = commit(&port, &repo, vec![a.clone()], "b");
+    let blocked = port
+        .compare_and_swap(
+            &repo,
+            &reference(),
+            &ExpectedTip::Oid(a),
+            &ExpectedTip::Oid(b),
+            "blocked",
+        )
+        .unwrap_err();
+    assert_eq!(
+        blocked.cause,
+        "blocking operation dead-transfer: publication-borrow-unavailable"
+    );
+    let diagnostic = blocked.detail.as_ref().unwrap()["diagnostic"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        diagnostic.starts_with("settling the dead writer's chain failed: worktree-admin busy"),
+        "{diagnostic}"
+    );
+    assert!(wal::Wal::open(&repo)
+        .unwrap()
+        .inspect("dead-transfer")
+        .unwrap()
+        .outcome()
+        .is_none());
+    drop(admin);
+}
+
+#[test]
 fn a_publication_never_settles_its_own_writers_transfer_chain_even_with_a_dead_recorded_process() {
     let t = Temp::new();
     let root = t.0.join("repo");

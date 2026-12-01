@@ -232,27 +232,6 @@ impl GitDriver {
         filesystem: &F,
         land: Option<&LandPush>,
     ) -> Result<Receipt> {
-        // The settle runs before the scope takes the lent locks and before worktree-admin, which the recovery takes.
-        let settled = match Wal::open_with(repo, filesystem) {
-            Ok(wal) if !mappings.is_empty() && mappings.len() <= 256 => {
-                let wanted: Vec<String> = mappings
-                    .iter()
-                    .map(|m| m.destination.as_str().to_owned())
-                    .collect();
-                crate::refs::settle_dead_writer_chains(
-                    &crate::refs::Settle {
-                        driver: self,
-                        repo,
-                        held: &held,
-                        writer,
-                    },
-                    &wal,
-                    id,
-                    &wanted,
-                )
-            }
-            _ => crate::refs::Settled::default(),
-        };
         let scope = self.remote_scope(held)?;
         if writer.is_empty() || mappings.is_empty() || mappings.len() > 256 {
             return Err(failure("invalid-remote-mappings"));
@@ -271,6 +250,27 @@ impl GitDriver {
         let (url, scheme) = self.remote_target(repo, grant)?;
         let wal = Wal::open_with(repo, filesystem)?;
         let resources: Vec<String> = destinations.into_iter().map(str::to_owned).collect();
+        // The request is valid, so a dead writer's chain on its destinations is settled now, lending the caller's
+        // locks (the recovery takes worktree-admin itself).
+        let lent = scope
+            .holding()
+            .map_err(failure)?
+            .iter()
+            .filter_map(|h| scope.handle(&h.name))
+            .map(BorrowedHandle::new)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| failure(format!("{e:?}")))?;
+        let settled = crate::refs::settle_dead_writer_chains(
+            &crate::refs::Settle {
+                driver: self,
+                repo,
+                held: &lent,
+                writer,
+            },
+            &wal,
+            id,
+            &resources,
+        );
         match land {
             Some(l) => {
                 if !push
