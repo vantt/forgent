@@ -35,12 +35,12 @@ fn env_of_root(root: &Path) -> Vec<(String, String)> {
     )]
 }
 
-/// Hold seat `k` the way a seat of the pool is held.
+/// Hold seat `k` of the worker pool the way a seat of the pool is held.
 fn hold(root: &Path, k: u64) -> Handle {
-    let dir = lock_root(root).join("lane");
+    let dir = lock_root(root).join(lanes::WORKER_POOL);
     std::fs::create_dir_all(&dir).unwrap();
     match acquire(
-        &Resource::new("lane", dir.join(format!("{k}.lock"))),
+        &Resource::new(lanes::WORKER_POOL, dir.join(format!("{k}.lock"))),
         Mode::Ex,
         Wait::Try,
         0,
@@ -177,10 +177,10 @@ fn lowering_the_ceiling_keeps_the_live_seats_above_it_counted() {
     let root = state_root("lowered");
     let lock_root = lock_root(&root);
     let taken: Vec<Lane> = (0..3)
-        .map(|_| lanes::take(&lock_root, Some(3), 0).unwrap())
+        .map(|_| lanes::take(&lock_root, lanes::WORKER_POOL, Some(3), 0).unwrap())
         .collect();
     assert_eq!(
-        lanes::take(&lock_root, Some(3), 0).unwrap_err(),
+        lanes::take(&lock_root, lanes::WORKER_POOL, Some(3), 0).unwrap_err(),
         TakeError::PoolFull(lanes::LanePoolFull { ceiling: 3 })
     );
     let lowered = lanes::snapshot(&lock_root, 1);
@@ -198,7 +198,7 @@ fn lowering_the_ceiling_keeps_the_live_seats_above_it_counted() {
 #[test]
 fn a_null_ceiling_takes_no_lock_and_touches_no_file() {
     let root = state_root("null");
-    let lane = lanes::take(&lock_root(&root), None, 5_000).unwrap();
+    let lane = lanes::take(&lock_root(&root), lanes::WORKER_POOL, None, 5_000).unwrap();
     assert!(matches!(lane, Lane::None));
     assert!(!lock_root(&root).join("lane").exists());
     let envelope = json!({"lanes": {"ceiling": null, "waitMs": 5000}});
@@ -234,6 +234,38 @@ fn an_adopted_worker_holds_a_lane_and_a_full_pool_reports_lane_pool_over() {
     // An envelope without the field takes nothing.
     let (none, note) = lanes::adopt(&lock_root, Some(&json!({})));
     assert!(matches!(none, Lane::None) && note.is_none());
+}
+
+#[test]
+fn two_pools_seat_separately_so_a_full_worker_pool_leaves_the_gate_pool_free() {
+    let root = state_root("pools");
+    let lock_root = lock_root(&root);
+    let workers: Vec<Lane> = (0..2)
+        .map(|_| lanes::take(&lock_root, lanes::WORKER_POOL, Some(2), 0).unwrap())
+        .collect();
+    assert_eq!(
+        lanes::take(&lock_root, lanes::WORKER_POOL, Some(2), 0).unwrap_err(),
+        TakeError::PoolFull(lanes::LanePoolFull { ceiling: 2 })
+    );
+    let gate = lanes::take(&lock_root, lanes::GATE_POOL, Some(1), 0).unwrap();
+    assert!(matches!(gate, Lane::Held { k: 0, .. }), "{gate:?}");
+    assert_eq!(
+        lanes::take(&lock_root, lanes::GATE_POOL, Some(1), 0).unwrap_err(),
+        TakeError::PoolFull(lanes::LanePoolFull { ceiling: 1 })
+    );
+    assert!(
+        lock_root.join("lane").join("0.lock").exists()
+            && lock_root.join("gate").join("0.lock").exists(),
+        "each pool holds its own seat files"
+    );
+    assert_eq!(lanes::snapshot(&lock_root, 2).live, 2, "a gate is no worker");
+    drop(gate);
+    assert!(matches!(
+        lanes::take(&lock_root, lanes::GATE_POOL, Some(1), 0).unwrap(),
+        Lane::Held { k: 0, .. }
+    ));
+    assert_eq!(lanes::snapshot(&lock_root, 2).live, 2, "the workers still hold theirs");
+    drop(workers);
 }
 
 /// Rewrites the fixture's envelope with a lane pool of `ceiling` seats, digest kept valid.
