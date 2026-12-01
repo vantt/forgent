@@ -1,0 +1,22 @@
+# Second patch for `fgos config patch` (plan 261201-1240-land-judges-only-what-it-writes, phase 3 step 5;
+# within owner q-monb6owkm5 = A: the land regenerates what the rules compile writes).
+#
+# Why: the first real rule-unit land (branch 261201-1240-land-judges-only-what-it-writes/p03b, attempt
+# land-119193-1796153448259007623-1) regenerated rules.json correctly, but `npm run build:skills` also
+# re-renders the managed "fgOS Effective Instructions" block of the tracked AGENTS.md from the same rule
+# units. AGENTS.md was not in land.regenerate.files, so the candidate stayed dirty and the attempt was
+# abandoned (land-recovery-required, land-cleanup-deferred: worktree-dirty-preserved).
+#
+# Rollback: the value below without the last entry (AGENTS.md), i.e. the files list of
+# land-regenerate-rules.yaml.
+
+- set: land.regenerate.files
+  value:
+    - packages/git/contracts/mutation-census.v1.json
+    - packages/host-runtime/contracts/command-routes.json
+    - packages/host-runtime/contracts/command-manifest.json
+    - .agents/skills/**
+    - .claude/skills/**
+    - plugins/fgOS/skills/**
+    - .fgos/instructions/effective/rules.json
+    - AGENTS.md

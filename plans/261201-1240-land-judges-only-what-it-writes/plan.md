@@ -144,6 +144,8 @@ Capability of every phase: `code:implement` (phase 4's gate run is the lead's ho
 |---|---|---|
 | add the rules compile to the land's regeneration (phase 3; owner answered A, q-monb6owkm5) | fgos config patch plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml --reason "the land regenerates the effective rules file from the rule units it carries" | supervisor |
 | land that config change | fgos land --paths .fgos/config.yaml --message "chore(config): the land regenerates the effective rules file" | supervisor |
+| add AGENTS.md to the regenerated files (phase 3 step 5: the same compile re-renders its managed block; within q-monb6owkm5 A) | fgos config patch plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-agents.yaml --reason "the land regenerates the AGENTS.md block the rules compile renders" | supervisor |
+| land that config change | fgos land --paths .fgos/config.yaml --message "chore(config): the land regenerates the AGENTS.md rules block" | supervisor |
 | full gate on the integrated tree | fgos release check --worktree <path> | lead |
 
 The patch file is written by phase 3 inside this plan's `reports/` directory; it keeps `land.regenerate.run`
