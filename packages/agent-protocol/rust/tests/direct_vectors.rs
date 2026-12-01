@@ -232,3 +232,38 @@ fn a_last_event_with_only_an_error_status_still_gives_a_signal() {
     let working = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"stop","errorStatus":429}}"#;
     assert_eq!(adapter.provider_signal("", &format!("{working}\n")), None);
 }
+
+#[test]
+fn a_402_error_status_is_usage_limit_and_a_recovered_turn_hides_an_earlier_error() {
+    let adapter = adapter_for("pi");
+    let settled_402 = concat!(
+        r#"{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorStatus":402,"errorMessage":"Payment Required"}}"#,
+        "\n",
+        r#"{"type":"agent_settled","aborted":false}"#,
+        "\n"
+    );
+    assert_eq!(
+        adapter.classify(ExitInfo { code: Some(0) }, "", settled_402, None),
+        Outcome::Blocked(BlockedReason::UsageLimit)
+    );
+    assert_eq!(
+        adapter
+            .provider_signal("", settled_402)
+            .map(|s| s.to_json()),
+        Some(json!({ "status": 402 }))
+    );
+
+    let recovered = concat!(
+        r#"{"type":"turn_end","message":{"role":"assistant","stopReason":"error","errorStatus":402,"errorMessage":"402: {\"message\":\"This request requires more credits\"}"}}"#,
+        "\n",
+        r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}"#,
+        "\n",
+        r#"{"type":"agent_settled","aborted":false}"#,
+        "\n"
+    );
+    assert_eq!(
+        adapter.classify(ExitInfo { code: Some(0) }, "", recovered, None),
+        Outcome::Exited { code: Some(0) }
+    );
+    assert_eq!(adapter.provider_signal("", recovered), None);
+}

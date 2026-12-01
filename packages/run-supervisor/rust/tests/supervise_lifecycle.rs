@@ -92,12 +92,24 @@ fn a_full_lifecycle_binds_receipts_runs_the_steps_in_order_and_frees_the_lock() 
 
 /// One direct attempt whose agent is `script` (run by `/bin/sh`), settled to its receipt.
 fn direct_receipt(name: &str, script: &str) -> Option<serde_json::Value> {
+    direct_receipt_for(name, "claude", script, |_| {})
+}
+
+fn direct_receipt_for(
+    name: &str,
+    cli: &str,
+    script: &str,
+    prepare: impl FnOnce(&SupRun),
+) -> Option<serde_json::Value> {
     let _driver = bwrap_driver(&format!("supervise-{name}"))?;
     let script = script.to_string();
-    let mut run = SupRun::new_with(name, &RunOpts::agent(0), |e| {
+    let mut opts = RunOpts::agent(0);
+    opts.cli = cli.into();
+    let mut run = SupRun::new_with(name, &opts, |e| {
         e["launch"]["command"] = json!("/bin/sh");
         e["launch"]["args"] = json!(["-c", script]);
     });
+    prepare(&run);
     let supervisor = run.start();
     let (code, _) = finish(supervisor, LIMIT);
     assert_eq!(code, 0, "{}", run.log());
@@ -133,6 +145,38 @@ fn a_direct_agent_that_exits_on_a_provider_stop_names_it_in_the_receipt_unless_i
     let quota_429 = direct_receipt("d429", &format!("{exhausted}; exit 1")).unwrap();
     assert_eq!(quota_429["reason"], "direct:blocked:usage-limit");
     assert_eq!(quota_429["providerSignal"]["status"], 429);
+    // An exit-0 pi run whose stdout ends with a 402 error event followed by agent_settled and no
+    // outbox result names direct:blocked:usage-limit; with an outbox result the outbox wins.
+    let pi_vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../agent-protocol/contracts/fixtures/direct/pi/vectors.json"
+    ))
+    .unwrap();
+    let pi_402_tail = pi_vectors["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["name"] == "blocked-usage-limit-openrouter-402-before-agent-settled")
+        .unwrap()["stdoutTail"]
+        .as_str()
+        .unwrap();
+    let pi_exit0 = direct_receipt_for("dpi402", "pi", "cat pi-402.jsonl; exit 0", |run| {
+        fs::write(run.path("pi-402.jsonl"), pi_402_tail).unwrap();
+    })
+    .unwrap();
+    assert_eq!(pi_exit0["outcome"], "exited");
+    assert_eq!(pi_exit0["reason"], "direct:blocked:usage-limit");
+    assert_eq!(pi_exit0["outboxResult"], serde_json::Value::Null);
+    let pi_exit0_outbox = direct_receipt_for(
+        "dpi402-won",
+        "pi",
+        &format!("{}; cat pi-402.jsonl; exit 0", outbox("result-3.json")),
+        |run| {
+            fs::write(run.path("pi-402.jsonl"), pi_402_tail).unwrap();
+        },
+    )
+    .unwrap();
+    assert!(pi_exit0_outbox.get("reason").is_none(), "{pi_exit0_outbox}");
+    assert_eq!(pi_exit0_outbox["outboxResult"], "result-3.json");
     // A result in the outbox wins over whatever the agent printed last.
     let reported = direct_receipt(
         "dwon",
@@ -142,8 +186,12 @@ fn a_direct_agent_that_exits_on_a_provider_stop_names_it_in_the_receipt_unless_i
     assert!(reported.get("reason").is_none(), "{reported}");
     assert!(reported.get("providerSignal").is_none(), "{reported}");
     assert_eq!(reported["outboxResult"], "result-2.json");
-    // A clean exit never yields a reason, even when the last words quote a provider wording.
-    let clean = direct_receipt("dclean", &format!("{quota}; exit 0")).unwrap();
+    // A clean exit never yields a reason, even when the last words quote a provider wording in prose.
+    let clean = direct_receipt(
+        "dclean",
+        "echo 'The test checks that \"No API key found for x\" is reported' >&2; exit 0",
+    )
+    .unwrap();
     assert!(clean.get("reason").is_none(), "{clean}");
     assert!(clean.get("providerSignal").is_none(), "{clean}");
     // Ordinary failure output names no provider.

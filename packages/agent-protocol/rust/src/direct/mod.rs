@@ -217,35 +217,45 @@ fn retry_gave_up(rest: &str) -> Option<&str> {
     (!count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())).then(|| why.trim_start())
 }
 
-/// The CLI's last JSON event when it is an error message: a pi-family event (`message_end`, `turn_end`)
-/// whose message has `stopReason: error`, or an `agent_end` whose last message does. The newest line that
-/// parses is the last event: a capture tail can start inside a longer line.
+/// The CLI's last error message among its trailing JSON events: a pi-family event (`message_end`,
+/// `turn_end`) whose message has `stopReason: error`, or an `agent_end` whose last message does.
+/// Trailing lifecycle events (`agent_settled`, `auto_retry_end`) that carry no message are skipped;
+/// a newer message with a completed non-error `stopReason` stops the search so an earlier retried
+/// error cannot surface after recovery.
 fn last_error_message(stdout_tail: &str) -> Option<serde_json::Value> {
-    let event = tail(stdout_tail)
-        .iter()
-        .rev()
-        .find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())?;
-    let message = match &event["messages"] {
-        serde_json::Value::Array(messages) => messages.last().unwrap_or(&serde_json::Value::Null),
-        _ => &event["message"],
-    };
-    (message["stopReason"] == "error").then(|| message.clone())
+    for line in tail(stdout_tail).into_iter().rev() {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let message = match &event["messages"] {
+            serde_json::Value::Array(messages) => messages.last().unwrap_or(&serde_json::Value::Null),
+            _ => &event["message"],
+        };
+        match message["stopReason"].as_str() {
+            Some("error") => return Some(message.clone()),
+            Some("pending") | None => continue,
+            Some(_) => return None,
+        }
+    }
+    None
 }
 
-/// Why the provider refused the round, as the last JSON event says: a 429 or an error body whose status
-/// is `RESOURCE_EXHAUSTED` is a used-up quota; any other 4xx or 5xx is the provider's fault. 401 and 403
-/// are a login, never this.
+/// Why the provider refused the round, as the last error JSON event says: a 402, a 429, or an
+/// error body whose status is `RESOURCE_EXHAUSTED` or whose wording matches `is_quota_limit`
+/// (such as OpenRouter's `requires more credits`) is a used-up quota; any other 4xx or 5xx is the
+/// provider's fault. 401 and 403 are a login, never this.
 fn last_event_stop(stdout_tail: &str) -> Option<BlockedReason> {
     let message = last_error_message(stdout_tail)?;
     let status = message["errorStatus"].as_u64();
-    let exhausted = message["errorMessage"].as_str().is_some_and(|text| {
-        text.lines()
-            .any(|line| status_word(line).as_deref() == Some("RESOURCE_EXHAUSTED"))
+    let quota_in_message = message["errorMessage"].as_str().is_some_and(|text| {
+        text.lines().any(|line| {
+            status_word(line).as_deref() == Some("RESOURCE_EXHAUSTED") || is_quota_limit(line)
+        })
     });
     match status {
         Some(401 | 403) => None,
-        Some(429) => Some(BlockedReason::UsageLimit),
-        _ if exhausted => Some(BlockedReason::UsageLimit),
+        Some(402 | 429) => Some(BlockedReason::UsageLimit),
+        _ if quota_in_message => Some(BlockedReason::UsageLimit),
         Some(400..=599) => Some(BlockedReason::ProviderError),
         _ => None,
     }
