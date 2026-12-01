@@ -832,3 +832,38 @@ fn a_chain_with_no_recorded_writer_process_is_settled_only_by_the_identity_proof
     let recovered = recover_proving(&f, &|w| w == "ghost-legacy");
     assert_eq!(recovered["recovered"], json!(["legacy"]));
 }
+
+#[test]
+fn a_land_catch_up_settles_a_pending_land_whose_recorded_writer_process_is_gone_with_no_identity_proof() {
+    let f = Fixture::new();
+    git(&f.main, &["checkout", "-qb", "ahead"]);
+    fs::write(f.main.join("remote-file"), "ahead\n").unwrap();
+    git(&f.main, &["add", "remote-file"]);
+    git(&f.main, &["commit", "-qm", "ahead"]);
+    let next = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &next]);
+    let _worktree = interrupt_land_as(&f, "ghost-land", "ghost-session");
+    let dest = RefName::parse("refs/heads/trunk").unwrap();
+    let origin = RefName::parse("refs/remotes/origin/trunk").unwrap();
+    let old = Oid::parse(&f.request.target, f.repo.object_format()).unwrap();
+    let catch_up = |id: &str| {
+        f.driver.catch_up_main_checkout_settling(
+            &f.repo,
+            vec![],
+            &dest,
+            &old,
+            &origin,
+            "fixture",
+            id,
+            &wal::OsFileSystem,
+            &|_| false, // Identity knows nothing of the writer
+        )
+    };
+    // The recorded process is this live one: not proof, the chain still blocks the catch-up.
+    let refused = catch_up("while-alive").unwrap_err();
+    assert_eq!(refused.cause, "resource-recovery-required");
+    set_writer_process(&f, "ghost-land", |v| v["pid"] = json!(NEVER_A_PID));
+    catch_up("after-exit").expect("the dead recorded process settles the chain");
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), next);
+}

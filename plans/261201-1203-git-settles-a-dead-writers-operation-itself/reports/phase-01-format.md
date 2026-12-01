@@ -38,8 +38,9 @@ Identity.
 different host. The plan text says "a foreign boot answers Unknown"; the judge's contract is the rule above. Tests
 cover both: a foreign host is not proof, the same host with another boot id is dead.
 
-## Land catch-up still on Identity
+## Land catch-up uses the one proof
 
-`packages/git/rust/src/land.rs` (about line 1306, the land catch-up) still passes the bare Identity closure instead of
-`writer_proven_dead`. It is outside this phase's write scope, so it is pending a footprint widen; until then a land's
-catch-up does not use the process proof. `recover` does.
+`catch_up_main_checkout_settling` in `packages/git/rust/src/land.rs` decides through `writer_proven_dead` (Identity,
+or the chain's recorded process judged `Dead`) before it settles a pending Land chain, keeping the same-writer guard.
+Retained, finished chains (`release_dead_writer_land`) keep Identity only: the record is retired at the outcome, so
+the process proof never applies to them.
