@@ -274,18 +274,13 @@ pub fn classify_evidence_to_outcome_facts(input: &EvidenceInput<'_>) -> Evidence
         }
         return facts("completed", "no-evidence", "inconclusive", None, None);
     }
-    // A provider or adapter stop on an unclaimed exit-0 run beats any inferred pass or no-report fallback.
-    if input.agent_claim.is_none()
-        && matches!(
-            input.adapter_outcome,
-            Some("provider-limit" | "paused-limit" | "blocked")
-        )
-    {
+    // A provider stop on an unclaimed exit-0 run beats any inferred pass or no-report fallback.
+    if input.agent_claim.is_none() && input.adapter_outcome == Some("provider-limit") {
         return facts(
             "failed",
             "failed",
             "not-applicable",
-            failure("provider", input.adapter_outcome.unwrap_or("provider-limit")),
+            failure("provider", "provider-limit"),
             None,
         );
     }

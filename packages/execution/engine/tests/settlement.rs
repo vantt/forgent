@@ -334,21 +334,25 @@ fn a_failed_claim_with_a_report_from_a_reviewer_is_findings_not_a_failure() {
 fn an_unclaimed_provider_stop_beats_an_inferred_pass_on_exit_zero() {
     let assignment = json!({"role": "producer", "mutation": "mutates-repo", "writes": ["src/**"]});
     let changed = vec!["src/a.rs".to_string()];
-    let facts = classify_evidence_to_outcome_facts(&EvidenceInput {
-        exit_code: Some(0),
-        signal: None,
-        is_timeout: false,
-        agent_claim: None,
-        claim_invalid: false,
-        worker_artifacts: &[],
-        changed_files: &changed,
-        edited_sync_conflicts: &[],
-        is_read_only: false,
-        attribution_refusal_code: None,
-        role: Some("producer"),
-        assignment: &assignment,
-        adapter_outcome: Some("provider-limit"),
-    });
+    let classify = |agent_claim| {
+        classify_evidence_to_outcome_facts(&EvidenceInput {
+            exit_code: Some(0),
+            signal: None,
+            is_timeout: false,
+            agent_claim,
+            claim_invalid: false,
+            worker_artifacts: &[],
+            changed_files: &changed,
+            edited_sync_conflicts: &[],
+            is_read_only: false,
+            attribution_refusal_code: None,
+            role: Some("producer"),
+            assignment: &assignment,
+            adapter_outcome: Some("provider-limit"),
+        })
+    };
+
+    let facts = classify(None);
     assert_eq!(
         (facts.exec_status, facts.confidence_level, facts.verdict),
         ("failed", "failed", "not-applicable")
@@ -358,119 +362,18 @@ fn an_unclaimed_provider_stop_beats_an_inferred_pass_on_exit_zero() {
         Some(json!({"family": "provider", "code": "provider-limit"}))
     );
     assert_eq!(facts.policy, None);
-}
 
-#[test]
-fn an_exit_zero_usage_limit_receipt_with_changed_writes_settles_provider_limit_not_pass() {
-    struct Dirty(Vec<String>);
-    impl SettlementGit for Dirty {
-        fn head(&self, _: &Path) -> Option<String> {
-            Some("aaa".into())
-        }
-        fn status_files(&self, _: &Path) -> Vec<String> {
-            self.0.clone()
-        }
-        fn committed_diff_files(&self, _: &Path, _: &str, _: &str) -> Vec<String> {
-            Vec::new()
-        }
-    }
-
-    let case = json!({
-        "receipt": {
-            "outcome": "exited",
-            "reason": "direct:blocked:usage-limit",
-            "gateExit": {"exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z"}
-        },
-        "outbox": {},
-        "runMeta": {"runId": "run_a_01", "assignmentId": "asgn_a", "workId": "w-1", "executorId": "pi", "status": "running"}
-    });
-    let (run_dir, mut envelope, _) = attempt_fixture(&case);
-    let root = run_dir.parent().unwrap().to_path_buf();
-    let (runtime, locks) = (root.join("runtime"), root.join("locks"));
-    std::fs::write(
-        run_dir.join("controller/settle-context.json"),
-        json!({
-            "repoRoot": root,
-            "resolvedExecutorId": "pi",
-            "providerCapacitySelection": {"status": "selected", "provider": "openrouter", "accountId": "acct1"},
-            "providerCapacityEvidence": {"contract": "provider-capacity-selection", "reasonCodes": ["selected"]},
-            "providerCapacityRuntimeDir": runtime
-        })
-        .to_string(),
-    )
-    .unwrap();
-    envelope["cwd"] = json!(root);
-
-    let friction = Frictions::default();
-    let faults = AccountsFaultSink::new(&locks);
-    let git = Dirty(vec!["src/a.rs".into()]);
-    let ports = StepPorts {
-        git: &git,
-        faults: &faults,
-        friction: &friction,
-        pane: &NoPane,
-        finalizer: &NoHomes,
-    };
-    let done = step_json(settle_attempt(&run_dir, &envelope, &ports));
-    assert_eq!(done["result"], "done", "{done}");
-
-    let result: Value =
-        serde_json::from_str(&std::fs::read_to_string(run_dir.join("result.json")).unwrap())
-            .unwrap();
-    let c = &result["classification"];
-    assert_eq!(c["execution"], json!({"status": "failed", "exitCode": 0}));
-    assert_eq!(c["assessment"]["verdict"], "not-applicable");
-    assert_eq!(c["confidence"]["level"], "failed");
+    // Same provider-stopped input with a `done` claim keeps the pass.
+    let claim = json!({"status": "done"});
+    let claimed = classify(Some(&claim));
     assert_eq!(
-        c["failure"],
-        json!({"family": "provider", "code": "provider-limit", "cause": "quota"})
+        (claimed.exec_status, claimed.confidence_level, claimed.verdict),
+        ("completed", "verified", "pass")
     );
+    assert_eq!(claimed.failure, None);
     assert_eq!(
-        c["policy"],
-        json!({"disposition": "needs-input", "code": "provider-limit"})
-    );
-    assert_eq!(
-        c["outcome"],
-        json!({"category": "provider", "reason": "provider-quota"})
-    );
-    let state: Value =
-        serde_json::from_str(&std::fs::read_to_string(runtime.join("state.json")).unwrap())
-            .unwrap();
-    assert_eq!(
-        state["providers"]["openrouter"]["accounts"]["acct1"]["quarantine"]["reasonCode"],
-        "quota-limit"
-    );
-
-    // Same receipt when the worker wrote a `done` claim keeps the pass.
-    let claimed_case = json!({
-        "receipt": {
-            "outcome": "exited",
-            "reason": "direct:blocked:usage-limit",
-            "outboxResult": "result-1.json",
-            "gateExit": {"exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z"}
-        },
-        "outbox": {
-            "result-1.json": {"contract": {"id": "agent-result-claim", "version": 2}, "status": "done", "summary": "done"}
-        },
-        "runMeta": {"runId": "run_a_01", "assignmentId": "asgn_a", "workId": "w-1", "executorId": "pi", "status": "running"}
-    });
-    let (run_dir, envelope, _) = attempt_fixture(&claimed_case);
-    let ports = StepPorts {
-        git: &git,
-        faults: &NoFaults,
-        friction: &friction,
-        pane: &NoPane,
-        finalizer: &NoHomes,
-    };
-    let done = step_json(settle_attempt(&run_dir, &envelope, &ports));
-    assert_eq!(done["result"], "done", "{done}");
-    let result: Value =
-        serde_json::from_str(&std::fs::read_to_string(run_dir.join("result.json")).unwrap())
-            .unwrap();
-    assert_eq!(result["classification"]["assessment"]["verdict"], "pass");
-    assert_eq!(
-        result["classification"]["outcome"],
-        json!({"category": "ok", "reason": "completed-pass"})
+        claimed.policy,
+        Some(json!({"disposition": "allow", "code": Value::Null}))
     );
 }
 

@@ -2324,23 +2324,29 @@ mod run_loop {
 
     #[test]
     fn an_exit_zero_usage_limit_stop_commits_nothing_quarantines_and_keeps_claimed_passes() {
+        fn openrouter_binding() -> Value {
+            json!({
+                "executor": "pi-openrouter",
+                "invocation": "cli",
+                "transport": "process",
+                "provider": "openrouter",
+                "pool": "openrouter",
+            })
+        }
+        fn bind_openrouter() -> Option<Box<Binder>> {
+            Some(Box::new(|_, _| openrouter_binding()))
+        }
+
         // 1. Unclaimed exit-0 usage-limit stop with changed file inside `writes`:
         // settles `provider-limit` with cause `quota` and no `pass` verdict, commits nothing,
-        // quarantines the account, and stops with RUL92 `partial-writes`.
+        // quarantines the account, and stops with `partial-writes` (a seat that changed the
+        // worktree is not run again on top of that work).
         let repo = Repo::new();
         let before = git(&repo.tree, &["rev-parse", "HEAD"]);
         let runtime_dir = repo.temp.join("runtime-partial");
         let locks_dir = repo.temp.join("locks-partial");
         let host = Host {
-            bind_fn: Some(Box::new(|_, _| {
-                json!({
-                    "executor": "pi-openrouter",
-                    "invocation": "cli",
-                    "transport": "process",
-                    "provider": "openrouter",
-                    "pool": "openrouter",
-                })
-            })),
+            bind_fn: bind_openrouter(),
             ..Host::new(
                 &repo,
                 Some(Port::free()),
@@ -2420,13 +2426,7 @@ mod run_loop {
                         "pool": "anthropic",
                     })
                 } else {
-                    json!({
-                        "executor": "pi-openrouter",
-                        "invocation": "cli",
-                        "transport": "process",
-                        "provider": "openrouter",
-                        "pool": "openrouter",
-                    })
+                    openrouter_binding()
                 }
             })),
             ..Host::new(
@@ -2499,15 +2499,7 @@ mod run_loop {
         let runtime_dir = repo.temp.join("runtime-claimed");
         let locks_dir = repo.temp.join("locks-claimed");
         let host = Host {
-            bind_fn: Some(Box::new(|_, _| {
-                json!({
-                    "executor": "pi-openrouter",
-                    "invocation": "cli",
-                    "transport": "process",
-                    "provider": "openrouter",
-                    "pool": "openrouter",
-                })
-            })),
+            bind_fn: bind_openrouter(),
             ..Host::new(
                 &repo,
                 Some(Port::free()),
