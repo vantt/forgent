@@ -71,6 +71,7 @@ có trần và được ghi sổ.
 | V17 | Eval cho skill có cần case âm và mốc "không có skill" không? | nghiêng: có cả hai | OpenAI eval-skills: mỗi dòng có `should_trigger`, ít nhất một case `false`; 10–20 prompt đủ bắt regression cho một skill. Anthropic skill-creator: so có skill với không có skill, comparator chấm mù, mỗi run một context sạch. fgOS: `fgos-routing` và mô tả skill quyết định skill nào được nạp, nên eval kích hoạt là chỗ đo được |
 | V18 | KPI dashboard là cơ chế mới hay định nghĩa trên record v2? | nghiêng: định nghĩa (OM-D5) | §6.3; chỉ pass^k, false pass/reject và regression rate cần nguồn mới, và nguồn đó chính là kind điểm eval |
 | V19 | Ablation (so cấu hình) có thuộc phạm vi không? | nghiêng: có, là một cách dùng của cùng cửa eval | seed §7.1; how-to so sánh discussion setup đã làm tay một lần. "Chi phí cho mỗi thành công đã verify" tính bằng token, không bằng tiền (OM-D2) |
+| V20 | Engine chung hay bộ riêng mỗi chức năng? | nghiêng: engine chung + contract dữ liệu theo chức năng (§6.4); chờ Q1/Q2 để chốt | khớp Q2-A (cửa sản phẩm ba nguồn). Mở rộng cửa verify từ một lệnh thành danh sách check có kind là việc của tầng verification (nối V15) |
 
 ## 4. Quyết định đã chốt
 
@@ -137,6 +138,11 @@ có trần và được ghi sổ.
 - 2026-12-01 ~15:00 — Owner dán text của link ChatGPT: trùng nội dung seed AH-261201-01 đã đọc ở vòng 3, chỉ thêm
   dòng gợi ý cuối của ChatGPT. Không có dữ liệu mới. Store câu hỏi đọc được lại; gửi câu thay Q3 thành công:
   `q-mwswnxqfrq`, `supersedes` `q-nv7dz4zzqt`.
+
+- 2026-12-01 ~15:20 — Owner hỏi: cách tốt nhất để có một engine verification/eval dùng chung cho fgOS và các hệ
+  phát triển bằng fgOS; có thể là một hệ tổng quát "đưa luật là kiểm" hay mỗi chức năng phải tự viết bộ riêng. Trả lời ở
+  §6.4: engine chung, luật khai báo dạng dữ liệu theo chức năng, biên dịch luật thành check tất định một lần, judge
+  chỉ cho phần còn lại. Thêm V20.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -219,6 +225,46 @@ flowchart TB
   thì tốt nghiệp thành regression.
 - **Nguồn case:** bắt đầu với 20–50 case lấy từ lỗi thật (friction `verify-miss`, exec_failed, finding đã có
   disposition), không chờ một bộ lớn.
+
+### 6.4 Engine chung hay mỗi chức năng một bộ? (câu hỏi owner, vòng 5)
+
+**Trả lời ngắn:** engine **chung** cho toàn bộ phần cơ khí; phần **"thế nào là đúng"** khai báo riêng cho từng chức
+năng, nhưng khai báo bằng **dữ liệu** (luật, case), không phải viết code mới. Code riêng chỉ cần ở hai chỗ: adapter
+đọc trạng thái của một **loại hệ thống** (viết một lần cho mỗi loại, không phải mỗi chức năng), và checker đặc thù
+hiếm gặp, viết thành một lệnh trả kết quả theo contract chung.
+
+Giống `npm test`: framework chung, còn assertion thì mỗi chức năng tự viết. Không engine nào tự biết "báo cáo đúng"
+hay "cập nhật CRM đúng" là gì; tri thức đó phải đến từ người làm chức năng. Thứ engine bỏ được là mọi phần lặp lại
+quanh tri thức đó.
+
+**Sáu phần của engine — phần lớn đã có chủ ở fgOS:**
+
+| Phần | Chung hay riêng | Chủ ở fgOS (đề xuất, chưa `authority locate` được, V10) |
+|------|-----------------|------------------------------------------|
+| 1. Bộ checker kind cố định, ít loại: `command` (exit + JSON kết quả), `assert` (schema/regex/json-path trên artifact), `trace` (tool được/không được gọi, ghi đúng scope, từ transcript), `state` (đọc lại qua adapter), `judge` (rubric, có `unknown`, mỗi chiều một judge), `human` (qua question store) | chung | Execution: mở rộng cửa "run a verify under custody and classify it" từ một lệnh thành danh sách check |
+| 2. Contract khai báo: danh sách check (kind, tham số, `required`, `severity`, `hardGate`) + failure policy (số lần sửa, khi hết thì escalate, thiếu bằng chứng thì inconclusive) | **riêng mỗi chức năng, dạng dữ liệu** | Plan acceptance criteria và `item.verify` hôm nay là bản một-lệnh của nó; nạp ba nguồn như observe kinds (release, `.fgos/` của project) |
+| 3. Verdict có bằng chứng: `pass | fail | inconclusive | not-applicable` + expected/observed/evidence/severity/hint | chung | Execution outcome table (đã có pass/findings/infrastructure) |
+| 4. Runner hai chế độ: **verify** (một lần chạy, nối repair loop) và **eval** (bộ case × k trial, mỗi trial worktree sạch, confinement, trần quota) | chung | verify: Unit run (đã có); eval: `fgos workflow` chạy case như Unit |
+| 5. Kết quả và tổng hợp: mỗi check, mỗi trial là một record; pass^k, false pass/reject, token cho mỗi thành công, so revision | chung | Observe record v2 + định nghĩa ở tầng dùng (OM-D5) |
+| 6. Policy: check nào chặn, check nào chỉ báo; agent không được sửa contract của chính nó | chung, giá trị theo chức năng | write scope + freeze pre-registration (máy của mailbox-behaviour) |
+
+**"Chỉ cần đưa luật là nó kiểm" — được tới đâu:**
+
+- Luật viết bằng lời **không nên** đưa thẳng cho một judge LLM kiểm mỗi lần chạy: research ở §5 cho thấy judge bị lừa,
+  nhận ra hack mà vẫn cho qua, kém trên việc mơ hồ.
+- Cách đúng là **biên dịch luật một lần**, lúc viết contract: luật nào diễn được thành check tất định
+  (`assert`/`command`/`trace`/`state`) thì thành check tất định; phần còn lại thành `judge` có rubric. Bước biên dịch
+  này agent làm được, người duyệt một lần, rồi freeze. fgOS đã làm đúng việc này bằng tay: nguyên tắc 2 thành
+  `test/architecture.test.mjs`, luật plan thành `scripts/plan-contract-check.mjs` (cũng là cách OpenAI làm trong
+  *Harness engineering*).
+- Judge được dùng thì chính nó phải qua eval-verifier (case biết trước đúng/sai) trước khi được tin.
+
+**Kết quả thực tế cho một chức năng mới:** viết contract (vài chục dòng dữ liệu) + 10–20 case lấy từ lỗi thật; không
+viết runner, không viết store, không viết báo cáo. Hệ thống phát triển bằng fgOS (vd Browser Worker) thêm một adapter
+`state` cho hệ của nó (đọc lại CRM), một lần.
+
+**Điều không nên làm:** dựng một "ngôn ngữ luật" đủ mạnh để diễn mọi thứ: nó thành một ngôn ngữ lập trình thứ hai. Giữ
+kind ít và cố định, lối thoát là `command` (một script bất kỳ trả JSON theo contract verdict).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
