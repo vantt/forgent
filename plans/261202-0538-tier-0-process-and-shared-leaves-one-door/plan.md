@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 0 closes: one door each for process facts, spawn, Windows snapshots, random bytes, temp names and session order, and the activation path is trusted only by digest"
 description: "Step 4, tier 0, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of scan-tier-0.md that no other plan owns, re-checked on main 2026-12-02. Every duplicate of a tier-0 primitive moves onto its one door and the copy is deleted in the same change (L10); the quiesce gate counts an unreadable argv as unreadable; the shim and the Node host resolver stop trusting activation.releasePath."
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 base: 4689095544dcb083e2b313227aa750a155e5256d
