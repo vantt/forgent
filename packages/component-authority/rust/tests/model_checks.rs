@@ -7,7 +7,9 @@
 //! tests below start from a loaded model.
 
 use fgos_component_authority::model::{
-    DoorPathReason, Exception, Severity, LAYERING_RULE_KINDS, LAYERING_SOURCES,
+    check_all_ring_stack_orders, check_component_owns_something, check_declared_layerings,
+    check_live_contract_provider, check_not_retired, check_same_as, DoorPathReason, Exception,
+    Severity, LAYERING_RULE_KINDS, LAYERING_SOURCES,
 };
 use fgos_component_authority::{
     Component, Contract, Coverage, DecisionKind, Door, DoorPath, Layering, LayeringValue, Layers,
@@ -75,11 +77,10 @@ fn every_model_row_obeys_the_enums_ranges_and_non_empty_rules_of_the_schema() {
             comp.status
         );
         if matches!(comp.status.as_str(), "live" | "designed") {
+            check_declared_layerings(&model.layers, comp)
+                .unwrap_or_else(|v| panic!("{label}: {}", v.detail));
             for id in declared.keys() {
-                let value = comp
-                    .layerings
-                    .get(*id)
-                    .unwrap_or_else(|| panic!("{label} missing declared layering \"{id}\""));
+                let value = comp.layerings.get(*id).unwrap();
                 assert!(
                     declared[id].has_value(value),
                     "{label} invalid {id} \"{value}\""
@@ -1248,4 +1249,183 @@ fn two_components_claiming_the_same_longest_path_are_an_error_naming_both() {
         error.contains("comp-a") && error.contains("comp-b"),
         "{error}"
     );
+}
+
+fn value_word(layering_id: &str, name: &str) -> String {
+    if layering_id == "stack" {
+        if let Some((_, rest)) = name.split_once('-') {
+            if name.starts_with('T') {
+                return rest.to_owned();
+            }
+        }
+    }
+    name.to_owned()
+}
+
+#[test]
+fn shared_value_words_across_layerings_declare_same_as_or_distinct_from_and_targets_exist() {
+    let model = model();
+    let mut by_word: HashMap<String, Vec<String>> = HashMap::new();
+    let mut all_refs: HashSet<String> = HashSet::new();
+
+    for layering in &model.layers.layerings {
+        for val in &layering.values {
+            let full = format!("{}.{}", layering.id, val.name);
+            all_refs.insert(full.clone());
+            by_word
+                .entry(value_word(&layering.id, &val.name))
+                .or_default()
+                .push(full);
+        }
+    }
+
+    let mut symmetric_same_as: HashSet<(String, String)> = HashSet::new();
+    for layering in &model.layers.layerings {
+        for val in &layering.values {
+            let here = format!("{}.{}", layering.id, val.name);
+            for target in &val.same_as {
+                assert!(
+                    all_refs.contains(target),
+                    "{here} sameAs target \"{target}\" does not exist in layers.yaml"
+                );
+                let (other_l, _) = target.split_once('.').unwrap();
+                assert_ne!(
+                    other_l, layering.id,
+                    "{here} sameAs target \"{target}\" must name another layering"
+                );
+                symmetric_same_as.insert((here.clone(), target.clone()));
+                symmetric_same_as.insert((target.clone(), here.clone()));
+            }
+            for target in &val.distinct_from {
+                assert!(
+                    all_refs.contains(target),
+                    "{here} distinctFrom target \"{target}\" does not exist in layers.yaml"
+                );
+            }
+        }
+    }
+
+    for (word, refs) in &by_word {
+        if refs.len() < 2 {
+            continue;
+        }
+        for i in 0..refs.len() {
+            for j in (i + 1)..refs.len() {
+                let a = &refs[i];
+                let b = &refs[j];
+                let (la, va) = a.split_once('.').unwrap();
+                let (lb, vb) = b.split_once('.').unwrap();
+                let val_a = model
+                    .layers
+                    .layering(la)
+                    .unwrap()
+                    .values
+                    .iter()
+                    .find(|v| v.name == va)
+                    .unwrap();
+                let val_b = model
+                    .layers
+                    .layering(lb)
+                    .unwrap()
+                    .values
+                    .iter()
+                    .find(|v| v.name == vb)
+                    .unwrap();
+                let declared_same = symmetric_same_as.contains(&(a.clone(), b.clone()));
+                let declared_distinct =
+                    val_a.distinct_from.contains(b) || val_b.distinct_from.contains(a);
+                assert!(
+                    declared_same || declared_distinct,
+                    "shared value word \"{word}\" on {a} and {b} must declare sameAs or distinctFrom"
+                );
+            }
+        }
+    }
+
+    let ring_surface = model
+        .layers
+        .layering("orchestration-ring")
+        .unwrap()
+        .values
+        .iter()
+        .find(|v| v.name == "surface")
+        .unwrap();
+    assert_eq!(ring_surface.same_as, ["stack.T9-surface"]);
+
+    let scope_domain = model
+        .layers
+        .layering("domain-scope")
+        .unwrap()
+        .values
+        .iter()
+        .find(|v| v.name == "domain")
+        .unwrap();
+    assert_eq!(scope_domain.same_as, ["stack.T7-domain"]);
+
+    let hex_domain = model
+        .layers
+        .layering("hexagon")
+        .unwrap()
+        .values
+        .iter()
+        .find(|v| v.name == "domain")
+        .unwrap();
+    assert_eq!(
+        hex_domain.distinct_from,
+        ["stack.T7-domain", "domain-scope.domain"]
+    );
+}
+
+#[test]
+fn no_component_is_retired_and_every_live_contract_has_a_live_or_designed_provider() {
+    let model = model();
+    let mut errors = Vec::new();
+    for comp in &model.components {
+        if let Err(v) = check_not_retired(comp) {
+            errors.push(v.detail);
+        }
+    }
+    for contract in &model.contracts {
+        if let Err(v) = check_live_contract_provider(&model, contract) {
+            errors.push(v.detail);
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn every_component_owns_something_or_points_to_a_plan_or_backlog_item() {
+    let model = model();
+    let errors: Vec<String> = model
+        .components
+        .iter()
+        .filter_map(|comp| check_component_owns_something(&model, comp).err())
+        .map(|v| v.detail)
+        .collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn reports_every_same_as_pair_disagreement_across_components() {
+    let model = model();
+    let disagreements: Vec<String> = model
+        .components
+        .iter()
+        .flat_map(|comp| check_same_as(&model.layers, comp))
+        .map(|v| v.detail)
+        .collect();
+    eprintln!("sameAs disagreements ({}):", disagreements.len());
+    for line in &disagreements {
+        eprintln!("{line}");
+    }
+}
+
+#[test]
+fn orchestration_ring_and_stack_do_not_conflict_along_model_dependencies() {
+    let model = model();
+    let errors: Vec<String> = check_all_ring_stack_orders(&model)
+        .into_iter()
+        .map(|v| v.detail)
+        .collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }

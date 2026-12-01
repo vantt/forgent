@@ -4,10 +4,12 @@
 //! hit ranks above an exact alias phrase hit, which ranks above token overlap with the meaning sentence. Ties
 //! break by kind, then id. Meaning search beyond this waits for the documentation search door.
 
-use crate::model::{Model, Severity};
+use crate::model::{component_layering_values, Model, Severity};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+const EXACT_CANONICAL_BASE: u32 = 4_000;
+const EXACT_ALIAS_BASE: u32 = 3_500;
 const CANONICAL_BASE: u32 = 3_000;
 const ALIAS_BASE: u32 = 2_000;
 
@@ -39,6 +41,9 @@ pub struct Match {
     /// The door row's severity; absent for every other kind of match.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub severity: Option<Severity>,
+    /// The component's layering values (including derived `domain-scope`); absent for non-component matches.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layerings: BTreeMap<String, String>,
 }
 
 /// Lowercases and folds Vietnamese diacritics (`đ` to `d`, combining marks dropped).
@@ -106,10 +111,27 @@ struct Row<'a> {
     aliases: &'a [String],
     meaning: &'a str,
     severity: Option<Severity>,
+    layerings: BTreeMap<String, String>,
 }
 
 fn score(sentence: &[String], row: &Row<'_>) -> Option<(MatchedOn, u32)> {
     let canonical = tokens(row.canonical);
+    if !canonical.is_empty() && sentence == canonical.as_slice() {
+        return Some((
+            MatchedOn::Canonical,
+            EXACT_CANONICAL_BASE + canonical.len() as u32,
+        ));
+    }
+    let exact_alias = row
+        .aliases
+        .iter()
+        .map(|alias| tokens(alias))
+        .filter(|alias| !alias.is_empty() && sentence == alias.as_slice())
+        .map(|alias| alias.len() as u32)
+        .max();
+    if let Some(words) = exact_alias {
+        return Some((MatchedOn::Alias, EXACT_ALIAS_BASE + words));
+    }
     if contains_phrase(sentence, &canonical) {
         return Some((
             MatchedOn::Canonical,
@@ -151,6 +173,7 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
         aliases: &row.aliases,
         meaning: &row.meaning,
         severity: None,
+        layerings: component_layering_values(&model.layers, row),
     }));
     rows.extend(model.decision_kinds.iter().map(|row| Row {
         kind: MatchKind::DecisionKind,
@@ -159,6 +182,7 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
         aliases: &row.aliases,
         meaning: &row.meaning,
         severity: None,
+        layerings: BTreeMap::new(),
     }));
     rows.extend(model.contracts.iter().map(|row| Row {
         kind: MatchKind::Contract,
@@ -167,6 +191,7 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
         aliases: &row.aliases,
         meaning: &row.meaning,
         severity: None,
+        layerings: BTreeMap::new(),
     }));
     rows.extend(model.doors.iter().map(|row| Row {
         kind: MatchKind::Door,
@@ -175,6 +200,7 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
         aliases: &[],
         meaning: row.reason.as_deref().unwrap_or(""),
         severity: Some(row.severity),
+        layerings: BTreeMap::new(),
     }));
     let mut found: Vec<Match> = rows
         .iter()
@@ -186,6 +212,7 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
                 matched_on,
                 score,
                 severity: row.severity,
+                layerings: row.layerings.clone(),
             })
         })
         .collect();
@@ -319,5 +346,133 @@ mod tests {
     fn a_sentence_with_no_shared_subject_matches_nothing() {
         let m = model(vec![component("a", "alpha", &[], "the quick brown fox")]);
         assert!(locate(&m, "zebra").is_empty());
+    }
+
+    #[test]
+    fn a_component_match_carries_its_four_layerings_with_domain_scope_from_paths() {
+        use crate::model::{Layering, LayeringValue};
+
+        let mut core_comp = component("runner", "runner", &[], "runs work");
+        core_comp.paths = vec!["src/runner/".into()];
+        let mut domain_comp = component("coding-domain", "coding-domain", &[], "coding doctrine");
+        domain_comp
+            .layerings
+            .insert("stack".into(), "T7-domain".into());
+        domain_comp
+            .layerings
+            .insert("hexagon".into(), "domain".into());
+        domain_comp.paths = vec!["domains/coding/".into()];
+
+        let mut m = model(vec![core_comp, domain_comp]);
+        m.layers.layerings.push(Layering {
+            id: "domain-scope".into(),
+            aliases: vec![],
+            questions: vec!["Core or domain?".into()],
+            meaning: "Shared core or private domain.".into(),
+            granularity: "path".into(),
+            distinct_from: "hexagon".into(),
+            values: vec![
+                LayeringValue {
+                    name: "core".into(),
+                    meaning: "shared".into(),
+                    aliases: vec![],
+                    same_as: vec![],
+                    distinct_from: vec![],
+                },
+                LayeringValue {
+                    name: "domain".into(),
+                    meaning: "domain".into(),
+                    aliases: vec![],
+                    same_as: vec![],
+                    distinct_from: vec![],
+                },
+            ],
+            rules: vec!["isolation".into()],
+            source: "fromPaths".into(),
+        });
+        m.doors.push(crate::model::Door {
+            slug: "run-door".into(),
+            job: "runs work".into(),
+            kind: "door".into(),
+            severity: Severity::Low,
+            patterns: vec![],
+            names: vec![],
+            primitives: vec![],
+            allowed: vec![],
+            debt: vec![],
+            reason: None,
+            retired_by: None,
+            owner: None,
+        });
+
+        let found_core = locate(&m, "runner");
+        assert_eq!(
+            found_core[0].layerings.get("hexagon").map(String::as_str),
+            Some("kernel")
+        );
+        assert_eq!(
+            found_core[0].layerings.get("stack").map(String::as_str),
+            Some("T0-native")
+        );
+        assert_eq!(
+            found_core[0]
+                .layerings
+                .get("orchestration-ring")
+                .map(String::as_str),
+            Some("none")
+        );
+        assert_eq!(
+            found_core[0]
+                .layerings
+                .get("domain-scope")
+                .map(String::as_str),
+            Some("core")
+        );
+
+        let found_domain = locate(&m, "coding-domain");
+        assert_eq!(
+            found_domain[0]
+                .layerings
+                .get("domain-scope")
+                .map(String::as_str),
+            Some("domain")
+        );
+
+        let door_only = locate(&m, "runs work");
+        let door_json = serde_json::to_value(
+            door_only
+                .iter()
+                .find(|f| f.kind == MatchKind::Door)
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(door_json.get("layerings").is_none());
+    }
+
+    #[test]
+    fn a_query_equal_to_an_old_id_alias_ranks_the_successor_first() {
+        let mut m = model(vec![component(
+            "runner",
+            "runner",
+            &["work-driver"],
+            "drives work",
+        )]);
+        m.doors.push(crate::model::Door {
+            slug: "work-only".into(),
+            job: "work".into(),
+            kind: "door".into(),
+            severity: Severity::Low,
+            patterns: vec![],
+            names: vec![],
+            primitives: vec![],
+            allowed: vec![],
+            debt: vec![],
+            reason: None,
+            retired_by: None,
+            owner: None,
+        });
+        let found = locate(&m, "work-driver");
+        assert_eq!(found[0].id, "runner");
+        assert_eq!(found[0].matched_on, MatchedOn::Alias);
     }
 }
