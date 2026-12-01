@@ -817,10 +817,9 @@ fn a_stale_writer_process_record_left_on_a_finished_land_is_never_a_dead_writer(
         !wal::writer_process_dead(f.repo.common_dir(), "stale-record"),
         "a chain with an outcome is never judged dead by its process record"
     );
-    for identity in [
-        &(|_: &str| false) as &dyn Fn(&str) -> bool,
-        &|w: &str| w != "live-session",
-    ] {
+    for identity in [&(|_: &str| false) as &dyn Fn(&str) -> bool, &|w: &str| {
+        w != "live-session"
+    }] {
         let recovered = recover_proving(&f, identity);
         assert_eq!(recovered["freed"], json!([]), "{recovered}");
         assert_eq!(recovered["recovered"], json!([]), "{recovered}");
@@ -837,7 +836,11 @@ fn retained_release_never_settles_through_the_process_proof_alone() {
     assert_eq!(none["freed"], json!([]), "{none}");
     assert!(worktree.exists());
     let with_identity = recover_proving(&f, &|w| w == "gone-session");
-    assert_eq!(with_identity["freed"], json!(["no-identity"]), "{with_identity}");
+    assert_eq!(
+        with_identity["freed"],
+        json!(["no-identity"]),
+        "{with_identity}"
+    );
 }
 
 #[test]
@@ -855,7 +858,8 @@ fn a_chain_with_no_recorded_writer_process_is_settled_only_by_the_identity_proof
 }
 
 #[test]
-fn a_land_catch_up_settles_a_pending_land_whose_recorded_writer_process_is_gone_with_no_identity_proof() {
+fn a_land_catch_up_settles_a_pending_land_whose_recorded_writer_process_is_gone_with_no_identity_proof(
+) {
     let f = Fixture::new();
     git(&f.main, &["checkout", "-qb", "ahead"]);
     fs::write(f.main.join("remote-file"), "ahead\n").unwrap();

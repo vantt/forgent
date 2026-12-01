@@ -3518,7 +3518,11 @@ pub fn writer_process_path(common: &Path, id: &str) -> Option<PathBuf> {
         ("operationId".to_owned(), id.to_owned()),
     ]);
     let lock = fgos_holder_lock::lock_path("git-operation", &params).ok()?;
-    let name = lock.file_name()?.to_str()?.strip_suffix(".lock")?.to_owned();
+    let name = lock
+        .file_name()?
+        .to_str()?
+        .strip_suffix(".lock")?
+        .to_owned();
     Some(lock.with_file_name(format!("{name}.writer.json")))
 }
 

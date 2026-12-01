@@ -398,6 +398,19 @@ fn checked_out_branch(checkout: &Checkout) -> Result<String, PublishRefusal> {
     })
 }
 
+/// Identity's proof that a writer session is gone, the same one `wiring/git_incidents.rs` gives `fgos git recover`
+/// (that module is not compiled into the test crates that include this file): Identity holds the session and its
+/// agent head and CLI process are judged gone.
+fn writer_is_dead(state: &Path) -> impl Fn(&str) -> bool + '_ {
+    move |writer| {
+        fgos_identity::directory::session_proven_dead(
+            state,
+            writer,
+            &fgos_process::facts::judge_here,
+        )
+    }
+}
+
 fn grant(checkout: &Checkout) -> Result<RemoteGrant, PublishRefusal> {
     Ok(RemoteGrant {
         name: REMOTE.to_owned(),
@@ -427,6 +440,8 @@ fn catch_up_within(
     let checkout = open(root).map_err(CatchUpRefusal::Refused)?;
     let target = checked_out_branch(&checkout).map_err(CatchUpRefusal::Refused)?;
     let grant = grant(&checkout).map_err(CatchUpRefusal::Refused)?;
+    let (state, _) = fgos_holder_lock::state_root();
+    let writer_is_dead = writer_is_dead(&state);
     let ports = LandPorts {
         git: &checkout.driver,
         repo: &checkout.repo,
@@ -434,6 +449,7 @@ fn catch_up_within(
         writer,
         operation_id: &operation_id,
         runner: &ShellRunner,
+        writer_is_dead: &writer_is_dead,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
         wait_ms,
         slot_wait_ms,
@@ -513,6 +529,8 @@ fn publish_within(
     let index = |root: &Path, committing: &[String]| {
         portfolio::backlog_index(&checkout.driver, &checkout.repo, root, committing)
     };
+    let (state, _) = fgos_holder_lock::state_root();
+    let writer_is_dead = writer_is_dead(&state);
     let ports = LandPorts {
         git: &checkout.driver,
         repo: &checkout.repo,
@@ -520,6 +538,7 @@ fn publish_within(
         writer,
         operation_id: &operation_id,
         runner: &ShellRunner,
+        writer_is_dead: &writer_is_dead,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
         wait_ms,
         slot_wait_ms: wait_ms,
