@@ -158,7 +158,9 @@ or another compile input, the unit changes only rule-unit sources — never `.fg
 (which units cannot write and which stays skip-worktree in worker worktrees). During `fgos land`, `land.regenerate`'s
 existing `npm run build:skills` step recompiles `.fgos/instructions/effective/rules.json` from the candidate tree
 (staging a host built from that candidate), and `land.regenerate.files` keeps `.fgos/instructions/effective/rules.json`
-so the land commits the compiled file onto trunk.
+so the land commits the compiled file onto trunk. The same compile re-renders the managed block of `AGENTS.md`, which
+`land.regenerate.files` also keeps (config patch
+`plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-agents.yaml`).
 
 ## 8. Read path
 
