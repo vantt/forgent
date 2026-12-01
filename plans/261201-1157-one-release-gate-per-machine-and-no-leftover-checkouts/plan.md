@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "At most one release gate runs per machine, gate checkouts share the land Cargo target, and no check checkout or running ticket outlives its gate"
 description: "Step 1b item 3 of the order of all work (machine capacity): a machine-wide gate lane admits release check and release run up to a configurable ceiling (default 1, owner answer A on q-tsonah3u7m) and refuses gate-lane-busy after a bounded wait; check commands build into the land door's shared Cargo target; a check checkout is removed on every exit, leftovers of crashed gates are reaped at the next gate start and by fgos git recover, and a running ticket whose runner is dead is settled runner-gone on disk."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 7ac24fd0752c0c53de0bacd254aae2f50eaf59d7
+base: 0aab4ea6da6088c4a03d59d3a17dd8f88945f9f3
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-sk6z2kthec-release-stops-filling-disk-and-memory/DISCUSSION.md
@@ -37,6 +37,8 @@ footprint:
   - docs/platform/run-supervisor/spec.md
   - docs/platform/session-host/spec.md
   - changelog.d/261201-1157-one-release-gate-per-machine.md
+lead: head:lead-forgent-261201-1157-one-re-296e7
+host: fg-server2-jdp2bv
 ---
 
 # At most one release gate runs per machine, gate checkouts share the land Cargo target, and no check checkout or running ticket outlives its gate
