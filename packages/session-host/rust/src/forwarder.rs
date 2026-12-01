@@ -415,6 +415,9 @@ pub fn can_i(persona: &str, argv: &Value, root: &Path) -> (Decision, String) {
                 (_, Some(rule)) => {
                     format!("{line}: the row {:?} asks the owner", rule.prefix.join(" "))
                 }
+                (Decision::Deny, None) => format!(
+                    "{line}: read-not-granted: no row of {persona} holds this read verb, so nothing is asked"
+                ),
                 (_, None) => format!("{line}: no row matches, so the owner is asked"),
             };
             (verdict.decision, why)
@@ -434,6 +437,10 @@ pub fn plan(
 ) -> Result<Planned, Refused> {
     let (mut words, verdict, patch) = screen(persona, argv, root)?;
     match verdict.decision {
+        Decision::Deny if verdict.rule.is_none() => refuse(format!(
+            "read-not-granted: {} is a read verb {persona} does not hold; nothing is asked",
+            words.join(" ")
+        )),
         Decision::Deny => refuse(format!("{} is denied to {persona}", words.join(" "))),
         Decision::Ask => Ok(Planned::Ask(words)),
         Decision::Allow => {

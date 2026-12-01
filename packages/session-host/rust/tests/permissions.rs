@@ -20,7 +20,8 @@ fn a_persona_inherits_the_rows_of_the_persona_it_extends() {
     // head < supervisor < secretary: the supervisor's `session read` is the secretary's too, and `head` has neither.
     assert_eq!(decision("supervisor", "session read s1"), Decision::Allow);
     assert_eq!(decision("secretary", "session read s1"), Decision::Allow);
-    assert_eq!(decision("planner", "session read s1"), Decision::Ask);
+    // `session read` is a read row, so a persona without it is refused rather than asked.
+    assert_eq!(decision("planner", "session read s1"), Decision::Deny);
     // Every persona inherits the head rows.
     for persona in ["lead", "planner", "shaper", "supervisor", "secretary"] {
         assert_eq!(
@@ -106,6 +107,33 @@ fn an_argv_no_row_matches_is_ask() {
 }
 
 #[test]
+fn a_read_verb_the_persona_lacks_is_denied_with_no_row_not_asked() {
+    for persona in ["shaper", "lead"] {
+        for line in [
+            "supervisor queue",
+            "supervisor plans",
+            "slots",
+            "session read s1",
+        ] {
+            let verdict = decide(persona, &argv(line)).unwrap();
+            assert_eq!(verdict.decision, Decision::Deny, "{persona} {line}");
+            assert!(verdict.rule.is_none(), "{persona} {line}");
+        }
+    }
+    // A verb no persona holds as a read row, and a non-read row the caller lacks, are still asked.
+    assert_eq!(decision("lead", "worktree remove ../w"), Decision::Ask);
+    assert_eq!(decision("lead", "deploy production"), Decision::Ask);
+    for line in [
+        "supervisor queue",
+        "supervisor plans",
+        "slots",
+        "session read s1",
+    ] {
+        assert_eq!(decision("supervisor", line), Decision::Allow, "{line}");
+    }
+}
+
+#[test]
 fn a_flag_before_a_verb_word_cannot_hide_the_verb_from_its_deny_row() {
     // The host takes sub-verbs as the leading positional words wherever flags stand, so these run `questions answer`
     // and `questions cancel` and must be decided as such, never by the broad `questions` row.
@@ -173,10 +201,17 @@ fn only_the_read_rows_may_be_used_before_a_rotation_successor_holds_the_role() {
     .collect();
     assert_eq!(
         readers,
-        ["questions", "session list"]
-            .map(String::from)
-            .into_iter()
-            .collect()
+        [
+            "questions",
+            "session list",
+            "session read",
+            "slots",
+            "supervisor plans",
+            "supervisor queue"
+        ]
+        .map(String::from)
+        .into_iter()
+        .collect()
     );
 }
 
