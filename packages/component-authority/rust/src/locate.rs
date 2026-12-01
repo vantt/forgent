@@ -1,8 +1,9 @@
 //! `locate`: rank the model's components, decision kinds, contracts and doors against a sentence.
 //!
-//! Both sides are lowercased and Vietnamese diacritics are folded, then tokenised. An exact canonical phrase
-//! hit ranks above an exact alias phrase hit, which ranks above token overlap with the meaning sentence. Ties
-//! break by kind, then id. Meaning search beyond this waits for the documentation search door.
+//! Both sides are lowercased and Vietnamese diacritics are folded, then tokenised. Ranking, best first: the
+//! whole sentence equals a canonical id (`EXACT_CANONICAL_BASE`), the whole sentence equals an alias
+//! (`EXACT_ALIAS_BASE`), a canonical phrase inside the sentence, an alias phrase inside the sentence, then
+//! token overlap with the meaning sentence. Ties break by kind, then id. Meaning search beyond this waits for the documentation search door.
 
 use crate::model::{component_layering_values, Model, Severity};
 use serde::Serialize;

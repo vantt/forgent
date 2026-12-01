@@ -2164,20 +2164,23 @@ coverage:
         assert_eq!(refused.code, "row-invalid");
         assert!(refused.detail.contains("orchestration-ring"), "{refused}");
 
-        // A planned row without declared layerings succeeds, then updating it to live without them fails.
+        // A planned row without declared layerings is refused like any other non-retired row.
         let planned = json!({
             "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
             "summary": "Summarizes b.", "paths": ["src/b/"], "owns": [], "mustNotOwn": [],
             "spec": "docs/b.md", "status": "planned"
         });
-        run(&model, &root, Kind::Component, &planned, Some("q")).unwrap();
-        let refused = run_update(
-            &model,
-            &root,
-            Kind::Component,
-            &json!({"id": "b", "status": "live"}),
-        )
-        .unwrap_err();
+        let refused = run(&model, &root, Kind::Component, &planned, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "row-invalid");
+        assert!(refused.detail.contains("hexagon"), "{refused}");
+
+        // A live row without declared layerings is refused.
+        let live = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.", "paths": ["src/b/"], "owns": [], "mustNotOwn": [],
+            "spec": "docs/b.md", "status": "live"
+        });
+        let refused = run(&model, &root, Kind::Component, &live, Some("q")).unwrap_err();
         assert_eq!(refused.code, "row-invalid");
         assert!(refused.detail.contains("hexagon"), "{refused}");
     }
@@ -2403,6 +2406,7 @@ coverage:
         let planned = json!({
             "id": "p", "canonical": "planned-comp", "aliases": [], "meaning": "m",
             "summary": "Summarizes planned.", "paths": ["src/b/"], "owns": [], "mustNotOwn": [],
+            "hexagon": "use-case", "stack": "T6-workflow", "orchestration-ring": "none",
             "spec": "docs/b.md", "status": "planned"
         });
         run(&model, &root, Kind::Component, &planned, Some("q")).unwrap();

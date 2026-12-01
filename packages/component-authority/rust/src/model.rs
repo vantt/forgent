@@ -276,12 +276,12 @@ pub fn component_layering_values(
     values
 }
 
-/// Checks that a `live` or `designed` component supplies a value for every `declared` layering.
+/// Checks that every non-retired component supplies a value for every `declared` layering.
 pub fn check_declared_layerings(
     layers: &Layers,
     component: &Component,
 ) -> Result<(), RuleViolation> {
-    if matches!(component.status.as_str(), "live" | "designed") {
+    if component.status != "retired" {
         for layering in layers.declared_layerings() {
             if !component.layerings.contains_key(&layering.id) {
                 return Err(RuleViolation {
@@ -404,135 +404,94 @@ pub fn check_component_ring_stack_order(
     model: &Model,
     component: &Component,
 ) -> Vec<RuleViolation> {
+    let mut violations: Vec<RuleViolation> = Vec::new();
+    let subject = Some(component);
+    violations.extend(check_parent_ring_stack_edge(model, subject, component));
+    for child in &model.components {
+        if child.parent.as_deref() == Some(component.id.as_str()) {
+            violations.extend(check_parent_ring_stack_edge(model, subject, child));
+        }
+    }
+    for contract in &model.contracts {
+        violations.extend(check_contract_ring_stack_edges(
+            model,
+            subject,
+            contract,
+            |consumer, provider| consumer.id == component.id || provider.id == component.id,
+        ));
+    }
+    violations
+}
+
+/// Finds a component by id, preferring `subject` (the row being declared) over the stored one.
+fn resolve_component<'a>(
+    model: &'a Model,
+    subject: Option<&'a Component>,
+    id: &str,
+) -> Option<&'a Component> {
+    subject
+        .filter(|c| c.id == id)
+        .or_else(|| model.components.iter().find(|c| c.id == id))
+}
+
+/// Checks one component against its `parent` for `orchestration-ring` versus `stack` order.
+fn check_parent_ring_stack_edge<'a>(
+    model: &'a Model,
+    subject: Option<&'a Component>,
+    child: &Component,
+) -> Option<RuleViolation> {
+    let ring = model.layers.layering("orchestration-ring")?;
+    let stack = model.layers.layering("stack")?;
+    let parent = resolve_component(model, subject, child.parent.as_deref()?)?;
+    check_ring_stack_pair(
+        ring,
+        stack,
+        child,
+        parent,
+        &format!("parent \"{}\"", parent.id),
+    )
+}
+
+/// Checks the consumer->provider edges of `contract` that `keep` accepts.
+fn check_contract_ring_stack_edges<'a>(
+    model: &'a Model,
+    subject: Option<&'a Component>,
+    contract: &Contract,
+    keep: impl Fn(&Component, &Component) -> bool,
+) -> Vec<RuleViolation> {
     let (Some(ring), Some(stack)) = (
         model.layers.layering("orchestration-ring"),
         model.layers.layering("stack"),
     ) else {
         return Vec::new();
     };
-    let by_id: BTreeMap<&str, &Component> = model
-        .components
+    let Some(provider) = resolve_component(model, subject, &contract.provider) else {
+        return Vec::new();
+    };
+    let edge = format!("contract \"{}\"", contract.id);
+    contract
+        .consumers
         .iter()
-        .map(|c| (c.id.as_str(), c))
-        .collect();
-    let mut violations = Vec::new();
-
-    if let Some(parent_id) = component.parent.as_deref() {
-        if let Some(parent) = by_id.get(parent_id) {
-            if let Some(v) = check_ring_stack_pair(
-                ring,
-                stack,
-                component,
-                parent,
-                &format!("parent \"{}\"", parent.id),
-            ) {
-                violations.push(v);
-            }
-        }
-    }
-    for child in &model.components {
-        if child.parent.as_deref() == Some(component.id.as_str()) {
-            if let Some(v) = check_ring_stack_pair(
-                ring,
-                stack,
-                child,
-                component,
-                &format!("parent \"{}\"", component.id),
-            ) {
-                violations.push(v);
-            }
-        }
-    }
-    for contract in &model.contracts {
-        let edge = format!("contract \"{}\"", contract.id);
-        if contract.provider == component.id {
-            for consumer_id in &contract.consumers {
-                if let Some(consumer) = by_id.get(consumer_id.as_str()) {
-                    if let Some(v) = check_ring_stack_pair(ring, stack, consumer, component, &edge)
-                    {
-                        violations.push(v);
-                    }
-                }
-            }
-        } else if contract.consumers.iter().any(|c| c == &component.id) {
-            if let Some(provider) = by_id.get(contract.provider.as_str()) {
-                if let Some(v) = check_ring_stack_pair(ring, stack, component, provider, &edge) {
-                    violations.push(v);
-                }
-            }
-        }
-    }
-    violations
+        .filter_map(|id| resolve_component(model, subject, id))
+        .filter(|consumer| keep(consumer, provider))
+        .filter_map(|consumer| check_ring_stack_pair(ring, stack, consumer, provider, &edge))
+        .collect()
 }
 
 /// Checks `orchestration-ring` against `stack` along every consumer->provider edge of `contract`.
 pub fn check_contract_ring_stack_order(model: &Model, contract: &Contract) -> Vec<RuleViolation> {
-    let (Some(ring), Some(stack)) = (
-        model.layers.layering("orchestration-ring"),
-        model.layers.layering("stack"),
-    ) else {
-        return Vec::new();
-    };
-    let Some(provider) = model.components.iter().find(|c| c.id == contract.provider) else {
-        return Vec::new();
-    };
-    let by_id: BTreeMap<&str, &Component> = model
-        .components
-        .iter()
-        .map(|c| (c.id.as_str(), c))
-        .collect();
-    let edge = format!("contract \"{}\"", contract.id);
-    let mut violations = Vec::new();
-    for consumer_id in &contract.consumers {
-        if let Some(consumer) = by_id.get(consumer_id.as_str()) {
-            if let Some(v) = check_ring_stack_pair(ring, stack, consumer, provider, &edge) {
-                violations.push(v);
-            }
-        }
-    }
-    violations
+    check_contract_ring_stack_edges(model, None, contract, |_, _| true)
 }
 
 /// Checks `orchestration-ring` against `stack` across every `parent` and contract dependency in `model`.
 pub fn check_all_ring_stack_orders(model: &Model) -> Vec<RuleViolation> {
-    let (Some(ring), Some(stack)) = (
-        model.layers.layering("orchestration-ring"),
-        model.layers.layering("stack"),
-    ) else {
-        return Vec::new();
-    };
-    let by_id: BTreeMap<&str, &Component> = model
+    let mut violations: Vec<RuleViolation> = model
         .components
         .iter()
-        .map(|c| (c.id.as_str(), c))
+        .filter_map(|c| check_parent_ring_stack_edge(model, None, c))
         .collect();
-    let mut violations = Vec::new();
-    for comp in &model.components {
-        if let Some(parent_id) = comp.parent.as_deref() {
-            if let Some(parent) = by_id.get(parent_id) {
-                if let Some(v) = check_ring_stack_pair(
-                    ring,
-                    stack,
-                    comp,
-                    parent,
-                    &format!("parent \"{}\"", parent.id),
-                ) {
-                    violations.push(v);
-                }
-            }
-        }
-    }
     for contract in &model.contracts {
-        if let Some(provider) = by_id.get(contract.provider.as_str()) {
-            let edge = format!("contract \"{}\"", contract.id);
-            for consumer_id in &contract.consumers {
-                if let Some(consumer) = by_id.get(consumer_id.as_str()) {
-                    if let Some(v) = check_ring_stack_pair(ring, stack, consumer, provider, &edge) {
-                        violations.push(v);
-                    }
-                }
-            }
-        }
+        violations.extend(check_contract_ring_stack_order(model, contract));
     }
     violations
 }
