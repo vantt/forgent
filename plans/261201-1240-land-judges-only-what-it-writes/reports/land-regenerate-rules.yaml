@@ -1,0 +1,45 @@
+# Patch for `fgos config patch` (plan 261201-1240-land-judges-only-what-it-writes, phase 3; owner q-monb6owkm5 = A).
+#
+# Rollback (previous land.regenerate values from .fgos/config.yaml):
+# - set: land.regenerate.run
+#   value: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census
+# - set: land.regenerate.files
+#   value:
+#     - packages/git/contracts/mutation-census.v1.json
+#     - packages/host-runtime/contracts/command-routes.json
+#     - packages/host-runtime/contracts/command-manifest.json
+#     - .agents/skills/**
+#     - .claude/skills/**
+#     - plugins/fgOS/skills/**
+# - set: land.regenerate.when
+#   value:
+#     - src/**
+#     - apps/**
+#     - packages/**
+#     - bin/**
+#     - scripts/**
+#     - core/**
+#     - domains/**
+
+- set: land.regenerate.run
+  value: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census
+- set: land.regenerate.files
+  value:
+    - packages/git/contracts/mutation-census.v1.json
+    - packages/host-runtime/contracts/command-routes.json
+    - packages/host-runtime/contracts/command-manifest.json
+    - .agents/skills/**
+    - .claude/skills/**
+    - plugins/fgOS/skills/**
+    - .fgos/instructions/effective/rules.json
+- set: land.regenerate.when
+  value:
+    - src/**
+    - apps/**
+    - packages/**
+    - bin/**
+    - scripts/**
+    - core/**
+    - domains/**
+    - components/*/instructions/**
+    - fgos/agents/**

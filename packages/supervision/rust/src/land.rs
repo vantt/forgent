@@ -1475,8 +1475,9 @@ impl Lander<'_> {
         let conflicted: Vec<String> = merged.conflicted_paths.iter().map(|b| lossy(b)).collect();
         let mut undeclared = Vec::new();
         for c in &conflicted {
-            let matched = fgos_write_scope::matches(c.as_bytes(), &self.regen_files)
-                .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
+            let matched =
+                fgos_write_scope::matches_including_store(c.as_bytes(), &self.regen_files)
+                    .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
             // The index is the door's to write: a conflict in it is settled by the generator below.
             let door_index = self.ports.backlog_index.is_some() && c == BACKLOG_INDEX;
             if !matched && !door_index {
@@ -1731,9 +1732,9 @@ impl Lander<'_> {
             }
             // A regenerated file the trunk moved is one only the regeneration may settle.
             for path in &moved {
-                let regenerated = fgos_write_scope::matches(path.as_bytes(), &self.regen_files)
-                    .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
-                if regenerated {
+                if fgos_write_scope::matches_including_store(path.as_bytes(), &self.regen_files)
+                    .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?
+                {
                     return Ok(None);
                 }
             }
@@ -2056,8 +2057,9 @@ impl Lander<'_> {
                 let Ok(full_path_str) = std::str::from_utf8(&full_path_bytes) else {
                     continue;
                 };
-                let matched = fgos_write_scope::matches(full_path_str.as_bytes(), scope)
-                    .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
+                let matched =
+                    fgos_write_scope::matches_including_store(full_path_str.as_bytes(), scope)
+                        .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
                 if matched {
                     if mode == b"120000" {
                         return Err(refuse(
@@ -2230,8 +2232,9 @@ impl Lander<'_> {
                     .collect::<Option<Vec<_>>>()
                     .map(|parts| parts.join("/"));
                 if let Some(rel_str) = rel_str {
-                    let matched = fgos_write_scope::matches(rel_str.as_bytes(), scope)
-                        .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
+                    let matched =
+                        fgos_write_scope::matches_including_store(rel_str.as_bytes(), scope)
+                            .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
                     if matched {
                         return Err(refuse(
                             "land-regenerate-failed",
@@ -2288,7 +2291,7 @@ impl Lander<'_> {
                     Self::walk_worktree_matching(root, &path, scope, out)?;
                 }
             } else if file_type.is_symlink() {
-                let matched = fgos_write_scope::matches(rel_str.as_bytes(), scope)
+                let matched = fgos_write_scope::matches_including_store(rel_str.as_bytes(), scope)
                     .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
                 if matched {
                     return Err(refuse(
@@ -2297,7 +2300,7 @@ impl Lander<'_> {
                     ));
                 }
             } else if file_type.is_file() {
-                let matched = fgos_write_scope::matches(rel_str.as_bytes(), scope)
+                let matched = fgos_write_scope::matches_including_store(rel_str.as_bytes(), scope)
                     .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?;
                 if matched {
                     out.insert(rel_str);
@@ -2625,8 +2628,11 @@ impl Lander<'_> {
         }
         let conflicted = files.iter().any(|f| f.path == BACKLOG_INDEX);
         if conflicted
-            && !fgos_write_scope::matches(BACKLOG_INDEX.as_bytes(), &self.regen_files)
-                .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?
+            && !fgos_write_scope::matches_including_store(
+                BACKLOG_INDEX.as_bytes(),
+                &self.regen_files,
+            )
+            .map_err(|e| refuse("land-regenerate-failed", e.to_string()))?
         {
             return Err(refuse("land-conflict-aborted", BACKLOG_INDEX));
         }

@@ -155,7 +155,7 @@ pub fn path_text(bytes: &[u8]) -> Result<&str> {
         ))
     })
 }
-pub fn matches(path: &[u8], scope: &[String]) -> Result<bool> {
+fn matches_with(path: &[u8], scope: &[String], include_store: bool) -> Result<bool> {
     let path = path_text(path)?;
     if path.starts_with('/') || path.contains(['\\', '\0']) {
         return Ok(false);
@@ -164,12 +164,19 @@ pub fn matches(path: &[u8], scope: &[String]) -> Result<bool> {
         .split('/')
         .filter(|s| !s.is_empty() && *s != ".")
         .collect();
-    if parts.is_empty() || parts.contains(&"..") || parts[0] == ".fgos" {
+    if parts.is_empty() || parts.contains(&"..") {
+        return Ok(false);
+    }
+    let is_store = parts[0] == ".fgos";
+    if is_store && !include_store {
         return Ok(false);
     }
     let normalized = parts.join("/");
     for raw in scope {
         let entry = canonicalize(raw)?;
+        if is_store && (entry.contains('*') || (entry != ".fgos" && !entry.starts_with(".fgos/"))) {
+            continue;
+        }
         if if entry.contains('*') {
             glob(&entry.split('/').collect::<Vec<_>>(), &parts)
         } else {
@@ -179,6 +186,14 @@ pub fn matches(path: &[u8], scope: &[String]) -> Result<bool> {
         }
     }
     Ok(false)
+}
+pub fn matches(path: &[u8], scope: &[String]) -> Result<bool> {
+    matches_with(path, scope, false)
+}
+/// Like [`matches`], except `.fgos/` paths match scope entries whose first segment is literally
+/// `.fgos` and that name a file or directory literally (no wildcards, so `.fgos/**` never matches).
+pub fn matches_including_store(path: &[u8], scope: &[String]) -> Result<bool> {
+    matches_with(path, scope, true)
 }
 fn prefix(entry: &str) -> String {
     entry
@@ -817,5 +832,66 @@ mod tests {
             assert!(scopes_overlap(&v(&[bad]), &v(&["x"])).is_err(), "{bad:?}");
             assert!(scopes_overlap(&v(&["x"]), &v(&[bad])).is_err(), "{bad:?}");
         }
+    }
+    #[test]
+    fn matches_including_store_allows_only_literal_fgos_entries() {
+        let hit_store = |path: &str, scope: &[&str]| {
+            matches_including_store(path.as_bytes(), &v(scope)).unwrap()
+        };
+        // Literal file and literal directory entries inside .fgos match, including normalized spellings.
+        assert!(hit_store(
+            ".fgos/instructions/effective/rules.json",
+            &[".fgos/instructions/effective/rules.json"]
+        ));
+        assert!(hit_store(
+            "./.fgos//instructions/effective/rules.json",
+            &["./.fgos/instructions/effective/rules.json"]
+        ));
+        assert!(hit_store(
+            ".fgos/instructions/effective/rules.json",
+            &[".fgos/instructions/effective"]
+        ));
+        assert!(hit_store(".fgos/state.json", &[".fgos"]));
+        assert!(hit_store(".fgos", &[".fgos"]));
+        // Sibling directories and unrelated .fgos files do not match.
+        assert!(!hit_store(
+            ".fgos/instructions/effective-other/rules.json",
+            &[".fgos/instructions/effective"]
+        ));
+        assert!(!hit_store(
+            ".fgos/state.json",
+            &[".fgos/instructions/effective/rules.json"]
+        ));
+        // Wildcard entries can never sweep the .fgos store.
+        for scope in [
+            [".fgos/**"],
+            [".fgos/*"],
+            [".fgos/*.json"],
+            [".fgos/instructions/**/rules.json"],
+            ["**"],
+            ["*/**"],
+            [".fgos*"],
+            [".fgos*/rules.json"],
+            [".fgos-other/rules.json"],
+        ] {
+            assert!(!hit_store(".fgos/rules.json", &scope), "{scope:?}");
+            assert!(!hit_store(".fgos", &scope), "{scope:?}");
+        }
+        // Existing matches() still rejects all .fgos paths even with literal entries.
+        assert!(!hit(
+            ".fgos/instructions/effective/rules.json",
+            &[".fgos/instructions/effective/rules.json"]
+        ));
+        assert!(!hit(".fgos/state.json", &[".fgos"]));
+        // Non-.fgos paths behave identically to matches().
+        assert!(hit_store("src/a.rs", &["src/**"]));
+        assert!(hit_store(".fgos-other/a.json", &[".fgos-other/**"]));
+        assert!(!hit_store("/.fgos/rules.json", &[".fgos/rules.json"]));
+        assert!(!hit_store(
+            "docs/../.fgos/rules.json",
+            &[".fgos/rules.json"]
+        ));
+        assert!(matches_including_store(b".fgos/rules.json", &v(&["../bad"])).is_err());
+        assert!(matches_including_store(&[255], &v(&[".fgos/rules.json"])).is_err());
     }
 }

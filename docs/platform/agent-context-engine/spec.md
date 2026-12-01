@@ -15,7 +15,7 @@ Writer type: Human + agent coauthor
 Canonical for: Rule units, owners, when: keys, write-time checks, the compiled effective rule set and its digest
 Use this when: Adding or changing a rule unit, a when: key, or the effective set that ASC reads
 Do not use this for: Selecting rules for a start or gathering contributor context (agent start context); writing host files (packaging-distribution)
-Last reviewed: 2026-11-26
+Last reviewed: 2026-12-02
 Related:
 - docs/platform/packaging-distribution/contracts/instruction-composition-and-projection.md
 - docs/platform/packaging-distribution/spec.md
@@ -152,6 +152,13 @@ At build or setup time ACE compiles pkm's effective set into
 `when-keys` version it was checked against, a digest, and the in-force rules in composition order, each with id,
 owner, kind, scope, specificity, body, sources and `when:`. Digest = sha256 hex of the canonical JSON (sorted keys, no
 whitespace, UTF-8) of the `rules` array. The vector `vectors/effective-set.json` carries one set and its digest.
+
+When a branch changes a rule unit (`core/instructions/**`, `components/*/instructions/**`, `domains/*/instructions/**`)
+or another compile input, the unit changes only rule-unit sources — never `.fgos/instructions/effective/rules.json`
+(which units cannot write and which stays skip-worktree in worker worktrees). During `fgos land`, `land.regenerate`'s
+existing `npm run build:skills` step recompiles `.fgos/instructions/effective/rules.json` from the candidate tree
+(staging a host built from that candidate), and `land.regenerate.files` keeps `.fgos/instructions/effective/rules.json`
+so the land commits the compiled file onto trunk.
 
 ## 8. Read path
 
