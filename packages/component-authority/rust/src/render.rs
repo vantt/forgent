@@ -83,9 +83,8 @@ fn area_of(component: &Component) -> Option<&str> {
     area_under_docs_platform(&component.spec)
 }
 
-/// Number of door files whose declared `allowed` paths fall under one of the component's paths or sources.
+/// Number of door files whose declared `allowed` paths fall under one of the component's paths.
 fn door_count(component: &Component, model: &Model) -> usize {
-    let prefixes: Vec<&String> = component.paths.iter().chain(&component.source).collect();
     model
         .doors
         .iter()
@@ -95,7 +94,8 @@ fn door_count(component: &Component, model: &Model) -> usize {
                     DoorPath::Plain(path) => path,
                     DoorPath::Reasoned(reasoned) => &reasoned.path,
                 };
-                prefixes
+                component
+                    .paths
                     .iter()
                     .any(|prefix| allowed.starts_with(prefix.as_str()))
             })
@@ -136,21 +136,31 @@ fn joined_cells(items: &[String]) -> String {
         .join("; ")
 }
 
+fn layering_cell(component: &Component, layering: &str) -> String {
+    component
+        .layerings
+        .get(layering)
+        .map(|value| cell(value))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "—".to_owned())
+}
+
 fn component_table_body(model: &Model) -> String {
     let mut lines = vec![
         format!("Ownership rows, one per component and subcomponent, sorted by id. {NOTE}"),
         String::new(),
-        "| Component | Parent | Layer | Tier | Status | Owns | Must not own | Doors | Owner doc | Source links |".to_owned(),
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
+        "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Doors | Owner doc | Source links |".to_owned(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
     ];
     for component in sorted_components(model) {
-        let source: Vec<String> = component.source.iter().map(|item| code(item)).collect();
+        let source: Vec<String> = component.paths.iter().map(|item| code(item)).collect();
         lines.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             code(&component.id),
             parent_cell(component),
-            cell(&component.layer),
-            component.tier,
+            layering_cell(component, "hexagon"),
+            layering_cell(component, "stack"),
+            layering_cell(component, "orchestration-ring"),
             cell(&component.status),
             joined_cells(&component.owns),
             joined_cells(&component.must_not_own),
@@ -243,8 +253,59 @@ fn holder_portal(
         .unwrap_or_else(|| "—".to_owned())
 }
 
-/// The facts cell of one decision kind: its `facts` when set, else the owner's spec and its children's specs.
-fn holder_facts(kind: &DecisionKind, owner: Option<&Component>, model: &Model) -> Vec<String> {
+fn collect_spec_files_under(dir: &Path, repo_root: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let ft = meta.file_type();
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            collect_spec_files_under(&path, repo_root, out);
+        } else if ft.is_file() && path.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
+            if let Ok(rel) = path.strip_prefix(repo_root) {
+                let rel_str = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if !rel_str.is_empty() {
+                    out.push(rel_str);
+                }
+            }
+        }
+    }
+}
+
+fn owner_path_specs(owner: &Component, repo_root: &Path) -> Vec<String> {
+    let mut specs = Vec::new();
+    for prefix in &owner.paths {
+        let full = repo_root.join(prefix);
+        if full.is_dir() {
+            collect_spec_files_under(&full, repo_root, &mut specs);
+        } else if full.is_file() && full.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
+            specs.push(prefix.trim_end_matches('/').to_owned());
+        }
+    }
+    specs.sort();
+    specs
+}
+
+/// The facts cell of one decision kind: its `facts` when set, else the owner's spec, its children's specs,
+/// and any `spec.md` files found under the owner's `paths`.
+fn holder_facts(
+    kind: &DecisionKind,
+    owner: Option<&Component>,
+    model: &Model,
+    repo_root: &Path,
+) -> Vec<String> {
     let explicit = kind
         .facts
         .as_ref()
@@ -269,10 +330,14 @@ fn holder_facts(kind: &DecisionKind, owner: Option<&Component>, model: &Model) -
         .iter()
         .filter(|component| component.parent.as_deref() == Some(kind.owner.as_str()))
         .map(|component| component.spec.clone());
+    let path_specs = owner
+        .map(|owner| owner_path_specs(owner, repo_root))
+        .unwrap_or_default();
     unique_in_order(
         owner_spec
             .into_iter()
             .chain(children)
+            .chain(path_specs)
             .filter(|spec| !spec.is_empty()),
     )
 }
@@ -316,7 +381,7 @@ fn governance_holder_body(model: &Model, repo_root: &Path) -> String {
                 .collect()
         };
         let portal = holder_portal(kind, owner, narrative_area, repo_root);
-        let facts: Vec<String> = holder_facts(kind, owner, model)
+        let facts: Vec<String> = holder_facts(kind, owner, model, repo_root)
             .iter()
             .map(|fact| code(fact))
             .collect();
@@ -415,16 +480,17 @@ fn architecture_map_components_body(model: &Model) -> String {
     let mut lines = vec![
         format!("Component registry rows from the model, one per component and subcomponent, sorted by id. {NOTE}"),
         String::new(),
-        "| Component | Parent | Layer | Tier | Status | Owns | Must not own | Owner doc |".to_owned(),
-        "| --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
+        "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Owner doc |".to_owned(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
     ];
     for component in sorted_components(model) {
         lines.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             code(&component.id),
             parent_cell(component),
-            cell(&component.layer),
-            component.tier,
+            layering_cell(component, "hexagon"),
+            layering_cell(component, "stack"),
+            layering_cell(component, "orchestration-ring"),
             cell(&component.status),
             joined_cells(&component.owns),
             joined_cells(&component.must_not_own),
@@ -894,7 +960,52 @@ mod tests {
         put(
             &root,
             &format!("{model}layers.yaml"),
-            "layers:\n  - kernel\nrules: []\ndomains: []\ntierNames:\n  \"0\": leaf\n",
+            r#"layerings:
+  - id: hexagon
+    aliases: []
+    questions:
+      - Where does code sit?
+    meaning: Ports and adapters.
+    granularity: component with path exceptions
+    distinctFrom: stack
+    values:
+      - name: kernel
+        meaning: pure core
+    rules:
+      - order-downward
+    source: declared
+  - id: stack
+    aliases: []
+    questions:
+      - Which tier?
+    meaning: Capability stack.
+    granularity: component
+    distinctFrom: hexagon
+    values:
+      - name: T0-native
+        meaning: leaf
+    rules:
+      - order-downward
+    source: declared
+  - id: orchestration-ring
+    aliases: []
+    questions:
+      - Which ring?
+    meaning: Orchestration role.
+    granularity: component
+    distinctFrom: stack
+    values:
+      - name: none
+        meaning: no ring role
+    rules:
+      - order-downward
+    source: declared
+domains: []
+coverage:
+  roots:
+    - packages/
+  ignore: []
+"#,
         );
         put(
             &root,
@@ -903,8 +1014,10 @@ mod tests {
   canonical: demo
   aliases: []
   meaning: demo component
-  layer: kernel
-  tier: 0
+  summary: Provides a demo component for render tests.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/demo/
   owns:
@@ -912,23 +1025,21 @@ mod tests {
   mustNotOwn:
     - other thing
   spec: docs/platform/demo/spec.md
-  source:
-    - packages/demo/
   status: designed
 - id: cross
   canonical: cross
   aliases: []
   meaning: cross-area component
-  layer: kernel
-  tier: 0
+  summary: Provides a cross-area component for render tests.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/cross/
   owns:
     - cross thing
   mustNotOwn: []
   spec: docs/platform/component-boundary.md
-  source:
-    - packages/cross/
   status: live
 "#,
         );
@@ -1183,6 +1294,67 @@ mod tests {
     }
 
     #[test]
+    fn a_holder_row_lists_spec_files_under_the_owner_paths_even_without_child_rows() {
+        let root = seed("holder-path-specs");
+        put(
+            &root,
+            &format!("{MODEL_DIR}/components.yaml"),
+            r#"- id: demo
+  canonical: demo
+  aliases: []
+  meaning: demo component
+  summary: Provides a demo component for render tests.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
+  paths:
+    - packages/demo/
+    - docs/platform/demo/
+  owns:
+    - demo thing
+  mustNotOwn: []
+  spec: docs/platform/demo/spec.md
+  status: live
+"#,
+        );
+        put(&root, &format!("{MODEL_DIR}/contracts.yaml"), "[]\n");
+        put(
+            &root,
+            &format!("{MODEL_DIR}/decision-kinds.yaml"),
+            r#"- id: demo-kind
+  canonical: "decision-kind:demo-kind"
+  aliases:
+    - demo-scope
+  meaning: demo decisions
+  owner: demo
+  narrative: docs/platform/demo/decisions/
+"#,
+        );
+        put(&root, "docs/platform/demo/spec.md", "# demo\n");
+        put(&root, "docs/platform/demo/README.md", "# demo readme\n");
+        put(
+            &root,
+            "docs/platform/demo/subcomponents/sub-one/spec.md",
+            "# sub one\n",
+        );
+        put(
+            &root,
+            "docs/platform/demo/contracts/unrelated.md",
+            "# contract\n",
+        );
+        write_views(&root).unwrap();
+        let block = block_of(
+            &read(&root, "docs/platform/governance.md"),
+            "governance-holder-table",
+        );
+        assert!(
+            block.contains("| demo-scope → demo | `docs/platform/demo/README.md` | `docs/platform/demo/spec.md`; `docs/platform/demo/subcomponents/sub-one/spec.md` | `docs/platform/demo/decisions/` |"),
+            "{block}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn the_model_loads_components_decision_kinds_contracts_and_door_files_for_rendering() {
         let root = seed("model-load");
         let model = Model::load(&root).unwrap();
@@ -1196,7 +1368,7 @@ mod tests {
             "component-boundary",
         );
         assert!(
-            table.contains("| `demo` | — | kernel | 0 | designed | demo thing | other thing | 1 |"),
+            table.contains("| `demo` | — | kernel | T0-native | none | designed | demo thing | other thing | 1 |"),
             "{table}"
         );
         let _ = fs::remove_dir_all(&root);
@@ -1210,7 +1382,7 @@ mod tests {
         assert!(text.contains(&start_marker("architecture-map-components")));
         assert!(text.contains(&end_marker("architecture-map-components")));
         assert!(text.contains(
-            "| Component | Parent | Layer | Tier | Status | Owns | Must not own | Owner doc |"
+            "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Owner doc |"
         ));
         assert!(text.contains("| `demo` |"));
         assert!(text.contains("demo thing"));

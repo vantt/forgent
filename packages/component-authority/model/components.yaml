@@ -5,9 +5,11 @@
     - authority-ledger
     - sổ quyền sở hữu
     - mô hình cấu trúc
-  meaning: Defines the single structural model of layers, components, decision kinds, doors, contracts, and file-to-component mappings.
-  layer: kernel
-  tier: 1
+  meaning: "Defines the single structural model of layers, components, decision kinds, doors, contracts, and file-to-component mappings."
+  summary: "Maintains the single structural model of components, layerings, doors, contracts, and path ownership."
+  hexagon: kernel
+  stack: T1-identity
+  orchestration-ring: none
   paths:
     - packages/component-authority/
     - docs/platform/component-authority/
@@ -23,8 +25,6 @@
     - L1-L10 platform laws and design principles (owned by platform foundations)
     - decision records and historical narratives (owned by individual area specs)
   spec: docs/platform/component-authority/spec.md
-  source:
-    - packages/component-authority/
   status: live
 - id: packaging-distribution
   canonical: packaging-distribution
@@ -32,36 +32,39 @@
     - cài đặt và phân phối
     - setup-doctor-distribution
     - release-distribution
-    - Setup, Doctor, And Distribution Health
-  meaning: Packaging, distribution, installation, upgrade, and doctor readiness.
-  layer: infra
-  tier: 9
+    - "Setup, Doctor, And Distribution Health"
+  meaning: "Packaging, distribution, installation, upgrade, and doctor readiness."
+  summary: "Builds release artifacts, manages installation and setup, and runs doctor readiness checks."
+  hexagon: infra
+  stack: T9-surface
+  orchestration-ring: none
   paths:
     - src/setup/
+    - packages/distribution/
   exceptions:
     - path: src/setup/blind-steps-proven-pools.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/setup/workflow-catalog-reader.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/setup/seat-binding-checks.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/setup/checks.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/setup/doctor-bridge.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/setup/registrations.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
   owns:
-    - packaging, release artifacts, and distribution
+    - "packaging, release artifacts, and distribution"
     - doctor readiness registry and check execution
     - setup and global/project config precedence
-    - config defaults, config merge
+    - "config defaults, config merge"
     - install/upgrade/distribution health
     - required binaries/services/directories
     - doctor checks/fixes registry
@@ -73,53 +76,52 @@
     - lifecycle mutation
     - dispatch or evidence truth
   spec: docs/platform/packaging-distribution/spec.md
-  source:
-    - packages/distribution/
-    - src/setup/
   status: live
 - id: host-surface
   canonical: host-surface
   aliases:
     - bề mặt máy chủ
     - Host And Surface Layer
-  meaning: CLI entrypoints, top-level verbs, argument parsing, and command execution.
-  layer: entry
-  tier: 9
+  meaning: "CLI entrypoints, top-level verbs, argument parsing, and command execution."
+  summary: "Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes."
+  hexagon: entry
+  stack: T9-surface
+  orchestration-ring: surface
   paths:
     - bin/
     - src/cli/
     - src/verbs/
   exceptions:
     - path: src/cli/command-registry.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/cli/exit-codes.mjs
+      hexagon: kernel
+      stack: T0-native
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
-      tier: 0
     - path: src/cli/flag-check.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/cli/parse-args.mjs
+      hexagon: kernel
+      stack: T0-native
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
-      tier: 0
     - path: src/cli/verb-exit.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/verbs/merge/
-      layer: use-case
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
     - path: src/verbs/state/
-      layer: use-case
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
     - path: src/verbs/events/
-      layer: use-case
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
-    - auth, envelopes, visibility
-    - process control, operator diagnostics
+    - "auth, envelopes, visibility"
+    - "process control, operator diagnostics"
     - cli command dispatch
     - top-level verb routing
     - cli IO and exit codes
@@ -132,10 +134,6 @@
     - state store writes
     - lock acquisition outside doors
   spec: docs/platform/README.md
-  source:
-    - bin/
-    - src/cli/
-    - src/verbs/
   status: live
 - id: config
   canonical: config
@@ -144,22 +142,22 @@
     - configuration-system
     - effective-config
   meaning: "Configuration authority: project and global config, schema and facade."
-  layer: kernel
-  tier: 1
+  summary: "Resolves project and global configuration files against schemas into effective configuration snapshots."
+  hexagon: kernel
+  stack: T1-identity
+  orchestration-ring: none
   paths:
     - src/config/
+    - packages/config/rust/
   exceptions: []
   owns:
-    - configuration files, schemas, and effective config snapshot
+    - "configuration files, schemas, and effective config snapshot"
     - config facade src/config/facade.mjs
   mustNotOwn:
     - secrets storage
     - lock implementations
     - yaml parsing
   spec: docs/platform/config/spec.md
-  source:
-    - packages/config/rust/
-    - src/config/
   status: live
   reason: src/config/facade.mjs still exists at HEAD.
 - id: convention
@@ -168,15 +166,18 @@
     - quy ước
     - path-convention
     - artifact-convention
-  meaning: Deterministic artifact names, repository-relative placement, path classification, and conformance checking.
-  layer: domain
-  tier: 1
+  meaning: "Deterministic artifact names, repository-relative placement, path classification, and conformance checking."
+  summary: "Generates deterministic artifact names and checks repository path placement conformance."
+  hexagon: domain
+  stack: T1-identity
+  orchestration-ring: none
   paths:
     - src/convention/
+    - packages/convention/rust/
   exceptions:
     - path: src/convention/convention-client.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
   owns:
     - artifact placement rules
     - path conventions and slugs
@@ -185,9 +186,6 @@
     - filesystem operations
     - state store writes
   spec: docs/platform/convention/spec.md
-  source:
-    - packages/convention/rust/
-    - src/convention/
   status: live
 - id: event-store
   canonical: event-store
@@ -195,22 +193,46 @@
     - kho sự kiện
     - event-store-core
     - git-event-streams
-  meaning: Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back.
-  layer: infra
-  tier: 3
+  meaning: "Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back."
+  summary: "Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order."
+  hexagon: kernel
+  stack: T3-event
+  orchestration-ring: none
   paths:
     - src/event-store/
-  exceptions: []
+    - packages/event-store/rust/
+  exceptions:
+    - path: packages/event-store/rust/src/fsio.rs
+      hexagon: infra
+      reason: file I/O adapter for durable event store reads and writes
+    - path: packages/event-store/rust/src/refs.rs
+      hexagon: infra
+      reason: git refs adapter for sealing and reading refs/fgos/*
+    - path: packages/event-store/rust/src/publish.rs
+      hexagon: infra
+      reason: git publication adapter pushing event refs to remotes
+    - path: packages/event-store/rust/src/sync.rs
+      hexagon: infra
+      reason: git fetch and mirror sync adapter for event streams
+    - path: packages/event-store/rust/src/locks.rs
+      hexagon: infra
+      reason: filesystem lock adapter protecting event stream appends
+    - path: src/event-store/native.mjs
+      hexagon: infra
+      reason: native git addon and holder-lock adapter for JS event-store callers
+    - path: src/event-store/maintenance.mjs
+      hexagon: infra
+      reason: spawns detached fgos CLI maintenance child through host-bin
+    - path: src/event-store/index.mjs
+      hexagon: infra
+      reason: re-exports native.mjs event-store adapter for JS callers
   owns:
-    - event sealing, refs/fgos/* publication
+    - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
   mustNotOwn:
     - event schema definitions
     - business projection logic
   spec: docs/platform/event-store/spec.md
-  source:
-    - packages/event-store/rust/
-    - src/event-store/
   status: live
 - id: git
   canonical: git
@@ -218,11 +240,15 @@
     - hệ thống git
     - git-foundation
     - typed-git-operations
-  meaning: Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery.
-  layer: infra
-  tier: 2
+  meaning: "Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery."
+  summary: "Provides typed Git operations, worktree allocation, ref updates, and write-ahead-log recovery."
+  hexagon: infra
+  stack: T2-workspace
+  orchestration-ring: none
   paths:
     - src/git/
+    - packages/git/rust/
+    - packages/git/node-addon/
   exceptions: []
   owns:
     - git repository operations
@@ -232,10 +258,6 @@
     - work lifecycle semantics
     - event stream interpretation
   spec: docs/platform/git/spec.md
-  source:
-    - packages/git/rust/
-    - packages/git/node-addon/
-    - src/git/
   status: live
 - id: holder-lock
   canonical: holder-lock
@@ -243,15 +265,18 @@
     - khoá tài nguyên
     - holder-lock-authority
     - kernel-resource-locks
-  meaning: Authority for who holds which resource as kernel sees it, lock registry, and state root resolution.
-  layer: infra
-  tier: 1
+  meaning: "Authority for who holds which resource as kernel sees it, lock registry, and state root resolution."
+  summary: "Arbitrates resource lock ownership, main-checkout mutexes, and state root resolution."
+  hexagon: infra
+  stack: T1-identity
+  orchestration-ring: none
   paths:
     - src/holder-lock/
+    - packages/holder-lock/rust/
   exceptions:
     - path: src/holder-lock/hot-guard.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
   owns:
     - kernel locks and lock scopes
     - main checkout mutex
@@ -260,9 +285,6 @@
     - writer identity
     - state store transaction semantics
   spec: docs/platform/holder-lock/spec.md
-  source:
-    - packages/holder-lock/rust/
-    - src/holder-lock/
   status: live
 - id: identity
   canonical: identity
@@ -270,12 +292,24 @@
     - danh tính
     - writer-identity
     - machine-identity-mint
-  meaning: Foundation authority for writer, machine, and project identities.
-  layer: infra
-  tier: 1
+  meaning: "Foundation authority for writer, machine, and project identities."
+  summary: "Mints and resolves writer, machine, session, and project identities across fgOS."
+  hexagon: kernel
+  stack: T1-identity
+  orchestration-ring: none
   paths:
     - src/identity/
-  exceptions: []
+    - packages/identity/rust/
+  exceptions:
+    - path: packages/identity/rust/src/proc_tree.rs
+      hexagon: infra
+      reason: reads OS process tree via /proc and ps to resolve caller ancestry
+    - path: packages/identity/rust/src/machine.rs
+      hexagon: infra
+      reason: reads and persists host machine identity files and signing keys
+    - path: packages/identity/rust/src/cli_dirs.rs
+      hexagon: infra
+      reason: resolves OS and CLI data and state directories for identity storage
   owns:
     - writer identity minting and verification
     - machine and project id minting
@@ -284,9 +318,6 @@
     - lock authority
     - claim authority
   spec: docs/platform/identity/spec.md
-  source:
-    - packages/identity/rust/
-    - src/identity/
   status: live
 - id: observe
   canonical: observe
@@ -295,16 +326,19 @@
     - observability-telemetry
     - friction-repository
     - scorecard-metrics
-  meaning: Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards.
-  layer: infra
-  tier: 3
+  meaning: "Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards."
+  summary: "Collects telemetry, friction entries, and case lifecycle journals to compute entity scorecards."
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
   paths:
     - src/observe/
+    - packages/observe/rust/
   exceptions: []
   owns:
     - friction repository and metrics collection
     - case lifecycle journals and telemetry
-    - Measurement and scorecard calculation across substrate entities (run, session, executor, case, work)
+    - "Measurement and scorecard calculation across substrate entities (run, session, executor, case, work)"
     - case lifecycle journal (.fgos/observe/cases/)
     - independent friction repository (.fgos/observe/friction/)
     - writer shards
@@ -319,9 +353,6 @@
     - Agent Coordination session lifecycle
     - direct dispatch governance
   spec: docs/platform/observe/spec.md
-  source:
-    - packages/observe/rust/
-    - src/observe/
   status: live
 - id: run-supervisor
   canonical: run-supervisor
@@ -329,11 +360,15 @@
     - giám sát chạy
     - attempt-supervisor
     - supervisor-process
-  meaning: Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door.
-  layer: infra
-  tier: 4
+  meaning: "Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door."
+  summary: "Supervises single-attempt worker processes, enforces deadlines, and provides attempt adoption and cleanup."
+  hexagon: infra
+  stack: T4-agent-runtime
+  orchestration-ring: none
   paths:
     - src/run-supervisor/
+    - packages/run-supervisor/rust/
+  exceptions: []
   owns:
     - attempt supervision and receipts
     - adopt door and cleanup
@@ -343,9 +378,6 @@
     - provider selection
     - work evaluation
   spec: docs/platform/run-supervisor/spec.md
-  source:
-    - packages/run-supervisor/rust/
-    - src/run-supervisor/
   status: live
 - id: seat-binding
   canonical: seat-binding
@@ -354,18 +386,21 @@
     - chỗ ngồi
     - agent-seat-ranking
     - seat-tier-ladder
-  meaning: Authority for which executor, invocation, model, effort, tier and account runs an agent seat.
-  layer: infra
-  tier: 5
+  meaning: "Authority for which executor, invocation, model, effort, tier and account runs an agent seat."
+  summary: "Selects and ranks the executor, model, tier, and account assigned to each agent seat."
+  hexagon: infra
+  stack: T5-execution
+  orchestration-ring: dispatcher
   paths:
     - src/seat-binding/
+    - packages/seat-binding/rust/
   exceptions: []
   owns:
     - seat ranking and tier ladder
     - account assignment policy
     - executor binding
     - executor/provider/model/tier/mechanism selection
-    - exactly two routing identities (capability, executor-id); purpose/--for is capability compatibility syntax; job is not a routing identity (ADR-004 (reserved unused job routing identity))
+    - "exactly two routing identities (capability, executor-id); purpose/--for is capability compatibility syntax; job is not a routing identity (ADR-004 (reserved unused job routing identity))"
   mustNotOwn:
     - execution launch
     - transport
@@ -376,9 +411,6 @@
     - evidence confidence
     - coding merge/approval
   spec: docs/platform/seat-binding/spec.md
-  source:
-    - packages/seat-binding/rust/
-    - src/seat-binding/
   status: live
 - id: terminal-control
   canonical: terminal-control
@@ -387,10 +419,13 @@
     - pane-allocation-control
     - multiplexer-driver
   meaning: Foundation component for terminal multiplexer pane allocation and key addressing.
-  layer: infra
-  tier: 2
+  summary: "Allocates, addresses, and manages terminal multiplexer panes across multiplexer drivers."
+  hexagon: infra
+  stack: T2-workspace
+  orchestration-ring: none
   paths:
     - src/terminal-control/
+    - packages/terminal-control/rust/
   exceptions: []
   owns:
     - terminal pane allocation and lifecycle
@@ -400,9 +435,6 @@
     - containment
     - agent protocol
   spec: docs/platform/terminal-control/spec.md
-  source:
-    - packages/terminal-control/rust/
-    - src/terminal-control/
   status: live
 - id: session-host
   canonical: session-host
@@ -411,30 +443,32 @@
     - session-placement-host
     - session-front-start
   meaning: "Authority for placing an agent session, worker or head: start, alive, front, retire."
-  layer: infra
-  tier: 3
+  summary: "Places, tracks, fronts, and retires interactive or headless agent sessions across terminal and direct adapters."
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
   paths:
     - src/session-host/
   exceptions:
     - path: src/session-host/head-start.mjs
+      hexagon: use-case
+      stack: T5-execution
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
-      tier: 5
     - path: src/session-host/head-grants.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/session-host/head-request.mjs
+      hexagon: use-case
+      stack: T5-execution
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
-      tier: 5
     - path: src/session-host/head-list.mjs
+      hexagon: use-case
+      stack: T5-execution
       reason: read-only head listing is a use case joining Identity sessions with lineage placements through head-start
-      layer: use-case
-      tier: 5
     - path: src/session-host/head-stop.mjs
+      hexagon: use-case
+      stack: T5-execution
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
-      tier: 5
   owns:
     - agent session placement port
     - direct and terminal adapters
@@ -443,8 +477,6 @@
     - containment or receipts
     - identity minting
   spec: docs/platform/session-host/spec.md
-  source:
-    - src/session-host/
   status: designed
 - id: workflow
   canonical: workflow
@@ -453,39 +485,42 @@
     - luồng công việc
     - workflow-guide-ledger
     - admission-ledger-case
-  meaning: Workflow guide schema, case ledger, reservations, admission, and worktree binding.
-  layer: infra
-  tier: 6
+    - agent-coordination
+  meaning: "Workflow guide schema, case ledger, reservations, admission, and worktree binding."
+  summary: "Manages workflow guide schemas, case ledgers, reservations, and unit admission."
+  hexagon: infra
+  stack: T6-workflow
+  orchestration-ring: driver
   paths:
     - src/workflow/
   exceptions:
     - path: src/workflow/definition.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/workflow/guide-schema.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/workflow/propose.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/workflow/admission-peer.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/workflow/case-start.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/workflow/case-verbs.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/workflow/runner.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/workflow/index.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/workflow/steps.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
   owns:
     - workflow guide and case ledger
     - admission port implementation
@@ -496,123 +531,92 @@
     - locks
     - unit execution
   spec: docs/platform/workflow/spec.md
-  source:
-    - src/workflow/
   status: live
-- id: work-driver
-  canonical: work-driver
-  aliases:
-    - Work Driver / Domain Workflow Interpreter
-    - Work Lifecycle Driver
-    - Domain Workflow Interpreter
-    - bộ lái công việc
-  meaning: Ready-work selection, Stage Operation choice, cross-flow routing, park/halt and recovery around Work execution; invokes lifecycle verbs and dispatch surfaces without owning domain workflow semantics.
-  layer: use-case
-  tier: 6
-  paths: []
-  exceptions: []
-  owns:
-    - Ready-work selection
-    - automation loop policy
-    - declared Stage Operation choice
-    - cross-flow routing
-    - park/halt behavior
-    - recovery/anti-loop around Work execution
-    - invoking lifecycle verbs and dispatch surfaces
-  mustNotOwn:
-    - Domain workflow semantics
-    - lifecycle writes outside Work Lifecycle verbs
-    - dispatch target choice
-    - RunResult confidence
-    - coding repository isolation
-    - CoordinationSession progress
-  spec: docs/platform/component-boundary.md
-  source: []
-  status: planned
-  reason: Proposal Work Driver / Domain Workflow Interpreter has no dedicated live src tree yet; authority is designed in component-boundary and agent-coordination docs.
 - id: work-state
   canonical: work-state
   aliases:
     - vòng đời công việc
     - trạng thái công việc
     - Work Lifecycle Engine
-  meaning: Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates.
-  layer: domain
-  tier: 7
+  meaning: "Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates."
+  summary: "Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates."
+  hexagon: domain
+  stack: T8-delivery
+  orchestration-ring: launcher
   paths:
     - src/state/
     - src/intake/
     - src/evolve/
   exceptions:
     - path: src/state/drift-status.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/store.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/gate-bypass.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/cursor.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/state/porting-store.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/cleanup-harness.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/cleanup-pool.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/intake/discovery.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/intake/plan.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/intake/plan-verdict-from-plan-md.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/intake/verify-pattern-check.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/state/event-log.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/state/hot-lock.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/consumer-event-gate.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/work-event-store.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/work.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/state/envelope.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/intake/risk-keywords.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/intake/classify.mjs
+      hexagon: use-case
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/state/runtime-coordination.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/state/domain-registry.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
   owns:
-    - work item identity, status, and stage
+    - "work item identity, status, and stage"
     - claim and return lifecycle
     - lifecycle event truth
-    - related refs, context refs, document refs
-    - questions, human gates
+    - "related refs, context refs, document refs"
+    - "questions, human gates"
     - lifecycle verbs
     - domain-agnostic Work event truth
   mustNotOwn:
@@ -624,10 +628,6 @@
     - evidence confidence
     - coding merge/worktree/technical approval
   spec: docs/platform/work-state/spec.md
-  source:
-    - src/state/
-    - src/intake/
-    - src/evolve/
   status: live
 - id: supervision
   canonical: supervision
@@ -636,11 +636,27 @@
     - project-supervision
     - plan-lane-pool
   meaning: Coordinates the plans of a project with no person sitting by.
-  layer: kernel
-  tier: 8
+  summary: "Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance."
+  hexagon: use-case
+  stack: T8-delivery
+  orchestration-ring: orchestrator
   paths:
     - src/portfolio/
-  exceptions: []
+    - packages/supervision/
+    - packages/portfolio/
+  exceptions:
+    - path: packages/supervision/rust/src/watcher.rs
+      hexagon: infra
+      reason: polls filesystem and store state on a timer for supervision wake events
+    - path: packages/supervision/rust/src/notify.rs
+      hexagon: infra
+      reason: delivers notifications and wake messages across external session channels
+    - path: packages/supervision/rust/src/queue.rs
+      hexagon: domain
+      reason: supervision event queue rules and deduplication invariants
+    - path: packages/supervision/rust/src/portfolio.rs
+      hexagon: domain
+      reason: portfolio scheduling, plan eligibility, and footprint overlap rules
   owns:
     - project supervisor orchestration
     - portfolio status and plan lane pool
@@ -648,9 +664,6 @@
     - work item state writes
     - code land decisions
   spec: docs/platform/supervision/spec.md
-  source:
-    - packages/supervision/rust/
-    - src/portfolio/
   status: live
   reason: The crate packages/supervision/rust and supervisor verbs exist at HEAD.
 - id: session-rotation
@@ -660,15 +673,17 @@
     - session-rotation-mechanics
     - session-rotate-handoff
   meaning: Session handoff and rotation mechanics across session boundaries.
-  layer: infra
-  tier: 2
+  summary: "Rotates active agent sessions across context-window boundaries and writes continuation handoffs."
+  hexagon: infra
+  stack: T2-workspace
+  orchestration-ring: none
   paths:
     - src/session-rotation/
   exceptions:
     - path: src/session-rotation/rotate.mjs
+      hexagon: use-case
+      stack: T5-execution
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
-      tier: 5
   owns:
     - session rotation mechanics
     - session handoff contract
@@ -676,41 +691,41 @@
     - work lifecycle writes
     - identity minting
   spec: docs/platform/runner/spec.md
-  source:
-    - src/session-rotation/
   status: live
 - id: learning-docs-registry
   canonical: learning-docs-registry
   aliases:
     - sổ đăng ký tri thức
-    - Knowledge, Learning, And Documentation Registry
-    - Learning, Knowledge, And Documentation Registry
-  meaning: Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals.
-  layer: domain
-  tier: 9
+    - "Knowledge, Learning, And Documentation Registry"
+    - "Learning, Knowledge, And Documentation Registry"
+  meaning: "Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals."
+  summary: "Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections."
+  hexagon: domain
+  stack: T9-surface
+  orchestration-ring: none
   paths:
     - src/report/
   exceptions:
     - path: src/report/enduser-index-generate.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/report/decision-index.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/report/capability-plan-lint.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/report/knowledge-resolver.mjs
+      stack: T8-delivery
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      tier: 7
     - path: src/report/knowledge-lints.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
   owns:
     - knowledge registry and resolution
     - retrospective learning and doc indexing
     - retrospective knowledge capture
-    - doc slot/topic registry, projections, traces
+    - "doc slot/topic registry, projections, traces"
     - end-user docs index
     - learning outputs
   mustNotOwn:
@@ -719,27 +734,28 @@
     - Agent Coordination runtime
     - RunResult confidence
   spec: docs/platform/work-state/contracts/knowledge-registry.md
-  source:
-    - src/report/
   status: live
   reason: Dedicated area spec does not exist yet; authority currently sits in contract docs/platform/work-state/contracts/knowledge-registry.md.
 - id: process
   canonical: process
   aliases:
     - tiến trình
-    - Process Facts & Control
-  meaning: Process liveness, signalling by identity, and native process facts door.
-  layer: infra
-  tier: 0
+    - "Process Facts & Control"
+  meaning: "Process liveness, signalling by identity, and native process facts door."
+  summary: "Determines OS process liveness by identity and delivers controlled termination signals."
+  hexagon: infra
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - src/native/
+    - packages/process/rust/
   exceptions:
     - path: src/native/door.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/native/dispatch-depth.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
   owns:
     - process liveness judgement
     - process signalling and process domain facts
@@ -748,9 +764,6 @@
     - run lifecycle
     - terminal control
   spec: docs/platform/process/spec.md
-  source:
-    - packages/process/rust/
-    - src/native/
   status: live
   reason: "The claim \"never kills by bare pid\" is false at HEAD: src/holder-lock/index.mjs sweepProcessGroup sends kill(-pgid) / process.kill at :442; the debt lives in doors/process-control-signal.json."
 - id: platform-foundations
@@ -759,21 +772,23 @@
     - nền tảng
     - platform-foundations-laws
     - core-platform-laws
-  meaning: Core platform utilities, foundation laws L1-L10, and cross-cutting helpers.
-  layer: kernel
-  tier: 0
+  meaning: "Core platform utilities, foundation laws L1-L10, and cross-cutting helpers."
+  summary: "Holds platform foundation laws L1-L10 and shared low-level path, formatting, and helper utilities."
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - src/util/
   exceptions:
     - path: src/util/domain-compile.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/util/host-bin.mjs
+      hexagon: infra
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: infra
     - path: src/util/start-context.mjs
-      reason: a client of the host binary's start-context door, through host-bin
-      layer: infra
+      hexagon: infra
+      reason: "a client of the host binary's start-context door, through host-bin"
   owns:
     - pure foundation utilities
     - common path and text helpers
@@ -782,8 +797,6 @@
     - lifecycle writes
     - direct process control
   spec: docs/platform/platform-foundations.md
-  source:
-    - src/util/
   status: live
 - id: execution-core
   canonical: execution-core
@@ -793,18 +806,22 @@
     - unit-run-posture
     - fgos-run-door
     - Dispatch And Execution Engine
-  meaning: Single authority for how a Unit runs (mechanism, posture, gates) through run door.
-  layer: infra
-  tier: 5
+  meaning: "Single authority for how a Unit runs (mechanism, posture, gates) through run door."
+  summary: "Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door."
+  hexagon: infra
+  stack: T5-execution
+  orchestration-ring: dispatcher
   paths:
     - src/runner/execution/
+    - packages/execution/engine/
+    - packages/execution/rust/
   exceptions:
     - path: src/runner/execution/legacy-seat-read.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
     - path: src/runner/execution/outcome.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
   owns:
     - unit run execution loop
     - run admission and settlement
@@ -819,32 +836,30 @@
     - evidence confidence
     - coding merge/approval
   spec: docs/platform/runner/spec.md
-  source:
-    - packages/execution/engine/
-    - packages/execution/rust/
-    - src/runner/execution/
   status: live
 - id: dispatch-transport
   canonical: dispatch-transport
   aliases:
     - điều phối
-    - Dispatch Transport & Confinement
-  meaning: Supervised attempt dispatch, execution planning, isolation request, and executor adapters.
-  layer: infra
-  tier: 5
+    - "Dispatch Transport & Confinement"
+  meaning: "Supervised attempt dispatch, execution planning, isolation request, and executor adapters."
+  summary: "Builds dispatch plans, requests agent confinement, and launches supervised executor attempts."
+  hexagon: infra
+  stack: T5-execution
+  orchestration-ring: dispatcher
   paths:
     - src/runner/dispatch/
   exceptions:
     - path: src/runner/dispatch/run-timeout.mjs
+      hexagon: kernel
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
   owns:
     - dispatch planning and launch
     - executor adapter invocation
     - confinement request assembly
     - Assignment-to-DispatchPlan resolution
     - governance/egress
-    - launch, timeout, cancellation, retry attempt metadata
+    - "launch, timeout, cancellation, retry attempt metadata"
   mustNotOwn:
     - work lifecycle
     - unit run settlement
@@ -853,8 +868,6 @@
     - evidence confidence
     - coding merge/approval
   spec: docs/platform/runner/spec.md
-  source:
-    - src/runner/dispatch/
   status: live
 - id: runner
   canonical: runner
@@ -862,81 +875,89 @@
     - bộ chạy
     - runner-orchestration-paths
     - execution-runner-top
-  meaning: Top-level runner orchestration, paths, locks, rigor, and agent definitions.
-  layer: infra
-  tier: 7
+    - work-driver
+  meaning: "Top-level runner orchestration, paths, locks, rigor, and agent definitions."
+  summary: "Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing."
+  hexagon: use-case
+  stack: T8-delivery
+  orchestration-ring: launcher
   paths:
     - src/runner/
+    - docs/platform/runner/
   exceptions:
     - path: src/runner/loop.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
+      orchestration-ring: orchestrator
+      reason: selects ready work and parks or halts the runner automation loop
     - path: src/runner/paths.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      tier: 2
+      hexagon: infra
+      stack: T2-workspace
+      reason: resolves repository and .fgos paths through filesystem and git adapters
     - path: src/runner/operation-capability.mjs
+      hexagon: domain
+      stack: T0-native
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: domain
-      tier: 0
     - path: src/runner/rigor.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
-      tier: 0
+      hexagon: kernel
+      stack: T0-native
+      reason: canonical demand-side rigor scale constants imported by kernel modules (work.mjs, capability-config.mjs)
     - path: src/runner/capability-config.mjs
+      hexagon: kernel
+      stack: T0-native
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: kernel
-      tier: 0
-    - path: src/runner/fanout-batch.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/runner/stray-writes.mjs
+      stack: T2-workspace
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      tier: 2
-    - path: src/runner/hook.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
     - path: src/runner/agent-definitions.mjs
+      stack: T5-execution
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      tier: 5
+    - path: src/runner/github-adapter.mjs
+      hexagon: infra
+      reason: external adapter invoking GitHub CLI and API operations for PR merges
     - path: src/runner/worktree.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      tier: 2
+      hexagon: infra
+      stack: T2-workspace
+      reason: git worktree and branch adapter for isolated runner claims and merges
     - path: src/runner/goal-check.mjs
+      stack: T1-identity
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      tier: 1
     - path: src/runner/frozen-judge.mjs
+      hexagon: domain
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: domain
     - path: src/runner/repo-locks.mjs
+      stack: T2-workspace
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      tier: 2
     - path: src/runner/recovery.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: domain
+      hexagon: domain
+      reason: recovery matrix mapping declared error classes to retry, park, or halt actions and resolving stale-doing states
     - path: src/runner/anti-loop.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: domain
+      hexagon: domain
+      reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
     - path: src/runner/write-queue.mjs
+      hexagon: domain
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: domain
     - path: src/runner/root-affinity.mjs
+      hexagon: domain
       reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: domain
     - path: src/runner/operation-choice.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
+      orchestration-ring: router
+      reason: selects the declared Stage Operation and routes work to its domain workflow
     - path: src/runner/work-dispatch.mjs
-      reason: per-file layer carried over from the manifest; the directory mixes layers
-      layer: use-case
+      orchestration-ring: launcher
+      reason: launches one chosen work item through the execution and workflow doors
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
+    - Ready-work selection
+    - automation loop policy
+    - declared Stage Operation choice
+    - cross-flow routing
+    - park/halt behavior
+    - recovery/anti-loop around Work execution
+    - invoking lifecycle verbs and dispatch surfaces
   mustNotOwn:
     - work lifecycle
     - state store truth
   spec: docs/platform/runner/spec.md
-  source:
-    - src/runner/
   status: live
 - id: agent-confinement
   canonical: agent-confinement
@@ -944,9 +965,11 @@
     - bảo vệ cách ly agent
     - agent-isolation-sandboxing
     - bwrap-confinement-driver
-  meaning: Single authority for agent isolation, container boundaries, and sandboxing.
-  layer: infra
-  tier: 5
+  meaning: "Single authority for agent isolation, container boundaries, and sandboxing."
+  summary: "Compiles confinement policies and enforces OS sandbox boundaries before agent processes start."
+  hexagon: infra
+  stack: T5-execution
+  orchestration-ring: none
   paths:
     - docs/platform/agent-confinement/
   exceptions: []
@@ -958,8 +981,6 @@
     - unit execution loop
     - work lifecycle
   spec: docs/platform/agent-confinement/spec.md
-  source:
-    - docs/platform/agent-confinement/
   status: live
 - id: questions
   canonical: questions
@@ -968,8 +989,10 @@
     - owner-question-lifecycle
     - decision-question-store
   meaning: "One authority for questions a session sends to owner: asked, stored, answered, received."
-  layer: domain
-  tier: 3
+  summary: "Stores and manages structured owner questions from asking through answer receipt."
+  hexagon: domain
+  stack: T3-event
+  orchestration-ring: none
   paths:
     - packages/questions/
     - docs/platform/questions/
@@ -981,9 +1004,6 @@
     - workflow gates
     - wake-up of idle asker
   spec: docs/platform/questions/spec.md
-  source:
-    - packages/questions/contracts/
-    - packages/questions/rust/
   status: designed
 - id: executor-model
   parent: execution-core
@@ -993,10 +1013,13 @@
     - executor-registry-model
     - executor-derived-facts
   meaning: Authority for what an executor entry means and facts derived from it.
-  layer: infra
-  tier: 5
+  summary: "Defines executor configuration entries, invocation capabilities, and derived doctor checks."
+  hexagon: infra
+  stack: T5-execution
+  orchestration-ring: dispatcher
   paths:
     - docs/platform/runner/contracts/
+    - packages/execution/rust/src/executor_model.rs
   exceptions: []
   owns:
     - executor model and derived facts
@@ -1005,37 +1028,17 @@
     - seat ranking
     - dispatch launch
   spec: docs/platform/runner/contracts/executor-model.md
-  source:
-    - packages/execution/rust/
   status: live
-- id: collaboration-patterns
-  parent: execution-core
-  canonical: collaboration-patterns
-  aliases:
-    - mẫu cộng tác
-    - collaboration-loops
-    - solo-reviewed-panel-loops
-  meaning: Domain-neutral small collaboration loops (solo, reviewed, panel) and presets.
-  layer: domain
-  tier: 5
-  paths: []
-  exceptions: []
-  owns:
-    - collaboration loop definitions and preset configurations
-  mustNotOwn:
-    - unit execution engine
-    - work status
-  spec: docs/platform/runner/spec.md
-  source: []
-  status: retired
 - id: run-result
   canonical: run-result
   aliases:
     - đánh giá kết quả chạy
     - Run Result Evaluator
   meaning: Evidence and confidence boundary for assignment run results.
-  layer: infra
-  tier: 5
+  summary: "Normalizes worker outputs, checks artifact provenance, and assigns confidence to assignment run results."
+  hexagon: infra
+  stack: T5-execution
+  orchestration-ring: none
   paths:
     - packages/run-result/
   exceptions: []
@@ -1056,8 +1059,6 @@
     - session completion policy
     - domain-specific evidence collection ownership
   spec: docs/platform/runner/spec.md
-  source:
-    - packages/run-result/rust/
   status: live
 - id: documentation
   canonical: documentation
@@ -1065,9 +1066,11 @@
     - tài liệu nền tảng
     - platform-documentation-tree
     - maintained-docs-corpus
-  meaning: Platform documentation umbrella, architecture docs, and maintained doc tree.
-  layer: domain
-  tier: 9
+  meaning: "Platform documentation umbrella, architecture docs, and maintained doc tree."
+  summary: "Governs the maintained platform documentation corpus and coordinates the Knowledge and Documentation Engine."
+  hexagon: domain
+  stack: T9-surface
+  orchestration-ring: none
   paths:
     - docs/platform/documentation/
   exceptions: []
@@ -1077,53 +1080,8 @@
     - runtime state mutation
     - code execution
   spec: docs/platform/documentation/spec.md
-  source:
-    - docs/platform/documentation/
   status: designed
-- id: admission
-  parent: documentation
-  canonical: admission
-  aliases:
-    - tiếp nhận tài liệu
-    - documentation-admission-frame
-    - doc-admission-review
-  meaning: Defines how a change that opens or moves documentation authority is admitted.
-  layer: domain
-  tier: 9
-  paths:
-    - docs/platform/documentation/subcomponents/admission/
-  exceptions: []
-  owns:
-    - documentation admission frame and review gate
-  mustNotOwn:
-    - document checking
-    - content writing
-  spec: docs/platform/documentation/subcomponents/admission/spec.md
-  source:
-    - docs/platform/documentation/subcomponents/admission/
-  status: designed
-- id: doc-checks
-  parent: documentation
-  canonical: doc-checks
-  aliases:
-    - kiểm tra tài liệu
-    - documentation-checks-gate
-    - doc-health-command
-  meaning: Defines the command checking maintained documentation, body rules, and commit gate.
-  layer: domain
-  tier: 9
-  paths:
-    - docs/platform/documentation/subcomponents/doc-checks/
-  exceptions: []
-  owns:
-    - doc health checks and body rules
-  mustNotOwn:
-    - path convention
-    - admission decisions
-  spec: docs/platform/documentation/subcomponents/doc-checks/spec.md
-  source:
-    - docs/platform/documentation/subcomponents/doc-checks/
-  status: designed
+  reason: H2 umbrella with live child document-identity and active plan plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o).
 - id: document-identity
   parent: documentation
   canonical: document-identity
@@ -1138,27 +1096,26 @@
     - locate crate
     - pkm adapter
   meaning: Defines how maintained documentation is placed in axes so writers find before create.
-  layer: domain
-  tier: 9
+  summary: "Indexes maintained documentation and runs hybrid search plus exact scan through fgos doc locate."
+  hexagon: domain
+  stack: T9-surface
+  orchestration-ring: none
   paths:
     - docs/platform/documentation/subcomponents/document-identity/
     - packages/documentation/
   exceptions: []
   owns:
-    - document axis model, locate before write, and claim units
-    - locate port and its pkm adapter (packages/documentation/rust, third-party/pkm)
-    - fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs)
-    - index worker process (fgos doc index run), started only through the process door, so the parent's code execution boundary stays with that door
-    - rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds
+    - "document axis model, locate before write, and claim units"
+    - "locate port and its pkm adapter (packages/documentation/rust, third-party/pkm)"
+    - "fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs)"
+    - "index worker process (fgos doc index run), started only through the process door, so the parent's code execution boundary stays with that door"
+    - "rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds"
     - Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json)
-    - docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml)
+    - "docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml)"
   mustNotOwn:
     - convention placement
     - doc checks
   spec: docs/platform/documentation/subcomponents/document-identity/spec.md
-  source:
-    - docs/platform/documentation/subcomponents/document-identity/
-    - packages/documentation/
   status: live
 - id: write-door
   parent: documentation
@@ -1167,9 +1124,11 @@
     - cửa ghi tài liệu
     - documentation-write-door-skill
     - doc-write-procedure
-  meaning: Defines the one door through which any agent writes, changes, or moves documentation.
-  layer: domain
-  tier: 9
+  meaning: "Defines the one door through which any agent writes, changes, or moves documentation."
+  summary: "Defines the locate-first procedure agents follow to grow existing documentation units instead of creating duplicates."
+  hexagon: domain
+  stack: T9-surface
+  orchestration-ring: none
   paths:
     - docs/platform/documentation/subcomponents/write-door/
   exceptions: []
@@ -1179,169 +1138,8 @@
     - document identity axes
     - admission policy
   spec: docs/platform/documentation/subcomponents/write-door/spec.md
-  source:
-    - docs/platform/documentation/subcomponents/write-door/
   status: designed
-- id: h-02842f76ffd2
-  parent: runner
-  canonical: runner-data-dictionary
-  aliases:
-    - từ điển dữ liệu runner
-    - Runner Data Dictionary
-  meaning: Runner data dictionary definitions and data schema mapping.
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-02842f76ffd2/
-  exceptions: []
-  owns:
-    - runner data dictionary definitions
-  mustNotOwn:
-    - business rules
-  spec: docs/platform/runner/subcomponents/h-02842f76ffd2/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-02842f76ffd2/
-  status: live
-- id: h-2e032393add1
-  parent: runner
-  canonical: runner-open-gaps
-  aliases:
-    - khoảng trống runner
-    - Runner Open Gaps
-  meaning: Runner gap tracking and known technical limits.
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-2e032393add1/
-  exceptions: []
-  owns:
-    - runner gap tracking and known limits
-  mustNotOwn:
-    - runner code
-  spec: docs/platform/runner/subcomponents/h-2e032393add1/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-2e032393add1/
-  status: live
-- id: h-37aced3896a8
-  parent: runner
-  canonical: runner-edge-cases-settled
-  aliases:
-    - ca biên runner
-    - Runner Edge Cases Settled
-  meaning: Runner settled edge case records and historical resolutions.
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-37aced3896a8/
-  exceptions: []
-  owns:
-    - runner settled edge case records
-  mustNotOwn:
-    - execution engine
-  spec: docs/platform/runner/subcomponents/h-37aced3896a8/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-37aced3896a8/
-  status: live
-- id: h-6979005beaf7
-  parent: runner
-  canonical: runner-business-rules
-  aliases:
-    - luật nghiệp vụ runner
-    - Runner Business Rules
-  meaning: "Runner business rules: the numbered RUL series of the runner."
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-6979005beaf7/
-  exceptions: []
-  owns:
-    - runner business rules
-  mustNotOwn:
-    - execution loops
-  spec: docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-6979005beaf7/
-  status: live
-- id: h-6df5686d0d54
-  parent: runner
-  canonical: runner-actors-access
-  aliases:
-    - tác nhân runner
-    - Runner Actors & Access
-  meaning: Runner actors, access control definitions, and caller bounds.
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-6df5686d0d54/
-  exceptions: []
-  owns:
-    - runner actors and access controls
-  mustNotOwn:
-    - identity minting
-  spec: docs/platform/runner/subcomponents/h-6df5686d0d54/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-6df5686d0d54/
-  status: live
-- id: h-ce5b9771a26a
-  parent: runner
-  canonical: runner-entry-points-triggers
-  aliases:
-    - điểm vào runner
-    - Runner Entry Points & Triggers
-  meaning: Runner entry points, trigger routes, and invocation hooks.
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-ce5b9771a26a/
-  exceptions: []
-  owns:
-    - runner entry point triggers and routes
-  mustNotOwn:
-    - cli verbs
-  spec: docs/platform/runner/subcomponents/h-ce5b9771a26a/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-ce5b9771a26a/
-  status: live
-- id: h-d3b49ef7edf5
-  parent: runner
-  canonical: runner-visuals
-  aliases:
-    - sơ đồ runner
-    - Runner Visuals
-  meaning: Runner visual architecture diagrams and sequence maps.
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-d3b49ef7edf5/
-  exceptions: []
-  owns:
-    - runner visual architecture diagrams
-  mustNotOwn:
-    - diagram engine
-  spec: docs/platform/runner/subcomponents/h-d3b49ef7edf5/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-d3b49ef7edf5/
-  status: live
-- id: h-f34e0d170d89
-  parent: runner
-  canonical: runner-pointers
-  aliases:
-    - con trỏ hiện thực runner
-    - Runner Pointers
-  meaning: Runner implementation pointers and source coordinate mapping.
-  layer: infra
-  tier: 7
-  paths:
-    - docs/platform/runner/subcomponents/h-f34e0d170d89/
-  exceptions: []
-  owns:
-    - runner implementation pointers
-  mustNotOwn:
-    - source implementation
-  spec: docs/platform/runner/subcomponents/h-f34e0d170d89/spec.md
-  source:
-    - docs/platform/runner/subcomponents/h-f34e0d170d89/
-  status: live
+  reason: Core write-door procedure is delivered by plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o).
 - id: containment-port
   parent: process
   canonical: containment-port
@@ -1350,10 +1148,13 @@
     - process-domain-port
     - attempt-containment-port
   meaning: OS-neutral process domain per attempt with drivers and containment guarantees.
-  layer: infra
-  tier: 0
+  summary: "Defines the OS-neutral process domain port and containment guarantees for each worker attempt."
+  hexagon: infra
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/process/contracts/
+    - packages/process/rust/src/containment/
   exceptions: []
   owns:
     - containment port contract and process domain guarantees
@@ -1361,8 +1162,6 @@
     - attempt envelope
     - run supervisor process
   spec: docs/platform/process/spec.md
-  source:
-    - packages/process/rust/
   status: live
 - id: launch-gate
   parent: run-supervisor
@@ -1371,20 +1170,20 @@
     - cổng khởi chạy
     - agent-launch-gate
     - gate-process-root
-  meaning: Process root of the agent inside containment domain, owns IO, GO signal, and ceiling.
-  layer: infra
-  tier: 4
+  meaning: "Process root of the agent inside containment domain, owns IO, GO signal, and ceiling."
+  summary: "Holds the confined agent process root, applies environment scrubbing, and awaits the GO signal before exec."
+  hexagon: infra
+  stack: T4-agent-runtime
+  orchestration-ring: none
   paths:
     - packages/run-supervisor/rust/src/gate/
   exceptions: []
   owns:
-    - agent process gate, env scrub application, and hard ceiling enforcement
+    - "agent process gate, env scrub application, and hard ceiling enforcement"
   mustNotOwn:
     - supervisor adoption
     - seat assignment
   spec: docs/platform/run-supervisor/spec.md
-  source:
-    - packages/run-supervisor/rust/
   status: live
 - id: agent-protocol
   canonical: agent-protocol
@@ -1392,9 +1191,11 @@
     - giao thức agent
     - per-cli-protocol-adapter
     - agent-cli-protocol
-  meaning: Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status.
-  layer: infra
-  tier: 3
+  meaning: "Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status."
+  summary: "Translates raw output streams from supported agent CLIs into normalized terminal status and activity signals."
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
   paths:
     - packages/agent-protocol/
   exceptions: []
@@ -1404,8 +1205,6 @@
     - terminal control
     - executor launch
   spec: docs/platform/agent-protocol/spec.md
-  source:
-    - packages/agent-protocol/rust/
   status: live
 - id: agent-mailbox
   canonical: agent-mailbox
@@ -1414,20 +1213,23 @@
     - peer-agent-mailbox
     - inter-agent-messaging
   meaning: Placing a message from one agent session into context of the right live head.
-  layer: infra
-  tier: 4
+  summary: "Routes and delivers inter-agent messages and wake notices to registered live agent heads."
+  hexagon: domain
+  stack: T4-agent-runtime
+  orchestration-ring: none
   paths:
     - packages/mailbox/
-  exceptions: []
+  exceptions:
+    - path: packages/mailbox/rust/store/
+      hexagon: infra
+      reason: persistence, adapters, hooks, and delivery recording for mailbox messages
   owns:
     - agent mailbox delivery and head registration
   mustNotOwn:
     - writer identity
     - process liveness
   spec: docs/platform/agent-mailbox/spec.md
-  source:
-    - packages/mailbox/rust/
-  status: designed
+  status: live
 - id: durable-file
   canonical: durable-file
   aliases:
@@ -1436,19 +1238,19 @@
     - durable-atomic-file
     - atomic-write-door
   meaning: "Authority for how records reach disk durably: temp file, fsync, atomic install."
-  layer: kernel
-  tier: 0
+  summary: "Provides crash-safe atomic file writes using temporary files, fsync, and atomic rename."
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/durable-file/
   exceptions: []
   owns:
-    - atomic and durable file write primitives, fsync
+    - "atomic and durable file write primitives, fsync"
   mustNotOwn:
     - file contents
     - lock acquisition
   spec: docs/platform/component-boundary.md
-  source:
-    - packages/durable-file/rust/
   status: live
 - id: canonical-json
   canonical: canonical-json
@@ -1457,8 +1259,10 @@
     - rfc-8785-bytes
     - canonical-json-encoding
   meaning: Authority for canonical JSON bytes per RFC 8785.
-  layer: kernel
-  tier: 0
+  summary: "Encodes JSON values into deterministic RFC 8785 canonical byte sequences for hashing and signing."
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/canonical-json/
   exceptions: []
@@ -1467,8 +1271,6 @@
   mustNotOwn:
     - json parsing outside canonical form
   spec: docs/platform/component-boundary.md
-  source:
-    - packages/canonical-json/rust/
   status: live
   reason: HEAD code supports the door allowing packages/canonical-json/rust and git/node-addon/src/canonical_json.rs (per doors/canonical-json-bytes.json).
 - id: yaml-document
@@ -1477,9 +1279,11 @@
     - tài liệu yaml
     - lossless-yaml-doc
     - yaml-document-parser
-  meaning: Lossless reading, editing, and merging of YAML documents with positions.
-  layer: kernel
-  tier: 0
+  meaning: "Lossless reading, editing, and merging of YAML documents with positions."
+  summary: "Parses, edits, and merges YAML documents losslessly while preserving comments and source positions."
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/yaml-doc/
   exceptions: []
@@ -1488,8 +1292,6 @@
   mustNotOwn:
     - config schema validation
   spec: docs/platform/yaml-document/spec.md
-  source:
-    - packages/yaml-doc/rust/
   status: live
 - id: write-scope
   canonical: write-scope
@@ -1498,19 +1300,19 @@
     - path-write-scope
     - scope-overlap-checker
   meaning: Authority for what a declared path scope means and whether two scopes overlap.
-  layer: kernel
-  tier: 0
+  summary: "Parses declared path write scopes and detects set-level overlap between concurrent footprints."
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/write-scope/
   exceptions: []
   owns:
-    - write scope parsing, overlap detection, and set-level collisions
+    - "write scope parsing, overlap detection, and set-level collisions"
   mustNotOwn:
     - git commit enforcement
     - filesystem access
   spec: docs/platform/write-scope/spec.md
-  source:
-    - packages/write-scope/
   status: live
 - id: graph
   canonical: graph
@@ -1519,18 +1321,18 @@
     - directed-graph-facts
     - dependency-graph-cycles
   meaning: Deterministic facts about directed graphs with typed edges and exclusion pairs.
-  layer: kernel
-  tier: 0
+  summary: "Computes deterministic directed-graph facts including cycle detection, exclusion conflicts, and topological order."
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/graph/
   exceptions: []
   owns:
-    - directed graph analysis, cycle detection, topological sorting
+    - "directed graph analysis, cycle detection, topological sorting"
   mustNotOwn:
     - domain-specific graph models
   spec: docs/platform/graph/spec.md
-  source:
-    - packages/graph/contracts/
   status: designed
 - id: resource-referee
   canonical: resource-referee
@@ -1539,8 +1341,10 @@
     - unit-resource-referee
     - resource-claim-referee
   meaning: Applying ruleset data to facts about units and resource claims.
-  layer: kernel
-  tier: 0
+  summary: "Evaluates resource claim conflicts across concurrent units using ruleset data and graph facts."
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/resource-referee/
   exceptions: []
@@ -1550,8 +1354,6 @@
     - resource locking
     - filesystem state
   spec: docs/platform/resource-referee/spec.md
-  source:
-    - packages/resource-referee/contracts/
   status: designed
 - id: secrets
   canonical: secrets
@@ -1560,8 +1362,10 @@
     - credentials-secrets-vault
     - secret-token-store
   meaning: Secrets vault and safe token management.
-  layer: infra
-  tier: 1
+  summary: "Manages encrypted secret storage, environment sync, rotation, and safe token resolution."
+  hexagon: infra
+  stack: T1-identity
+  orchestration-ring: none
   paths:
     - packages/secrets/
   exceptions: []
@@ -1570,261 +1374,83 @@
   mustNotOwn:
     - config file parsing
   spec: docs/platform/secrets/spec.md
-  source:
-    - packages/secrets/rust/
   status: live
-- id: host-invocation-routing
-  canonical: host-invocation-routing
-  aliases:
-    - định tuyến gọi máy chủ
-    - host-invocation
-  meaning: Host invocation routing, provider routing, legacy CLI transition, and external provider docs.
-  layer: entry
-  tier: 9
-  paths: []
-  exceptions: []
-  owns:
-    - host invocation routing
-    - provider routing
-  mustNotOwn:
-    - runtime lifecycle truth
-  spec: docs/platform/host-invocation-routing/spec.md
-  source:
-    - docs/platform/host-invocation-routing/
-  status: retired
-- id: claude-plugin
-  canonical: claude-plugin
-  aliases:
-    - tiện ích mở rộng claude
-    - fgos-plugin
-  meaning: Claude Code slash-command surface and plugin wrappers.
-  layer: entry
-  tier: 9
-  paths: []
-  exceptions: []
-  owns:
-    - claude code slash-command surface
-  mustNotOwn:
-    - core platform execution
-  spec: docs/platform/claude-plugin/spec.md
-  source:
-    - docs/platform/claude-plugin/
-  status: retired
-- id: distillery
-  canonical: distillery
-  aliases:
-    - lò chưng cất
-    - distillery-porting-lifecycle
-  meaning: Porting lifecycle and state consumer for external repository extraction.
-  layer: use-case
-  tier: 7
-  paths: []
-  exceptions: []
-  owns:
-    - porting lifecycle and reference analysis
-  mustNotOwn:
-    - runtime execution
-  spec: docs/platform/distillery/spec.md
-  source:
-    - docs/platform/distillery/
-  status: retired
-- id: decision-citation-drift
-  canonical: decision-citation-drift
-  aliases:
-    - kiểm tra trôi trích dẫn quyết định
-    - citation-drift-check
-  meaning: Read-only detection check for bare citations and decision drift.
-  layer: infra
-  tier: 9
-  paths: []
-  exceptions: []
-  owns:
-    - citation-format defect checks
-  mustNotOwn:
-    - decision index authority
-  spec: docs/platform/decision-citation-drift/spec.md
-  source:
-    - docs/platform/decision-citation-drift/
-  status: retired
-- id: herdr-web-dashboard
-  canonical: herdr-web-dashboard
-  aliases:
-    - bảng điều khiển web herdr
-    - web-dashboard-portal
-  meaning: Web dashboard surface and interface daemon for fgOS work observation.
-  layer: entry
-  tier: 9
-  paths: []
-  exceptions: []
-  owns:
-    - web dashboard portal
-  mustNotOwn:
-    - platform kernel truth
-  spec: docs/platform/herdr-web-dashboard/spec.md
-  source:
-    - docs/platform/herdr-web-dashboard/
-  status: retired
-- id: agent-coordination
-  canonical: agent-coordination
-  aliases:
-    - điều phối tác tử
-    - Agent Coordination
-  meaning: Agent coordination area portal; former coordination engine retired, execution uses runner/Workflow.
-  layer: use-case
-  tier: 5
-  paths: []
-  exceptions: []
-  owns:
-    - coordination area navigation and historical evidence
-  mustNotOwn:
-    - current execution loop
-  spec: docs/platform/agent-coordination/spec.md
-  source:
-    - docs/platform/agent-coordination/
-  status: retired
-- id: ui-spec
-  canonical: ui-spec
-  aliases:
-    - đặc tả giao diện
-    - visual-contracts-spec
-  meaning: Visual contracts and UI specifications for fgOS web surfaces.
-  layer: entry
-  tier: 9
-  paths: []
-  exceptions: []
-  owns:
-    - visual contracts and dashboard UI specification
-  mustNotOwn:
-    - functional behavior truth
-  spec: docs/platform/ui-spec/spec.md
-  source:
-    - docs/platform/ui-spec/
-  status: retired
 - id: fgos-gateway
   canonical: fgos-gateway
   aliases:
     - fgos Gateway
     - cổng kết nối fgos
-  meaning: Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.
-  layer: entry
-  tier: 9
-  paths: []
+    - herdr-web-dashboard
+    - ui-spec
+  meaning: "Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard."
+  summary: "Runs the detached HTTP/REST and MCP gateway daemon serving the embedded web dashboard."
+  hexagon: entry
+  stack: T9-surface
+  orchestration-ring: surface
+  paths:
+    - apps/fgos-gateway/
   exceptions: []
   owns:
-    - REST API, MCP gateway, embedded web dashboard bundle
+    - "REST API, MCP gateway, embedded web dashboard bundle"
   mustNotOwn:
     - transport internals
     - in-process runner
   spec: docs/platform/herdr-web-dashboard/spec.md
-  source:
-    - apps/fgos-gateway/
   status: live
 - id: herdr-transport
   canonical: herdr-transport
   aliases:
     - Herdr transport
     - vận chuyển herdr
-  meaning: Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin.
-  layer: infra
-  tier: 1
-  paths: []
+  meaning: "Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin."
+  summary: "Provides the Herdr transport client, pane liveness checks, and dashboard plugin protocol."
+  hexagon: infra
+  stack: T1-identity
+  orchestration-ring: none
+  paths:
+    - packages/herdr-fgos-common/rust/
   exceptions: []
   owns:
-    - herdr transport, pane liveness, and dashboard plugin adapter
+    - "herdr transport, pane liveness, and dashboard plugin adapter"
   mustNotOwn:
     - assignment lifecycle decisions
   spec: docs/platform/herdr-web-dashboard/spec.md
-  source:
-    - packages/herdr-fgos-common/rust/
   status: live
 - id: domain-components
   canonical: domain-components
   aliases:
     - Domain Components And Extension Layer
     - tầng thành phần miền
-  meaning: Domain-specific behavior, workflows, skills, task specs, and doctrine.
-  layer: domain
-  tier: 7
-  paths: []
+  meaning: "Domain-specific behavior, workflows, skills, task specs, and doctrine."
+  summary: "Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/."
+  hexagon: domain
+  stack: T7-domain
+  orchestration-ring: none
+  paths:
+    - domains/
   exceptions: []
   owns:
-    - domain-specific workflows, skills, task specs, and doctrine
+    - "domain-specific workflows, skills, task specs, and doctrine"
   mustNotOwn:
     - generic runner primitives
     - state store kernel
   spec: docs/platform/component-boundary.md
-  source:
-    - domains/
   status: live
-- id: agent-coordination-engine
-  canonical: agent-coordination-engine
-  aliases:
-    - Agent Coordination Engine
-    - động cơ điều phối tác tử
-  meaning: Authority for CoordinationSession manifest/events, actor bounds, session recovery, and synthesis boundary.
-  layer: use-case
-  tier: 5
-  paths: []
-  exceptions: []
-  owns:
-    - CoordinationSession manifest/events
-    - Assignment membership
-    - actor/topology/bounds
-    - session recovery
-    - session synthesis boundary
-    - Team Cognition invocation
-    - optional protocol/dynamic planning consumption
-  mustNotOwn:
-    - Work stage/status/claim/return
-    - declared Work operation selection
-    - dispatch mechanism
-    - provider/model choice
-    - coding worktree/merge authority
-  spec: docs/platform/agent-coordination/spec.md
-  source:
-    - docs/platform/agent-coordination/
-  status: retired
-- id: team-cognition-engine
-  canonical: team-cognition-engine
-  aliases:
-    - Team Cognition Engine
-    - động cơ nhận thức nhóm
-  meaning: Typed deliberation interpretation, aggregation-method semantics, and cognitive outcomes.
-  layer: use-case
-  tier: 5
-  paths: []
-  exceptions: []
-  owns:
-    - typed deliberation interpretation
-    - aggregation-method semantics
-    - source/dissent/omission coverage validation
-    - cognitive outcomes linked to immutable RunResult/artifact evidence
-  mustNotOwn:
-    - CoordinationSession terminal transitions
-    - context-grant authority
-    - Assignment dispatch
-    - RunResult confidence upgrades
-    - Work lifecycle
-    - chat/mailbox delivery
-    - protocol-specific RFC/NGT/Delphi control flow
-    - dispatch
-  spec: docs/platform/agent-coordination/spec.md
-  source:
-    - docs/platform/agent-coordination/
-  status: designed
 - id: domain-registry-loader
   canonical: domain-registry-loader
   aliases:
     - Domain Registry And Definition Loader
     - bộ đăng ký và nạp định nghĩa miền
-  meaning: General runtime definition registry and config loader for domains, workflows, and declarations.
-  layer: infra
-  tier: 7
+  meaning: "General runtime definition registry and config loader for domains, workflows, and declarations."
+  summary: "Loads and validates domain declarations, workflow definitions, stage operations, and role mappings at runtime."
+  hexagon: infra
+  stack: T7-domain
+  orchestration-ring: none
   paths: []
   exceptions: []
   owns:
-    - runtime definition registry, domain and workflow loader, workflow definition validation
-    - workflow/stage/operation declarations, task-spec/skill references, roles
+    - "runtime definition registry, domain and workflow loader, workflow definition validation"
+    - "workflow/stage/operation declarations, task-spec/skill references, roles"
     - workflow definition validation/projection
   mustNotOwn:
     - runtime session state
@@ -1833,24 +1459,25 @@
     - evidence confidence
     - setup/distribution config authority
   spec: docs/platform/component-boundary.md
-  source:
-    - domains/
   status: live
 - id: coding-domain
   canonical: coding-domain
   aliases:
     - Coding Domain Component
     - thành phần miền lập trình
-  meaning: Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine.
-  layer: domain
-  tier: 7
-  paths: []
+  meaning: "Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine."
+  summary: "Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules."
+  hexagon: domain
+  stack: T7-domain
+  orchestration-ring: none
+  paths:
+    - domains/coding/
   exceptions: []
   owns:
-    - coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine
-    - product/design, cook, bugfix, and small-change policies
-    - repo scope, footprint, worktree/branch/isolation
-    - merge/catchup, technical approval
+    - "coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine"
+    - "product/design, cook, bugfix, and small-change policies"
+    - "repo scope, footprint, worktree/branch/isolation"
+    - "merge/catchup, technical approval"
     - coding evidence adapters
   mustNotOwn:
     - generic Work lifecycle
@@ -1858,8 +1485,6 @@
     - direct executor launch
     - final confidence outside Run Result Evaluator
   spec: docs/platform/component-boundary.md
-  source:
-    - domains/coding/
   status: live
 - id: group-thinking
   canonical: group-thinking
@@ -1868,15 +1493,18 @@
     - Group-Thinking Protocol Pack
     - fgos-group-thinking
   meaning: Versioned group-thinking protocol pack definitions and skill for structured multi-agent deliberation.
-  layer: domain
-  tier: 7
-  paths: []
+  summary: "Provides versioned group-thinking protocol definitions and the fgos-group-thinking deliberation skill."
+  hexagon: domain
+  stack: T7-domain
+  orchestration-ring: none
+  paths:
+    - .agents/skills/fgos-group-thinking/
   exceptions: []
   owns:
-    - group-thinking protocol definitions, public request and replay adapters
+    - "group-thinking protocol definitions, public request and replay adapters"
     - versioned data-first protocol pack definitions
     - fgos-group-thinking skill
-    - selects an explicit registered protocol, builds a public request, launches/resumes through coordination surfaces, renders public replay/evidence
+    - "selects an explicit registered protocol, builds a public request, launches/resumes through coordination surfaces, renders public replay/evidence"
   mustNotOwn:
     - session state mutation
     - terminal authority
@@ -1892,8 +1520,6 @@
     - specialist authorization
     - Work/git mutation
   spec: docs/platform/component-boundary.md
-  source:
-    - .agents/skills/fgos-group-thinking/
   status: live
 - id: enduser-docs-authoring
   canonical: enduser-docs-authoring
@@ -1901,8 +1527,10 @@
     - soạn thảo tài liệu người dùng cuối
     - enduser-docs-author
   meaning: Authority for authoring and maintaining end-user documentation.
-  layer: domain
-  tier: 7
+  summary: "Governs authoring and maintaining end-user Diataxis documentation from retrospective learning."
+  hexagon: domain
+  stack: T7-domain
+  orchestration-ring: none
   paths: []
   exceptions: []
   owns:
@@ -1910,8 +1538,6 @@
   mustNotOwn:
     - platform specification authority
   spec: docs/platform/work-state/spec.md
-  source:
-    - docs/platform/work-state/
   status: live
 - id: enduser-docs-index
   canonical: enduser-docs-index
@@ -1919,8 +1545,10 @@
     - đánh chỉ mục tài liệu người dùng cuối
     - enduser-docs-tag-index
   meaning: Authority for tag-based indexing of end-user documentation.
-  layer: domain
-  tier: 7
+  summary: "Governs tag-based indexing of end-user documentation for audience and purpose lookup."
+  hexagon: domain
+  stack: T7-domain
+  orchestration-ring: none
   paths: []
   exceptions: []
   owns:
@@ -1928,8 +1556,6 @@
   mustNotOwn:
     - document authoring decisions
   spec: docs/platform/work-state/spec.md
-  source:
-    - docs/platform/work-state/
   status: live
 - id: agent-context-engine
   canonical: agent-context-engine
@@ -1938,8 +1564,10 @@
     - agent-rule-store
     - rule-store
   meaning: "One checked store of every fgOS rule: the rule schema, the when: key registry, composition and write-time checks; it hands the start-context component one effective rule set with a digest."
-  layer: infra
-  tier: 3
+  summary: "Stores fgOS rule units, validates when-keys and writes, and composes the effective rule set with a digest."
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
   paths:
     - packages/agent-context-engine/
     - docs/platform/agent-context-engine/
@@ -1953,9 +1581,6 @@
     - selection of rules for a start
     - writing host files and the projection ledger
   spec: docs/platform/agent-context-engine/spec.md
-  source:
-    - packages/agent-context-engine/contracts/
-    - packages/agent-context-engine/rust/
   status: designed
 - id: agent-start-context
   canonical: agent-start-context
@@ -1964,8 +1589,10 @@
     - start-context
     - start-text composer
   meaning: "The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start."
-  layer: infra
-  tier: 3
+  summary: "Composes bounded start-context text for launched agents from live facts, selected rules, and contributor blocks."
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
   paths:
     - packages/agent-start-context/
     - docs/platform/agent-start-context/
@@ -1981,7 +1608,26 @@
     - spawning a session or delivering text to it
     - writing host files and the projection ledger
   spec: docs/platform/agent-start-context/spec.md
-  source:
-    - packages/agent-start-context/contracts/
-    - packages/agent-start-context/rust/
   status: designed
+- id: host-runtime
+  canonical: host-runtime
+  aliases:
+    - host runtime
+    - host-invocation-routing
+  meaning: "The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider."
+  summary: "Provides shared host runtime primitives including exit codes, contract loading, civil time, and command-to-provider routing."
+  hexagon: kernel
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/host-runtime/
+  exceptions: []
+  owns:
+    - "host command routing and its route, manifest and annotation contracts"
+    - host exit codes
+    - operation provider routing
+  mustNotOwn:
+    - the verbs themselves
+    - runtime lifecycle truth
+  spec: docs/platform/host-invocation-routing/spec.md
+  status: live

@@ -110,6 +110,35 @@ fn a_vietnamese_and_an_english_description_of_atomic_writes_both_rank_durable_fi
         assert_eq!(first["id"], "durable-file", "{sentence}: {first}");
         assert_eq!(first["kind"], "component", "{sentence}: {first}");
         assert_eq!(first["matchedOn"], "alias", "{sentence}: {first}");
+        assert_eq!(first["layerings"]["hexagon"], "kernel", "{first}");
+        assert_eq!(first["layerings"]["stack"], "T0-native", "{first}");
+        assert_eq!(first["layerings"]["orchestration-ring"], "none", "{first}");
+        assert_eq!(first["layerings"]["domain-scope"], "core", "{first}");
+    }
+}
+
+#[test]
+fn locate_resolves_old_component_ids_to_successors_and_returns_all_four_layerings() {
+    for (query, expected_id, expected_scope) in [
+        ("work-driver", "runner", "core"),
+        ("herdr-web-dashboard", "fgos-gateway", "core"),
+        ("host-invocation-routing", "host-runtime", "core"),
+        ("coding-domain", "coding-domain", "domain"),
+    ] {
+        let first = locate_first(query);
+        assert_eq!(first["id"], expected_id, "{query}: {first}");
+        assert_eq!(first["kind"], "component", "{query}: {first}");
+        let layerings = first["layerings"].as_object().expect("four layerings");
+        for key in ["hexagon", "stack", "orchestration-ring", "domain-scope"] {
+            assert!(
+                layerings.get(key).and_then(|v| v.as_str()).is_some(),
+                "{query} missing {key}: {first}"
+            );
+        }
+        assert_eq!(
+            layerings["domain-scope"], expected_scope,
+            "{query}: {first}"
+        );
     }
 }
 
@@ -332,7 +361,7 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
     authority_data_in(&project, &["render"]);
     let view_file = project.join("docs/platform/component-boundary.md");
     let before = fs::read_to_string(&view_file).unwrap();
-    assert!(before.contains("| `durable-file` | — | kernel | 0 | live |"));
+    assert!(before.contains("| `durable-file` | — | kernel | T0-native | none | live |"));
 
     let data = authority_data_in(
         &project,
@@ -357,7 +386,7 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
 
     let after = fs::read_to_string(&view_file).unwrap();
     assert_ne!(before, after, "the update must change the rendered view");
-    assert!(after.contains("| `durable-file` | — | kernel | 0 | designed |"));
+    assert!(after.contains("| `durable-file` | — | kernel | T0-native | none | designed |"));
     let check = authority_data_in(&project, &["render", "--check"]);
     assert_eq!(check["drift"], serde_json::json!([]), "{check}");
     let _ = fs::remove_dir_all(&project);
@@ -519,7 +548,7 @@ mod project_without_a_model {
         }
     }
 
-    const ROW: &str = r#"{"id":"billing","canonical":"billing","aliases":["invoicing"],"meaning":"charges customers","layer":"domain","tier":3,"paths":["plans/"],"owns":[],"mustNotOwn":[],"spec":"plans/p/plan.md","source":[],"status":"designed"}"#;
+    const ROW: &str = r#"{"id":"billing","canonical":"billing","aliases":["invoicing"],"meaning":"charges customers","summary":"Charges customers for usage.","paths":["plans/"],"owns":[],"mustNotOwn":[],"spec":"plans/p/plan.md","status":"designed"}"#;
 
     fn under_an_agent() -> bool {
         let tree = fgos_identity::os_process_tree();

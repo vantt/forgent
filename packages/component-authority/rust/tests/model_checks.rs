@@ -6,9 +6,14 @@
 //! a row missing a field, carrying an unnamed field or holding the wrong type cannot be loaded, so the
 //! tests below start from a loaded model.
 
-use fgos_component_authority::model::{DoorPathReason, Exception, Severity};
+use fgos_component_authority::model::{
+    check_all_ring_stack_orders, check_component_owns_something, check_declared_layerings,
+    check_live_contract_provider, check_not_retired, check_same_as, DoorPathReason, Exception,
+    Severity, LAYERING_RULE_KINDS, LAYERING_SOURCES,
+};
 use fgos_component_authority::{
-    Component, Contract, DecisionKind, Door, DoorPath, Layers, Model, TierException,
+    Component, Contract, Coverage, DecisionKind, Door, DoorPath, Layering, LayeringValue, Layers,
+    Model, Port,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -17,7 +22,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const LAYERS: [&str; 5] = ["entry", "use-case", "infra", "domain", "kernel"];
 const COMPONENT_STATUSES: [&str; 5] = ["live", "designed", "planned", "draft", "retired"];
 const CONTRACT_STATUSES: [&str; 3] = ["live", "designed", "planned"];
 
@@ -55,23 +59,41 @@ fn reasoned_path(item: &DoorPath) -> Option<&str> {
 #[test]
 fn every_model_row_obeys_the_enums_ranges_and_non_empty_rules_of_the_schema() {
     let model = model();
+    let declared: HashMap<&str, &Layering> = model
+        .layers
+        .declared_layerings()
+        .map(|l| (l.id.as_str(), l))
+        .collect();
 
     for (idx, comp) in model.components.iter().enumerate() {
         let label = format!("component[{idx}] ({})", comp.id);
         assert!(is_id(&comp.id), "{label} id does not match pattern");
         assert!(!comp.canonical.is_empty(), "{label} empty canonical");
         assert!(!comp.meaning.is_empty(), "{label} empty meaning");
-        assert!(
-            LAYERS.contains(&comp.layer.as_str()),
-            "{label} invalid layer \"{}\"",
-            comp.layer
-        );
-        assert!((0..=9).contains(&comp.tier), "{label} tier out of range");
+        assert!(!comp.summary.trim().is_empty(), "{label} empty summary");
         assert!(
             COMPONENT_STATUSES.contains(&comp.status.as_str()),
             "{label} invalid status \"{}\"",
             comp.status
         );
+        if matches!(comp.status.as_str(), "live" | "designed") {
+            check_declared_layerings(&model.layers, comp)
+                .unwrap_or_else(|v| panic!("{label}: {}", v.detail));
+            for id in declared.keys() {
+                let value = comp.layerings.get(*id).unwrap();
+                assert!(
+                    declared[id].has_value(value),
+                    "{label} invalid {id} \"{value}\""
+                );
+            }
+        } else {
+            assert!(
+                comp.layerings.is_empty(),
+                "{label} ({}) must carry no layering values, got {:?}",
+                comp.status,
+                comp.layerings
+            );
+        }
         if let Some(parent) = &comp.parent {
             assert!(!parent.is_empty(), "{label} empty parent");
         }
@@ -81,16 +103,13 @@ fn every_model_row_obeys_the_enums_ranges_and_non_empty_rules_of_the_schema() {
                 !exc.reason.is_empty(),
                 "{label} exception with empty reason"
             );
-            if let Some(layer) = &exc.layer {
+            for (id, value) in &exc.layerings {
+                let layering = declared
+                    .get(id.as_str())
+                    .unwrap_or_else(|| panic!("{label} exception unknown layering \"{id}\""));
                 assert!(
-                    LAYERS.contains(&layer.as_str()),
-                    "{label} exception layer \"{layer}\""
-                );
-            }
-            if let Some(tier) = exc.tier {
-                assert!(
-                    (0..=9).contains(&tier),
-                    "{label} exception tier out of range"
+                    layering.has_value(value),
+                    "{label} exception invalid {id} \"{value}\""
                 );
             }
         }
@@ -180,7 +199,7 @@ fn every_decision_kind_owner_exists_in_components() {
 }
 
 #[test]
-fn every_spec_source_and_decision_kind_narrative_path_exists_on_disk() {
+fn every_spec_and_decision_kind_narrative_path_exists_on_disk() {
     let model = model();
     let root = repo_root();
     for comp in &model.components {
@@ -190,13 +209,6 @@ fn every_spec_source_and_decision_kind_narrative_path_exists_on_disk() {
             comp.id,
             comp.spec
         );
-        for src in &comp.source {
-            assert!(
-                root.join(src).exists(),
-                "Component \"{}\" source path missing on disk: {src}",
-                comp.id
-            );
-        }
     }
     for dk in &model.decision_kinds {
         assert!(
@@ -235,35 +247,94 @@ fn every_component_exception_path_exists_on_disk_and_resolves_to_the_component_t
 }
 
 #[test]
-fn layers_declare_the_layer_names_the_rules_and_the_ten_tier_names_the_model_uses() {
+fn layers_declare_the_four_layerings_and_coverage_the_model_uses() {
     let model = model();
     let layers = &model.layers;
+    let ids: Vec<&str> = layers.layerings.iter().map(|l| l.id.as_str()).collect();
     assert_eq!(
-        layers.layers, LAYERS,
-        "layers.yaml layers must list the layer order"
+        ids,
+        ["hexagon", "stack", "orchestration-ring", "domain-scope"]
     );
-    for rule in ["one-directional-layer", "domain-siloing", "tier-downward"] {
+    for layering in &layers.layerings {
         assert!(
-            layers.rules.iter().any(|declared| declared == rule),
-            "layers.yaml rules must include {rule}"
+            layering.questions.len() > 1,
+            "{} must have more than one question",
+            layering.id
         );
+        assert!(
+            !layering.meaning.is_empty(),
+            "{} empty meaning",
+            layering.id
+        );
+        assert!(
+            !layering.granularity.is_empty(),
+            "{} empty granularity",
+            layering.id
+        );
+        assert!(
+            !layering.distinct_from.is_empty(),
+            "{} empty distinctFrom",
+            layering.id
+        );
+        assert!(!layering.values.is_empty(), "{} empty values", layering.id);
+        for v in &layering.values {
+            assert!(!v.name.is_empty(), "{} empty value name", layering.id);
+            assert!(!v.meaning.is_empty(), "{} empty value meaning", layering.id);
+        }
     }
-    let names: Vec<&str> = layers.tier_names.keys().map(String::as_str).collect();
-    assert_eq!(names, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
-    for comp in &model.components {
-        assert!(
-            layers.layers.contains(&comp.layer),
-            "component \"{}\" layer \"{}\" is not declared in layers",
-            comp.id,
-            comp.layer
-        );
-        assert!(
-            layers.tier_names.contains_key(&comp.tier.to_string()),
-            "component \"{}\" tier {} has no tierNames entry",
-            comp.id,
-            comp.tier
-        );
-    }
+    let hexagon = layers.layering("hexagon").unwrap();
+    assert_eq!(
+        hexagon.value_names(),
+        ["entry", "use-case", "domain", "kernel", "infra"]
+    );
+    assert_eq!(hexagon.rules, ["order-downward", "port-wiring"]);
+    assert_eq!(hexagon.source, "declared");
+
+    let stack = layers.layering("stack").unwrap();
+    assert_eq!(
+        stack.value_names(),
+        [
+            "T9-surface",
+            "T8-delivery",
+            "T7-domain",
+            "T6-workflow",
+            "T5-execution",
+            "T4-agent-runtime",
+            "T3-event",
+            "T2-workspace",
+            "T1-identity",
+            "T0-native"
+        ]
+    );
+    assert_eq!(stack.rules, ["order-downward"]);
+    assert_eq!(stack.source, "declared");
+
+    let ring = layers.layering("orchestration-ring").unwrap();
+    assert_eq!(
+        ring.value_names(),
+        [
+            "surface",
+            "orchestrator",
+            "launcher",
+            "router",
+            "driver",
+            "dispatcher",
+            "none"
+        ]
+    );
+    assert_eq!(ring.rules, ["order-downward"]);
+    assert_eq!(ring.source, "declared");
+
+    let domain_scope = layers.layering("domain-scope").unwrap();
+    assert_eq!(domain_scope.value_names(), ["core", "domain"]);
+    assert_eq!(domain_scope.rules, ["isolation"]);
+    assert_eq!(domain_scope.source, "fromPaths");
+
+    assert_eq!(
+        layers.coverage.roots,
+        ["src/", "bin/", "packages/", "apps/", "domains/"]
+    );
+    assert!(!layers.coverage.ignore.is_empty());
 }
 
 #[test]
@@ -507,6 +578,7 @@ fn base_row(path: Option<&str>) -> Contract {
         provider: "component-authority".into(),
         consumers: vec![],
         guards: None,
+        port: None,
         version: None,
         path: path.map(str::to_string),
         evidence: vec![],
@@ -758,8 +830,16 @@ fn assert_row_matches_schema<T: DeserializeOwned + Serialize>(
     assert_eq!(schema_properties, properties, "{label} schema properties");
     assert_eq!(string_set(&def["required"]), required, "{label} required");
 
+    // A schema that types `additionalProperties` (a layering-id map) lets the sample carry keys it does not name.
+    let open_map = def["additionalProperties"].is_object();
     let sample_fields: BTreeSet<String> = sample.as_object().unwrap().keys().cloned().collect();
-    assert_eq!(sample_fields, properties, "{label} sample fields");
+    let extra: BTreeSet<String> = if open_map {
+        sample_fields.difference(&properties).cloned().collect()
+    } else {
+        BTreeSet::new()
+    };
+    let named: BTreeSet<String> = sample_fields.difference(&extra).cloned().collect();
+    assert_eq!(named, properties, "{label} sample fields");
     let row: T = serde_json::from_value(sample.clone())
         .unwrap_or_else(|error| panic!("{label} sample does not load: {error}"));
     let mut serialized: BTreeSet<String> = serde_json::to_value(&row)
@@ -771,6 +851,9 @@ fn assert_row_matches_schema<T: DeserializeOwned + Serialize>(
         .collect();
     for name in serialized_only {
         serialized.remove(*name);
+    }
+    for name in &extra {
+        serialized.remove(name);
     }
     assert_eq!(serialized, properties, "{label} serialized fields");
 
@@ -794,17 +877,45 @@ fn assert_row_matches_schema<T: DeserializeOwned + Serialize>(
 }
 
 #[test]
+fn the_layering_rule_kinds_and_sources_equal_the_schema_enums() {
+    let schema = schema();
+    let layering = &schema["$defs"]["layering"]["properties"];
+    assert_eq!(
+        string_set(&layering["rules"]["items"]["enum"]),
+        names(&LAYERING_RULE_KINDS)
+    );
+    assert_eq!(
+        string_set(&layering["source"]["enum"]),
+        names(&LAYERING_SOURCES)
+    );
+}
+
+#[test]
 fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
     let schema = schema();
     let defs = &schema["$defs"];
     let component = &defs["component"]["properties"];
     let exception = &component["exceptions"]["items"];
 
-    assert_eq!(string_set(&component["layer"]["enum"]), names(&LAYERS));
+    let string_map = serde_json::json!({ "type": "string" });
     assert_eq!(
-        string_set(&exception["properties"]["layer"]["enum"]),
-        names(&LAYERS)
+        defs["component"]["additionalProperties"], string_map,
+        "component layering values are a string map keyed by any layering id"
     );
+    assert_eq!(
+        exception["additionalProperties"], string_map,
+        "exception layering values are a string map keyed by any layering id"
+    );
+    for field in ["hexagon", "stack", "orchestration-ring"] {
+        assert!(
+            component.get(field).is_none(),
+            "component.{field} is not named by hand"
+        );
+        assert!(
+            exception["properties"].get(field).is_none(),
+            "exception.{field} is not named by hand"
+        );
+    }
     assert_eq!(
         string_set(&component["status"]["enum"]),
         names(&COMPONENT_STATUSES)
@@ -813,8 +924,6 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
         string_set(&defs["contract"]["properties"]["status"]["enum"]),
         names(&CONTRACT_STATUSES)
     );
-    assert_eq!(component["tier"]["minimum"], 0);
-    assert_eq!(component["tier"]["maximum"], 9);
     assert_eq!(component["id"]["pattern"], "^[a-z0-9][a-z0-9-]*$");
 
     assert_row_matches_schema::<Component>(
@@ -825,15 +934,13 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "canonical",
             "aliases",
             "meaning",
+            "summary",
             "parent",
-            "layer",
-            "tier",
             "paths",
             "exceptions",
             "owns",
             "mustNotOwn",
             "spec",
-            "source",
             "status",
             "reason",
         ],
@@ -842,29 +949,31 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "canonical",
             "aliases",
             "meaning",
-            "layer",
-            "tier",
+            "summary",
             "paths",
             "owns",
             "mustNotOwn",
             "spec",
-            "source",
             "status",
         ],
         &[],
         serde_json::json!({
-            "id": "a", "canonical": "a", "aliases": [], "meaning": "m", "parent": "p",
-            "layer": "kernel", "tier": 0, "paths": [], "exceptions": [], "owns": [],
-            "mustNotOwn": [], "spec": "s", "source": [], "status": "live", "reason": "r"
+            "id": "a", "canonical": "a", "aliases": [], "meaning": "m", "summary": "s",
+            "parent": "p", "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
+            "paths": [], "exceptions": [], "owns": [], "mustNotOwn": [], "spec": "s",
+            "status": "live", "reason": "r"
         }),
     );
     assert_row_matches_schema::<Exception>(
         "component exception",
         exception,
-        &["path", "layer", "tier", "reason"],
+        &["path", "reason"],
         &["path", "reason"],
         &[],
-        serde_json::json!({ "path": "p", "layer": "kernel", "tier": 1, "reason": "r" }),
+        serde_json::json!({
+            "path": "p", "hexagon": "kernel", "stack": "T1-identity",
+            "orchestration-ring": "none", "reason": "r"
+        }),
     );
     assert_row_matches_schema::<DecisionKind>(
         "decisionKind",
@@ -947,6 +1056,7 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "provider",
             "consumers",
             "guards",
+            "port",
             "version",
             "path",
             "evidence",
@@ -965,35 +1075,79 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
         &[],
         serde_json::json!({
             "id": "c", "canonical": "c", "aliases": [], "meaning": "m", "reason": "r",
-            "provider": "p", "consumers": [], "guards": "g", "version": 1, "path": "p",
-            "evidence": [], "status": "live"
+            "provider": "p", "consumers": [], "guards": "g",
+            "port": { "kind": "driven", "implementers": [] },
+            "version": 1, "path": "p", "evidence": [], "status": "live"
         }),
+    );
+    assert_row_matches_schema::<Port>(
+        "contract port",
+        &defs["contract"]["properties"]["port"],
+        &["kind", "implementers"],
+        &["kind", "implementers"],
+        &[],
+        serde_json::json!({ "kind": "driving", "implementers": ["a"] }),
     );
     assert_row_matches_schema::<Layers>(
         "layers",
         &defs["layers"],
-        &[
-            "contract",
-            "layers",
-            "rules",
-            "domains",
-            "tierNames",
-            "tierExceptions",
-        ],
-        &["layers", "rules", "domains", "tierNames"],
+        &["contract", "layerings", "domains", "coverage"],
+        &["layerings", "domains", "coverage"],
         &[],
         serde_json::json!({
-            "contract": "c", "layers": [], "rules": [], "domains": [], "tierNames": {},
-            "tierExceptions": []
+            "contract": "c", "layerings": [], "domains": [],
+            "coverage": { "roots": [], "ignore": [] }
         }),
     );
-    assert_row_matches_schema::<TierException>(
-        "layers tier exception",
-        &defs["layers"]["properties"]["tierExceptions"]["items"],
-        &["path", "tier", "reason"],
-        &["path", "tier", "reason"],
+    assert_row_matches_schema::<Layering>(
+        "layering",
+        &defs["layering"],
+        &[
+            "id",
+            "aliases",
+            "questions",
+            "meaning",
+            "granularity",
+            "distinctFrom",
+            "values",
+            "rules",
+            "source",
+        ],
+        &[
+            "id",
+            "aliases",
+            "questions",
+            "meaning",
+            "granularity",
+            "distinctFrom",
+            "values",
+            "rules",
+            "source",
+        ],
         &[],
-        serde_json::json!({ "path": "p", "tier": 1, "reason": "r" }),
+        serde_json::json!({
+            "id": "hexagon", "aliases": [], "questions": ["q"], "meaning": "m",
+            "granularity": "g", "distinctFrom": "d", "values": [], "rules": [], "source": "declared"
+        }),
+    );
+    assert_row_matches_schema::<LayeringValue>(
+        "layering value",
+        &defs["layeringValue"],
+        &["name", "meaning", "aliases", "sameAs", "distinctFrom"],
+        &["name", "meaning"],
+        &[],
+        serde_json::json!({
+            "name": "domain", "meaning": "m", "aliases": ["a"],
+            "sameAs": ["s"], "distinctFrom": ["d"]
+        }),
+    );
+    assert_row_matches_schema::<Coverage>(
+        "coverage",
+        &defs["coverage"],
+        &["roots", "ignore"],
+        &["roots", "ignore"],
+        &[],
+        serde_json::json!({ "roots": ["src/"], "ignore": [] }),
     );
 }
 
@@ -1010,7 +1164,7 @@ fn the_loader_refuses_a_component_row_missing_a_required_field() {
     write_model_file(
         &dir,
         "layers.yaml",
-        "layers:\n  - kernel\nrules: []\ndomains: []\ntierNames:\n  \"0\": leaf\n",
+        "layerings: []\ndomains: []\ncoverage:\n  roots: []\n  ignore: []\n",
     );
     write_model_file(&dir, "decision-kinds.yaml", "[]\n");
     write_model_file(&dir, "contracts.yaml", "[]\n");
@@ -1019,26 +1173,36 @@ fn the_loader_refuses_a_component_row_missing_a_required_field() {
         "doors/one.yaml",
         "job: j\nkind: door\nseverity: low\npatterns: []\nallowed: []\n",
     );
-    let component = |status: &str| {
+    let component = |extra: &str| {
         format!(
-            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  layer: kernel\n  tier: 0\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  source: []\n{status}"
+            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n{extra}"
         )
     };
 
-    write_model_file(&dir, "components.yaml", &component("  status: live\n"));
+    write_model_file(
+        &dir,
+        "components.yaml",
+        &component("  summary: s\n  status: live\n"),
+    );
     Model::load_dir(&dir).expect("the complete row loads");
 
-    write_model_file(&dir, "components.yaml", &component(""));
+    write_model_file(&dir, "components.yaml", &component("  summary: s\n"));
     let error = Model::load_dir(&dir).expect_err("a row without status is refused");
     assert!(error.to_string().contains("status"), "{error}");
+    assert!(error.to_string().contains("components.yaml"), "{error}");
+
+    write_model_file(&dir, "components.yaml", &component("  status: live\n"));
+    let error = Model::load_dir(&dir).expect_err("a row without summary is refused");
+    assert!(error.to_string().contains("summary"), "{error}");
     assert!(error.to_string().contains("components.yaml"), "{error}");
     let _ = fs::remove_dir_all(&dir);
 }
 
 fn component_claiming(id: &str, paths: &[&str]) -> Component {
     serde_json::from_value(serde_json::json!({
-        "id": id, "canonical": id, "aliases": [], "meaning": "m", "layer": "kernel", "tier": 0,
-        "paths": paths, "owns": [], "mustNotOwn": [], "spec": "s", "source": [], "status": "live"
+        "id": id, "canonical": id, "aliases": [], "meaning": "m", "summary": "s",
+        "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
+        "paths": paths, "owns": [], "mustNotOwn": [], "spec": "s", "status": "live"
     }))
     .unwrap()
 }
@@ -1085,4 +1249,183 @@ fn two_components_claiming_the_same_longest_path_are_an_error_naming_both() {
         error.contains("comp-a") && error.contains("comp-b"),
         "{error}"
     );
+}
+
+fn value_word(layering_id: &str, name: &str) -> String {
+    if layering_id == "stack" {
+        if let Some((_, rest)) = name.split_once('-') {
+            if name.starts_with('T') {
+                return rest.to_owned();
+            }
+        }
+    }
+    name.to_owned()
+}
+
+#[test]
+fn shared_value_words_across_layerings_declare_same_as_or_distinct_from_and_targets_exist() {
+    let model = model();
+    let mut by_word: HashMap<String, Vec<String>> = HashMap::new();
+    let mut all_refs: HashSet<String> = HashSet::new();
+
+    for layering in &model.layers.layerings {
+        for val in &layering.values {
+            let full = format!("{}.{}", layering.id, val.name);
+            all_refs.insert(full.clone());
+            by_word
+                .entry(value_word(&layering.id, &val.name))
+                .or_default()
+                .push(full);
+        }
+    }
+
+    let mut symmetric_same_as: HashSet<(String, String)> = HashSet::new();
+    for layering in &model.layers.layerings {
+        for val in &layering.values {
+            let here = format!("{}.{}", layering.id, val.name);
+            for target in &val.same_as {
+                assert!(
+                    all_refs.contains(target),
+                    "{here} sameAs target \"{target}\" does not exist in layers.yaml"
+                );
+                let (other_l, _) = target.split_once('.').unwrap();
+                assert_ne!(
+                    other_l, layering.id,
+                    "{here} sameAs target \"{target}\" must name another layering"
+                );
+                symmetric_same_as.insert((here.clone(), target.clone()));
+                symmetric_same_as.insert((target.clone(), here.clone()));
+            }
+            for target in &val.distinct_from {
+                assert!(
+                    all_refs.contains(target),
+                    "{here} distinctFrom target \"{target}\" does not exist in layers.yaml"
+                );
+            }
+        }
+    }
+
+    for (word, refs) in &by_word {
+        if refs.len() < 2 {
+            continue;
+        }
+        for i in 0..refs.len() {
+            for j in (i + 1)..refs.len() {
+                let a = &refs[i];
+                let b = &refs[j];
+                let (la, va) = a.split_once('.').unwrap();
+                let (lb, vb) = b.split_once('.').unwrap();
+                let val_a = model
+                    .layers
+                    .layering(la)
+                    .unwrap()
+                    .values
+                    .iter()
+                    .find(|v| v.name == va)
+                    .unwrap();
+                let val_b = model
+                    .layers
+                    .layering(lb)
+                    .unwrap()
+                    .values
+                    .iter()
+                    .find(|v| v.name == vb)
+                    .unwrap();
+                let declared_same = symmetric_same_as.contains(&(a.clone(), b.clone()));
+                let declared_distinct =
+                    val_a.distinct_from.contains(b) || val_b.distinct_from.contains(a);
+                assert!(
+                    declared_same || declared_distinct,
+                    "shared value word \"{word}\" on {a} and {b} must declare sameAs or distinctFrom"
+                );
+            }
+        }
+    }
+
+    let ring_surface = model
+        .layers
+        .layering("orchestration-ring")
+        .unwrap()
+        .values
+        .iter()
+        .find(|v| v.name == "surface")
+        .unwrap();
+    assert_eq!(ring_surface.same_as, ["stack.T9-surface"]);
+
+    let scope_domain = model
+        .layers
+        .layering("domain-scope")
+        .unwrap()
+        .values
+        .iter()
+        .find(|v| v.name == "domain")
+        .unwrap();
+    assert_eq!(scope_domain.same_as, ["stack.T7-domain"]);
+
+    let hex_domain = model
+        .layers
+        .layering("hexagon")
+        .unwrap()
+        .values
+        .iter()
+        .find(|v| v.name == "domain")
+        .unwrap();
+    assert_eq!(
+        hex_domain.distinct_from,
+        ["stack.T7-domain", "domain-scope.domain"]
+    );
+}
+
+#[test]
+fn no_component_is_retired_and_every_live_contract_has_a_live_or_designed_provider() {
+    let model = model();
+    let mut errors = Vec::new();
+    for comp in &model.components {
+        if let Err(v) = check_not_retired(comp) {
+            errors.push(v.detail);
+        }
+    }
+    for contract in &model.contracts {
+        if let Err(v) = check_live_contract_provider(&model, contract) {
+            errors.push(v.detail);
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn every_component_owns_something_or_points_to_a_plan_or_backlog_item() {
+    let model = model();
+    let errors: Vec<String> = model
+        .components
+        .iter()
+        .filter_map(|comp| check_component_owns_something(&model, comp).err())
+        .map(|v| v.detail)
+        .collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn reports_every_same_as_pair_disagreement_across_components() {
+    let model = model();
+    let disagreements: Vec<String> = model
+        .components
+        .iter()
+        .flat_map(|comp| check_same_as(&model.layers, comp))
+        .map(|v| v.detail)
+        .collect();
+    eprintln!("sameAs disagreements ({}):", disagreements.len());
+    for line in &disagreements {
+        eprintln!("{line}");
+    }
+}
+
+#[test]
+fn orchestration_ring_and_stack_do_not_conflict_along_model_dependencies() {
+    let model = model();
+    let errors: Vec<String> = check_all_ring_stack_orders(&model)
+        .into_iter()
+        .map(|v| v.detail)
+        .collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }

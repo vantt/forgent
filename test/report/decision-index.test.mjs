@@ -248,20 +248,18 @@ test('narrativeHolderResolver: reads decision-kinds.yaml through the host by id,
   fs.mkdirSync(contractsDir, { recursive: true });
   fs.copyFileSync(path.resolve(__dirname, '../../packages/component-authority/contracts/model.v1.json'), path.join(contractsDir, 'model.v1.json'));
   fs.writeFileSync(path.join(modelDir, 'layers.yaml'), [
-    'layers:', '  - kernel', 'rules: []', 'domains: []', 'tierNames:', '  "0": leaf', '',
+    'layerings: []', 'domains: []', 'coverage:', '  roots: []', '  ignore: []', '',
   ].join('\n'));
   fs.writeFileSync(path.join(modelDir, 'components.yaml'), [
     '- id: packaging-distribution',
     '  canonical: packaging-distribution',
     '  aliases: []',
     '  meaning: m',
-    '  layer: kernel',
-    '  tier: 0',
+    '  summary: Packages and distributes releases.',
     '  paths: []',
     '  owns: []',
     '  mustNotOwn: []',
     '  spec: docs/platform/packaging-distribution/spec.md',
-    '  source: []',
     '  status: live',
     '',
   ].join('\n'));
