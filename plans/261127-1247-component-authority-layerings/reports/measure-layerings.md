@@ -1,3 +1,5 @@
+Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`
+
 # Layering and Coverage Measurement Report
 
 Report-mode measurement on the real repository tree. Counts come from the model-driven rule-kind functions (`orderDownward`, `isolation`, `portWiring`) and model coverage (`coverage.roots` minus `coverage.ignore`).
@@ -6,19 +8,53 @@ Report-mode measurement on the real repository tree. Counts come from the model-
 
 | Layering | Rule kind | Variant | Violations | Unique source files |
 |---|---|---|---:|---:|
-| `hexagon` | `order-downward` | as declared | 191 | 86 |
-| `hexagon` | `order-downward` | after re-rank | 191 | 86 |
-| `hexagon` | `port-wiring` | as declared | 422 | 155 |
-| `hexagon` | `port-wiring` | after re-rank | 422 | 155 |
+| `hexagon` | `order-downward` | as declared | 238 | 103 |
+| `hexagon` | `order-downward` | after re-rank | 229 | 102 |
+| `hexagon` | `port-wiring` | as declared | 483 | 173 |
+| `hexagon` | `port-wiring` | after re-rank | 479 | 173 |
 | `stack` | `order-downward` | as declared | 13 | 7 |
 | `orchestration-ring` | `order-downward` | as declared | 48 | 22 |
 | `domain-scope` | `isolation` | as declared | 1 | 1 |
 
 ## Stop rule assessment (`hexagon` after re-rank)
 
-- **Stop rule threshold:** 150 new `exceptions` lines
-- **Unique violating source files (after re-rank):** 155 (191 `order-downward` + 422 `port-wiring` edges)
-- **Stop rule status:** **TRIGGERED** (155 unique violating source files across 21 components exceed 150 even at 1 exception per file, and changing a mixed file's rank without refactoring also shifts callers/callees).
+- **Threshold:** 150 new `exceptions` lines
+- **Violating edges (after re-rank):** 708 (229 `order-downward` + 479 `port-wiring`)
+- **Files that must depart:** 173; **exception lines needed (lower-bound estimate):** 145 (a directory whose every owned file departs to the same value counts one line, otherwise one line per file)
+- **Lines after re-rank exceed 150:** **NO, stop rule clear**
+
+| Component | Files departing | Exception lines |
+|---|---:|---:|
+| `workflow` | 21 | 21 |
+| `runner` | 20 | 20 |
+| `event-store` | 16 | 16 |
+| `work-state` | 12 | 12 |
+| `packaging-distribution` | 11 | 11 |
+| `identity` | 9 | 9 |
+| `dispatch-transport` | 8 | 8 |
+| `session-host` | 6 | 6 |
+| `holder-lock` | 4 | 4 |
+| `learning-docs-registry` | 4 | 4 |
+| `git` | 15 | 3 |
+| `process` | 3 | 3 |
+| `supervision` | 3 | 3 |
+| `execution-core` | 2 | 2 |
+| `host-surface` | 15 | 2 |
+| `observe` | 4 | 2 |
+| `platform-foundations` | 2 | 2 |
+| `run-supervisor` | 2 | 2 |
+| `seat-binding` | 2 | 2 |
+| `session-rotation` | 2 | 2 |
+| `terminal-control` | 3 | 2 |
+| `agent-context-engine` | 1 | 1 |
+| `agent-mailbox` | 1 | 1 |
+| `agent-start-context` | 1 | 1 |
+| `coding-domain` | 1 | 1 |
+| `component-authority` | 1 | 1 |
+| `config` | 1 | 1 |
+| `herdr-transport` | 1 | 1 |
+| `questions` | 1 | 1 |
+| `run-result` | 1 | 1 |
 
 ## Model coverage
 
@@ -57,32 +93,39 @@ Report-mode measurement on the real repository tree. Counts come from the model-
 
 ## Counts by component
 
-### `hexagon` — `order-downward` (as declared: 191)
+### `hexagon` — `order-downward` (as declared: 238)
 
 | Component | Violations |
 |---|---:|
 | `work-state` | 46 |
+| `git` | 35 |
 | `event-store` | 30 |
-| `git` | 25 |
 | `workflow` | 25 |
+| `execution-core` | 12 |
 | `dispatch-transport` | 11 |
+| `packaging-distribution` | 11 |
 | `learning-docs-registry` | 9 |
-| `packaging-distribution` | 8 |
-| `observe` | 6 |
+| `observe` | 9 |
+| `run-supervisor` | 6 |
+| `holder-lock` | 5 |
 | `runner` | 5 |
-| `holder-lock` | 4 |
 | `process` | 4 |
+| `seat-binding` | 4 |
 | `session-host` | 4 |
+| `terminal-control` | 4 |
+| `agent-mailbox` | 3 |
+| `identity` | 3 |
 | `platform-foundations` | 3 |
-| `seat-binding` | 3 |
-| `identity` | 2 |
+| `agent-context-engine` | 2 |
 | `supervision` | 2 |
-| `terminal-control` | 2 |
-| `run-supervisor` | 1 |
+| `agent-protocol` | 1 |
+| `agent-start-context` | 1 |
+| `herdr-transport` | 1 |
+| `run-result` | 1 |
 | `session-rotation` | 1 |
 
 <details>
-<summary>Violation list (191)</summary>
+<summary>Violation list (238)</summary>
 
 - `src/event-store/index.mjs` (infra) -> `src/event-store/consumers.mjs` (kernel)
 - `src/event-store/index.mjs` (infra) -> `src/event-store/config.mjs` (kernel)
@@ -275,35 +318,88 @@ Report-mode measurement on the real repository tree. Counts come from the model-
 - `packages/identity/rust/src/machine.rs` (infra) -> `packages/identity/rust/src/text.rs` (kernel)
 - `packages/supervision/rust/src/notify.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
 - `packages/supervision/rust/src/watcher.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/agent-protocol/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/agent-start-context/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/graph/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/event-store/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/git/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/herdr-fgos-common/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/holder-lock/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/mailbox/rust/core/src/lib.rs` (domain)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/run-result/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/seat-binding/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/terminal-control/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/terminal-control/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
 
 </details>
 
-### `hexagon` — `order-downward` (after re-rank: 191)
+### `hexagon` — `order-downward` (after re-rank: 229)
 
 | Component | Violations |
 |---|---:|
 | `work-state` | 46 |
+| `git` | 33 |
 | `event-store` | 30 |
-| `git` | 25 |
 | `workflow` | 25 |
 | `dispatch-transport` | 11 |
+| `execution-core` | 11 |
+| `packaging-distribution` | 10 |
 | `learning-docs-registry` | 9 |
-| `packaging-distribution` | 8 |
-| `observe` | 6 |
+| `observe` | 8 |
+| `holder-lock` | 5 |
+| `run-supervisor` | 5 |
 | `runner` | 5 |
-| `holder-lock` | 4 |
 | `process` | 4 |
+| `seat-binding` | 4 |
 | `session-host` | 4 |
+| `identity` | 3 |
 | `platform-foundations` | 3 |
-| `seat-binding` | 3 |
-| `identity` | 2 |
+| `terminal-control` | 3 |
+| `agent-context-engine` | 2 |
+| `agent-mailbox` | 2 |
 | `supervision` | 2 |
-| `terminal-control` | 2 |
-| `run-supervisor` | 1 |
+| `agent-start-context` | 1 |
+| `herdr-transport` | 1 |
+| `run-result` | 1 |
 | `session-rotation` | 1 |
 
 <details>
-<summary>Violation list (191)</summary>
+<summary>Violation list (229)</summary>
 
 - `src/event-store/index.mjs` (infra) -> `src/event-store/consumers.mjs` (kernel)
 - `src/event-store/index.mjs` (infra) -> `src/event-store/config.mjs` (kernel)
@@ -496,37 +592,84 @@ Report-mode measurement on the real repository tree. Counts come from the model-
 - `packages/identity/rust/src/machine.rs` (infra) -> `packages/identity/rust/src/text.rs` (kernel)
 - `packages/supervision/rust/src/notify.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
 - `packages/supervision/rust/src/watcher.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/agent-start-context/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/graph/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/event-store/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/git/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/herdr-fgos-common/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/holder-lock/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/mailbox/rust/core/src/lib.rs` (domain)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/run-result/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/seat-binding/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/terminal-control/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
 
 </details>
 
-### `hexagon` — `port-wiring` (as declared: 422)
+### `hexagon` — `port-wiring` (as declared: 483)
 
 | Component | Violations |
 |---|---:|
 | `workflow` | 75 |
 | `runner` | 65 |
 | `work-state` | 50 |
-| `event-store` | 47 |
+| `event-store` | 49 |
 | `host-surface` | 36 |
-| `packaging-distribution` | 29 |
-| `git` | 25 |
+| `git` | 35 |
+| `packaging-distribution` | 32 |
 | `session-host` | 21 |
+| `identity` | 15 |
 | `session-rotation` | 13 |
-| `identity` | 12 |
+| `execution-core` | 12 |
 | `dispatch-transport` | 11 |
 | `learning-docs-registry` | 9 |
-| `observe` | 6 |
-| `holder-lock` | 4 |
+| `observe` | 9 |
+| `supervision` | 7 |
+| `run-supervisor` | 6 |
+| `holder-lock` | 5 |
 | `process` | 4 |
-| `supervision` | 4 |
+| `questions` | 4 |
+| `seat-binding` | 4 |
+| `terminal-control` | 4 |
+| `agent-mailbox` | 3 |
+| `config` | 3 |
 | `platform-foundations` | 3 |
-| `seat-binding` | 3 |
+| `agent-context-engine` | 2 |
 | `coding-domain` | 2 |
-| `terminal-control` | 2 |
-| `run-supervisor` | 1 |
+| `agent-protocol` | 1 |
+| `agent-start-context` | 1 |
+| `herdr-transport` | 1 |
+| `run-result` | 1 |
 
 <details>
-<summary>Violation list (422)</summary>
+<summary>Violation list (483)</summary>
 
 - `domains/coding/harness/enrich-and-validate-contract.mjs` (domain) -> `src/runner/dispatch/runner-config-error.mjs` (infra)
 - `domains/coding/harness/enrich-and-validate-contract.mjs` (domain) -> `src/native/execution-door.mjs` (infra)
@@ -950,37 +1093,107 @@ Report-mode measurement on the real repository tree. Counts come from the model-
 - `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/supervision/rust/src/watcher.rs` (infra)
 - `packages/supervision/rust/src/notify.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
 - `packages/supervision/rust/src/watcher.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/agent-protocol/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/agent-start-context/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/config/rust/src/lib.rs` (kernel) -> `packages/process/rust/src/lib.rs` (infra)
+- `packages/config/rust/src/lib.rs` (kernel) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/config/rust/src/lib.rs` (kernel) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/event-store/rust/src/lib.rs` (kernel) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/event-store/rust/src/lib.rs` (kernel) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/graph/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/event-store/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/git/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/herdr-fgos-common/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/holder-lock/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/process/rust/src/lib.rs` (infra)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/mailbox/rust/core/src/lib.rs` (domain)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/observe/rust/src/lib.rs` (infra)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/process/rust/src/lib.rs` (infra)
+- `packages/run-result/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/seat-binding/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/observe/rust/src/lib.rs` (infra)
+- `packages/terminal-control/rust/src/lib.rs` (infra) -> `packages/durable-file/rust/src/lib.rs` (kernel)
+- `packages/terminal-control/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
 
 </details>
 
-### `hexagon` — `port-wiring` (after re-rank: 422)
+### `hexagon` — `port-wiring` (after re-rank: 479)
 
 | Component | Violations |
 |---|---:|
 | `workflow` | 75 |
 | `runner` | 65 |
+| `event-store` | 50 |
 | `work-state` | 50 |
-| `event-store` | 47 |
 | `host-surface` | 36 |
-| `packaging-distribution` | 29 |
-| `git` | 25 |
+| `git` | 33 |
+| `packaging-distribution` | 31 |
 | `session-host` | 21 |
+| `identity` | 16 |
 | `session-rotation` | 13 |
-| `identity` | 12 |
 | `dispatch-transport` | 11 |
+| `execution-core` | 11 |
 | `learning-docs-registry` | 9 |
-| `observe` | 6 |
-| `holder-lock` | 4 |
+| `observe` | 8 |
+| `supervision` | 7 |
+| `holder-lock` | 5 |
+| `questions` | 5 |
+| `run-supervisor` | 5 |
+| `config` | 4 |
 | `process` | 4 |
-| `supervision` | 4 |
+| `seat-binding` | 4 |
 | `platform-foundations` | 3 |
-| `seat-binding` | 3 |
+| `terminal-control` | 3 |
+| `agent-context-engine` | 2 |
+| `agent-mailbox` | 2 |
 | `coding-domain` | 2 |
-| `terminal-control` | 2 |
-| `run-supervisor` | 1 |
+| `agent-start-context` | 1 |
+| `component-authority` | 1 |
+| `herdr-transport` | 1 |
+| `run-result` | 1 |
 
 <details>
-<summary>Violation list (422)</summary>
+<summary>Violation list (479)</summary>
 
 - `domains/coding/harness/enrich-and-validate-contract.mjs` (use-case) -> `src/runner/dispatch/runner-config-error.mjs` (infra)
 - `domains/coding/harness/enrich-and-validate-contract.mjs` (use-case) -> `src/native/execution-door.mjs` (infra)
@@ -1404,6 +1617,63 @@ Report-mode measurement on the real repository tree. Counts come from the model-
 - `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/supervision/rust/src/watcher.rs` (infra)
 - `packages/supervision/rust/src/notify.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
 - `packages/supervision/rust/src/watcher.rs` (infra) -> `packages/supervision/rust/src/queue.rs` (domain)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/agent-context-engine/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/agent-start-context/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/component-authority/rust/src/lib.rs` (kernel) -> `packages/durable-file/rust/src/lib.rs` (infra)
+- `packages/config/rust/src/lib.rs` (kernel) -> `packages/process/rust/src/lib.rs` (infra)
+- `packages/config/rust/src/lib.rs` (kernel) -> `packages/durable-file/rust/src/lib.rs` (infra)
+- `packages/config/rust/src/lib.rs` (kernel) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/config/rust/src/lib.rs` (kernel) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/distribution/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/event-store/rust/src/lib.rs` (kernel) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/event-store/rust/src/lib.rs` (kernel) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/event-store/rust/src/lib.rs` (kernel) -> `packages/durable-file/rust/src/lib.rs` (infra)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/engine/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/convention/rust/src/lib.rs` (domain)
+- `packages/execution/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/graph/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/event-store/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/yaml-doc/rust/src/lib.rs` (kernel)
+- `packages/git/node-addon/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/git/rust/src/lib.rs` (infra) -> `packages/write-scope/src/lib.rs` (kernel)
+- `packages/herdr-fgos-common/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/holder-lock/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/durable-file/rust/src/lib.rs` (infra)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/process/rust/src/lib.rs` (infra)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/identity/rust/src/lib.rs` (kernel) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/mailbox/rust/core/src/lib.rs` (domain)
+- `packages/mailbox/rust/store/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/observe/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/durable-file/rust/src/lib.rs` (infra)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/observe/rust/src/lib.rs` (infra)
+- `packages/questions/rust/src/lib.rs` (domain) -> `packages/process/rust/src/lib.rs` (infra)
+- `packages/run-result/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/canonical-json/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/identity/rust/src/lib.rs` (kernel)
+- `packages/run-supervisor/rust/src/lib.rs` (infra) -> `packages/config/rust/src/lib.rs` (kernel)
+- `packages/seat-binding/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
+- `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/git/rust/src/lib.rs` (infra)
+- `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/holder-lock/rust/src/lib.rs` (infra)
+- `packages/supervision/rust/src/lib.rs` (use-case) -> `packages/observe/rust/src/lib.rs` (infra)
+- `packages/terminal-control/rust/src/lib.rs` (infra) -> `packages/host-runtime/rust/src/lib.rs` (kernel)
 
 </details>
 
