@@ -8,10 +8,9 @@ use crate::wiring::git_incidents::describe_operation_error as describe;
 use crate::wiring::git_incidents::writer_is_dead;
 use fgos_config::event_store::EventStoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
-use fgos_git::incidents::{
-    read_git_status, writer_proven_dead, FactError, GitStatus, JournalFacts, Part,
-};
+use fgos_git::incidents::{pending_writers, writer_proven_dead, FactError, JournalFacts};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
+use fgos_git::wal::writer_process_live;
 use fgos_git::{granted_fetch_mappings, GitDriver, RepositoryConfig, ResolveRepo};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
@@ -324,27 +323,33 @@ fn repository_config(run: &Run, context: &Context, facts: &RepositoryFacts) -> R
     }
 }
 
-/// The pending chains whose writer nothing can prove dead: Identity does not hold the writer dead and the chain
-/// records no writer process judged dead. Each is `(operation id, writer)`. The proofs are the ones recovery uses.
+/// The pending chains nothing can decide: no operation lock is held and no recorded writer process is alive (a live
+/// writer or an in-flight operation is no incident), the recorded process is not judged dead, and Identity has no
+/// entry for the writer. Each is `(operation id, writer)`.
 fn undecided_pending_writers(run: &Run, facts: &RepositoryFacts) -> Vec<(String, String)> {
     if facts.journal.pending_count == 0 {
         return Vec::new();
     }
-    let GitStatus::Report(report) = read_git_status(&run.state_root, run.root) else {
-        return Vec::new();
-    };
-    let Part::Read(pending) = report.pending_operations else {
+    let Ok(pending) = pending_writers(&run.state_root, run.root) else {
         return Vec::new();
     };
     let identity_dead = writer_is_dead(&run.state_root);
+    let held = fgos_identity::directory::list(
+        &run.state_root,
+        None,
+        false,
+        &fgos_process::facts::judge_here,
+        None,
+    )
+    .map(|listed| listed.sessions)
+    .unwrap_or_default();
     let common = Path::new(&facts.common_dir);
     pending
-        .iter()
-        .filter_map(|operation| {
-            let id = operation.operation_id.as_str()?;
-            let writer = operation.writer.as_str()?;
-            let decided = writer_proven_dead(common, id, writer, &identity_dead);
-            (!decided).then(|| (id.to_owned(), writer.to_owned()))
+        .into_iter()
+        .filter(|(id, writer)| {
+            !held.iter().any(|session| &session.id == writer)
+                && !writer_process_live(common, id)
+                && !writer_proven_dead(common, id, writer, &identity_dead)
         })
         .collect()
 }
@@ -403,9 +408,8 @@ fn operation_journal(run: &Run, facts: &RepositoryFacts) -> RowResult {
     }
     let undecided = undecided_pending_writers(run, facts);
     if verdict.passed && !undecided.is_empty() {
-        verdict.message = verdict
-            .message
-            .map(|ok| format!("{ok}; {}", undecided_writer_warnings(&undecided).join("; ")));
+        verdict.status = Some(Status::Warn);
+        verdict.message = Some(undecided_writer_warnings(&undecided).join("; "));
         verdict.detail = Some(json!({
             "journal": journal,
             "undecidedWriters": undecided

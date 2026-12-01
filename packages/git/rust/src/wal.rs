@@ -3533,21 +3533,32 @@ pub fn writer_process_path(common: &Path, id: &str) -> Option<PathBuf> {
 /// here: the process proof belongs to a pending chain only, and a stale record
 /// left by a crash between the outcome and its deletion proves nothing.
 pub fn writer_process_dead(common: &Path, id: &str) -> bool {
+    writer_process_verdict(common, id) == Some(fgos_process::facts::Verdict::Dead)
+}
+
+/// Whether pending chain `id` is plainly being written: another process holds
+/// its `git-operation` lock, or its recorded writer process is judged `Alive`.
+/// Nothing about such a chain is undecided.
+pub fn writer_process_live(common: &Path, id: &str) -> bool {
+    let held = Wal::with_filesystem(common, OsFileSystem).is_ok_and(|wal| wal.operation_live(id));
+    held || writer_process_verdict(common, id) == Some(fgos_process::facts::Verdict::Alive)
+}
+
+/// The process-facts verdict of pending chain `id`'s recorded writer; `None`
+/// for a chain with an outcome or one that cannot be read, and for a missing
+/// or unreadable record.
+fn writer_process_verdict(common: &Path, id: &str) -> Option<fgos_process::facts::Verdict> {
     let pending = Wal::with_filesystem(common, OsFileSystem)
         .and_then(|wal| wal.inspect(id))
         .is_ok_and(|chain| chain.outcome().is_none());
     if !pending {
-        return false;
+        return None;
     }
-    let Some(path) = writer_process_path(common, id) else {
-        return false;
-    };
-    let Ok(value) = read_json::<serde_json::Value>(&path, 4096) else {
-        return false;
-    };
+    let path = writer_process_path(common, id)?;
+    let value = read_json::<serde_json::Value>(&path, 4096).ok()?;
     let record = fgos_process::facts::Record::from_json(&value);
-    record.pid.is_some()
-        && fgos_process::facts::judge_here(&record) == fgos_process::facts::Verdict::Dead
+    record.pid?;
+    Some(fgos_process::facts::judge_here(&record))
 }
 
 fn is_durable_temporary(name: &str) -> bool {

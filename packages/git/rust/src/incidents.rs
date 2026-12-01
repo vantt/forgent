@@ -357,6 +357,24 @@ fn pending(driver: &GitDriver, repo: &RepoHandle) -> Result<Vec<Value>, FactErro
     }
 }
 
+/// The `(operation id, writer)` of every pending chain of the repository `cwd` sits in: the pending listing alone,
+/// without the rest of a status. A directory that is no repository, or has no journal, lists none.
+pub fn pending_writers(state_root: &Path, cwd: &Path) -> Result<Vec<(String, String)>, FactError> {
+    let main = main_checkout_of(cwd);
+    let Some((driver, repo)) = open(state_root, cwd, &main)? else {
+        return Ok(Vec::new());
+    };
+    Ok(pending(&driver, &repo)?
+        .iter()
+        .filter_map(|operation| {
+            Some((
+                operation["operationId"].as_str()?.to_owned(),
+                operation["intent"]["writerIdentity"].as_str()?.to_owned(),
+            ))
+        })
+        .collect())
+}
+
 /// Every open Git incident of the repository `cwd` sits in. Read-only.
 pub fn read_git_status(state_root: &Path, cwd: &Path) -> GitStatus {
     let main = main_checkout_of(cwd);

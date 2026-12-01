@@ -6414,10 +6414,9 @@ mod pending_chain {
     #![allow(dead_code)] // the shared fixture serves other test files too
     include!("../../../packages/git/rust/tests/support/land.rs");
 
-    /// A pending chain whose writer is unknown to Identity and recorded no writer process: nothing can prove it
-    /// dead, so the journal row warns and names the owner's one command, and the doctor's exit is unaffected.
-    #[test]
-    fn doctor_warns_on_a_pending_git_chain_whose_writer_nothing_can_prove_dead() {
+    /// The journal row of a doctor run over a pending Land chain of `writer`; the chain keeps the live test
+    /// process's writer record unless `drop_record` deletes it.
+    fn journal_row(chain: &str, writer: &str, drop_record: bool) -> serde_json::Value {
         let f = Fixture::new();
         let session = f
             .driver
@@ -6425,13 +6424,17 @@ mod pending_chain {
                 &f.repo,
                 vec![],
                 &f.request,
-                "forgotten-session",
-                "undecided-land",
+                writer,
+                chain,
                 &wal::OsFileSystem,
                 0,
             )
             .unwrap();
         drop(session);
+        if drop_record {
+            let path = wal::writer_process_path(f.repo.common_dir(), chain).unwrap();
+            std::fs::remove_file(path).unwrap();
+        }
         let state = f.temp.join("state");
         let output = super::doctor_in(
             &f.main,
@@ -6441,13 +6444,21 @@ mod pending_chain {
         );
         assert_eq!(output.status.code(), Some(0));
         let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        let row = envelope["data"]["checks"]
+        envelope["data"]["checks"]
             .as_array()
             .unwrap()
             .iter()
             .find(|row| row["id"] == "git-operation-journal")
-            .expect("the journal row is in the report");
-        assert_eq!(row["passed"], true, "{row}");
+            .expect("the journal row is in the report")
+            .clone()
+    }
+
+    /// A pending chain whose writer is unknown to Identity and recorded no writer process: nothing can prove it
+    /// dead, so the journal row warns and names the owner's one command, and the doctor's exit is unaffected.
+    #[test]
+    fn doctor_warns_on_a_pending_git_chain_whose_writer_nothing_can_prove_dead() {
+        let row = journal_row("undecided-land", "forgotten-session", true);
+        assert_eq!(row["status"], "warn", "{row}");
         let message = row["message"].as_str().unwrap();
         for said in [
             "warning:",
@@ -6457,5 +6468,16 @@ mod pending_chain {
         ] {
             assert!(message.contains(said), "{said}: {message}");
         }
+    }
+
+    /// The same chain with its live writer record in place is a writer at work, not an incident.
+    #[test]
+    fn doctor_does_not_warn_on_a_pending_git_chain_whose_writer_process_is_alive() {
+        let row = journal_row("live-land", "working-session", false);
+        assert_eq!(row["status"], "ok", "{row}");
+        assert!(
+            !row["message"].as_str().unwrap().contains("warning:"),
+            "{row}"
+        );
     }
 }
