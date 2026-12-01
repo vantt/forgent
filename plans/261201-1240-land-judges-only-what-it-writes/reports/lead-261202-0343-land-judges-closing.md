@@ -89,3 +89,19 @@ every rule-unit land. After that the lead re-lands p03b and records the landed `
 
 Superseded worktrees: `261201-1240-land-judges-only-what-it-writes-p04` and `-p04b` (replaced by p04c; p04b's
 branch carries the config revert and must never land). Keep p03b and p04c until they land.
+
+## Close (2026-12-02)
+
+- Criterion 4: the supervisor ran `fgos git recover` (05:20), the owner approved adding `AGENTS.md` to
+  `land.regenerate.files` (main 4689095544) and the main checkout's `AGENTS.md`/`CLAUDE.md` edits were saved and
+  restored. Branch p03b, which changes only the rule unit `core/instructions/writes-to-main.md`, then landed through
+  `fgos land --branch` (c-28894-1796164785458, main 4eb0a41235). The land commit carries the regenerated
+  `.fgos/instructions/effective/rules.json` (sha256 6b5a5658a11a1bde07f55e266b2b9ba33db7441e9348aa741fcc1cfb00200877)
+  and the regenerated `AGENTS.md` block; both hold the new rule line. Nothing was landed by hand.
+- Criterion 5: `fgos release check` on the integrated tree at 4eb0a41235 (worktree p04d,
+  c-29620-1796165045831): `npm test` and `cargo test --workspace` green.
+- `node scripts/plan-contract-check.mjs --all`: 12 errors in 4 other plans, the same 12 the base commit's checker
+  (e69603f1d7) reports; no new failing plan.
+- Cleanup for the supervisor: worktrees p04 and p04b are superseded by p04c (landed), p04d holds no commits beyond
+  main. Debt: none on a criterion; backlog row p-z5swnbvzm2 (stale skip-worktree config.yaml on `--sync`) and the
+  dirty-worktree unit finding above stay open outside this plan.

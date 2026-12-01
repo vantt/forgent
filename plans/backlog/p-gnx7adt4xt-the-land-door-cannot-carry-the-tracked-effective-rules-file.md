@@ -1,7 +1,7 @@
 ---
 id: p-gnx7adt4xt
 title: "The land door refuses every branch that carries the tracked `.fgos/instructions/effective/rules.json`, so rule-unit phases land only by hand (git / write-scope, priority P1; source: lead of plan 261127-0151, 2026-11-28)"
-status: proposed
+status: done
 priority: P1
 area: write-scope
 created: 2026-11-28

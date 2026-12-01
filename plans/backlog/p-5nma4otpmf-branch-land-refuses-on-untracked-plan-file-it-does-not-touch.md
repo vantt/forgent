@@ -1,7 +1,7 @@
 ---
 id: p-5nma4otpmf
 title: "A branch land refuses main-checkout-dirty-overlap because of an untracked file in the plan directory of the main checkout, even when the branch does not touch that file (land, priority P2; source: head:supervisor-forgent from plan 261128-2236 closing report, 2026-11-29)"
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-29

@@ -1,7 +1,7 @@
 ---
 id: p-eldzmhlkl5
 title: "The land gate refuses any edit to a plan without the `contract: plan-v1` marker, while `--all` only warns (land gate, priority high; source: manual supervisor, 2026-11-24)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-24
