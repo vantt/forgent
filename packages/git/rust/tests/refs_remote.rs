@@ -1258,10 +1258,15 @@ fn a_transfer_settles_a_dead_writers_transfer_chain_on_its_destination_before_ad
     if let Err(error) = &result {
         assert_ne!(error.cause, "resource-recovery-required", "{error:?}");
     }
-    assert!(wal::Wal::open(&f.repo)
+    let chain = wal::Wal::open(&f.repo)
         .unwrap()
         .inspect("push-crash")
-        .unwrap()
-        .outcome()
-        .is_some());
+        .unwrap();
+    match chain.outcome() {
+        Some(wal::Outcome::Transfer { details, .. }) => assert!(
+            details.iter().any(|d| d == "recovered by other"),
+            "the settling writer reaches the transfer outcome: {details:?}"
+        ),
+        other => panic!("the dead writer's transfer chain is settled: {other:?}"),
+    }
 }

@@ -277,7 +277,7 @@ impl GitDriver {
                 value(self.recover_ref_operation(repo, held, authority, id)?)
             }
             OperationKind::RemoteFetch { .. } | OperationKind::RemotePush { .. } => {
-                value(self.recover_transfer(repo, held, authority.authority, id)?)
+                value(self.recover_transfer(repo, held, authority, id)?)
             }
             OperationKind::PublicationCas => value(
                 publication

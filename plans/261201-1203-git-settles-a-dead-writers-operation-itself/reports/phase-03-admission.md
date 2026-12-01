@@ -36,17 +36,17 @@
   `ref_admission_refuses_busy_and_does_not_settle_while_a_dead_writers_operation_lock_is_held`,
   `a_transfer_settles_a_dead_writers_transfer_chain_on_its_destination_before_admission`.
 - `tests/publication.rs`: the two publication tests from the earlier round, unchanged.
-- `cargo test -p fgos-git --no-fail-fast`: everything passes except `tests/pending_op_liveness.rs`
-  `a_live_writers_pending_operation_answers_busy_and_a_killed_one_recovery_required`. Its second half asserts that a
-  catch-up beside a killed writer's pending push refuses `resource-recovery-required`; that is the behaviour this
-  change retires (the catch-up now settles the dead writer's chain and is admitted). The live half stays valid.
+- `tests/pending_op_liveness.rs`
+  `a_live_writers_pending_operation_answers_busy_and_a_killed_ones_chain_is_settled_on_meet`: a catch-up beside a
+  live writer's pending push answers busy; once the writer is killed the catch-up settles its chain (the chain gets
+  an outcome) and is admitted.
+- `tests/scoped_commit_sync.rs`:
+  `a_scoped_commit_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_one` and
+  `a_sync_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_one`.
+- `recovery.rs` passes the full authority (recorder included) to `recover_transfer`; the transfer settle test in
+  `tests/refs_remote.rs` asserts `recovered by other` reaches the transfer outcome.
+- `cargo test -p fgos-git` (whole crate) passes; `cargo fmt --all --check` is clean.
 
-## Needs writes outside the scope
+## Notes
 
-- `packages/git/rust/tests/pending_op_liveness.rs`: change the killed-writer half to assert the catch-up settles the
-  chain (chain gets an outcome, no `resource-recovery-required`); the live half is unchanged.
-- `packages/git/rust/tests/scoped_commit_sync.rs`: one test each proving a scoped commit and a sync settle a dead
-  writer's chain on meet (owning file of those doors).
-- `packages/git/rust/src/recovery.rs` line ~280: pass `authority` instead of `authority.authority` to
-  `recover_transfer`, so the recorder reaches the transfer outcome.
-- `packages/git/rust/src/worktree.rs` line ~642: still calls the unsettled `admission`; it is correct as is.
+- `packages/git/rust/src/worktree.rs` still calls the unsettled `admission`; it is correct as is.
