@@ -1,6 +1,6 @@
 # Phase 1: Gate lane, one per machine
 
-Parked: no executor finishes a code:implement unit (gemini provider-limit on both accounts; the deepseek fallback via pi is stopped by output-limit, backlog p-3jtwwzchjl; event 00a205779a29e7f0). Partial work is kept uncommitted in worktree 261201-1157-one-release-gate-per-machine-and-no-leftover-checkouts-p01; lifts: supervisor
+Unparked by the supervisor (event 00a205779a29e7f0): claude, glm and openai are in the code:implement pool and bind. Rerun the unit with the soft preference `--provider claude` (different provider: gemini is at provider-limit on both accounts and the deepseek seat via pi hits backlog p-3jtwwzchjl); fall back to `--provider glm` if claude refuses on quota. Partial deepseek edits stay uncommitted in worktree 261201-1157-one-release-gate-per-machine-and-no-leftover-checkouts-p01: review them before building on them.
 
 Capability: `code:implement`. Wave 1, no dependencies. Decision: D1 of `ds-sk6z2kthec` (q-tsonah3u7m, answer A).
 
