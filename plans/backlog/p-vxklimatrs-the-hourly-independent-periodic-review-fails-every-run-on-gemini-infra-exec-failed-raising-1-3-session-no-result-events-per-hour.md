@@ -18,4 +18,4 @@ The periodic review completes on a working executor, or is disarmed while no exe
 
 # Notes
 
-Related: provider fallback (Step 3 of D4), queue size p-zhytdzq7x6.
+Related: executor failover to the next pool member p-ppvhyiiwsq, queue size p-zhytdzq7x6.
