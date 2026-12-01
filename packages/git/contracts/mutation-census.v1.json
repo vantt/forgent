@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "690f2f708a8c01f36a52b2b532c8102f0e2d253f2c473b644e7e7b6a8b492e20",
+  "payloadDigest": "c07ac04a670cad040c17c2f6d5379f97a9d418faa2bd9a361163dfe631f4bbc9",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -14,7 +14,7 @@
     ".agents/skills/_shared/friction-capture.md": "82d578e55d5ace64d08cc301e158286521d7014b02270a927717872e18b4fe51",
     ".agents/skills/_shared/head-mail.md": "02bd899668bb8f57f021bf165b7977372a19860b5dca20db974b1dbe2a31a5ae",
     ".agents/skills/_shared/owner-communication.md": "c3e547afef92b8986afb776f713738c00bbf64b540956a18fb1ece95ebb5a2b9",
-    ".agents/skills/_shared/plan-contract.md": "143923a68f44f003502cde1d9aaf89a0c1e7374a93566522c2ed5294a5c2a454",
+    ".agents/skills/_shared/plan-contract.md": "88e23c1aed39a8fffc7cfd1db7dff69de619d14108575f970fc81ccf946f0bb1",
     ".agents/skills/_shared/planning-capability-awareness.md": "692af65f42e8663fe1577f48f5170ff1a6e1d5e8ffc25cc5c75d0ab864fd34d4",
     ".agents/skills/_shared/write-door.md": "5d1405700fbe41baebe37c8b1998ab247a372b0cc08f31b1ecd7b8086faa5d01",
     ".agents/skills/distill/CREATION-LOG.md": "60afdb5c524fa528f6771c9d9a7d4e3ef2bdb1364ff6abf1bdd3210fb5c9d9d9",
@@ -245,7 +245,7 @@
     "core/skills/_shared/friction-capture.md": "00818dbeb569135c20b00396c1062ef236b2ce407320484a232f8a19e7b06f8d",
     "core/skills/_shared/head-mail.md": "44da9c85cd9e37d09dfb6785d5b6df6781fbed74b8654d96f3c118e9d1b6befc",
     "core/skills/_shared/owner-communication.md": "a0755a0de32af028744b1aed449640708eb29950ffe0c084a757c850386ac400",
-    "core/skills/_shared/plan-contract.md": "3f1774fe78ef7102bdfd876a0a1049f969d9deccb7a520cc1d78d9e88a79d1f8",
+    "core/skills/_shared/plan-contract.md": "23822a1d42f167caeeb63b350df1628d578d3bb51cd703af1284252ae05c7b10",
     "core/skills/_shared/planning-capability-awareness.md": "ce99c330fbfdf552d696184bad7c1f0733b0bff4baaa86036cf167657a4ed43a",
     "core/skills/_shared/write-door.md": "6acf69358c09e1345b1b61112bbe3dde6b9bcc64793c398cf2f2d704c976ce2d",
     "core/skills/distill/CREATION-LOG.md": "15a662efd1f47e8ba07be655d4f3397e45901f9666676584c264c43511943486",
@@ -1491,7 +1491,7 @@
     "scripts/merge-test-shards.mjs": "bd5868bb24fd51a042ddabca60d8a3d5bca12c33b4837e54fb19fbfe10001c77",
     "scripts/ort-static.mjs": "306426ce23822f5187c447fd07f30fc150181e7c1539b7f5a38d5d6645b0d4b2",
     "scripts/package-release-assets.mjs": "60efb629a7ebfe1143445557c55abfa4b3269286a0498754a28dddb662a70fd0",
-    "scripts/plan-contract-check.mjs": "bfd35c0f2f2d76810c6adf361a9b7b41cfeba33f427171f1c785536cd869b821",
+    "scripts/plan-contract-check.mjs": "c758fe1e0d37182ed34483f4ea0426e97fcb3d2b4de482997f9c41df3352b86a",
     "scripts/prepare-release.mjs": "9bfc454f0a5c90f4ad121c107fbe16f16d7e60a5f03e7c1b35641ce3bc561c69",
     "scripts/previous-release-tag.mjs": "d79809904f630061da723099f65817f18367462d1d9d64982426c58eb05d6a0f",
     "scripts/probe-storytelling-material.mjs": "b2991c1c14879193953d901e9122a9e511136a91907949643b7f1af008590df4",
@@ -4775,7 +4775,7 @@
     },
     {
       "path": "scripts/plan-contract-check.mjs",
-      "line": 276,
+      "line": 277,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

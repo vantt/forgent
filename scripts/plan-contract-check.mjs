@@ -4,10 +4,11 @@
 // YAML door (src/util/yaml.mjs) and never edits a plan. Cross-plan footprint
 // overlaps are warnings only; same-wave overlaps inside one plan remain errors.
 //
-//   node scripts/plan-contract-check.mjs --plan plans/<dir>... one or more plans; any error exits 1
-//   node scripts/plan-contract-check.mjs --all [--root plans] every plan; plans without the
-//                                                             `contract` marker are counted as
-//                                                             legacy (warning), marked plans fail hard
+//   node scripts/plan-contract-check.mjs --plan plans/<dir>... one or more plans; legacy plans warn on the
+//                                                             missing marker and fail only on a legacy or
+//                                                             missing status, marked plans fail hard
+//   node scripts/plan-contract-check.mjs --all [--root plans] every plan; same rule, plus summary and
+//                                                             cross-plan overlaps
 //
 // Exit codes: 0 clean, 1 contract error, 2 usage or unreadable input.
 import fs from 'node:fs';
@@ -538,6 +539,11 @@ function parseArgs(argv) {
   return { flags };
 }
 
+/** Errors that fail a plan in both `--all` and `--plan`: marked errors, or legacy status errors on a legacy plan. */
+function resultErrors(r) {
+  return r.legacy ? (r.legacyErrors ?? []) : r.errors;
+}
+
 export function main(argv, out = console.log) {
   const { flags, error } = parseArgs(argv);
   if (error) { out(`plan-contract-check: ${error}`); return 2; }
@@ -548,8 +554,11 @@ export function main(argv, out = console.log) {
       for (const p of plans) {
         const dir = path.resolve(p);
         const r = checkPlanDir(dir, { plansRoot: flags.root ? path.resolve(flags.root) : undefined });
-        const errors = r.legacy ? r.errors.map((e) => `legacy plan: ${e}`) : [...r.errors];
-        const warnings = [...(r.warnings ?? [])];
+        const errors = resultErrors(r);
+        const warnings = [
+          ...(r.warnings ?? []),
+          ...(r.legacy ? r.errors.map((e) => `legacy plan: ${e}`) : []),
+        ];
         // The checked plan is first, so each touching pair's shared entries belong to it.
         const others = r.legacy ? [] : activeOverlaps([r, ...siblings(dir, flags.root)]).filter(({ a }) => a === path.basename(dir));
         for (const { b, shared } of others) {
@@ -565,12 +574,12 @@ export function main(argv, out = console.log) {
     const { results, overlaps: clashes } = checkAll(path.resolve(flags.root ?? 'plans'));
     const legacy = results.filter((r) => r.legacy);
     const marked = results.filter((r) => !r.legacy);
-    const failing = marked.filter((r) => r.errors.length);
-    for (const r of failing) for (const e of r.errors) out(`ERROR ${path.basename(r.dir)}: ${e}`);
+    const failing = marked.filter((r) => resultErrors(r).length);
+    for (const r of failing) for (const e of resultErrors(r)) out(`ERROR ${path.basename(r.dir)}: ${e}`);
     for (const r of marked) for (const w of r.warnings ?? []) out(`WARN ${path.basename(r.dir)}: ${w}`);
     for (const { a, b, shared } of clashes) out(`WARN active plans ${a} and ${b} share ${shared.join(', ')}`);
-    const failingLegacy = legacy.filter((r) => r.legacyErrors?.length);
-    for (const r of failingLegacy) for (const e of r.legacyErrors) out(`ERROR ${path.basename(r.dir)}: ${e}`);
+    const failingLegacy = legacy.filter((r) => resultErrors(r).length);
+    for (const r of failingLegacy) for (const e of resultErrors(r)) out(`ERROR ${path.basename(r.dir)}: ${e}`);
     const byStatus = {};
     for (const r of legacy) {
       const s = r.meta?.status ? (resolveLegacyStatus(r.meta.status) ?? r.meta.status) : (r.unparseable ? 'unreadable' : 'missing');

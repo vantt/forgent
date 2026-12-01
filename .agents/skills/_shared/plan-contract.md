@@ -12,8 +12,8 @@ run the check.**
 not ship it. In the fgOS repo, run it:
 
 ```bash
-node scripts/plan-contract-check.mjs --plan plans/<dir>   # one plan, any error exits 1
-node scripts/plan-contract-check.mjs --all                # every plan; legacy plans are warned, not failed
+node scripts/plan-contract-check.mjs --plan plans/<dir>   # one plan; warns on a legacy plan, fails only a legacy/missing status or marked-plan error
+node scripts/plan-contract-check.mjs --all                # every plan; warns on legacy plans, fails only a legacy/missing status or marked-plan error
 ```
 
 In any other project, the planner applies the same rules by reading the plan: the required
@@ -39,7 +39,7 @@ the YAML door (`src/util/yaml.mjs`), never a private parser.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `contract` | `plan-v1` | marks the plan as under this contract; the check skips plans without it (legacy) |
+| `contract` | `plan-v1` | marks the plan as under this contract; both modes warn on plans without it (legacy) and fail only a legacy or missing status |
 | `title` | string | one line |
 | `status` | `draft` \| `ready` \| `running` \| `done` \| `withdrawn` | one vocabulary, below |
 | `priority` | `P0`..`P3` | |
@@ -64,7 +64,7 @@ phase back to `ready`.
 Legacy values map when a plan is migrated (add `contract: plan-v1` and rewrite the status):
 `pending`, `proposed` -> `draft` (or `ready` once it passes the check); `todo`, `approved` -> `ready`;
 `in-progress` -> `running`; `completed`, `complete`, `landed`, `done` -> `done`; `cancelled`, `archived` ->
-`withdrawn`; any other text (`partial`, `deferred`, a sentence) is decided by the owner. The check counts legacy plans by their mapped value and does not fail them.
+`withdrawn`; any other text (`partial`, `deferred`, a sentence) is decided by the owner. Both `--plan` and `--all` warn on a legacy plan (counting it by its mapped value in `--all`) and fail only a legacy or missing status.
 
 ## 3. Body of plan.md
 
@@ -162,8 +162,9 @@ The phase table has exactly these columns (order free):
   fgOS repo, the planner's stated reading check elsewhere.
 - `lead` is required with `running` (written in the same commit that sets `status: running`;
   the check fails if a `running` plan lacks it).
-- The land door runs the check on every landed plan (`node scripts/plan-contract-check.mjs`);
-  a plan that breaks the contract cannot land.
+- The land door runs the check on every landed plan (`node scripts/plan-contract-check.mjs --plan`);
+  a marked plan that breaks the contract cannot land, a legacy plan warns on the missing marker and fails
+  only a legacy or missing status, and a land that drops `contract: plan-v1` from a marked plan is refused.
 - Cross-plan footprint overlap: overlap with another `ready` or `running` plan is a warning
   naming the plan and paths, never an error, and conflicts are met at land; `blockedBy` is for
   a real ordering, never a workaround for a shared file.
