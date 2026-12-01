@@ -35,6 +35,7 @@ footprint:
   - packages/distribution/rust/tests/goldens/doctor-base-release.json
   - docs/platform/git/spec.md
   - changelog.d/261201-1203-git-settles-dead-writer.md
+  - packages/git/rust/src/land.rs
 lead: head:lead-forgent-261201-1203-git-se-cb6dc
 host: fg-server2-jdp2bv
 ---
@@ -147,7 +148,7 @@ come from the `process` component's one door. Identity keeps the session half of
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The WAL records the writer process; one proof](phase-01-writer-process-and-one-proof.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, packages/git/rust/tests/pending_op_liveness.rs | 1 | ready |
+| 1 | [The WAL records the writer process; one proof](phase-01-writer-process-and-one-proof.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, packages/git/rust/tests/pending_op_liveness.rs, `packages/git/rust/src/land.rs` | 1 | ready |
 | 2 | [Writer liveness is a LandPorts field](phase-02-landports-writer-liveness.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs | 1 | ready |
 | 3 | [Admission doors settle a proven-dead writer's chain](phase-03-admission-settles-on-meet.md) | 1 | packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/publication.rs, packages/git/rust/tests/refs_remote.rs | 2 | ready |
 | 4 | [Doctor pointer, spec, changelog](phase-04-doctor-spec-changelog.md) | 1, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/distribution/rust/tests/goldens/doctor-base-release.json, docs/platform/git/spec.md, changelog.d/261201-1203-git-settles-dead-writer.md | 3 | ready |
