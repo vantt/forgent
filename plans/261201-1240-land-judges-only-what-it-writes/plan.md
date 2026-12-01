@@ -120,8 +120,8 @@ here, reported, not asked (product-priority-order, priority 2).
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Branch land dirty scope is its own diff; the marker is kept](phase-01-land-dirty-scope-and-marker-guard.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | ready |
-| 2 | [Plan check warns on a legacy plan at the land gate](phase-02-plan-check-warns-on-legacy-plan.md) | - | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md | 1 | ready |
+| 1 | [Branch land dirty scope is its own diff; the marker is kept](phase-01-land-dirty-scope-and-marker-guard.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | done |
+| 2 | [Plan check warns on a legacy plan at the land gate](phase-02-plan-check-warns-on-legacy-plan.md) | - | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md | 1 | done |
 | 3 | [The land regenerates the effective rules file](phase-03-land-regenerates-effective-rules.md) | 1 | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, docs/platform/agent-context-engine/spec.md, plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml | 2 | ready |
 | 4 | [Specs, changelog and the full gate](phase-04-specs-changelog-and-gate.md) | 1, 2, 3 | docs/platform/supervision/spec.md, changelog.d/261201-1240-land-judges-only-what-it-writes.md, plans/261201-1240-land-judges-only-what-it-writes/reports/** | 3 | ready |
 
