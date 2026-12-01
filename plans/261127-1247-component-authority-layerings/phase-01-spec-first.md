@@ -1,7 +1,5 @@
 # Phase 1: Spec first
 
-Parked: branch `component-authority-layerings/p01b` (tip 06876dc2cb) is reviewed and ready to land; the land door refused `main-checkout-dirty-overlap` on an untracked backlog row in the main checkout that is not this plan's (ticket c-12713-1796121214033); lifts: supervisor (event ecf6bc7438422697).
-
 The component-authority spec states the layering model and the four owners, against CAS-D1..D26, before any code
 changes (hand-off constraint: "spec docs/platform/component-authority/spec.md cập nhật trước
 code"). It reuses branch `component-authority-layerings/p01` (123eaf5f07, reviewed against
