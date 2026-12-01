@@ -66,11 +66,6 @@ export function activeActivationId(projectRoot) {
   return typeof id === 'string' && id !== '' ? id : null;
 }
 
-/** The activation a head was started under (`activationId` of its placement record), or null when it recorded none. The read the keeper asks through the host. */
-export function headActivationId(projectRoot, persona, name) {
-  return readHeadPlacement(lineageDirOf(projectRoot, persona, name))?.activationId ?? null;
-}
-
 export function writeHeadPlacement(dir, record) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   replaceDurably(dir, PLACEMENT_FILE, `${JSON.stringify(record)}\n`, FILE_MODE);

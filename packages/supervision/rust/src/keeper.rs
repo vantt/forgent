@@ -385,6 +385,109 @@ pub fn sleep_orders(
     orders
 }
 
+/// The live heads the open keeper records name: a role need of an open record whose holder is live. The head
+/// rules run over every running head the caller lists; this is the part the records alone prove.
+pub fn record_heads(records: &[Input]) -> BTreeSet<String> {
+    let mut heads = BTreeSet::new();
+    for input in records {
+        let r = &input.record;
+        if r.outcome.is_some() || input.item_closed || input.actor != ActorState::Live {
+            continue;
+        }
+        if let Some(need) = r.needs.as_ref().filter(|n| n.kind == NeedKind::Role) {
+            if head_persona(&need.reference).is_some() {
+                heads.insert(need.reference.clone());
+            }
+        }
+    }
+    heads
+}
+
+/// One head on an old release to rotate: the role and the activation the rotation moves it onto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseOrder {
+    pub role: String,
+    pub activation: String,
+}
+
+/// Which activation a head runs and the door that rotates it. `ordered` is the activation the keeper last
+/// ordered this head onto; `rotate` records that order before it asks, so one head and one active activation
+/// never get a second order, even when the first failed or the successor records no activation.
+pub trait Releases {
+    fn active(&self) -> Option<String>;
+    fn started_on(&self, role: &str) -> Option<String>;
+    fn ordered(&self, role: &str) -> Option<String>;
+    fn rotate(&self, order: &ReleaseOrder) -> Result<(), String>;
+}
+
+/// Heads to rotate onto the active release: a live head whose recorded activation differs from the active
+/// one (a head that recorded none counts as different), idle on proof, and not already ordered onto it. A
+/// head mid-turn, or one whose idleness is unknown, gets none this tick. `skip` holds heads another rule
+/// already ended this tick.
+pub fn release_orders(
+    heads: &BTreeSet<String>,
+    skip: &BTreeSet<String>,
+    sleepers: &dyn Sleepers,
+    releases: &dyn Releases,
+) -> Vec<ReleaseOrder> {
+    let Some(active) = releases.active() else {
+        return Vec::new();
+    };
+    heads
+        .iter()
+        .filter(|role| !skip.contains(*role))
+        .filter(|role| releases.started_on(role).as_deref() != Some(active.as_str()))
+        .filter(|role| releases.ordered(role).as_deref() != Some(active.as_str()))
+        .filter(|role| sleepers.activity(role) == crate::wake::Activity::Idle)
+        .map(|role| ReleaseOrder {
+            role: role.clone(),
+            activation: active.clone(),
+        })
+        .collect()
+}
+
+/// Execute `release_orders`; a failed rotation never blocks another head.
+pub fn run_release_rotations(
+    heads: &BTreeSet<String>,
+    skip: &BTreeSet<String>,
+    sleepers: &dyn Sleepers,
+    releases: &dyn Releases,
+) -> Vec<(ReleaseOrder, Result<(), String>)> {
+    release_orders(heads, skip, sleepers, releases)
+        .into_iter()
+        .map(|order| {
+            let result = releases.rotate(&order);
+            (order, result)
+        })
+        .collect()
+}
+
+/// The login accounts of live heads and the door that keeps one account's login fresh in the store and in
+/// every live home of the account.
+pub trait Logins {
+    /// The account key a head's lease names, `None` when it holds no account login.
+    fn account_of(&self, role: &str) -> Option<String>;
+    fn refresh(&self, account: &str) -> Result<(), String>;
+}
+
+/// Refresh each account with a live head once, in key order; a failed refresh never blocks another account.
+pub fn refresh_logins(
+    heads: &BTreeSet<String>,
+    logins: &dyn Logins,
+) -> Vec<(String, Result<(), String>)> {
+    let accounts: BTreeSet<String> = heads
+        .iter()
+        .filter_map(|role| logins.account_of(role))
+        .collect();
+    accounts
+        .into_iter()
+        .map(|account| {
+            let result = logins.refresh(&account);
+            (account, result)
+        })
+        .collect()
+}
+
 /// Execute `sleep_orders`; a failed stop leaves the head for the next run and never blocks another.
 pub fn run_sleeps(
     records: &[Input],

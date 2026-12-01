@@ -291,6 +291,197 @@ fn an_idle_live_head_whose_records_all_wait_sleeps_until_the_earliest_wait_and_n
     assert_eq!(heads.slept.borrow().len(), 2);
 }
 
+#[derive(Default)]
+struct Releases {
+    active: Option<String>,
+    started: BTreeMap<String, String>,
+    ordered: RefCell<BTreeMap<String, String>>,
+    rotated: RefCell<Vec<keeper::ReleaseOrder>>,
+}
+impl keeper::Releases for Releases {
+    fn active(&self) -> Option<String> {
+        self.active.clone()
+    }
+    fn started_on(&self, role: &str) -> Option<String> {
+        self.started.get(role).cloned()
+    }
+    fn ordered(&self, role: &str) -> Option<String> {
+        self.ordered.borrow().get(role).cloned()
+    }
+    fn rotate(&self, order: &keeper::ReleaseOrder) -> Result<(), String> {
+        self.ordered
+            .borrow_mut()
+            .insert(order.role.clone(), order.activation.clone());
+        self.rotated.borrow_mut().push(order.clone());
+        Ok(())
+    }
+}
+
+fn live_head(role: &str) -> Input {
+    let mut head = waiting_head(role, "lead", json!({"kind": "time", "ref": "t"}));
+    head.record.waiting_on = None;
+    head
+}
+
+fn pairs(list: &[(&str, &str)]) -> BTreeMap<String, String> {
+    list.iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_head_on_an_old_release_is_rotated_once_when_idle_never_mid_turn_and_a_current_head_never() {
+    let records = [
+        live_head("head:lead-stale-idle"),
+        live_head("head:lead-stale-busy"),
+        live_head("head:lead-unrecorded"),
+        live_head("head:lead-current"),
+    ];
+    let heads = Heads {
+        activity: [
+            ("head:lead-stale-idle", Activity::Idle),
+            ("head:lead-stale-busy", Activity::Busy),
+            ("head:lead-unrecorded", Activity::Idle),
+            ("head:lead-current", Activity::Idle),
+        ]
+        .into_iter()
+        .map(|(r, a)| (r.to_owned(), a))
+        .collect(),
+        ..Heads::default()
+    };
+    let started = pairs(&[
+        ("head:lead-stale-idle", "act-a"),
+        ("head:lead-stale-busy", "act-a"),
+        ("head:lead-current", "act-b"),
+    ]);
+    let releases = Releases {
+        active: Some("act-b".into()),
+        started: started.clone(),
+        ..Releases::default()
+    };
+    let none = Default::default();
+    let running = keeper::record_heads(&records);
+    keeper::run_release_rotations(&running, &none, &heads, &releases);
+    let roles: Vec<String> = releases
+        .rotated
+        .borrow()
+        .iter()
+        .map(|o| o.role.clone())
+        .collect();
+    assert_eq!(roles, ["head:lead-stale-idle", "head:lead-unrecorded"]);
+    assert!(releases
+        .rotated
+        .borrow()
+        .iter()
+        .all(|o| o.activation == "act-b"));
+    // The same head and activation are never ordered twice, though the records still show the old start.
+    keeper::run_release_rotations(&running, &none, &heads, &releases);
+    assert_eq!(releases.rotated.borrow().len(), 2);
+    // A new active activation is a new order for the same head.
+    let next = Releases {
+        active: Some("act-c".into()),
+        started: started.clone(),
+        ordered: releases.ordered.clone(),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&keeper::record_heads(&records), &none, &heads, &next);
+    assert!(next
+        .rotated
+        .borrow()
+        .iter()
+        .any(|o| o.role == "head:lead-stale-idle" && o.activation == "act-c"));
+    // A head another rule ended this tick, or a project with no active activation, gets none.
+    let skip = ["head:lead-stale-idle".to_owned()].into();
+    let fresh = Releases {
+        active: Some("act-b".into()),
+        started: started.clone(),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&keeper::record_heads(&records), &skip, &heads, &fresh);
+    assert!(fresh
+        .rotated
+        .borrow()
+        .iter()
+        .all(|o| o.role != "head:lead-stale-idle"));
+    let unreadable = Releases {
+        started,
+        ..Releases::default()
+    };
+    assert!(
+        keeper::release_orders(&keeper::record_heads(&records), &none, &heads, &unreadable)
+            .is_empty()
+    );
+}
+
+struct Logins {
+    accounts: BTreeMap<String, String>,
+    refreshed: RefCell<Vec<String>>,
+}
+impl keeper::Logins for Logins {
+    fn account_of(&self, role: &str) -> Option<String> {
+        self.accounts.get(role).cloned()
+    }
+    fn refresh(&self, account: &str) -> Result<(), String> {
+        self.refreshed.borrow_mut().push(account.to_owned());
+        if account == "claude/bad" {
+            Err("failed".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn each_account_with_a_live_head_is_refreshed_once_and_a_failed_account_blocks_no_other() {
+    let mut dead = live_head("head:lead-dead");
+    dead.actor = ActorState::NotLive;
+    let records = [
+        live_head("head:lead-a1"),
+        live_head("head:lead-a2"),
+        live_head("head:lead-b"),
+        live_head("head:lead-bad"),
+        live_head("head:lead-none"),
+        dead,
+    ];
+    let logins = Logins {
+        accounts: pairs(&[
+            ("head:lead-a1", "claude/a"),
+            ("head:lead-a2", "claude/a"),
+            ("head:lead-b", "claude/b"),
+            ("head:lead-bad", "claude/bad"),
+            ("head:lead-dead", "claude/gone"),
+        ]),
+        refreshed: RefCell::new(Vec::new()),
+    };
+    let results = keeper::refresh_logins(&keeper::record_heads(&records), &logins);
+    assert_eq!(
+        *logins.refreshed.borrow(),
+        ["claude/a", "claude/b", "claude/bad"]
+    );
+    assert_eq!(results.iter().filter(|(_, r)| r.is_err()).count(), 1);
+}
+
+#[test]
+fn a_running_head_no_keeper_record_names_is_still_rotated_and_refreshed() {
+    let running: std::collections::BTreeSet<String> = ["head:secretary-miu".to_owned()].into();
+    let heads = Heads {
+        activity: [("head:secretary-miu".to_owned(), Activity::Idle)].into(),
+        ..Heads::default()
+    };
+    let releases = Releases {
+        active: Some("act-b".into()),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&running, &Default::default(), &heads, &releases);
+    assert_eq!(releases.rotated.borrow().len(), 1);
+    let logins = Logins {
+        accounts: pairs(&[("head:secretary-miu", "claude/a")]),
+        refreshed: RefCell::new(Vec::new()),
+    };
+    keeper::refresh_logins(&running, &logins);
+    assert_eq!(*logins.refreshed.borrow(), ["claude/a"]);
+}
+
 #[test]
 fn an_actionable_record_without_needs_requires_judgement() {
     // New rule: a domain must supply the need; the keeper never invents a player.

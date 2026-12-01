@@ -2780,12 +2780,13 @@ export const COMMAND_REGISTRY = [
         examples: ['fgos session start secretary --name miu', 'fgos session start shaper --name <slug>', 'fgos session start shaper --name <slug> --for-question <id>'],
       },
       rotate: {
-        description: 'Ask for the rotation of a live head (reason manual); returns at once while a detached executor starts the successor and moves the role after it answered.',
+        description: 'Ask for the rotation of a live head (reason manual unless --reason says otherwise); returns at once while a detached executor starts the successor and moves the role after it answered.',
         parameters: {
           type: 'object',
           properties: {
             persona: { type: 'string', description: 'Positional: the agent persona of the head.' },
             name: { type: 'string', description: 'The name of the head.' },
+            reason: { type: 'string', description: 'Why the head is rotated; one of the rotation reasons (the keeper orders `release` for a head on an old release). Default manual.' },
           },
           positional: ['persona'],
           required: ['persona', 'name'],
