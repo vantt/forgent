@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "One verification and eval engine: declared check contracts, a verify door that runs typed checks, and an eval mode of case x k trials with results on record v2"
 description: "Execution gains a fixed set of checker kinds and runs a declared list of checks with four-state verdicts and evidence (item.verify becomes one command check); Workflow runs a frozen suite of cases x k clean trials through fgos run under a quota ceiling; Observe keeps check and trial results as record v2 kinds (the eval journal moves onto them) and answers pass^k, pass@k and tokens per verified success through named definitions; lead and validating treat a deterministic hard-gate case below its declared pass^k as a blocking finding."
-status: running
+status: draft
 priority: P2
 blockedBy: []
 base: fafbb5cecc0a9596efa1874d427da8db050f5831
@@ -81,6 +81,8 @@ host: fg-server2-jdp2bv
 ---
 
 # One verification and eval engine
+
+Parked: parked by owner order: stabilization first, at most two plans; next step in [park-note.md](park-note.md).
 
 Answers the settled discussion `ds-ydthwymix3` (VE-D1..VE-D9; owner answers A on q-sg7zamcu7f, q-q6mbuw7qgb,
 q-mwswnxqfrq, relayed in chat and recorded in the discussion §1/§5). The discussion fixed the shape (§6.2, §6.4) and
