@@ -18,4 +18,4 @@ A settled discussion maps each of the nine components to an existing layer or ti
 
 # Notes
 
-Source: owner via Miu, 2026-12-01, answer B (row only, no shaper yet). Needs a shaper discussion before any plan. Runs after Step 1b and the component-authority lane in plans/standing-orders.md. Under RUL104 the owner chooses before anything new is added. Related: p-esa3lau6kd, p-2lb5zjj7wq.
+Source: owner via Miu, 2026-12-01, answer B (row only, no shaper yet). Needs a shaper discussion before any plan. Runs after Step 1b and the component-authority lane in plans/standing-orders.md. Under RUL104 (better, not bigger) the owner chooses before anything new is added. Related: p-esa3lau6kd, p-2lb5zjj7wq.
