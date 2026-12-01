@@ -46,7 +46,11 @@ pub struct LayeringValue {
     pub aliases: Vec<String>,
     #[serde(default, rename = "sameAs", skip_serializing_if = "Vec::is_empty")]
     pub same_as: Vec<String>,
-    #[serde(default, rename = "distinctFrom", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        rename = "distinctFrom",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub distinct_from: Vec<String>,
 }
 
@@ -257,9 +261,7 @@ pub fn refuse_old_component_fields(value: &serde_json::Value) -> Option<String> 
     let map = value.as_object()?;
     for (old, new) in [("layer", "hexagon"), ("tier", "stack"), ("source", "paths")] {
         if map.contains_key(old) {
-            return Some(format!(
-                "retired component field \"{old}\"; use \"{new}\""
-            ));
+            return Some(format!("retired component field \"{old}\"; use \"{new}\""));
         }
     }
     if let Some(exceptions) = map.get("exceptions").and_then(|v| v.as_array()) {
@@ -267,9 +269,7 @@ pub fn refuse_old_component_fields(value: &serde_json::Value) -> Option<String> 
             if let Some(exc_map) = exc.as_object() {
                 for (old, new) in [("layer", "hexagon"), ("tier", "stack")] {
                     if exc_map.contains_key(old) {
-                        return Some(format!(
-                            "retired exception field \"{old}\"; use \"{new}\""
-                        ));
+                        return Some(format!("retired exception field \"{old}\"; use \"{new}\""));
                     }
                 }
             }
@@ -557,11 +557,26 @@ allowed:
         valid_model(&dir);
         let model = Model::load_dir(&dir).unwrap();
         assert_eq!(model.components.len(), 1);
-        assert_eq!(model.components[0].layerings.get("hexagon").map(String::as_str), Some("kernel"));
-        assert_eq!(model.components[0].layerings.get("stack").map(String::as_str), Some("T0-native"));
+        assert_eq!(
+            model.components[0]
+                .layerings
+                .get("hexagon")
+                .map(String::as_str),
+            Some("kernel")
+        );
+        assert_eq!(
+            model.components[0]
+                .layerings
+                .get("stack")
+                .map(String::as_str),
+            Some("T0-native")
+        );
         let exception = &model.components[0].exceptions[0];
         assert_eq!(exception.path, "src/a.mjs");
-        assert_eq!(exception.layerings.get("stack").map(String::as_str), Some("T2-workspace"));
+        assert_eq!(
+            exception.layerings.get("stack").map(String::as_str),
+            Some("T2-workspace")
+        );
         assert_eq!(exception.reason, "moves down later");
         assert_eq!(model.doors[0].slug, "one");
         let _ = fs::remove_dir_all(&dir);

@@ -569,17 +569,10 @@ fn list_planned(
 }
 
 fn ordered_component(row: &serde_json::Value, layers: &Layers) -> Value {
-    let mut keys: Vec<String> = vec![
-        "id",
-        "canonical",
-        "aliases",
-        "meaning",
-        "summary",
-        "parent",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect();
+    let mut keys: Vec<String> = vec!["id", "canonical", "aliases", "meaning", "summary", "parent"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     for layering in layers.declared_layerings() {
         keys.push(layering.id.clone());
     }

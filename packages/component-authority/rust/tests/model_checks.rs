@@ -262,7 +262,11 @@ fn layers_declare_the_four_layerings_and_coverage_the_model_uses() {
             "{} must have more than one question",
             layering.id
         );
-        assert!(!layering.meaning.is_empty(), "{} empty meaning", layering.id);
+        assert!(
+            !layering.meaning.is_empty(),
+            "{} empty meaning",
+            layering.id
+        );
         assert!(
             !layering.granularity.is_empty(),
             "{} empty granularity",
@@ -904,8 +908,14 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
         "exception layering values are a string map keyed by any layering id"
     );
     for field in ["hexagon", "stack", "orchestration-ring"] {
-        assert!(component.get(field).is_none(), "component.{field} is not named by hand");
-        assert!(exception["properties"].get(field).is_none(), "exception.{field} is not named by hand");
+        assert!(
+            component.get(field).is_none(),
+            "component.{field} is not named by hand"
+        );
+        assert!(
+            exception["properties"].get(field).is_none(),
+            "exception.{field} is not named by hand"
+        );
     }
     assert_eq!(
         string_set(&component["status"]["enum"]),
