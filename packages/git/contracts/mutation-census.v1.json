@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "1f8443df901efbeabcc4a52afc8e126f437b7c332a1b505a3fc3ffd101126b46",
+  "payloadDigest": "3ea6bcfeec1464764e226ceee382a3f266b5ed22c0370154571224af33125999",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -210,7 +210,7 @@
     "apps/fgos/tests/context_engine.rs": "d16462021b544c194ca070a3af2ad0a03cfeafda36fc63a70bd1ed9170197aa0",
     "apps/fgos/tests/doc_locate.rs": "96f6b44203e68a196cddac862580f335317265d316b111625c9736e8dbdeacc1",
     "apps/fgos/tests/driving_definitions.rs": "fa31e9456150a2e8038d54916be5b2373b434cb3521a2d97afb02219815c20a5",
-    "apps/fgos/tests/git_recover_confirm_dead.rs": "3d97c12db2de765e016147dcc10b82f845daf95173ca2cac3b91f1f91e1f0b27",
+    "apps/fgos/tests/git_recover_confirm_dead.rs": "818a50bacb3cac4ec0c27e027323681c21fa944706433772808bba2fc65dacc1",
     "apps/fgos/tests/internal_lock_routes.rs": "e8516f4876c8263b1baa1f997bcfbb01715e69d740aa508fd01a0d481fee309e",
     "apps/fgos/tests/mailbox_routes.rs": "049b4bb1e927bb76d9f861fea619406728abd235340b495a43386d53f17475d2",
     "apps/fgos/tests/mailbox_sync_child.rs": "047e70662085d6f91fa786c9000eb494711f610d37cd63a24f29dc884116763d",
@@ -2656,14 +2656,14 @@
     },
     {
       "path": "apps/fgos/tests/git_recover_confirm_dead.rs",
-      "line": 109,
+      "line": 114,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/git_recover_confirm_dead.rs",
-      "line": 233,
+      "line": 241,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

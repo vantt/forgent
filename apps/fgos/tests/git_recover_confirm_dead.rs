@@ -70,7 +70,7 @@ fn interrupt_scoped_commit_as(f: &Fixture, id: &str, writer: &str) {
 /// `fgos git recover --json <extra>` as the writer `OWN_WRITER`; the answer's JSON and exit code.
 struct Answer {
     json: Value,
-    /// Everything the call printed, a refusal's text included.
+    /// Everything the call printed (stdout and stderr), a refusal's text included.
     text: String,
     code: i32,
 }
@@ -92,9 +92,11 @@ fn as_own_writer<'a>(command: &'a mut Command, f: &Fixture) -> &'a mut Command {
         .stdin(Stdio::null())
 }
 
-fn parse(output: &[u8], code: i32) -> Answer {
-    let text = String::from_utf8_lossy(output).into_owned();
-    let json = serde_json::from_str(text.trim()).unwrap_or(Value::Null);
+fn parse(stdout: &[u8], stderr: &[u8], code: i32) -> Answer {
+    let stdout = String::from_utf8_lossy(stdout).into_owned();
+    let stderr = String::from_utf8_lossy(stderr).into_owned();
+    let json = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
+    let text = format!("stdout:\n{stdout}\nstderr:\n{stderr}");
     Answer { json, text, code }
 }
 
@@ -102,10 +104,13 @@ fn parse(output: &[u8], code: i32) -> Answer {
 /// re-parented away from this test's own ancestors, which may themselves be an agent CLI.
 fn recover_as_owner(f: &Fixture, extra: &[&str]) -> Answer {
     let out = f.temp.join("owner.out");
+    let err = f.temp.join("owner.err");
     let rc = f.temp.join("owner.rc");
+    let _ = fs::remove_file(&out);
+    let _ = fs::remove_file(&err);
     let _ = fs::remove_file(&rc);
     let script =
-        r#"( sleep 1; "$@" > "$OUT" 2>&1; echo $? > "$RC" ) < /dev/null > /dev/null 2>&1 &"#;
+        r#"( sleep 1; "$@" > "$OUT" 2> "$ERR"; echo $? > "$RC" ) < /dev/null > /dev/null 2>&1 &"#;
     let mut shell = Command::new("sh");
     as_own_writer(&mut shell, f)
         .arg("-c")
@@ -115,6 +120,7 @@ fn recover_as_owner(f: &Fixture, extra: &[&str]) -> Answer {
         .args(["git", "recover", "--json"])
         .args(extra)
         .env("OUT", &out)
+        .env("ERR", &err)
         .env("RC", &rc);
     assert!(shell.status().unwrap().success());
     let until = Instant::now() + Duration::from_secs(60);
@@ -123,7 +129,7 @@ fn recover_as_owner(f: &Fixture, extra: &[&str]) -> Answer {
         std::thread::sleep(Duration::from_millis(100));
     }
     let code = fs::read_to_string(&rc).unwrap().trim().parse().unwrap();
-    parse(&fs::read(&out).unwrap(), code)
+    parse(&fs::read(&out).unwrap(), &fs::read(&err).unwrap(), code)
 }
 
 /// The call from under a process the kernel names `claude`: a copy of the shell, which runs fgos as its child.
@@ -153,8 +159,7 @@ fn recover_under_agent(f: &Fixture, extra: &[&str]) -> Answer {
             other => break other.unwrap(),
         }
     };
-    let printed = [out.stdout, out.stderr].concat();
-    parse(&printed, out.status.code().unwrap_or(-1))
+    parse(&out.stdout, &out.stderr, out.status.code().unwrap_or(-1))
 }
 
 fn kept_ids(answer: &Answer) -> Vec<String> {
@@ -179,10 +184,13 @@ fn the_owner_naming_a_writer_dead_settles_what_plain_recover_keeps() {
     let confirmed = recover_as_owner(&f, &[CONFIRM, DEAD_WRITER]);
     assert_eq!(confirmed.code, 0, "{}", confirmed.text);
     assert!(kept_ids(&confirmed).is_empty(), "{}", confirmed.text);
-    let message = confirmed.json["data"]["message"].as_str().unwrap();
+    let message = confirmed.json["data"]["message"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing data.message:\n{}", confirmed.text));
     assert!(
         message.contains(DEAD_WRITER) && message.contains(OWN_WRITER),
-        "{message}"
+        "{message}\n{}",
+        confirmed.text
     );
 }
 
@@ -387,22 +395,54 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
     }
 
     let reap = &recovered.json["data"]["releaseCheckouts"];
-    let removed_arr = reap["removedCheckouts"].as_array().unwrap();
-    assert_eq!(removed_arr.len(), 2, "{reap}");
-    let settled_arr = reap["settledTickets"].as_array().unwrap();
-    assert_eq!(settled_arr.len(), 2, "{reap}");
-    let unreadable_arr = reap["unreadableTickets"].as_array().unwrap();
-    assert_eq!(unreadable_arr.len(), 1, "{reap}");
-    let ambiguous_arr = reap["ambiguousTickets"].as_array().unwrap();
-    assert_eq!(ambiguous_arr.len(), 1, "{reap}");
-    assert!(reap["errors"].as_array().unwrap().is_empty(), "{reap}");
-    let message = recovered.json["data"]["message"].as_str().unwrap();
+    let removed_arr = reap["removedCheckouts"].as_array().unwrap_or_else(|| {
+        panic!(
+            "missing data.releaseCheckouts.removedCheckouts:\n{}",
+            recovered.text
+        )
+    });
+    assert_eq!(removed_arr.len(), 2, "{reap}\n{}", recovered.text);
+    let settled_arr = reap["settledTickets"].as_array().unwrap_or_else(|| {
+        panic!(
+            "missing data.releaseCheckouts.settledTickets:\n{}",
+            recovered.text
+        )
+    });
+    assert_eq!(settled_arr.len(), 2, "{reap}\n{}", recovered.text);
+    let unreadable_arr = reap["unreadableTickets"].as_array().unwrap_or_else(|| {
+        panic!(
+            "missing data.releaseCheckouts.unreadableTickets:\n{}",
+            recovered.text
+        )
+    });
+    assert_eq!(unreadable_arr.len(), 1, "{reap}\n{}", recovered.text);
+    let ambiguous_arr = reap["ambiguousTickets"].as_array().unwrap_or_else(|| {
+        panic!(
+            "missing data.releaseCheckouts.ambiguousTickets:\n{}",
+            recovered.text
+        )
+    });
+    assert_eq!(ambiguous_arr.len(), 1, "{reap}\n{}", recovered.text);
+    assert!(
+        reap["errors"]
+            .as_array()
+            .unwrap_or_else(|| {
+                panic!("missing data.releaseCheckouts.errors:\n{}", recovered.text)
+            })
+            .is_empty(),
+        "{reap}\n{}",
+        recovered.text
+    );
+    let message = recovered.json["data"]["message"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing data.message:\n{}", recovered.text));
     assert!(
         message.contains("removed leftover release checkouts")
             && message.contains("settled dead release tickets")
             && message.contains("unreadable tickets")
             && message.contains("ambiguous tickets"),
-        "{message}"
+        "{message}\n{}",
+        recovered.text
     );
 
     let _ = live_child.kill();
