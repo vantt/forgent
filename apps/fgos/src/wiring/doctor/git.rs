@@ -8,7 +8,9 @@ use crate::wiring::git_incidents::describe_operation_error as describe;
 use crate::wiring::git_incidents::writer_is_dead;
 use fgos_config::event_store::EventStoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
-use fgos_git::incidents::{read_git_status, FactError, GitStatus, JournalFacts, Part};
+use fgos_git::incidents::{
+    read_git_status, writer_proven_dead, FactError, GitStatus, JournalFacts, Part,
+};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
 use fgos_git::{granted_fetch_mappings, GitDriver, RepositoryConfig, ResolveRepo};
 use serde_json::{json, Value};
@@ -341,7 +343,7 @@ fn undecided_pending_writers(run: &Run, facts: &RepositoryFacts) -> Vec<(String,
         .filter_map(|operation| {
             let id = operation.operation_id.as_str()?;
             let writer = operation.writer.as_str()?;
-            let decided = identity_dead(writer) || fgos_git::wal::writer_process_dead(common, id);
+            let decided = writer_proven_dead(common, id, writer, &identity_dead);
             (!decided).then(|| (id.to_owned(), writer.to_owned()))
         })
         .collect()

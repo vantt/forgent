@@ -6407,3 +6407,55 @@ fn on_windows_run_is_handed_to_the_legacy_payload() {
     assert_eq!(record["operation_id"], "cli.legacy.run");
     assert_eq!(record["provider_id"], "legacy-node");
 }
+
+/// The Git fixture of the Git crate's land tests, for the one doctor case that needs a pending chain.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod pending_chain {
+    #![allow(dead_code)] // the shared fixture serves other test files too
+    include!("../../../packages/git/rust/tests/support/land.rs");
+
+    /// A pending chain whose writer is unknown to Identity and recorded no writer process: nothing can prove it
+    /// dead, so the journal row warns and names the owner's one command, and the doctor's exit is unaffected.
+    #[test]
+    fn doctor_warns_on_a_pending_git_chain_whose_writer_nothing_can_prove_dead() {
+        let f = Fixture::new();
+        let session = f
+            .driver
+            .prepare_land(
+                &f.repo,
+                vec![],
+                &f.request,
+                "forgotten-session",
+                "undecided-land",
+                &wal::OsFileSystem,
+                0,
+            )
+            .unwrap();
+        drop(session);
+        let state = f.temp.join("state");
+        let output = super::doctor_in(
+            &f.main,
+            &super::path_without_node(),
+            &["--json"],
+            &[("FGOS_STATE_ROOT", state.to_str().unwrap())],
+        );
+        assert_eq!(output.status.code(), Some(0));
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let row = envelope["data"]["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "git-operation-journal")
+            .expect("the journal row is in the report");
+        assert_eq!(row["passed"], true, "{row}");
+        let message = row["message"].as_str().unwrap();
+        for said in [
+            "warning:",
+            "undecided-land",
+            "forgotten-session",
+            "fgos git recover --confirm-writer-dead forgotten-session",
+        ] {
+            assert!(message.contains(said), "{said}: {message}");
+        }
+    }
+}

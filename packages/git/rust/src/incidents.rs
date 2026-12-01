@@ -575,7 +575,7 @@ pub(crate) struct ChainSettle {
 /// changed, other boot). An `Alive` or `Unknown` judgement, a chain with no recorded facts, and a chain that has
 /// an outcome are never process proof. Every settle path of a pending chain (`recover`, a land's catch-up) takes
 /// its `writer_is_dead` from here; the release of a finished (retained) Land uses the Identity proof alone.
-pub(crate) fn writer_proven_dead(
+pub fn writer_proven_dead(
     common: &Path,
     id: &str,
     writer: &str,
