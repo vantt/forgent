@@ -720,7 +720,7 @@ fn dead_writer_child_begins_a_land_and_waits() {
 }
 
 /// A publish whose land meets the pending chain of a writer killed mid-land settles that chain through Identity's
-/// proof (a bare process id judged gone by the OS), then publishes, with no privileged verb.
+/// proof (the killed writer's Identity session row, judged dead), then publishes, with no privileged verb.
 fn a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(scene: &Scene) {
     git(&scene.project, &["checkout", "-qb", "left"]);
     fs::write(scene.project.join("left.md"), "left\n").unwrap();
