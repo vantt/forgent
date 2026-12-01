@@ -110,14 +110,50 @@
       stack: T0-native
       reason: "the CLI's argv parser; it has no dependency, so it sits at the native tier with the kernel"
     - path: src/cli/verb-exit.mjs
-      hexagon: infra
-      reason: "the exit code a verb's own result asks for; it reads Execution's outcome table through the native execution door, so it reaches an infra adapter; host-surface mixes roles here and is not split: a backlog row is opened at the plan's close"
+      hexagon: use-case
+      reason: "the exit code a verb's own result asks for, read from Execution's outcome table; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/events/
       hexagon: use-case
       reason: "the events verbs sequence event-store reads and rebuilds for the CLI, so they are use cases rather than entry points"
     - path: src/verbs/events/context.mjs
-      hexagon: infra
-      reason: "builds the events verbs' context from the event-store facts, config and prepared store, so it reaches the event-store adapter directly; host-surface mixes roles here and is not split: a backlog row is opened at the plan's close"
+      hexagon: use-case
+      reason: "builds the events verbs' context from the event-store facts, config and prepared store; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/approve.mjs
+      hexagon: use-case
+      reason: "the merge approve verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/catchup.mjs
+      hexagon: use-case
+      reason: "the merge catchup verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/iron-law-level.mjs
+      hexagon: use-case
+      reason: "the merge iron-law level judgement; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/merge.mjs
+      hexagon: use-case
+      reason: "the merge verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/promote-to-component.mjs
+      hexagon: use-case
+      reason: "the merge promote-to-component verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/reject.mjs
+      hexagon: use-case
+      reason: "the merge reject verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/review.mjs
+      hexagon: use-case
+      reason: "the merge review verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/merge/sync-root.mjs
+      hexagon: use-case
+      reason: "the merge sync-root verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/state/edit.mjs
+      hexagon: use-case
+      reason: "the state edit verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/state/move.mjs
+      hexagon: use-case
+      reason: "the state move verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/state/read.mjs
+      hexagon: use-case
+      reason: "the state read verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+    - path: src/verbs/state/step.mjs
+      hexagon: use-case
+      reason: "the state step verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -154,9 +190,6 @@
     - path: packages/config/rust/src/lib.rs
       stack: T2-workspace
       reason: "the config crate root calls the git crate for its host provider, which is a workspace-tier capability, so its stack is T2-workspace; config mixes roles here and is not split: a backlog row is opened at the plan's close"
-    - path: src/config/facade.mjs
-      hexagon: infra
-      reason: "the Node facade over the native config namespace: the one module that reads or writes a config file from Node, each function one door call plus marshalling, so it is an infra adapter"
   owns:
     - "configuration files, schemas, and effective config snapshot"
     - config facade src/config/facade.mjs
@@ -235,15 +268,6 @@
     - path: src/event-store/index.mjs
       hexagon: infra
       reason: re-exports native.mjs event-store adapter for JS callers
-    - path: src/event-store/config.mjs
-      hexagon: infra
-      reason: "reads and validates the Event Store config section through the config facade, which calls the native config namespace, so it reaches an infra adapter"
-    - path: src/event-store/consumers.mjs
-      hexagon: infra
-      reason: "loads the consumer registry data from files under the payload root, so it reads the filesystem directly"
-    - path: src/event-store/seal-coalescing.mjs
-      hexagon: infra
-      reason: "seal policy of a writer: records pending seals and hands them to one short detached child process, so it spawns processes directly"
   owns:
     - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
@@ -302,8 +326,8 @@
     - packages/holder-lock/
   exceptions:
     - path: src/holder-lock/hot-guard.mjs
-      hexagon: infra
-      reason: "shared critical-section depth and child-process guard; it wraps the child_process module to stop spawns inside a critical section, so it reaches the process adapter"
+      hexagon: kernel
+      reason: "shared critical-section depth and child-process guard that stops spawns inside a critical section; the value is held at kernel for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
   owns:
     - kernel locks and lock scopes
     - main checkout mutex
@@ -341,9 +365,6 @@
     - path: packages/identity/rust/src/lib.rs
       stack: T2-workspace
       reason: "the identity crate root builds the directory feature on the git crate, which is a workspace-tier capability, so its stack is T2-workspace; identity mixes roles here and is not split: a backlog row is opened at the plan's close"
-    - path: src/identity/directory-store.mjs
-      hexagon: infra
-      reason: "the identity consumer of the Event Store: the shared directory of other machines' sessions, read and cached on disk; its fold and signature check belong to the Rust crate, so this file is the filesystem and event-store adapter"
   owns:
     - writer identity minting and verification
     - machine and project id minting
@@ -495,8 +516,8 @@
       orchestration-ring: launcher
       reason: "the use case behind a head session's start; it starts one chosen head session, so it stands at launcher and the execution tier; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
     - path: src/session-host/head-grants.mjs
-      hexagon: infra
-      reason: "the cage size of a head session's role: what it may write and which machine doors it binds; it binds those doors through the native door, so it reaches an infra adapter; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
+      hexagon: kernel
+      reason: "the cage size of a head session's role: what it may write and which machine doors it binds; the value is held at kernel for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/session-host/head-request.mjs
       hexagon: use-case
       stack: T5-execution
@@ -549,8 +570,8 @@
       hexagon: use-case
       reason: "the workflow propose verb: turns a plan's slices into one proposal for the owner to approve, an application sequence over the workflow doors"
     - path: src/workflow/admission-peer.mjs
-      hexagon: infra
-      reason: "serves the Workflow's case admission port to a native unit run through the native execution door and the process streams, so it reaches infra adapters; workflow mixes roles here and is not split: a backlog row is opened at the plan's close"
+      hexagon: use-case
+      reason: "serves the Workflow's case admission port to a native unit run through the native execution door and the process streams; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/workflow/case-start.mjs
       hexagon: use-case
       reason: "how a Workflow case begins: the start sources, the opening events and the detached spawn, an application sequence"
@@ -843,27 +864,6 @@
     - path: src/util/start-context.mjs
       hexagon: infra
       reason: "a client of the host binary's start-context door, through host-bin"
-    - path: src/util/capped-jsonl-log.mjs
-      hexagon: infra
-      reason: "appends to a size-capped JSONL log through temp files on disk, so it reaches the filesystem adapter"
-    - path: src/util/host-bin-path.mjs
-      hexagon: infra
-      reason: "resolves the active host binary path by reading the filesystem"
-    - path: src/util/identity-mint.mjs
-      hexagon: infra
-      reason: "mints identities through the session-identity door and reads files, so it reaches infra adapters"
-    - path: src/util/payload-root.mjs
-      hexagon: infra
-      reason: "locates the running payload's root by reading the filesystem"
-    - path: src/util/refuse-symlink.mjs
-      hexagon: infra
-      reason: "refuses a path that is a symlink by inspecting it with the filesystem"
-    - path: src/util/session-identity.mjs
-      hexagon: infra
-      reason: "resolves the writer identity through the native door, so it reaches an infra adapter"
-    - path: src/util/spawn-detached-fgos.mjs
-      hexagon: infra
-      reason: "spawns a detached fgos child process, so it reaches the process adapter"
   owns:
     - pure foundation utilities
     - common path and text helpers
@@ -991,8 +991,7 @@
       reason: "reads capability configuration; it plays no orchestration role, so it sits at none and every ring may call it"
     - path: src/runner/stray-writes.mjs
       stack: T2-workspace
-      hexagon: infra
-      reason: "collects evidence of work done outside the workspace a dispatch handed its worker; it inspects the filesystem and git directly, so it is infra at the workspace tier"
+      reason: "collects evidence of work done outside the workspace a dispatch handed its worker; it inspects the filesystem and git directly, so it stands at the workspace tier"
     - path: src/runner/agent-definitions.mjs
       stack: T5-execution
       orchestration-ring: none
@@ -1007,15 +1006,13 @@
       reason: git worktree and branch adapter for isolated runner claims and merges
     - path: src/runner/goal-check.mjs
       stack: T1-identity
-      hexagon: infra
-      reason: "the goal-check primitive: runs the item's own verify command through a shell in a given directory, so it spawns a process directly and reaches an infra adapter; it stands at the identity tier"
+      reason: "the goal-check primitive: runs the item's own verify command through a shell in a given directory; it stands at the identity tier"
     - path: src/runner/frozen-judge.mjs
       hexagon: domain
       reason: "the post-execution frozen-judge rule of fgOS, a judgement over a finished run"
     - path: src/runner/repo-locks.mjs
       stack: T2-workspace
-      hexagon: infra
-      reason: "the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it is infra at the workspace tier"
+      reason: "the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier"
     - path: src/runner/recovery.mjs
       hexagon: domain
       reason: recovery matrix mapping declared error classes to retry, park, or halt actions and resolving stale-doing states
@@ -1034,15 +1031,6 @@
     - path: src/runner/work-dispatch.mjs
       orchestration-ring: launcher
       reason: launches one chosen work item through the execution and workflow doors
-    - path: src/runner/main-checkout-activity.mjs
-      hexagon: infra
-      reason: "the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there, so it reaches the filesystem adapter"
-    - path: src/runner/promote-preflight.mjs
-      hexagon: infra
-      reason: "read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly, so it reaches the git adapter"
-    - path: src/runner/worker-log.mjs
-      hexagon: infra
-      reason: "the sole writer of .fgos/logs; it appends worker dispatch logs to disk, so it reaches the filesystem adapter"
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
