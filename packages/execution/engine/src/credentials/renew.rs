@@ -13,7 +13,7 @@ use super::apply::{
 };
 use super::copy::{copy_credential_files, CopyOptions};
 use super::files::*;
-use super::layout::Layout;
+use super::layout::{is_replacement, Layout};
 use super::ports::{
     AccountLockGuard, AccountLocks, CredentialProbe, LiveSeatHomes, NoLiveSeatHomes, ProbeRequest,
     ProbeRun, SqliteAdapter,
@@ -310,7 +310,14 @@ pub fn refresh_ahead(request: &RefreshRequest<'_>, options: &RefreshOptions<'_>)
     // than the store is brought up to it, which needs the lock.
     if !in_window(before_entry.due_ms)
         && !has_leftovers(&account_dir)
-        && !homes_older_than_store(layout, request.provider, &home, &homes, now(), options.sqlite)
+        && !homes_older_than_store(
+            layout,
+            request.provider,
+            &home,
+            &homes,
+            now(),
+            options.sqlite,
+        )
     {
         return outcome("fresh", "outside-window");
     }
@@ -342,12 +349,7 @@ pub fn refresh_ahead(request: &RefreshRequest<'_>, options: &RefreshOptions<'_>)
                 .iter()
                 .map(|(seat, code)| format!("{seat} ({code})"))
                 .collect();
-            let base = if result.reason == "applied" {
-                "applied"
-            } else {
-                result.reason.as_str()
-            };
-            result.reason = format!("{base} left-behind: {}", items.join(", "));
+            result.reason = format!("{} left-behind: {}", result.reason, items.join(", "));
             result.left_behind = left_behind;
         }
     }
@@ -364,10 +366,25 @@ fn homes_older_than_store(
     now: f64,
     sqlite: &dyn SqliteAdapter,
 ) -> bool {
-    layout.seat_must_not_refresh()
-        && homes
-            .iter()
-            .any(|dir| judge_copy(layout, provider, dir, home, now, sqlite) == Verdict::Newer)
+    if !layout.seat_must_not_refresh() {
+        return false;
+    }
+    // The store is ours and is read plainly; a home is pane-controlled and is judged only once it has passed the
+    // agent-file door, so a pane's FIFO, symlink or oversized file is never read here.
+    let Ok(store) = layout.read(home, false, sqlite) else {
+        return false;
+    };
+    let Ok(held) = select_provider_entry(&store.entries, provider) else {
+        return false;
+    };
+    homes.iter().any(|dir| {
+        let Ok(read) = layout.read(dir, true, sqlite) else {
+            return false;
+        };
+        read.entries.iter().any(|e| {
+            e.key == held.key && is_replacement(held, e.expires_ms, e.refresh.as_deref(), now, true)
+        })
+    })
 }
 
 /// Replace the provider entry of every live home that holds an older login than the store's, through the store's
@@ -392,6 +409,11 @@ fn push_store_into_homes(
                 .and_then(|r| r.get("runDir").and_then(Value::as_str).map(str::to_owned))
                 .unwrap_or_else(|| dir.to_string_lossy().into_owned())
         };
+        // A home is pane-controlled: it passes the agent-file door before the apply reads it.
+        if let Err(code) = layout.read(dir, true, sqlite) {
+            left_behind.push((desc(), code.to_string()));
+            continue;
+        }
         match apply_renewed_credential(&ApplyRequest {
             layout_name: layout.name(),
             source_home: dir,
@@ -441,15 +463,7 @@ fn refresh_under_lock(args: &UnderLock<'_>) -> RefreshOutcome {
     let (home, account_dir, now) = (home.to_path_buf(), account_dir.to_path_buf(), options.now);
     let in_window = |due: f64| due - now() < threshold;
     let taken = !homes.is_empty()
-        && take_live_seat_login(
-            &account_dir,
-            layout,
-            request,
-            &home,
-            homes,
-            lock,
-            options,
-        );
+        && take_live_seat_login(&account_dir, layout, request, &home, homes, lock, options);
     apply_agent_copies(&account_dir, layout, request, &home, lock, options);
     apply_leftovers(
         &account_dir,

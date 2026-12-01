@@ -1783,8 +1783,8 @@ fn no_renewal() -> Answers {
 }
 
 #[test]
-fn one_renewal_puts_the_stores_login_into_every_live_home_of_the_account_and_renews_the_store_once(
-) {
+fn one_renewal_puts_the_stores_login_into_every_live_home_of_the_account_and_renews_the_store_once()
+{
     let run = PushRun::new("push-two", &claude_auth("shared", NOW + 10.0 * 60_000.0));
     let a = seat(&run.seats, "a", &claude_auth("old-a", NOW + 5.0 * 60_000.0));
     let b = seat(&run.seats, "b", &claude_auth("old-b", NOW + 8.0 * 60_000.0));
@@ -1797,7 +1797,10 @@ fn one_renewal_puts_the_stores_login_into_every_live_home_of_the_account_and_ren
     assert_eq!(probe.0.borrow().len(), 1, "the store is renewed once");
     for home in [&a, &b] {
         let login = login_of(home);
-        assert!(login.contains("\"renewed\""), "the home got the store's login");
+        assert!(
+            login.contains("\"renewed\""),
+            "the home got the store's login"
+        );
         assert!(!login.contains("old-"), "the home's old pair is gone");
     }
     run.finish();
@@ -1805,7 +1808,10 @@ fn one_renewal_puts_the_stores_login_into_every_live_home_of_the_account_and_ren
 
 #[test]
 fn a_store_already_newer_than_a_home_updates_that_home_without_any_renewal() {
-    let run = PushRun::new("push-no-renewal", &claude_auth("store-new", NOW + 7.0 * HOUR));
+    let run = PushRun::new(
+        "push-no-renewal",
+        &claude_auth("store-new", NOW + 7.0 * HOUR),
+    );
     let home = seat(&run.seats, "a", &claude_auth("home-old", NOW + 2.0 * HOUR));
     let probe = no_renewal();
     let outcome = run.refresh(&Seats(vec![home.clone()]), &probe);
@@ -1868,5 +1874,50 @@ fn the_push_replaces_only_the_provider_entry_and_keeps_the_homes_other_keys() {
     let after: Value = serde_json::from_str(&login_of(&home)).unwrap();
     assert_eq!(after["claudeAiOauth"]["refreshToken"], "store-new");
     assert_eq!(after["mcpOAuth"], json!({ "home-only": true }));
+    run.finish();
+}
+
+#[test]
+fn a_home_whose_login_file_is_a_symlink_is_left_untouched_named_and_does_not_block_other_homes() {
+    let run = PushRun::new("push-symlink", &claude_auth("store-new", NOW + 7.0 * HOUR));
+    let target = run.seats.join("elsewhere.json");
+    let target_login = claude_auth("elsewhere", NOW + 2.0 * HOUR);
+    fs::write(&target, &target_login).unwrap();
+    let linked = run.seats.join("linked");
+    fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(&target, linked.join(".credentials.json")).unwrap();
+    let good = seat(&run.seats, "good", &claude_auth("old", NOW + 2.0 * HOUR));
+    let outcome = run.refresh(&Seats(vec![linked.clone(), good.clone()]), &no_renewal());
+    assert_eq!(
+        fs::read_to_string(&target).unwrap(),
+        target_login,
+        "the link's target is untouched"
+    );
+    assert!(fs::symlink_metadata(linked.join(".credentials.json"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert!(login_of(&good).contains("store-new"));
+    assert_eq!(outcome.left_behind.len(), 1);
+    assert_eq!(outcome.left_behind[0].0, linked.to_string_lossy());
+    run.finish();
+}
+
+#[test]
+fn outside_the_window_a_fresh_store_still_updates_an_older_home_and_spares_a_later_one() {
+    let run = PushRun::new("push-outside", &claude_auth("store-new", NOW + 7.0 * HOUR));
+    let later = claude_auth("home-later", NOW + 7.0 * HOUR);
+    let ahead = seat(&run.seats, "ahead", &later);
+    let older = seat(
+        &run.seats,
+        "older",
+        &claude_auth("home-old", NOW + 2.0 * HOUR),
+    );
+    let probe = no_renewal();
+    let outcome = run.refresh(&Seats(vec![ahead.clone(), older.clone()]), &probe);
+    assert!(probe.seen.borrow().is_empty(), "no renewal call");
+    assert!(outcome.left_behind.is_empty());
+    assert_eq!(login_of(&ahead), later);
+    assert!(login_of(&older).contains("store-new"));
     run.finish();
 }
