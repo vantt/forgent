@@ -780,14 +780,33 @@ fn a_branch_path_outside_the_footprint_refuses_and_names_the_path() {
 #[test]
 fn an_unrelated_dirty_main_checkout_file_does_not_block_a_branch_land_with_a_footprint() {
     let f = Fixture::new();
+    fs::create_dir_all(f.main.join("plans/p")).unwrap();
+    fs::write(f.main.join("plans/p/tracked.md"), "base plan\n").unwrap();
+    git(&f.main, &["add", "plans/p/tracked.md"]);
+    git(&f.main, &["commit", "-qm", "add tracked plan file"]);
+    git(&f.main, &["push", "-q", "origin", "trunk"]);
+
     f.topic("topic", &[("a", "incoming\n")]);
     fs::write(f.main.join("d"), "keep local\n").unwrap();
+    fs::create_dir_all(f.main.join("plans/p/reports")).unwrap();
+    fs::write(f.main.join("plans/p/reports/note.md"), "untracked note\n").unwrap();
+    fs::write(f.main.join("plans/p/tracked.md"), "modified tracked\n").unwrap();
+
     let mut cmd = branch("topic");
-    cmd.footprint = Some(vec!["a".into()]);
-    f.land(&cmd, &config(vec![gate("true")])).unwrap();
+    cmd.footprint = Some(vec!["a".into(), "plans/p/**".into()]);
+    let out = f.land(&cmd, &config(vec![gate("true")])).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(
         fs::read_to_string(f.main.join("d")).unwrap(),
         "keep local\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.main.join("plans/p/reports/note.md")).unwrap(),
+        "untracked note\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.main.join("plans/p/tracked.md")).unwrap(),
+        "modified tracked\n"
     );
 }
 
@@ -2188,6 +2207,54 @@ fn a_paths_land_without_a_footprint_does_not_look_at_plan_files() {
         .land(&paths(&[PLAN_PATH]), &config(vec![gate("true")]))
         .unwrap();
     assert_eq!(out.main_sha, f.remote_tip());
+}
+
+/// The `plan-contract-marker-removed` guard is new, so no existing test exercises it.
+#[test]
+fn a_land_that_drops_the_plan_v1_marker_from_a_plan_is_refused() {
+    let without_marker = plan_text(&["src/**"]).replace("contract: plan-v1\n", "");
+
+    // Paths land removing `contract: plan-v1` from a marked plan refuses before pushing.
+    let f = Fixture::new();
+    commit_plan(&f, &["src/**"]);
+    let tip = f.remote_tip();
+    fs::write(f.main.join(PLAN_PATH), &without_marker).unwrap();
+    let refusal = f
+        .land(&paths(&[PLAN_PATH]), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "plan-contract-marker-removed", "{refusal}");
+    assert!(refusal.detail.contains(PLAN_PATH), "{refusal}");
+    assert_eq!(f.remote_tip(), tip);
+    assert_eq!(f.local_tip(), tip);
+
+    // Branch land removing `contract: plan-v1` from a marked plan refuses before pushing.
+    let f = Fixture::new();
+    commit_plan(&f, &["src/**"]);
+    let tip = f.remote_tip();
+    f.topic("drop-marker", &[(PLAN_PATH, &without_marker)]);
+    let refusal = f
+        .land(&branch("drop-marker"), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "plan-contract-marker-removed", "{refusal}");
+    assert!(refusal.detail.contains(PLAN_PATH), "{refusal}");
+    assert_eq!(f.remote_tip(), tip);
+    assert_eq!(f.local_tip(), tip);
+    assert_eq!(pins(&f), "");
+
+    // Positive case: a legacy plan without `contract: plan-v1` lands a status edit through paths.
+    let f = Fixture::new();
+    let legacy_before = without_marker.replace("status: running", "status: pending");
+    let legacy_after = without_marker.replace("status: running", "status: done");
+    commit_plan_text(&f, &legacy_before);
+    fs::write(f.main.join(PLAN_PATH), &legacy_after).unwrap();
+    let out = f
+        .land(&paths(&[PLAN_PATH]), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(
+        fs::read_to_string(f.main.join(PLAN_PATH)).unwrap(),
+        legacy_after
+    );
 }
 
 #[test]

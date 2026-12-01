@@ -51,8 +51,9 @@ pub struct LandCommand {
     /// `plans/handoffs`). A gate whose run text contains `{plans}` is skipped when the qualifying
     /// plan-dir set is empty.
     pub tests: Vec<String>,
-    /// The caller's plan footprint, given for a lead. A branch may change only paths it matches; a paths
-    /// land may not change the `footprint` of any `plan.md` it commits (`footprint-change-refused`).
+    /// The caller's plan footprint, given for a lead. Judges only what a branch carries
+    /// (`land-outside-footprint`, not the main-checkout dirty scope); a paths land may not change
+    /// the `footprint` of any `plan.md` it commits (`footprint-change-refused`).
     pub footprint: Option<Vec<String>>,
     /// Target branch name; absent resolves the project trunk.
     pub target: Option<String>,
@@ -612,6 +613,12 @@ fn with_status_done(bytes: &[u8]) -> Option<Vec<u8>> {
     done.then(|| out.into_bytes())
 }
 
+struct ModifiedPlan {
+    file: String,
+    trunk: Vec<u8>,
+    committed: Vec<u8>,
+}
+
 struct Lander<'a> {
     ports: &'a LandPorts<'a>,
     config: &'a LandConfig,
@@ -1086,32 +1093,80 @@ impl Lander<'_> {
         Ok(())
     }
 
-    /// Any paths land: a `plans/<name>/plan.md` that is `running` at the trunk tip keeps its `host`. The
-    /// admission commit (tip status `ready`) passes. A difference refuses; the caller pushes nothing.
-    fn require_host_unchanged(&self, tip: &Oid, commit: &Oid) -> Result<(), LandRefusal> {
+    /// Changed `plans/<name>/plan.md` files present at both `tip` and `commit`, with their bytes.
+    fn modified_plan_files(
+        &self,
+        tip: &Oid,
+        commit: &Oid,
+        code: &'static str,
+    ) -> Result<Vec<ModifiedPlan>, LandRefusal> {
+        let read = |id: &Oid, file: &str| {
+            self.blob_at(id.as_str(), file)
+                .map_err(|e| refuse(code, format!("{file} cannot be read: {}", e.detail)))
+        };
+        let mut out = Vec::new();
         for file in self
             .changed_paths(tip, commit)?
             .into_iter()
             .filter(|path| is_plan_file(path))
         {
-            let refused = |why: String| refuse("host-change-refused", why);
-            let read = |id: &Oid| {
-                self.blob_at(id.as_str(), &file)
-                    .map_err(|e| refused(format!("{file} cannot be read: {}", e.detail)))
+            let Some(trunk) = read(tip, &file)? else {
+                continue;
             };
-            let Some(trunk) = read(tip)? else { continue };
+            // A deletion is the footprint guard's business.
+            let Some(committed) = read(commit, &file)? else {
+                continue;
+            };
+            out.push(ModifiedPlan {
+                file,
+                trunk,
+                committed,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Any paths land: a `plans/<name>/plan.md` that is `running` at the trunk tip keeps its `host`. The
+    /// admission commit (tip status `ready`) passes. A difference refuses; the caller pushes nothing.
+    fn require_host_unchanged(&self, tip: &Oid, commit: &Oid) -> Result<(), LandRefusal> {
+        for ModifiedPlan {
+            file,
+            trunk,
+            committed,
+        } in self.modified_plan_files(tip, commit, "host-change-refused")?
+        {
             if status_in(&file, &trunk).as_deref() != Some("running") {
                 continue;
             }
-            // A deletion is the footprint guard's business, not a host change.
-            let Some(committed) = read(commit)? else {
-                continue;
-            };
             let host = |bytes: &[u8]| string_key_in(&file, bytes, "host");
             if host(&committed) != host(&trunk) {
-                return Err(refused(format!(
-                    "{file} changes the host of a running plan"
-                )));
+                return Err(refuse(
+                    "host-change-refused",
+                    format!("{file} changes the host of a running plan"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Any land (paths or branch): a `plans/<name>/plan.md` whose trunk bytes carry
+    /// `contract: plan-v1` must carry it in the committed bytes too. A deletion stays the footprint
+    /// guard's business. Refuses before anything is pushed.
+    fn require_plan_marker_kept(&self, tip: &Oid, commit: &Oid) -> Result<(), LandRefusal> {
+        for ModifiedPlan {
+            file,
+            trunk,
+            committed,
+        } in self.modified_plan_files(tip, commit, "plan-contract-marker-removed")?
+        {
+            let is_marked = |bytes: &[u8]| {
+                string_key_in(&file, bytes, "contract").as_deref() == Some("plan-v1")
+            };
+            if is_marked(&trunk) && !is_marked(&committed) {
+                return Err(refuse(
+                    "plan-contract-marker-removed",
+                    format!("{file} drops `contract: plan-v1` from its frontmatter"),
+                ));
             }
         }
         Ok(())
@@ -1299,7 +1354,9 @@ impl Lander<'_> {
             destination: dest.into(),
             message: command.message.clone(),
             squash: command.squash,
-            footprint: command.footprint.clone(),
+            // Git's dirty scope for a branch land is its commit diff alone; the plan footprint
+            // judges what the branch carries (`land-outside-footprint`).
+            footprint: None,
             subtree: None,
             files,
         };
@@ -1562,6 +1619,7 @@ impl Lander<'_> {
         let (session, session_id) = live.as_ref().ok_or_else(no_candidate)?;
         let candidate = session.candidate().ok_or_else(no_candidate)?.clone();
         let candidate_oid = oid_of(p.repo, &candidate.candidate)?;
+        self.require_plan_marker_kept(target, &candidate_oid)?;
         let changed = self.changed_paths(target, &candidate_oid)?;
         self.check_tests(&candidate.worktree, &command.tests)?;
         let gates_run = match reused {
@@ -2935,6 +2993,7 @@ impl Lander<'_> {
                 .is_some()
                 .then(|| self.require_footprint_unchanged(tip, &commit)),
             Some(self.require_host_unchanged(tip, &commit)),
+            Some(self.require_plan_marker_kept(tip, &commit)),
         ];
         for refusal in guards.into_iter().flatten() {
             if let Err(refusal) = refusal {
