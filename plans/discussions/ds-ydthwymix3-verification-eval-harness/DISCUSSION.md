@@ -72,6 +72,7 @@ có trần và được ghi sổ.
 | V18 | KPI dashboard là cơ chế mới hay định nghĩa trên record v2? | nghiêng: định nghĩa (OM-D5) | §6.3; chỉ pass^k, false pass/reject và regression rate cần nguồn mới, và nguồn đó chính là kind điểm eval |
 | V19 | Ablation (so cấu hình) có thuộc phạm vi không? | nghiêng: có, là một cách dùng của cùng cửa eval | seed §7.1; how-to so sánh discussion setup đã làm tay một lần. "Chi phí cho mỗi thành công đã verify" tính bằng token, không bằng tiền (OM-D2) |
 | V20 | Engine chung hay bộ riêng mỗi chức năng? | nghiêng: engine chung + contract dữ liệu theo chức năng (§6.4); chờ Q1/Q2 để chốt | khớp Q2-A (cửa sản phẩm ba nguồn). Mở rộng cửa verify từ một lệnh thành danh sách check có kind là việc của tầng verification (nối V15) |
+| V21 | Dùng engine ngoài (Inspect, promptfoo, DeepEval, Harbor) làm lõi hay tự dựng? | nghiêng: tự dựng mỏng qua cửa sẵn có, engine ngoài làm checker `command` hoặc adapter nhập (§6.5) | engine ngoài tự chạy agent và tự lưu log → cửa thứ hai và store song song (L10, RUL104) |
 
 ## 4. Quyết định đã chốt
 
@@ -143,6 +144,12 @@ có trần và được ghi sổ.
   phát triển bằng fgOS; có thể là một hệ tổng quát "đưa luật là kiểm" hay mỗi chức năng phải tự viết bộ riêng. Trả lời ở
   §6.4: engine chung, luật khai báo dạng dữ liệu theo chức năng, biên dịch luật thành check tất định một lần, judge
   chỉ cho phần còn lại. Thêm V20.
+
+- 2026-12-01 ~15:40 — Owner hỏi có engine có sẵn, nổi tiếng, thông dụng cho việc này không, hay dùng một test
+  framework làm engine. Research (§6.5): Inspect AI (inspect.aisi.org.uk), promptfoo (promptfoo.dev, guide evaluate
+  coding agents, agent-rubric), DeepEval, Harbor (github.com/harbor-framework/harbor), các bảng so sánh 2026 (mlflow.org,
+  futureagi.com, morphllm.com; viết bởi nhà bán nên chỉ dùng để liệt kê). Chưa kiểm trực tiếp: reducer epoch của
+  Inspect, cách chấm của Harbor. Thêm V21.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -265,6 +272,29 @@ viết runner, không viết store, không viết báo cáo. Hệ thống phát 
 
 **Điều không nên làm:** dựng một "ngôn ngữ luật" đủ mạnh để diễn mọi thứ: nó thành một ngôn ngữ lập trình thứ hai. Giữ
 kind ít và cố định, lối thoát là `command` (một script bất kỳ trả JSON theo contract verdict).
+
+### 6.5 Dùng engine có sẵn hay tự dựng? (câu hỏi owner, vòng 6)
+
+| Engine | Là gì | Hợp với fgOS ở đâu | Vướng ở đâu |
+|--------|-------|-------------------|-------------|
+| **Inspect AI** (UK AISI, MIT, Python) | Task = dataset + solver (có thể là agent) + scorer; chạy nhiều epoch; sandbox container; log riêng `inspect view` | Mô hình khái niệm gần nhất với §6.4 (case, trial, scorer, model-graded); chuẩn đánh giá agent của AISI dựa trên nó | Tự chạy agent bằng solver của nó → đi vòng qua `fgos run` (bind, confinement, account, provenance); log riêng → store song song; Python |
+| **promptfoo** (MIT, Node, YAML/CLI) | Ma trận test khai báo YAML; assertion `javascript`, `python`, `llm-rubric`, `agent-rubric`; provider Claude Agent SDK/Codex; exit code cho CI; red team | Gần nhất với "đưa luật là kiểm": từ vựng assertion khai báo; Node như phần legacy của fgOS | Agent chạy qua provider của nó, không qua `fgos run`; kết quả trong store riêng; mạnh về prompt/model, yếu hơn về agent dài nhiều bước |
+| **DeepEval** (Apache-2.0, Python, kiểu pytest) | 50+ metric dựng sẵn (task completion, tool correctness...), chạy trong pytest | Mẫu "test framework làm engine eval" | Metric phần lớn là LLM judge; Python; dashboard là sản phẩm trả phí riêng |
+| **Harbor** (từ nhóm Terminal-Bench, Apache-2.0, Python) | Chạy agent CLI bất kỳ (Claude Code, Codex, OpenHands) trên bộ task trong container, song song trên cloud sandbox | Benchmark executor/provider cho ablation chọn routing | Chưa kiểm cách chấm của nó; chạy agent ngoài `fgos run` |
+| **Test framework thường** (`node:test`, `cargo test`, pytest) | Chạy assertion tất định | Đã là chế độ verify của fgOS (`npm test`, `cargo test`); thành checker `command` | Không có k trial/pass^k, trần quota, trial sạch, judge có hiệu chỉnh, so revision. Bằng chứng: `mailbox-behaviour` dựng trên `node:test`/script và phải tự viết preregistration, ledger, pin, scorer |
+
+**Hướng nghiêng (V21):** không lấy engine ngoài làm lõi. Lõi engine của fgOS phần lớn là **keo nối** ba cửa đã có
+(cửa verify, `fgos workflow`/`fgos run`, record v2); dựng mỏng quanh chúng rẻ hơn bọc một engine ngoài rồi gỡ phần nó
+tự chạy agent và tự lưu log. Lấy từ bên ngoài:
+1. **Mô hình và từ vựng**: Task/Sample/Scorer/epoch của Inspect, các kiểu assertion của promptfoo → bộ kind ở §6.4.
+2. **Làm checker qua kind `command`**: project nào đã dùng pytest, DeepEval hay promptfoo thì giữ nguyên, gọi nó như
+   một check trả JSON verdict; fgOS chỉ chạy, gom và chấm.
+3. **Adapter nhập kết quả** (sau này, nếu cần): đọc log Inspect/promptfoo vào record v2 qua cửa ghi.
+4. **Harbor/Terminal-Bench** cho ablation executor/provider khi có bước "routing theo bằng chứng" (seed lộ trình bước 8).
+
+Lý do: L10 (một cửa chạy agent là `fgos run`), RUL104 (không store song song), nguyên tắc 3 (công cụ là driver sau
+port), nguyên tắc 4 (nền tảng viết Rust), L3 (truth ở JSONL của fgOS). Theo thứ tự ưu tiên sản phẩm, phân tích đã chọn
+rõ nên ghi là hướng nghiêng, không hỏi thêm; owner đổi được khi trả lời Q1.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
