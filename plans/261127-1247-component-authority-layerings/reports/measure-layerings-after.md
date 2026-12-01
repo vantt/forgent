@@ -1,21 +1,42 @@
 # Layering Measurement After Phase 6
 
-Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`. Phase 5 counts come from `measure-layerings.md`. The `count after` column is left for the lead to fill from that run (this sandbox cannot run the test). Violations that came back in the second round, because a file no longer stands at `entry` where it does not belong, are expected and stay in report mode.
+Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`. Phase 5 counts come from `measure-layerings.md`. Counts below are from the final data (components.yaml and contracts.yaml at the tip of this change). `hexagon` `port-wiring` is report-only and held until owner question q-rvwbfgqkyh decides how a file that does infra work but is imported by upper levels is recorded.
 
 ## Counts by layering and rule
 
 | Layering | Rule kind | Variant | Phase-5 count | Count after |
 |---|---|---|---:|---:|
-| `hexagon` | `order-downward` | as declared | 238 | |
-| `hexagon` | `order-downward` | after re-rank | 229 | |
-| `hexagon` | `port-wiring` | as declared | 483 | |
-| `hexagon` | `port-wiring` | after re-rank | 479 | |
-| `stack` | `order-downward` | as declared | 13 | |
-| `orchestration-ring` | `order-downward` | as declared | 48 | |
-| `domain-scope` | `isolation` | as declared | 1 | |
-| model coverage | unowned files | as declared | 480 | |
+| `hexagon` | `order-downward` | as declared | 238 | 225 |
+| `hexagon` | `port-wiring` | as declared | 483 | 478 (report-only, held pending q-rvwbfgqkyh) |
+| `stack` | `order-downward` | as declared | 13 | 0 |
+| `orchestration-ring` | `order-downward` | as declared | 48 | 4 (`src/runner/operation-choice.mjs`, a router, calls the launcher) |
+| `domain-scope` | `isolation` | as declared | 1 | 1 (`src/workflow/propose-classify.mjs`) |
+| model coverage | unowned files | as declared | 480 | 0 |
+| `sameAs` | disagreeing pairs | as declared | 9 | 0 |
 
-Hexagon exception lines: 19 net new `hexagon:` lines on exception entries (91 before phase 6, 110 after). Every file carries the value that describes what it does, per the value meanings in `layers.yaml`; a file whose value is the same as its component default carries no exception line.
+Hexagon exception lines: 119 `hexagon:` lines on exception entries at the final tip (91 before phase 6).
+
+## Held files (q-rvwbfgqkyh)
+
+The blocking one-way import guard in `test/architecture.test.mjs` reads the `hexagon` value of each file. A file that does infra work (file, process or native work) but is imported by lower or equal levels cannot stand at `infra` without breaking that guard, so its value is held at the level its importers need. Each exception reason names what the file does and says the value is held until owner question q-rvwbfgqkyh decides. No value changes when the question is decided one way or the other except through the model.
+
+Held at `use-case` (host-surface and runner, and `workflow`):
+
+- `src/cli/verb-exit.mjs`, `src/verbs/events/context.mjs`
+- `src/verbs/merge/approve.mjs`, `catchup.mjs`, `iron-law-level.mjs`, `merge.mjs`, `promote-to-component.mjs`, `reject.mjs`, `review.mjs`, `sync-root.mjs`
+- `src/verbs/state/edit.mjs`, `move.mjs`, `read.mjs`, `step.mjs`
+- `src/runner/main-checkout-activity.mjs`, `src/runner/promote-preflight.mjs`, `src/runner/worker-log.mjs`
+- `src/workflow/admission-peer.mjs`
+
+Held at `kernel`:
+
+- `src/config/facade.mjs`
+- `src/event-store/config.mjs`, `src/event-store/consumers.mjs`, `src/event-store/seal-coalescing.mjs`
+- `src/identity/directory-store.mjs`
+- `src/holder-lock/hot-guard.mjs`, `src/session-host/head-grants.mjs`, `src/native/door.mjs`
+- `src/util/capped-jsonl-log.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `yaml.mjs`
+
+That is 34 files in the data at the final tip (18 held at `use-case`, 16 held at `kernel`); every one carries its own exception line with the q-rvwbfgqkyh reason. `src/runner/goal-check.mjs`, `repo-locks.mjs` and `stray-writes.mjs` also lost their `hexagon:` lines but keep an exception line for their stack value, and their reasons no longer claim infra.
 
 ## How resolved: `hexagon`
 
@@ -25,116 +46,94 @@ Hexagon exception lines: 19 net new `hexagon:` lines on exception entries (91 be
 |---|---|
 | `durable-file` (kernel, 5 sources) | component default `kernel` to `infra`: the crate writes files durably, so it is an adapter |
 | `domain-components`, `coding-domain`, `group-thinking` | component default `domain` to `use-case`: the rows hold workflows and doctrine that call kernel and infra, not pure rules |
-| `git`, `holder-lock`, `process`, `herdr-transport` | already `infra` as declared; the measured as-declared count only dropped for `durable-file` and the three domain rows (238 to 229, 483 to 479) |
+| `git`, `holder-lock`, `process`, `herdr-transport` | already `infra` as declared |
 
 `group-thinking` and `domain-registry-loader` stay as they are (owner question pending).
 
 ### Named exceptions
 
-A file that does I/O, process or native-addon work directly, while its component default is a rule layer, stands at `infra`; the specific reason on each line says what the file does. Files that are pure logic or application sequences carry the value they had before phase 6 (their component default, or their old exception value), so the rules still read them; the violations this brings back stay in report mode. Only a real boundary file stands at `entry`.
+A file that does I/O, process or native-addon work directly and no upper level imports it stands at `infra`; the reason on each line says what the file does. A file that is pure logic or an application sequence carries its component default or its old exception value. Only a real boundary file stands at `entry`: `packages/git/node-addon/src/lib.rs` (the napi-rs module root, where Node calls enter native code) and the `src/cli/`, `src/verbs/` default of `host-surface`.
 
-Files kept at `entry`:
+Files at `infra` through an exception at the final tip: `src/convention/convention-client.mjs`; event-store `fsio.rs`, `refs.rs`, `publish.rs`, `sync.rs`, `locks.rs`, `src/event-store/native.mjs`, `maintenance.mjs`, `index.mjs`; identity `proc_tree.rs`, `machine.rs`, `cli_dirs.rs`; `src/state/` `drift-status.mjs`, `store.mjs`, `gate-bypass.mjs`, `porting-store.mjs`, `cleanup-harness.mjs`, `cleanup-pool.mjs`, `hot-lock.mjs`, `consumer-event-gate.mjs`, `work-event-store.mjs`, `runtime-coordination.mjs`; supervision `watcher.rs`, `notify.rs`; `src/report/` `enduser-index-generate.mjs`, `decision-index.mjs`, `capability-plan-lint.mjs`, `knowledge-lints.mjs`; `src/util/domain-compile.mjs`, `host-bin.mjs`, `start-context.mjs`; `src/runner/paths.mjs`, `github-adapter.mjs`, `worktree.mjs`; `packages/mailbox/rust/store/`.
 
-| File | Why |
-|---|---|
-| `packages/git/node-addon/src/lib.rs` | napi-rs module root: the boundary where Node calls enter native code (git component; the addon mixes roles in the git package, backlog row opened at the plan's close) |
-| `src/cli/`, `src/verbs/` (the `host-surface` default, no exception line) | CLI entry points and verb handlers; `src/verbs/merge/`, `src/verbs/state/` and `src/verbs/events/rebuild.mjs` lose their exception lines and take this default |
+Files held (see above) are not in this list: their value is the component default.
 
-Every other file labelled `entry` in the first round of phase 6 (about 100 files: the event-store, identity, work-state, runner, workflow, util, setup and report files and every Rust crate root except the addon) lost that exception. Where the file had an exception before phase 6 it is back at that value; otherwise it falls to the component default.
-
-Exception lines that differ from the state before phase 6 (value in brackets):
-
-| Component | Paths |
-|---|---|
-| `event-store` | `src/event-store/config.mjs` (infra), `src/event-store/consumers.mjs` (infra), `src/event-store/seal-coalescing.mjs` (infra) |
-| `runner` | `src/runner/goal-check.mjs` (infra), `src/runner/main-checkout-activity.mjs` (infra), `src/runner/promote-preflight.mjs` (infra), `src/runner/repo-locks.mjs` (infra), `src/runner/stray-writes.mjs` (infra), `src/runner/worker-log.mjs` (infra); `src/runner/operation-choice.mjs` is back to ring `router` with no hexagon line, `src/runner/loop.mjs`, `agent-definitions.mjs` and `work-dispatch.mjs` carry no hexagon line; `src/runner/rigor.mjs` stays at kernel (owner question pending) |
-| `platform-foundations` | `src/util/capped-jsonl-log.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `yaml.mjs` (all infra: each does file, process or native-door work); `fgos-file-registry.mjs`, `git-paths.mjs`, `store-error.mjs`, `unique-tmp-tag.mjs` import no adapter and carry no exception |
-| `host-surface` | `src/cli/verb-exit.mjs` (infra), `src/verbs/events/context.mjs` (infra) |
-| `config` | `src/config/facade.mjs` (infra) |
-| `identity` | `src/identity/directory-store.mjs` (infra) |
-| `holder-lock` | `src/holder-lock/hot-guard.mjs` (infra, was kernel) |
-| `process` | `src/native/door.mjs` (infra, was kernel) |
-| `session-host` | `src/session-host/head-grants.mjs` (infra, was kernel) |
-| `workflow` | `src/workflow/admission-peer.mjs` (infra, was use-case) |
-| `git` | `packages/git/node-addon/src/lib.rs` (entry) |
-
-`src/workflow/guide-schema.mjs` (imports nothing) and `src/workflow/definition.mjs` (pure validator) are kernel, as before phase 6. `packages/write-scope/src/lib.rs` imports only the standard library and carries no exception. `src/report/knowledge-projection.mjs` is a pure projection and carries no exception.
-
-Components whose exception reason says they mix roles and are not split (a backlog row is opened at the plan's close for each): `config`, `git`, `herdr-transport`, `host-surface`, `identity`, `session-host`, `session-rotation`, `workflow`.
+Reasons that said a component "mixes roles and is not split" now say what in the file mixes roles; the split of such a component stays its own item, done when worth doing (`config` and `identity` crate roots, `session-host` and `session-rotation` launcher files, `herdr-transport`, `git`, `workflow`, `host-surface`).
 
 ### Ports declared
 
-Five port contracts in `contracts.yaml` now carry `port: {kind, implementers}`, read from each contract's own files:
+Five port contracts in `contracts.yaml` carry `port: {kind, implementers}`. A driven port is one whose adapter sits in infra (the side that needs the capability declares the port, `docs/platform/component-authority/spec.md` section 2.1); a driving port has its adapter at entry. None of the five has its adapter at entry.
 
 | Contract | Kind | Implementers | Basis |
 |---|---|---|---|
-| `git/ports.v1` | driving | `git` | typed ports of the git spec, called by consumers and implemented by the git crate and its addon |
-| `holder-lock/holder-lock.port.v1` | driving | `holder-lock` | OS-neutral lock port; callers see the operations and the driver lives in the crate |
-| `process/containment.port.v1` | driving | `containment-port` | the run supervisor calls the port; one driver per platform behind it |
+| `git/ports.v1` | driven | `git` | callers reach the git adapter behind the typed ports; the git crate and its addon implement them |
+| `holder-lock/holder-lock.port.v1` | driven | `holder-lock` | OS-neutral lock port; callers see the operations and the driver lives in the crate |
+| `process/containment.port.v1` | driven | `containment-port` | the run supervisor calls the port; one driver per platform behind it |
 | `session-host/host-port.v1` | driven | `terminal-control` | the contract names the terminal adapter (Terminal Control) as its only adapter |
-| `terminal-control/terminal-control.port.v1` | driven | `herdr-transport` | herdr is the pane multiplexer driver behind the port |
+| `terminal-control/terminal-control.port.v1` | driven | `terminal-control` | the port and its herdr driver live in the terminal-control crate (`packages/terminal-control/rust/src/port.rs`, `driver/herdr.rs`) |
 
 ## How resolved: `stack`
 
 | Group | Edges | How resolved |
 |---|---:|---|
-| `host-runtime` (T3-event) imported by `config`, `convention`, `holder-lock`, `identity`, `terminal-control` crates (T1/T2) | 5 | model fix: `host-runtime` stack `T3-event` to `T0-native` (it is a leaf the lower crates already depend on) |
-| `config` and `identity` crate roots call the `git` crate (T2) | 2 | named exceptions `packages/config/rust/src/lib.rs`, `packages/identity/rust/src/lib.rs` stack `T2-workspace` (stack only, no hexagon line) |
-| `herdr-transport` crate root calls `config`, now T2 | 1 (follow-on) | named exception `packages/herdr-fgos-common/rust/src/lib.rs` stack `T2-workspace` |
-| `git/node-addon` imports event-store, agent-protocol, run-supervisor, run-result, execution crates | 5 | named exception `packages/git/node-addon/` stack `T5-execution` (the addon mixes tiers in the git package; backlog row to move it out) |
-| `domains/coding/harness/enrich-and-validate-contract.mjs` (T7) imports `src/state/domain-registry.mjs` (T8) | 1 | named exception `src/state/domain-registry.mjs` stack `T7-domain` under `work-state`, as the `domain-registry-loader` row says |
+| `host-runtime` (T3-event) imported by `config`, `convention`, `holder-lock`, `identity`, `terminal-control` crates (T1/T2) | 5 | model fix: `host-runtime` stack `T3-event` to `T0-native` (a leaf the lower crates already depend on) |
+| `config` and `identity` crate roots call the `git` crate (T2) | 2 | named exceptions on `packages/config/rust/src/lib.rs`, `packages/identity/rust/src/lib.rs`: stack `T2-workspace` |
+| `herdr-transport` crate root calls `config`, now T2 | 1 | named exception `packages/herdr-fgos-common/rust/src/lib.rs`: stack `T2-workspace` |
+| `git/node-addon` imports event-store, agent-protocol, run-supervisor, run-result, execution crates | 5 | named exception `packages/git/node-addon/`: stack `T5-execution` |
+| `domains/coding/harness/enrich-and-validate-contract.mjs` (T7) imports `src/state/domain-registry.mjs` (T8) | 1 | named exception `src/state/domain-registry.mjs`: stack `T7-domain` under `work-state` |
+
+Count after: 0.
 
 ## How resolved: `orchestration-ring`
 
 | Group | Edges | How resolved |
 |---|---:|---|
-| `packaging-distribution` (`src/setup/`, 22) and `learning-docs-registry` (`src/report/`, 4) at `none` calling every ring | 26 | model fix: ring `none` to `surface` (these are T9-surface rows, which also clears the `sameAs` disagreement) |
-| Helpers called from every ring: `runner/paths.mjs`, `capability-config.mjs`, `worktree.mjs`, `agent-definitions.mjs`, `rigor.mjs`, `state/domain-registry.mjs`, `state/knowledge-registry.mjs`, `cli/exit-codes.mjs`, `report/knowledge-resolver.mjs`, `workflow/definition.mjs`, `workflow/steps.mjs`, `workflow/guide-schema.mjs`, `dispatch/run-timeout.mjs`, `dispatch/runner-config-error.mjs`, `execution/outcome.mjs`, `execution/legacy-seat-read.mjs` | 14 | model fixes recorded as ring `none` exceptions (they play no orchestration role) |
-| `runner/operation-choice.mjs` (router) calls the launcher `work-dispatch` | 6 | not resolved in the model: the file stays at ring `router`, as its reason says it routes work; the violation is a real router-to-launcher edge and stays in report mode |
-| `session-host/head-start.mjs`, `head-list.mjs`, `head-request.mjs`, `head-stop.mjs` and `session-rotation/rotate.mjs` at `none` or `dispatcher` calling launcher and dispatcher files | 6 | named exceptions: ring `launcher` on those files |
-| `git/node-addon` at `none` calls the execution crate | 1 | named exception `packages/git/node-addon/` ring `dispatcher` |
+| `packaging-distribution` (`src/setup/`) and `learning-docs-registry` (`src/report/`) at `none` calling every ring | 26 | model fix: ring `none` to `surface` |
+| Helpers called from every ring (`runner/paths.mjs`, `capability-config.mjs`, `worktree.mjs`, `agent-definitions.mjs`, `rigor.mjs`, `state/domain-registry.mjs`, `state/knowledge-registry.mjs`, `cli/exit-codes.mjs`, `report/knowledge-resolver.mjs`, `workflow/definition.mjs`, `workflow/steps.mjs`, `workflow/guide-schema.mjs`, `dispatch/run-timeout.mjs`, `dispatch/runner-config-error.mjs`, `execution/outcome.mjs`, `execution/legacy-seat-read.mjs`) | 14 | exceptions: ring `none` (they play no orchestration role) |
+| `session-host/head-start.mjs`, `head-list.mjs`, `head-request.mjs`, `head-stop.mjs` and `session-rotation/rotate.mjs` | 6 | exceptions: ring `launcher` |
+| `git/node-addon` at `none` calls the execution crate | 1 | exception: ring `dispatcher` |
+| `runner/operation-choice.mjs` (router) calls the launcher `work-dispatch` | 4 remaining | not resolved in the model: the file routes work, so the edge is a real router-to-launcher call and stays in report mode |
 
 ## How resolved: `domain-scope`
 
 | Group | Edges | How resolved |
 |---|---:|---|
-| `src/workflow/propose-classify.mjs` (core) reads `domains/coding/slice-kinds.yaml` | 1 | **not resolved in the model**: `domain-scope` has `source: fromPaths`, so its values come from paths and take no exception line. Left for the lead: either move the read behind the domain (code) or give the layering an exception form (model change). |
+| `src/workflow/propose-classify.mjs` (core) reads `domains/coding/slice-kinds.yaml` | 1 | not resolved in the model: `domain-scope` has `source: fromPaths`, so its values come from paths and take no exception line. Either move the read behind the domain (code) or give the layering an exception form (model change). |
 
 ## How resolved: model coverage (480 unowned files to 0)
 
 | Directory prefix | Files | Owner | Change |
 |---|---:|---|---|
-| `apps/fgctl/` | 8 | `host-surface` | path added (the `fgctl` onboarding CLI is a surface entry) |
-| `apps/fgos/` | 142 | `host-surface` | path added (the Rust host binary is the standard door) |
-| `packages/config/` | 8 | `config` | path `packages/config/` added |
-| `packages/convention/` | 3 | `convention` | path `packages/convention/` added |
-| `packages/event-store/` | 9 | `event-store` | path `packages/event-store/` added |
-| `packages/execution/` | 214 | `execution-core` | path `packages/execution/` added (checkout crate and contracts) |
-| `packages/git/` | 6 | `git` | path `packages/git/` added |
-| `packages/holder-lock/` | 12 | `holder-lock` | path `packages/holder-lock/` added |
-| `packages/identity/` | 7 | `identity` | path `packages/identity/` added |
-| `packages/observe/` | 7 | `observe` | path `packages/observe/` added |
-| `packages/run-supervisor/` | 26 | `run-supervisor` | path `packages/run-supervisor/` added |
-| `packages/seat-binding/` | 2 | `seat-binding` | path `packages/seat-binding/` added |
-| `packages/session-host/` | 24 | `session-host` | path `packages/session-host/` added |
-| `packages/terminal-control/` | 5 | `terminal-control` | path `packages/terminal-control/` added |
-| `packages/work-state/` | 8 | `work-state` | path `packages/work-state/` added |
+| `apps/fgctl/` | 8 | `host-surface` | path added |
+| `apps/fgos/` | 142 | `host-surface` | path added |
+| `packages/config/` | 8 | `config` | path added |
+| `packages/convention/` | 3 | `convention` | path added |
+| `packages/event-store/` | 9 | `event-store` | path added |
+| `packages/execution/` | 214 | `execution-core` | path added |
+| `packages/git/` | 6 | `git` | path added |
+| `packages/holder-lock/` | 12 | `holder-lock` | path added |
+| `packages/identity/` | 7 | `identity` | path added |
+| `packages/observe/` | 7 | `observe` | path added |
+| `packages/run-supervisor/` | 26 | `run-supervisor` | path added |
+| `packages/seat-binding/` | 2 | `seat-binding` | path added |
+| `packages/session-host/` | 24 | `session-host` | path added |
+| `packages/terminal-control/` | 5 | `terminal-control` | path added |
+| `packages/work-state/` | 8 | `work-state` | path added |
 
-The crate roots this exposed (`packages/execution/checkout`, `packages/session-host/rust`, `packages/work-state/rust`) take their component defaults; the calls they make into adapter crates are violations that stay in report mode.
-
-## `sameAs` disagreements (nine rows)
+## `sameAs` disagreements (nine rows to 0)
 
 | Component | Was | Now |
 |---|---|---|
 | `packaging-distribution`, `learning-docs-registry` | stack T9-surface, ring none | ring `surface` |
-| `documentation`, `document-identity`, `write-door` | stack T9-surface, ring none | stack `T8-delivery`, one documentation tier for all three (as `enduser-docs-*` already are) |
-| `domain-registry-loader`, `group-thinking` | stack T7-domain, domain-scope core | stack `T6-workflow` (owner question pending, left as is) |
+| `documentation`, `document-identity`, `write-door` | stack T9-surface, ring none | stack `T8-delivery` |
+| `domain-registry-loader`, `group-thinking` | stack T7-domain, domain-scope core | stack `T6-workflow` (owner question pending) |
 | `enduser-docs-authoring`, `enduser-docs-index` | stack T7-domain, domain-scope core | stack `T8-delivery` |
 
-`every_component_agrees_on_every_same_as_pair` in `packages/component-authority/rust/tests/model_checks.rs` now fails on any disagreement.
+`every_component_agrees_on_every_same_as_pair` in `packages/component-authority/rust/tests/model_checks.rs` fails on any disagreement.
 
-## For the phase 9 backlog rows
+## For the backlog rows
 
-- Split `src/util/` by role: the per-file infra exceptions under `platform-foundations` (`src/util/capped-jsonl-log.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `yaml.mjs`, `domain-compile.mjs`) are the list.
-- One row per mixed-role component named above (`config`, `git`, `herdr-transport`, `host-surface`, `identity`, `session-host`, `session-rotation`, `workflow`), and one to move `packages/git/node-addon/` out of the git package.
-- Hexagon ports: the five port contracts above now declare `port: {kind, implementers}`; no contract names a code file an infra adapter implements beyond them, so the remaining port-wiring edges stay open.
+- Decide q-rvwbfgqkyh (how a file that does infra work but is imported from upper levels is recorded); it covers the 34 held files and the report-only `port-wiring` count.
+- Split `src/util/` by role: the files under `platform-foundations` with exception lines (the eight held files above plus `domain-compile.mjs`, `host-bin.mjs`, `start-context.mjs`).
+- One row per component whose reasons name mixed roles (`config`, `git`, `herdr-transport`, `host-surface`, `identity`, `session-host`, `session-rotation`, `workflow`), and one to move `packages/git/node-addon/` out of the git package.
+- Hexagon ports: only the five contracts above declare a port; the remaining `port-wiring` edges stay open.

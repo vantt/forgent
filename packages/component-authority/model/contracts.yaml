@@ -855,7 +855,7 @@
   meaning: Machine-readable contract file ports.v1.json owned under packages/git/contracts/. Provider git via package (component path prefix did not cover this file).
   provider: git
   port:
-    kind: driving
+    kind: driven
     implementers:
       - git
   consumers: []
@@ -904,7 +904,7 @@
   meaning: Machine-readable contract file holder-lock.port.v1.json owned under packages/holder-lock/contracts/. Provider holder-lock via package (component path prefix did not cover this file).
   provider: holder-lock
   port:
-    kind: driving
+    kind: driven
     implementers:
       - holder-lock
   consumers: []
@@ -1264,7 +1264,7 @@
   meaning: Machine-readable contract file containment.port.v1.json owned under packages/process/contracts/.
   provider: containment-port
   port:
-    kind: driving
+    kind: driven
     implementers:
       - containment-port
   consumers: []
@@ -1664,7 +1664,7 @@
   port:
     kind: driven
     implementers:
-      - herdr-transport
+      - terminal-control
   consumers: []
   path: packages/terminal-control/contracts/terminal-control.port.v1.json
   evidence:

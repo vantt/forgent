@@ -120,40 +120,40 @@
       reason: "builds the events verbs' context from the event-store facts, config and prepared store; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/approve.mjs
       hexagon: use-case
-      reason: "the merge approve verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge approve verb: lands a runner item's branch into its target through Land, or re-runs a pull-door item's own verify on the current tree; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/catchup.mjs
       hexagon: use-case
-      reason: "the merge catchup verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge catchup verb: bounces a parked item by merging its parent or target tip into its branch; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/iron-law-level.mjs
       hexagon: use-case
-      reason: "the merge iron-law level judgement; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge iron-law level judgement: reads the ask or warn level and records the skip at warn, shared by the merge verbs that gate on the Iron Law; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/merge.mjs
       hexagon: use-case
-      reason: "the merge verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge list and merge next verbs: a pure read that ranks which proposed items are ready to merge now; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/promote-to-component.mjs
       hexagon: use-case
-      reason: "the merge promote-to-component verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge promote-to-component verb: takes a caller's list of sibling items, resolves or creates the shared root and retargets each item onto it; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/reject.mjs
       hexagon: use-case
-      reason: "the merge reject verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge reject verb: moves a proposed item back with the owner's reason; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/review.mjs
       hexagon: use-case
-      reason: "the merge review verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge review verb: a pure read that shows a proposed item's diff from its runner branch or pull-door range; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/merge/sync-root.mjs
       hexagon: use-case
-      reason: "the merge sync-root verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/state/edit.mjs
       hexagon: use-case
-      reason: "the state edit verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the state edit verb: patches a work item's fields and records decisions through the state store; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/state/move.mjs
       hexagon: use-case
-      reason: "the state move verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the state move verb: moves a work item to a new status, checking its branch against the trunk through git; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/state/read.mjs
       hexagon: use-case
-      reason: "the state read verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the state read verbs: list, graph metrics, what-if and stale advisories read from the state store and the native execution door; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
     - path: src/verbs/state/step.mjs
       hexagon: use-case
-      reason: "the state step verb; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
+      reason: "the state step verbs: resolve discovery and plan, choose the stage operation through the runner's operation choice and advance a work item's step; the value is held at use-case for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -189,7 +189,10 @@
   exceptions:
     - path: packages/config/rust/src/lib.rs
       stack: T2-workspace
-      reason: "the config crate root calls the git crate for its host provider, which is a workspace-tier capability, so its stack is T2-workspace; config mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "the config crate root calls the git crate for its host provider, which is a workspace-tier capability, so its stack is T2-workspace; the same crate root also holds the config namespace entry, which is a different role"
+    - path: src/config/facade.mjs
+      hexagon: kernel
+      reason: "the Node facade over the native config namespace: the one module that reads or writes a config file from Node (file work, each function one door call plus marshalling); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
   owns:
     - "configuration files, schemas, and effective config snapshot"
     - config facade src/config/facade.mjs
@@ -268,6 +271,15 @@
     - path: src/event-store/index.mjs
       hexagon: infra
       reason: re-exports native.mjs event-store adapter for JS callers
+    - path: src/event-store/config.mjs
+      hexagon: kernel
+      reason: "reads and validates the Event Store config section through the config facade (native work through the config door); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/event-store/consumers.mjs
+      hexagon: kernel
+      reason: "loads the consumer registry data from files under the payload root (file work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/event-store/seal-coalescing.mjs
+      hexagon: kernel
+      reason: "seal policy of a writer: records pending seals and hands them to one short detached child process (process work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
   owns:
     - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
@@ -364,7 +376,10 @@
       reason: resolves OS and CLI data and state directories for identity storage
     - path: packages/identity/rust/src/lib.rs
       stack: T2-workspace
-      reason: "the identity crate root builds the directory feature on the git crate, which is a workspace-tier capability, so its stack is T2-workspace; identity mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "the identity crate root builds the directory feature on the git crate, which is a workspace-tier capability, so its stack is T2-workspace; the same crate root also holds the minting and verification entry, which is a different role"
+    - path: src/identity/directory-store.mjs
+      hexagon: kernel
+      reason: "the identity consumer of the Event Store: the shared directory of other machines' sessions, read and cached on disk (file work; its fold and signature check belong to the Rust crate); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
   owns:
     - writer identity minting and verification
     - machine and project id minting
@@ -514,7 +529,7 @@
       hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "the use case behind a head session's start; it starts one chosen head session, so it stands at launcher and the execution tier; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "the use case behind a head session's start; it starts one chosen head session, so it stands at launcher and the execution tier; the same component also holds files that only read or only store, which are different roles"
     - path: src/session-host/head-grants.mjs
       hexagon: kernel
       reason: "the cage size of a head session's role: what it may write and which machine doors it binds; the value is held at kernel for the blocking one-way guard until owner question q-rvwbfgqkyh decides"
@@ -522,17 +537,17 @@
       hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "a head session's request for one host verb through its single request socket; it asks for head starts and rotations through head-start and rotate, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "a head session's request for one host verb through its single request socket; it asks for head starts and rotations through head-start and rotate, so it stands at launcher; the same component also holds files that only read or only store, which are different roles"
     - path: src/session-host/head-list.mjs
       hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "read-only head listing is a use case joining Identity sessions with lineage placements through head-start; it lists heads through head-start, which is a launcher, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "read-only head listing is a use case joining Identity sessions with lineage placements through head-start; it lists heads through head-start, which is a launcher, so it stands at launcher; the same component also holds files that only read or only store, which are different roles"
     - path: src/session-host/head-stop.mjs
       hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "ends a head session on purpose, a use case; it stops and restarts heads through head-start and rotate, so it stands at launcher; session-host mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "ends a head session on purpose, a use case; it stops and restarts heads through head-start and rotate, so it stands at launcher; the same component also holds files that only read or only store, which are different roles"
   owns:
     - agent session placement port
     - direct and terminal adapters
@@ -757,7 +772,7 @@
       hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
-      reason: "replaces a long-lived head session by a fresh one in two steps, a use case; it brokers the replacement run and restarts the head through head-start, which is a launcher, so it stands at launcher; session-rotation mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "replaces a long-lived head session by a fresh one in two steps, a use case; it brokers the replacement run and restarts the head through head-start, which is a launcher, so it stands at launcher; the same component also holds the rotation steps that only read placements, which is a different role"
   owns:
     - session rotation mechanics
     - session handoff contract
@@ -864,6 +879,30 @@
     - path: src/util/start-context.mjs
       hexagon: infra
       reason: "a client of the host binary's start-context door, through host-bin"
+    - path: src/util/capped-jsonl-log.mjs
+      hexagon: kernel
+      reason: "appends to a size-capped JSONL log through temp files on disk (file work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/util/host-bin-path.mjs
+      hexagon: kernel
+      reason: "resolves the active host binary path by reading the filesystem (file work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/util/identity-mint.mjs
+      hexagon: kernel
+      reason: "mints identities through the session-identity door and reads files (native and file work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/util/payload-root.mjs
+      hexagon: kernel
+      reason: "locates the running payload's root by reading the filesystem (file work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/util/refuse-symlink.mjs
+      hexagon: kernel
+      reason: "refuses a path that is a symlink by inspecting it with the filesystem (file work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/util/session-identity.mjs
+      hexagon: kernel
+      reason: "resolves the writer identity through the native door (native work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/util/spawn-detached-fgos.mjs
+      hexagon: kernel
+      reason: "spawns a detached fgos child process (process work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/util/yaml.mjs
+      hexagon: kernel
+      reason: "parses and writes YAML through the native yaml door (native work); the value is held at kernel for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
   owns:
     - pure foundation utilities
     - common path and text helpers
@@ -1031,6 +1070,15 @@
     - path: src/runner/work-dispatch.mjs
       orchestration-ring: launcher
       reason: launches one chosen work item through the execution and workflow doors
+    - path: src/runner/main-checkout-activity.mjs
+      hexagon: use-case
+      reason: "the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); the value is held at use-case for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/runner/promote-preflight.mjs
+      hexagon: use-case
+      reason: "read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly (process work through git); the value is held at use-case for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
+    - path: src/runner/worker-log.mjs
+      hexagon: use-case
+      reason: "the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); the value is held at use-case for the blocking one-way import guard until owner question q-rvwbfgqkyh decides"
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
@@ -1499,7 +1547,7 @@
   exceptions:
     - path: packages/herdr-fgos-common/rust/src/lib.rs
       stack: T2-workspace
-      reason: "the herdr crate calls the config crate, which now stands at the workspace tier because it calls the git crate; a real upward dependency kept as a named exception; herdr-transport mixes roles here and is not split: a backlog row is opened at the plan's close"
+      reason: "the herdr crate calls the config crate, which now stands at the workspace tier because it calls the git crate; a real upward dependency kept as a named exception; the same crate holds the transport adapter and its configuration reading, which are different roles"
   owns:
     - "herdr transport, pane liveness, and dashboard plugin adapter"
   mustNotOwn:
