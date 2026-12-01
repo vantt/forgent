@@ -1539,10 +1539,10 @@ impl KeeperReleases {
 
 impl keeper::Releases for KeeperReleases {
     fn active(&self) -> Option<String> {
-        let activation = read_json(&self.root.join(".fgos/installation/activation.json"))?;
-        (activation["status"] == "ready")
-            .then(|| activation["activationId"].as_str().map(str::to_owned))
-            .flatten()
+        let activation = fgos_host_runtime::activation::ready_activation(&self.root)?;
+        activation["activationId"]
+            .as_str()
+            .map(str::to_owned)
             .filter(|id| !id.is_empty())
     }
 
