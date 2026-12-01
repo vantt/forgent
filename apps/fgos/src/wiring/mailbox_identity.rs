@@ -84,6 +84,21 @@ pub fn session_of(
         .map(|session| session.info)
 }
 
+/// The head and lead roles (`head:*`, `lead:*`) Identity's entry holds for
+/// `handle`, read from its one file with no directory scan; empty when the
+/// entry is gone or holds none.
+pub fn head_roles_of(state_root: &Path, handle: &str) -> Vec<String> {
+    by_handle(state_root, handle, &judge_here)
+        .map(|listed| {
+            listed
+                .roles
+                .into_iter()
+                .filter(|role| role.starts_with("head:") || role.starts_with("lead:"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Identity's reference to a head process: its pid and start time, when the
 /// record has both.
 fn head_ref(record: &Record) -> Option<HeadRef> {

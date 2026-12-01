@@ -268,6 +268,9 @@ pub struct ListRow {
     pub handle: Option<String>,
     pub tier: &'static str,
     pub liveness: Liveness,
+    /// The head's roles from its Identity entry (`head:*`, `lead:*`); empty
+    /// for a pane with none.
+    pub roles: Vec<String>,
 }
 
 /// The `list` answer: one line per head in the given order, with its key
@@ -290,6 +293,16 @@ pub fn list_text(rows: &[ListRow], long: bool, limits: &Limits) -> String {
                 Liveness::Dead => "dead",
                 Liveness::Unknown => "unknown",
             };
+            let role = if row.roles.is_empty() {
+                String::new()
+            } else {
+                let roles: Vec<String> = row
+                    .roles
+                    .iter()
+                    .map(|role| escape_handle(role, limits))
+                    .collect();
+                format!(" role={}", roles.join(","))
+            };
             fill(
                 section(if long { "list.line.long" } else { "list.line" }),
                 &[
@@ -298,6 +311,7 @@ pub fn list_text(rows: &[ListRow], long: bool, limits: &Limits) -> String {
                     ("agent", &agent),
                     ("tier", row.tier),
                     ("liveness", liveness),
+                    ("role", &role),
                     ("key", &key),
                 ],
             )

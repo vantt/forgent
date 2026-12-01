@@ -23,8 +23,8 @@ mod typed_wake;
 use super::mailbox_body;
 use super::mailbox_config::project_mailbox;
 use super::mailbox_identity::{
-    address, handle_conflicts, identified, is_alias, register_confined_head, session_of,
-    state_root, Addressed,
+    address, handle_conflicts, head_roles_of, identified, is_alias, register_confined_head,
+    session_of, state_root, Addressed,
 };
 use super::mailbox_remote;
 use crate::exit_codes;
@@ -348,16 +348,24 @@ fn list(long: bool, json: bool) -> MailboxAnswer {
     let root = state_root();
     let rows: Vec<ListRow> = heads
         .into_iter()
-        .map(|head| ListRow {
-            handle: root
+        .map(|head| {
+            let handle = root
                 .as_deref()
                 .and_then(|root| session_of(root, &head.key, &head.cli, Some(&head.head)))
-                .map(|info| info.handle),
-            tier: TestedClis::embedded().tier(&head.cli),
-            name: head.name,
-            key: head.key,
-            cli: head.cli,
-            liveness: head.liveness,
+                .map(|info| info.handle);
+            let roles = match (root.as_deref(), handle.as_deref()) {
+                (Some(root), Some(handle)) => head_roles_of(root, handle),
+                _ => Vec::new(),
+            };
+            ListRow {
+                handle,
+                roles,
+                tier: TestedClis::embedded().tier(&head.cli),
+                name: head.name,
+                key: head.key,
+                cli: head.cli,
+                liveness: head.liveness,
+            }
         })
         .collect();
     let data: Vec<Value> = rows
@@ -369,6 +377,7 @@ fn list(long: bool, json: bool) -> MailboxAnswer {
                 "cli": row.cli.as_str(),
                 "tier": row.tier,
                 "liveness": liveness_word(row.liveness),
+                "roles": row.roles,
             });
             if long {
                 entry["key"] = Value::from(row.key.as_str());

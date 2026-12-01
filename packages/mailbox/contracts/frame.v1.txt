@@ -125,6 +125,6 @@ This session has no mailbox address yet; it gets one at its first hook.
 [list.empty]
 No heads in this project's mailbox yet.
 [list.line]
-{{name}} {{handle}} agent={{agent}} tier={{tier}} {{liveness}}
+{{name}} {{handle}} agent={{agent}} tier={{tier}} {{liveness}}{{role}}
 [list.line.long]
-{{name}} {{handle}} agent={{agent}} tier={{tier}} {{liveness}} key={{key}}
+{{name}} {{handle}} agent={{agent}} tier={{tier}} {{liveness}}{{role}} key={{key}}

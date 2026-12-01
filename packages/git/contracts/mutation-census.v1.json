@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3eb39a140ffca1d515653d51358bcc063164f00860a4104791ecfc9db7538c02",
+  "payloadDigest": "0b94ce2779fd65b8a1374cc3149461bff07923bb597dd21eb36cfcdbafb86987",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -147,14 +147,14 @@
     "apps/fgos/src/wiring/mailbox_config.rs": "e2786b045220a2ca832bbe450d57f2811e1707eb943b1247f5343f1be2a827ac",
     "apps/fgos/src/wiring/mailbox_hook.rs": "4f122a88525c76eb825fb33ec8ebee9b3ea4556571f5508d567a90306b6d100a",
     "apps/fgos/src/wiring/mailbox_hook_unsupported.rs": "42f2aa9df8c530b5a1534696b2dba99e8410552598691748a6518ede830d674e",
-    "apps/fgos/src/wiring/mailbox_identity.rs": "4d13d1de4912d02dd9120349efb5d6b7f7e25546a07edc1b05f4f83393aa1477",
+    "apps/fgos/src/wiring/mailbox_identity.rs": "ebd1f94ce5502779f6fdd0a9930e465019ea49dd522d6d21e8c4f4fa7c4d4613",
     "apps/fgos/src/wiring/mailbox_ingest.rs": "1e79f3efdac0797ffb6897f98456c34d824fa99044493898c6335e41f0540054",
     "apps/fgos/src/wiring/mailbox_remote.rs": "74cd6ed29c326522f7d25dffb5d2bf6a62d8d6792e0a160ae565d9f7ca4df143",
     "apps/fgos/src/wiring/mailbox_root.rs": "e04f92eaa95d71cd1273b529163f0f903b4f11f4a4de45daecdffb8748d9dbc6",
     "apps/fgos/src/wiring/mailbox_surface.rs": "f03ecafe23d3c254c9a02288277f3ee7b22ff4d61c72574abc07ee0e38f2ce18",
     "apps/fgos/src/wiring/mailbox_sync.rs": "486d523c86059e89e46e91535a79ba3ffdaa570918518b501cf845d5ad31affa",
     "apps/fgos/src/wiring/mailbox_sync_unsupported.rs": "b56921a2c7999184b9eb2324992d6f7ccdcacda6b4c45b2048c838f993691995",
-    "apps/fgos/src/wiring/mailbox_verbs.rs": "c9ba07fda51884a7f03d860b752cf1d1d634a3cc8d0b513cd86ce9716dc4183b",
+    "apps/fgos/src/wiring/mailbox_verbs.rs": "fd78b9bf90a13af58a26ce1f043786a908899fb70be5088c92f3e5520e3fb69e",
     "apps/fgos/src/wiring/mailbox_verbs/typed_wake.rs": "5409c036e93153747feb88bd991558420ed1db88e0cc34c12442e0bca567ff5b",
     "apps/fgos/src/wiring/mailbox_verbs_unsupported.rs": "8f4ceadc33463deea690b89514b083d529675f2200052f2c67d151613eed7021",
     "apps/fgos/src/wiring/metrics_sources.rs": "7387f53bbebc284aca960100a19eee10e4877996f1b151d88ed8bf9f7d09f971",
@@ -212,7 +212,7 @@
     "apps/fgos/tests/driving_definitions.rs": "fa31e9456150a2e8038d54916be5b2373b434cb3521a2d97afb02219815c20a5",
     "apps/fgos/tests/git_recover_confirm_dead.rs": "4710892d29ede26d72d5b2e99101df8b98fca02ba2b1c0edc870314b52a20365",
     "apps/fgos/tests/internal_lock_routes.rs": "e8516f4876c8263b1baa1f997bcfbb01715e69d740aa508fd01a0d481fee309e",
-    "apps/fgos/tests/mailbox_routes.rs": "d21b94fb012fde65c2d4cafdaaacf5e51d1ad2d64c74aadc599b6622678894f2",
+    "apps/fgos/tests/mailbox_routes.rs": "049b4bb1e927bb76d9f861fea619406728abd235340b495a43386d53f17475d2",
     "apps/fgos/tests/mailbox_sync_child.rs": "047e70662085d6f91fa786c9000eb494711f610d37cd63a24f29dc884116763d",
     "apps/fgos/tests/migrate_portfolio.rs": "c79e26fa02b7130fd942874eeac8602dd31384691810e612e34bef08697a845d",
     "apps/fgos/tests/portfolio_check.rs": "60e560f400e7b23a98e59a2f8d8ce0fae9239a3d8598a49f7664835eef796c88",
@@ -989,7 +989,7 @@
     "packages/mailbox/rust/core/src/policy.rs": "b39a7acd52329a401393a0c67abfa919cd67f345a89ab2c21af689a42fa0c32c",
     "packages/mailbox/rust/core/src/registry.rs": "b56176b7189f3d9430cfc3d93cabef486f4f820eb6e092159e5419e6b1a42b01",
     "packages/mailbox/rust/core/src/remote.rs": "b6e737bd26a2a9c583265e15f12fa875a0238a7cecf378bcbb47471eb466a386",
-    "packages/mailbox/rust/core/src/report.rs": "a00871104cc78728a3c62344a9dd902b4e8fb9b77dac46640a549dda4706ffd4",
+    "packages/mailbox/rust/core/src/report.rs": "60e74e68042664cd8502e6dd638e11a624227d357f8402b98b83bb18353cac84",
     "packages/mailbox/rust/core/src/state.rs": "6a2b6095e259dd3bbb36fd6f7a8cdf9652317eac4c455bdac5c4d185d1a45fe7",
     "packages/mailbox/rust/core/src/sweep.rs": "70e993ec146ddaeb60fdfecd0f01cf4e438e032c77f04ad4d007279420a24c2e",
     "packages/mailbox/rust/core/src/time.rs": "b5c36982fdd6aef5a512bac950aecdda09353a752302c719ebb813c5e9ee4c42",
@@ -1004,7 +1004,7 @@
     "packages/mailbox/rust/core/tests/policies.rs": "e757750c637d53a4ad063919ad1e7363b8b2cf77f42d174a81094c280ae23d03",
     "packages/mailbox/rust/core/tests/registry.rs": "6a571d40e095b5d7bce476bd5202ed1d34a3768b434d231cde350f7d320b8969",
     "packages/mailbox/rust/core/tests/remote.rs": "cb3adbbaf960cc7ceb2c1d1f8b26461ba78c1fc028c3a3aa85e2959842d17bb4",
-    "packages/mailbox/rust/core/tests/report.rs": "503ad5d69f78e46f183ac7e6d612f29699f5a73cd183419275898c66baee6477",
+    "packages/mailbox/rust/core/tests/report.rs": "501575d538c6989e616330e54ebc92737fba5449deac7dfe7039b8fce41171c0",
     "packages/mailbox/rust/core/tests/scripted_pair.rs": "d514f95028b4d612160fa01129a95815022e6155c42a13bf66784dcd8dd4b086",
     "packages/mailbox/rust/core/tests/snapshot.rs": "c1608d53fc19021d94c18ca23bbeac15fc7da78ae521d952215cfbd0b5f1b0bc",
     "packages/mailbox/rust/core/tests/stop_blocks.rs": "9ef7f43e3d444bb50c54ce2bbccae9a0a1f002fadc0768f6279483625404471e",
@@ -2726,14 +2726,14 @@
     },
     {
       "path": "apps/fgos/tests/mailbox_routes.rs",
-      "line": 3037,
+      "line": 3067,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/mailbox_routes.rs",
-      "line": 3171,
+      "line": 3201,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3777,7 +3777,7 @@
       "spawn": "Command::new",
       "binary": "codex",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/mailbox_verbs.rs:636"
+      "resolvedAt": "apps/fgos/src/wiring/mailbox_verbs.rs:645"
     },
     {
       "path": "packages/mailbox/rust/store/tests/ancestry.rs",
@@ -3950,7 +3950,7 @@
       "spawn": "Command::new",
       "binary": "codex",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/mailbox_verbs.rs:636"
+      "resolvedAt": "apps/fgos/src/wiring/mailbox_verbs.rs:645"
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
