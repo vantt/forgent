@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "A provider stop moves the fallback walk on: a quota or credit stop is read even when the agent exits 0, never commits a partial result, quarantines the account, and dispatch explain shows the same next candidate the live walk takes"
 description: "Step 3 of the order of all work (D4 of ds-mqxkeqf44j, ring cause 10, provider fallback and credentials): the run supervisor reads the provider's stop signal on an exit-0 run with no outbox result, the agent protocol finds a 402 or quota error that a trailing settle event hides, a provider stop beats an inferred pass so the runner commits nothing, dispatch explain binds through the live walk's own account view and lease overlay, and refresh-ahead treats an API-key login as a layout it does not renew instead of an unexpected shape."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 307925f38df802e71a807598ee07f9b59a0447d7
+base: 5744c96897033479c7ca146e2c3be4f3d4128e9f
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-ring.md
@@ -46,6 +46,8 @@ footprint:
   - docs/platform/runner/contracts/unit-run-result.md
   - docs/platform/agent-confinement/spec.md
   - changelog.d/261201-1536-provider-stop-moves-the-walk-on.md
+lead: head:lead-forgent-261201-1536-provid-2b20f
+host: fg-server2-jdp2bv
 ---
 
 # A provider stop moves the fallback walk on
