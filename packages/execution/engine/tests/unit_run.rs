@@ -1334,6 +1334,8 @@ mod run_loop {
 
     type Agent = dyn Fn(&SeatDispatch<'_>) -> Value + Send + Sync;
 
+    type Binder = dyn Fn(&Value, &Value) -> Value + Send + Sync;
+
     /// The machine around the run: a repository, a port, an effective loop and the agent each seat stands for.
     struct Host<'a, A: CaseAdmission> {
         repo: &'a Repo,
@@ -1345,6 +1347,7 @@ mod run_loop {
         created: Mutex<Vec<String>>,
         /// What every bind reports having read; `None` is a bind that read no account state.
         account_read: Option<AccountRead>,
+        bind_fn: Option<Box<Binder>>,
     }
 
     fn passed(changed: &[&str]) -> Value {
@@ -1372,6 +1375,7 @@ mod run_loop {
                 dispatched: Mutex::default(),
                 created: Mutex::default(),
                 account_read: None,
+                bind_fn: None,
             }
         }
 
@@ -1514,10 +1518,14 @@ mod run_loop {
             _: &Value,
             _: &Value,
             _: &Value,
-            _: &Value,
+            walk: &Value,
         ) -> Result<BoundSeat, RunUnitError> {
+            let binding = match &self.bind_fn {
+                Some(f) => f(ask, walk),
+                None => json!({ "executor": format!("exec-{}", ask["seat"].as_str().unwrap()), "invocation": "cli", "transport": "process" }),
+            };
             Ok(BoundSeat {
-                binding: json!({ "executor": format!("exec-{}", ask["seat"].as_str().unwrap()), "invocation": "cli", "transport": "process" }),
+                binding,
                 account_read: self.account_read.clone(),
             })
         }
@@ -2121,6 +2129,418 @@ mod run_loop {
         assert_eq!(record["settlement"]["infrastructureReason"], "run-error");
         assert!(record["bindings"]["producer/1"][0].get("commit").is_none());
         peer.join().unwrap();
+    }
+
+    fn settle_attempt_in_unit(
+        temp_dir: &Path,
+        seat: &SeatDispatch<'_>,
+        runtime_dir: &Path,
+        locks_dir: &Path,
+        claim: Option<Value>,
+        receipt_reason: Option<&str>,
+    ) -> Value {
+        use fgos_execution_engine::settlement::{AccountsFaultSink, FrictionSink, GitDoor};
+        use fgos_execution_engine::steps::{
+            settle_attempt, AttemptHomeFinalizer, FinalizedHome, HomeState, PaneScreen,
+            StepError, StepOutcome, StepPorts,
+        };
+        use fgos_run_supervisor::controller::lease::{
+            acquire_run_control, build_run_control_holder, AcquireOptions, AcquireOutcome,
+        };
+
+        struct NoFriction;
+        impl FrictionSink for NoFriction {
+            fn record(
+                &self,
+                _: &Path,
+                _: fgos_observe::friction::FrictionInput,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        struct NoPane;
+        impl PaneScreen for NoPane {
+            fn visible_screen(&self, _: &Path, _: &Value) -> String {
+                String::new()
+            }
+        }
+        struct NoHomes;
+        impl AttemptHomeFinalizer for NoHomes {
+            fn finalize(&self, _: &Path, _: &str) -> Result<FinalizedHome, StepError> {
+                Ok(FinalizedHome {
+                    state: HomeState::Cleaned,
+                    homes: 0,
+                    transcript_path: None,
+                    home_layout: Vec::new(),
+                    warnings: Vec::new(),
+                })
+            }
+        }
+
+        let run_dir = seat.assignment_dir.join("runs/01");
+        let outbox_dir = run_dir.join("outbox");
+        let controller_dir = run_dir.join("controller");
+        fs::create_dir_all(&outbox_dir).unwrap();
+        fs::create_dir_all(&controller_dir).unwrap();
+
+        let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+        let attempt_id = seat.assignment_id;
+        let run_id = format!("run-{}", attempt_id.replace('/', "-"));
+        let executor = seat.bound["executor"].as_str().unwrap_or("exec-producer");
+        let provider = seat.bound["provider"].as_str().unwrap_or("openrouter");
+        let account_id = seat.bound["account"]["id"].as_str().unwrap_or("acct1");
+        let baseline_head = git(&tree, &["rev-parse", "HEAD"]);
+
+        let run_meta = json!({
+            "runId": run_id,
+            "assignmentId": seat.assignment_id,
+            "workId": "w-1",
+            "executorId": executor,
+            "status": "running",
+        });
+        fs::write(
+            run_dir.join("run.json"),
+            serde_json::to_string_pretty(&run_meta).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            run_dir.join("assignment.json"),
+            serde_json::to_string_pretty(&json!({
+                "assignmentId": seat.assignment_id,
+                "workId": "w-1",
+                "role": "producer",
+                "operation": "edit",
+                "mutation": "mutates-repo",
+                "writes": ["b.txt"],
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let AcquireOutcome::Acquired {
+            control_epoch,
+            control_token,
+        } = acquire_run_control(
+            &run_dir,
+            &AcquireOptions {
+                holder: build_run_control_holder(&format!("test:{attempt_id}")),
+                purpose: Some("test".into()),
+                ..AcquireOptions::default()
+            },
+        )
+        .unwrap()
+        else {
+            panic!("run control not acquired");
+        };
+        fs::write(
+            run_dir.join("side.json"),
+            json!({
+                "v": 1,
+                "attemptId": attempt_id,
+                "controlEpoch": control_epoch,
+                "controlToken": control_token,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            controller_dir.join("evaluator-baseline.json"),
+            json!({
+                "gitBefore": baseline_head,
+                "gitBeforeSource": "pre-launch",
+                "dirtyBefore": [],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            controller_dir.join("settle-context.json"),
+            json!({
+                "repoRoot": seat.main_root,
+                "resolvedExecutorId": executor,
+                "providerCapacitySelection": {
+                    "status": "selected",
+                    "provider": provider,
+                    "accountId": account_id,
+                },
+                "providerCapacityEvidence": {
+                    "contract": "provider-capacity-selection",
+                    "reasonCodes": ["selected"],
+                },
+                "providerCapacityRuntimeDir": runtime_dir,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut receipt = serde_json::Map::new();
+        receipt.insert("attemptId".into(), json!(attempt_id));
+        receipt.insert("outcome".into(), json!("exited"));
+        receipt.insert(
+            "gateExit".into(),
+            json!({ "exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z" }),
+        );
+        if let Some(reason) = receipt_reason {
+            receipt.insert("reason".into(), json!(reason));
+        }
+        if let Some(claim) = claim {
+            fs::write(outbox_dir.join("result-1.json"), claim.to_string()).unwrap();
+            receipt.insert("outboxResult".into(), json!("result-1.json"));
+        }
+        fs::write(
+            run_dir.join("receipt.json"),
+            Value::Object(receipt).to_string(),
+        )
+        .unwrap();
+
+        let git_state = temp_dir.join("git-door");
+        fs::create_dir_all(&git_state).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&git_state, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let door = GitDoor::new(&git_state).unwrap();
+        let faults = AccountsFaultSink::new(locks_dir);
+        let ports = StepPorts {
+            git: &door,
+            faults: &faults,
+            friction: &NoFriction,
+            pane: &NoPane,
+            finalizer: &NoHomes,
+        };
+        let envelope = json!({
+            "v": 3,
+            "attemptId": attempt_id,
+            "runDir": run_dir,
+            "cwd": seat.unit_record["worktree"],
+            "host": "direct",
+            "sideFile": run_dir.join("side.json"),
+            "launch": { "outboxDir": outbox_dir },
+            "steps": [{ "stepId": "settle-attempt" }],
+        });
+        let outcome = settle_attempt(&run_dir, &envelope, &ports).unwrap();
+        assert!(matches!(outcome, StepOutcome::Done(_)), "{outcome:?}");
+        serde_json::from_slice(&fs::read(run_dir.join("result.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn an_exit_zero_usage_limit_stop_commits_nothing_quarantines_and_keeps_claimed_passes() {
+        // 1. Unclaimed exit-0 usage-limit stop with changed file inside `writes`:
+        // settles `provider-limit` with cause `quota` and no `pass` verdict, commits nothing,
+        // quarantines the account, and stops with RUL92 `partial-writes`.
+        let repo = Repo::new();
+        let before = git(&repo.tree, &["rev-parse", "HEAD"]);
+        let runtime_dir = repo.temp.join("runtime-partial");
+        let locks_dir = repo.temp.join("locks-partial");
+        let host = Host {
+            bind_fn: Some(Box::new(|_, _| {
+                json!({
+                    "executor": "pi-openrouter",
+                    "invocation": "cli",
+                    "transport": "process",
+                    "provider": "openrouter",
+                    "pool": "openrouter",
+                })
+            })),
+            ..Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new({
+                    let runtime_dir = runtime_dir.clone();
+                    let locks_dir = locks_dir.clone();
+                    let repo_temp = repo.temp.clone();
+                    move |seat| {
+                        let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                        fs::write(tree.join("b.txt"), "partial\n").unwrap();
+                        settle_attempt_in_unit(
+                            &repo_temp,
+                            seat,
+                            &runtime_dir,
+                            &locks_dir,
+                            None,
+                            Some("direct:blocked:usage-limit"),
+                        )
+                    }
+                }),
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "provider-limit", "{result:#}");
+        assert_eq!(
+            git(&repo.tree, &["rev-parse", "HEAD"]),
+            before,
+            "a provider-stopped attempt must never commit"
+        );
+        assert_eq!(git(&repo.tree, &["status", "--porcelain"]), "?? b.txt");
+        assert!(result["results"][0].get("commit").is_none(), "{result:#}");
+        let attempt_rr = &result["results"][0]["runResult"];
+        assert_eq!(attempt_rr["classification"]["execution"]["status"], "failed");
+        assert_eq!(
+            attempt_rr["classification"]["assessment"]["verdict"],
+            "not-applicable"
+        );
+        assert_eq!(
+            attempt_rr["classification"]["policy"]["disposition"],
+            "needs-input"
+        );
+        assert_eq!(attempt_rr["classification"]["failure"]["cause"], "quota");
+        assert_eq!(
+            result["results"][0]["fallbackExhausted"]["reason"],
+            "partial-writes"
+        );
+        let state: Value =
+            serde_json::from_slice(&fs::read(runtime_dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(
+            state["providers"]["openrouter"]["accounts"]["acct1"]["quarantine"]["kind"],
+            "temporary"
+        );
+        assert_eq!(
+            state["providers"]["openrouter"]["accounts"]["acct1"]["quarantine"]["reasonCode"],
+            "quota-limit"
+        );
+
+        // 2. Unclaimed exit-0 usage-limit stop with no changed files:
+        // settles `provider-limit` with cause `quota`, quarantines the account, and walks to `1-fb1`.
+        let repo = Repo::new();
+        let before = git(&repo.tree, &["rev-parse", "HEAD"]);
+        let runtime_dir = repo.temp.join("runtime-walk");
+        let locks_dir = repo.temp.join("locks-walk");
+        let host = Host {
+            bind_fn: Some(Box::new(|_, walk| {
+                let is_fallback = walk
+                    .get("tried")
+                    .and_then(Value::as_array)
+                    .is_some_and(|t| !t.is_empty());
+                if is_fallback {
+                    json!({
+                        "executor": "claude-fallback",
+                        "invocation": "cli",
+                        "transport": "process",
+                        "provider": "anthropic",
+                        "pool": "anthropic",
+                    })
+                } else {
+                    json!({
+                        "executor": "pi-openrouter",
+                        "invocation": "cli",
+                        "transport": "process",
+                        "provider": "openrouter",
+                        "pool": "openrouter",
+                    })
+                }
+            })),
+            ..Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new({
+                    let runtime_dir = runtime_dir.clone();
+                    let locks_dir = locks_dir.clone();
+                    let repo_temp = repo.temp.clone();
+                    move |seat| {
+                        if seat.assignment_id.ends_with("/1") {
+                            settle_attempt_in_unit(
+                                &repo_temp,
+                                seat,
+                                &runtime_dir,
+                                &locks_dir,
+                                None,
+                                Some("direct:blocked:usage-limit"),
+                            )
+                        } else {
+                            let tree =
+                                PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                            fs::write(tree.join("b.txt"), "done\n").unwrap();
+                            settle_attempt_in_unit(
+                                &repo_temp,
+                                seat,
+                                &runtime_dir,
+                                &locks_dir,
+                                Some(json!({
+                                    "contract": { "id": "agent-result-claim", "version": 2 },
+                                    "status": "done",
+                                    "summary": "feat(x): fallback finished b"
+                                })),
+                                None,
+                            )
+                        }
+                    }
+                }),
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let dispatched = host.dispatched.lock().unwrap().clone();
+        assert_eq!(dispatched.len(), 2, "{dispatched:?}");
+        assert!(dispatched[0].ends_with("/producer/1"), "{dispatched:?}");
+        assert!(
+            dispatched[1].ends_with("/producer/1-fb1"),
+            "{dispatched:?}"
+        );
+        let record = record_of(&repo, &result);
+        assert_eq!(record["bindings"]["producer/1"][0]["outcome"], "provider-limit");
+        assert_eq!(record["bindings"]["producer/1"][1]["outcome"], "pass");
+        assert_eq!(
+            record["bindings"]["producer/1"][1]["binding"]["executor"],
+            "claude-fallback"
+        );
+        assert_ne!(git(&repo.tree, &["rev-parse", "HEAD"]), before);
+        let state: Value =
+            serde_json::from_slice(&fs::read(runtime_dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(
+            state["providers"]["openrouter"]["accounts"]["acct1"]["quarantine"]["reasonCode"],
+            "quota-limit"
+        );
+
+        // 3. Same receipt with a `done` claim and changed file inside `writes`:
+        // claim wins, settles `pass`, and commits `b.txt`.
+        let repo = Repo::new();
+        let before = git(&repo.tree, &["rev-parse", "HEAD"]);
+        let runtime_dir = repo.temp.join("runtime-claimed");
+        let locks_dir = repo.temp.join("locks-claimed");
+        let host = Host {
+            bind_fn: Some(Box::new(|_, _| {
+                json!({
+                    "executor": "pi-openrouter",
+                    "invocation": "cli",
+                    "transport": "process",
+                    "provider": "openrouter",
+                    "pool": "openrouter",
+                })
+            })),
+            ..Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new({
+                    let runtime_dir = runtime_dir.clone();
+                    let locks_dir = locks_dir.clone();
+                    let repo_temp = repo.temp.clone();
+                    move |seat| {
+                        let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                        fs::write(tree.join("b.txt"), "finished\n").unwrap();
+                        settle_attempt_in_unit(
+                            &repo_temp,
+                            seat,
+                            &runtime_dir,
+                            &locks_dir,
+                            Some(json!({
+                                "contract": { "id": "agent-result-claim", "version": 2 },
+                                "status": "done",
+                                "summary": "feat(x): add b"
+                            })),
+                            Some("direct:blocked:usage-limit"),
+                        )
+                    }
+                }),
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(result["results"][0]["commit"]["status"], "committed");
+        assert_eq!(result["results"][0]["commit"]["files"], json!(["b.txt"]));
+        assert_ne!(git(&repo.tree, &["rev-parse", "HEAD"]), before);
+        assert!(!runtime_dir.join("state.json").exists());
     }
 }
 
