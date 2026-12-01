@@ -10,8 +10,10 @@
 
 use crate::locate::fold;
 use crate::model::{
-    refuse_old_component_fields, Component, Contract, Coverage, DecisionKind, Door, Layers, Model,
-    ModelError,
+    check_component_owns_something, check_component_ring_stack_order,
+    check_contract_ring_stack_order, check_declared_layerings, check_live_contract_provider,
+    check_not_retired, check_same_as, refuse_old_component_fields, Component, Contract, Coverage,
+    DecisionKind, Door, Layers, Model, ModelError, RuleViolation,
 };
 use fgos_yaml_doc::model::{Profile, Segment, Value};
 use fgos_yaml_doc::{emit, parse, CommentLoss};
@@ -159,6 +161,10 @@ impl std::error::Error for Refusal {}
 
 fn model_refusal(error: ModelError) -> Refusal {
     Refusal::new("model-invalid", error.to_string())
+}
+
+fn rule_refusal(violation: RuleViolation) -> Refusal {
+    Refusal::new(violation.code, violation.detail)
 }
 
 /// One call to [`declare`].
@@ -624,17 +630,9 @@ fn check_component(model: &Model, root: &Path, component: &Component) -> Result<
     non_empty("meaning", &component.meaning)?;
     non_empty("summary", component.summary.trim())?;
     one_of("status", &component.status, COMPONENT_STATUSES)?;
+    check_not_retired(component).map_err(rule_refusal)?;
     check_layering_values(&model.layers, &component.id, &component.layerings)?;
-    if matches!(component.status.as_str(), "live" | "designed") {
-        for layering in model.layers.declared_layerings() {
-            if !component.layerings.contains_key(&layering.id) {
-                return Err(invalid(format!(
-                    "missing value for declared layering \"{}\"",
-                    layering.id
-                )));
-            }
-        }
-    }
+    check_declared_layerings(&model.layers, component).map_err(rule_refusal)?;
     for exception in &component.exceptions {
         non_empty("exception path", &exception.path)?;
         non_empty("exception reason", &exception.reason)?;
@@ -644,6 +642,16 @@ fn check_component(model: &Model, root: &Path, component: &Component) -> Result<
     if let Some(parent) = &component.parent {
         require_component(model, "parent", parent)?;
     }
+    if let Some(violation) = check_same_as(&model.layers, component).into_iter().next() {
+        return Err(rule_refusal(violation));
+    }
+    if let Some(violation) = check_component_ring_stack_order(model, component)
+        .into_iter()
+        .next()
+    {
+        return Err(rule_refusal(violation));
+    }
+    check_component_owns_something(model, component).map_err(rule_refusal)?;
     require_paths(root, "paths", component.paths.iter().map(String::as_str))?;
     require_paths(root, "spec", [component.spec.as_str()])?;
     require_paths(
@@ -755,6 +763,13 @@ fn plan_component_update(
     let mut model_without = model.clone();
     model_without.components.remove(index);
     check_component(&model_without, root, &merged_component)?;
+    let mut merged_model = model_without;
+    merged_model.components.push(merged_component.clone());
+    for contract in &merged_model.contracts {
+        if contract.provider == merged_component.id {
+            check_live_contract_provider(&merged_model, contract).map_err(rule_refusal)?;
+        }
+    }
 
     let clean_merged =
         serde_json::to_value(&merged_component).map_err(|e| invalid(e.to_string()))?;
@@ -951,6 +966,13 @@ fn plan_contract(
     }
     for consumer in &contract.consumers {
         require_component(model, "consumer", consumer)?;
+    }
+    check_live_contract_provider(model, &contract).map_err(rule_refusal)?;
+    if let Some(violation) = check_contract_ring_stack_order(model, &contract)
+        .into_iter()
+        .next()
+    {
+        return Err(rule_refusal(violation));
     }
     if let Some(path) = &contract.path {
         require_paths(root, "path", [path.as_str()])?;
@@ -1666,7 +1688,7 @@ coverage:
             "id": "a",
             "paths": ["src/a/", "docs/c.md"],
             "owns": ["governance"],
-            "status": "planned"
+            "status": "designed"
         });
         let declared = declare(
             &model,
@@ -1688,7 +1710,7 @@ coverage:
         let component = &loaded.components[0];
         assert_eq!(component.paths, ["src/a/", "docs/c.md"]);
         assert_eq!(component.owns, ["governance"]);
-        assert_eq!(component.status, "planned");
+        assert_eq!(component.status, "designed");
         let text = fs::read_to_string(model.join("components.yaml")).unwrap();
         assert!(
             text.starts_with("# the first component\n- id: a\n"),
@@ -1949,7 +1971,7 @@ coverage:
         let (root, model) = project("update-no-approval");
         let update_row = json!({
             "id": "a",
-            "status": "planned"
+            "status": "designed"
         });
         let declared = declare(
             &model,
@@ -1967,7 +1989,7 @@ coverage:
         .unwrap();
         assert_eq!(declared.id, "a");
         let loaded = Model::load_dir(&model).unwrap();
-        assert_eq!(loaded.components[0].status, "planned");
+        assert_eq!(loaded.components[0].status, "designed");
     }
 
     #[test]
@@ -2008,5 +2030,408 @@ coverage:
             code(run(&model, &root, Kind::Component, &missing, Some("q"))),
             "row-invalid"
         );
+    }
+
+    fn four_layering_project(name: &str) -> (PathBuf, PathBuf) {
+        let root = scratch(name);
+        write(&root, "src/a/lib.rs", "");
+        write(&root, "src/b/lib.rs", "");
+        write(&root, "domains/coding/skill.md", "");
+        write(&root, "docs/a.md", "# a\n");
+        write(&root, "docs/b.md", "# b\n");
+        let model = root.join("model");
+        write(
+            &model,
+            "layers.yaml",
+            r#"layerings:
+  - id: hexagon
+    aliases: []
+    questions:
+      - Where does code sit?
+    meaning: Ports and adapters.
+    granularity: component with path exceptions
+    distinctFrom: stack
+    values:
+      - name: entry
+        meaning: boundary adapter
+      - name: use-case
+        meaning: application flow
+      - name: domain
+        meaning: rule core
+        distinctFrom:
+          - stack.T7-domain
+          - domain-scope.domain
+      - name: kernel
+        meaning: pure shared core
+    rules:
+      - order-downward
+    source: declared
+  - id: stack
+    aliases: []
+    questions:
+      - Which tier?
+    meaning: Capability stack.
+    granularity: component
+    distinctFrom: hexagon
+    values:
+      - name: T9-surface
+        meaning: surface
+      - name: T8-delivery
+        meaning: delivery
+      - name: T7-domain
+        meaning: domain
+      - name: T6-workflow
+        meaning: workflow
+      - name: T0-native
+        meaning: leaf
+    rules:
+      - order-downward
+    source: declared
+  - id: orchestration-ring
+    aliases: []
+    questions:
+      - What orchestration role?
+    meaning: Orchestration role.
+    granularity: component
+    distinctFrom: stack
+    values:
+      - name: surface
+        meaning: outside boundary
+        sameAs:
+          - stack.T9-surface
+      - name: orchestrator
+        meaning: selects and watches work
+      - name: launcher
+        meaning: starts chosen work
+      - name: driver
+        meaning: drives workflow
+      - name: none
+        meaning: no orchestration role
+    rules:
+      - order-downward
+    source: declared
+  - id: domain-scope
+    aliases: []
+    questions:
+      - Core or domain?
+    meaning: Shared core vs private domain.
+    granularity: path
+    distinctFrom: hexagon
+    values:
+      - name: core
+        meaning: shared
+      - name: domain
+        meaning: private domain
+        sameAs:
+          - stack.T7-domain
+    rules:
+      - isolation
+    source: fromPaths
+domains:
+  - coding
+coverage:
+  roots:
+    - src/
+    - domains/
+  ignore: []
+"#,
+        );
+        write(
+            &model,
+            "components.yaml",
+            "- id: a\n  canonical: alpha\n  aliases: []\n  meaning: m\n  summary: Summarizes component a.\n  hexagon: use-case\n  stack: T8-delivery\n  orchestration-ring: launcher\n  paths:\n    - src/a/\n  owns: []\n  mustNotOwn: []\n  spec: docs/a.md\n  status: live\n",
+        );
+        write(&model, "decision-kinds.yaml", "[]\n");
+        write(
+            &model,
+            "contracts.yaml",
+            "- id: C1\n  canonical: C1\n  aliases: []\n  meaning: m\n  provider: a\n  consumers:\n    - a\n  path: docs/a.md\n  evidence: []\n  status: live\n",
+        );
+        write(&model, "doors/.gitkeep", "");
+        (root, model)
+    }
+
+    #[test]
+    fn missing_declared_layering_is_refused_on_declare_and_update() {
+        let (root, model) = four_layering_project("missing-declared");
+        let missing_ring = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.", "hexagon": "kernel", "stack": "T0-native",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "designed"
+        });
+        let refused = run(&model, &root, Kind::Component, &missing_ring, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "row-invalid");
+        assert!(refused.detail.contains("orchestration-ring"), "{refused}");
+
+        // A planned row without declared layerings is refused like any other non-retired row.
+        let planned = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.", "paths": ["src/b/"], "owns": [], "mustNotOwn": [],
+            "spec": "docs/b.md", "status": "planned"
+        });
+        let refused = run(&model, &root, Kind::Component, &planned, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "row-invalid");
+        assert!(refused.detail.contains("hexagon"), "{refused}");
+
+        // A live row without declared layerings is refused.
+        let live = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.", "paths": ["src/b/"], "owns": [], "mustNotOwn": [],
+            "spec": "docs/b.md", "status": "live"
+        });
+        let refused = run(&model, &root, Kind::Component, &live, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "row-invalid");
+        assert!(refused.detail.contains("hexagon"), "{refused}");
+    }
+
+    #[test]
+    fn orchestration_ring_against_stack_is_refused_naming_both_layerings_and_the_pair() {
+        let (root, model) = four_layering_project("ring-vs-stack");
+        // Child `b` has parent `a` (T8-delivery, launcher), but `b` puts ring above `a` (orchestrator)
+        // while stack puts `b` below `a` (T6-workflow).
+        let child = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.", "parent": "a",
+            "hexagon": "use-case", "stack": "T6-workflow", "orchestration-ring": "orchestrator",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        let refused = run(&model, &root, Kind::Component, &child, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "layering-order-conflict");
+        assert!(
+            refused.detail.contains("orchestration-ring")
+                && refused.detail.contains("stack")
+                && refused.detail.contains("\"a\"")
+                && refused.detail.contains("\"b\""),
+            "{refused}"
+        );
+
+        // Declare `b` cleanly below `a` in both, then verify a contract edge reversal on update is refused.
+        let valid_b = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.",
+            "hexagon": "use-case", "stack": "T6-workflow", "orchestration-ring": "driver",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        run(&model, &root, Kind::Component, &valid_b, Some("q")).unwrap();
+        let contract = json!({
+            "id": "C2", "canonical": "C2", "aliases": [], "meaning": "m",
+            "provider": "b", "consumers": ["a"], "path": "docs/b.md",
+            "evidence": [], "status": "live"
+        });
+        run(&model, &root, Kind::Contract, &contract, None).unwrap();
+
+        let refused_update = run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "b", "orchestration-ring": "orchestrator"}),
+        )
+        .unwrap_err();
+        assert_eq!(refused_update.code, "layering-order-conflict");
+        assert!(
+            refused_update.detail.contains("orchestration-ring")
+                && refused_update.detail.contains("stack")
+                && refused_update.detail.contains("\"a\"")
+                && refused_update.detail.contains("\"b\""),
+            "{refused_update}"
+        );
+    }
+
+    #[test]
+    fn orchestration_ring_none_is_not_ordered_while_role_pair_is_refused() {
+        let (root, model) = four_layering_project("ring-none-vs-role");
+        let driver = json!({
+            "id": "d", "canonical": "delta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes d.",
+            "hexagon": "use-case", "stack": "T6-workflow", "orchestration-ring": "driver",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        run(&model, &root, Kind::Component, &driver, Some("q")).unwrap();
+
+        // `n` carries `none`, so an opposite stack order against `d` (`driver`) is not refused.
+        let non_role = json!({
+            "id": "n", "canonical": "nu", "aliases": [], "meaning": "m",
+            "summary": "Summarizes n.", "parent": "d",
+            "hexagon": "kernel", "stack": "T8-delivery", "orchestration-ring": "none",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        run(&model, &root, Kind::Component, &non_role, Some("q")).unwrap();
+
+        let contract = json!({
+            "id": "C2", "canonical": "C2", "aliases": [], "meaning": "m",
+            "provider": "n", "consumers": ["d"], "path": "docs/b.md",
+            "evidence": [], "status": "live"
+        });
+        run(&model, &root, Kind::Contract, &contract, None).unwrap();
+
+        // Ordering between two non-`none` roles is still refused.
+        let role_conflict = json!({
+            "id": "r", "canonical": "rho", "aliases": [], "meaning": "m",
+            "summary": "Summarizes r.", "parent": "a",
+            "hexagon": "use-case", "stack": "T6-workflow", "orchestration-ring": "orchestrator",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        let refused = run(&model, &root, Kind::Component, &role_conflict, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "layering-order-conflict");
+    }
+
+    #[test]
+    fn same_as_disagreement_is_refused_on_declare_and_update() {
+        let (root, model) = four_layering_project("same-as");
+        let bad_surface = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.",
+            "hexagon": "entry", "stack": "T9-surface", "orchestration-ring": "none",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        let refused = run(&model, &root, Kind::Component, &bad_surface, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "same-as-mismatch");
+        assert!(
+            refused.detail.contains("orchestration-ring.surface")
+                && refused.detail.contains("stack.T9-surface"),
+            "{refused}"
+        );
+
+        let bad_domain = json!({
+            "id": "c", "canonical": "gamma", "aliases": [], "meaning": "m",
+            "summary": "Summarizes c.",
+            "hexagon": "domain", "stack": "T7-domain", "orchestration-ring": "none",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        let refused_domain =
+            run(&model, &root, Kind::Component, &bad_domain, Some("q")).unwrap_err();
+        assert_eq!(refused_domain.code, "same-as-mismatch");
+        assert!(
+            refused_domain.detail.contains("domain-scope.domain")
+                && refused_domain.detail.contains("stack.T7-domain"),
+            "{refused_domain}"
+        );
+
+        // Matching domain-scope (paths under domains/) and stack T7-domain succeeds, then updating paths out fails.
+        let good_domain = json!({
+            "id": "c", "canonical": "gamma", "aliases": [], "meaning": "m",
+            "summary": "Summarizes c.",
+            "hexagon": "domain", "stack": "T7-domain", "orchestration-ring": "none",
+            "paths": ["domains/coding/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        run(&model, &root, Kind::Component, &good_domain, Some("q")).unwrap();
+        let refused_update = run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "c", "paths": ["src/b/"]}),
+        )
+        .unwrap_err();
+        assert_eq!(refused_update.code, "same-as-mismatch");
+    }
+
+    #[test]
+    fn component_owning_nothing_is_refused_unless_designed_or_planned_with_pointer() {
+        let (root, model) = four_layering_project("owns-nothing");
+        let empty_live = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.",
+            "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
+            "paths": ["docs/b.md"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "live"
+        });
+        let refused = run(&model, &root, Kind::Component, &empty_live, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "owns-nothing");
+
+        let designed_no_pointer = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.",
+            "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
+            "paths": ["docs/b.md"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "designed"
+        });
+        assert_eq!(
+            code(run(
+                &model,
+                &root,
+                Kind::Component,
+                &designed_no_pointer,
+                Some("q")
+            )),
+            "owns-nothing"
+        );
+
+        let designed_with_pointer = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.",
+            "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
+            "paths": ["docs/b.md"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "designed", "reason": "delivered by plans/demo/plan.md"
+        });
+        run(
+            &model,
+            &root,
+            Kind::Component,
+            &designed_with_pointer,
+            Some("q"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn retired_status_is_refused_and_live_contract_requires_live_or_designed_provider() {
+        let (root, model) = four_layering_project("retired-and-provider");
+        let retired = json!({
+            "id": "b", "canonical": "beta", "aliases": [], "meaning": "m",
+            "summary": "Summarizes b.",
+            "paths": ["src/b/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "retired"
+        });
+        let refused = run(&model, &root, Kind::Component, &retired, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "retired-status");
+
+        let refused_update = run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "status": "retired"}),
+        )
+        .unwrap_err();
+        assert_eq!(refused_update.code, "retired-status");
+
+        let planned = json!({
+            "id": "p", "canonical": "planned-comp", "aliases": [], "meaning": "m",
+            "summary": "Summarizes planned.", "paths": ["src/b/"], "owns": [], "mustNotOwn": [],
+            "hexagon": "use-case", "stack": "T6-workflow", "orchestration-ring": "none",
+            "spec": "docs/b.md", "status": "planned"
+        });
+        run(&model, &root, Kind::Component, &planned, Some("q")).unwrap();
+
+        let bad_contract = json!({
+            "id": "C2", "canonical": "C2", "aliases": [], "meaning": "m",
+            "provider": "p", "consumers": ["a"], "path": "docs/b.md",
+            "evidence": [], "status": "live"
+        });
+        let refused_contract = run(&model, &root, Kind::Contract, &bad_contract, None).unwrap_err();
+        assert_eq!(refused_contract.code, "provider-not-ready");
+        assert!(
+            refused_contract.detail.contains("\"p\"")
+                && refused_contract.detail.contains("planned"),
+            "{refused_contract}"
+        );
+
+        // Downgrading the provider of an existing live contract C1 to planned is also refused.
+        let refused_downgrade = run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "status": "planned"}),
+        )
+        .unwrap_err();
+        assert_eq!(refused_downgrade.code, "provider-not-ready");
     }
 }

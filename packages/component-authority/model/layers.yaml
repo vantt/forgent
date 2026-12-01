@@ -78,6 +78,8 @@ layerings:
     values:
       - name: surface
         meaning: The only ring that talks directly to the outside world.
+        sameAs:
+          - stack.T9-surface
       - name: orchestrator
         aliases:
           - strategic
@@ -118,6 +120,8 @@ layerings:
         meaning: Shared fgOS platform code outside domains/<name>/ that never couples to a specific business domain.
       - name: domain
         meaning: Code private to one business domain under domains/<name>/ that never imports another domain.
+        sameAs:
+          - stack.T7-domain
     rules:
       - isolation
     source: fromPaths
