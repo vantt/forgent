@@ -3897,3 +3897,21 @@ fn a_successor_that_holds_the_role_after_the_hand_over_gets_reads_and_writes_ali
     let write = ask(&served.socket, "session start");
     assert_eq!(write["code"], serde_json::Value::Null, "{write}");
 }
+
+#[test]
+fn a_run_that_pins_an_executor_cannot_reach_the_host_as_a_raw_argv_and_writes_no_ticket() {
+    // The frame's own keys are checked by the Node route (its test owns `override` as an unknown key) and the
+    // client refuses the flag before the socket call; this proves the window offers no way around the frame.
+    let served = granted("run-override", DONE_LINE);
+    let window = ask_argv(
+        &served.socket,
+        &["run", "p", "--override", "claude", "--sync", "main"],
+    );
+    assert_eq!(window["result"], "refused", "{window}");
+    assert_eq!(window["code"], "argv-not-allowed", "{window}");
+    assert!(!served.dir.join("argv").exists(), "no route child ran");
+    assert!(
+        !served.dir.join(".fgos/runtime/head-tickets").exists(),
+        "no ticket was written"
+    );
+}
