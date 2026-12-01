@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Head requests carry every flag or refuse it by name, read verbs never file an owner question, and mailbox list shows each head's role"
 description: "Step 1b of the order of all work (D4 of ds-mqxkeqf44j, owner order 2026-11-30 evening): the confined head's request frames for run and session stop stop dropping flags silently, a read verb a persona lacks is refused locally instead of filing an owner question, and fgos mailbox list prints the role of each head so a head can find the secretary and the supervisor."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 9b7f8a816b7b9898708af18fd9ccd05dd7b85cf5
+base: 076b0d9b065c57778b6e399cc104a71348a40513
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -41,6 +41,8 @@ footprint:
   - plugins/fgOS/skills/**
   - .claude/skills/**
   - changelog.d/261201-0831-head-request-flags-and-reads.md
+lead: head:lead-forgent-261201-0831-head-r-e05fe
+host: fg-server2-jdp2bv
 ---
 
 # Head requests carry every flag or refuse it by name, read verbs never file an owner question, and mailbox list shows each head's role
