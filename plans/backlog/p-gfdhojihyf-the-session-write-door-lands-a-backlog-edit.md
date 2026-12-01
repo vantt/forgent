@@ -24,5 +24,5 @@ Recurred 2026-11-26 through the other portfolio door: the supervisor's `fgos lan
 citation-drift gate turned red for every branch land until 29059c9a8 glossed it. The fix should cover both doors
 (`session write` and `land --paths`) for the paths a content check owns.
 
-Recurred 2026-12-01 through `session write`: the secretary's row p-54zqhvv3rd (2703a559f5) cited RUL104 with no gloss, which
+Recurred 2026-12-01 through `session write`: the secretary's row p-54zqhvv3rd (2703a559f5) cited RUL104 (better, not bigger) with no gloss, which
 blocked every land until the supervisor glossed it in d7a64afb69.
