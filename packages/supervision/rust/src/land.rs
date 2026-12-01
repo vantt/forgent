@@ -190,12 +190,6 @@ fn tail(bytes: &[u8]) -> String {
 /// `true` when the command succeeded.
 pub trait CommandRunner {
     fn run(&self, cwd: &Path, command: &str, output: &File) -> std::io::Result<bool>;
-    /// The caller's positive proof that a writer session is gone and nothing live holds it. A land's
-    /// catch-up settles a pending Land chain of a writer proven dead and goes on. The default proves
-    /// nothing, so a runner that cannot judge writers keeps every pending chain refused.
-    fn writer_is_dead(&self, _writer: &str) -> bool {
-        false
-    }
 }
 
 /// `sh -c` in `cwd` with the caller's environment.
@@ -280,6 +274,9 @@ pub struct LandPorts<'a> {
     /// A fresh operation id on every call.
     pub operation_id: &'a dyn Fn() -> String,
     pub runner: &'a dyn CommandRunner,
+    /// The caller's positive proof that a writer session is gone and nothing live holds it. A land's
+    /// catch-up settles a pending Land chain of a writer proven dead and goes on.
+    pub writer_is_dead: &'a dyn Fn(&str) -> bool,
     /// Where a gate's full output is kept, one `<operation id>.log` per failed operation.
     pub log_dir: &'a Path,
     /// Bound on waiting for the main checkout during publish, which happens while the merge slot is
@@ -395,7 +392,7 @@ pub fn land(
 /// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort.
 /// A listing that fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
 fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
-    let dead = |writer: &str| ports.runner.writer_is_dead(writer);
+    let dead = |writer: &str| (ports.writer_is_dead)(writer);
     match ports
         .git
         .free_retained_land_chains(ports.repo, ports.writer, &dead)
@@ -887,7 +884,7 @@ impl Lander<'_> {
                         p.writer,
                         &self.id(),
                         &wal::OsFileSystem,
-                        &|writer| p.runner.writer_is_dead(writer),
+                        &|writer| (p.writer_is_dead)(writer),
                     )
                     .map_err(at("fast-forward main"))?;
                 return Ok(());
