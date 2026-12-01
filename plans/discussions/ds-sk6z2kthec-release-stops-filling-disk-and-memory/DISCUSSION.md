@@ -1,7 +1,7 @@
 ---
 id: ds-sk6z2kthec
 title: "Release check and release run stop filling disk and memory"
-status: open
+status: settled
 source:
   - p-4bz6upn27k
   - p-ibbgkehpsx
@@ -13,7 +13,33 @@ merged:
 created: 2026-11-29
 ---
 
-discussion: open
+discussion: settled
+
+## Hand-off to the planner {#handoff}
+
+- **Outcome.** A release gate (`release check`, `release run`) is safe on a busy machine: it never fills the root disk,
+  never causes an OOM kill outside itself, never dies with or kills the head that asked for it, leaves no checkout
+  behind, and its ticket names the real cause (§2). Second track (D3): land and release stop rebuilding the same code,
+  measured by D2.
+- **Already carried by plan 261201-1157** (running, phases 1-4 done on main `8e06871596`): D1 gate lane, shared land
+  Cargo target, removal on every exit, `--keep-checkout`, reaper and `runner-gone` settle, so AC1, AC4, AC5 (target
+  part) and AC7 are its proof, not the new plan's. The new plan builds on it, never beside it.
+- **Left for the new plan.** D4 with D10 (the gate leaves the head's run and becomes its own run-supervisor attempt;
+  AC2, AC3), D5's `RUSTC_WRAPPER=` part (AC5), D8 recipe wrapper (AC6; owner answered Q3, q-aqrbewdqu3), the live proof
+  AC8, and the land track AC9-AC14 in D3 order.
+- **Constraints.** One door (design principle 1, L10): reuse the run-supervisor attempt, adopt and sweep, the
+  holder-lock lane, `LAND_CARGO_TARGET` and `fgos worktree remove`; no new caretaker process, no second build target,
+  no hand-rolled `rm`. Do not change ak, ck, rtk or shared machine config (global `rustc-wrapper`). Fit projects other
+  than this repo (mission 1/2).
+- **Non-goals.** D9: user systemd manager OOM survival and other heavy runs (p-qetjbjkmwr); the downloaded-bundle
+  git-wal defect (F10, its own row); renaming the supervisor layer (handed to the secretary as its own topic).
+- **Acceptance.** §7 AC1-AC14 with marks confirmed by the owner (Q3, option A).
+- **Open points for the plan's facts phase (they block only task-check-scope):** whether an argv-only attempt (no agent)
+  fits the run-supervisor envelope as is; where the sweep is called today and how often; how scopes the tests start
+  (F11) are placed in the gate's slice. None needs the owner unless the answer needs a new component or a widened
+  trust boundary.
+- **Sources.** p-4bz6upn27k, p-ibbgkehpsx, p-444wtbb46w, p-vyzy7isj3z, p-7ww4jlg745, q-tsonah3u7m, q-aqrbewdqu3, merged
+  ds-e6j4mqobei.
 
 ## Why open
 
@@ -26,6 +52,13 @@ Shape it to a settled hand-off (outcome, constraints, non-goals, acceptance crit
 raise it settled. Facts are in the source backlog rows.
 
 ## 1. Trạng thái hiện tại
+
+Round 6 (2026-12-01, shaper). Settled. The owner answered Q3 (q-aqrbewdqu3): A, the proposed `core` / `debt-ok` marks
+stand and the recipe drops its `/tmp/r` wrapper (D8 cleared; the `TMPDIR=/tmp/r` lines are still in `.fgos/config.yaml`
+on main `8e06871596`, lines 408 and 416). G9 held through round 6 unchanged and is now D10: the gate runs as its own
+run-supervisor attempt, so no new caretaker. Plan 261201-1157 finished its phases 1-4 (only phase 5, measure, is
+left); it also set `CARGO_TARGET_DIR` to the land target in the checks but not `RUSTC_WRAPPER=`. Handed to a planner
+with the block above.
 
 Round 4 (2026-12-01, shaper). Facts phase on main `5770c50bbc`. F2 is confirmed and the F9 mechanism is found: the
 gate's controller is a thread inside the requesting head's run supervisor and each check is its child with a
@@ -110,7 +143,7 @@ only suit this repo.
 | G3 | Shared build cache in this scope | settled round 4: D5 | Round 4: confirmed the gate's checks do not pick it up today (`env_clear()`, no `CARGO_TARGET_DIR`, F12); `LAND_CARGO_TARGET` has no user outside `land.rs`. Proposal: yes, because it is the disk fix, not polish. Round 3: the land door already builds every candidate into one target, `LAND_CARGO_TARGET` = `.fgos/runtime/land/cargo-target` under the main checkout (`packages/supervision/rust/src/land.rs` lines 30 and 1230-1236; L2). Gate checkouts should build into that same target through the same door (design principle 1), not a second machine target; safe with D1 because cargo locks a target dir. npm cache likewise. Facts phase: confirm the gate's checks do not already pick it up. |
 | G4 | Reaping leftovers | settled round 4: D6 | Proposal: each gate, before it makes its checkout, removes `release-check-*` checkouts whose ticket is settled and no live process is in them, through `fgos worktree remove --discard-ignored`; `fgos git recover` does the same. Never hand-rolled `rm` (destructive-cleanup rule). |
 | G5 | Debug keep flag | settled round 4: D7 | p-4bz6upn27k asks for "unless a named debug flag keeps it". Proposal: `--keep-checkout` on both verbs; a kept checkout is reaped by G4 after 24 h. |
-| G6 {#Q3} | Recipe `TMPDIR=/tmp/r` wrapper | settled round 4 as D8, edit waits on Q3 | Remove it (F5). Round 4: `release` is in `protectedConfigPaths` (`packages/session-host/contracts/head-permissions.v1.json` line 11), so the edit is a beyond-the-rule item; asked in the batched Q3. The key's own doc line (`.fgos/config.yaml` line 402) already says a recipe needs no `env TMPDIR=...` wrapper. |
+| G6 {#Q3} | Recipe `TMPDIR=/tmp/r` wrapper | settled: D8, owner answered Q3 (q-aqrbewdqu3, A) round 6 | Remove it (F5). Round 4: `release` is in `protectedConfigPaths` (`packages/session-host/contracts/head-permissions.v1.json` line 11), so the edit is a beyond-the-rule item; asked in the batched Q3. The key's own doc line (`.fgos/config.yaml` line 402) already says a recipe needs no `env TMPDIR=...` wrapper. |
 | L1 | Land/release metric | settled (carried): D2 | ds-e6j4mqobei row T, owner "ok" 2026-11-24 09:33, held three rounds there. |
 | L2 | Land target and retry reuse | clear, landed | `b5b2e09e29` (2026-11-27): land commands share one Cargo target; a retry after the remote moved reruns regeneration and gates only when trunk moved a path they name. This is ds-e6j4mqobei option C and the core of option G. Whether the D2 numbers are now met is not measured. |
 | L3 | A. Per-step timing of a land | open | ds-e6j4mqobei V1/N6: the land log has no time per regeneration step and per gate. Needed to tell whether D2 is met. Round 4: it did not. That phase recorded before/after times of one land in a report only; `land.rs` on `5770c50bbc` has no per-step elapsed time (grep for elapsed/duration/took finds none). Still open, task A. |
@@ -119,7 +152,7 @@ only suit this repo.
 | L6 | E. CI builds the release, machines download it | open | ds-e6j4mqobei V3/V4: a release is built on each machine after a land; `release.yml` already builds and publishes with `SHA256SUMS` on tag. CI was red for six causes owned by other areas (V4 there). Large, many owners; ordered last by D3. Related: F10 (a downloaded bundle missing the git-wal addon) shows the download path is not yet trustworthy. |
 | L7 | F. git-timeout under load (p-7ww4jlg745) | open | ds-e6j4mqobei V5: three lands failed `fast-forward main: git-timeout` at load 10-15 against a fixed 30 s deadline; one `git status` timeout was classed `retryable: false`. The row asks to first say which step waited and how long. |
 | L8 | Side tools build the whole workspace | open | ds-e6j4mqobei V6: `plan-contract-check.mjs` in a fresh worktree compiled the whole workspace (4.1 GB) to check one plan file. |
-| G9 | Who looks after a detached gate | provisional, new round 5 (owner question in chat 2026-12-01) | Owner asked whether the gate's caretaker is the process that already runs beside every agent. Fact: that process is the run supervisor (`fgos internal supervise`, one per attempt, own `fgos-run-<attemptId>.scope`, receipt, `closed.json`), and `fgos internal adopt` plus the attempt sweep (`controller/sweep.rs`) settle an attempt whose supervisor is gone (`docs/platform/run-supervisor/spec.md` sections 1, 8). Today the release gate runs inside the head's own run supervisor (F2, F12): same process, which is the bug. D4 as written would add a new kind of controller process beside it, a second mechanism (L10, design principle 1). Proposal: the gate runs as its own attempt through the same run supervisor door (its own scope and cap, receipt, adopt/sweep settle a dead one), so no new caretaker; D6's reaper becomes that sweep plus checkout removal. Open for the facts phase: who calls the sweep and how often; whether a non-agent attempt (an argv list, no agent) fits the envelope; test-started scopes (F11) still need slice placement. Round 5 addition: nothing noticed the 12 dead release tickets of F4 because the watcher has no definition for them (`core/watcher/definitions/` has `session-gone`, `lead-ended`, none for an attempt or ticket left `running` with a dead runner). Proposal: one watcher definition for that fact whose action calls the sweep mechanically (no LLM), and wakes the project supervisor only when the sweep refuses. Facts flow up only: run supervisor writes, watcher reads, supervisor judges (design principle 2). Name note: the run supervisor's own "gate" (`fgos internal gate`, launch gate) is a different thing from a release gate. |
+| G9 | Who looks after a detached gate | settled round 6: D10; its facts go to the plan's facts phase | Owner asked whether the gate's caretaker is the process that already runs beside every agent. Fact: that process is the run supervisor (`fgos internal supervise`, one per attempt, own `fgos-run-<attemptId>.scope`, receipt, `closed.json`), and `fgos internal adopt` plus the attempt sweep (`controller/sweep.rs`) settle an attempt whose supervisor is gone (`docs/platform/run-supervisor/spec.md` sections 1, 8). Today the release gate runs inside the head's own run supervisor (F2, F12): same process, which is the bug. D4 as written would add a new kind of controller process beside it, a second mechanism (L10, design principle 1). Proposal: the gate runs as its own attempt through the same run supervisor door (its own scope and cap, receipt, adopt/sweep settle a dead one), so no new caretaker; D6's reaper becomes that sweep plus checkout removal. Open for the facts phase: who calls the sweep and how often; whether a non-agent attempt (an argv list, no agent) fits the envelope; test-started scopes (F11) still need slice placement. Round 5 addition: nothing noticed the 12 dead release tickets of F4 because the watcher has no definition for them (`core/watcher/definitions/` has `session-gone`, `lead-ended`, none for an attempt or ticket left `running` with a dead runner). Proposal: one watcher definition for that fact whose action calls the sweep mechanically (no LLM), and wakes the project supervisor only when the sweep refuses. Facts flow up only: run supervisor writes, watcher reads, supervisor judges (design principle 2). Name note: the run supervisor's own "gate" (`fgos internal gate`, launch gate) is a different thing from a release gate. |
 | G7 | Relation to p-qetjbjkmwr (OOM takes down user systemd manager) | settled round 4: D9 (non-goal) | That row covers every heavy run and the watcher's own survival. This discussion fixes the gate's share; p-qetjbjkmwr stays its own row. |
 
 ## 4. Quyết định đã chốt
@@ -134,7 +167,8 @@ only suit this repo.
 | D5 | Gate checkouts build into the land door's existing shared Cargo target (`LAND_CARGO_TARGET`) through the same door and share the npm cache; no second machine target. Gate checks run with `RUSTC_WRAPPER=` set in their own environment only (D3's D, no shared config change). | 4 (rounds 1-4) | F7, L2, L5, F12 |
 | D6 | Leftovers are reaped through an existing door: at each gate start and in `fgos git recover`, a `release-check-*` checkout whose ticket is settled, or whose runner is gone (same boot, pid dead), and that no live process uses, is removed with `fgos worktree remove --discard-ignored`, and a dead runner's `running` ticket is settled `runner-gone`. Never a hand-rolled `rm`. | 3-4 (G4 rounds 1-4, G8 rounds 2-4) | F1, F4, F9, destructive-cleanup rule |
 | D7 | `--keep-checkout` on `release check` and `release run` keeps the checkout for debugging; D6 reaps a kept one after 24 h. | 4 | p-4bz6upn27k |
-| D8 | The recipe drops its `env TMPDIR=/tmp/r` (and redundant `env -u FGOS_STATE_ROOT`) wrapper; temp files go to the checkout's disk-backed `TMPDIR` the run already sets. The edit touches the protected `release` key, so it waits on Q3. | 4 | F5, F12, G6 |
+| D8 | The recipe drops its `env TMPDIR=/tmp/r` (and redundant `env -u FGOS_STATE_ROOT`) wrapper; temp files go to the checkout's disk-backed `TMPDIR` the run already sets. The edit touches the protected `release` key; the owner approved it on Q3. | 5 | F5, F12, G6, q-aqrbewdqu3 option A 2026-12-01 |
+| D10 | The detached gate of D4 is its own run-supervisor attempt, started through the existing run supervisor door (own scope and cap, receipt, `closed.json`), not a new kind of controller process. A gate whose supervisor died is settled by the existing adopt and attempt sweep, which also removes its checkout (D6's reaper uses that path). One watcher definition reads the fact "an attempt or ticket is `running` with a dead runner" and calls the sweep mechanically, waking the project supervisor only when the sweep refuses. Facts flow up only: run supervisor writes, watcher reads, supervisor judges. | 2 (rounds 5-6) | G9, F2, F12, run-supervisor spec sections 1 and 8, design principles 1 and 2 |
 | D9 | Non-goals: the user systemd manager's own OOM survival and other heavy runs (p-qetjbjkmwr); the downloaded-bundle git-wal defect (F10, own row); changing ak, ck, rtk or shared machine config such as the global `rustc-wrapper`. | 4 | G7, F10, §2 |
 
 Other points get a D-ID only after they hold across more than one round.
@@ -167,25 +201,29 @@ Other points get a D-ID only after they hold across more than one round.
 - 2026-12-01 ~15:10 (shaper, round 5): owner asked to rename the upper supervisor layer to orchestration and to
   check the three lanes. Lanes: two pools on one door (above). Found plan 261201-1157 already carries D1, D6, D7 and the
   shared target. The rename is outside this topic; handed to the secretary as its own topic.
+- 2026-12-01 (shaper, round 6): owner answered Q3 (q-aqrbewdqu3): "A. Accept proposed marks, drop the wrapper". Marks
+  in §7 confirmed, D8 cleared. Re-observed main `8e06871596`: plan 261201-1157 phases 1-4 done, checks get
+  `CARGO_TARGET_DIR` (land target) but no `RUSTC_WRAPPER=`, recipe wrapper still present. G9 held unchanged since round
+  5 -> D10. Wrote the hand-off block and set `discussion: settled`.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Settled in round 4 as D1 and D4-D9; only the acceptance marks and the protected-key edit (D8) wait on Q3. A gate runs
-in three layers, each with one job:
+Settled as D1 and D4-D10 (marks and D8 confirmed on Q3, round 6). A gate runs in three layers, each with one job:
 
 1. **Admission (one door), settled by D1.** Before it makes a checkout, a gate takes a machine-scope gate lane through
    the same holder-lock lane mechanism worker seats use (F8), up to a configured ceiling (default 1). A gate that cannot
    get a lane within its bounded wait is refused with a named code (`gate-lane-busy`) and does not start; the caller's
    ticket says so. The kernel frees the lane if the gate's process dies.
-2. **Isolation.** The gate runs in its own transient unit under one `fgos-gate.slice` with its own memory cap, not
-   in the requesting head's scope and not ended when that head ends; scopes the tests start join the same slice. A memory kill stops only the checks; the gate's controller survives it, removes the
+2. **Isolation.** The gate runs as its own run-supervisor attempt (D10) in its own unit under one `fgos-gate.slice`
+   with its own memory cap, not in the requesting head's scope and not ended when that head ends; scopes the tests start join the same slice. A memory kill stops only the checks; the gate's controller survives it, removes the
    checkout, and settles the ticket `checks-failed` with code `check-oom-killed` (this closes p-444wtbb46w's "a code
    naming the real cause"). Temp files go to the checkout's disk-backed `TMPDIR`; the recipe drops its `/tmp/r`
    wrapper.
 3. **Footprint.** Checkouts build into the land door's existing shared Cargo target (L2, G3) and share the npm cache, so each checkout is only the source
    tree. Removal happens on every exit path, plus a reaper at the next gate start and in `fgos git recover` for what a
    crashed host left; that reaper also settles a dead runner's `running` ticket as `runner-gone` (G8).
-   `--keep-checkout` keeps one for debugging, reaped after 24 h.
+   `--keep-checkout` keeps one for debugging, reaped after 24 h. A gate whose own supervisor dies is settled by the
+   existing attempt sweep, which a watcher definition calls when it sees a `running` ticket with a dead runner (D10).
 
 A second track comes from the merge with ds-e6j4mqobei and follows D3: land gates and release builds stop rebuilding
 the same code (L3-L8), measured by D2. The two tracks meet in one place: the shared Cargo target and the
@@ -214,12 +252,12 @@ follows D3.
 
 ### Acceptance criteria {#acceptance}
 
-Marks are the shaper's proposal, waiting for the owner on Q3. Unmarked counts as `core`.
+Marks confirmed by the owner on Q3 (q-aqrbewdqu3, option A, 2026-12-01). Unmarked counts as `core`. AC1, AC4, AC5 (target part) and AC7 are proven by plan 261201-1157.
 
 | # | Criterion | Mark | Proof |
 |---|---|---|---|
 | AC1 | With ceiling 1, a second gate started while one runs never runs beside it: it waits its bounded time, then is refused `gate-lane-busy`, or starts after the first frees the lane (D1). | core | a test of two gates against ceiling 1 |
-| AC2 | Ending the requesting head's run (stop, rotation) while its gate runs does not end the gate: the gate finishes, removes its checkout and settles its ticket with the real result (D4). | core | a test that ends the head mid-gate |
+| AC2 | Ending the requesting head's run (stop, rotation) while its gate runs does not end the gate: the gate finishes, removes its checkout and settles its ticket with the real result; a gate whose own supervisor dies is settled and its checkout removed by the sweep (D4, D10). | core | a test that ends the head mid-gate |
 | AC3 | A check that allocates past the gate's cap is killed alone: the head lives, the checkout is gone, the ticket reads `checks-failed` / `check-oom-killed`; memory of scopes the tests start counts toward the cap (D4). | core | a test with a small cap |
 | AC4 | Every exit path (green, red, timeout, memory kill) removes the checkout; at the next gate start and in `fgos git recover`, leftovers of settled or dead-runner tickets are removed through `fgos worktree remove`, and a dead runner's ticket reads `runner-gone` (D6). | core | a test with a killed gate's leftover |
 | AC5 | Gate checks build into the land door's shared Cargo target with `RUSTC_WRAPPER=`; a checkout holds no `target/` of its own, and a second gate on the same tree builds measurably faster than the first (D5). | core | measured on fg-server2, numbers in the plan report |
@@ -241,7 +279,8 @@ Goal: at most `ceiling` gates per machine. §6 layer 1. Sibling of task-check-sc
 two gates against a ceiling of 1 and sees the second wait, then refuse `gate-lane-busy`.
 
 ### Checks in their own scope {#task-check-scope}
-Goal: an OOM in the checks never kills the head. §6 layer 2. Draft verify: a check that allocates past a small cap
+Goal: an OOM in the checks never kills the head, and the head ending never ends the gate. §6 layer 2; D4, D10, D8
+(recipe wrapper), D5's `RUSTC_WRAPPER=`. Facts phase first (hand-off open points). Draft verify: a check that allocates past a small cap
 settles `check-oom-killed`, the head is alive, and the checkout is gone.
 
 ### Shared build cache and reaping {#task-footprint}
