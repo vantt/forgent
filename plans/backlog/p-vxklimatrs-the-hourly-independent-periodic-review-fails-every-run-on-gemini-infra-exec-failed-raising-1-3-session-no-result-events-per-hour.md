@@ -19,3 +19,5 @@ The periodic review completes on a working executor, or is disarmed while no exe
 # Notes
 
 Related: executor failover to the next pool member p-ppvhyiiwsq, queue size p-zhytdzq7x6.
+
+Evidence 2026-12-01 (plan 261201-0831 closing report, event e85d4869b256f10d): every gemini attempt for code:implement failed because agy rejects the configured model `gemini-3.8-flash-high`, which no longer exists (agy offers Gemini 4 Hydrogen); then account `tetnu` hit its quota. This stale model id is the likely cause of the review failures above.
