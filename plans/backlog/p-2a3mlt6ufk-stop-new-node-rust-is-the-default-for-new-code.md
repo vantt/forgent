@@ -1,7 +1,7 @@
 ---
 id: p-2a3mlt6ufk
 title: "Stop new Node from entering: Rust is the default for new code (core/platform, priority high; source: owner order 2026-11-23 14:2x via lead:SUPERVISOR)"
-status: proposed
+status: done
 priority: P1
 area: platform-foundations
 created: 2026-11-23

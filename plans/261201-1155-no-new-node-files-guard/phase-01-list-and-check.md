@@ -14,7 +14,8 @@ Capability: `code:implement`. Wave 1, no dependencies. Row: `p-2a3mlt6ufk`.
 
 ## Steps
 
-1. Write `test/node-files-baseline.txt`: the output of `git ls-files 'src/**/*.mjs' 'scripts/**/*.mjs'`, sorted, one
+1. Write `test/node-files-baseline.txt`: the tracked files matching `^(src|scripts)/.*\.mjs$` (`git ls-files | grep -E
+   '^(src|scripts)/.*\.mjs$'`; the pathspec `'src/**/*.mjs'` without `:(glob)` drops top-level files), sorted, one
    path per line. A line may carry a trailing `# reason: ...`; the check ignores the comment when comparing paths.
    Write a two-line header comment saying what the list is and that it only shrinks.
 2. In `test/architecture.test.mjs`, add check (g): a pure function `(listed, tracked) -> {unlisted, missing}` and
