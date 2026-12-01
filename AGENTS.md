@@ -335,7 +335,7 @@ Land on main only what another session must rely on later: code, a settled decis
 Every commit on main passes the land door's merge slot and gate, so each one makes every other head's land wait or rerun; on 2026-11-25 main took about 21 commits an hour, 88% of them not code, and lands starved.
 Put the rest where it already lives: the event store (`fgos supervisor raise`, `fgos questions`), or a local file that stays untracked (wake reports are in `.gitignore`).
 When a record must reach main, land it once at a checkpoint (a phase `done`, a discussion settled or paused), not once per step.
-Never leave an edit uncommitted in the main checkout while you wait: land it or restore it, because a dirty tracked file there refuses other heads' lands.
+Never leave an edit uncommitted in the main checkout while you wait: land it or restore it, because a dirty tracked file there refuses every land that writes the same path.
 
 ### procedure
 
