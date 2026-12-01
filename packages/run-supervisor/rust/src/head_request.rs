@@ -2180,6 +2180,304 @@ impl HostRelease {
             crate::lanes::TakeError::Unavailable(detail) => ("gate-lane-unavailable", detail),
         })
     }
+
+    fn reap_leftovers(&self) {
+        use fgos_session_host::release::CheckoutPorts;
+        let report = reap_release_checkouts(&self.cfg.cwd, &|path, tip| {
+            self.remove_check_checkout(path, tip)
+        });
+        self.log_reap_report(&report);
+    }
+
+    fn log_reap_report(&self, report: &ReapReport) {
+        use fgos_session_host::release::ReleasePorts;
+        for path in &report.removed_checkouts {
+            self.log(&format!("reaped leftover checkout {}", path.display()));
+        }
+        for ticket in &report.settled_tickets {
+            self.log(&format!("settled dead runner ticket {}", ticket.display()));
+        }
+        for path in &report.unreadable_tickets {
+            self.log(&format!(
+                "leftover checkout {} has no readable ticket; left alone",
+                path.display()
+            ));
+        }
+        for err in &report.errors {
+            self.log(&format!("reaper error: {err}"));
+        }
+    }
+}
+
+/// How long a kept check checkout (`--keep-checkout`) stays on disk before the reaper removes it.
+const KEPT_CHECKOUT_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
+
+/// What one pass of [`reap_release_checkouts`] removed, settled and left alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReapReport {
+    /// Leftover `release-check-*` checkouts removed through `remove_check_checkout`.
+    pub removed_checkouts: Vec<PathBuf>,
+    /// Running release tickets whose runner was judged dead and that were written `failed` (`runner-gone`).
+    pub settled_tickets: Vec<PathBuf>,
+    /// `release-check-*` directories left alone because no readable release ticket matched them.
+    pub unreadable_tickets: Vec<PathBuf>,
+    /// Removal or ticket-write errors encountered during the pass.
+    pub errors: Vec<String>,
+}
+
+struct ReleaseTicketEntry {
+    id: String,
+    verb: String,
+    value: Value,
+    dead_runner: bool,
+}
+
+fn check_worktrees_dir(project_root: &Path) -> Option<PathBuf> {
+    let name = project_root.file_name()?.to_string_lossy();
+    let parent = project_root.parent()?;
+    Some(parent.join(format!("{name}-worktrees")))
+}
+
+fn checkout_head_tip(worktree: &Path) -> Result<String, String> {
+    use fgos_git::{HeadFact, Inspect};
+    let (driver, repo) = fgos_git::GitDriver::open_at(worktree)
+        .map_err(|e| format!("git did not run: {e:?}"))?
+        .ok_or_else(|| "the worktree is not a git repository".to_string())?;
+    match driver.resolve_head(&repo) {
+        Ok(HeadFact::Attached { commit, .. } | HeadFact::Detached { commit }) => {
+            Ok(commit.as_str().to_string())
+        }
+        Ok(HeadFact::Unborn { .. }) => Err("the worktree has no commit".to_string()),
+        Err(e) => Err(format!("the worktree HEAD was not resolved: {e:?}")),
+    }
+}
+
+fn ticket_runner_verdict(ticket: &Value) -> fgos_process::facts::Verdict {
+    ticket
+        .get("runner")
+        .filter(|v| v.is_object())
+        .map(|runner| judge_here(&fgos_process::facts::Record::from_json(runner)))
+        .unwrap_or(fgos_process::facts::Verdict::Unknown)
+}
+
+fn is_release_ticket(ticket: &Value) -> bool {
+    matches!(
+        ticket.get("verb").and_then(Value::as_str),
+        Some(RELEASE_VERB | RELEASE_CHECK_VERB)
+    )
+}
+
+fn is_kept_checkout(ticket: &Value) -> bool {
+    ticket
+        .get("result")
+        .and_then(|r| r.get("checkout"))
+        .and_then(Value::as_str)
+        .is_some()
+}
+
+fn kept_checkout_expired(ticket: &Value, now_ms: i64) -> bool {
+    let timestamp = ticket
+        .get("endedAt")
+        .and_then(Value::as_str)
+        .or_else(|| ticket.get("startedAt").and_then(Value::as_str));
+    let Some(recorded_ms) = timestamp.and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+    else {
+        return false;
+    };
+    now_ms.saturating_sub(recorded_ms) >= KEPT_CHECKOUT_TTL_MS
+}
+
+fn sorted_dir_entries(dir: &Path) -> io::Result<Vec<std::fs::DirEntry>> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(Result::ok).collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    Ok(entries)
+}
+
+fn scan_release_tickets(project_root: &Path, report: &mut ReapReport) -> Vec<ReleaseTicketEntry> {
+    let tickets_root = project_root.join(".fgos/runtime/head-tickets");
+    let role_dirs = match sorted_dir_entries(&tickets_root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => {
+            report
+                .errors
+                .push(format!("{}: {e}", tickets_root.display()));
+            return Vec::new();
+        }
+    };
+    let mut out = Vec::new();
+    for role_entry in role_dirs {
+        if !role_entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+            continue;
+        }
+        let files = match sorted_dir_entries(&role_entry.path()) {
+            Ok(entries) => entries,
+            Err(e) => {
+                report
+                    .errors
+                    .push(format!("{}: {e}", role_entry.path().display()));
+                continue;
+            }
+        };
+        for file_entry in files {
+            let file_name = file_entry.file_name();
+            let Some(name_str) = file_name.to_str() else {
+                continue;
+            };
+            if name_str.starts_with('.') || !name_str.ends_with(".json") {
+                continue;
+            }
+            if !file_entry.file_type().is_ok_and(|ft| ft.is_file()) {
+                continue;
+            }
+            let file = file_entry.path();
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(mut ticket) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            if !ticket.is_object() || !is_release_ticket(&ticket) {
+                continue;
+            }
+            let verb = ticket["verb"].as_str().unwrap_or_default().to_string();
+            let id = ticket
+                .get("id")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .unwrap_or_else(|| name_str.trim_end_matches(".json").to_string());
+            if id.is_empty() {
+                continue;
+            }
+            let dead_runner = ticket.get("state").and_then(Value::as_str) == Some("running")
+                && ticket_runner_verdict(&ticket) == fgos_process::facts::Verdict::Dead;
+            if dead_runner {
+                ticket["state"] = json!("failed");
+                ticket["code"] = json!("runner-gone");
+                ticket["endedAt"] = json!(utc_now_iso());
+                match write_ticket(&file, &ticket, false) {
+                    Ok(()) => report.settled_tickets.push(file),
+                    Err(e) => report.errors.push(format!("{}: {e}", file.display())),
+                }
+            }
+            out.push(ReleaseTicketEntry {
+                id,
+                verb,
+                value: ticket,
+                dead_runner,
+            });
+        }
+    }
+    out
+}
+
+fn find_ticket_for_checkout<'a>(
+    tickets: &'a [ReleaseTicketEntry],
+    dir_name: &str,
+) -> Option<&'a ReleaseTicketEntry> {
+    if let Some(id) = dir_name.strip_prefix("release-check-chk-") {
+        if !id.is_empty() {
+            if let Some(entry) = tickets
+                .iter()
+                .find(|t| t.verb == RELEASE_CHECK_VERB && t.id == id)
+            {
+                return Some(entry);
+            }
+        }
+    }
+    let id = dir_name.strip_prefix("release-check-")?;
+    if id.is_empty() {
+        return None;
+    }
+    tickets
+        .iter()
+        .find(|t| t.verb == RELEASE_VERB && t.id == id)
+        .or_else(|| tickets.iter().find(|t| t.id == id))
+}
+
+/// Reaps leftover `release-check-*` checkouts under `<project>-worktrees/` and settles any
+/// `running` release tickets whose runner is judged dead as `failed` (`runner-gone`).
+///
+/// A checkout is removed only through `remove` (the `fgos worktree remove --delivered-to <tip>
+/// --discard-ignored` door) when its ticket's runner was judged dead or its ticket is settled
+/// (and, for a kept checkout, at least 24 hours after `endedAt`). A checkout with no readable
+/// ticket is named in [`ReapReport::unreadable_tickets`] and left alone; a checkout whose runner
+/// is alive (or whose liveness is unknown) is never touched.
+pub fn reap_release_checkouts(
+    project_root: &Path,
+    remove: &dyn Fn(&Path, &str) -> Result<(), String>,
+) -> ReapReport {
+    let mut report = ReapReport::default();
+    let tickets = scan_release_tickets(project_root, &mut report);
+    let Some(worktrees_dir) = check_worktrees_dir(project_root) else {
+        return report;
+    };
+    let entries = match sorted_dir_entries(&worktrees_dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return report,
+        Err(e) => {
+            report
+                .errors
+                .push(format!("{}: {e}", worktrees_dir.display()));
+            return report;
+        }
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    for entry in entries {
+        if !entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(String::from) else {
+            continue;
+        };
+        if !name.starts_with("release-check-") {
+            continue;
+        }
+        let path = entry.path();
+        let Some(ticket) = find_ticket_for_checkout(&tickets, &name) else {
+            report.unreadable_tickets.push(path);
+            continue;
+        };
+        let should_remove = if ticket.dead_runner {
+            true
+        } else {
+            match ticket.value.get("state").and_then(Value::as_str) {
+                Some("done" | "failed") => {
+                    !is_kept_checkout(&ticket.value) || kept_checkout_expired(&ticket.value, now_ms)
+                }
+                _ => false,
+            }
+        };
+        if !should_remove {
+            continue;
+        }
+        let tip = match ticket
+            .value
+            .get("result")
+            .and_then(|r| r.get("tip"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+        {
+            Some(tip) => tip,
+            None => match checkout_head_tip(&path) {
+                Ok(tip) => tip,
+                Err(why) => {
+                    report.errors.push(format!("{}: {why}", path.display()));
+                    continue;
+                }
+            },
+        };
+        match remove(&path, &tip) {
+            Ok(()) => report.removed_checkouts.push(path),
+            Err(why) => report.errors.push(format!("{}: {why}", path.display())),
+        }
+    }
+    report
 }
 
 /// The one check checkout both doors use.
@@ -2257,17 +2555,7 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
 /// checkout the same way a release run does, and nothing more.
 impl fgos_session_host::release::CheckPorts for HostRelease {
     fn head_tip(&self, worktree: &Path) -> Result<String, String> {
-        use fgos_git::{HeadFact, Inspect};
-        let (driver, repo) = fgos_git::GitDriver::open_at(worktree)
-            .map_err(|e| format!("git did not run: {e:?}"))?
-            .ok_or_else(|| "the worktree is not a git repository".to_string())?;
-        match driver.resolve_head(&repo) {
-            Ok(HeadFact::Attached { commit, .. } | HeadFact::Detached { commit }) => {
-                Ok(commit.as_str().to_string())
-            }
-            Ok(HeadFact::Unborn { .. }) => Err("the worktree has no commit".to_string()),
-            Err(e) => Err(format!("the worktree HEAD was not resolved: {e:?}")),
-        }
+        checkout_head_tip(worktree)
     }
 
     fn recipe(&self) -> Result<Value, String> {
@@ -2574,7 +2862,10 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     outcome: run_rollback(&ports),
                     checkout: None,
                 }),
-                Ok(_) => Some(run(&ports, RunOptions { keep_checkout })),
+                Ok(_) => {
+                    ports.reap_leftovers();
+                    Some(run(&ports, RunOptions { keep_checkout }))
+                }
             };
             drop(lock);
             let Some(report) = report else {
@@ -2942,6 +3233,7 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     return;
                 }
             };
+            ports.reap_leftovers();
             let checked = fgos_session_host::release::run_checks_in(
                 &ports,
                 &worktree,
