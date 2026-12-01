@@ -2,6 +2,16 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-01 12:50: at most two plans run at once in total
+
+Owner order, answered A to lead:SUPERVISOR, recorded by the secretary at its request. It tightens item 6 of the evening order below: "at most two lanes" now means **at most two plans in total**, whatever lane they belong to.
+
+**Cause.** Four leads ran at once and the disk filled (18 GB free at 12:50).
+
+**Order.** Step 1b plans `261201-1155-no-new-node-files` and `261201-1157-one-release-gate-per-machine-and-no-leftover-checkouts` finish first (1157 is done). Then lanes 2A (`261127-1247-component-authority-layerings`) and 2B (`261201-1203-git-settles-a-dead-writers-operation-itself`), two at a time. The 2A and 2B leads were told to park and their plans were set to draft.
+
+**Ready plan `261201-1234-outside-tool-instructions-held-and-selected`** stays out of admission until 2A and 2B have run. No owner order places it earlier; if the owner wants it elsewhere in the order, this file says so with its date.
+
 ## 2026-11-30 (evening): order of all work D4, with Step 1b before lanes 2A and 2B
 
 Owner order, given in the shaper chat of discussion `ds-mqxkeqf44j` (landed d5a3f271ed) and recorded here by the secretary at the owner's choice. It amends D4 and extends the 11:20 order. The discussion's own hand-off section holds the rest (tier scans, `cleanup-list.md`, D5).
