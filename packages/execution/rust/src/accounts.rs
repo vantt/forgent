@@ -496,7 +496,7 @@ pub fn provider_account_inventory(runner: &Value, machine: &dyn Machine) -> Map<
 
 /// Whether an account of the inventory holds a login store for `cli`: its store for that CLI when it declares one
 /// per CLI, else its one store.
-pub(crate) fn has_store_for(account: &Value, cli: Option<&str>) -> bool {
+fn has_store_for(account: &Value, cli: Option<&str>) -> bool {
     let truthy = |value: Option<&Value>| {
         value.is_some_and(|v| {
             !v.is_null() && v != &json!(false) && v != &json!("") && v != &json!(0)

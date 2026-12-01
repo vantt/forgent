@@ -10,6 +10,7 @@
 
 use super::doctor::bridge::{Fault, NodeBridge};
 use super::seat_binding::{read_beneath, HostMachine, HostProbe};
+use super::unit_run_host::accounts::with_lease_overlay;
 use crate::routing::Call;
 use fgos_config::detect::PathDetectors;
 use fgos_config::snapshot::SnapshotError;
@@ -20,9 +21,11 @@ use fgos_execution::decide::{
     Workspace,
 };
 use fgos_execution::executor_model::ModelError;
-use fgos_execution::explain::explain_capability;
 use fgos_execution::hook::{dispatch_verdict, serve_hook, HookCall, Verdict};
 use fgos_execution::runner_config::door_refusal;
+use fgos_execution_engine::planning::bind_facade::{
+    explain_capability as facade_explain_capability, BindContext, BindError,
+};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
     OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
@@ -558,8 +561,23 @@ fn now_ms() -> u64 {
 
 // ---- explain ------------------------------------------------------------------------------------------------
 
+fn bind_error_to_failure(error: BindError) -> Failure {
+    let name: &'static str = match error.name.as_str() {
+        "RunnerConfigError" => "RunnerConfigError",
+        "RangeError" => "RangeError",
+        "TypeError" => "TypeError",
+        "SeatBindingError" => "SeatBindingError",
+        _ => "Error",
+    };
+    Failure::Decide(DecideFailure::Refused(ModelError {
+        name,
+        code: None,
+        message: error.message,
+    }))
+}
+
 /// `explain` end to end: the checked runner of the project (the directory `--dir` names, else the process's own),
-/// then the capability's seat explained for a headless session.
+/// then the capability's seat explained for a headless session over the live lease overlay.
 fn explain_flow(request: &DispatchRequest, on_warning: &dyn Fn(&str)) -> Result<Value, Failure> {
     let Some(capability) = request.purpose.as_deref() else {
         return Err(Failure::validation(
@@ -584,15 +602,17 @@ fn explain_flow(request: &DispatchRequest, on_warning: &dyn Fn(&str)) -> Result<
         has_native_agent: false,
         posture_at_launch: false,
     };
-    explain_capability(
-        &runner,
-        capability,
-        request.rigor.as_deref(),
-        &session,
-        &machine,
-        now_ms(),
-    )
-    .map_err(|error| Failure::Decide(DecideFailure::Refused(error)))
+    with_lease_overlay(None, None, |overlay| {
+        let ctx = BindContext {
+            runner_config: &runner,
+            session,
+            machine: &machine,
+            accounts: Some(&overlay),
+        };
+        facade_explain_capability(capability, request.rigor.as_deref(), &ctx, now_ms())
+            .map_err(bind_error_to_failure)
+    })
+    .map_err(Failure::validation)?
 }
 
 /// What a request answers: the data of the envelope, or the caller's refusal.

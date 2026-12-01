@@ -271,10 +271,13 @@ fn capability_resolution_prefers_confinement_then_registration() {
 use fgos_execution::bind::BindSession;
 use fgos_execution::ports::{Backend, Machine};
 use fgos_execution::seat_resolver::SeatLedger;
+use fgos_execution_engine::accounts::state::{Accounts, QuarantineSet};
+use fgos_execution_engine::accounts::time::iso_from_ms;
+use fgos_execution_engine::accounts::SystemHost;
 use fgos_execution_engine::planning::bind_facade::{
-    ask_for, bind, bind_work_seat, binding_identity, explain_seat, preflight_of,
-    simulate_unit_bindings, AskOptions, BindContext, BindError, DryBindOptions, PreflightRequest,
-    SeatRequest, BIND_CONTRACT_VERSION,
+    ask_for, bind, bind_work_seat, binding_identity, explain_capability, explain_seat,
+    preflight_of, simulate_unit_bindings, AccountStateSource, AskOptions, BindContext, BindError,
+    DryBindOptions, PreflightRequest, SeatRequest, BIND_CONTRACT_VERSION,
 };
 
 /// A described machine: the commands on PATH, a stated home, no confinement registry, no herdr.
@@ -451,13 +454,165 @@ fn bind_facade_explains_a_seat_with_its_walk() {
             machine: &machine,
             accounts: None,
         };
-        expect(
-            case["name"].as_str().unwrap(),
-            explain_seat(&case["ask"], &ctx, &case["walk"], now),
-            bind_error,
-            &case["result"],
-        );
+            expect(
+                case["name"].as_str().unwrap(),
+                explain_seat(&case["ask"], &ctx, &case["walk"], now),
+                bind_error,
+                &case["result"],
+            );
     }
+}
+
+struct StoreOverlay<'a, 'h>(&'a Accounts<'h>);
+
+impl AccountStateSource for StoreOverlay<'_, '_> {
+    fn overlay(&self, now_ms: u64) -> Value {
+        Value::Object(self.0.read_account_state_overlay(None, now_ms as i64, None))
+    }
+}
+
+struct BwrapMachine(DescribedMachine);
+
+impl Machine for BwrapMachine {
+    fn on_path(&self, program: &str) -> bool {
+        self.0.on_path(program)
+    }
+    fn posture_backend(&self, id: &str) -> Option<Backend> {
+        (id == "bwrap").then(|| Backend {
+            kind: "bwrap".to_string(),
+            enabled: true,
+            executable: Some("bwrap".to_string()),
+        })
+    }
+    fn herdr_present(&self) -> bool {
+        false
+    }
+    fn home_dir(&self) -> Option<String> {
+        self.0.home_dir()
+    }
+}
+
+#[test]
+fn explain_capability_and_live_walk_skip_a_quarantined_pool_alike() {
+    let v = vector("bind-facade.json");
+    let machine = BwrapMachine(DescribedMachine::of(&v["pathCommands"]));
+    let now = v["now"].as_u64().unwrap();
+    let root = scratch("explain-quarantine");
+    let host = SystemHost::new();
+    let accounts = Accounts::new(&root, &root.join("locks"), &host);
+    let until = iso_from_ms((now + 60_000) as i64);
+    accounts
+        .quarantine_account(&QuarantineSet {
+            provider: "openai-team",
+            account_id: "team",
+            reason_code: "quota-limit",
+            kind: "temporary",
+            until: Some(&until),
+            reset_known: Some(true),
+            detail: None,
+        })
+        .unwrap();
+    let overlay = StoreOverlay(&accounts);
+    let ctx = BindContext {
+        runner_config: &v["runner"],
+        session: BindSession {
+            headless: true,
+            has_native_agent: false,
+            posture_at_launch: false,
+        },
+        machine: &machine,
+        accounts: Some(&overlay),
+    };
+
+    let explained = explain_capability("code:review", None, &ctx, now).unwrap();
+    let team_candidate = explained["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["pool"] == "openai-team")
+        .expect("openai-team candidate");
+    assert_eq!(team_candidate["state"], "out");
+    assert_eq!(team_candidate["reason"], "no-account-available");
+    let team_cell = explained["cell"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["pool"] == "openai-team")
+        .expect("openai-team cell entry");
+    assert_eq!(team_cell["status"], "unusable");
+    let walk_pools: Vec<&str> = explained["walk"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|step| step["pool"].as_str())
+        .collect();
+    assert_eq!(walk_pools, vec!["openai", "claude"]);
+
+    let ask = json!({
+        "unit": { "id": "u1", "capability": "code:review", "writes": ["src/a.rs"] },
+        "role": "producer",
+    });
+    let first = bind(&ask, &ctx, &json!({}), false, now).unwrap();
+    assert_eq!(first["pool"], "openai");
+    let second = bind(&ask, &ctx, &json!({ "tried": [first] }), false, now).unwrap();
+    assert_eq!(second["executor"], "claude");
+    assert_eq!(second["pool"], "claude");
+
+    // Quarantining one account of a multi-account pool shows up in `explain["accounts"]` via `account_view`.
+    accounts
+        .quarantine_account(&QuarantineSet {
+            provider: "openai-codex",
+            account_id: "work",
+            reason_code: "quota-limit",
+            kind: "temporary",
+            until: Some(&until),
+            reset_known: Some(true),
+            detail: None,
+        })
+        .unwrap();
+    let explained_with_work = explain_capability("code:review", None, &ctx, now).unwrap();
+    let openai_accounts = explained_with_work["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pool| pool["pool"] == "openai")
+        .expect("openai accounts entry");
+    let work = openai_accounts["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == "work")
+        .unwrap();
+    let spare = openai_accounts["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == "spare")
+        .unwrap();
+    assert_eq!(work["usable"], false);
+    assert_eq!(work["reason"], "quarantined");
+    assert_eq!(spare["usable"], true);
+    let live_after_work = bind(&ask, &ctx, &json!({}), false, now).unwrap();
+    assert_eq!(live_after_work["leaseAccount"], "spare");
+
+    // Posture measurement (Step 4): `writes: []` vs `writes: ["src/a.rs"]` produces the same candidate walk order for `code:implement`.
+    let ro_ask = json!({ "unit": { "id": "u-ro", "capability": "code:implement", "writes": [] }, "role": "producer" });
+    let rw_ask = json!({ "unit": { "id": "u-rw", "capability": "code:implement", "writes": ["src/a.rs"] }, "role": "producer" });
+    let ro_explain = explain_seat(&ro_ask, &ctx, &json!({}), now).unwrap();
+    let rw_explain = explain_seat(&rw_ask, &ctx, &json!({}), now).unwrap();
+    let walk_ids = |explained: &Value| -> Vec<String> {
+        explained["walk"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(binding_identity)
+            .collect()
+    };
+    assert_eq!(walk_ids(&ro_explain), walk_ids(&rw_explain));
+    assert_eq!(ro_explain["binding"]["posture"], "read-only");
+    assert_eq!(rw_explain["binding"]["posture"], "workspace-write");
+
+    fs::remove_dir_all(&root).ok();
 }
 
 #[test]
