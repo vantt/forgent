@@ -214,7 +214,7 @@ mod tests {
             canonical: canonical.into(),
             aliases: aliases.iter().map(|a| (*a).into()).collect(),
             meaning: meaning.into(),
-            summary: None,
+            summary: "s".into(),
             parent: None,
             paths: vec![],
             exceptions: vec![],

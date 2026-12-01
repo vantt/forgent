@@ -622,9 +622,7 @@ fn check_component(model: &Model, root: &Path, component: &Component) -> Result<
         )));
     }
     non_empty("meaning", &component.meaning)?;
-    if let Some(summary) = &component.summary {
-        non_empty("summary", summary)?;
-    }
+    non_empty("summary", component.summary.trim())?;
     one_of("status", &component.status, COMPONENT_STATUSES)?;
     check_layering_values(&model.layers, &component.id, &component.layerings)?;
     if matches!(component.status.as_str(), "live" | "designed") {
@@ -1237,7 +1235,7 @@ coverage:
         write(
             &model,
             "components.yaml",
-            "# the first component\n- id: a\n  canonical: alpha\n  aliases:\n    - first\n  meaning: m\n  hexagon: kernel\n  stack: T0-native\n  paths:\n    - src/a/\n  owns: []\n  mustNotOwn: []\n  spec: docs/a.md\n  status: live\n",
+            "# the first component\n- id: a\n  canonical: alpha\n  aliases:\n    - first\n  meaning: m\n  summary: Summarizes component a.\n  hexagon: kernel\n  stack: T0-native\n  paths:\n    - src/a/\n  owns: []\n  mustNotOwn: []\n  spec: docs/a.md\n  status: live\n",
         );
         write(
             &model,
@@ -1260,16 +1258,17 @@ coverage:
     fn component_row(id: &str) -> serde_json::Value {
         json!({
             "id": id, "canonical": format!("{id}-canon"), "aliases": [], "meaning": "m",
-            "hexagon": "kernel", "stack": "T1-identity", "paths": ["src/a/"], "owns": [],
-            "mustNotOwn": [], "spec": "docs/b.md", "status": "designed"
+            "summary": "Summarizes the component.", "hexagon": "kernel", "stack": "T1-identity",
+            "paths": ["src/a/"], "owns": [], "mustNotOwn": [], "spec": "docs/b.md",
+            "status": "designed"
         })
     }
 
     fn bootstrap_component_row(id: &str) -> serde_json::Value {
         json!({
             "id": id, "canonical": format!("{id}-canon"), "aliases": [], "meaning": "m",
-            "paths": ["src/a/"], "owns": [], "mustNotOwn": [],
-            "spec": "docs/b.md", "status": "designed"
+            "summary": "Summarizes the component.", "paths": ["src/a/"], "owns": [],
+            "mustNotOwn": [], "spec": "docs/b.md", "status": "designed"
         })
     }
 
@@ -1987,19 +1986,26 @@ coverage:
         .unwrap();
 
         let loaded = Model::load_dir(&model).unwrap();
-        assert_eq!(
-            loaded.components[0].summary.as_deref(),
-            Some("Owns component a behavior.")
-        );
-        assert_eq!(
-            loaded.components[1].summary.as_deref(),
-            Some("Owns component b behavior.")
-        );
+        assert_eq!(loaded.components[0].summary, "Owns component a behavior.");
+        assert_eq!(loaded.components[1].summary, "Owns component b behavior.");
 
         let mut bad = component_row("c");
         bad["summary"] = json!("");
         assert_eq!(
             code(run(&model, &root, Kind::Component, &bad, Some("q"))),
+            "row-invalid"
+        );
+
+        bad["summary"] = json!("   ");
+        assert_eq!(
+            code(run(&model, &root, Kind::Component, &bad, Some("q"))),
+            "row-invalid"
+        );
+
+        let mut missing = component_row("d");
+        missing.as_object_mut().unwrap().remove("summary");
+        assert_eq!(
+            code(run(&model, &root, Kind::Component, &missing, Some("q"))),
             "row-invalid"
         );
     }
