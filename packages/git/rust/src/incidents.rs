@@ -598,8 +598,8 @@ pub(crate) fn settle_pending_chain(
     writer_is_dead: &dyn Fn(&str) -> bool,
 ) -> ChainSettle {
     let is_other_writer = !chain_writer.is_empty() && chain_writer != caller_writer;
-    let dead = is_other_writer
-        && writer_proven_dead(repo.common_dir(), id, chain_writer, writer_is_dead);
+    let dead =
+        is_other_writer && writer_proven_dead(repo.common_dir(), id, chain_writer, writer_is_dead);
     let authority = if dead {
         crate::recovery::RecoveryAuthority::recovered_by(chain_writer, caller_writer)
     } else {
