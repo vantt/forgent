@@ -6,6 +6,8 @@ source:
   - p-srf5nqbodo
 created: 2026-11-30
 domain: coding
+planner: head:planner-ds-mqxkeqf44j
+host: fg-server2-jdp2bv
 ---
 
 discussion: settled
