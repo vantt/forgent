@@ -1633,6 +1633,10 @@ fn release_check_refuses_a_path_that_is_not_a_linked_worktree_of_the_project_and
             "flag1",
             json!({"worktree": worktree.to_string_lossy(), "rollback": true}),
         ),
+        (
+            "keepbad1",
+            json!({"worktree": worktree.to_string_lossy(), "keepCheckout": "yes"}),
+        ),
         ("none1", json!({})),
         ("num1", json!({"worktree": 3})),
     ] {
@@ -1644,6 +1648,116 @@ fn release_check_refuses_a_path_that_is_not_a_linked_worktree_of_the_project_and
         .join(".fgos/runtime/head-tickets/lead-x/main1.json")
         .exists());
     let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn release_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_path() {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/check-cargo-target\""]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("release-check-target", &recipe);
+    let reply = check_request(
+        &served.socket,
+        "chk-keep",
+        &json!({"worktree": worktree.to_string_lossy(), "keepCheckout": true}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/chk-keep.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let expected_target = fs::canonicalize(&served.dir)
+        .unwrap()
+        .join(fgos_git::LAND_CARGO_TARGET);
+    assert_eq!(
+        fs::read_to_string(served.dir.join("check-cargo-target")).unwrap(),
+        expected_target.to_string_lossy()
+    );
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let expected_checkout = fs::canonicalize(served.dir.parent().unwrap())
+        .unwrap()
+        .join(format!("{name}-worktrees"))
+        .join("release-check-chk-chk-keep");
+    assert!(
+        expected_checkout.exists(),
+        "kept check checkout must remain on disk"
+    );
+    assert_eq!(
+        settled["result"]["checkout"].as_str(),
+        Some(expected_checkout.to_string_lossy().as_ref()),
+        "{settled}"
+    );
+    let _ = fs::remove_dir_all(&expected_checkout);
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn release_run_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_path() {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/run-cargo-target\""]],
+        "apply": ["touch", "applied"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-run-target",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.env.insert(
+                "CARGO_TARGET_DIR".to_string(),
+                "/tmp/caller-target".to_string(),
+            );
+            cfg
+        },
+    );
+    commit_in(&served.dir);
+    let bad = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "badkeep", "verb": "release run", "args": {"keepCheckout": "yes"}}),
+    );
+    assert_eq!(bad["code"], "bad-args", "{bad}");
+
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "run-keep", "verb": "release run", "args": {"keepCheckout": true}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/run-keep.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let expected_target = fs::canonicalize(&served.dir)
+        .unwrap()
+        .join(fgos_git::LAND_CARGO_TARGET);
+    assert_eq!(
+        fs::read_to_string(served.dir.join("run-cargo-target")).unwrap(),
+        expected_target.to_string_lossy()
+    );
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let expected_checkout = fs::canonicalize(served.dir.parent().unwrap())
+        .unwrap()
+        .join(format!("{name}-worktrees"))
+        .join("release-check-run-keep");
+    assert!(
+        expected_checkout.exists(),
+        "kept release checkout must remain on disk"
+    );
+    assert_eq!(
+        settled["result"]["checkout"].as_str(),
+        Some(expected_checkout.to_string_lossy().as_ref()),
+        "{settled}"
+    );
+    let _ = fs::remove_dir_all(&expected_checkout);
 }
 
 #[test]

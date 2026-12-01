@@ -283,6 +283,71 @@ fn line_of(argv: &[String]) -> String {
     argv.join(" ")
 }
 
+/// Options for a release or checks-only run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RunOptions {
+    /// Keep the check checkout on disk after checks end instead of removing it.
+    pub keep_checkout: bool,
+}
+
+/// Outcome of a release run together with any check checkout kept for debugging.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunReport {
+    pub outcome: Outcome,
+    pub checkout: Option<PathBuf>,
+}
+
+impl RunReport {
+    pub fn to_value(&self) -> Value {
+        let mut out = self.outcome.to_value();
+        if let Some(checkout) = &self.checkout {
+            out["checkout"] = json!(checkout);
+        }
+        out
+    }
+}
+
+struct CheckoutGuard<'a> {
+    ports: &'a dyn CheckoutPorts,
+    checkout: Option<PathBuf>,
+    tip: &'a str,
+    keep: bool,
+}
+
+impl<'a> CheckoutGuard<'a> {
+    fn new(ports: &'a dyn CheckoutPorts, checkout: PathBuf, tip: &'a str, keep: bool) -> Self {
+        Self {
+            ports,
+            checkout: Some(checkout),
+            tip,
+            keep,
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.checkout.as_deref().expect("checkout still held")
+    }
+
+    /// Removes the checkout unless `keep` is set, disarming `Drop`. Returns the removal error if any.
+    fn finish(mut self) -> Option<String> {
+        let checkout = self.checkout.take()?;
+        if self.keep {
+            return None;
+        }
+        self.ports.remove_check_checkout(&checkout, self.tip).err()
+    }
+}
+
+impl Drop for CheckoutGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(checkout) = self.checkout.take() {
+            if !self.keep {
+                let _ = self.ports.remove_check_checkout(&checkout, self.tip);
+            }
+        }
+    }
+}
+
 /// The release steps, in order: no recipe, nothing new (the trunk tip is the commit the last release recorded; with
 /// no record the trunk counts as new), land in progress, each check, the irreversible stop (the owner is asked with
 /// the exact apply argv), land in progress again, apply, probe, rollback on a failure. The step in progress is
@@ -290,9 +355,23 @@ fn line_of(argv: &[String]) -> String {
 /// the trunk commit it put in place. The owner gets one report line for every outcome that changed or refused
 /// something.
 pub fn run(ports: &dyn ReleasePorts) -> Outcome {
+    run_with(ports, RunOptions::default()).outcome
+}
+
+/// [`run`] with [`RunOptions`], returning the kept check checkout path when `options.keep_checkout` kept one.
+pub fn run_with(ports: &dyn ReleasePorts, options: RunOptions) -> RunReport {
     let mut marked = false;
-    let outcome = steps(ports, &mut marked);
-    finish(ports, outcome, marked)
+    let mut kept_checkout = None;
+    let outcome = steps(
+        ports,
+        &mut marked,
+        options.keep_checkout,
+        &mut kept_checkout,
+    );
+    RunReport {
+        outcome: finish(ports, outcome, marked),
+        checkout: kept_checkout,
+    }
 }
 
 fn finish(ports: &dyn ReleasePorts, outcome: Outcome, clear_step: bool) -> Outcome {
@@ -345,9 +424,16 @@ fn mark(ports: &dyn ReleasePorts, marked: &mut bool, step: &str) -> Result<(), O
     })
 }
 
-/// Runs every check in a checkout of `tip` made for them and removed after them. `Some` is the outcome that ends the
-/// run (nothing is made when there are no checks). A removal that fails is reported and logged; the outcome stands.
-fn run_checks(ports: &dyn ReleasePorts, checks: &[Vec<String>], tip: &str) -> Option<Outcome> {
+/// Runs every check in a checkout of `tip` made for them and removed after them on every exit (unless `keep_checkout`
+/// is true). `Some` is the outcome that ends the run (nothing is made when there are no checks). A removal that fails
+/// is reported and logged; the outcome stands.
+fn run_checks(
+    ports: &dyn ReleasePorts,
+    checks: &[Vec<String>],
+    tip: &str,
+    keep_checkout: bool,
+    kept_checkout: &mut Option<PathBuf>,
+) -> Option<Outcome> {
     if checks.is_empty() {
         return None;
     }
@@ -355,9 +441,13 @@ fn run_checks(ports: &dyn ReleasePorts, checks: &[Vec<String>], tip: &str) -> Op
         Ok(path) => path,
         Err(why) => return Some(failed("check-checkout-failed", why)),
     };
+    if keep_checkout {
+        *kept_checkout = Some(checkout.clone());
+    }
+    let guard = CheckoutGuard::new(ports, checkout.clone(), tip, keep_checkout);
     let mut ended = None;
     for check in checks {
-        match ports.run(check, Some(&checkout)) {
+        match ports.run(check, Some(guard.path())) {
             Ok(0) => {}
             Ok(exit) => {
                 ended = Some(Outcome::ChecksFailed {
@@ -375,7 +465,7 @@ fn run_checks(ports: &dyn ReleasePorts, checks: &[Vec<String>], tip: &str) -> Op
             }
         }
     }
-    if let Err(why) = ports.remove_check_checkout(&checkout, tip) {
+    if let Some(why) = guard.finish() {
         let line = format!(
             "the release check checkout at {} was not removed: {why}",
             checkout.display()
@@ -386,7 +476,12 @@ fn run_checks(ports: &dyn ReleasePorts, checks: &[Vec<String>], tip: &str) -> Op
     ended
 }
 
-fn steps(ports: &dyn ReleasePorts, marked: &mut bool) -> Outcome {
+fn steps(
+    ports: &dyn ReleasePorts,
+    marked: &mut bool,
+    keep_checkout: bool,
+    kept_checkout: &mut Option<PathBuf>,
+) -> Outcome {
     let recipe = match ports.recipe().and_then(|value| Recipe::from_value(&value)) {
         Ok(recipe) => recipe,
         Err(why) => return failed("recipe-invalid", why),
@@ -406,7 +501,7 @@ fn steps(ports: &dyn ReleasePorts, marked: &mut bool) -> Outcome {
     if let Err(outcome) = land_check(ports) {
         return outcome;
     }
-    if let Some(outcome) = run_checks(ports, &recipe.checks, &tip) {
+    if let Some(outcome) = run_checks(ports, &recipe.checks, &tip, keep_checkout, kept_checkout) {
         return outcome;
     }
     if !recipe.reversible {
@@ -523,6 +618,8 @@ pub struct CheckReport {
     pub tip: Option<String>,
     pub checks: Vec<CheckResult>,
     pub note: Option<String>,
+    /// The kept check checkout path when `RunOptions::keep_checkout` kept one (`None` otherwise).
+    pub checkout: Option<PathBuf>,
 }
 
 impl CheckReport {
@@ -545,6 +642,9 @@ impl CheckReport {
         if let Some(note) = &self.note {
             value["note"] = json!(note);
         }
+        if let Some(checkout) = &self.checkout {
+            value["checkout"] = json!(checkout);
+        }
         value
     }
 }
@@ -555,6 +655,16 @@ impl CheckReport {
 /// list is green with a note and makes no checkout. A recipe that cannot be read, a tip that cannot be resolved or a
 /// checkout that cannot be made is the `Err`; a checkout that cannot be removed is named in the report's note.
 pub fn run_checks_in(ports: &dyn CheckPorts, worktree: &Path) -> Result<CheckReport, String> {
+    run_checks_in_with(ports, worktree, RunOptions::default())
+}
+
+/// [`run_checks_in`] with [`RunOptions`]; when `options.keep_checkout` is true and checks run, the checkout is kept
+/// and its path is returned in `CheckReport::checkout`.
+pub fn run_checks_in_with(
+    ports: &dyn CheckPorts,
+    worktree: &Path,
+    options: RunOptions,
+) -> Result<CheckReport, String> {
     let recipe = ports
         .recipe()
         .and_then(|value| Recipe::from_value(&value))
@@ -565,6 +675,7 @@ pub fn run_checks_in(ports: &dyn CheckPorts, worktree: &Path) -> Result<CheckRep
             tip: None,
             checks: vec![],
             note: Some("the project declares no checks".to_string()),
+            checkout: None,
         });
     }
     let tip = ports
@@ -573,10 +684,11 @@ pub fn run_checks_in(ports: &dyn CheckPorts, worktree: &Path) -> Result<CheckRep
     let checkout = ports
         .make_check_checkout(&tip)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
+    let guard = CheckoutGuard::new(ports, checkout.clone(), &tip, options.keep_checkout);
     let checks: Vec<CheckResult> = recipe
         .checks
         .iter()
-        .map(|argv| match ports.run(argv, &checkout) {
+        .map(|argv| match ports.run(argv, guard.path()) {
             Ok(exit) => CheckResult {
                 argv: argv.clone(),
                 exit: Some(exit),
@@ -589,16 +701,17 @@ pub fn run_checks_in(ports: &dyn CheckPorts, worktree: &Path) -> Result<CheckRep
             },
         })
         .collect();
-    let removal = ports.remove_check_checkout(&checkout, &tip);
+    let removal_err = guard.finish();
     Ok(CheckReport {
         green: checks.iter().all(|check| check.exit == Some(0)),
         tip: Some(tip),
         checks,
-        note: removal.err().map(|why| {
+        note: removal_err.map(|why| {
             format!(
                 "the check checkout at {} was not removed: {why}",
                 checkout.display()
             )
         }),
+        checkout: options.keep_checkout.then_some(checkout),
     })
 }

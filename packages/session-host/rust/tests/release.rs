@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, merge_slot_hold, release_subtree, run, run_checks_in, run_rollback, CheckPorts,
-    CheckoutPorts, Outcome, Recipe, ReleasePorts,
+    envelope_data, merge_slot_hold, release_subtree, run, run_checks_in, run_checks_in_with,
+    run_rollback, run_with, CheckPorts, CheckoutPorts, Outcome, Recipe, ReleasePorts, RunOptions,
 };
 use serde_json::{json, Value};
 
@@ -29,6 +29,8 @@ struct Fixture {
     failing: Vec<&'static str>,
     /// Argv lines that cannot be started at all.
     unrunnable: Vec<&'static str>,
+    /// Argv lines that panic inside `ports.run`.
+    panics: Vec<&'static str>,
     /// The owner question cannot be filed.
     ask_fails: bool,
     ran: RefCell<Vec<String>>,
@@ -55,6 +57,7 @@ impl Fixture {
             looks: RefCell::default(),
             failing: vec![],
             unrunnable: vec![],
+            panics: vec![],
             ask_fails: false,
             ran: RefCell::default(),
             asked: RefCell::default(),
@@ -125,6 +128,9 @@ impl ReleasePorts for Fixture {
             dir.map_or("root".to_string(), |dir| dir.display().to_string())
         ));
         self.ran.borrow_mut().push(line.clone());
+        if self.panics.contains(&line.as_str()) {
+            panic!("check port panicked on {line}");
+        }
         if self.unrunnable.contains(&line.as_str()) {
             return Err("no such program".into());
         }
@@ -521,6 +527,8 @@ struct CheckFixture {
     failing: Vec<&'static str>,
     /// Argv lines that cannot be started at all.
     unrunnable: Vec<&'static str>,
+    /// Argv lines that panic inside `ports.run`.
+    panics: Vec<&'static str>,
     /// Every argv run, with the directory it ran in.
     ran: RefCell<Vec<(String, PathBuf)>>,
     /// The tip, checkout and removal calls, in order.
@@ -539,6 +547,7 @@ impl CheckFixture {
             recipe,
             failing: vec![],
             unrunnable: vec![],
+            panics: vec![],
             ran: RefCell::default(),
             events: RefCell::default(),
             make_fails: false,
@@ -585,6 +594,9 @@ impl CheckPorts for CheckFixture {
         self.ran
             .borrow_mut()
             .push((line.clone(), dir.to_path_buf()));
+        if self.panics.contains(&line.as_str()) {
+            panic!("check port panicked on {line}");
+        }
         if self.unrunnable.contains(&line.as_str()) {
             return Err("no such program".into());
         }
@@ -716,4 +728,87 @@ fn a_checks_only_run_never_touches_apply_probe_or_rollback_and_refuses_an_invali
     let why = run_checks_in(&no_tip, Path::new("/work/wt")).unwrap_err();
     assert!(why.starts_with("check-checkout-failed"), "{why}");
     assert!(no_tip.ran.borrow().is_empty());
+}
+
+#[test]
+fn a_check_that_panics_through_a_test_port_still_removes_the_checkout() {
+    let make = format!("make {TIP}");
+    let remove = format!("remove {CHECKOUT} {TIP}");
+
+    let mut release_fixture = Fixture::with(reversible());
+    release_fixture.panics = vec!["check one"];
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&release_fixture)));
+    assert!(caught.is_err());
+    assert_eq!(
+        *release_fixture.events.borrow(),
+        [
+            "look".to_string(),
+            make.clone(),
+            format!("run check one in {CHECKOUT}"),
+            remove.clone(),
+        ]
+    );
+
+    let mut check_fixture = CheckFixture::with(reversible());
+    check_fixture.panics = vec!["check one"];
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = run_checks_in(&check_fixture, Path::new("/work/wt"));
+    }));
+    assert!(caught.is_err());
+    assert_eq!(
+        *check_fixture.events.borrow(),
+        [
+            "tip of /work/wt".to_string(),
+            make,
+            remove,
+        ]
+    );
+}
+
+#[test]
+fn keep_checkout_keeps_the_check_checkout_and_records_its_path_in_the_report() {
+    let keep = RunOptions {
+        keep_checkout: true,
+    };
+
+    let release_fixture = Fixture::with(reversible());
+    let release_report = run_with(&release_fixture, keep);
+    assert_eq!(release_report.outcome, Outcome::Released);
+    assert_eq!(release_report.checkout, Some(PathBuf::from(CHECKOUT)));
+    assert_eq!(release_report.to_value()["checkout"], CHECKOUT);
+    assert!(release_fixture
+        .events
+        .borrow()
+        .iter()
+        .all(|event| !event.starts_with("remove ")));
+
+    let mut failing_release = Fixture::with(reversible());
+    failing_release.failing = vec!["check one"];
+    let failed_report = run_with(&failing_release, keep);
+    assert_eq!(failed_report.outcome.code(), "checks-failed");
+    assert_eq!(failed_report.checkout, Some(PathBuf::from(CHECKOUT)));
+    assert_eq!(failed_report.to_value()["checkout"], CHECKOUT);
+    assert!(failing_release
+        .events
+        .borrow()
+        .iter()
+        .all(|event| !event.starts_with("remove ")));
+
+    let check_fixture = CheckFixture::with(reversible());
+    let check_report = run_checks_in_with(&check_fixture, Path::new("/work/wt"), keep).unwrap();
+    assert!(check_report.green);
+    assert_eq!(check_report.checkout, Some(PathBuf::from(CHECKOUT)));
+    assert_eq!(check_report.to_value()["checkout"], CHECKOUT);
+    assert!(check_fixture
+        .events
+        .borrow()
+        .iter()
+        .all(|event| !event.starts_with("remove ")));
+
+    let mut no_checks = reversible();
+    no_checks["checks"] = json!([]);
+    let empty_report =
+        run_checks_in_with(&CheckFixture::with(no_checks), Path::new("/work/wt"), keep).unwrap();
+    assert_eq!(empty_report.checkout, None);
+    assert!(empty_report.to_value().get("checkout").is_none());
 }
