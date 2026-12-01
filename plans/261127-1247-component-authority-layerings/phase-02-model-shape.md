@@ -1,5 +1,7 @@
 # Phase 2: Model shape, values and every caller
 
+Parked: waiting for the owner to run the pre-approved `fgos authority declare` host step for host-runtime in the phase-2 worktree (`/home/vantt/projects/forgent-worktrees/261127-1247-component-authority-layerings-p02`); lifts: q-v6wpep7z2b
+
 The model takes its new shape in one step and every reader moves with it (L10). No new rule is
 enforced yet: the existing checks keep their meaning, reading the new field names.
 
