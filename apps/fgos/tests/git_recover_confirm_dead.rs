@@ -213,3 +213,198 @@ fn nobody_confirms_the_callers_own_writer_dead() {
     assert_ne!(refused.code, 0, "{}", refused.text);
     assert!(refused.text.contains("own writer"), "{}", refused.text);
 }
+
+fn dead_runner_json() -> Value {
+    let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+    let tuple = fgos_process::facts::identity_of(fgos_process::ProcId(child.id())).unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    tuple.to_record().to_json()
+}
+
+fn live_runner_json() -> (std::process::Child, Value) {
+    let child = Command::new("sleep").arg("60").spawn().unwrap();
+    let tuple = fgos_process::facts::identity_of(fgos_process::ProcId(child.id())).unwrap();
+    (child, tuple.to_record().to_json())
+}
+
+fn add_check_worktree(main: &Path, path: &Path, rev: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let status = Command::new("git")
+        .args(["-C"])
+        .arg(main)
+        .args(["worktree", "add", "-q", "--detach"])
+        .arg(path)
+        .arg(rev)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git worktree add failed");
+}
+
+fn write_release_ticket(main: &Path, role: &str, id: &str, value: &Value) -> PathBuf {
+    let dir = main.join(".fgos/runtime/head-tickets").join(role);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{id}.json"));
+    fs::write(&file, value.to_string()).unwrap();
+    file
+}
+
+#[test]
+fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_untouched() {
+    let f = Fixture::new();
+    let tip = git(&f.main, &["rev-parse", "HEAD"]);
+    let name = f.main.file_name().unwrap().to_string_lossy().into_owned();
+    let worktrees = f.main.parent().unwrap().join(format!("{name}-worktrees"));
+
+    // 1. Settled ticket with result.tip -> removed through worktree door.
+    let settled_co = worktrees.join("release-check-chk-settled1");
+    add_check_worktree(&f.main, &settled_co, &tip);
+    write_release_ticket(
+        &f.main,
+        "lead-x",
+        "settled1",
+        &serde_json::json!({
+            "id": "settled1",
+            "verb": "release check",
+            "state": "done",
+            "startedAt": "2026-12-01T00:00:00.000Z",
+            "endedAt": "2026-12-01T00:01:00.000Z",
+            "result": {"green": true, "tip": tip, "checks": []}
+        }),
+    );
+
+    // 2. Dead runner running ticket with checkout and no result -> settled runner-gone + removed via HEAD.
+    let dead_co = worktrees.join("release-check-dead1");
+    add_check_worktree(&f.main, &dead_co, &tip);
+    let dead_ticket = write_release_ticket(
+        &f.main,
+        "secretary-miu",
+        "dead1",
+        &serde_json::json!({
+            "id": "dead1",
+            "verb": "release run",
+            "state": "running",
+            "runner": dead_runner_json(),
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+
+    // 3. Dead runner running ticket without checkout -> settled runner-gone.
+    let dead_no_co_ticket = write_release_ticket(
+        &f.main,
+        "lead-x",
+        "dead-no-co",
+        &serde_json::json!({
+            "id": "dead-no-co",
+            "verb": "release check",
+            "state": "running",
+            "runner": dead_runner_json(),
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+
+    // 4. Live runner running ticket with checkout -> never touched.
+    let (mut live_child, live_runner) = live_runner_json();
+    let live_co = worktrees.join("release-check-chk-live1");
+    add_check_worktree(&f.main, &live_co, &tip);
+    let live_ticket = write_release_ticket(
+        &f.main,
+        "lead-live",
+        "live1",
+        &serde_json::json!({
+            "id": "live1",
+            "verb": "release check",
+            "state": "running",
+            "runner": live_runner,
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+
+    // 5. Checkout with no readable ticket -> named in result and left alone.
+    let unreadable_co = worktrees.join("release-check-chk-unreadable");
+    add_check_worktree(&f.main, &unreadable_co, &tip);
+
+    // 6. Checkout matched by two tickets across role folders -> named ambiguous, never removed, never settled.
+    let ambig_co = worktrees.join("release-check-chk-ambig");
+    add_check_worktree(&f.main, &ambig_co, &tip);
+    let ambig_a = write_release_ticket(
+        &f.main,
+        "lead-a",
+        "ambig",
+        &serde_json::json!({
+            "id": "ambig",
+            "verb": "release check",
+            "state": "running",
+            "runner": dead_runner_json(),
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+    let ambig_b = write_release_ticket(
+        &f.main,
+        "lead-b",
+        "ambig",
+        &serde_json::json!({
+            "id": "ambig",
+            "verb": "release check",
+            "state": "running",
+            "runner": dead_runner_json(),
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+
+    let recovered = recover_as_owner(&f, &[]);
+    assert_eq!(recovered.code, 0, "{}", recovered.text);
+
+    assert!(!settled_co.exists(), "settled checkout must be removed");
+    assert!(!dead_co.exists(), "dead runner checkout must be removed");
+    assert!(live_co.exists(), "live runner checkout must remain");
+    assert!(
+        unreadable_co.exists(),
+        "unreadable ticket checkout must be left alone"
+    );
+    assert!(ambig_co.exists(), "ambiguous checkout must be left alone");
+
+    let listing = git(&f.main, &["worktree", "list", "--porcelain"]);
+    assert!(!listing.contains("release-check-chk-settled1"), "{listing}");
+    assert!(!listing.contains("release-check-dead1"), "{listing}");
+    assert!(listing.contains("release-check-chk-live1"), "{listing}");
+    assert!(listing.contains("release-check-chk-ambig"), "{listing}");
+
+    for file in [&dead_ticket, &dead_no_co_ticket] {
+        let val: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(val["state"], "failed", "{val}");
+        assert_eq!(val["code"], "runner-gone", "{val}");
+        assert!(val["endedAt"].as_str().is_some(), "{val}");
+    }
+    let live_val: Value = serde_json::from_str(&fs::read_to_string(&live_ticket).unwrap()).unwrap();
+    assert_eq!(live_val["state"], "running", "{live_val}");
+    for file in [&ambig_a, &ambig_b] {
+        let val: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(
+            val["state"], "running",
+            "ambiguous ticket must never settle: {val}"
+        );
+    }
+
+    let reap = &recovered.json["data"]["releaseCheckouts"];
+    let removed_arr = reap["removedCheckouts"].as_array().unwrap();
+    assert_eq!(removed_arr.len(), 2, "{reap}");
+    let settled_arr = reap["settledTickets"].as_array().unwrap();
+    assert_eq!(settled_arr.len(), 2, "{reap}");
+    let unreadable_arr = reap["unreadableTickets"].as_array().unwrap();
+    assert_eq!(unreadable_arr.len(), 1, "{reap}");
+    let ambiguous_arr = reap["ambiguousTickets"].as_array().unwrap();
+    assert_eq!(ambiguous_arr.len(), 1, "{reap}");
+    assert!(reap["errors"].as_array().unwrap().is_empty(), "{reap}");
+    let message = recovered.json["data"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("removed leftover release checkouts")
+            && message.contains("settled dead release tickets")
+            && message.contains("unreadable tickets")
+            && message.contains("ambiguous tickets"),
+        "{message}"
+    );
+
+    let _ = live_child.kill();
+    let _ = live_child.wait();
+}
