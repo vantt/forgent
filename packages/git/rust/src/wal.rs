@@ -3525,7 +3525,16 @@ pub fn writer_process_path(common: &Path, id: &str) -> Option<PathBuf> {
 /// Whether the recorded writer process of chain `id` is judged `Dead` by the
 /// process-facts door: pid gone, start time changed (a reused pid) or another
 /// boot. No record, an unreadable one, and `Alive` or `Unknown` answer `false`.
+/// A chain that has an outcome, or that cannot be read, is never judged dead
+/// here: the process proof belongs to a pending chain only, and a stale record
+/// left by a crash between the outcome and its deletion proves nothing.
 pub fn writer_process_dead(common: &Path, id: &str) -> bool {
+    let pending = Wal::with_filesystem(common, OsFileSystem)
+        .and_then(|wal| wal.inspect(id))
+        .is_ok_and(|chain| chain.outcome().is_none());
+    if !pending {
+        return false;
+    }
     let Some(path) = writer_process_path(common, id) else {
         return false;
     };

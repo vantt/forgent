@@ -808,6 +808,27 @@ fn a_finished_land_whose_begin_process_is_gone_is_not_a_dead_writer_for_retained
 }
 
 #[test]
+fn a_stale_writer_process_record_left_on_a_finished_land_is_never_a_dead_writer() {
+    let f = Fixture::new();
+    let worktree = finished_land_as(&f, "stale-record", "live-session");
+    // A crash between installing the outcome and deleting the record leaves a record naming an exited pid.
+    set_writer_process(&f, "stale-record", |v| v["pid"] = json!(NEVER_A_PID));
+    assert!(
+        !wal::writer_process_dead(f.repo.common_dir(), "stale-record"),
+        "a chain with an outcome is never judged dead by its process record"
+    );
+    for identity in [
+        &(|_: &str| false) as &dyn Fn(&str) -> bool,
+        &|w: &str| w != "live-session",
+    ] {
+        let recovered = recover_proving(&f, identity);
+        assert_eq!(recovered["freed"], json!([]), "{recovered}");
+        assert_eq!(recovered["recovered"], json!([]), "{recovered}");
+        assert!(worktree.exists(), "the live writer keeps its worktree");
+    }
+}
+
+#[test]
 fn retained_release_never_settles_through_the_process_proof_alone() {
     // A finished Land has no process record left, so only Identity can prove its writer gone.
     let f = Fixture::new();

@@ -28,9 +28,14 @@ writer's process-facts record (host, boot id, pid namespace, pid, start time), w
 
 `incidents::writer_proven_dead(common, id, writer, identity_proof)` is true when `identity_proof(writer)` holds, or
 when `wal::writer_process_dead` finds the recorded facts judged `Dead` by `fgos_process::facts::judge_here`.
-`settle_pending_chain` (recover) and `free_retained_land` (which feeds `release_dead_writer_land` through its closure)
-go through it. Since the record is gone once a chain finishes, `free_retained_land` in practice gets proof only from
-Identity.
+`settle_pending_chain` (recover) and a land's catch-up go through it. `free_retained_land` does not: it hands
+`release_dead_writer_land` the Identity closure alone. The rule is enforced by code, twice: a finished Land never meets
+the process proof, and `wal::writer_process_dead` itself answers `false` for any chain that has an outcome or cannot be
+read, so a stale record left by a crash between installing the outcome and its (best-effort) deletion proves nothing.
+Test `a_stale_writer_process_record_left_on_a_finished_land_is_never_a_dead_writer` proves it.
+
+Criterion 5 (a chain with no recorded writer process is settled only by Identity) is proven by
+`a_chain_with_no_recorded_writer_process_is_settled_only_by_the_identity_proof`; the other fixtures now carry a record.
 
 ## Boot id and host
 

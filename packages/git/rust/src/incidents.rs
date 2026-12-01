@@ -572,8 +572,9 @@ pub(crate) struct ChainSettle {
 
 /// The one proof that the writer of chain `id` is gone: `identity_proof` holds for the writer (Identity knows the
 /// session is dead), or the process facts recorded when the chain began are judged `Dead` (pid gone, start time
-/// changed, other boot). An `Alive` or `Unknown` judgement, and a chain with no recorded facts, are never proof.
-/// Every settle path (`recover`, a land's catch-up, retained-land release) takes its `writer_is_dead` from here.
+/// changed, other boot). An `Alive` or `Unknown` judgement, a chain with no recorded facts, and a chain that has
+/// an outcome are never process proof. Every settle path of a pending chain (`recover`, a land's catch-up) takes
+/// its `writer_is_dead` from here; the release of a finished (retained) Land uses the Identity proof alone.
 pub(crate) fn writer_proven_dead(
     common: &Path,
     id: &str,
@@ -646,9 +647,7 @@ pub(crate) fn free_retained_land(
                 &writer,
                 id,
                 "git-recover-retained",
-                &|chain_writer: &str| {
-                    writer_proven_dead(repo.common_dir(), id, chain_writer, writer_is_dead)
-                },
+                writer_is_dead,
                 &wal::OsFileSystem,
             )
         };
