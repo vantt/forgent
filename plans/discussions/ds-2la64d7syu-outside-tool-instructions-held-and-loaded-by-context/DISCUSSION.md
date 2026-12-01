@@ -21,16 +21,14 @@ discussion: settled
 > **Acceptance:** §7, A1-A5 `[core]`, A6-A7 `[debt-ok]` (owner, 2026-12-01).
 > **Authority:** `fgos authority locate` → `agent-context-engine` holds the units and labels (rule units, effective
 > set), `agent-start-context` door `compose-start-text` selects and delivers them. No new component needed.
-> **Open, blocking only part:** `q-ih7l4xeldo` must be answered in the store (`fgos questions answer q-ih7l4xeldo
-> --option A`, owner or secretary route); the owner agreed in chat (§5). It gates only the step that removes outside
-> text from the files, not the store, labelling or start table.
+> **Open:** none. `q-ih7l4xeldo` answered A by the owner in the store (2026-12-01), acknowledged.
 > **Sources:** `p-pwk2jfpvqv`; related `p-7eb9e65b`, `p-yrhsr6wf7v`.
 
 ## 1. Trạng thái hiện tại
 
 Settled 2026-12-01 (round 4). The owner agreed the general shape (D1-D7) and the acceptance marks (§7). The
 shaper's provisional points inside that frame became D8-D11 with the owner's agreement to the criteria and non-goals.
-Remaining: the store answer to `q-ih7l4xeldo` (hand-off block). Outside this discussion: the main checkout still
+`q-ih7l4xeldo` is answered A in the store; nothing open. Outside this discussion: the main checkout still
 carries the uncommitted GitNexus rewrite of `AGENTS.md` and `CLAUDE.md` (F11), for the secretary or supervisor.
 
 ## 2. Mục tiêu & đề bài
@@ -118,7 +116,7 @@ Authority located 2026-12-01: `agent-context-engine` (units, labels) and `agent-
 
 | # | Point | State | Notes |
 |---|---|---|---|
-| O1 | **Moving outside text out of the always-loaded files.** Selection needs the text not to be in `AGENTS.md`/`CLAUDE.md`/project `.claude/rules` for every start. Something must move a whole marked block (unchanged) into the held store and leave the file without it. That reverses the ACE/ASC "fgOS-owned text only" scope and touches the 2026-10-06 "do not modify ak/ck files" rule (F6). | **settled (D1), store answer pending** | Miu counter-point 1 and 2. The owner's row implies it; still a standing-constraint change, so asked. |
+| O1 | **Moving outside text out of the always-loaded files.** Selection needs the text not to be in `AGENTS.md`/`CLAUDE.md`/project `.claude/rules` for every start. Something must move a whole marked block (unchanged) into the held store and leave the file without it. That reverses the ACE/ASC "fgOS-owned text only" scope and touches the 2026-10-06 "do not modify ak/ck files" rule (F6). | **settled (D1); `q-ih7l4xeldo` answered A** | Miu counter-point 1 and 2. The owner's row implies it; still a standing-constraint change, so asked. |
 | O2 | **Installer fights back.** GitNexus re-appends a removed block on the next `analyze` unless `--skip-agents-md` is set (F4); AgentKit re-writes on every install; MDView on `doctor --fix`. So a capture is undone unless (a) a capture step runs after every outside write, idempotently, by digest, or (b) the tool is told not to write (only GitNexus has such a switch). | settled (D8) | `fgos setup` captures, relabels on a changed digest and rewrites the files without outside text; between setups a read-only check at session start and before land reports "outside text changed: tool, file, bytes, digest". A tool's own switch (GitNexus `--skip-agents-md`, AgentKit `--target`) is set where it exists, as an optimisation (D1). |
 | O3 | **Unit size.** Whole block per tool, or the tool's own sub-units (AgentKit's block is eight concatenated files, each with its own `#` heading; `.claude/rules` holds them as eight files). | settled (D3) | Cut only at boundaries the tool itself made (marker block, file written by the tool); never inside a text. Cutting AgentKit at its eight files is selection, not editing. Reversal trigger: a tool whose block has no own sub-boundary is held whole. |
 | O4 | **Who decides which persona loads an outside unit.** | settled (D4, D5, D7) | Replaced by the per-digest label written by an agent; an unsure unit loads as a skill (D6), not standing. |
@@ -200,6 +198,7 @@ Authority located 2026-12-01: `agent-context-engine` (units, labels) and `agent-
 - **2026-12-01, owner:** "đồng ý" to the general shape; shaper recorded D1-D7 and drafted A1-A7.
 - **2026-12-01, owner:** "ủa A1-A7 là gì chưa thấy nhắc tới." Shaper listed them in the chat with proposed marks
   (A1-A5 core, A6-A7 debt-ok) and the non-goals. **Owner: "đồng ý".** Discussion settled.
+- **2026-12-01, owner, question store:** `q-ih7l4xeldo` answered **A. Move whole blocks, unchanged, re-capture**; matches D1 and D3. Acknowledged.
 
 ## 6. Thiết kế đã chốt {#design}
 
