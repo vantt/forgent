@@ -724,3 +724,171 @@ fn recovery_keeps_live_writers_interrupted_chain_with_updated_notice() {
         "expected updated kept text in message, got: {msg}"
     );
 }
+
+/// Rewrites the recorded writer process of chain `id` from this process's own facts, with `edit` applied.
+fn set_writer_process(f: &Fixture, id: &str, edit: impl FnOnce(&mut Value)) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    edit(&mut facts);
+    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
+    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
+}
+
+fn kept_ids(recovered: &Value) -> Vec<String> {
+    recovered["kept"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["operationId"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A pid no kernel hands out (above Linux's largest `pid_max`), so a live process can never have reused it.
+const NEVER_A_PID: u64 = 4_194_305;
+
+#[test]
+fn recovery_settles_a_chain_whose_recorded_writer_process_is_dead_with_no_identity_proof() {
+    let f = Fixture::new();
+    // Chains begun by this live process, for writers Identity knows nothing about.
+    interrupt_scoped_commit_as(&f, "live-writer", "ghost-a");
+    interrupt_scoped_commit_as(&f, "gone-pid", "ghost-b");
+    interrupt_scoped_commit_as(&f, "reused-pid", "ghost-c");
+    interrupt_scoped_commit_as(&f, "foreign-host", "ghost-d");
+    interrupt_scoped_commit_as(&f, "other-boot", "ghost-e");
+    set_writer_process(&f, "gone-pid", |v| v["pid"] = json!(NEVER_A_PID));
+    // Same pid as a live process, other start time: the pid was reused.
+    set_writer_process(&f, "reused-pid", |v| v["startTime"] = json!("1"));
+    // A foreign host is not proof: another machine's pids say nothing about this one.
+    set_writer_process(&f, "foreign-host", |v| {
+        v["pid"] = json!(NEVER_A_PID);
+        v["host"] = json!("another-machine.invalid");
+    });
+    // The same host under a different boot id is a reboot, which killed the writer.
+    set_writer_process(&f, "other-boot", |v| {
+        v["bootId"] = json!("a-boot-that-is-not-this-one")
+    });
+
+    let recovered = recover_proving(&f, &|_| false);
+    let settled: Vec<&str> = recovered["recovered"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(settled.contains(&"gone-pid"), "{recovered}");
+    assert!(settled.contains(&"reused-pid"), "{recovered}");
+    assert!(settled.contains(&"other-boot"), "{recovered}");
+    let kept = kept_ids(&recovered);
+    assert!(kept.contains(&"live-writer".to_owned()), "{recovered}");
+    assert!(kept.contains(&"foreign-host".to_owned()), "{recovered}");
+}
+
+#[test]
+fn a_finished_land_whose_begin_process_is_gone_is_not_a_dead_writer_for_retained_release() {
+    let f = Fixture::new();
+    let worktree = interrupt_land_as(&f, "finished", "live-session");
+    // The writer's begin process looks dead (the short-lived land process exited) ...
+    set_writer_process(&f, "finished", |v| v["pid"] = json!(NEVER_A_PID));
+    f.driver
+        .recover_land(&f.repo, vec![], "live-session", "finished")
+        .unwrap();
+    // ... but the outcome retires the record, so the live writer's session is not judged dead.
+    assert!(
+        !wal::writer_process_path(f.repo.common_dir(), "finished")
+            .unwrap()
+            .exists(),
+        "the outcome deletes the writer-process record"
+    );
+    assert!(!wal::writer_process_dead(f.repo.common_dir(), "finished"));
+    let recovered = recover_proving(&f, &|_| false);
+    assert_eq!(recovered["freed"], json!([]), "{recovered}");
+    assert!(worktree.exists(), "a live writer keeps its worktree");
+}
+
+#[test]
+fn a_stale_writer_process_record_left_on_a_finished_land_is_never_a_dead_writer() {
+    let f = Fixture::new();
+    let worktree = finished_land_as(&f, "stale-record", "live-session");
+    // A crash between installing the outcome and deleting the record leaves a record naming an exited pid.
+    set_writer_process(&f, "stale-record", |v| v["pid"] = json!(NEVER_A_PID));
+    assert!(
+        !wal::writer_process_dead(f.repo.common_dir(), "stale-record"),
+        "a chain with an outcome is never judged dead by its process record"
+    );
+    for identity in [&(|_: &str| false) as &dyn Fn(&str) -> bool, &|w: &str| {
+        w != "live-session"
+    }] {
+        let recovered = recover_proving(&f, identity);
+        assert_eq!(recovered["freed"], json!([]), "{recovered}");
+        assert_eq!(recovered["recovered"], json!([]), "{recovered}");
+        assert!(worktree.exists(), "the live writer keeps its worktree");
+    }
+}
+
+#[test]
+fn retained_release_never_settles_through_the_process_proof_alone() {
+    // A finished Land has no process record left, so only Identity can prove its writer gone.
+    let f = Fixture::new();
+    let worktree = finished_land_as(&f, "no-identity", "gone-session");
+    let none = recover_proving(&f, &|_| false);
+    assert_eq!(none["freed"], json!([]), "{none}");
+    assert!(worktree.exists());
+    let with_identity = recover_proving(&f, &|w| w == "gone-session");
+    assert_eq!(
+        with_identity["freed"],
+        json!(["no-identity"]),
+        "{with_identity}"
+    );
+}
+
+#[test]
+fn a_chain_with_no_recorded_writer_process_is_settled_only_by_the_identity_proof() {
+    let f = Fixture::new();
+    interrupt_scoped_commit_as(&f, "legacy", "ghost-legacy");
+    let path = wal::writer_process_path(f.repo.common_dir(), "legacy").unwrap();
+    fs::remove_file(path).unwrap();
+
+    let kept = recover_proving(&f, &|_| false);
+    assert_eq!(kept["recovered"], json!([]));
+    assert_eq!(kept_ids(&kept), vec!["legacy".to_owned()]);
+    let recovered = recover_proving(&f, &|w| w == "ghost-legacy");
+    assert_eq!(recovered["recovered"], json!(["legacy"]));
+}
+
+#[test]
+fn a_land_catch_up_settles_a_pending_land_whose_recorded_writer_process_is_gone_with_no_identity_proof(
+) {
+    let f = Fixture::new();
+    git(&f.main, &["checkout", "-qb", "ahead"]);
+    fs::write(f.main.join("remote-file"), "ahead\n").unwrap();
+    git(&f.main, &["add", "remote-file"]);
+    git(&f.main, &["commit", "-qm", "ahead"]);
+    let next = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &next]);
+    let _worktree = interrupt_land_as(&f, "ghost-land", "ghost-session");
+    let dest = RefName::parse("refs/heads/trunk").unwrap();
+    let origin = RefName::parse("refs/remotes/origin/trunk").unwrap();
+    let old = Oid::parse(&f.request.target, f.repo.object_format()).unwrap();
+    let catch_up = |id: &str| {
+        f.driver.catch_up_main_checkout_settling(
+            &f.repo,
+            vec![],
+            &dest,
+            &old,
+            &origin,
+            "fixture",
+            id,
+            &wal::OsFileSystem,
+            &|_| false, // Identity knows nothing of the writer
+        )
+    };
+    // The recorded process is this live one: not proof, the chain still blocks the catch-up.
+    let refused = catch_up("while-alive").unwrap_err();
+    assert_eq!(refused.cause, "resource-recovery-required");
+    set_writer_process(&f, "ghost-land", |v| v["pid"] = json!(NEVER_A_PID));
+    catch_up("after-exit").expect("the dead recorded process settles the chain");
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), next);
+}

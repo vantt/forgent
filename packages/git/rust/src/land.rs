@@ -1306,8 +1306,16 @@ impl GitDriver {
                 _ => return Err(refusal),
             };
             // Unlike `recover`, a catch-up settles only a chain whose writer is proven gone: a
-            // pending chain of a writer that may be alive is not this door's to touch.
-            if chain_writer == writer || !writer_is_dead(&chain_writer) {
+            // pending chain of a writer that may be alive is not this door's to touch. Dead means the
+            // one proof: Identity knows the session gone, or the chain's recorded process is judged dead.
+            if chain_writer == writer
+                || !crate::incidents::writer_proven_dead(
+                    repo.common_dir(),
+                    &blocker,
+                    &chain_writer,
+                    writer_is_dead,
+                )
+            {
                 return Err(refusal);
             }
             let attempt = crate::incidents::settle_pending_chain(
