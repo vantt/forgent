@@ -24,9 +24,8 @@ cần dán text.
    inconclusive rate có trong `metrics harness`, retry có trong `fgos.unit.settled`. Thiếu: pass^k, false pass /
    false reject của verifier, regression rate, "token cho mỗi thành công đã verify". Phần lớn là **định nghĩa ở tầng
    trên** (OM-D5), không phải cơ chế mới.
-2. **Hard gate cho lỗi nghiêm trọng**, không gộp mọi thứ thành một điểm → Q3 cũ thiếu lựa chọn này; đã soạn câu thay
-   (§3 V16) nhưng **chưa gửi được**: store câu hỏi đang lỗi (`ETIMEDOUT`, `repository-config-changed-during-read`) cùng
-   lúc supervisor xử lý event store (`q-2zyuy4bxol`). Gửi lại ở vòng sau.
+2. **Hard gate cho lỗi nghiêm trọng**, không gộp mọi thứ thành một điểm → Q3 cũ thiếu lựa chọn này; đã thay bằng
+   `q-mwswnxqfrq` (§3 V16).
 3. **Ablation**: dùng eval để chứng minh một verifier, panel hay persona có đáng giá hay không thay vì tin cảm tính.
    Đây là lý do mạnh nhất cho mission #1/#2: chọn executor/pattern cho project dùng fgOS dựa trên bằng chứng.
 
@@ -35,8 +34,8 @@ improvement loop* và Anthropic *skill-creator evals* (qua tóm tắt và đọc
 nhỏ lấy từ lỗi thật, chấm tất định trên trace và file trước, rubric sau, có case âm (skill **không** được kích hoạt), so
 sánh có skill với không có skill.
 
-Mở, owner: **Q1** `q-sg7zamcu7f`, **Q2** `q-q6mbuw7qgb`, **Q3** `q-nv7dz4zzqt` (sẽ được thay bằng bản V16), mặc định
-A cả ba sau 2026-12-03. Chưa mint D-ID nào.
+Mở, owner: **Q1** `q-sg7zamcu7f`, **Q2** `q-q6mbuw7qgb`, **Q3** `q-mwswnxqfrq` (thay `q-nv7dz4zzqt`, thêm lựa chọn
+hard gate hẹp), mặc định A cả ba sau 2026-12-03. Chưa mint D-ID nào.
 
 ## 2. Mục tiêu & đề bài
 
@@ -59,7 +58,7 @@ có trần và được ghi sổ.
 | V4 | Eval journal có nối được với run/plan không? | rõ: không | journal ghi ngoài cửa record v2 → không join bằng `metrics query`; đã có backlog p-w7xxmhttze (P3) để chuyển |
 | V5 | Ưu tiên tầng nào trước? | chưa rõ → **Q1** `q-sg7zamcu7f` | |
 | V6 | Cửa eval dành cho ai: chỉ skill/rule của fgOS, hay project dùng fgOS khai báo eval của chính họ? | chưa rõ → **Q2** `q-q6mbuw7qgb` | tiền lệ: record v2 nhận khai báo kind từ binary, release payload và `.fgos/observe/kinds/` của project |
-| V7 | Kết quả eval chặn land/release hay chỉ báo cáo? | chưa rõ → **Q3** `q-nv7dz4zzqt` | eval model không tất định và tốn quota; mailbox-behaviour cố ý nằm ngoài `npm test` |
+| V7 | Kết quả eval chặn land/release hay chỉ báo cáo? | chưa rõ → **Q3** `q-mwswnxqfrq` (thay `q-nv7dz4zzqt`) | eval model không tất định và tốn quota; mailbox-behaviour cố ý nằm ngoài `npm test` |
 | V8 | Đơn vị bị eval là gì (một skill, một rule, một persona, một cấu hình routing, một pattern)? | chưa rõ, chờ Q1 | |
 | V9 | Ai chấm: scorer tất định, LLM judge mù, hay owner? | chưa rõ, chờ Q1 | mailbox dùng scorer tất định pre-registered; discussion dùng judge mù theo rubric 0–2 |
 | V10 | `fgos authority locate` không chạy trong worktree này | ghi nhận, không chặn | release đang active không đọc được trường `layerings` mới của `layers.yaml` (lệch release vs checkout). Khi chốt hình sẽ chạy lại để tìm row owner (dự kiến `observe`) |
@@ -68,7 +67,7 @@ có trần và được ghi sổ.
 | V13 | Có eval chính các verifier không (false pass / false reject)? | nghiêng: có, tách hai loại; chờ Q1 | verifier tất định: `test/test-ownership-mutants.mjs` đã là eval kiểu này (mutant phải làm test đỏ). Verifier LLM (judge, panel, review): chưa có gì. Nghiên cứu: judge nhận ra hack mà vẫn chấm HONEST; "master key" token lừa judge; judge kém hơn hẳn trên task mơ hồ/repo lớn |
 | V14 | Đo độ ổn định thế nào? | nghiêng: pass^k cho regression, pass@k cho capability | τ-bench (ICLR 2025): gpt-4o τ-retail pass^1 ~61% → pass^8 ~25%. Đòi k lần chạy → tốn quota, cần trần (nối Q3) |
 | V15 | Có cần "verification contract" dạng YAML nhiều check như seed §2.4? | mở, không chặn | fgOS hôm nay: acceptance criteria `[core]/[debt-ok]` mỗi cái một lệnh + `item.verify` một lệnh shell phán bằng exit status. Seed muốn nhiều check có kiểu (deterministic/executable/llm_judge), kết quả có evidence. Đây là mở rộng tầng verification, không phải eval; có thể thành backlog riêng nếu owner muốn |
-| V16 | Q3 thiếu lựa chọn hard gate | chưa rõ → **Q3 bản thay** (chưa gửi được, thay `q-nv7dz4zzqt`) | seed §8: lỗi nghiêm trọng là hard gate, không bù trừ bằng điểm. Bản thay đề xuất A = báo cáo + hard gate hẹp: chỉ case gắn nhãn nghiêm trọng VÀ chấm tất định, tụt dưới pass^k đã khai thì thành finding chặn; điểm LLM không bao giờ chặn land. B = chỉ báo cáo; C = cổng ở release check |
+| V16 | Q3 thiếu lựa chọn hard gate | chưa rõ → **Q3** `q-mwswnxqfrq` (thay `q-nv7dz4zzqt`) | seed §8: lỗi nghiêm trọng là hard gate, không bù trừ bằng điểm. Bản thay đề xuất A = báo cáo + hard gate hẹp: chỉ case gắn nhãn nghiêm trọng VÀ chấm tất định, tụt dưới pass^k đã khai thì thành finding chặn; điểm LLM không bao giờ chặn land. B = chỉ báo cáo; C = cổng ở release check |
 | V17 | Eval cho skill có cần case âm và mốc "không có skill" không? | nghiêng: có cả hai | OpenAI eval-skills: mỗi dòng có `should_trigger`, ít nhất một case `false`; 10–20 prompt đủ bắt regression cho một skill. Anthropic skill-creator: so có skill với không có skill, comparator chấm mù, mỗi run một context sạch. fgOS: `fgos-routing` và mô tả skill quyết định skill nào được nạp, nên eval kích hoạt là chỗ đo được |
 | V18 | KPI dashboard là cơ chế mới hay định nghĩa trên record v2? | nghiêng: định nghĩa (OM-D5) | §6.3; chỉ pass^k, false pass/reject và regression rate cần nguồn mới, và nguồn đó chính là kind điểm eval |
 | V19 | Ablation (so cấu hình) có thuộc phạm vi không? | nghiêng: có, là một cách dùng của cùng cửa eval | seed §7.1; how-to so sánh discussion setup đã làm tay một lần. "Chi phí cho mỗi thành công đã verify" tính bằng token, không bằng tiền (OM-D2) |
@@ -134,6 +133,10 @@ có trần và được ghi sổ.
 - 2026-12-01 ~14:40 — Soạn câu thay Q3 (V16). `fgos questions ask` lỗi hai lần (`ETIMEDOUT`, rồi
   `event-store-read-failed: repository-config-changed-during-read`); store không ghi nhận câu mới. Không thử thêm; gửi
   lại ở vòng sau.
+
+- 2026-12-01 ~15:00 — Owner dán text của link ChatGPT: trùng nội dung seed AH-261201-01 đã đọc ở vòng 3, chỉ thêm
+  dòng gợi ý cuối của ChatGPT. Không có dữ liệu mới. Store câu hỏi đọc được lại; gửi câu thay Q3 thành công:
+  `q-mwswnxqfrq`, `supersedes` `q-nv7dz4zzqt`.
 
 ## 6. Thiết kế đã chốt {#design}
 
