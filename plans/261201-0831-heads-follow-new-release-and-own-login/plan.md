@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Running heads move onto a newly activated release, and one Claude login renewal never logs out the other heads"
 description: "Step 1b of the order of all work (D4 of ds-mqxkeqf44j, owner order 2026-11-30 evening), items 1 and 2: each head records the release it started on and the supervisor's keeper rotates a head on an old release onto the active one at a turn boundary; the host is the only refresher of a shared Claude login and pushes the renewed login into every live confined home of that account, so no head spends the shared refresh token."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 9b7f8a816b7b9898708af18fd9ccd05dd7b85cf5
+base: ea163d59327bec8152edaaf9eceaae48c9fc7348
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -34,6 +34,8 @@ footprint:
   - docs/platform/session-host/spec.md
   - docs/platform/supervision/spec.md
   - changelog.d/261201-0831-heads-follow-release-and-own-login.md
+lead: head:lead-forgent-261201-0831-heads-a33ea
+host: fg-server2-jdp2bv
 ---
 
 # Running heads move onto a newly activated release, and one Claude login renewal never logs out the other heads
