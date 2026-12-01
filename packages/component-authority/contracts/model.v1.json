@@ -2,43 +2,95 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fgos.invalid/component-authority/model.v1.json",
   "title": "fgOS Component Authority Model Schema v1",
-  "description": "Defines the single structural model of layers, components, decision kinds, doors, and contracts. Each model file validates against its own def (components.yaml items: #/$defs/component, decision-kinds.yaml items: #/$defs/decisionKind, doors/*.yaml: #/$defs/door, contracts.yaml items: #/$defs/contract, layers.yaml: #/$defs/layers).",
+  "description": "Defines the single structural model of layerings, coverage, components, decision kinds, doors, and contracts. Each model file validates against its own def (components.yaml items: #/$defs/component, decision-kinds.yaml items: #/$defs/decisionKind, doors/*.yaml: #/$defs/door, contracts.yaml items: #/$defs/contract, layers.yaml: #/$defs/layers).",
   "$defs": {
-    "layers": {
+    "layeringValue": {
       "type": "object",
-      "required": ["layers", "rules", "domains", "tierNames"],
+      "required": ["name", "meaning"],
       "additionalProperties": false,
       "properties": {
-        "contract": { "type": "string" },
-        "layers": {
+        "name": { "type": "string" },
+        "meaning": { "type": "string" },
+        "aliases": {
           "type": "array",
           "items": { "type": "string" }
         },
-        "rules": {
+        "sameAs": {
           "type": "array",
           "items": { "type": "string" }
+        },
+        "distinctFrom": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "layering": {
+      "type": "object",
+      "required": ["id", "aliases", "questions", "meaning", "granularity", "distinctFrom", "values", "rules", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "meaning": { "type": "string" },
+        "granularity": { "type": "string" },
+        "distinctFrom": { "type": "string" },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/layeringValue" }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["order-downward", "isolation", "port-wiring"]
+          }
+        },
+        "source": {
+          "type": "string",
+          "enum": ["declared", "fromPaths"]
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["roots", "ignore"],
+      "additionalProperties": false,
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "ignore": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "layers": {
+      "type": "object",
+      "required": ["layerings", "domains", "coverage"],
+      "additionalProperties": false,
+      "properties": {
+        "contract": { "type": "string" },
+        "layerings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/layering" }
         },
         "domains": {
           "type": "array",
           "items": { "type": "string" }
         },
-        "tierNames": {
-          "type": "object",
-          "additionalProperties": { "type": "string" }
-        },
-        "tierExceptions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["path", "tier", "reason"],
-            "additionalProperties": false,
-            "properties": {
-              "path": { "type": "string" },
-              "tier": { "type": "integer" },
-              "reason": { "type": "string" }
-            }
-          }
-        }
+        "coverage": { "$ref": "#/$defs/coverage" }
       }
     },
     "component": {
@@ -48,13 +100,10 @@
         "canonical",
         "aliases",
         "meaning",
-        "layer",
-        "tier",
         "paths",
         "owns",
         "mustNotOwn",
         "spec",
-        "source",
         "status"
       ],
       "additionalProperties": false,
@@ -66,12 +115,11 @@
           "items": { "type": "string" }
         },
         "meaning": { "type": "string" },
+        "summary": { "type": "string" },
         "parent": { "type": "string" },
-        "layer": {
-          "type": "string",
-          "enum": ["entry", "use-case", "infra", "domain", "kernel"]
-        },
-        "tier": { "type": "integer", "minimum": 0, "maximum": 9 },
+        "hexagon": { "type": "string" },
+        "stack": { "type": "string" },
+        "orchestration-ring": { "type": "string" },
         "paths": {
           "type": "array",
           "items": { "type": "string" }
@@ -84,11 +132,9 @@
             "additionalProperties": false,
             "properties": {
               "path": { "type": "string" },
-              "layer": {
-                "type": "string",
-                "enum": ["entry", "use-case", "infra", "domain", "kernel"]
-              },
-              "tier": { "type": "integer" },
+              "hexagon": { "type": "string" },
+              "stack": { "type": "string" },
+              "orchestration-ring": { "type": "string" },
               "reason": { "type": "string" }
             }
           }
@@ -102,10 +148,6 @@
           "items": { "type": "string" }
         },
         "spec": { "type": "string" },
-        "source": {
-          "type": "array",
-          "items": { "type": "string" }
-        },
         "status": {
           "type": "string",
           "enum": ["live", "designed", "planned", "draft", "retired"]
@@ -233,6 +275,18 @@
             { "type": "array", "items": { "type": "string" } },
             { "type": "string" }
           ]
+        },
+        "port": {
+          "type": "object",
+          "required": ["kind", "implementers"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "type": "string", "enum": ["driving", "driven"] },
+            "implementers": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
         },
         "version": {
           "anyOf": [

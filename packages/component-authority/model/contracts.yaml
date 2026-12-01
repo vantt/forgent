@@ -417,7 +417,7 @@
   canonical: docs.host-invocation-routing/command-route-descriptor
   aliases: []
   meaning: Prose contract command-route-descriptor.md under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/command-route-descriptor.md
   evidence: []
@@ -426,7 +426,7 @@
   canonical: docs.host-invocation-routing/component-protocol
   aliases: []
   meaning: Prose contract component-protocol.md under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/component-protocol.md
   evidence: []
@@ -435,7 +435,7 @@
   canonical: docs.host-invocation-routing/external-provider-manifest
   aliases: []
   meaning: Prose contract external-provider-manifest.md under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/external-provider-manifest.md
   evidence: []
@@ -444,7 +444,7 @@
   canonical: docs.host-invocation-routing/legacy-payload
   aliases: []
   meaning: Prose contract legacy-payload.md under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/legacy-payload.md
   evidence: []
@@ -453,7 +453,7 @@
   canonical: docs.host-invocation-routing/operation-catalog
   aliases: []
   meaning: Prose contract operation-catalog.md under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/operation-catalog.md
   evidence: []
@@ -462,7 +462,7 @@
   canonical: docs.host-invocation-routing/operation-provider
   aliases: []
   meaning: Prose contract operation-provider.md under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/operation-provider.md
   evidence: []
@@ -471,7 +471,7 @@
   canonical: docs.host-invocation-routing/operation-request-outcome
   aliases: []
   meaning: Prose contract operation-request-outcome.md under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/operation-request-outcome.md
   evidence: []
@@ -480,7 +480,7 @@
   canonical: docs.host-invocation-routing/README
   aliases: []
   meaning: Index/README for contracts under docs/platform/host-invocation-routing/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: docs/platform/host-invocation-routing/contracts/README.md
   evidence: []
@@ -1019,7 +1019,7 @@
   canonical: host-runtime/command-manifest
   aliases: []
   meaning: Machine-readable contract file command-manifest.json owned under packages/host-runtime/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: packages/host-runtime/contracts/command-manifest.json
   evidence: []
@@ -1028,7 +1028,7 @@
   canonical: host-runtime/command-route-annotations
   aliases: []
   meaning: Machine-readable contract file command-route-annotations.json owned under packages/host-runtime/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: packages/host-runtime/contracts/command-route-annotations.json
   evidence: []
@@ -1037,7 +1037,7 @@
   canonical: host-runtime/command-routes
   aliases: []
   meaning: Machine-readable contract file command-routes.json owned under packages/host-runtime/contracts/.
-  provider: host-invocation-routing
+  provider: host-runtime
   consumers: []
   path: packages/host-runtime/contracts/command-routes.json
   evidence: []

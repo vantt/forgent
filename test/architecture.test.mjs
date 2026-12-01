@@ -71,27 +71,34 @@ function mjsFilesUnder(dir) {
 // The structural model comes from the host (`fgos authority model --json`), the one reader of the YAML model files.
 function loadModel() {
   const { layers, components, doors } = invokeHost(['authority', 'model', '--json'], { dir: root });
+  const layerings = Object.fromEntries(
+    layers.layerings.map((layering) => [layering.id, layering.values.map((v) => v.name)]),
+  );
+  const layeringRules = Object.fromEntries(
+    layers.layerings.map((layering) => [layering.id, layering.rules]),
+  );
 
-  const tiers = {};
+  const stacks = {};
+  const baseStacks = {};
+  const stackExceptions = [];
   for (const comp of components) {
     if (Array.isArray(comp.paths)) {
       for (const p of comp.paths) {
         if (p.startsWith('src/') || p.startsWith('bin/')) {
-          tiers[p] = comp.tier;
+          stacks[p] = comp.stack;
+          baseStacks[p] = comp.stack;
         }
       }
     }
     if (Array.isArray(comp.exceptions)) {
       for (const exc of comp.exceptions) {
-        if (exc.tier !== undefined && (exc.path.startsWith('src/') || exc.path.startsWith('bin/'))) {
-          tiers[exc.path] = exc.tier;
+        if (exc.stack !== undefined && (exc.path.startsWith('src/') || exc.path.startsWith('bin/'))) {
+          stacks[exc.path] = exc.stack;
+          stackExceptions.push(exc);
         }
       }
     }
   }
-
-  const baseTiers = { ...tiers };
-  for (const exc of layers.tierExceptions ?? []) tiers[exc.path] = exc.tier;
 
   const allMjs = [...mjsFilesUnder('src'), ...mjsFilesUnder('bin')].sort();
   const files = {};
@@ -100,27 +107,27 @@ function loadModel() {
     if (!comp) {
       throw new Error(`File "${file}" does not resolve to any component`);
     }
-    let layerExc = null;
-    let maxLayerLen = -1;
+    let hexExc = null;
+    let maxHexLen = -1;
     for (const exc of comp.exceptions || []) {
-      if (exc.layer === undefined) continue;
+      if (exc.hexagon === undefined) continue;
       const hit = exc.path.endsWith('/') ? file.startsWith(exc.path) : file === exc.path;
-      if (hit && exc.path.length > maxLayerLen) {
-        maxLayerLen = exc.path.length;
-        layerExc = exc;
+      if (hit && exc.path.length > maxHexLen) {
+        maxHexLen = exc.path.length;
+        hexExc = exc;
       }
     }
-    files[file] = layerExc?.layer ?? comp.layer;
+    files[file] = hexExc?.hexagon ?? comp.hexagon;
   }
 
   return {
-    layers: layers.layers,
-    rules: layers.rules,
+    layerings,
+    layeringRules,
     domains: layers.domains,
-    tierNames: layers.tierNames,
-    tiers,
-    baseTiers,
-    tierExceptions: layers.tierExceptions ?? [],
+    coverage: layers.coverage,
+    stacks,
+    baseStacks,
+    stackExceptions,
     doors,
     files,
     components,
@@ -128,7 +135,7 @@ function loadModel() {
 }
 
 const manifest = loadModel();
-const rank = new Map(manifest.layers.map((layer, i) => [layer, i]));
+const rank = new Map(manifest.layerings.hexagon.map((layer, i) => [layer, i]));
 
 const onDisk = [...mjsFilesUnder('src'), ...mjsFilesUnder('bin')].sort();
 const inManifest = Object.keys(manifest.files).sort();
@@ -231,8 +238,8 @@ test('every .mjs under src/ and bin/ resolves to exactly one component', () => {
   }
   // Two components claiming the same longest prefix is red:
   const duplicate = [
-    { id: 'comp-a', paths: ['src/dup/'], layer: 'infra', tier: 1 },
-    { id: 'comp-b', paths: ['src/dup/'], layer: 'kernel', tier: 2 },
+    { id: 'comp-a', paths: ['src/dup/'], hexagon: 'infra', stack: 'T1-identity' },
+    { id: 'comp-b', paths: ['src/dup/'], hexagon: 'kernel', stack: 'T2-workspace' },
   ];
   assert.throws(
     () => resolveComponentForFile('src/dup/file.mjs', duplicate),
@@ -264,9 +271,19 @@ test('import một chiều xuống: không file nào import ngược lên tầng
         continue;
       }
       if (!targetInManifestedTree) continue;
-      if (rank.get(manifest.files[file]) > rank.get(manifest.files[target])) {
+      const fromHex = manifest.files[file];
+      const toHex = manifest.files[target];
+      // Phase 2 preserves pre-CAS-D4 check semantics while reading hexagon order from the model:
+      // domain/kernel -> infra remains forbidden until port-wiring owns it (Phase 7), while
+      // infra -> domain/kernel is deferred until Phase 5 measures and Phase 6 cleans it (CAS-D23).
+      const upward = (fromHex === 'domain' || fromHex === 'kernel') && toHex === 'infra'
+        ? true
+        : (fromHex === 'infra' && (toHex === 'domain' || toHex === 'kernel')
+          ? false
+          : rank.get(fromHex) > rank.get(toHex));
+      if (upward) {
         violations.push(
-          `${file} (${manifest.files[file]}) import ngược lên ${target} (${manifest.files[target]})`,
+          `${file} (${fromHex}) import ngược lên ${target} (${toHex})`,
         );
       }
     }
@@ -288,12 +305,12 @@ test('tầng thấp không import Dispatch: native, state, holder-lock, run-supe
   assert.deepEqual(violations, []);
 });
 
-// ─── Tier rule: a file of tier N imports only tiers <= N, except the named ports ──────────────────
-// Tiers are the HARDEN layers T0-T9. `manifest.tiers` maps a directory (a key ending in "/") or one
-// file to its tier; the longest matching key wins, so a directory row holds a layer and a file row
-// moves one leaf to the layer its real imports put it in.
+// ─── Stack rule: a file of stack tier T imports only <= T, except the named ports ──────────────────
+// `manifest.stacks` maps a directory (a key ending in "/") or one file to its stack value;
+// the longest matching key wins, so a directory row holds a tier and a file row moves one leaf
+// to the tier its real imports put it in.
 
-/** The tier of `file`: its longest matching key in `tiers`, or null when no key names it. */
+/** The stack value of `file`: its longest matching key in `tiers`, or null when no key names it. */
 export function tierOf(file, tiers) {
   let best = null;
   for (const key of Object.keys(tiers)) {
@@ -304,14 +321,14 @@ export function tierOf(file, tiers) {
 }
 
 /**
- * Edges that import a higher tier, as `from -> to` text. `edges` are `[from, to]` pairs of manifest files.
- * A named exception is a `{path, tier, reason}` row of the model: `loadModel` folds it into `tiers`
- * (the file takes that tier), so this function needs no list of its own.
+ * Edges that import a higher stack tier, as `from -> to` text. `edges` are `[from, to]` pairs of manifest files.
+ * `stackOrder` is ordered top-to-bottom from `layers.yaml` `stack.values`.
  */
-export function findTierViolations(edges, tiers) {
+export function findTierViolations(edges, tiers, stackOrder = manifest.layerings.stack) {
+  const stackRank = new Map(stackOrder.map((value, i) => [value, i]));
   return edges
-    .filter(([from, to]) => tierOf(from, tiers) < tierOf(to, tiers))
-    .map(([from, to]) => `${from} (T${tierOf(from, tiers)}) -> ${to} (T${tierOf(to, tiers)})`);
+    .filter(([from, to]) => stackRank.get(tierOf(from, tiers)) > stackRank.get(tierOf(to, tiers)))
+    .map(([from, to]) => `${from} (${tierOf(from, tiers)}) -> ${to} (${tierOf(to, tiers)})`);
 }
 
 function manifestEdges() {
@@ -325,34 +342,37 @@ function manifestEdges() {
 }
 
 test('tier: every file has one tier, every tier row names a file, every exception names two files', () => {
-  for (const [key] of Object.entries(manifest.tiers)) {
+  for (const [key] of Object.entries(manifest.stacks)) {
     const named = key.endsWith('/') ? inManifest.some((f) => f.startsWith(key)) : inManifest.includes(key);
-    assert.ok(named, `${key}: row tier không khớp file nào`);
+    assert.ok(named, `${key}: row stack không khớp file nào`);
   }
-  const untiered = inManifest.filter((file) => tierOf(file, manifest.tiers) === null);
-  assert.deepEqual(untiered, [], 'file không có tier');
-  for (const { path: file, tier, reason } of manifest.tierExceptions) {
+  const untiered = inManifest.filter((file) => tierOf(file, manifest.stacks) === null);
+  assert.deepEqual(untiered, [], 'file không có stack');
+  for (const { path: file, stack, reason } of manifest.stackExceptions) {
     assert.ok(file in manifest.files, `${file}: ngoại lệ trỏ file không có trong manifest`);
-    assert.ok(Number.isInteger(tier), `${file}: ngoại lệ phải ghi tier`);
+    assert.ok(manifest.layerings.stack.includes(stack), `${file}: ngoại lệ phải ghi stack hợp lệ (${stack})`);
     assert.ok(typeof reason === 'string' && reason.length > 20, `${file}: ngoại lệ phải ghi lý do`);
   }
 });
 
 test('tier: no file imports a higher tier, and every named exception still changes its file tier', () => {
-  assert.deepEqual(findTierViolations(manifestEdges(), manifest.tiers), []);
-  for (const { path: file, tier } of manifest.tierExceptions) {
-    assert.notEqual(tierOf(file, manifest.baseTiers), tier, `${file}: its component already gives tier ${tier}, drop it from tierExceptions`);
+  assert.deepEqual(findTierViolations(manifestEdges(), manifest.stacks, manifest.layerings.stack), []);
+  for (const { path: file, stack } of manifest.stackExceptions) {
+    assert.notEqual(tierOf(file, manifest.baseStacks), stack, `${file}: its component already gives stack ${stack}, drop it from exceptions`);
   }
 });
 
 test('tier rule catches an upward import, takes a same-tier or downward one, and honours only the exact named pair', () => {
-  const tiers = { 'src/a/': 1, 'src/b/': 3, 'src/b/low.mjs': 0 };
-  assert.deepEqual(findTierViolations([['src/a/x.mjs', 'src/b/y.mjs']], tiers), ['src/a/x.mjs (T1) -> src/b/y.mjs (T3)']);
+  const tiers = { 'src/a/': 'T1-identity', 'src/b/': 'T3-event', 'src/b/low.mjs': 'T0-native' };
+  assert.deepEqual(
+    findTierViolations([['src/a/x.mjs', 'src/b/y.mjs']], tiers),
+    ['src/a/x.mjs (T1-identity) -> src/b/y.mjs (T3-event)'],
+  );
   assert.deepEqual(findTierViolations([['src/b/y.mjs', 'src/a/x.mjs'], ['src/a/x.mjs', 'src/a/z.mjs']], tiers), []);
-  // A file row beats its directory row: low.mjs is T0, so a T1 file may import it.
+  // A file row beats its directory row: low.mjs is T0-native, so a T1-identity file may import it.
   assert.deepEqual(findTierViolations([['src/a/x.mjs', 'src/b/low.mjs']], tiers), []);
   // A named exception gives one file its own tier, so only that file's imports change.
-  const withPort = { ...tiers, 'src/a/x.mjs': 3 };
+  const withPort = { ...tiers, 'src/a/x.mjs': 'T3-event' };
   assert.deepEqual(findTierViolations([['src/a/x.mjs', 'src/b/y.mjs']], withPort), []);
   assert.equal(findTierViolations([['src/a/z.mjs', 'src/b/y.mjs']], withPort).length, 1);
   assert.equal(tierOf('src/c/none.mjs', tiers), null);

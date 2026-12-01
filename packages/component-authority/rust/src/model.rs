@@ -7,7 +7,7 @@
 
 use fgos_yaml_doc::model::Profile;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,37 +24,69 @@ pub enum ModelError {
     Invalid { path: PathBuf, reason: String },
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Exception {
     pub path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layer: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tier: Option<i64>,
     pub reason: String,
+    #[serde(flatten)]
+    pub layerings: BTreeMap<String, String>,
 }
 
-/// One named exception to the tier downward rule, as `layers.yaml` `tierExceptions` carries it.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct TierException {
-    pub path: String,
-    pub tier: i64,
-    pub reason: String,
+pub struct LayeringValue {
+    pub name: String,
+    pub meaning: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    #[serde(default, rename = "sameAs", skip_serializing_if = "Vec::is_empty")]
+    pub same_as: Vec<String>,
+    #[serde(default, rename = "distinctFrom", skip_serializing_if = "Vec::is_empty")]
+    pub distinct_from: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Layering {
+    pub id: String,
+    pub aliases: Vec<String>,
+    pub questions: Vec<String>,
+    pub meaning: String,
+    pub granularity: String,
+    #[serde(rename = "distinctFrom")]
+    pub distinct_from: String,
+    pub values: Vec<LayeringValue>,
+    pub rules: Vec<String>,
+    pub source: String,
+}
+
+impl Layering {
+    pub fn value_names(&self) -> Vec<&str> {
+        self.values.iter().map(|v| v.name.as_str()).collect()
+    }
+
+    pub fn has_value(&self, value: &str) -> bool {
+        self.values.iter().any(|v| v.name == value)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Coverage {
+    pub roots: Vec<String>,
+    pub ignore: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Component {
     pub id: String,
     pub canonical: String,
     pub aliases: Vec<String>,
     pub meaning: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
-    pub layer: String,
-    pub tier: i64,
     pub paths: Vec<String>,
     #[serde(default)]
     pub exceptions: Vec<Exception>,
@@ -62,10 +94,11 @@ pub struct Component {
     #[serde(rename = "mustNotOwn")]
     pub must_not_own: Vec<String>,
     pub spec: String,
-    pub source: Vec<String>,
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(flatten)]
+    pub layerings: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -136,6 +169,13 @@ pub struct Door {
     pub owner: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Port {
+    pub kind: String,
+    pub implementers: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Contract {
@@ -150,6 +190,8 @@ pub struct Contract {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guards: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<Port>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -162,13 +204,19 @@ pub struct Contract {
 pub struct Layers {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract: Option<String>,
-    pub layers: Vec<String>,
-    pub rules: Vec<String>,
+    pub layerings: Vec<Layering>,
     pub domains: Vec<String>,
-    #[serde(rename = "tierNames")]
-    pub tier_names: BTreeMap<String, String>,
-    #[serde(default, rename = "tierExceptions")]
-    pub tier_exceptions: Vec<TierException>,
+    pub coverage: Coverage,
+}
+
+impl Layers {
+    pub fn layering(&self, id: &str) -> Option<&Layering> {
+        self.layerings.iter().find(|l| l.id == id)
+    }
+
+    pub fn declared_layerings(&self) -> impl Iterator<Item = &Layering> {
+        self.layerings.iter().filter(|l| l.source == "declared")
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -179,6 +227,107 @@ pub struct Model {
     pub decision_kinds: Vec<DecisionKind>,
     pub contracts: Vec<Contract>,
     pub doors: Vec<Door>,
+}
+
+/// Refuses retired fields in `layers.yaml` by name and points to their replacement field.
+pub fn refuse_old_layers_fields(value: &serde_json::Value) -> Option<String> {
+    let map = value.as_object()?;
+    for (old, new) in [
+        ("layers", "layerings"),
+        ("rules", "layerings[].rules"),
+        ("tierNames", "layerings (stack values)"),
+        ("tierExceptions", "component exceptions"),
+    ] {
+        if map.contains_key(old) {
+            return Some(format!(
+                "retired field \"{old}\" in layers.yaml; use \"{new}\""
+            ));
+        }
+    }
+    None
+}
+
+/// Refuses retired fields on one component JSON row (and its exceptions) by name, pointing to the new field.
+pub fn refuse_old_component_fields(value: &serde_json::Value) -> Option<String> {
+    let map = value.as_object()?;
+    for (old, new) in [("layer", "hexagon"), ("tier", "stack"), ("source", "paths")] {
+        if map.contains_key(old) {
+            return Some(format!(
+                "retired component field \"{old}\"; use \"{new}\""
+            ));
+        }
+    }
+    if let Some(exceptions) = map.get("exceptions").and_then(|v| v.as_array()) {
+        for exc in exceptions {
+            if let Some(exc_map) = exc.as_object() {
+                for (old, new) in [("layer", "hexagon"), ("tier", "stack")] {
+                    if exc_map.contains_key(old) {
+                        return Some(format!(
+                            "retired exception field \"{old}\"; use \"{new}\""
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn validate_layering_map(
+    layers: &Layers,
+    owner: &str,
+    map: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let declared: BTreeMap<&str, &Layering> = layers
+        .declared_layerings()
+        .map(|l| (l.id.as_str(), l))
+        .collect();
+    for (key, val) in map {
+        let Some(layering) = declared.get(key.as_str()) else {
+            return Err(format!(
+                "{owner}: unknown field \"{key}\" (not a declared layering)"
+            ));
+        };
+        if !layering.has_value(val) {
+            return Err(format!(
+                "{owner}: {key} \"{val}\" is not one of {}",
+                layering.value_names().join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_loaded_components(layers: &Layers, components: &[Component]) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    for layering in &layers.layerings {
+        if !ids.insert(layering.id.as_str()) {
+            return Err(format!("duplicate layering id \"{}\"", layering.id));
+        }
+        if !matches!(layering.source.as_str(), "declared" | "fromPaths") {
+            return Err(format!(
+                "layering \"{}\" invalid source \"{}\"",
+                layering.id, layering.source
+            ));
+        }
+        for rule in &layering.rules {
+            if !matches!(rule.as_str(), "order-downward" | "isolation" | "port-wiring") {
+                return Err(format!(
+                    "layering \"{}\" unknown rule kind \"{rule}\"",
+                    layering.id
+                ));
+            }
+        }
+    }
+    for comp in components {
+        let label = format!("component \"{}\"", comp.id);
+        validate_layering_map(layers, &label, &comp.layerings)?;
+        for exc in &comp.exceptions {
+            let exc_label = format!("{label} exception \"{}\"", exc.path);
+            validate_layering_map(layers, &exc_label, &exc.layerings)?;
+        }
+    }
+    Ok(())
 }
 
 fn io_error(path: &Path, error: &std::io::Error) -> ModelError {
@@ -192,22 +341,28 @@ fn io_error(path: &Path, error: &std::io::Error) -> ModelError {
     }
 }
 
-/// Reads one model file: the YAML door decides what the text means (a comment is not part of the value), and
-/// the typed row is decoded from the document's JSON view. A refusal keeps the file and the door's rule.
-fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, ModelError> {
+fn read_json_value(path: &Path) -> Result<serde_json::Value, ModelError> {
     let text = fs::read_to_string(path).map_err(|error| io_error(path, &error))?;
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let invalid = |reason: String| ModelError::Invalid {
-        path: path.to_path_buf(),
-        reason,
-    };
-    let value = fgos_yaml_doc::document::parse(text.as_bytes(), Profile::Tool, &name)
+    fgos_yaml_doc::document::parse(text.as_bytes(), Profile::Tool, &name)
         .and_then(|document| document.to_json())
-        .map_err(|refusal| invalid(refusal.to_string()))?;
-    serde_json::from_value(value).map_err(|error| invalid(error.to_string()))
+        .map_err(|refusal| ModelError::Invalid {
+            path: path.to_path_buf(),
+            reason: refusal.to_string(),
+        })
+}
+
+/// Reads one model file: the YAML door decides what the text means (a comment is not part of the value), and
+/// the typed row is decoded from the document's JSON view. A refusal keeps the file and the door's rule.
+fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, ModelError> {
+    let value = read_json_value(path)?;
+    serde_json::from_value(value).map_err(|error| ModelError::Invalid {
+        path: path.to_path_buf(),
+        reason: error.to_string(),
+    })
 }
 
 impl Model {
@@ -228,8 +383,44 @@ impl Model {
     /// Loads a model from its directory: `layers.yaml`, `components.yaml`, `decision-kinds.yaml`,
     /// `contracts.yaml` and `doors/*.yaml`. Doors are ordered by file name.
     pub fn load_dir(dir: &Path) -> Result<Self, ModelError> {
-        let layers = read(&dir.join("layers.yaml"))?;
-        let components = read(&dir.join("components.yaml"))?;
+        let layers_path = dir.join("layers.yaml");
+        let layers_value = read_json_value(&layers_path)?;
+        if let Some(reason) = refuse_old_layers_fields(&layers_value) {
+            return Err(ModelError::Invalid {
+                path: layers_path,
+                reason,
+            });
+        }
+        let layers: Layers =
+            serde_json::from_value(layers_value).map_err(|error| ModelError::Invalid {
+                path: layers_path.clone(),
+                reason: error.to_string(),
+            })?;
+
+        let components_path = dir.join("components.yaml");
+        let components_value = read_json_value(&components_path)?;
+        if let Some(items) = components_value.as_array() {
+            for item in items {
+                if let Some(reason) = refuse_old_component_fields(item) {
+                    return Err(ModelError::Invalid {
+                        path: components_path,
+                        reason,
+                    });
+                }
+            }
+        }
+        let components: Vec<Component> =
+            serde_json::from_value(components_value).map_err(|error| ModelError::Invalid {
+                path: components_path.clone(),
+                reason: error.to_string(),
+            })?;
+        if let Err(reason) = validate_loaded_components(&layers, &components) {
+            return Err(ModelError::Invalid {
+                path: components_path,
+                reason,
+            });
+        }
+
         let decision_kinds = read(&dir.join("decision-kinds.yaml"))?;
         let contracts = read(&dir.join("contracts.yaml"))?;
         let doors_dir = dir.join("doors");
@@ -273,16 +464,44 @@ mod tests {
         write(
             dir,
             "layers.yaml",
-            r#"layers:
-  - kernel
-rules: []
+            r#"layerings:
+  - id: hexagon
+    aliases: []
+    questions:
+      - Where does code sit?
+      - Who declares a port?
+    meaning: Ports and adapters role.
+    granularity: component with path exceptions
+    distinctFrom: stack
+    values:
+      - name: kernel
+        meaning: pure shared core
+      - name: infra
+        meaning: external adapter
+    rules:
+      - order-downward
+    source: declared
+  - id: stack
+    aliases: []
+    questions:
+      - Which tier is built on which?
+      - What can it import?
+    meaning: Capability stack.
+    granularity: component with path exceptions
+    distinctFrom: hexagon
+    values:
+      - name: T2-workspace
+        meaning: workspace
+      - name: T0-native
+        meaning: leaf
+    rules:
+      - order-downward
+    source: declared
 domains: []
-tierNames:
-  "0": leaf
-tierExceptions:
-  - path: src/a.mjs
-    tier: 2
-    reason: moves down later
+coverage:
+  roots:
+    - src/
+  ignore: []
 "#,
         );
         write(
@@ -292,13 +511,16 @@ tierExceptions:
   canonical: a
   aliases: []
   meaning: m
-  layer: kernel
-  tier: 0
+  hexagon: kernel
+  stack: T0-native
   paths: []
+  exceptions:
+    - path: src/a.mjs
+      stack: T2-workspace
+      reason: moves down later
   owns: []
   mustNotOwn: []
   spec: s
-  source: []
   status: live
 "#,
         );
@@ -330,9 +552,11 @@ allowed:
         valid_model(&dir);
         let model = Model::load_dir(&dir).unwrap();
         assert_eq!(model.components.len(), 1);
-        let exception = &model.layers.tier_exceptions[0];
+        assert_eq!(model.components[0].layerings.get("hexagon").map(String::as_str), Some("kernel"));
+        assert_eq!(model.components[0].layerings.get("stack").map(String::as_str), Some("T0-native"));
+        let exception = &model.components[0].exceptions[0];
         assert_eq!(exception.path, "src/a.mjs");
-        assert_eq!(exception.tier, 2);
+        assert_eq!(exception.layerings.get("stack").map(String::as_str), Some("T2-workspace"));
         assert_eq!(exception.reason, "moves down later");
         assert_eq!(model.doors[0].slug, "one");
         let _ = fs::remove_dir_all(&dir);
@@ -380,29 +604,91 @@ allowed:
     }
 
     #[test]
-    fn an_unknown_field_inside_a_tier_exception_is_refused() {
-        let dir = scratch("tier-exception-unknown");
+    fn an_unknown_field_inside_a_layering_is_refused() {
+        let dir = scratch("layering-unknown");
         valid_model(&dir);
         write(
             &dir,
             "layers.yaml",
-            r#"layers:
-  - kernel
-rules: []
-domains: []
-tierNames:
-  "0": leaf
-tierExceptions:
-  - path: src/a.mjs
-    tier: 2
-    reason: moves down later
+            r#"layerings:
+  - id: hexagon
+    aliases: []
+    questions:
+      - q
+    meaning: m
+    granularity: g
+    distinctFrom: d
+    values:
+      - name: kernel
+        meaning: k
+    rules: []
+    source: declared
     surprise: 1
+domains: []
+coverage:
+  roots: []
+  ignore: []
 "#,
         );
         let error = Model::load_dir(&dir).unwrap_err();
         assert!(matches!(error, ModelError::Invalid { .. }), "{error}");
         assert!(error.to_string().contains("surprise"), "{error}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retired_fields_are_refused_naming_their_replacements() {
+        for (old, new, layers_text, comp_text) in [
+            (
+                "layers",
+                "layerings",
+                "layers:\n  - kernel\nrules: []\ndomains: []\ntierNames: {}\n",
+                None,
+            ),
+            (
+                "tierNames",
+                "layerings",
+                "layerings: []\ndomains: []\ncoverage:\n  roots: []\n  ignore: []\ntierNames: {}\n",
+                None,
+            ),
+            (
+                "tierExceptions",
+                "exceptions",
+                "layerings: []\ndomains: []\ncoverage:\n  roots: []\n  ignore: []\ntierExceptions: []\n",
+                None,
+            ),
+            (
+                "layer",
+                "hexagon",
+                "",
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  layer: kernel\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
+            ),
+            (
+                "tier",
+                "stack",
+                "",
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  tier: 0\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  status: live\n"),
+            ),
+            (
+                "source",
+                "paths",
+                "",
+                Some("- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n  source: []\n  status: live\n"),
+            ),
+        ] {
+            let dir = scratch(&format!("retired-{old}"));
+            valid_model(&dir);
+            if let Some(comp) = comp_text {
+                write(&dir, "components.yaml", comp);
+            } else {
+                write(&dir, "layers.yaml", layers_text);
+            }
+            let error = Model::load_dir(&dir).unwrap_err();
+            assert!(matches!(error, ModelError::Invalid { .. }), "{old}: {error}");
+            let msg = error.to_string();
+            assert!(msg.contains(old) && msg.contains(new), "{old} -> {new}: {msg}");
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

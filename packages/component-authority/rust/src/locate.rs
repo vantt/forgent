@@ -201,25 +201,29 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Component, Layers};
+    use crate::model::{Component, Coverage, Layers};
+    use std::collections::BTreeMap;
 
     fn component(id: &str, canonical: &str, aliases: &[&str], meaning: &str) -> Component {
+        let mut layerings = BTreeMap::new();
+        layerings.insert("hexagon".into(), "kernel".into());
+        layerings.insert("stack".into(), "T0-native".into());
+        layerings.insert("orchestration-ring".into(), "none".into());
         Component {
             id: id.into(),
             canonical: canonical.into(),
             aliases: aliases.iter().map(|a| (*a).into()).collect(),
             meaning: meaning.into(),
+            summary: None,
             parent: None,
-            layer: "kernel".into(),
-            tier: 0,
             paths: vec![],
             exceptions: vec![],
             owns: vec![],
             must_not_own: vec![],
             spec: "s".into(),
-            source: vec![],
             status: "live".into(),
             reason: None,
+            layerings,
         }
     }
 
@@ -227,11 +231,9 @@ mod tests {
         Model {
             layers: Layers {
                 contract: None,
-                layers: vec![],
-                rules: vec![],
+                layerings: vec![],
                 domains: vec![],
-                tier_names: Default::default(),
-                tier_exceptions: vec![],
+                coverage: Coverage::default(),
             },
             components,
             decision_kinds: vec![],

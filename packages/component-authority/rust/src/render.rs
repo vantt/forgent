@@ -83,9 +83,8 @@ fn area_of(component: &Component) -> Option<&str> {
     area_under_docs_platform(&component.spec)
 }
 
-/// Number of door files whose declared `allowed` paths fall under one of the component's paths or sources.
+/// Number of door files whose declared `allowed` paths fall under one of the component's paths.
 fn door_count(component: &Component, model: &Model) -> usize {
-    let prefixes: Vec<&String> = component.paths.iter().chain(&component.source).collect();
     model
         .doors
         .iter()
@@ -95,7 +94,8 @@ fn door_count(component: &Component, model: &Model) -> usize {
                     DoorPath::Plain(path) => path,
                     DoorPath::Reasoned(reasoned) => &reasoned.path,
                 };
-                prefixes
+                component
+                    .paths
                     .iter()
                     .any(|prefix| allowed.starts_with(prefix.as_str()))
             })
@@ -136,21 +136,31 @@ fn joined_cells(items: &[String]) -> String {
         .join("; ")
 }
 
+fn layering_cell(component: &Component, layering: &str) -> String {
+    component
+        .layerings
+        .get(layering)
+        .map(|value| cell(value))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "—".to_owned())
+}
+
 fn component_table_body(model: &Model) -> String {
     let mut lines = vec![
         format!("Ownership rows, one per component and subcomponent, sorted by id. {NOTE}"),
         String::new(),
-        "| Component | Parent | Layer | Tier | Status | Owns | Must not own | Doors | Owner doc | Source links |".to_owned(),
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
+        "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Doors | Owner doc | Source links |".to_owned(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
     ];
     for component in sorted_components(model) {
-        let source: Vec<String> = component.source.iter().map(|item| code(item)).collect();
+        let source: Vec<String> = component.paths.iter().map(|item| code(item)).collect();
         lines.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             code(&component.id),
             parent_cell(component),
-            cell(&component.layer),
-            component.tier,
+            layering_cell(component, "hexagon"),
+            layering_cell(component, "stack"),
+            layering_cell(component, "orchestration-ring"),
             cell(&component.status),
             joined_cells(&component.owns),
             joined_cells(&component.must_not_own),
@@ -415,16 +425,17 @@ fn architecture_map_components_body(model: &Model) -> String {
     let mut lines = vec![
         format!("Component registry rows from the model, one per component and subcomponent, sorted by id. {NOTE}"),
         String::new(),
-        "| Component | Parent | Layer | Tier | Status | Owns | Must not own | Owner doc |".to_owned(),
-        "| --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
+        "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Owner doc |".to_owned(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
     ];
     for component in sorted_components(model) {
         lines.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             code(&component.id),
             parent_cell(component),
-            cell(&component.layer),
-            component.tier,
+            layering_cell(component, "hexagon"),
+            layering_cell(component, "stack"),
+            layering_cell(component, "orchestration-ring"),
             cell(&component.status),
             joined_cells(&component.owns),
             joined_cells(&component.must_not_own),
@@ -894,7 +905,52 @@ mod tests {
         put(
             &root,
             &format!("{model}layers.yaml"),
-            "layers:\n  - kernel\nrules: []\ndomains: []\ntierNames:\n  \"0\": leaf\n",
+            r#"layerings:
+  - id: hexagon
+    aliases: []
+    questions:
+      - Where does code sit?
+    meaning: Ports and adapters.
+    granularity: component with path exceptions
+    distinctFrom: stack
+    values:
+      - name: kernel
+        meaning: pure core
+    rules:
+      - order-downward
+    source: declared
+  - id: stack
+    aliases: []
+    questions:
+      - Which tier?
+    meaning: Capability stack.
+    granularity: component
+    distinctFrom: hexagon
+    values:
+      - name: T0-native
+        meaning: leaf
+    rules:
+      - order-downward
+    source: declared
+  - id: orchestration-ring
+    aliases: []
+    questions:
+      - Which ring?
+    meaning: Orchestration role.
+    granularity: component
+    distinctFrom: stack
+    values:
+      - name: none
+        meaning: no ring role
+    rules:
+      - order-downward
+    source: declared
+domains: []
+coverage:
+  roots:
+    - packages/
+  ignore: []
+"#,
         );
         put(
             &root,
@@ -903,8 +959,9 @@ mod tests {
   canonical: demo
   aliases: []
   meaning: demo component
-  layer: kernel
-  tier: 0
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/demo/
   owns:
@@ -912,23 +969,20 @@ mod tests {
   mustNotOwn:
     - other thing
   spec: docs/platform/demo/spec.md
-  source:
-    - packages/demo/
   status: designed
 - id: cross
   canonical: cross
   aliases: []
   meaning: cross-area component
-  layer: kernel
-  tier: 0
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
   paths:
     - packages/cross/
   owns:
     - cross thing
   mustNotOwn: []
   spec: docs/platform/component-boundary.md
-  source:
-    - packages/cross/
   status: live
 "#,
         );
@@ -1196,7 +1250,7 @@ mod tests {
             "component-boundary",
         );
         assert!(
-            table.contains("| `demo` | — | kernel | 0 | designed | demo thing | other thing | 1 |"),
+            table.contains("| `demo` | — | kernel | T0-native | none | designed | demo thing | other thing | 1 |"),
             "{table}"
         );
         let _ = fs::remove_dir_all(&root);
@@ -1210,7 +1264,7 @@ mod tests {
         assert!(text.contains(&start_marker("architecture-map-components")));
         assert!(text.contains(&end_marker("architecture-map-components")));
         assert!(text.contains(
-            "| Component | Parent | Layer | Tier | Status | Owns | Must not own | Owner doc |"
+            "| Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Owner doc |"
         ));
         assert!(text.contains("| `demo` |"));
         assert!(text.contains("demo thing"));

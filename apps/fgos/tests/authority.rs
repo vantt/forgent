@@ -332,7 +332,7 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
     authority_data_in(&project, &["render"]);
     let view_file = project.join("docs/platform/component-boundary.md");
     let before = fs::read_to_string(&view_file).unwrap();
-    assert!(before.contains("| `durable-file` | — | kernel | 0 | live |"));
+    assert!(before.contains("| `durable-file` | — | kernel | T0-native | none | live |"));
 
     let data = authority_data_in(
         &project,
@@ -357,7 +357,7 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
 
     let after = fs::read_to_string(&view_file).unwrap();
     assert_ne!(before, after, "the update must change the rendered view");
-    assert!(after.contains("| `durable-file` | — | kernel | 0 | designed |"));
+    assert!(after.contains("| `durable-file` | — | kernel | T0-native | none | designed |"));
     let check = authority_data_in(&project, &["render", "--check"]);
     assert_eq!(check["drift"], serde_json::json!([]), "{check}");
     let _ = fs::remove_dir_all(&project);
@@ -519,7 +519,7 @@ mod project_without_a_model {
         }
     }
 
-    const ROW: &str = r#"{"id":"billing","canonical":"billing","aliases":["invoicing"],"meaning":"charges customers","layer":"domain","tier":3,"paths":["plans/"],"owns":[],"mustNotOwn":[],"spec":"plans/p/plan.md","source":[],"status":"designed"}"#;
+    const ROW: &str = r#"{"id":"billing","canonical":"billing","aliases":["invoicing"],"meaning":"charges customers","paths":["plans/"],"owns":[],"mustNotOwn":[],"spec":"plans/p/plan.md","status":"designed"}"#;
 
     fn under_an_agent() -> bool {
         let tree = fgos_identity::os_process_tree();

@@ -1,26 +1,159 @@
 contract: architecture-manifest.v1
-layers:
-  - entry
-  - use-case
-  - infra
-  - domain
-  - kernel
-rules:
-  - one-directional-layer
-  - domain-siloing
-  - tier-downward
+layerings:
+  - id: hexagon
+    aliases:
+      - import
+      - code-role
+      - hexagonal-layer
+    questions:
+      - Where does a piece of code stand against the world outside fgOS?
+      - Who declares a port, who implements it, and who wires it?
+    meaning: Classifies code inside each component by its role in ports-and-adapters (from outside entry down to domain core, kernel, and external adapters).
+    granularity: "A path inside a component: default by component plus path exceptions."
+    distinctFrom: "stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components."
+    values:
+      - name: entry
+        meaning: Thin boundary adapters and CLI/HTTP entry points that accept external input and wire ports to adapters.
+      - name: use-case
+        meaning: Application sequences that coordinate domain rules and drive capabilities through declared ports.
+      - name: domain
+        meaning: Business rules, invariants, and domain logic inside a component.
+        distinctFrom:
+          - stack.T7-domain
+          - domain-scope.domain
+      - name: kernel
+        meaning: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
+      - name: infra
+        meaning: External infrastructure adapters (OS, filesystem, git, process, network) implementing ports declared by inner layers.
+    rules:
+      - order-downward
+      - port-wiring
+    source: declared
+  - id: stack
+    aliases:
+      - tier
+      - tiers
+      - component-depth
+    questions:
+      - Which capability is built on which?
+      - Which lower-level primitives may a component depend on?
+    meaning: Ranks capabilities from foundational native leaves (T0-native) up to delivery and user-facing surfaces (T9-surface).
+    granularity: "A component, plus path exceptions."
+    distinctFrom: "hexagon ranks inner core vs outer adapter role; stack ranks bottom-up capability dependency tiers between components. orchestration-ring ranks orchestration decision scope."
+    values:
+      - name: T9-surface
+        meaning: "host and surface: entry, CLI, verbs, setup, reports"
+      - name: T8-delivery
+        meaning: "Work delivery lifecycle: choosing work, driving it to completion, and keeping it durable on main"
+      - name: T7-domain
+        meaning: "Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities"
+      - name: T6-workflow
+        meaning: Workflow
+      - name: T5-execution
+        meaning: "Execution: Dispatch, Execution Core, Seat Binding"
+      - name: T4-agent-runtime
+        meaning: "Agent runtime environment: run-supervisor, launch-gate, agent-mailbox"
+      - name: T3-event
+        meaning: agent protocol, Observe, Event Store
+      - name: T2-workspace
+        meaning: Git, terminal control, worktree and project-root paths
+      - name: T1-identity
+        meaning: holder-lock, identity, convention, config facade
+      - name: T0-native
+        meaning: process facts, native door and shared leaves
+    rules:
+      - order-downward
+    source: declared
+  - id: orchestration-ring
+    aliases:
+      - ring
+      - responsibility-ring
+      - decision-ring
+    questions:
+      - At what scope is an orchestration decision made?
+      - Which orchestration role does a component play?
+    meaning: Ranks components by the scope of their orchestration decisions from external surface down to single-run dispatcher or non-orchestrating foundations.
+    granularity: "A component, plus path exceptions."
+    distinctFrom: "stack ranks capability build dependencies; orchestration-ring ranks orchestration decision scope and cannot be derived from stack."
+    values:
+      - name: surface
+        meaning: The only ring that talks directly to the outside world.
+      - name: orchestrator
+        aliases:
+          - strategic
+        meaning: Selects which work runs next and babysits work already running until it ends (watching, spotting a stall, recovering, telling a person).
+      - name: launcher
+        aliases:
+          - activation
+        meaning: Starts one work item that was already chosen; called by orchestrator or surface.
+      - name: router
+        aliases:
+          - flow-router
+        meaning: Chooses the domain or workflow based on the work item and its stage or status.
+      - name: driver
+        aliases:
+          - flow
+        meaning: Drives one work item step by step through a workflow to execute it.
+      - name: dispatcher
+        aliases:
+          - execution
+        meaning: Brokers a single execution run.
+      - name: none
+        meaning: Plays no orchestration role (foundations, domain doctrine, documents, or single-attempt rule enforcement).
+    rules:
+      - order-downward
+    source: declared
+  - id: domain-scope
+    aliases:
+      - scope
+      - domain-siloing
+    questions:
+      - Is the code shared across fgOS, or private to one business domain?
+      - Which domain boundary must a file not cross?
+    meaning: Separates shared platform core code from domain-private implementations under domains/<name>/.
+    granularity: "A file path."
+    distinctFrom: "hexagon.domain is the rule core inside a component; domain-scope separates shared core from isolated business domains."
+    values:
+      - name: core
+        meaning: Shared fgOS platform code outside domains/<name>/ that never couples to a specific business domain.
+      - name: domain
+        meaning: Code private to one business domain under domains/<name>/ that never imports another domain.
+    rules:
+      - isolation
+    source: fromPaths
 domains:
   - coding
   - council
   - marketing
-tierNames:
-  "0": process facts, native door and shared leaves
-  "1": holder-lock, identity, convention, config facade
-  "2": Git, terminal control, worktree and project-root paths
-  "3": agent protocol, Observe, Event Store
-  "4": Run Supervisor
-  "5": "Execution: Dispatch, Execution Core, Seat Binding"
-  "6": Workflow
-  "7": Work lifecycle
-  "8": Skill and Domain (no file today)
-  "9": "host and surface: entry, CLI, verbs, setup, reports"
+coverage:
+  roots:
+    - src/
+    - bin/
+    - packages/
+    - apps/
+    - domains/
+  ignore:
+    - apps/fgos-gateway/target/ # build output: standalone Cargo target for gateway
+    - apps/fgos-gateway/web/dist/ # build output: Vite bundle output
+    - apps/fgos-gateway/web/node_modules/ # build output: npm dependencies for gateway web UI
+    - apps/fgos-gateway/web/stitch-exports/ # static design export snapshots, not product code
+    - packages/documentation/third-party/ # vendored third-party pkm crate
+    - packages/yaml-doc/third-party/ # vendored third-party arraydeque and saphyr-parser crates
+    - apps/fgctl/tests/fixtures/ # test fixture data
+    - apps/fgctl/tests/goldens/ # golden test snapshots
+    - packages/agent-protocol/contracts/fixtures/ # contract test fixture data
+    - packages/agent-start-context/goldens/ # golden test snapshots
+    - packages/config/contracts/fixtures/ # contract test fixture data
+    - packages/distribution/rust/tests/goldens/ # golden test snapshots
+    - packages/documentation/rust/tests/fixtures/ # test fixture data
+    - packages/execution/checkout/tests/fixtures/ # test fixture data
+    - packages/host-runtime/rust/tests/fixtures/ # test fixture data
+    - packages/mailbox/contracts/fixtures/ # contract test fixture data
+    - packages/process/rust/tests/fixtures/ # test fixture data
+    - packages/run-result/contracts/fixtures/ # contract test fixture data
+    - packages/run-result/rust/tests/fixtures/ # test fixture data
+    - packages/run-supervisor/rust/tests/fixtures/ # test fixture data
+    - packages/supervision/rust/tests/fixtures/ # test fixture data
+    - packages/terminal-control/contracts/policy-fixtures/ # policy test fixture data
+    - packages/terminal-control/rust/tests/fixtures/ # test fixture data
+    - packages/yaml-doc/contracts/fixtures/ # contract test fixture data
