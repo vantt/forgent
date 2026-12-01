@@ -120,14 +120,13 @@ here, reported, not asked (product-priority-order, priority 2).
 |---|---|---|---|---|---|
 | 1 | [Branch land dirty scope is its own diff; the marker is kept](phase-01-land-dirty-scope-and-marker-guard.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | ready |
 | 2 | [Plan check warns on a legacy plan at the land gate](phase-02-plan-check-warns-on-legacy-plan.md) | - | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md | 1 | ready |
-| 3 | [The land regenerates the effective rules file](phase-03-land-regenerates-effective-rules.md) | 1 | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, docs/platform/agent-context-engine/spec.md, plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml | 2 | draft |
+| 3 | [The land regenerates the effective rules file](phase-03-land-regenerates-effective-rules.md) | 1 | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, docs/platform/agent-context-engine/spec.md, plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml | 2 | ready |
 | 4 | [Specs, changelog and the full gate](phase-04-specs-changelog-and-gate.md) | 1, 2, 3 | docs/platform/supervision/spec.md, changelog.d/261201-1240-land-judges-only-what-it-writes.md, plans/261201-1240-land-judges-only-what-it-writes/reports/** | 3 | ready |
 
 Checked with `node scripts/plan-contract-check.mjs --plan plans/261201-1240-land-judges-only-what-it-writes`
 and `fgos resource-check --plan plans/261201-1240-land-judges-only-what-it-writes`. Phases 1 and 2 are disjoint
 and run at once. Phase 3 shares `packages/supervision/rust/src/land.rs` and its test with phase 1, so it is wave
-2. Phase 3 is `draft` until the owner answers the question below; phases 1, 2 do not depend on it and are
-`ready`. Cross-plan: `261201-1203-git-settles-a-dead-writers-operation-itself` (running) also writes
+2. Phase 3 became `ready` when the owner answered the question below (A, 2026-12-01). Cross-plan: `261201-1203-git-settles-a-dead-writers-operation-itself` (running) also writes
 `packages/supervision/rust/src/land.rs`, its test and `apps/fgos/src/wiring/supervision.rs`; that is a warning,
 met at land, not an ordering.
 
@@ -138,7 +137,7 @@ Capability of every phase: `code:implement` (phase 4's gate run is the lead's ho
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| add the rules compile to the land's regeneration (phase 3, after the owner's answer) | fgos config patch plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml --reason "the land regenerates the effective rules file from the rule units it carries" | supervisor |
+| add the rules compile to the land's regeneration (phase 3; owner answered A, q-monb6owkm5) | fgos config patch plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml --reason "the land regenerates the effective rules file from the rule units it carries" | supervisor |
 | land that config change | fgos land --paths .fgos/config.yaml --message "chore(config): the land regenerates the effective rules file" | supervisor |
 | full gate on the integrated tree | fgos release check --worktree <path> | lead |
 
@@ -154,7 +153,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| change the protected config key `land` (`land.regenerate`) so the land regenerates `.fgos/instructions/effective/rules.json` | q-monb6owkm5 (open; phase 3 waits on it) |
+| change the protected config key `land` (`land.regenerate`) so the land regenerates `.fgos/instructions/effective/rules.json` | q-monb6owkm5 (answered 2026-12-01: A, the land regenerates rules.json) |
 
 ### Split
 Split by file boundary into the two wave-1 pieces that need no answer (supervision land code; the plan check
@@ -164,8 +163,10 @@ phase, no staged releases, because each change is a narrowing of a refusal with 
 ## Owner questions
 
 - q-monb6owkm5 — May the land rebuild the effective rules file itself? (changes the protected config key
-  land.regenerate). Blocks phase 3 only. Default if unanswered when phases 1 and 2 have landed: close the plan
-  with phases 1, 2 and 4 and record phase 3 as named debt.
+  land.regenerate). Answered by the owner 2026-12-01: **A. Land regenerates rules.json**. Phase 3 is `ready`;
+  the supervisor runs its two host steps (config patch, land) within the answer's scope: `land.regenerate`
+  `run`, `files` and `when` for the effective rules file only, no other land key, no gate change, no `.fgos/`
+  path writable by units.
 
 ## Risks and rollback
 
@@ -189,4 +190,4 @@ phase, no staged releases, because each change is a narrowing of a refusal with 
 
 ## Outstanding questions
 
-- q-monb6owkm5 — May the land rebuild the effective rules file itself? (changes the protected config key land.regenerate)
+None. q-monb6owkm5 was answered (A) on 2026-12-01.

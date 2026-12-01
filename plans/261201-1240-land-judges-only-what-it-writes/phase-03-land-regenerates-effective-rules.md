@@ -1,8 +1,9 @@
 # Phase 3: The land regenerates the effective rules file
 
-Capability: `code:implement`. Acceptance criterion 4 of `plan.md`. Waits on the owner question listed under
-`## Outstanding questions` of `plan.md` (a change to the protected config key `land`); `draft` until it is
-answered.
+Capability: `code:implement`. Acceptance criterion 4 of `plan.md`. The owner answered q-monb6owkm5 on
+2026-12-01 with **A. Land regenerates rules.json**: the protected config key `land` may change, for
+`land.regenerate` `run`, `files` and `when` of the effective rules file only. Any other land key, a gate
+change, or making `.fgos/` paths writable by units stays forbidden.
 
 ## Inputs
 
