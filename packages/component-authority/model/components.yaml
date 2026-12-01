@@ -928,10 +928,10 @@
       reason: per-file layer carried over from the manifest; the directory mixes layers
     - path: src/runner/recovery.mjs
       hexagon: domain
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: recovery matrix mapping declared error classes to retry, park, or halt actions and resolving stale-doing states
     - path: src/runner/anti-loop.mjs
       hexagon: domain
-      reason: per-file layer carried over from the manifest; the directory mixes layers
+      reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
     - path: src/runner/write-queue.mjs
       hexagon: domain
       reason: per-file layer carried over from the manifest; the directory mixes layers
@@ -1222,7 +1222,7 @@
   exceptions:
     - path: packages/mailbox/rust/store/
       hexagon: infra
-      reason: persistence, adapters, hooks, and delivery recording for mailbox messages (CAS-D19)
+      reason: persistence, adapters, hooks, and delivery recording for mailbox messages
   owns:
     - agent mailbox delivery and head registration
   mustNotOwn:

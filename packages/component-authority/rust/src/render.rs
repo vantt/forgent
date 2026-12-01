@@ -260,9 +260,16 @@ fn collect_spec_files_under(dir: &Path, repo_root: &Path, out: &mut Vec<String>)
     let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
     paths.sort();
     for path in paths {
-        if path.is_dir() {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let ft = meta.file_type();
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
             collect_spec_files_under(&path, repo_root, out);
-        } else if path.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
+        } else if ft.is_file() && path.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
             if let Ok(rel) = path.strip_prefix(repo_root) {
                 let rel_str = rel
                     .components()
@@ -1310,11 +1317,7 @@ coverage:
   status: live
 "#,
         );
-        put(
-            &root,
-            &format!("{MODEL_DIR}/contracts.yaml"),
-            "[]\n",
-        );
+        put(&root, &format!("{MODEL_DIR}/contracts.yaml"), "[]\n");
         put(
             &root,
             &format!("{MODEL_DIR}/decision-kinds.yaml"),
