@@ -323,11 +323,35 @@ test('--all fails on a legacy plan with a legacy or missing status and passes on
   assert.ok(!outDraft.some((l) => l.startsWith('WARN')));
 });
 
-test('--plan fails hard on a legacy plan and exits 2 on bad usage', () => {
-  const r = root({ old: '---\ntitle: Old\nstatus: pending\n---\n' });
+test('--plan warns on a legacy plan with a contract status, fails on a legacy or missing status, and exits 2 on bad usage', () => {
+  const r = root({
+    pending: '---\ntitle: Old\nstatus: pending\n---\n',
+    missing: '---\ntitle: Old\n---\n',
+    draft: '---\ntitle: Old\nstatus: draft\n---\n',
+    markedBad: planText({ fm: { source: undefined } }),
+  });
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: process.env });
-  assert.equal(run('--plan', path.join(r, 'old')).status, 1);
-  assert.equal(run('--plan', path.join(r, 'old'), '--all').status, 2);
+
+  const pendingRes = run('--plan', path.join(r, 'pending'));
+  assert.equal(pendingRes.status, 1);
+  assert.match(pendingRes.stdout, /ERROR pending: status "pending" is not one of .*write "draft"/);
+  assert.match(pendingRes.stdout, /WARN pending: legacy plan: no `contract: plan-v1` marker/);
+
+  const missingRes = run('--plan', path.join(r, 'missing'));
+  assert.equal(missingRes.status, 1);
+  assert.match(missingRes.stdout, /ERROR missing: status is missing; write "draft"/);
+
+  const draftRes = run('--plan', path.join(r, 'draft'));
+  assert.equal(draftRes.status, 0);
+  assert.match(draftRes.stdout, /WARN draft: legacy plan: no `contract: plan-v1` marker/);
+  assert.match(draftRes.stdout, /^ok draft$/m);
+  assert.doesNotMatch(draftRes.stdout, /^ERROR /m);
+
+  const markedRes = run('--plan', path.join(r, 'markedBad'));
+  assert.equal(markedRes.status, 1);
+  assert.match(markedRes.stdout, /^ERROR markedBad:/m);
+
+  assert.equal(run('--plan', path.join(r, 'pending'), '--all').status, 2);
 });
 
 test('a plan whose frontmatter is not valid YAML is legacy unless it claims the contract', () => {
