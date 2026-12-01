@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Git settles a dead writer's unfinished operation itself: the WAL records the writer's process, and every door that meets such a chain settles it without the supervisor or the owner"
 description: "Lane 2B of the order of all work (D4 of ds-mqxkeqf44j, ring cause 3): each new WAL chain records its writer's process facts (pid, start time, boot); a chain whose writer those facts prove dead is settled by whichever door meets it (land catch-up, ref admission, event-store publication), not only by the supervisor's fgos git recover; writer liveness becomes a LandPorts field so session-write publish lands settle too; and doctor names a legacy chain no fact can prove dead with the owner's one argv."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: a96b488838496fa4ecd32913893d1572154e0eda
@@ -42,7 +42,7 @@ host: fg-server2-jdp2bv
 
 # Git settles a dead writer's unfinished operation itself
 
-Parked: parked by owner order until Step 1b plans 1155 and 1157 are done (owner order 2026-12-01 12:50, relayed by the supervisor); lifts: plans 261201-1155 and 261201-1157 done. Restart from [reports/lead-261201-1254-park-note.md](reports/lead-261201-1254-park-note.md).
+Park lifted 2026-12-01 17:25: Step 1b plans 261201-1155 and 261201-1157 are done (1157 closed in 67539ec413); `ready` again by the owner order of 2026-12-01 12:50 (answer A), relayed by lead:SUPERVISOR. Restart from [the park note](reports/lead-261201-1254-park-note.md).
 
 Lane 2B of the order of all work (discussion `ds-mqxkeqf44j` D4 and §7 `#task-git-recovery`; ring cause 3 in
 `scan-ring.md`: 20 help events, the lowest blocking tier). The discussion's goal: "a land or write whose writer died

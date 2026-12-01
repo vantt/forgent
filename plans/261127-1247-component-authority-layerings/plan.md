@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Component authority declares four layerings as data, with fixed rule kinds in code"
 description: "Step A of CAS-D5 against CAS-D1..D26: the model declares hexagon, stack, orchestration-ring and domain-scope with their definitions; values sit on component rows; the checks run per fixed rule kind read from the model, measured before they block; ownerless and retired rows are cleaned; decision kinds give way to component rows; architecture-map renders the layerings and every row has a summary; no hardcoded layer or tier list remains."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: d013f2c318b001452c623bcd666bd0099e6255aa
@@ -47,7 +47,7 @@ host: fg-server2-jdp2bv
 
 # Component authority declares four layerings
 
-Parked: parked by owner order until Step 1b plans 1155 and 1157 are done (owner order 2026-12-01 12:50, answer A). Restart from [the park note](reports/lead-261201-1255-park-note-step-1b.md).
+Park lifted 2026-12-01 17:25: Step 1b plans 261201-1155 and 261201-1157 are done (1157 closed in 67539ec413); `ready` again by the owner order of 2026-12-01 12:50 (answer A), relayed by lead:SUPERVISOR. Restart from [the park note](reports/lead-261201-1255-park-note-step-1b.md).
 
 Mode: standard (cross-module model and schema change, hot shared data files, no runtime
 behaviour change outside the model reader, the declare and locate doors, and the checks).
