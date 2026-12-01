@@ -34,6 +34,7 @@ footprint:
   - docs/platform/session-host/spec.md
   - docs/platform/supervision/spec.md
   - changelog.d/261201-0831-heads-follow-release-and-own-login.md
+  - packages/session-host/contracts/rotation-files.v1.json
 lead: head:lead-forgent-261201-0831-heads-a33ea
 host: fg-server2-jdp2bv
 ---
@@ -123,7 +124,7 @@ supervisor's (`supervision` owns "project supervisor orchestration"); the login 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Heads record their release; release rotation starts from the active release](phase-01-heads-record-release-and-rotate.md) | - | src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, src/session-rotation/rotate.mjs, src/session-rotation/handoff-store.mjs, src/util/spawn-detached-fgos.mjs, test/session-rotation/rotate.test.mjs, test/session-rotation/handoff-store.test.mjs | 1 | ready |
+| 1 | [Heads record their release; release rotation starts from the active release](phase-01-heads-record-release-and-rotate.md) | - | src/session-host/head-start.mjs, test/session-host/head-start.test.mjs, src/session-rotation/rotate.mjs, src/session-rotation/handoff-store.mjs, src/util/spawn-detached-fgos.mjs, test/session-rotation/rotate.test.mjs, test/session-rotation/handoff-store.test.mjs, `packages/session-host/contracts/rotation-files.v1.json` | 1 | ready |
 | 2 | [One refresher per Claude login, pushed into live homes](phase-02-one-refresher-push-into-homes.md) | - | packages/execution/engine/src/credentials/**, packages/execution/engine/src/confinement/cleanup/record.rs, packages/execution/engine/tests/credentials.rs, packages/execution/engine/tests/confinement_cleanup.rs | 1 | ready |
 | 3 | [Keeper rotates stale heads and keeps logins fresh](phase-03-keeper-rotates-and-refreshes.md) | 1, 2 | packages/supervision/rust/src/keeper.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, src/session-host/head-list.mjs, test/session-host/head-list.test.mjs | 2 | ready |
 | 4 | [Specs and changelog](phase-04-specs-changelog.md) | 3 | docs/platform/agent-confinement/spec.md, docs/platform/session-host/spec.md, docs/platform/supervision/spec.md, changelog.d/261201-0831-heads-follow-release-and-own-login.md | 3 | ready |
