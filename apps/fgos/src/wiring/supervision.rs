@@ -4369,9 +4369,17 @@ mod tests {
         };
         assert!(tick_needs_tending(&report(Mode::Active, Outcome::Noop, 0)));
         assert!(tick_needs_tending(&report(Mode::Active, Outcome::Error, 0)));
-        assert!(!tick_needs_tending(&report(Mode::Active, Outcome::WokeSupervisor, 1)));
+        assert!(!tick_needs_tending(&report(
+            Mode::Active,
+            Outcome::WokeSupervisor,
+            1
+        )));
         assert!(!tick_needs_tending(&report(Mode::Idle, Outcome::Noop, 0)));
-        assert!(!tick_needs_tending(&report(Mode::Active, Outcome::SkippedBusy, 0)));
+        assert!(!tick_needs_tending(&report(
+            Mode::Active,
+            Outcome::SkippedBusy,
+            0
+        )));
     }
 
     fn scratch_root(tag: &str) -> PathBuf {
