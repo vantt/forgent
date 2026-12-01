@@ -5,6 +5,8 @@ status: settled
 source:
   - p-wrohrsasnp
 created: 2026-12-01
+planner: head:planner-ds-ydthwymix3
+host: fg-server2-jdp2bv
 ---
 
 # Hệ thống verification và eval cho harness fgOS — Discussion
