@@ -9,7 +9,10 @@
 //! which keeps the notes people wrote on other rows; every file lands through the durable-file door.
 
 use crate::locate::fold;
-use crate::model::{Component, Contract, DecisionKind, Door, Layers, Model, ModelError};
+use crate::model::{
+    refuse_old_component_fields, Component, Contract, Coverage, DecisionKind, Door, Layers, Model,
+    ModelError,
+};
 use fgos_yaml_doc::model::{Profile, Segment, Value};
 use fgos_yaml_doc::{emit, parse, CommentLoss};
 use serde::de::DeserializeOwned;
@@ -25,14 +28,12 @@ const DOORS: &str = "doors";
 /// Keeps `doors/` in a Git checkout while no door has been declared.
 const DOORS_KEEP: &str = ".gitkeep";
 
-const LAYER_NAMES: &[&str] = &["entry", "use-case", "infra", "domain", "kernel"];
 const COMPONENT_STATUSES: &[&str] = &["live", "designed", "planned", "draft", "retired"];
 const CONTRACT_STATUSES: &[&str] = &["live", "designed", "planned"];
 const ID_PATTERN: &str = "^[a-z0-9][a-z0-9-]*$";
-const TIER_RANGE: std::ops::RangeInclusive<i64> = 0..=9;
 
 /// The text of the model files a new project starts from: no rows, valid against the schema.
-const EMPTY_LAYERS: &str = "layers:\n  - entry\n  - use-case\n  - infra\n  - domain\n  - kernel\nrules: []\ndomains: []\ntierNames: {}\n";
+const EMPTY_LAYERS: &str = "layerings: []\ndomains: []\ncoverage:\n  roots: []\n  ignore: []\n";
 const EMPTY_LIST: &str = "[]\n";
 
 /// Field order of each kind's row in the YAML file, as the existing rows write them.
@@ -41,15 +42,13 @@ const COMPONENT_ORDER: &[&str] = &[
     "canonical",
     "aliases",
     "meaning",
+    "summary",
     "parent",
-    "layer",
-    "tier",
     "paths",
     "exceptions",
     "owns",
     "mustNotOwn",
     "spec",
-    "source",
     "status",
     "reason",
 ];
@@ -82,6 +81,7 @@ const CONTRACT_ORDER: &[&str] = &[
     "provider",
     "consumers",
     "guards",
+    "port",
     "version",
     "path",
     "evidence",
@@ -287,11 +287,9 @@ fn empty_model() -> Model {
     Model {
         layers: Layers {
             contract: None,
-            layers: LAYER_NAMES.iter().map(|name| (*name).to_owned()).collect(),
-            rules: Vec::new(),
+            layerings: Vec::new(),
             domains: Vec::new(),
-            tier_names: BTreeMap::new(),
-            tier_exceptions: Vec::new(),
+            coverage: Coverage::default(),
         },
         components: Vec::new(),
         decision_kinds: Vec::new(),
@@ -570,6 +568,52 @@ fn list_planned(
     })
 }
 
+fn ordered_component(row: &serde_json::Value, layers: &Layers) -> Value {
+    let mut keys: Vec<String> = vec!["id", "canonical", "aliases", "meaning", "summary", "parent"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    for layering in layers.declared_layerings() {
+        keys.push(layering.id.clone());
+    }
+    for rest in [
+        "paths",
+        "exceptions",
+        "owns",
+        "mustNotOwn",
+        "spec",
+        "status",
+        "reason",
+    ] {
+        keys.push(rest.to_owned());
+    }
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    ordered(row, &refs)
+}
+
+fn check_layering_values(
+    layers: &Layers,
+    owner: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<(), Refusal> {
+    let declared: BTreeMap<&str, &crate::model::Layering> = layers
+        .declared_layerings()
+        .map(|l| (l.id.as_str(), l))
+        .collect();
+    for (key, value) in values {
+        let Some(layering) = declared.get(key.as_str()) else {
+            return Err(invalid(format!("{owner}: unknown field \"{key}\"")));
+        };
+        if !layering.has_value(value) {
+            return Err(invalid(format!(
+                "{owner}: {key} \"{value}\" is not one of {}",
+                layering.value_names().join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn check_component(model: &Model, root: &Path, component: &Component) -> Result<(), Refusal> {
     if !is_id(&component.id) {
         return Err(invalid(format!(
@@ -578,22 +622,25 @@ fn check_component(model: &Model, root: &Path, component: &Component) -> Result<
         )));
     }
     non_empty("meaning", &component.meaning)?;
-    one_of("layer", &component.layer, LAYER_NAMES)?;
+    if let Some(summary) = &component.summary {
+        non_empty("summary", summary)?;
+    }
     one_of("status", &component.status, COMPONENT_STATUSES)?;
-    if !TIER_RANGE.contains(&component.tier) {
-        return Err(invalid(format!(
-            "tier {} is outside {}..{}",
-            component.tier,
-            TIER_RANGE.start(),
-            TIER_RANGE.end()
-        )));
+    check_layering_values(&model.layers, &component.id, &component.layerings)?;
+    if matches!(component.status.as_str(), "live" | "designed") {
+        for layering in model.layers.declared_layerings() {
+            if !component.layerings.contains_key(&layering.id) {
+                return Err(invalid(format!(
+                    "missing value for declared layering \"{}\"",
+                    layering.id
+                )));
+            }
+        }
     }
     for exception in &component.exceptions {
         non_empty("exception path", &exception.path)?;
         non_empty("exception reason", &exception.reason)?;
-        if let Some(layer) = &exception.layer {
-            one_of("exception layer", layer, LAYER_NAMES)?;
-        }
+        check_layering_values(&model.layers, &exception.path, &exception.layerings)?;
     }
     require_new_names(model, &component.canonical, &component.aliases)?;
     if let Some(parent) = &component.parent {
@@ -601,7 +648,6 @@ fn check_component(model: &Model, root: &Path, component: &Component) -> Result<
     }
     require_paths(root, "paths", component.paths.iter().map(String::as_str))?;
     require_paths(root, "spec", [component.spec.as_str()])?;
-    require_paths(root, "source", component.source.iter().map(String::as_str))?;
     require_paths(
         root,
         "exception path",
@@ -620,6 +666,9 @@ fn plan_component(
     row: &serde_json::Value,
     present: bool,
 ) -> Result<Planned, Refusal> {
+    if let Some(reason) = refuse_old_component_fields(row) {
+        return Err(invalid(reason));
+    }
     let component: Component = decode(row)?;
     if component_exists(model, &component.id) {
         return Err(Refusal::new(
@@ -634,7 +683,7 @@ fn plan_component(
         COMPONENTS,
         component.id.clone(),
         row.clone(),
-        ordered(row, COMPONENT_ORDER),
+        ordered_component(row, &model.layers),
     )
 }
 
@@ -682,12 +731,19 @@ fn plan_component_update(
         }
     }
 
+    if let Some(reason) = refuse_old_component_fields(row) {
+        return Err(invalid(reason));
+    }
     let mut merged = serde_json::to_value(current).map_err(|error| invalid(error.to_string()))?;
     let merged_object = merged
         .as_object_mut()
         .ok_or_else(|| invalid("merged component is not an object"))?;
     for (key, value) in object {
-        if !COMPONENT_ORDER.contains(&key.as_str()) {
+        let is_declared_layering = model
+            .layers
+            .declared_layerings()
+            .any(|layering| layering.id == *key);
+        if !COMPONENT_ORDER.contains(&key.as_str()) && !is_declared_layering {
             return Err(invalid(format!("unknown field \"{key}\"")));
         }
         if value.is_null() {
@@ -883,6 +939,12 @@ fn plan_contract(
     }
     require_new_names(model, &contract.canonical, &contract.aliases)?;
     require_component(model, "provider", &contract.provider)?;
+    if let Some(port) = &contract.port {
+        one_of("port.kind", &port.kind, &["driving", "driven"])?;
+        for implementer in &port.implementers {
+            require_component(model, "port.implementers", implementer)?;
+        }
+    }
     if contract.consumers.is_empty() {
         return Err(Refusal::new(
             "reference-missing",
@@ -1136,12 +1198,46 @@ mod tests {
         write(
             &model,
             "layers.yaml",
-            "layers:\n  - kernel\nrules: []\ndomains: []\ntierNames: {}\n",
+            r#"layerings:
+  - id: hexagon
+    aliases: []
+    questions:
+      - Where does code sit?
+    meaning: Ports and adapters.
+    granularity: component with path exceptions
+    distinctFrom: stack
+    values:
+      - name: kernel
+        meaning: pure core
+    rules:
+      - order-downward
+    source: declared
+  - id: stack
+    aliases: []
+    questions:
+      - Which tier?
+    meaning: Capability stack.
+    granularity: component
+    distinctFrom: hexagon
+    values:
+      - name: T1-identity
+        meaning: identity
+      - name: T0-native
+        meaning: leaf
+    rules:
+      - order-downward
+    source: declared
+domains: []
+coverage:
+  roots:
+    - src/
+  ignore: []
+"#,
         );
         write(
             &model,
             "components.yaml",
-            "# the first component\n- id: a\n  canonical: alpha\n  aliases:\n    - first\n  meaning: m\n  layer: kernel\n  tier: 0\n  paths:\n    - src/a/\n  owns: []\n  mustNotOwn: []\n  spec: docs/a.md\n  source: []\n  status: live\n",
+            "# the first component\n- id: a\n  canonical: alpha\n  aliases:\n    - first\n  meaning: m\n  hexagon: kernel\n  stack: T0-native\n  paths:\n    - src/a/\n  owns: []\n  mustNotOwn: []\n  spec: docs/a.md\n  status: live\n",
         );
         write(
             &model,
@@ -1164,8 +1260,16 @@ mod tests {
     fn component_row(id: &str) -> serde_json::Value {
         json!({
             "id": id, "canonical": format!("{id}-canon"), "aliases": [], "meaning": "m",
-            "layer": "kernel", "tier": 1, "paths": ["src/a/"], "owns": [], "mustNotOwn": [],
-            "spec": "docs/b.md", "source": [], "status": "designed"
+            "hexagon": "kernel", "stack": "T1-identity", "paths": ["src/a/"], "owns": [],
+            "mustNotOwn": [], "spec": "docs/b.md", "status": "designed"
+        })
+    }
+
+    fn bootstrap_component_row(id: &str) -> serde_json::Value {
+        json!({
+            "id": id, "canonical": format!("{id}-canon"), "aliases": [], "meaning": "m",
+            "paths": ["src/a/"], "owns": [], "mustNotOwn": [],
+            "spec": "docs/b.md", "status": "designed"
         })
     }
 
@@ -1195,10 +1299,11 @@ mod tests {
         result.expect_err("the declare must be refused").code
     }
 
-    /// The checks above restate the schema's enums, id pattern and tier range; this keeps them equal to
-    /// `contracts/model.v1.json`, the one source, so a schema change that the checks miss turns this red.
+    /// The checks above keep statuses and id patterns aligned with `contracts/model.v1.json`, while layering
+    /// values carry no enum in the schema and are read from `layers.yaml` instead; the empty bootstrap model
+    /// starts with no layering.
     #[test]
-    fn the_row_checks_use_the_enums_pattern_and_tier_range_of_the_model_schema() {
+    fn the_row_checks_match_the_model_schema_and_empty_bootstrap_has_no_layering() {
         let schema: serde_json::Value =
             serde_json::from_str(include_str!("../../contracts/model.v1.json")).unwrap();
         let defs = &schema["$defs"];
@@ -1211,27 +1316,23 @@ mod tests {
                 .collect()
         };
         let component = &defs["component"]["properties"];
-        assert_eq!(strings(&component["layer"]["enum"]), LAYER_NAMES);
-        assert_eq!(
-            strings(&component["exceptions"]["items"]["properties"]["layer"]["enum"]),
-            LAYER_NAMES
-        );
+        assert!(component["hexagon"].get("enum").is_none());
+        assert!(component["stack"].get("enum").is_none());
+        assert!(component["orchestration-ring"].get("enum").is_none());
         assert_eq!(strings(&component["status"]["enum"]), COMPONENT_STATUSES);
         assert_eq!(
             strings(&defs["contract"]["properties"]["status"]["enum"]),
             CONTRACT_STATUSES
         );
         assert_eq!(component["id"]["pattern"], ID_PATTERN);
-        assert_eq!(component["tier"]["minimum"], *TIER_RANGE.start());
-        assert_eq!(component["tier"]["maximum"], *TIER_RANGE.end());
         let empty =
             fgos_yaml_doc::document::parse(EMPTY_LAYERS.as_bytes(), Profile::Tool, "layers.yaml")
                 .and_then(|document| document.to_json())
                 .unwrap();
         assert_eq!(
-            strings(&empty["layers"]),
-            LAYER_NAMES,
-            "a new model starts with the schema's layers"
+            empty["layerings"].as_array().unwrap().len(),
+            0,
+            "a new model starts with no layering"
         );
     }
     #[test]
@@ -1365,11 +1466,16 @@ mod tests {
             "row-invalid"
         );
         let mut row = component_row("b");
-        row["layer"] = json!("basement");
+        row["hexagon"] = json!("basement");
         assert_eq!(
             code(run(&model, &root, Kind::Component, &row, Some("q"))),
             "row-invalid"
         );
+        let mut row = component_row("b");
+        row["layer"] = json!("kernel");
+        let refused = run(&model, &root, Kind::Component, &row, Some("q")).unwrap_err();
+        assert_eq!(refused.code, "row-invalid");
+        assert!(refused.detail.contains("layer") && refused.detail.contains("hexagon"));
         let mut row = component_row("B!");
         row["canonical"] = json!("x");
         assert_eq!(
@@ -1496,12 +1602,12 @@ mod tests {
                 &model,
                 &root,
                 Kind::Component,
-                &component_row("b"),
+                &bootstrap_component_row("b"),
                 None
             )),
             "approval-required"
         );
-        let mut row = component_row("b");
+        let mut row = bootstrap_component_row("b");
         row["spec"] = json!("docs/ghost.md");
         assert_eq!(
             code(run(&model, &root, Kind::Component, &row, Some("q"))),
@@ -1519,9 +1625,7 @@ mod tests {
         write(&root, "src/a/lib.rs", "");
         write(&root, "docs/b.md", "# b\n");
         let model = root.join(".fgos/authority/model");
-        let mut row = component_row("b");
-        row["parent"] = json!(null);
-        row.as_object_mut().unwrap().remove("parent");
+        let row = bootstrap_component_row("b");
         let declared = run(&model, &root, Kind::Component, &row, Some("q")).unwrap();
         assert!(declared.created_model);
         for name in [
@@ -1865,5 +1969,38 @@ mod tests {
         assert_eq!(declared.id, "a");
         let loaded = Model::load_dir(&model).unwrap();
         assert_eq!(loaded.components[0].status, "planned");
+    }
+
+    #[test]
+    fn summary_is_accepted_on_declare_and_update_and_empty_summary_is_refused() {
+        let (root, model) = project("summary-field");
+        let mut row = component_row("b");
+        row["summary"] = json!("Owns component b behavior.");
+        run(&model, &root, Kind::Component, &row, Some("q")).unwrap();
+
+        run_update(
+            &model,
+            &root,
+            Kind::Component,
+            &json!({"id": "a", "summary": "Owns component a behavior."}),
+        )
+        .unwrap();
+
+        let loaded = Model::load_dir(&model).unwrap();
+        assert_eq!(
+            loaded.components[0].summary.as_deref(),
+            Some("Owns component a behavior.")
+        );
+        assert_eq!(
+            loaded.components[1].summary.as_deref(),
+            Some("Owns component b behavior.")
+        );
+
+        let mut bad = component_row("c");
+        bad["summary"] = json!("");
+        assert_eq!(
+            code(run(&model, &root, Kind::Component, &bad, Some("q"))),
+            "row-invalid"
+        );
     }
 }

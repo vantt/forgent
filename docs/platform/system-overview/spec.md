@@ -62,7 +62,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
 | `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport`, `herdr-web-dashboard` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin.; Web dashboard surface and interface daemon for fgOS work observation. | `docs/platform/herdr-web-dashboard/spec.md` |
 | `holder-lock` | `holder-lock` | Authority for who holds which resource as kernel sees it, lock registry, and state root resolution. | `docs/platform/holder-lock/spec.md` |
-| `host-invocation-routing` | `host-invocation-routing` | Host invocation routing, provider routing, legacy CLI transition, and external provider docs. | `docs/platform/host-invocation-routing/spec.md` |
+| `host-invocation-routing` | `host-invocation-routing`, `host-runtime` | Host invocation routing, provider routing, legacy CLI transition, and external provider docs.; The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
@@ -206,6 +206,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | lock registry | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | host invocation routing | `host-invocation-routing` | `docs/platform/host-invocation-routing/spec.md` |
 | provider routing | `host-invocation-routing` | `docs/platform/host-invocation-routing/spec.md` |
+| host command routing and its route, manifest and annotation contracts | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
+| host exit codes | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
+| operation provider routing | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints | `host-surface` | `docs/platform/README.md` |
 | auth, envelopes, visibility | `host-surface` | `docs/platform/README.md` |
 | process control, operator diagnostics | `host-surface` | `docs/platform/README.md` |
