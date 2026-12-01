@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Running heads move onto a newly activated release, and one Claude login renewal never logs out the other heads"
 description: "Step 1b of the order of all work (D4 of ds-mqxkeqf44j, owner order 2026-11-30 evening), items 1 and 2: each head records the release it started on and the supervisor's keeper rotates a head on an old release onto the active one at a turn boundary; the host is the only refresher of a shared Claude login and pushes the renewed login into every live confined home of that account, so no head spends the shared refresh token."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: ea163d59327bec8152edaaf9eceaae48c9fc7348
@@ -134,7 +134,7 @@ supervisor's (`supervision` owns "project supervisor orchestration"); the login 
 | 2 | [One refresher per Claude login, pushed into live homes](phase-02-one-refresher-push-into-homes.md) | - | packages/execution/engine/src/credentials/**, packages/execution/engine/src/confinement/cleanup/record.rs, packages/execution/engine/tests/credentials.rs, packages/execution/engine/tests/confinement_cleanup.rs | 1 | done |
 | 3 | [Keeper rotates stale heads and keeps logins fresh](phase-03-keeper-rotates-and-refreshes.md) | 1, 2 | packages/supervision/rust/src/keeper.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, src/session-host/head-list.mjs, test/session-host/head-list.test.mjs, `bin/fgos.mjs`, `packages/host-runtime/contracts/command-manifest.json`, `apps/fgos/src/wiring/unit_run_host/execution.rs`, `src/session-host/head-start.mjs`, `src/cli/command-registry.mjs`, `packages/host-runtime/contracts/command-routes.json`, `test/session-host/head-start.test.mjs` | 2 | done |
 | 4 | [Specs and changelog](phase-04-specs-changelog.md) | 3 | docs/platform/agent-confinement/spec.md, docs/platform/session-host/spec.md, docs/platform/supervision/spec.md, changelog.d/261201-0831-heads-follow-release-and-own-login.md | 3 | done |
-| 5 | [Integrate and gate](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261201-0831-heads-follow-new-release-and-own-login/reports/** | 4 | ready |
+| 5 | [Integrate and gate](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261201-0831-heads-follow-new-release-and-own-login/reports/** | 4 | done |
 
 Phases 1 and 2 share no file and run at once. `fgos resource-check --plan plans/261201-0831-heads-follow-new-release-and-own-login` (2026-12-01): accept, 5 units, 0 findings; `node scripts/plan-contract-check.mjs` passes. Phase 3 wires both into the keeper (one writer of `keeper.rs` and
 `supervision.rs`). Capabilities: phases 1-4 `code:implement`, phase 5 `code:test`.

@@ -1,7 +1,7 @@
 ---
 id: p-5i2avek4we
 title: "One shared claude login (tetcu) lets a renewal in one pane log out the other running heads (runner; source: owner and supervisor, 2026-11-24 22:24)"
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-11-24

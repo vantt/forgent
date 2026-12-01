@@ -1,7 +1,7 @@
 ---
 id: p-yrnslgicc3
 title: "Rotate running heads onto a new release so landed fixes reach them (supervision, Step 1b)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-30
