@@ -25,6 +25,7 @@ footprint:
   - docs/platform/agent-context-engine/spec.md
   - changelog.d/261201-1240-land-judges-only-what-it-writes.md
   - apps/fgos/src/wiring/session_write_publish.rs
+  - packages/write-scope/src/lib.rs
 lead: head:lead-forgent-261201-1240-land-j-5f791
 host: fg-server2-jdp2bv
 ---
@@ -123,7 +124,7 @@ here, reported, not asked (product-priority-order, priority 2).
 |---|---|---|---|---|---|
 | 1 | [Branch land dirty scope is its own diff; the marker is kept](phase-01-land-dirty-scope-and-marker-guard.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | done |
 | 2 | [Plan check warns on a legacy plan at the land gate](phase-02-plan-check-warns-on-legacy-plan.md) | - | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md | 1 | done |
-| 3 | [The land regenerates the effective rules file](phase-03-land-regenerates-effective-rules.md) | 1 | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, docs/platform/agent-context-engine/spec.md, plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml, `apps/fgos/src/wiring/session_write_publish.rs` | 2 | ready |
+| 3 | [The land regenerates the effective rules file](phase-03-land-regenerates-effective-rules.md) | 1 | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, docs/platform/agent-context-engine/spec.md, plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-rules.yaml, `apps/fgos/src/wiring/session_write_publish.rs`, `packages/write-scope/src/lib.rs` | 2 | ready |
 | 4 | [Specs, changelog and the full gate](phase-04-specs-changelog-and-gate.md) | 1, 2, 3 | docs/platform/supervision/spec.md, changelog.d/261201-1240-land-judges-only-what-it-writes.md, plans/261201-1240-land-judges-only-what-it-writes/reports/** | 3 | ready |
 
 Checked with `node scripts/plan-contract-check.mjs --plan plans/261201-1240-land-judges-only-what-it-writes`
