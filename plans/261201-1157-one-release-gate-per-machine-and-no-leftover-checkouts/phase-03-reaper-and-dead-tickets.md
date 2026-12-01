@@ -4,6 +4,14 @@ Capability: `code:implement`. Wave 3, after phase 2 (same file `head_request.rs`
 `ds-sk6z2kthec`. Rows: `p-4bz6upn27k` ("a later run or `fgos git recover` removes any left from a crashed run"),
 `p-444wtbb46w` (the ticket names the real cause).
 
+## Carried from the phase 2 review
+
+- A check that panics now has its checkout removed by the drop guard in `release.rs`, but the detached runner thread
+  in `head_request.rs` does not catch the panic, so its ticket stays `running`. This phase's runner-gone settling
+  (criterion 5) must cover that ticket.
+- If removing the checkout fails while a panic unwinds, the guard drops the error silently. The reaper of this phase
+  is the backstop for that leftover `release-check-*` checkout.
+
 ## Inputs
 
 - `plan.md` Outcomes 3-4 and criterion 5.
