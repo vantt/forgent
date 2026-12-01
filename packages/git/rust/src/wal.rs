@@ -2245,6 +2245,7 @@ impl<F: FileSystem> Wal<F> {
         match installed {
             Installed::Created => {
                 self.hold_operation(id);
+                self.record_writer_process(id);
                 Ok(Begin::Created(Chain { records: vec![r] }))
             }
             Installed::AlreadyExists => self.existing(id, &intent),
@@ -2287,6 +2288,29 @@ impl<F: FileSystem> Wal<F> {
             .is_ok()
         {
             held.insert(id.to_owned(), scope);
+        }
+    }
+    /// Record the process that writes chain `id` (pid, start time, boot id) in
+    /// the sibling record next to the operation lock. Best effort, like the
+    /// lock: a chain without it simply has no process proof. It lives outside
+    /// the chain directory, whose scan refuses unknown files, so a reader
+    /// older than this one never sees it.
+    fn record_writer_process(&self, id: &str) {
+        let (Some(path), Some(tuple)) = (
+            writer_process_path(&self.common.path(), id),
+            fgos_process::facts::self_identity(),
+        ) else {
+            return;
+        };
+        let (Some(dir), Some(name), Ok(bytes)) = (
+            path.parent(),
+            path.file_name().and_then(|n| n.to_str()),
+            serde_json::to_vec(&tuple.to_record().to_json()),
+        ) else {
+            return;
+        };
+        if fs::create_dir_all(dir).is_ok() {
+            let _ = fgos_durable_file::replace_durably(dir, name, &bytes);
         }
     }
     /// Whether another live process holds operation `id`'s `git-operation`
@@ -2455,6 +2479,11 @@ impl<F: FileSystem> Wal<F> {
         if matches!(r.phase, Phase::Outcome(_)) {
             if let Ok(mut held) = self.op_locks.lock() {
                 held.remove(id);
+            }
+            // The process proof belongs to a pending chain only: once the
+            // outcome exists the writer's process says nothing about it.
+            if let Some(record) = writer_process_path(&self.common.path(), id) {
+                let _ = fs::remove_file(record);
             }
         }
         let mut records = chain.records.clone();
@@ -3103,6 +3132,13 @@ impl<F: FileSystem> Wal<F> {
         self.fs.checkpoint("removed-records-fsync")?;
         fs::remove_dir(self.root.path().join(id))?;
         self.fs.checkpoint("remove-operation")?;
+        if let Some(record) = writer_process_path(&self.common.path(), id) {
+            match fs::remove_file(record) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
         // The lock was released at the outcome; an absent file probes free.
         if let Some(lock) = self.operation_lock_path(id) {
             match fs::remove_file(lock) {
@@ -3471,6 +3507,45 @@ impl<F: FileSystem> Wal<F> {
 }
 
 // Same temporary-name rule for every WAL directory reader.
+/// Where the process facts of chain `id`'s writer live: beside the operation's
+/// `git-operation` lock, from the same registry template.
+pub fn writer_process_path(common: &Path, id: &str) -> Option<PathBuf> {
+    if !valid_id(id) {
+        return None;
+    }
+    let params = std::collections::BTreeMap::from([
+        ("common".to_owned(), common.to_str()?.to_owned()),
+        ("operationId".to_owned(), id.to_owned()),
+    ]);
+    let lock = fgos_holder_lock::lock_path("git-operation", &params).ok()?;
+    let name = lock.file_name()?.to_str()?.strip_suffix(".lock")?.to_owned();
+    Some(lock.with_file_name(format!("{name}.writer.json")))
+}
+
+/// Whether the recorded writer process of chain `id` is judged `Dead` by the
+/// process-facts door: pid gone, start time changed (a reused pid) or another
+/// boot. No record, an unreadable one, and `Alive` or `Unknown` answer `false`.
+/// A chain that has an outcome, or that cannot be read, is never judged dead
+/// here: the process proof belongs to a pending chain only, and a stale record
+/// left by a crash between the outcome and its deletion proves nothing.
+pub fn writer_process_dead(common: &Path, id: &str) -> bool {
+    let pending = Wal::with_filesystem(common, OsFileSystem)
+        .and_then(|wal| wal.inspect(id))
+        .is_ok_and(|chain| chain.outcome().is_none());
+    if !pending {
+        return false;
+    }
+    let Some(path) = writer_process_path(common, id) else {
+        return false;
+    };
+    let Ok(value) = read_json::<serde_json::Value>(&path, 4096) else {
+        return false;
+    };
+    let record = fgos_process::facts::Record::from_json(&value);
+    record.pid.is_some()
+        && fgos_process::facts::judge_here(&record) == fgos_process::facts::Verdict::Dead
+}
+
 fn is_durable_temporary(name: &str) -> bool {
     name.starts_with(".durable-file-") && name.ends_with(".tmp")
 }
