@@ -107,6 +107,7 @@ only suit this repo.
 | L6 | E. CI builds the release, machines download it | open | ds-e6j4mqobei V3/V4: a release is built on each machine after a land; `release.yml` already builds and publishes with `SHA256SUMS` on tag. CI was red for six causes owned by other areas (V4 there). Large, many owners; ordered last by D3. Related: F10 (a downloaded bundle missing the git-wal addon) shows the download path is not yet trustworthy. |
 | L7 | F. git-timeout under load (p-7ww4jlg745) | open | ds-e6j4mqobei V5: three lands failed `fast-forward main: git-timeout` at load 10-15 against a fixed 30 s deadline; one `git status` timeout was classed `retryable: false`. The row asks to first say which step waited and how long. |
 | L8 | Side tools build the whole workspace | open | ds-e6j4mqobei V6: `plan-contract-check.mjs` in a fresh worktree compiled the whole workspace (4.1 GB) to check one plan file. |
+| G9 | Who looks after a detached gate | provisional, new round 5 (owner question in chat 2026-12-01) | Owner asked whether the gate's caretaker is the process that already runs beside every agent. Fact: that process is the run supervisor (`fgos internal supervise`, one per attempt, own `fgos-run-<attemptId>.scope`, receipt, `closed.json`), and `fgos internal adopt` plus the attempt sweep (`controller/sweep.rs`) settle an attempt whose supervisor is gone (`docs/platform/run-supervisor/spec.md` sections 1, 8). Today the release gate runs inside the head's own run supervisor (F2, F12): same process, which is the bug. D4 as written would add a new kind of controller process beside it, a second mechanism (L10, design principle 1). Proposal: the gate runs as its own attempt through the same run supervisor door (its own scope and cap, receipt, adopt/sweep settle a dead one), so no new caretaker; D6's reaper becomes that sweep plus checkout removal. Open for the facts phase: who calls the sweep and how often; whether a non-agent attempt (an argv list, no agent) fits the envelope; test-started scopes (F11) still need slice placement. Name note: the run supervisor's own "gate" (`fgos internal gate`, launch gate) is a different thing from a release gate. |
 | G7 | Relation to p-qetjbjkmwr (OOM takes down user systemd manager) | settled round 4: D9 (non-goal) | That row covers every heavy run and the watcher's own survival. This discussion fixes the gate's share; p-qetjbjkmwr stays its own row. |
 
 ## 4. Quyết định đã chốt
@@ -146,6 +147,11 @@ Other points get a D-ID only after they hold across more than one round.
   `release run` checkouts today (F4). Confirmed G3 (no `CARGO_TARGET_DIR` in the gate), found `release` is a protected
   config key (G6), and that L3 per-step timing was not added. Moved G2-G8 to D4-D9, wrote AC1-AC14 with proposed
   marks, and parked one batched owner question as Q3, q-aqrbewdqu3 (marks plus the protected-key edit; default A at 2026-12-02 12:00 +07).
+- 2026-12-01 (shaper, round 5): owner asked in chat how many processes look after a gate once it leaves the head,
+  then whether that caretaker is the process that already runs beside every agent. Answer: today it is that same
+  process (the head's run supervisor), which is the bug; D4 would add a second kind. Recorded G9: run the gate as its
+  own attempt through the run supervisor door so adopt and the sweep settle a dead one. D4 and D6 hold, their
+  mechanism waits on G9's facts.
 
 ## 6. Thiết kế đã chốt {#design}
 
