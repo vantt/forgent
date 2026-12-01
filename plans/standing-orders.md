@@ -13,6 +13,7 @@ Owner order, given in the shaper chat of discussion `ds-mqxkeqf44j` (landed d5a3
 3. **Machine capacity.** One gate per machine (`q-tsonah3u7m`, answered A), a shared Rust build directory, gate checkouts reaped (discussion `ds-e6j4mqobei` is merged into `ds-sk6z2kthec`).
 4. **The request socket keeps every flag** (`--sync`, `--override`) (`p-hrdctochba`, merged with `p-v5on3imj3d`).
 5. **A logged-out or finished head never blocks its replacement.** The supervisor ends after one wake, and liveness and rotate treat an expired-login head as not live (`p-7ug5z2ekpr`, owner order 2026-12-01 08:40, P1 with `p-5i2avek4we`).
+6. **A freed lane opens the next step's planner by itself.** On a plan-done or lane-free event the supervisor reads the newest standing order and starts the planner for the next unplanned step, at most two lanes, with no human push (`p-x27xexadzk`, owner order 2026-12-01 09:35, P1).
 
 Step 3 of D4 keeps: provider fallback, and land judges only the candidate tree.
 
