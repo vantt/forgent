@@ -2,7 +2,7 @@
 id: p-68be2ae3
 title: "`fgos doctor --fix` is all-or-nothing and can disturb working configs"
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-10-16
 ---

@@ -57,7 +57,8 @@ const READ_DEADLINE: Duration = Duration::from_secs(5);
 const MAX_CONNECTIONS: usize = 8;
 /// Most of the route child's stdout that is kept; the contract says one JSON line.
 const STDOUT_LIMIT: u64 = 65_536;
-const MAX_ID_LEN: usize = 64;
+/// The longest request id the socket accepts.
+pub const MAX_ID_LEN: usize = 64;
 /// The one verb of a rotation successor, which does not hold the role yet: the supervisor checks only that the
 /// attempt's own session is registered, and after the verb reports done it moves the role to that session.
 pub const ANSWERED_VERB: &str = "session answered";
@@ -169,6 +170,30 @@ type SavesCommit =
 
 pub use crate::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
 
+/// How a busy head verb waits on its ticket: the one ceiling, the backoff between attempts and the clock both read.
+/// A parameter of [`Config`] so a test drives expiry and the schedule without waiting; production uses
+/// [`BusyWait::real`].
+pub struct BusyWait {
+    pub ceiling: Duration,
+    pub first_pause: Duration,
+    pub max_pause: Duration,
+    pub now: Box<dyn Fn() -> Instant + Send + Sync>,
+    pub sleep: Box<dyn Fn(Duration) + Send + Sync>,
+}
+
+impl BusyWait {
+    /// The holder-lock ceiling, a backoff doubling from 500 ms to 4 s, and the real clock.
+    pub fn real() -> BusyWait {
+        BusyWait {
+            ceiling: Duration::from_millis(fgos_holder_lock::BUSY_CEILING_MS),
+            first_pause: Duration::from_millis(500),
+            max_pause: Duration::from_secs(4),
+            now: Box::new(Instant::now),
+            sleep: Box::new(std::thread::sleep),
+        }
+    }
+}
+
 /// What serving the socket needs, all of it from the envelope except the two ports.
 pub struct Config {
     pub run_dir: PathBuf,
@@ -176,6 +201,8 @@ pub struct Config {
     /// None preserves the start host (including callers that do not opt into release pickup).
     pub request_host_bin: Option<RequestHostBin>,
     pub cwd: PathBuf,
+    /// State authority recorded in `session.projectRoot`, or the working cwd for older envelopes.
+    pub project_root: PathBuf,
     /// The step environment: the route child starts with exactly this.
     pub env: BTreeMap<String, String>,
     /// The caller's persona (`envelope.session.persona`, else the persona its role spells): the key the permission
@@ -187,6 +214,8 @@ pub struct Config {
     /// exactly, or one directly beneath the directory of a `<dir>/*` entry, beneath `cwd`.
     pub writes: Vec<String>,
     pub verb_timeout: Duration,
+    /// The wait of a `lock-busy` ticket.
+    pub busy_wait: BusyWait,
     /// Does Identity give this session the envelope's role right now. An error is refused like a "no", and the
     /// client is told only its code.
     pub holds_role: HoldsRole,
@@ -321,6 +350,11 @@ impl HeadRequests {
             _ => None,
         };
         let cwd = PathBuf::from(text(&envelope["cwd"], "cwd")?);
+        let project_root = session["projectRoot"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .unwrap_or_else(|| cwd.clone());
         let step_env = envelope["steps"]
             .as_array()
             .into_iter()
@@ -340,11 +374,13 @@ impl HeadRequests {
             host_bin: text(&envelope["hostBin"], "hostBin")?,
             request_host_bin: None,
             cwd: cwd.clone(),
+            project_root,
             env: step_env,
             persona,
             role: role.clone(),
             writes,
             verb_timeout: VERB_TIMEOUT,
+            busy_wait: BusyWait::real(),
             holds_role: Box::new({
                 let (state_root, role, writer_id, gate) = (
                     state_root.clone(),
@@ -659,20 +695,26 @@ pub fn identity_bind(
 /// socket, process). The agent is the gate's direct child above `peer`; the file counts only when it names that pid,
 /// the bound session id and the agent's start time, so a stale or foreign file adds nothing.
 fn cli_session_of(source: &str, value: &str, head: &HeadRef, peer: u32) -> CliSessionIds {
+    // The agent process the bind verified is recorded for every CLI, so the host can tell it is still the one that
+    // was bound (a mailbox registration for a head that cannot write the record).
+    let agent = gate_child_above(head.pid, peer);
+    let started = agent
+        .and_then(|pid| fgos_process::facts::identity_of(fgos_process::ProcId(pid)))
+        .map(|tuple| tuple.start_time);
     let bare = CliSessionIds {
         source: source.to_string(),
         id: value.to_string(),
         name: None,
         name_source: None,
         socket: None,
-        pid: None,
-        start_time: None,
+        pid: agent.filter(|_| started.is_some()),
+        start_time: started.clone(),
     };
     // Only Claude Code keeps a session file; Identity names the CLI of the variable.
     if cli_of(source, value) != "claude" {
         return bare;
     }
-    let Some(agent) = gate_child_above(head.pid, peer) else {
+    let Some(agent) = agent else {
         return bare;
     };
     let Some(sessions) = claude_config_dir(
@@ -682,8 +724,6 @@ fn cli_session_of(source: &str, value: &str, head: &HeadRef, peer: u32) -> CliSe
     .map(|dir| dir.join("sessions")) else {
         return bare;
     };
-    let started =
-        fgos_process::facts::identity_of(fgos_process::ProcId(agent)).map(|tuple| tuple.start_time);
     read_claude_session(&sessions, agent)
         .filter(|session| session.session_id.as_deref() == Some(value))
         .filter(|session| started.is_some() && session.proc_start == started)
@@ -871,10 +911,14 @@ fn open_granted(
 }
 
 /// [`WRITE_VERB`] in full, in contract order: the argument and grant checks, the catch-up of the main checkout to its
-/// remote tip (`write-branch-ahead`, `write-busy`, `write-catch-up-refused`), the path has no uncommitted change
+/// remote tip (`write-branch-ahead`, `write-catch-up-refused`; a busy catch-up becomes a `lock-busy` ticket), the path has no uncommitted change
 /// (`write-path-dirty`), the base check (`write-base-stale`), the atomic write, then the publish; every refusal before the write leaves nothing written. A
 /// publish refusal is a reply that names it beside the bytes written, not a refusal of the request.
-fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
+fn write_and_publish(
+    cfg: &Config,
+    args: &Value,
+    expected_base: &mut Option<Option<String>>,
+) -> Outcome {
     let refuse_with = |why: WriteRefusal| Outcome::Refused {
         code: why.code,
         detail: why.detail,
@@ -901,7 +945,10 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
     // The content the writer read: its own `base`, else what the file held when the request arrived, which the
     // catch-up below may move.
     let read_oid = || (cfg.path_oid)(&cfg.cwd, rel);
-    let expected = match (existed, base) {
+    let expected = if let Some(expected) = expected_base.as_ref() {
+        expected.clone()
+    } else {
+        match (existed, base) {
         (false, Some(_)) => {
             return Outcome::Refused {
                 code: "write-base-stale",
@@ -916,7 +963,9 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
             Ok(oid) => Some(oid),
             Err(why) => return unreadable(why),
         },
+    }
     };
+    *expected_base = Some(expected.clone());
     match (cfg.catch_up)(&cfg.cwd) {
         Ok(()) => {}
         Err(CatchUpRefusal::BranchAhead(detail)) => {
@@ -925,10 +974,10 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
                 detail: Some(detail),
             }
         }
-        // A catch-up that stayed Busy to the end of its retries: retryable, never a refusal of the catch-up itself.
+        // Before the file write: the ticket may retry this catch-up, keeping the original base.
         Err(CatchUpRefusal::Busy { code, detail }) => {
             return Outcome::Refused {
-                code: "write-busy",
+                code: "lock-busy",
                 detail: Some(format!("{code}: {detail}")),
             }
         }
@@ -975,6 +1024,12 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
             Err(why) => return refuse_with(why),
         },
     }
+    // What the file held (clean, so equal to Git's): put back when the publish is refused before it commits anything.
+    let original = if existed {
+        std::fs::read(cfg.cwd.join(rel)).ok()
+    } else {
+        None
+    };
     let bytes = match install_granted(&cfg.cwd, rel, content, create) {
         Ok(bytes) => bytes,
         Err(why) => return refuse_with(why),
@@ -991,6 +1046,17 @@ fn write_and_publish(cfg: &Config, args: &Value) -> Outcome {
             // the path is free for a retry (it would otherwise be refused `write-path-dirty`).
             if !existed && REFUSED_BEFORE_COMMIT.contains(&why.code.as_str()) {
                 remove_created(&cfg.cwd, rel);
+            }
+            // A publish that could not take the merge slot within the wait committed nothing: the file goes back to what it held, or the next write is `write-path-dirty`.
+            if PUBLISH_BUSY.contains(&why.code.as_str()) {
+                // Only a file still holding what this request wrote is touched; a concurrent edit stays.
+                if std::fs::read(cfg.cwd.join(rel)).is_ok_and(|now| now == content.as_bytes()) {
+                    match (&original, existed) {
+                        (Some(original), true) => restore_original(&cfg.cwd, rel, original),
+                        (_, false) => remove_created(&cfg.cwd, rel),
+                        _ => {}
+                    }
+                }
             }
             json!({"path": rel, "bytes": bytes, "publish": {"refusal": why.code, "detail": why.detail}})
         }
@@ -1057,6 +1123,18 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
 /// The publish refusals raised before the publisher commits or lands anything: the content was judged invalid, nothing
 /// of it is in Git.
 const REFUSED_BEFORE_COMMIT: [&str; 2] = ["write-item-invalid", "write-index-failed"];
+
+/// The publish refusal for a merge slot that stayed held past the wait: the land takes the slot first, before any
+/// candidate commit, so nothing of the file is in Git. (`main-checkout-busy` can come after one, so it is not here.)
+const PUBLISH_BUSY: [&str; 1] = ["merge-slot-busy"];
+
+/// Writes `original` back over the granted file `rel`, reached through the same no-symlink check as the write; a
+/// failure leaves the file for the dirty-path refusal to report.
+fn restore_original(root: &Path, rel: &str, original: &[u8]) {
+    if let Ok((dir, name, mode)) = open_granted(root, rel, false) {
+        let _ = dir.replace(&name, original, mode);
+    }
+}
 
 /// Removes the file `rel` this request created, reached through the same no-symlink check as the write; a failure
 /// leaves it for the dirty-path refusal to report.
@@ -1150,7 +1228,7 @@ impl Drop for Busy<'_> {
     }
 }
 
-fn serve(cfg: &Arc<Config>, busy: &AtomicBool, large: &AtomicBool, mut stream: UnixStream) {
+fn serve(cfg: &Arc<Config>, busy: &Arc<AtomicBool>, large: &AtomicBool, mut stream: UnixStream) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_write_timeout(Some(READ_DEADLINE));
     // SAFETY: getuid has no failure mode.
@@ -1233,6 +1311,7 @@ fn serve(cfg: &Arc<Config>, busy: &AtomicBool, large: &AtomicBool, mut stream: U
     ));
 }
 
+#[derive(Clone)]
 struct Request {
     id: String,
     verb: String,
@@ -1402,7 +1481,12 @@ impl<'de> serde::de::Visitor<'de> for Bounded<'_> {
 }
 
 /// The checks in contract order, then the verb.
-fn decide(cfg: &Arc<Config>, busy: &AtomicBool, request: &Request, peer: Option<u32>) -> Outcome {
+fn decide(
+    cfg: &Arc<Config>,
+    busy: &Arc<AtomicBool>,
+    request: &Request,
+    peer: Option<u32>,
+) -> Outcome {
     let moves = role_move(&request.verb);
     let binds = request.verb == BIND_VERB;
     let window = request.verb == FGOS_VERB || request.verb == CAN_I_VERB;
@@ -1465,6 +1549,10 @@ fn decide(cfg: &Arc<Config>, busy: &AtomicBool, request: &Request, peer: Option<
             };
         }
     }
+    // Ticket reads must stay available while a detached retry is running.
+    if request.verb == "request result" {
+        return route_request(cfg, request);
+    }
     if busy
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -1488,7 +1576,9 @@ fn decide(cfg: &Arc<Config>, busy: &AtomicBool, request: &Request, peer: Option<
         };
     }
     if request.verb == WRITE_VERB {
-        return write_and_publish(cfg, &request.args);
+        let mut expected_base = None;
+        let outcome = write_and_publish(cfg, &request.args, &mut expected_base);
+        return wait_busy(cfg, busy, request, outcome, expected_base);
     }
     if request.verb == SAVE_VERB {
         return save_paths(cfg, &request.args);
@@ -1553,10 +1643,35 @@ fn reads_only(cfg: &Config, request: &Request) -> bool {
     }
 }
 
-/// The `argv` of a window frame: `args` holds that key and no other.
+/// The most stdin bytes a window frame may carry for the host verb it forwards: never more than a frame itself holds
+/// (the client refuses sooner, by the encoded size).
+const WINDOW_STDIN_MAX_BYTES: usize = crate::go_channel::MAX_FRAME_BYTES;
+
+/// The `argv` of a window frame: `args` holds that key and, optionally, `stdin` (see [`window_stdin`]), no other.
 fn argv_args(args: &Value) -> Option<&Value> {
     let object = args.as_object()?;
-    (object.len() == 1).then(|| object.get("argv")).flatten()
+    let only_known = object.keys().all(|key| key == "argv" || key == "stdin");
+    only_known.then(|| object.get("argv")).flatten()
+}
+
+/// The bytes a window frame sends the host verb on its stdin (`args.stdin`, a string of at most
+/// [`WINDOW_STDIN_MAX_BYTES`] bytes): the caller reads its own input inside its cage, because a path it names is
+/// not a path of the host. `Ok(None)` when the frame carries none.
+fn window_stdin(args: &Value) -> Result<Option<Vec<u8>>, Outcome> {
+    let refused = |detail: String| Outcome::Refused {
+        code: "bad-args",
+        detail: Some(detail),
+    };
+    match args.get("stdin") {
+        None => Ok(None),
+        Some(Value::String(text)) if text.len() <= WINDOW_STDIN_MAX_BYTES => {
+            Ok(Some(text.clone().into_bytes()))
+        }
+        Some(Value::String(_)) => Err(refused(format!(
+            "stdin is over {WINDOW_STDIN_MAX_BYTES} bytes"
+        ))),
+        Some(_) => Err(refused("stdin must be a string".to_string())),
+    }
 }
 
 fn bad_argv_args() -> Outcome {
@@ -1575,6 +1690,53 @@ fn can_i(cfg: &Config, args: &Value) -> Outcome {
     Outcome::Done(json!({"decision": decision.as_str(), "reason": reason}))
 }
 
+/// The most bytes a hook's claim may ask for in one answer. One reply carries
+/// `fgos_session_host::forwarder::ANSWER_MAX_BYTES` and the frames travel JSON-escaped, which at worst doubles
+/// them, so frames are bounded to half of it less 1000 bytes for the claimed ids: a claim the host finished is then
+/// never refused as too large. Known debt: the host claim is not cancelled when the client gives up (lock
+/// contention, a late accept), so mail claimed in that window is lost to the head until its claim expires.
+const CLAIM_MAX_BYTES: u64 = (fgos_session_host::forwarder::ANSWER_MAX_BYTES as u64 - 2_000) / 2;
+
+/// The environment variable that tells the host's `mailbox inbox --claim` which checkpoint a hook is at: `step:<n>`
+/// (a tool-call step showing `n` bytes inline), `stop` or `stop-first` (a Stop, with the payload's first-Stop mark).
+/// Only the supervisor sets it, on the claim a hook sent; the verb reads it with `ClaimAt::from_env_value`.
+pub const CLAIM_AT_ENV: &str = "FGOS_MAILBOX_CLAIM_AT";
+
+/// A mail hook's claim `mailbox inbox --claim [--max-bytes <n> | --stop [--first-stop]] [--json]` split into the
+/// plain claim the permission table decides (`mailbox inbox --claim [--json]`) and the [`CLAIM_AT_ENV`] value the
+/// host verb reads. `None` for any other argv, and for a checkpoint that is malformed or asks for more than
+/// [`CLAIM_MAX_BYTES`]: that argv then meets the table unchanged and is refused for its unknown word.
+fn split_claim_checkpoint(argv: &Value) -> Option<(Value, String)> {
+    let words = fgos_session_host::forwarder::words_of(argv).ok()?;
+    let rest = match words.as_slice() {
+        [mailbox, inbox, claim, rest @ ..]
+            if mailbox == "mailbox" && inbox == "inbox" && claim == "--claim" =>
+        {
+            rest
+        }
+        _ => return None,
+    };
+    let (checkpoint, tail): (String, &[String]) = match rest {
+        [flag, bytes, tail @ ..] if flag == "--max-bytes" => {
+            let bound = bytes.parse::<u64>().ok()?;
+            if bound == 0 || bound > CLAIM_MAX_BYTES {
+                return None;
+            }
+            (format!("step:{bound}"), tail)
+        }
+        [stop, first, tail @ ..] if stop == "--stop" && first == "--first-stop" => {
+            ("stop-first".to_string(), tail)
+        }
+        [stop, tail @ ..] if stop == "--stop" => ("stop".to_string(), tail),
+        _ => return None,
+    };
+    let plain: Vec<&str> = ["mailbox", "inbox", "--claim"]
+        .into_iter()
+        .chain(tail.iter().map(String::as_str))
+        .collect();
+    Some((json!(plain), checkpoint))
+}
+
 /// [`FGOS_VERB`]: the argv is screened and decided by the permission table; `allow` runs the host `fgos` with it,
 /// `ask` files one owner question carrying it (refused `asked`, the question id in the detail), anything else is
 /// refused `argv-not-allowed` with the reason.
@@ -1583,6 +1745,17 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
     let Some(argv) = argv_args(&request.args) else {
         return bad_argv_args();
     };
+    let stdin = match window_stdin(&request.args) {
+        Ok(stdin) => stdin,
+        Err(refused) => return refused,
+    };
+    // A mail hook's claim names its checkpoint (`--max-bytes <n>` or `--stop [--first-stop]`); the table decides the
+    // plain claim, and the checkpoint rides along only on a claim the table allowed.
+    let (claim_argv, checkpoint) = match split_claim_checkpoint(argv) {
+        Some((plain, checkpoint)) => (plain, Some(checkpoint)),
+        None => (argv.clone(), None),
+    };
+    let argv = &claim_argv;
     // A `config patch` runs on a private copy of the bytes the window checked, under the run directory; the name is
     // unique per request and the copy is removed once the host has answered.
     let stage = cfg.run_dir.join(format!(
@@ -1601,7 +1774,13 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
             detail: Some(refused.0),
         },
         Ok(Planned::Run(words)) => {
-            let outcome = forward_exec(cfg, request, &words);
+            let outcome = forward_exec(
+                cfg,
+                request,
+                &words,
+                stdin.as_deref(),
+                checkpoint.as_deref(),
+            );
             // `plan` created the copy (create_new succeeded) exactly for the config patch frame it returns with
             // the stage path as its file; a path this request did not create is never removed.
             let staged_patch = words.first().map(String::as_str) == Some("config")
@@ -1619,10 +1798,20 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
 
 /// Runs the host `fgos` with `words` (no shell, the project root as cwd, the step environment), inside the verb
 /// timeout and in its own process group, and reads its answer: its `data`, or its own refusal.
-fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
+fn forward_exec(
+    cfg: &Config,
+    request: &Request,
+    words: &[String],
+    stdin: Option<&[u8]>,
+    claim_at: Option<&str>,
+) -> Outcome {
     // Mail runs outside the cage, but belongs to the protected envelope's caller. Its runtime CLI id comes from
     // Identity's bound session, never request args or the confined process's environment.
-    let mail_caller = if words.first().map(String::as_str) == Some("mailbox") {
+    // The `backlog` verb resolves its caller by the head roles Identity holds, which move to the bound agent session,
+    // so it runs as that session too; a head with none bound yet still holds them on the attempt and runs as it.
+    let first = words.first().map(String::as_str);
+    let backlog = first == Some("backlog");
+    let bound_caller = if first == Some("mailbox") || backlog {
         let root = cfg
             .env
             .get("FGOS_STATE_ROOT")
@@ -1635,7 +1824,10 @@ fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
             None,
             &fgos_identity::directory::NoTerminal,
         ) {
-            Ok(holder) => holder,
+            Ok(holder) => Some(holder),
+            // The verb refuses an unresolved caller by its own code, so a role Identity cannot find only means the
+            // verb runs as the attempt.
+            Err(_) if backlog => None,
             Err(why) => {
                 return Outcome::RouteRefused {
                     code: why.reason.to_string(),
@@ -1644,12 +1836,13 @@ fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
             }
         };
         match holder
-            .ids
+            .and_then(|holder| holder.ids)
             .and_then(|ids| ids.cli_session)
             .map(|cli| cli.id)
             .filter(|id| !id.is_empty())
         {
             Some(id) => Some(id),
+            None if backlog => None,
             None => {
                 return Outcome::RouteRefused {
                     code: "caller-unknown".into(),
@@ -1663,7 +1856,14 @@ fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
         None
     };
     let words: Vec<OsString> = words.iter().map(OsString::from).collect();
-    let output = match run_verb(cfg, request, &words, None, mail_caller.as_deref()) {
+    let output = match run_verb(
+        cfg,
+        request,
+        &words,
+        stdin,
+        bound_caller.as_deref(),
+        claim_at.filter(|_| bound_caller.is_some()),
+    ) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return refused("verb-timeout"),
         Err(e) => {
@@ -1698,6 +1898,12 @@ fn forward_exec(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
     }
 }
 
+/// The case ref of the question a request's window files; the questions door accepts its `head-window-` run-id
+/// prefix without a run directory.
+pub fn window_ref(request_id: &str) -> String {
+    format!("case:head-window-{request_id}")
+}
+
 /// An `ask` decision: files one five-part owner question carrying the exact argv, through the host route that takes
 /// the asker from this attempt's envelope (`fgos internal head-questions`), and refuses `asked` with its id. The
 /// argv did not run.
@@ -1717,7 +1923,7 @@ fn ask_owner(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
     .collect();
     let input = json!({
         "stage": "window",
-        "ref": format!("case:head-window-{}", request.id),
+        "ref": window_ref(&request.id),
         "headline": headline,
         "blocks": format!("{} waits for this argv before it goes on", cfg.role),
         "parts": {
@@ -1728,6 +1934,7 @@ fn ask_owner(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
                 {"label": "Run it by hand", "does": "The owner runs the same argv outside the cage.", "gain": "The chore is done once.", "harm": "The owner is the one who waits and acts.", "cost": "One command."}
             ],
             "recommendation": "Do not run it here; if the chore recurs, add a row to the permission table in a landed change.",
+            "default": "If no answer comes, the argv is never run: this request was already refused `asked` carrying the question's id, so the head went on without the chore and nothing retries it by itself.",
             "scope": {"allows": "Answering this one argv for this one request.", "forbids": "Any other argv, any persona's table, or a standing grant."}
         }
     });
@@ -1750,7 +1957,7 @@ fn file_question(cfg: &Config, request: &Request, input: Value) -> Result<String
         cfg.run_dir.clone().into_os_string(),
     ];
     let body = json!({"v": 1, "verb": "questions ask", "args": {"input": input}}).to_string();
-    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None) {
+    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None, None) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return Err(refused("verb-timeout")),
         Err(e) => {
@@ -1822,7 +2029,7 @@ impl HostRelease {
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
-        match run_verb(&self.cfg, &self.request, &words, None, None) {
+        match run_verb(&self.cfg, &self.request, &words, None, None, None) {
             Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
                 fgos_session_host::release::envelope_data(&String::from_utf8_lossy(&output.stdout))
             }
@@ -2100,6 +2307,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
                     {"label": "Do not apply", "does": "Nothing is applied; the active release stays as it is.", "gain": "No irreversible change is made.", "harm": "The landed work stays unreleased.", "cost": "None; a later release run asks again."}
                 ],
                 "recommendation": "Apply: every check passed, and the owner alone decides because the recipe cannot undo it.",
+                "default": "If no answer comes, nothing is applied: the run ends `asked` with this question's id, the trunk stays unreleased, and the next release run asks again.",
                 "scope": {"allows": "Applying this one release.", "forbids": "Any other release, or a standing grant."}
             }),
         )
@@ -2127,6 +2335,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
                     {"label": "Look into it", "does": "The owner inspects the release by hand.", "gain": "A finding the line did not give.", "harm": "None to the release, which has already ended.", "cost": "Some minutes."}
                 ],
                 "recommendation": "Noted, unless the line says something failed.",
+                "default": "If no answer comes, nothing waits and nothing changes: the run has already ended, and the line stays in the question store for the owner to read.",
                 "scope": {"allows": "Reading this one release report.", "forbids": "Any other release, or a standing grant."}
             }),
         ) {
@@ -2315,6 +2524,161 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
     Outcome::Done(json!({"ticket": request.id, "state": "running"}))
 }
 
+/// A retry is admitted only by the verb's explicit pre-effect busy refusal, never by matching text
+/// in a post-effect error or a successful write's publish refusal.
+fn busy_detail(outcome: &Outcome) -> Option<&str> {
+    match outcome {
+        Outcome::Refused {
+            code: "lock-busy",
+            detail,
+        } => detail.as_deref(),
+        _ => None,
+    }
+}
+
+/// Reuse the release ticket layout. Only the pre-write catch-up of `session write` is retried here: the
+/// `questions answer` route has no pre-append `lock-busy` refusal (its refusal code is the last `[code]` of the
+/// question use case's message, `internal` for a store failure), and land and widen own a route ticket runner.
+fn wait_busy(
+    cfg: &Arc<Config>,
+    busy: &Arc<AtomicBool>,
+    request: &Request,
+    outcome: Outcome,
+    mut expected_base: Option<Option<String>>,
+) -> Outcome {
+    let Some(detail) = busy_detail(&outcome) else {
+        return outcome;
+    };
+    let name = match head_role_name(cfg) {
+        Ok(name) => name,
+        Err(why) => return why,
+    };
+    let Some(runner) = fgos_process::facts::self_identity().map(|t| t.to_record().to_json()) else {
+        return refused("verb-failed");
+    };
+    let dir = cfg
+        .project_root
+        .join(".fgos/runtime/head-tickets")
+        .join(name);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return Outcome::Refused {
+            code: "verb-failed",
+            detail: Some(e.to_string()),
+        };
+    }
+    let file = dir.join(format!("{}.json", request.id));
+    let mut ticket = json!({
+        "id": request.id, "verb": request.verb, "state": "running", "code": "lock-busy",
+        "message": detail, "runner": runner, "startedAt": utc_now_iso(), "cwd": cfg.project_root,
+    });
+    if let Err(e) = write_ticket(&file, &ticket, true) {
+        return if e.kind() == io::ErrorKind::AlreadyExists {
+            refused("ticket-used")
+        } else {
+            Outcome::Refused {
+                code: "verb-failed",
+                detail: Some(e.to_string()),
+            }
+        };
+    }
+    let (cfg, busy, request) = (cfg.clone(), busy.clone(), request.clone());
+    let reply = json!({"ticket": request.id, "state": "running", "code": "lock-busy"});
+    let failure_file = file.clone();
+    let failure_ticket = ticket.clone();
+    let spawned = std::thread::Builder::new()
+        .name("head-lock-wait".into())
+        .spawn(move || {
+            let wait = &cfg.busy_wait;
+            // A panic in the loop or in one of its ports must not leave the ticket `running` for good: a reader
+            // treats a ticket that never settles as a wait that never ends, so the ticket is settled either way.
+            let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let deadline = (wait.now)() + wait.ceiling;
+                let mut pause = wait.first_pause;
+                let mut outcome = outcome;
+                loop {
+                    let left = deadline.saturating_duration_since((wait.now)());
+                    if left.is_zero() {
+                        break;
+                    }
+                    (wait.sleep)(pause.min(left));
+                    if (wait.now)() >= deadline {
+                        break;
+                    }
+                    if busy
+                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                        .is_err()
+                    {
+                        pause = (pause * 2).min(wait.max_pause);
+                        continue;
+                    }
+                    let _slot = Busy(&busy);
+                    outcome = match (cfg.holds_role)() {
+                        Ok(true) => write_and_publish(&cfg, &request.args, &mut expected_base),
+                        _ => refused("role-not-held"),
+                    };
+                    if let Some(detail) = busy_detail(&outcome) {
+                        ticket["message"] = json!(detail);
+                        if let Err(e) = write_ticket(&file, &ticket, false) {
+                            (cfg.log)(&format!("head-request busy ticket: {e}"));
+                        }
+                    } else {
+                        break;
+                    }
+                    pause = (pause * 2).min(wait.max_pause);
+                }
+                outcome
+            }));
+            ticket["state"] = json!("failed");
+            ticket["endedAt"] = json!(utc_now_iso());
+            match settled {
+                Ok(Outcome::Done(data)) => {
+                    ticket["state"] = json!("done");
+                    ticket["result"] = data;
+                    ticket.as_object_mut().unwrap().remove("code");
+                    ticket.as_object_mut().unwrap().remove("message");
+                }
+                Ok(Outcome::Refused { code, detail }) => {
+                    ticket["code"] = json!(code);
+                    ticket["message"] = json!(detail);
+                }
+                Ok(Outcome::RouteRefused { code, message }) => {
+                    ticket["code"] = json!(code);
+                    ticket["message"] = json!(message);
+                }
+                Err(panicked) => {
+                    let why = panicked
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| panicked.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "no message".to_string());
+                    (cfg.log)(&format!(
+                        "head-request busy ticket: the retry panicked: {}",
+                        loggable_detail(&why)
+                    ));
+                    ticket["code"] = json!("verb-failed");
+                    ticket["message"] =
+                        json!(format!("the retry panicked: {}", loggable_detail(&why)));
+                }
+            }
+            if let Err(e) = write_ticket(&file, &ticket, false) {
+                (cfg.log)(&format!("head-request busy ticket: {e}"));
+                // One retry: the settled ticket is the only thing that ends the head's wait.
+                if let Err(again) = write_ticket(&file, &ticket, false) {
+                    (cfg.log)(&format!("head-request busy ticket: {again}"));
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        let mut failed = failure_ticket;
+        failed["state"] = json!("failed");
+        failed["code"] = json!("verb-failed");
+        failed["message"] = json!(e.to_string());
+        let _ = write_ticket(&failure_file, &failed, false);
+        return refused("verb-failed");
+    }
+    Outcome::Done(reply)
+}
+
 /// The name of the head the socket serves (the folder of its tickets), or the refusal when the role is not one.
 fn head_role_name(cfg: &Config) -> Result<&str, Outcome> {
     let name = cfg.role.strip_prefix("head:").unwrap_or_default();
@@ -2329,6 +2693,25 @@ fn head_role_name(cfg: &Config) -> Result<&str, Outcome> {
         });
     }
     Ok(name)
+}
+
+/// The directory a host verb runs from for a head working in `root`. A head in a linked worktree has its own
+/// `.fgos` snapshot, never the project's shared store, so the verb runs from the same relative directory of the main
+/// checkout (the one place the store lives). Any other root, or one whose topology cannot be read, is unchanged.
+fn shared_project_root(root: PathBuf) -> PathBuf {
+    let Some(top) = root.ancestors().find(|dir| dir.join(".git").exists()) else {
+        return root;
+    };
+    if !top.join(".git").is_file() {
+        return root;
+    }
+    match fgos_git::main_checkout_root(top) {
+        Ok(Some(main)) => match root.strip_prefix(top) {
+            Ok(relative) => main.join(relative),
+            Err(_) => root,
+        },
+        _ => root,
+    }
 }
 
 /// The directory of a linked worktree of this project that `asked` names: absolute, and listed by
@@ -2478,7 +2861,8 @@ fn run_verb(
     request: &Request,
     words: &[OsString],
     body: Option<&[u8]>,
-    mail_caller: Option<&str>,
+    bound_caller: Option<&str>,
+    claim_at: Option<&str>,
 ) -> io::Result<BoundedOutcome> {
     let host = match cfg.request_host_bin.as_ref().map(|read| read()) {
         Some(Ok(host)) => host,
@@ -2492,12 +2876,31 @@ fn run_verb(
         }
         None => PathBuf::from(&cfg.host_bin),
     };
+    // Like the Node route, use the envelope's project authority, not Git's top level:
+    // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
+    // `questions` checks a ref against the files of the caller's own checkout, so it keeps the recorded root; every
+    // other verb works on the project's shared store.
+    // A `questions` policy verb (`questions ask`) arrives as its own request verb through the head-request route,
+    // so the request names it; a forwarded argv names it after any leading global flags.
+    let verb = words.iter().find(|w| !w.to_string_lossy().starts_with('-'));
+    let routed_policy = words.first().is_some_and(|w| w == "internal")
+        && words.get(1).is_some_and(|w| w == "head-request");
+    let questions = if routed_policy {
+        request.verb.split(' ').next() == Some("questions")
+    } else {
+        verb.is_some_and(|w| w == "questions")
+    };
+    let root = if questions {
+        cfg.project_root.clone()
+    } else {
+        shared_project_root(cfg.project_root.clone())
+    };
     let mut cmd = Command::new(&host);
     cmd.args(words)
         .env_clear()
         .envs(cfg.env.iter())
-        .current_dir(&cfg.cwd);
-    if let Some(caller) = mail_caller {
+        .current_dir(&root);
+    if let Some(caller) = bound_caller {
         for name in ENV_ORDER {
             cmd.env_remove(name);
         }
@@ -2509,7 +2912,11 @@ fn run_verb(
         cmd.envs(launcher.set)
             .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env_remove("FGOS_CONFINED")
-            .env_remove("CLAUDE_PROJECT_DIR");
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove(CLAIM_AT_ENV);
+        if let Some(at) = claim_at {
+            cmd.env(CLAIM_AT_ENV, at);
+        }
     }
     // SAFETY: prctl is async-signal-safe; the child dies with the supervisor that started it.
     #[cfg(target_os = "linux")]
@@ -2535,7 +2942,7 @@ fn route_request(cfg: &Config, request: &Request) -> Outcome {
         cfg.run_dir.clone().into_os_string(),
     ];
     let body = json!({"id": request.id, "verb": request.verb, "args": request.args}).to_string();
-    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None) {
+    let output = match run_verb(cfg, request, &words, Some(body.as_bytes()), None, None) {
         Ok(BoundedOutcome::Exited(output)) => output,
         Ok(BoundedOutcome::TimedOut { .. }) => return refused("verb-timeout"),
         Err(e) => return failed(format!("the route did not run: {e}")),

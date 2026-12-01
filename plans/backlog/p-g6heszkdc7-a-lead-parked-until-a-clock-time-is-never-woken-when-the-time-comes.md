@@ -1,7 +1,7 @@
 ---
 id: p-g6heszkdc7
 title: "A lead parked until a clock time is never woken when the time comes, because no process or event marks the end of the wait (supervisor, priority high; source: owner via Miu, 2026-11-23 14:4x)"
-status: proposed
+status: done
 priority: P1
 area: supervisor
 created: 2026-11-23

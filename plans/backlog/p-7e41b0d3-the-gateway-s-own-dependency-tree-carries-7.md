@@ -2,7 +2,7 @@
 id: p-7e41b0d3
 title: The gateway's own dependency tree carries 7 open advisories
 status: proposed
-priority: P2
+priority: P3
 area: security
 created: 2026-10-22
 ---

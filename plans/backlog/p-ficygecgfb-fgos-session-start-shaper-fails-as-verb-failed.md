@@ -1,7 +1,7 @@
 ---
 id: p-ficygecgfb
 title: "`fgos session start shaper` fails as `verb-failed (internal)` with no reason (session host, priority medium)"
-status: proposed
+status: done
 priority: P2
 area: session-host
 created: 2026-11-19
@@ -18,3 +18,5 @@ A start for an unknown persona is refused by name (`persona-not-found`, listing 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

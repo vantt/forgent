@@ -223,6 +223,10 @@ it. Phase 6 measures the first two that can be measured now.
 | 5 | [Integrate, land, retire the draft plan](phase-05-integrate-and-land.md) | 1, 2, 3, 4, 7 | changelog.d/261127-1003-h2-step2-core-write-door.md, docs/platform/documentation/spec.md, docs/platform/documentation/subcomponents/write-door/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, plans/261113-0124-docos-retrospective-claim-units/plan.md, plans/backlog/p-ixrbglli5o-the-retrospective-writer-opens-a-new-topic-for.md, plans/backlog.md | 3 | done |
 | 6 | [Measure topics per retrospective item](phase-06-measure-topics-per-item.md) | 5 | plans/261127-1003-h2-step2-core-write-door/reports/**, docs/platform/documentation/subcomponents/document-identity/spec.md | 4 | running |
 
+Phase 6 is parked: on 2026-11-29 the lead had ended and 0 work items were at status `retrospective`. Steps 2, 3 and 5 need at
+least 5 such items, so no lead is restarted until there are 5. Then the supervisor starts
+`fgos session start lead --name forgent-261127-1003-h2-ste-f47e4`. The baseline and G2 are already landed (`cabe510d1a`).
+
 Phases 1, 2, 3 and 7 share no file and run at once; phase 1 owns every `command-registry.mjs` edit, `--exact` on
 locate included, and phase 7 parses it on the Rust side, both from the shapes fixed in D7–D9. Phase 4 needs phase
 1's flags and phase 7's answer. Phase 5 merges and runs the full gate;
@@ -251,8 +255,8 @@ Capability: phases 1, 2, 4 and 7 are `code:implement`; phase 3 is `code:implemen
 
 ## Owner questions
 
-Open: q-iwoehdmzfj (withdrawing the draft plan, phase 5 step 4); the pre-commit gate refuses any staged legacy plan
-without a `contract: plan-v1` marker. Answered 2026-11-28: q-fzcovlnz5u = A, the H1 plan's 12.1 link is dropped from
+Answered 2026-11-30: q-iwoehdmzfj = leave the draft unchanged (phase 5 step 4 is dropped; the pre-commit gate refuses
+any staged legacy plan without a `contract: plan-v1` marker). Answered 2026-11-28: q-fzcovlnz5u = A, the H1 plan's 12.1 link is dropped from
 criterion 5, which q-lb3rw5lo4u also asked about; the p03x edit is not needed.
 
 Earlier: none open. The owner set the plan going on 2026-11-27 without waiting for the plans that share files (see the

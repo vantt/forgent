@@ -19,6 +19,7 @@ import {
   detectPostLandDrift,
   performCatchUp,
   MergeError,
+  toMergeLockError,
 } from '../../src/runner/merge.mjs';
 // detectTrunk moved to runner/worktree.mjs (tsk-49i D1) — its cases stay in
 // this file, next to the merge behavior that resolves a target through it.
@@ -27,7 +28,7 @@ import { activateGitFixture } from './worktree-native-fixture.helper.mjs';
 import { resolveFgosFile, FGOS_FILE } from '../../src/util/fgos-file-registry.mjs';
 import { createLockScope, probe } from '../../src/holder-lock/index.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
-import { withMainCheckout, withWorktreeAdmin } from '../../src/runner/repo-locks.mjs';
+import { withMainCheckout } from '../../src/runner/repo-locks.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 
 // Every test here creates its own disposable git repo (mirrors
@@ -522,12 +523,17 @@ test('a merge into a target whose slot a REAL other process holds is refused nam
       (err) => {
         assert.ok(err instanceof MergeError);
         assert.equal(err.code, 'lock-held');
+        assert.equal(err.retryable, true);
         assert.equal(err.targetRef, 'main');
         assert.match(err.message, /merge slot of "refs\/heads\/main" is held by another process/);
         assert.ok(err.holders.includes(holder.child.pid), `holder pid ${holder.child.pid} must be named, got ${err.holders}`);
         return true;
       },
     );
+    // Native Land's specific busy code remains a returned outcome, not a thrown error.
+    const waited = await landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs: 5 });
+    assert.equal(waited.outcome, 'merge-failed-unclassified');
+    assert.match(waited.error.message, /merge-slot-busy/);
     assert.equal(headOf(repoRoot), headBefore);
     assert.equal(isWorkingTreeClean(repoRoot), true, 'refused before anything was staged');
   } finally {
@@ -535,7 +541,39 @@ test('a merge into a target whose slot a REAL other process holds is refused nam
   }
 });
 
+// The held-lock proof cannot distinguish driver/open failure from contention.
+// Exercise a real failed open through native Land, without a mocked lock port.
+test('an unavailable merge slot names its I/O cause and is never a retryable lock-held error', async () => {
+  const repoRoot = initRepo();
+  makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'produced.txt', 'ok\n');
+  const slot = path.join(repoRoot, '.fgos', 'locks', `merge-slot--${encodeURIComponent('refs/heads/main')}.lock`);
+  fs.mkdirSync(slot, { recursive: true });
+  const headBefore = headOf(repoRoot);
+  await assert.rejects(
+    () => landItem(repoRoot, makeItem({ verify: 'true' }), { lockWaitMs: 5 }),
+    (err) => {
+      assert.ok(err instanceof MergeError);
+      assert.equal(err.code, 'lock-unavailable');
+      assert.equal(err.retryable, false);
+      assert.match(err.reason, /lock-unavailable: lock=merge-slot, reason=io-error, detail=/);
+      assert.match(err.message, /reason=io-error/);
+      return true;
+    },
+  );
+  assert.equal(headOf(repoRoot), headBefore);
+  assert.equal(isWorkingTreeClean(repoRoot), true);
+});
+
 test('a REAL other process holding the main checkout mutex refuses the merge at once without a wait budget, and nothing was staged', async () => {
+  // The no-wait precheck below cannot exercise the raw scope-error text route.
+  const cause = 'lock-busy: lock=main-checkout, waited_ms=5, pid=456 verb=node fgos.mjs land --pid=123';
+  const mapped = toMergeLockError(new Error(cause), { branch: 'fgw/demo-item', targetRef: 'main' });
+  assert.ok(mapped instanceof MergeError);
+  assert.equal(mapped.code, 'lock-held');
+  assert.equal(mapped.retryable, true);
+  assert.equal(mapped.lock, 'main-checkout');
+  assert.deepEqual(mapped.holders, [456], 'verb arguments are not holder records');
+  assert.match(mapped.message, /lock-busy: lock=main-checkout/);
   const repoRoot = initRepo();
   makeBranchWithCommit(repoRoot, 'fgw/demo-item', 'produced.txt', 'ok\n');
   const holder = await holdLockInChild('main-checkout', { fgosDir: path.join(repoRoot, '.fgos') });

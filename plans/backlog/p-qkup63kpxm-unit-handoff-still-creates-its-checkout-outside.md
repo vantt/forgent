@@ -1,7 +1,7 @@
 ---
 id: p-qkup63kpxm
 title: Unit handoff still creates its checkout outside the checkout door (execution, priority medium; found by the worktree door plan 2026-11-18)
-status: proposed
+status: done
 priority: P2
 area: execution
 created: 2026-11-18
@@ -18,3 +18,5 @@ Unit handoff creates through `fgos-checkout`; the debt entry and the dead helper
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

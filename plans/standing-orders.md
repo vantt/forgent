@@ -1,0 +1,92 @@
+# Standing owner orders (portfolio)
+
+Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
+
+## 2026-11-30 (evening): order of all work D4, with Step 1b before lanes 2A and 2B
+
+Owner order, given in the shaper chat of discussion `ds-mqxkeqf44j` (landed d5a3f271ed) and recorded here by the secretary at the owner's choice. It amends D4 and extends the 11:20 order. The discussion's own hand-off section holds the rest (tier scans, `cleanup-list.md`, D5).
+
+**Step 1b runs before lane 2A (component-authority) and lane 2B (git recovers a dead writer), as soon as a lane is free:**
+
+1. **Rotate heads onto a new release**, so landed fixes reach the heads that are running.
+2. **One login per head.** A token renewal never logs out another head (`p-5i2avek4we`).
+3. **Machine capacity.** One gate per machine (`q-tsonah3u7m`, answered A), a shared Rust build directory, gate checkouts reaped (discussion `ds-e6j4mqobei` is merged into `ds-sk6z2kthec`).
+4. **The request socket keeps every flag** (`--sync`, `--override`) (`p-hrdctochba`, merged with `p-v5on3imj3d`).
+5. **A logged-out or finished head never blocks its replacement.** The supervisor ends after one wake, and liveness and rotate treat an expired-login head as not live (`p-7ug5z2ekpr`, owner order 2026-12-01 08:40, P1 with `p-5i2avek4we`).
+6. **A freed lane opens the next step's planner by itself.** On a plan-done or lane-free event the supervisor reads the newest standing order and starts the planner for the next unplanned step, at most two lanes, with no human push (`p-x27xexadzk`, owner order 2026-12-01 09:35, P1).
+
+Step 3 of D4 keeps: provider fallback, and land judges only the candidate tree.
+
+**Why.** Supervisor help tally on 2026-11-30 (`.fgos/runtime/tmp/supervisor-help-tally.tsv`): after plan 0840 was done the write-door asks stopped, and the remaining asks are login, disk and socket flags.
+
+**Order after the three running plans:** 1b, then lanes 2A and 2B (at most two at once), then step 3, then tiers bottom-up. No new plan is opened by this order itself; a planner writes the plan for each item when its lane comes.
+
+## 2026-11-30 11:20: no new plans; finish the running ones, two at a time
+
+Owner order, given in the secretary's chat.
+
+1. **Open no new plan and admit no draft plan** until the running plans below are done. Infrastructure that keeps blocking (land, widen, merge-slot, write doors) makes every added lane slower, so more lanes is not faster.
+2. **At most 2 plans run at once.** First `261130-0840-confined-heads-use-write-doors`, and beside it `261127-1003-h2-step2-core-write-door` (one phase left, different files). Then, one at a time and in this order: `261117-0833-standardize-invocation-and-account-config`, `261129-0719-stop-wake-never-fire`, `261130-0940-any-agent-row-and-planner-claim`. A later plan starts only when an earlier one is done, or when the supervisor confirms it shares no file or door with the one running.
+3. **Done means landed, checked live, and nothing half-done left on main.**
+4. **A plan marked `running` with no live lead is set to `draft`** so the running count is true. This includes `261018-0914`, `261020-1757`, `261020-2014`, `261023-1649`, `261106-1216`, `261114-2051`. The program board `261017-1313` is a board, not a plan; the supervisor judges it.
+
+## 2026-11-30: there is no owner hold on any plan, discussion or backlog row
+
+The owner confirmed that no "owner hold" exists. An earlier secretary report (261128-1630, section Wait) wrongly listed one (component authority and its nine rows, plans 261125-1125, 261125-2137, 261124-1026, 261124-1853, 261127-1247) and the supervisor relied on it. That list is void: those plans take their normal place in the order (November first, 261130-0840 first of all). From now on a plan or row is held only when the owner's own order says so in this file, with its date.
+
+## 2026-11-30 11:01: lead:SUPERVISOR helps only on incidents; 0840 first; one human ask per plan
+
+Relayed by lead:SUPERVISOR from the owner.
+
+1. **Plan `261130-0840-confined-heads-use-write-doors` stays first in the queue until it is `done`.** It removes most of the work heads now push to lead:SUPERVISOR (land, widen, merge-slot). Nothing else may be admitted ahead of it or take its lane or its files.
+2. **Human-only work is one ask per plan.** Anything only the owner can do (`fgos run --override`, `fgos config ... --global`, logging an account in) is gathered into ONE request for the plan, with every exact argv listed in order, never asked step by step. A lead or head states the whole list in one owner question; the secretary relays it as one batch.
+3. **lead:SUPERVISOR helps only on incidents.** Routine work of a head belongs to that head. A head that needs a routine step it cannot do goes to the rule above or to a backlog row, not to lead:SUPERVISOR.
+
+**Measure.** lead:SUPERVISOR counts how often it is asked in `.fgos/runtime/tmp/supervisor-help-tally.tsv` (2026-11-30: 12 asks, 8 of them caused by a missing write door) to compare before and after 0840.
+
+## 2026-11-30 10:05: finish November first, then go back
+
+**Order.** Finish every plan, discussion and backlog row that arose in November 2026 before returning to work that arose in October 2026 or earlier. Origin month is read from the plan directory prefix (`2611`), and from `created` for discussions and backlog rows.
+
+**Allowed exceptions.** A pre-November item that is already running, or that blocks or is a prerequisite of a November item, may continue; say so in the event or the plan note when you rely on this.
+
+**How it is enforced today.** The admission order (`order` in `packages/supervision/rust/src/portfolio.rs`) ranks by priority, then `created` ascending, so at one priority an October plan is admitted before a November one. Until the code ranks by origin month, the order is carried by priority: every pre-November proposed backlog row that was P2 was lowered to P3 on 2026-11-30. Pre-November draft and ready plans (11 at P1 or P2 and `261030-1029-harden-gate-door-two-levels`) could NOT be lowered: the land gate refuses any edit to a plan without the `contract: plan-v1` marker (p-eldzmhlkl5). Until that gate or the admission order is fixed (p-24daj7rjgg), the supervisor must not admit a pre-November plan ahead of a November one, whatever its priority. Plans and rows with no priority already rank last. Running plans were left alone.
+
+**To undo or restore.** The original priority of each lowered item is in the table below; put it back when this order is lifted.
+
+**Follow-up rows.** p-jfa2jsuhil (put this order into the always-loaded product priority rule so every session reads it at start), p-24daj7rjgg (admission order ranks by origin month before priority/created).
+
+| Kind | Item | Original priority |
+|---|---|---|
+| backlog | backlog/p-09351985-t-ch-core-verb-logic-th-nh-lib-g-i-c-c-l-p-cli.md | P2 |
+| backlog | backlog/p-1837c4c7-a-pi-backed-run-keeps-no-transcript-so-a.md | P2 |
+| backlog | backlog/p-26c4a4fd-pick-bin-fgos-mjs-case-pick-d-ng-1248-1303-t-o.md | P2 |
+| backlog | backlog/p-3c9e7a15-every-third-party-dependency-gets-an-upgrade.md | P2 |
+| backlog | backlog/p-3u7ntmlhyz-a-case-of-a-conductor-driven-workflow-cannot-be.md | P2 |
+| backlog | backlog/p-4b7dd2ed-fgos-coding-exploring-skill-md-i-commit-context.md | P2 |
+| backlog | backlog/p-4bkfiw7d3j-after-a-clean-launch-the-agent-in-a-herdr-pane.md | P2 |
+| backlog | backlog/p-4c81ca74-fgos-plan-s-split-work-judgment.md | P2 |
+| backlog | backlog/p-51f4eb7e-b-version-token-cho-ctr006-routing-handoff.md | P2 |
+| backlog | backlog/p-58f890f3-case-a-phi-n-t-ng-t-c-fgos-pick-enterworktree.md | P2 |
+| backlog | backlog/p-5d2e1c9a-18-tests-fail-on-a-clean-main-on-a-machine.md | P2 |
+| backlog | backlog/p-68be2ae3-fgos-doctor-fix-is-all-or-nothing-and-can.md | P2 |
+| backlog | backlog/p-73d99989-nghi-m-tr-ng-r-i-ro-m-t-d-li-u-th-t.md | P2 |
+| backlog | backlog/p-7e41b0d3-the-gateway-s-own-dependency-tree-carries-7.md | P2 |
+| backlog | backlog/p-7eb9e65b-fgos-and-agentkit-ak-overwrite-each-other-s.md | P2 |
+| backlog | backlog/p-7lbid77g4g-fgctl-init-cannot-activate-a-fresh-clone-of-a.md | P2 |
+| backlog | backlog/p-810b034e-t-ng-n-u-ra-l-c-i-u-tra-p-4c81ca74-2026-07-28.md | P2 |
+| backlog | backlog/p-99951b9e-yaml-document-and-config-foundation-components.md | P2 |
+| backlog | backlog/p-af05e742-fgos-discover-s-context-discovery-judgment.md | P2 |
+| backlog | backlog/p-b91d487a-mergerunneritem-src-runner-merge-mjs-293-322-kh.md | P2 |
+| backlog | backlog/p-cf1280a6-a-codex-council-seat-in-a-worktree-without.md | P2 |
+| backlog | backlog/p-d2dc4f2e-an-agent-seat-started-through-herdr-sometimes.md | P2 |
+| backlog | backlog/p-djznnfrbbe-a-milestone-can-be-accepted-by-an-evaluator.md | P2 |
+| backlog | backlog/p-e6425aa9-5-follow-up-t-t-n-l-c-ng-track-dispatch-engine.md | P2 |
+| backlog | backlog/p-fimvrao5qk-a-confined-session-is-recognised-only-by-an.md | P2 |
+| backlog | backlog/p-hxpt42sf2w-migrate-quiesce-counts-any-process-whose.md | P2 |
+| backlog | backlog/p-lwdpukgwhd-the-owner-s-chosen-assessor-seat-option-a-one.md | P2 |
+| backlog | backlog/p-nykfevjxqf-event-payloads-are-not-masked-for-declared.md | P2 |
+| backlog | backlog/p-shtdt7wpfh-the-closed-guard-catalog-has-no-primitive-for-a.md | P2 |
+| backlog | backlog/p-tqbcrown4m-consent-for-a-milestone-has-no-defined-writer.md | P2 |
+| backlog | backlog/p-uz3hc7gz37-the-coding-workflow-lets-a-plan-be-called.md | P2 |
+| backlog | backlog/p-xtwobjzl2i-a-pass-on-one-tree-can-vouch-for-another.md | P2 |

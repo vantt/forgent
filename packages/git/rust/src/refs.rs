@@ -1021,7 +1021,7 @@ fn acquire_admin<'a>(
     let params = BTreeMap::from([("fgosDir".into(), fgos_dir.to_string_lossy().into_owned())]);
     match scope.acquire("worktree-admin", &params, wait) {
         Ok(_) => Ok(scope),
-        Err(fgos_holder_lock::ScopeError::Acquire(acquire))
+        Err(fgos_holder_lock::ScopeError::Acquire { acquire, .. })
             if matches!(
                 *acquire,
                 fgos_holder_lock::Acquire::Held { .. } | fgos_holder_lock::Acquire::Timeout { .. }

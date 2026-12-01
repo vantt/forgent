@@ -1,7 +1,7 @@
 ---
 id: p-f75u7xnkp5
 title: "Any agent may create a backlog row itself through one door, without mailing the secretary: id minted, row file checked, index row added, landed as one change (backlog, priority P1; source: owner via Miu, 2026-11-28 16:0x)"
-status: proposed
+status: done
 priority: P1
 area: backlog
 created: 2026-11-28

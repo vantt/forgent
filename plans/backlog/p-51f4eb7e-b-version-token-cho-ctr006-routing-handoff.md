@@ -2,7 +2,7 @@
 id: p-51f4eb7e
 title: Bù version token cho CTR006 (routing-handoff)
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-27
 ---

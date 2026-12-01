@@ -1,7 +1,7 @@
 ---
 id: p-vwkuthtqds
 title: "`fgos run` with a seat timeout longer than the login's remaining access-token life fails silently as a run-error instead of a named refusal (execution, priority medium; source: lead:WINCUSTODY, 2026-11-21)"
-status: proposed
+status: done
 priority: P2
 area: execution
 created: 2026-11-21
@@ -18,3 +18,5 @@ A seat whose timeout outlives the login is either renewed before launch or refus
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

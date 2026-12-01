@@ -41,11 +41,20 @@ pub(crate) fn executors_of(runner: &Value) -> Option<&Map<String, Value>> {
     present(runner, "executors").and_then(Value::as_object)
 }
 
-/// The command of the legacy default executor.
-fn default_command_of(runner: &Value) -> Option<&str> {
-    runner
-        .get("executor")
-        .and_then(|default| str_of(default, "command"))
+/// The command of the legacy default executor, as its mounted invocation carries it.
+fn default_command_of(runner: &Value) -> Option<String> {
+    default_invocation(runner)?
+        .get("command")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+/// The command of a default executor object, as its mounted invocation carries it.
+fn default_command_named(default: &Value) -> Option<String> {
+    invocation_of_default(default)?
+        .get("command")
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 /// A path separator: `/`, and `\` too on Windows (Node's `path.basename` follows the platform).
@@ -63,14 +72,11 @@ pub(crate) fn basename(command: &str) -> &str {
 }
 
 /// The command an invocation runs: its own, else the executor's, else the runner's default executor.
-pub(crate) fn command_of<'a>(
-    runner: &'a Value,
-    entry: &'a Value,
-    invocation: &'a Value,
-) -> Option<&'a str> {
+pub(crate) fn command_of(runner: &Value, entry: &Value, invocation: &Value) -> Option<String> {
     present(invocation, "command")
         .or_else(|| present(entry, "command"))
         .and_then(Value::as_str)
+        .map(str::to_string)
         .or_else(|| default_command_of(runner))
 }
 
@@ -158,15 +164,54 @@ impl std::error::Error for ModelError {}
 
 // ---- the default executor --------------------------------------------------------------------------------
 
-/// Layers the legacy default `runner.executor` (`{ command, args }`) onto the executor registry. The default
-/// fills `claude` and the entry named by its command. When it runs the same program as an entry (its command's
-/// basename equals the executor id) that entry keeps its invocations, supports and the rest, and only the
-/// default's keys replace its own; for another program the default replaces the entry. `decide` applies this to
-/// the config it reads; `explain` does not.
+/// The keys of the default `runner.executor` that are a launch, not a fact about the executor: they become the
+/// mounted invocation's and never land on an entry.
+const LAUNCH_KEYS: [&str; 4] = ["command", "args", "adapter", "env"];
+
+/// The default `runner.executor` (`{ command, args, adapter?, env? }`) as the one cli invocation every reader takes
+/// it through: `{ id: "<program>-cli", via: "cli", command, args, adapter?, env? }`. The id is `default-cli` when the
+/// default names no command. `None` when the runner sets no default executor. The file shape of the default does
+/// not change; this is the only place its launch keys are read.
+pub fn default_invocation(runner: &Value) -> Option<Value> {
+    present(runner, "executor").and_then(invocation_of_default)
+}
+
+/// [`default_invocation`] of a default executor object already in hand.
+fn invocation_of_default(default: &Value) -> Option<Value> {
+    if !default.is_object() {
+        return None;
+    }
+    let id = truthy_str(default, "command").map_or("default-cli".to_string(), |command| {
+        format!("{}-cli", basename(command))
+    });
+    let mut invocation = Map::new();
+    invocation.insert("id".into(), json!(id));
+    invocation.insert("via".into(), json!("cli"));
+    for key in LAUNCH_KEYS {
+        if let Some(value) = present(default, key) {
+            invocation.insert(key.to_string(), value.clone());
+        }
+    }
+    Some(Value::Object(invocation))
+}
+
+/// Mounts the legacy default `runner.executor` onto the executor registry as one invocation (see
+/// [`default_invocation`]) in the `invocations` of the entries it fills: `claude` and the entry named by its
+/// command. When it runs the same program as an entry (its command's basename equals the executor id) that entry
+/// keeps its own invocations, supports and the rest; an own invocation is never replaced. The mount goes first
+/// only when the entry has no cli invocation of its own, so the default is what a run takes; when the entry has
+/// one, the mount goes last (and is skipped when an own invocation already has its id), so the entry's own
+/// `<program>-cli` keeps its launch, `credentialStore`, `confinement` and `env`. For another program the entry is
+/// just the mounted invocation. Every other key of the default (`providerModel`, `allowCrossProvider`, `kind`,
+/// `provider`, `confinement`, anything that is not a launch key) is the entry's own and lands on each entry it
+/// fills, overriding: a default that declares a provider binds the entry it mounted into to that provider. No
+/// entry carries `command`, `args`, `adapter` or `env`. `decide` applies this to the config it reads; `explain`
+/// does not.
 pub fn with_default_executor(runner: &Value) -> Value {
     let mut config = runner.clone();
-    let (Some(default), Some(section)) = (
-        present(runner, "executor").filter(|d| d.is_object()),
+    let (Some(default), Some(invocation), Some(section)) = (
+        present(runner, "executor").filter(|default| default.is_object()),
+        default_invocation(runner),
         config.as_object_mut(),
     ) else {
         return config;
@@ -176,31 +221,45 @@ pub fn with_default_executor(runner: &Value) -> Value {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let command = truthy_str(default, "command");
+    let command = invocation
+        .get("command")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty());
     let program = command.map(basename);
     let mut ids = vec!["claude"];
     if let Some(command) = command.filter(|command| *command != "claude") {
         ids.push(command);
     }
     for id in ids {
-        let mut entry = Map::new();
-        if program == Some(id) {
-            entry = executors
+        let mut entry = if program == Some(id) {
+            executors
                 .get(id)
                 .and_then(Value::as_object)
                 .cloned()
-                .unwrap_or_default();
+                .unwrap_or_default()
+        } else {
+            Map::new()
+        };
+        let mounted_id = str_of(&invocation, "id");
+        let mut invocations = array_of(&Value::Object(entry.clone()), "invocations").to_vec();
+        if !invocations
+            .iter()
+            .any(|inv| str_of(inv, "id") == mounted_id)
+        {
+            if first_cli_invocation(&Value::Object(entry.clone())).is_some() {
+                invocations.push(invocation.clone());
+            } else {
+                invocations.insert(0, invocation.clone());
+            }
         }
-        entry.extend(
-            default
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(|(key, value)| (key.clone(), value.clone())),
-        );
+        entry.insert("invocations".into(), Value::Array(invocations));
+        for (key, value) in default.as_object().into_iter().flatten() {
+            if key != "invocations" && !LAUNCH_KEYS.contains(&key.as_str()) {
+                entry.insert(key.clone(), value.clone());
+            }
+        }
         executors.insert(id.to_string(), Value::Object(entry));
     }
-    section.insert("executor".into(), default.clone());
     section.insert("executors".into(), Value::Object(executors));
     config
 }
@@ -270,8 +329,9 @@ pub fn family_of(source: FamilySource<'_>, command: Option<&str>) -> String {
 pub(crate) fn executor_family(runner: &Value, id: &str) -> String {
     let entry = executors_of(runner).and_then(|executors| executors.get(id));
     let Some(entry) = entry else {
-        return family_of(FamilySource::None, default_command_of(runner));
+        return family_of(FamilySource::None, default_command_of(runner).as_deref());
     };
+    let default_command = default_command_of(runner);
     let cli = first_cli_invocation(entry);
     let own_command = cli
         .and_then(|inv| truthy_str(inv, "command").or_else(|| truthy_str(inv, "adapter")))
@@ -284,7 +344,7 @@ pub(crate) fn executor_family(runner: &Value, id: &str) -> String {
             if own_command.is_some() {
                 None
             } else {
-                default_command_of(runner)
+                default_command.as_deref()
             }
         });
     family_of(FamilySource::Entry(entry), command)
@@ -328,9 +388,9 @@ pub fn lookup_executor<'a>(runner: &'a Value, executor_id: Option<&str>) -> Look
     let default = present(runner, "executor");
     if let Some(default) = default {
         if executor_id.is_none_or(str::is_empty) {
-            let command = str_of(default, "command").unwrap_or("executor");
+            let command = default_command_named(default).unwrap_or_else(|| "executor".to_string());
             return Lookup {
-                executor_id: Some(command.to_string()),
+                executor_id: Some(command),
                 executor: Some(default),
                 configured: true,
                 binding_source: Some("default"),
@@ -769,7 +829,7 @@ pub(crate) fn missing_clis(
     } else {
         declared
     };
-    let mut commands: Vec<&str> = Vec::new();
+    let mut commands: Vec<String> = Vec::new();
     for command in invocations
         .iter()
         .filter_map(|inv| command_of(runner, entry, inv))
@@ -784,7 +844,7 @@ pub(crate) fn missing_clis(
     }
     let mut names: Vec<String> = Vec::new();
     for command in commands {
-        let name = basename(command).to_string();
+        let name = basename(&command).to_string();
         if !names.contains(&name) {
             names.push(name);
         }
@@ -876,10 +936,8 @@ pub struct LaunchFacts {
 /// runs, the transport is `herdr` for a herdr-spawn invocation, and `-bwrap` is there exactly when bwrap confines it.
 /// Any other id is a named form, there for a pin.
 fn is_generic_form(runner: &Value, entry: &Value, invocation: &Value) -> bool {
-    let (Some(id), Some(command)) = (
-        truthy_str(invocation, "id"),
-        command_of(runner, entry, invocation),
-    ) else {
+    let command = command_of(runner, entry, invocation);
+    let (Some(id), Some(command)) = (truthy_str(invocation, "id"), command.as_deref()) else {
         return false;
     };
     let transport = if str_of(invocation, "adapter") == Some("herdr-spawn") {
@@ -964,7 +1022,7 @@ fn executor_facts(
                 cli: credential_store_of(inv)
                     .and_then(|store| truthy_str(store, "use"))
                     .map(str::to_string),
-                efforts: render(command_of(runner, entry, inv)),
+                efforts: render(command_of(runner, entry, inv).as_deref()),
                 carries_posture: at_launch
                     || resolve_posture_invocation(
                         runner,
@@ -1007,7 +1065,7 @@ fn executor_facts(
         invocations.push(InvocationFacts {
             id: "command".into(),
             cli: None,
-            efforts: render(command_of(runner, entry, &NULL)),
+            efforts: render(command_of(runner, entry, &NULL).as_deref()),
             carries_posture: true,
         });
         default_invocation = Some("command".into());

@@ -9,7 +9,7 @@ properties:
     x-fgos-scope: both
     x-fgos-sensitivity: command
     x-fgos-absent: detected
-    description: "The default executor a run spawns when no capability names one; detected from PATH when the project names none."
+    description: "The default executor a run spawns when no capability names one; detected from PATH when the project names none. At run time it is mounted into the executor registry as one cli invocation, <program>-cli, in the invocations of the claude entry and of the entry named by its command: first when that entry has no cli invocation of its own, last when it has one, and skipped when an own invocation already has its id; no entry field carries launch data."
     type: object
     properties:
       command:
@@ -709,6 +709,13 @@ $defs:
             description: "Folder of the private home where the CLI writes its session, relative and without parent steps. Execution copies it into the run directory before it removes the home; without it no transcript is kept. Check where a CLI writes with `fgos dispatch probe-session <executorId>`."
             type: string
             pattern: "\\S"
+          resumeArgs:
+            description: "Argv tokens a woken head's launch appends to resume its kept transcript, with one `{sessionId}` placeholder for the CLI session id. Absent: the CLI never resumes and a wake starts fresh with the handoff."
+            type: array
+            items:
+              type: string
+              pattern: "\\S"
+            minItems: 1
         required: [use, homeEnv]
       interactiveMode:
         $ref: "#/$defs/interactiveMode"

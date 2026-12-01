@@ -18,6 +18,9 @@ use crate::rule::RuleFile;
 use crate::set::EffectiveSet;
 use crate::when_keys::ValueSource;
 
+/// The rule profile whose `audit.implicit.min` is the one threshold the rule check and the backlog row search use.
+pub const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
+
 /// How long the first index build may take before the store gives up.
 const BUILD_WAIT: Duration = Duration::from_secs(120);
 
@@ -315,15 +318,18 @@ impl RuleIndex {
         })
     }
 
-    /// The rules nearest in meaning to the unit at `source`, best first, with their cosine scores, as rule ids mapped
-    /// from pkm's tree paths through `corpus`. The unit is asked by its note, not by its text: a text query is
-    /// rescored by the language pack (the best hit comes back as 1.0 and the worst as 0.0), while a note query keeps
-    /// the cosine the profile's threshold was measured in. Needs the index opened with search; waits for the meaning
+    /// The documents nearest in meaning to the one at `source`, best first, with their cosine scores, as ids mapped
+    /// from pkm's tree paths through `corpus`, a list of `(id, tree path)` pairs (rule units, or backlog rows). The
+    /// unit is asked by its note, not by its text: a text query is rescored by the language pack (the best hit comes
+    /// back as 1.0 and the worst as 0.0), while a note query keeps the cosine the profile's threshold was measured in.
+    /// pkm cuts its hits to `limit` before `corpus` filters them, so a caller whose index holds documents outside
+    /// `corpus` passes a limit that covers the whole index. Needs the index opened with search; waits for the meaning
     /// index to be ready.
     pub fn nearest(
         &self,
         source: &str,
-        corpus: &[RuleFile],
+        corpus: &[(String, String)],
+        limit: u64,
     ) -> Result<Vec<NearestHit>, SearchUnavailable> {
         let unavailable = |why: String| SearchUnavailable(why);
         let search = self
@@ -356,7 +362,7 @@ impl RuleIndex {
         }
         let mut args = Map::new();
         args.insert("path".into(), json!(source));
-        args.insert("limit".into(), json!(NEAREST_LIMIT));
+        args.insert("limit".into(), json!(limit));
         let reply = self
             .session
             .query("search", args)
@@ -366,7 +372,7 @@ impl RuleIndex {
         }
         let by_path: BTreeMap<&str, &str> = corpus
             .iter()
-            .map(|f| (f.source.as_str(), f.unit.id.as_str()))
+            .map(|(id, path)| (path.as_str(), id.as_str()))
             .collect();
         let items = reply
             .get("items")
@@ -525,7 +531,10 @@ pub fn check_repository(
             threshold,
             &IndexedRules {
                 index: &index,
-                corpus: &corpus,
+                corpus: corpus
+                    .iter()
+                    .map(|f| (f.unit.id.clone(), f.source.clone()))
+                    .collect(),
             },
         );
         refusals.extend(found.refusals);
@@ -544,12 +553,13 @@ pub fn check_repository(
 /// The nearest-rule port over the pkm search of one index.
 struct IndexedRules<'a> {
     index: &'a RuleIndex,
-    corpus: &'a [RuleFile],
+    corpus: Vec<(String, String)>,
 }
 
 impl NearestRules for IndexedRules<'_> {
     fn nearest(&self, unit: &RuleFile) -> Result<Vec<NearestHit>, SearchUnavailable> {
-        self.index.nearest(&unit.source, self.corpus)
+        self.index
+            .nearest(&unit.source, &self.corpus, NEAREST_LIMIT)
     }
 }
 
@@ -565,4 +575,105 @@ pub fn compile_repository(
         return Err(checked.refusals);
     }
     check::compile(&checked.corpus, &checked.in_force, owners, live)
+}
+
+/// Where the backlog-row search keeps its views. The rule index declares only the three rule roots, so it cannot see
+/// `plans/backlog/`; the rows get their own index through the same `open`, in a folder of their own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowSearchPaths {
+    /// The project root: `plans/backlog/` is read under it.
+    pub repo_root: PathBuf,
+    /// The rule profile; its `audit.implicit.min` is the one threshold both searches use.
+    pub rule_profile: PathBuf,
+    /// A folder that is the rows' own: the generated profile and pack, the graph index and the search index.
+    pub dir: PathBuf,
+    pub model_dir: PathBuf,
+    pub embedder: EmbedderChoice,
+}
+
+const ROW_PROFILE: &str = "profile.yaml";
+const ROW_PACK: &str = "backlog.yaml";
+
+const ROW_PACK_TEXT: &str = "backlog:
+  description: Backlog rows of the portfolio.
+  node_types:
+    row:
+      description: One backlog row.
+      fields:
+        id: {type: text}
+        title: {type: text}
+        status: {type: text}
+";
+
+/// The refusal threshold and the advise floor of the near-duplicate search, from the values the rule check reads:
+/// the pack profile's `audit.implicit.min`, and [`check::ADVISORY_MIN`].
+pub fn row_thresholds(rule_profile: &Path) -> Result<(f32, f32), StoreError> {
+    Ok((refuse_threshold(rule_profile)?, check::ADVISORY_MIN))
+}
+
+/// Writes `text` to a temp file beside `path` and renames it over, so a reader never sees a half-written file.
+fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(format!(".{}.tmp", std::process::id()));
+    let temp = PathBuf::from(temp);
+    let written = fs::write(&temp, text).and_then(|()| fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
+fn write_row_profile(paths: &RowSearchPaths, refuse_min: f32) -> Result<PathBuf, StoreError> {
+    fs::create_dir_all(&paths.dir)
+        .map_err(|e| StoreError(format!("{}: cannot be created: {e}", paths.dir.display())))?;
+    let profile = format!(
+        "profile: backlog-rows
+format: 1
+vault:
+  packs: [backlog]
+  pack_files: [{ROW_PACK}]
+  writes: proposals
+  include: [\"plans/backlog/**\"]
+  types:
+    - {{path: \"plans/backlog/**\", type: row}}
+audit:
+  implicit: {{min: {refuse_min}}}
+"
+    );
+    for (name, text) in [(ROW_PACK, ROW_PACK_TEXT), (ROW_PROFILE, profile.as_str())] {
+        let path = paths.dir.join(name);
+        if fs::read_to_string(&path).ok().as_deref() != Some(text) {
+            write_replacing(&path, text)
+                .map_err(|e| StoreError(format!("{}: cannot be written: {e}", path.display())))?;
+        }
+    }
+    Ok(paths.dir.join(ROW_PROFILE))
+}
+
+/// The open backlog rows nearest in meaning to the candidate row, best first, with their cosine scores.
+///
+/// `candidate_path` is the candidate's repository path, written at its final place before the call: it is asked by its
+/// note, never by text (a text query is rescored and the thresholds would not mean the same). `open_rows` are the
+/// `(id, repository path)` of the rows whose status is not `done` or `dropped`; a closed row, and the candidate itself,
+/// are never returned because they are not listed. A search that cannot run is [`SearchUnavailable`] with its reason.
+pub fn nearest_rows(
+    paths: &RowSearchPaths,
+    candidate_path: &str,
+    open_rows: &[(String, String)],
+) -> Result<Vec<NearestHit>, SearchUnavailable> {
+    let unavailable = |e: StoreError| SearchUnavailable(e.to_string());
+    let refuse_min = refuse_threshold(&paths.rule_profile).map_err(unavailable)?;
+    let store = StorePaths {
+        repo_root: paths.repo_root.clone(),
+        graph_db: paths.dir.join("rows.db"),
+        profile: write_row_profile(paths, refuse_min).map_err(unavailable)?,
+        search: SearchPaths {
+            db: paths.dir.join("rows-search.db"),
+            model_dir: paths.model_dir.clone(),
+            embedder: paths.embedder,
+        },
+    };
+    let index = RuleIndex::open(&store, true).map_err(unavailable)?;
+    // Closed rows are indexed too and are not in `open_rows`: ask for every hit so they cannot crowd an open row out.
+    index.nearest(candidate_path, open_rows, NO_LIMIT as u64)
 }

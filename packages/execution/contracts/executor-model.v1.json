@@ -10,40 +10,58 @@
    "expect": {"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}}
   },
   {
-   "name": "defaultExecutor: a default whose command is another program replaces the claude entry and adds its own",
+   "name": "defaultExecutor: a default whose command is another program mounts as the only invocation of the claude entry and of its own, with no launch key on either",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"codex","args":["exec","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
-   "expect": {"executor":{"command":"codex","args":["exec","{prompt}"]},"executors":{"claude":{"command":"codex","args":["exec","{prompt}"]},"codex":{"command":"codex","args":["exec","{prompt}"]}}}
+   "expect": {"executor":{"command":"codex","args":["exec","{prompt}"]},"executors":{"claude":{"invocations":[{"id":"codex-cli","via":"cli","command":"codex","args":["exec","{prompt}"]}]},"codex":{"invocations":[{"id":"codex-cli","via":"cli","command":"codex","args":["exec","{prompt}"]}]}}}
   },
   {
-   "name": "defaultExecutor: a default naming the registered program keeps that entry, command and args come from the default",
+   "name": "defaultExecutor: a default naming the registered program leaves the entry's own invocation of the same id as it is, skips the mount, and the entry keeps its other keys",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"claude","args":["-p","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
-   "expect": {"executor":{"command":"claude","args":["-p","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}],"command":"claude","args":["-p","{prompt}"]}}}
+   "expect": {"executor":{"command":"claude","args":["-p","{prompt}"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}}
   },
   {
-   "name": "defaultExecutor: a default with no command fills only claude and keeps no invocations",
+   "name": "defaultExecutor: a default with no command mounts as default-cli on claude alone",
    "fact": "defaultExecutor",
    "runner": {"executor":{"args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]},"other":{"kind":"agent","providerModel":"openai"}}},
-   "expect": {"executor":{"args":["-p"]},"executors":{"claude":{"args":["-p"]},"other":{"kind":"agent","providerModel":"openai"}}}
+   "expect": {"executor":{"args":["-p"]},"executors":{"claude":{"invocations":[{"id":"default-cli","via":"cli","args":["-p"]}]},"other":{"kind":"agent","providerModel":"openai"}}}
   },
   {
-   "name": "defaultExecutor: a default with no registry builds one",
+   "name": "defaultExecutor: a default with no registry builds one holding the mounted invocation",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"pi","args":["-p"]}},
-   "expect": {"executor":{"command":"pi","args":["-p"]},"executors":{"claude":{"command":"pi","args":["-p"]},"pi":{"command":"pi","args":["-p"]}}}
+   "expect": {"executor":{"command":"pi","args":["-p"]},"executors":{"claude":{"invocations":[{"id":"pi-cli","via":"cli","command":"pi","args":["-p"]}]},"pi":{"invocations":[{"id":"pi-cli","via":"cli","command":"pi","args":["-p"]}]}}}
   },
   {
-   "name": "defaultExecutor: a default command given as a path matches its entry by program name",
+   "name": "defaultExecutor: a default command given as a path matches its entry by program name, keeps the entry's own claude-cli and mounts as <program>-cli on the path-named entry",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"/usr/local/bin/claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
-   "expect": {"executor":{"command":"/usr/local/bin/claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}],"command":"/usr/local/bin/claude","args":["-p"]},"/usr/local/bin/claude":{"command":"/usr/local/bin/claude","args":["-p"]}}}
+   "expect": {"executor":{"command":"/usr/local/bin/claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]},"/usr/local/bin/claude":{"invocations":[{"id":"claude-cli","via":"cli","command":"/usr/local/bin/claude","args":["-p"]}]}}}
   },
   {
-   "name": "defaultExecutor: a default naming another registered program keeps that entry and gives claude the default alone",
+   "name": "defaultExecutor: a default naming another registered program is skipped on that entry, which has its own codex-cli, and is claude's only invocation",
    "fact": "defaultExecutor",
    "runner": {"executor":{"command":"codex","args":["exec"]},"executors":{"codex":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli","via":"cli","command":"codex"}]}}},
-   "expect": {"executor":{"command":"codex","args":["exec"]},"executors":{"codex":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli","via":"cli","command":"codex"}],"command":"codex","args":["exec"]},"claude":{"command":"codex","args":["exec"]}}}
+   "expect": {"executor":{"command":"codex","args":["exec"]},"executors":{"codex":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli","via":"cli","command":"codex"}]},"claude":{"invocations":[{"id":"codex-cli","via":"cli","command":"codex","args":["exec"]}]}}}
+  },
+  {
+   "name": "defaultExecutor: a default's adapter and env ride on the mounted invocation, appended after the entry's own cli invocation, and no entry key carries them",
+   "fact": "defaultExecutor",
+   "runner": {"executor":{"command":"claude","args":["-p"],"adapter":"cli-spawn","env":{"ANTHROPIC_BASE_URL":"https://example.test"}},"executors":{"claude":{"kind":"agent","invocations":[{"id":"claude-herdr","via":"cli","adapter":"herdr-spawn","command":"claude","args":["-p"]}]}}},
+   "expect": {"executor":{"command":"claude","args":["-p"],"adapter":"cli-spawn","env":{"ANTHROPIC_BASE_URL":"https://example.test"}},"executors":{"claude":{"kind":"agent","invocations":[{"id":"claude-herdr","via":"cli","adapter":"herdr-spawn","command":"claude","args":["-p"]},{"id":"claude-cli","via":"cli","command":"claude","args":["-p"],"adapter":"cli-spawn","env":{"ANTHROPIC_BASE_URL":"https://example.test"}}]}}}
+  },
+  {
+   "name": "defaultExecutor: a default naming the registered program mounts first when that entry has no cli invocation of its own, and the entry keeps its other keys",
+   "fact": "defaultExecutor",
+   "runner": {"executor":{"command":"claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":["a"],"invocations":[{"id":"claude-api","via":"api"}]}}},
+   "expect": {"executor":{"command":"claude","args":["-p"]},"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":["a"],"invocations":[{"id":"claude-cli","via":"cli","command":"claude","args":["-p"]},{"id":"claude-api","via":"api"}]}}}
+  },
+  {
+   "name": "defaultExecutor: every non-launch key of the default lands on each entry it fills, overriding, so the entry it mounted into answers with the default's provider and cross-provider permit and carries no launch key of its own",
+   "fact": "defaultExecutor",
+   "runner": {"executor":{"command":"node","args":["{prompt}"],"providerModel":"node","allowCrossProvider":true},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
+   "expect": {"executor":{"command":"node","args":["{prompt}"],"providerModel":"node","allowCrossProvider":true},"executors":{"claude":{"providerModel":"node","allowCrossProvider":true,"invocations":[{"id":"node-cli","via":"cli","command":"node","args":["{prompt}"]}]},"node":{"providerModel":"node","allowCrossProvider":true,"invocations":[{"id":"node-cli","via":"cli","command":"node","args":["{prompt}"]}]}}}
   },
   {
    "name": "family: the spelling \"claude\" names the family claude",
@@ -299,6 +317,13 @@
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]},"gemini":{"kind":"agent","providerModel":"gemini","invocations":[{"id":"agy-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"agy","credentialStore":{"use":"agy","homeEnv":"HOME","files":[".gemini/antigravity-cli/settings.json"]},"confinement":{"backend":"bwrap"}},{"id":"agy-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"agy","credentialStore":{"use":"agy","homeEnv":"HOME","files":[".gemini/antigravity-cli/settings.json"]},"confinement":{"backend":"bwrap"}}]}}},
    "args": {"primaryExecutor":"ghost","options":{}},
    "expect": {"error":{"name":"RunnerConfigError","message":"preferExecutor \"ghost\" is not a registered executor (runnerConfig.executors has no such entry)."}}
+  },
+  {
+   "name": "governance: an unregistered <program>-cli pin is refused as unregistered, never taken for the default executor",
+   "fact": "governance",
+   "runner": {"executor":{"command":"codex"},"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
+   "args": {"primaryExecutor":"codex-cli","options":{"disallowedProviders":["openai"]}},
+   "expect": {"error":{"name":"RunnerConfigError","message":"preferExecutor \"codex-cli\" is not a registered executor (runnerConfig.executors has no such entry)."}}
   },
   {
    "name": "governance: the implicit default executor is allowed without an entry",
@@ -1522,13 +1547,13 @@
    "name": "validate: a credentialStore that is not an object is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":"pi","confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" must be an object {use, homeEnv, files?, sessionDir?}."}}
+   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" must be an object {use, homeEnv, files?, sessionDir?, resumeArgs?}."}}
   },
   {
    "name": "validate: a credentialStore with an unknown key is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_DIR","extra":1},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir)."}}
+   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir, resumeArgs)."}}
   },
   {
    "name": "validate: a credentialStore with no confinement backend is refused",
@@ -1541,6 +1566,12 @@
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","confinement":{"backend":"bwrap"},"invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_DIR"}}]}}},
    "expect": {"ok":true}
+  },
+  {
+   "name": "validate: a resume argv without the {sessionId} placeholder is refused by name",
+   "fact": "validate",
+   "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"],"resumeArgs":["--resume"]},"confinement":{"backend":"bwrap"}}]}}},
+   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.claude invocations[0]) \"credentialStore\" \"resumeArgs\" must carry the {sessionId} placeholder in exactly one token."}}
   },
   {
    "name": "validate: a prefer that names an unregistered executor is refused",

@@ -1060,7 +1060,7 @@ export const COMMAND_REGISTRY = [
   {
     name: 'hook',
     invoke: 'fgos hook <kind>',
-    description: 'Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call\'s subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox\'s checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session\'s rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start\'s handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads only the per-machine view `.fgos/cache/questions.json`, writes nothing, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0. `main-checkout-delete-guard` refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete).',
+    description: 'Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call\'s subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox\'s checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session\'s rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start\'s handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0. `main-checkout-delete-guard` refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete).',
     parameters: {
       type: 'object',
       properties: {
@@ -1622,7 +1622,7 @@ export const COMMAND_REGISTRY = [
           properties: {
             plan: { type: 'string', description: 'Positional: the plan directory name.' },
             phase: { type: 'string', description: 'The phase id to widen.' },
-            path: { type: 'string', description: 'The repo-relative path to add to the footprint (repeatable).' },
+            path: { type: 'array', items: { type: 'string' }, description: 'The repo-relative path to add to the footprint (repeatable: one --path per path, all landed in one commit).' },
             criterion: { type: 'integer', description: 'The 1-based number of the acceptance criterion this widening serves.' },
           },
           positional: ['plan'],
@@ -1913,6 +1913,41 @@ export const COMMAND_REGISTRY = [
     externalEffect: false,
     paginated: false,
     deprecated: null,
+  }),
+  withSubcommands({
+    name: 'backlog',
+    invoke: 'fgos backlog add --input <file|->',
+    description: 'Backlog rows: "add" is the one door a head opens its own backlog row through (served natively by the Rust host).',
+    subcommands: {
+      add: {
+        description: 'Create one backlog row end to end: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, writes the file with status proposed, today (UTC) as created and the caller\'s role and handle as createdBy, and lands that one file; the land regenerates plans/backlog.md in the same commit. Answers {id, path, commit, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary\'s), near-duplicate, caller-unresolved, and the land\'s own code.',
+        parameters: {
+          type: 'object',
+          properties: {
+            input: { type: 'string', description: 'A JSON file inside your own cage, or - for stdin; the client reads it and sends the bytes, so a head never names a host path: {title, why, doneWhen, notes, area, priority, status?}. title is one line of 1-200 characters; each section is 1 byte to 8 KiB; priority is P1-P3; status is proposed or absent.' },
+          },
+          required: ['input'],
+        },
+        examples: ['fgos backlog add --input "$TMPDIR/row.json"', 'fgos backlog add --input - < "$TMPDIR/row.json"'],
+      },
+    },
+    examples: ['fgos backlog add --input "$TMPDIR/row.json"'],
+    touchesState: true,
+    store: 'none',
+    externalEffect: true,
+    paginated: false,
+    deprecated: null,
+    native: true,
+    guide: {
+      changes: 'Writes one file under plans/backlog/ and lands it (a commit pushed to origin) together with the regenerated plans/backlog.md; a refused row is taken back.',
+      prerequisites: 'A head session (the caller\'s role and handle come from its Identity) in a project whose main checkout is on a branch with an origin.',
+      exitCodes: [
+        '0 the row is landed',
+        '4 refused: the input broke a cap or a rule',
+        '2 precondition not met: a near duplicate, an unresolved caller, a land refusal or an unreachable origin',
+      ],
+      next: 'fgos session write plans/backlog/<id>-<slug>.md edits the row later.',
+    },
   }),
   withSubcommands({
     name: 'migrate',
@@ -2745,12 +2780,13 @@ export const COMMAND_REGISTRY = [
         examples: ['fgos session start secretary --name miu', 'fgos session start shaper --name <slug>', 'fgos session start shaper --name <slug> --for-question <id>'],
       },
       rotate: {
-        description: 'Ask for the rotation of a live head (reason manual); returns at once while a detached executor starts the successor and moves the role after it answered.',
+        description: 'Ask for the rotation of a live head (reason manual unless --reason says otherwise); returns at once while a detached executor starts the successor and moves the role after it answered.',
         parameters: {
           type: 'object',
           properties: {
             persona: { type: 'string', description: 'Positional: the agent persona of the head.' },
             name: { type: 'string', description: 'The name of the head.' },
+            reason: { type: 'string', description: 'Why the head is rotated; one of the rotation reasons (the keeper orders `release` for a head on an old release). Default manual.' },
           },
           positional: ['persona'],
           required: ['persona', 'name'],

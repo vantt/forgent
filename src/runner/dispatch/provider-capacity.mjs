@@ -44,7 +44,7 @@ function isPlainObject(value) {
 
 const CLI_KEY = /^[a-z0-9][a-z0-9_-]*$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const CREDENTIAL_STORE_KEYS = Object.freeze(['use', 'homeEnv', 'files', 'sessionDir']);
+const CREDENTIAL_STORE_KEYS = Object.freeze(['use', 'homeEnv', 'files', 'sessionDir', 'resumeArgs']);
 
 /** The CLI an invocation runs: the basename of its command, lower-cased; null when there is none. */
 export function commandCli(command) {
@@ -89,7 +89,7 @@ export function expandCredentialHome(home) {
  * the config door and the confinement request door.
  */
 export function credentialStoreProblem(store) {
-  if (!isPlainObject(store)) return 'must be an object {use, homeEnv, files?, sessionDir?}';
+  if (!isPlainObject(store)) return 'must be an object {use, homeEnv, files?, sessionDir?, resumeArgs?}';
   for (const key of Object.keys(store)) {
     if (!CREDENTIAL_STORE_KEYS.includes(key)) return `contains unknown key "${key}" (allowed: ${CREDENTIAL_STORE_KEYS.join(', ')})`;
   }
@@ -106,6 +106,14 @@ export function credentialStoreProblem(store) {
   if (store.sessionDir !== undefined
     && (typeof store.sessionDir !== 'string' || !store.sessionDir.trim() || path.isAbsolute(store.sessionDir) || store.sessionDir.split(/[\\/]/).includes('..'))) {
     return '"sessionDir" must be a relative path without ".."';
+  }
+  if (store.resumeArgs !== undefined) {
+    const args = store.resumeArgs;
+    if (!Array.isArray(args) || args.length === 0 || args.some((a) => typeof a !== 'string' || !a.trim())) {
+      return '"resumeArgs" must be a non-empty list of argv tokens';
+    }
+    const occurrences = args.reduce((n, a) => n + a.split('{sessionId}').length - 1, 0);
+    if (occurrences !== 1) return '"resumeArgs" must carry the {sessionId} placeholder in exactly one token';
   }
   return null;
 }

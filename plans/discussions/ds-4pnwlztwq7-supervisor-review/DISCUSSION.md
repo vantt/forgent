@@ -1,7 +1,7 @@
 ---
 id: ds-4pnwlztwq7
 title: "Discussion: supervisor orchestration review"
-status: settled
+status: paused
 source:
   - p-dkiyey4ttl
   - p-nqftk5hypy
@@ -11,7 +11,9 @@ created: 2026-11-19
 
 # Discussion: supervisor orchestration review
 
-discussion: settled
+discussion: paused
+
+Parked on purpose: this discussion's outcome lives in the backlog rows it opened, so no plan is started from it (owner order 11:20, no new plans).
 
 ## Hand-off
 

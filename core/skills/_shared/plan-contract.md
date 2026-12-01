@@ -54,6 +54,12 @@ Status meanings: `draft` being written or blocked on an owner answer; `ready` pa
 check and may be picked up; `running` a leader holds it; `done` delivered; `withdrawn`
 dropped (kept for history).
 
+A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. Its phase file
+carries one line `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1, and the check fails a
+`parked` row whose file lacks it. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
+parked by `fgos supervisor plans` (reason and lifter per phase) and is not restarted; lifting is a land that sets the
+phase back to `ready`.
+
 Legacy values map when a plan is migrated (add `contract: plan-v1` and rewrite the status):
 `pending`, `proposed` -> `draft` (or `ready` once it passes the check); `todo`, `approved` -> `ready`;
 `in-progress` -> `running`; `completed`, `complete`, `landed`, `done` -> `done`; `cancelled`, `archived` ->
@@ -78,8 +84,8 @@ Headings (any level) for each, in this order:
 6. **Unattended run**: the section below. The rule itself lives in the unit `ready-plan-runs-unattended` (Rule: in AGENTS.md;
    set in .fgos/instructions/effective/rules.json) and the unit `coding-footprint-tracing`
    (`domains/coding/instructions/coding-footprint-tracing.md`); this contract fixes only the shape.
-7. **Owner questions**: only what the owner alone can answer per `decision-question.md#when-to-ask`. Ask each with `fgos questions ask`
-   (five-part form of [decision-question.md](decision-question.md)) and list the `q-` ids here,
+7. **Owner questions**: only what the owner alone can answer per `owner-communication.md#when-to-ask`. Ask each with `fgos questions ask`
+   (five-part form of [owner-communication.md](owner-communication.md)) (every question with options carries `parts.default`: what the asker does, and when, if no answer comes) and list the `q-` ids here,
    each with its headline. Decide whatever the evidence settles (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2).
 8. **Risks and rollback**: failure modes and the single revert path.
 

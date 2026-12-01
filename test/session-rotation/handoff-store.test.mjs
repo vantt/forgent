@@ -35,6 +35,12 @@ test('a hard or manual handoff carries the last assistant message and the pendin
   }
 });
 
+test('release and login are handoff reasons that rotate like a soft one', () => {
+  for (const reason of ['release', 'login']) {
+    assert.ok(HANDOFF_REASONS.includes(reason) && ROTATION_REASONS.includes(reason), reason);
+  }
+});
+
 // Sleep is a new handoff kind, not a successor-launching rotation; the old rotation contract stays unchanged.
 test('sleep is accepted as a handoff reason and names the plan, phase and wake time without launching a rotation', () => {
   assert.ok(HANDOFF_REASONS.includes('sleep'));

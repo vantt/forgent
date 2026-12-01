@@ -170,7 +170,7 @@ const covered = (p, footprint) => {
 };
 
 const planOfCaller = (envelope, projectRoot, ports) => (ports.planOf ?? ((root, persona, name) => planOfHead(root, persona, name, ports.plan ?? {})))(projectRoot, personaOf(envelope), envelope.session.name);
-const discussionOfCaller = (envelope, projectRoot, ports) => (ports.discussionOf ?? ((root, persona, name) => discussionOfHead(root, persona, name, ports.discussion ?? ports.plan ?? {})))(projectRoot, personaOf(envelope), envelope.session.name);
+const discussionOfCaller = (envelope, projectRoot, ports, branch) => (ports.discussionOf ?? ((root, persona, name, onBranch) => discussionOfHead(root, persona, name, { ...(ports.discussion ?? ports.plan ?? {}), ...(onBranch === undefined ? {} : { branch: onBranch }) })))(projectRoot, personaOf(envelope), envelope.session.name, branch);
 
 function hostBinOf(envelope) {
   const hostBin = envelope.requestHostBin ?? envelope.hostBin;
@@ -301,7 +301,7 @@ async function landVerb({ args, envelope, projectRoot, id, ports }) {
     if (typeof branch !== 'string' || !REF_PATTERN.test(branch)) throw badArgs('branch must be a branch name');
     if (!lead && !shaper) throw Object.assign(new Error('only a lead lands a branch'), { code: 'land-branch-lead-only' });
     if (shaper) {
-      const discussion = await discussionOfCaller(envelope, projectRoot, ports);
+      const discussion = await discussionOfCaller(envelope, projectRoot, ports, branch);
       const ownBranch = discussionBranchOf(discussion.dir);
       if (branch !== ownBranch) {
         throw Object.assign(new Error(`branch ${JSON.stringify(branch)} is not this shaper's own discussion branch (${ownBranch})`), { code: 'land-branch-not-own' });
@@ -331,8 +331,8 @@ async function landVerb({ args, envelope, projectRoot, id, ports }) {
 }
 
 async function widenVerb({ args, envelope, projectRoot, id, ports }) {
-  const lead = personaOf(envelope) === 'lead';
-  if (!lead) throw roleErr('only a lead widens a plan footprint');
+  const persona = personaOf(envelope);
+  if (persona !== 'lead' && persona !== 'supervisor') throw roleErr('only a lead or the supervisor widens a plan footprint');
 
   exactKeys(args, ['plan', 'phase', 'path', 'paths', 'criterion']);
 
@@ -351,10 +351,15 @@ async function widenVerb({ args, envelope, projectRoot, id, ports }) {
   if (typeof planArg !== 'string') throw badArgs('plan must be a string');
   noDash('plan', planArg);
 
-  const callerPlan = await planOfCaller(envelope, projectRoot, ports);
+  // A lead widens only its own plan; the supervisor widens any plan.
   const normalizedPlanArg = planArg.replace(/^plans\//, '').replace(/\/+$/, '');
-  if (normalizedPlanArg !== callerPlan.dir) {
-    throw Object.assign(new Error(`plan ${JSON.stringify(planArg)} is not this lead's own plan (${callerPlan.dir})`), { code: 'plan-not-own' });
+  let planDir = normalizedPlanArg;
+  if (persona === 'lead') {
+    const callerPlan = await planOfCaller(envelope, projectRoot, ports);
+    if (normalizedPlanArg !== callerPlan.dir) {
+      throw Object.assign(new Error(`plan ${JSON.stringify(planArg)} is not this lead's own plan (${callerPlan.dir})`), { code: 'plan-not-own' });
+    }
+    planDir = callerPlan.dir;
   }
 
   if (phaseArg === undefined || phaseArg === null || phaseArg === '') throw badArgs('phase is required');
@@ -374,7 +379,7 @@ async function widenVerb({ args, envelope, projectRoot, id, ports }) {
   const criterionNum = typeof criterionArg === 'number' ? criterionArg : Number(criterionArg);
   if (!Number.isInteger(criterionNum) || criterionNum < 1) throw badArgs('criterion must be a positive integer at least 1');
 
-  const hostArgv = ['supervisor', 'widen', callerPlan.dir, '--phase', phaseStr];
+  const hostArgv = ['supervisor', 'widen', planDir, '--phase', phaseStr];
   for (const p of paths) {
     hostArgv.push('--path', p);
   }
@@ -403,6 +408,18 @@ function linkedWorktree(dir, projectRoot, ports) {
   try { return fs.statSync(path.join(path.resolve(dir), '.git')).isFile(); } catch { return false; }
 }
 
+/** The run flags a head's frame carries through to the host verb as they are: key, then its `--flag`. */
+const RUN_PASSTHROUGH_KEYS = ['sync', 'plan', 'phase', 'timeout', 'effort'];
+
+function pushPassthrough(argv, args, skip = []) {
+  for (const key of RUN_PASSTHROUGH_KEYS) {
+    if (skip.includes(key) || args[key] === undefined) continue;
+    if (typeof args[key] !== 'string' || args[key] === '') throw badArgs(`${key} must be a non-empty string`);
+    noDash(key, args[key]);
+    argv.push(`--${key}`, args[key]);
+  }
+}
+
 /**
  * The secretary's own run: one unit built from a prompt, read-only unless it writes into a linked worktree, held to the
  * ceilings of `secretary.run.*` (time and tier; a request may ask for less, never more). Its provider and capability
@@ -410,11 +427,19 @@ function linkedWorktree(dir, projectRoot, ports) {
  */
 function secretaryRunArgv({ args, projectRoot, ports }) {
   if (args.unit !== undefined || args.units !== undefined) throw Object.assign(new Error('a secretary run is one unit built from a prompt'), { code: 'run-one-unit' });
-  exactKeys(args, ['prompt', 'writes', 'worktree', 'maxMinutes', 'tier']);
+  exactKeys(args, ['prompt', 'writes', 'worktree', 'maxMinutes', 'tier', ...RUN_PASSTHROUGH_KEYS]);
   if (typeof args.prompt !== 'string' || args.prompt === '') throw badArgs('prompt must be a non-empty string');
   noDash('prompt', args.prompt);
   const ceilings = secretaryCeilings(projectRoot, ports);
-  const minutes = args.maxMinutes ?? ceilings.maxMinutes;
+  // `--timeout <N>m` from the command line is the same ask as maxMinutes, held to the same ceiling.
+  let askedMinutes = args.maxMinutes;
+  if (args.timeout !== undefined) {
+    const m = typeof args.timeout === 'string' ? /^(\d+)m$/.exec(args.timeout) : null;
+    if (!m) throw badArgs('timeout must be whole minutes such as 30m');
+    if (askedMinutes !== undefined) throw badArgs('timeout and maxMinutes name the same limit; send one');
+    askedMinutes = Number(m[1]);
+  }
+  const minutes = askedMinutes ?? ceilings.maxMinutes;
   if (!Number.isInteger(minutes) || minutes < 1) throw badArgs('maxMinutes must be a whole number of minutes, at least 1');
   if (minutes > ceilings.maxMinutes) throw ceilingErr(`${minutes} minutes is over secretary.run.maxMinutes (${ceilings.maxMinutes})`);
   const tier = args.tier ?? ceilings.tier;
@@ -433,6 +458,7 @@ function secretaryRunArgv({ args, projectRoot, ports }) {
   const argv = ['run', args.prompt, '--timeout', `${minutes}m`, '--override', JSON.stringify({ tier })];
   if (args.writes) argv.push('--writes', args.writes.join(','));
   if (args.worktree !== undefined) argv.push('--worktree', args.worktree);
+  pushPassthrough(argv, args, ['timeout']);
   argv.push('--json');
   return argv;
 }
@@ -441,7 +467,7 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   if (COORDINATORS.has(personaOf(envelope))) {
     return startTicket({ id, verb: HEAD_RUN_VERB, argv: secretaryRunArgv({ args, projectRoot, ports }), envelope, projectRoot, ports });
   }
-  exactKeys(args, ['prompt', 'provider', 'capability', 'writes', 'worktree']);
+  exactKeys(args, ['prompt', 'provider', 'capability', 'writes', 'worktree', ...RUN_PASSTHROUGH_KEYS]);
   if (personaOf(envelope) !== 'lead') throw roleErr('only a lead, the secretary or the supervisor runs');
   if (args.prompt === undefined) throw badArgs('prompt is required');
   for (const key of ['prompt', 'provider', 'capability', 'worktree']) {
@@ -462,6 +488,7 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   if (args.provider !== undefined) argv.push('--provider', args.provider);
   if (args.capability !== undefined) argv.push('--capability', args.capability);
   if (args.worktree !== undefined) argv.push('--worktree', args.worktree);
+  pushPassthrough(argv, args);
   argv.push('--json');
   return startTicket({ id, verb: HEAD_RUN_VERB, argv, envelope, projectRoot, ports });
 }

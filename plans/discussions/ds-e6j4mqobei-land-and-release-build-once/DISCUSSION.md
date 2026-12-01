@@ -1,7 +1,7 @@
 ---
 id: ds-e6j4mqobei
 title: "Land and release: build once, not again on every machine"
-status: open
+status: paused
 source:
   - p-vyzy7isj3z
   - p-7ww4jlg745
@@ -10,7 +10,7 @@ created: 2026-11-24
 
 # Land và release: build một lần, không build lại trên mọi máy
 
-discussion: open
+discussion: paused (merged into ds-sk6z2kthec, round 3; continue there)
 source: [p-vyzy7isj3z, p-7ww4jlg745]
 domain: coding (hạ tầng build, land, release của chính fgOS)
 authority: chưa tra; sẽ chạy `fgos authority locate` khi bàn tới component cụ thể (git land door, distribution, run-tests)

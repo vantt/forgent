@@ -1,7 +1,7 @@
 ---
 id: p-25q7tz6jtt
 title: "One door and one injection seam for starting an agent, so context is injected at start instead of loaded from CLAUDE.md and AGENTS.md (core, priority high; source: owner via Miu, 2026-11-22)"
-status: proposed
+status: done
 priority: P1
 area: core
 created: 2026-11-22
@@ -18,3 +18,5 @@ A scan lists every way an agent is started and every place that writes or owns i
 # Notes
 
 Owner 2026-11-22: shape first, scan inventory before design. Prior art and the seam shape are for the shaper to find (`git log -S` on the symbols and the area specs' decision history).
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

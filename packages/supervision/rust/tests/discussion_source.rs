@@ -416,3 +416,66 @@ fn a_rename_that_edits_the_marker_emits_no_flip() {
         [(old.into(), "none".into(), "draft".into())]
     );
 }
+
+#[test]
+fn settled_lists_the_discussions_standing_settled_on_the_trunk_without_any_flip_window() {
+    let f = Fixture::new("standing");
+    let repo = f.init("repo");
+    commit_file(&repo, D1, "discussion: settled\n", "2026-11-02T00:00:00Z");
+    commit_file(&repo, D2, "discussion: draft\n", "2026-11-03T00:00:00Z");
+    commit_file(&repo, OLD, "discussion: settled\n", "2026-11-04T00:00:00Z");
+    commit_file(&repo, OLD, "discussion: draft\n", "2026-11-05T00:00:00Z");
+    assert_eq!(
+        f.source(&repo).settled().unwrap(),
+        ["ds-aaaaaaaaaa-d1".to_string()]
+    );
+}
+
+fn remove_file(repo: &Path, path: &str, date: &str) {
+    git(repo, &["rm", "-q", path], None);
+    git(repo, &["commit", "-q", "-m", "remove"], Some(date));
+}
+
+#[test]
+fn a_deleted_discussion_file_drops_out_of_settled() {
+    let f = Fixture::new("deleted");
+    let repo = f.init("repo");
+    commit_file(&repo, D1, "discussion: settled\n", "2026-11-02T00:00:00Z");
+    commit_file(&repo, D2, "discussion: settled\n", "2026-11-03T00:00:00Z");
+    remove_file(&repo, D1, "2026-11-04T00:00:00Z");
+    assert_eq!(
+        f.source(&repo).settled().unwrap(),
+        ["ds-bbbbbbbbbb-d2".to_string()]
+    );
+}
+
+#[test]
+fn a_done_or_abandoned_discussion_is_not_settled() {
+    let f = Fixture::new("finished");
+    let repo = f.init("repo");
+    commit_file(&repo, D1, "discussion: done\n", "2026-11-02T00:00:00Z");
+    commit_file(&repo, D2, "discussion: abandoned\n", "2026-11-03T00:00:00Z");
+    assert_eq!(f.source(&repo).settled().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn a_planner_claim_commit_after_the_settling_commit_gives_no_record() {
+    let f = Fixture::new("claim");
+    let repo = f.init("repo");
+    let settled =
+        "---\nid: ds-aaaaaaaaaa\ntitle: d1\nstatus: settled\n---\n\ndiscussion: settled\n\nbody\n";
+    commit_file(&repo, D1, settled, "2026-11-02T00:00:00Z");
+    let claimed = fgos_supervision::portfolio::claimed_discussion_text(
+        settled,
+        "head:planner-d1",
+        "fg-box-abc123",
+    )
+    .unwrap();
+    commit_file(&repo, D1, &claimed, "2026-11-03T00:00:00Z");
+    let records = f.source(&repo).records(&Window::default()).unwrap();
+    assert_eq!(
+        flips(&records),
+        [(D1.into(), "none".into(), "settled".into())],
+        "the claim neither flips the discussion nor settles it a second time"
+    );
+}

@@ -2,7 +2,7 @@
 id: p-7eb9e65b
 title: fgOS and AgentKit (`ak`) overwrite each other's registrations
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-10-16
 ---

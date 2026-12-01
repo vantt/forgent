@@ -58,6 +58,14 @@ fn commit_ahead(f: &Fixture, branch: &str, file: &str) -> String {
     git(&f.main, &["checkout", "-q", "trunk"]);
     tip
 }
+/// A tracked store file on trunk, so an incoming commit can change it; answers trunk's new tip.
+fn track_store_file(f: &Fixture, body: &str) -> String {
+    fs::create_dir_all(f.main.join(".fgos")).unwrap();
+    fs::write(f.main.join(".fgos/config.yaml"), body).unwrap();
+    git(&f.main, &["add", "--force", ".fgos/config.yaml"]);
+    git(&f.main, &["commit", "-qm", "tracked store"]);
+    git(&f.main, &["rev-parse", "HEAD"])
+}
 fn catch_up(f: &Fixture, old: &str, id: &str) -> Result<Receipt> {
     catch_up_with(f, old, id, &wal::OsFileSystem)
 }
@@ -67,7 +75,7 @@ fn catch_up_with<F: wal::FileSystem>(
     id: &str,
     filesystem: &F,
 ) -> Result<Receipt> {
-    f.driver.catch_up_main_checkout(
+    f.driver.catch_up_main_checkout_settling(
         &f.repo,
         vec![],
         &name("refs/heads/trunk"),
@@ -76,6 +84,7 @@ fn catch_up_with<F: wal::FileSystem>(
         "fixture",
         id,
         filesystem,
+        &|_| false, // never proves a writer dead
     )
 }
 /// Fails the door at one named production boundary, as a crash there would leave it.
@@ -333,6 +342,118 @@ fn catch_up_refuses_a_dirty_path_the_move_changes() {
 }
 
 #[test]
+fn catch_up_refuses_a_dirty_tracked_store_path_the_move_changes() {
+    let f = Fixture::new();
+    // `.fgos/config.yaml` is tracked and upstream changes it (F11).
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", ".fgos/config.yaml");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::write(f.main.join(".fgos/config.yaml"), "mode: local\n").unwrap();
+    let error = catch_up(&f, &base, "dirty-store").unwrap_err();
+    assert_eq!(error.cause, "main-checkout-dirty-overlap");
+    assert!(
+        format!("{error:?}").contains(".fgos/config.yaml"),
+        "the refusal names the store path: {error:?}"
+    );
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        base,
+        "main's ref does not move before the refusal"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), base);
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "mode: local\n"
+    );
+    assert_eq!(
+        git(
+            &f.main,
+            &["status", "--porcelain", "--", ".fgos/config.yaml"]
+        ),
+        "M .fgos/config.yaml",
+        "the local edit is left as it was"
+    );
+}
+
+#[test]
+fn catch_up_lands_over_untracked_store_bytes_beside_a_changed_tracked_store_path() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", ".fgos/config.yaml");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::create_dir_all(f.main.join(".fgos/runtime")).unwrap();
+    fs::write(f.main.join(".fgos/runtime/scratch.json"), "{}\n").unwrap();
+    let receipt = catch_up(&f, &base, "untracked-store").unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "ahead\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/runtime/scratch.json")).unwrap(),
+        "{}\n",
+        "untracked store bytes ride through untouched"
+    );
+}
+
+#[test]
+fn catch_up_lands_over_a_dirty_tracked_store_path_the_move_leaves_alone() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::write(f.main.join(".fgos/config.yaml"), "mode: local\n").unwrap();
+    let receipt = catch_up(&f, &base, "store-untouched").unwrap();
+    assert!(
+        matches!(receipt.checkout, Checkout::Pending),
+        "a tracked store edit counts as dirt like any tracked path"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(fs::read_to_string(f.main.join("c")).unwrap(), "ahead\n");
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "mode: local\n"
+    );
+}
+
+#[test]
+fn catch_up_does_not_need_recovery_for_a_staged_tracked_store_edit_the_move_leaves_alone() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::write(f.main.join(".fgos/config.yaml"), "mode: staged\n").unwrap();
+    git(&f.main, &["add", "--force", ".fgos/config.yaml"]);
+    let receipt = catch_up(&f, &base, "store-staged").unwrap();
+    assert!(
+        matches!(receipt.checkout, Checkout::Pending),
+        "a staged tracked store edit gets what other tracked staged paths get"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(
+        fs::read_to_string(f.main.join(".fgos/config.yaml")).unwrap(),
+        "mode: staged\n"
+    );
+}
+
+#[test]
+fn catch_up_refuses_a_deleted_tracked_store_path_the_move_changes() {
+    let f = Fixture::new();
+    let base = track_store_file(&f, "mode: base\n");
+    let tip = commit_ahead(&f, "ahead", ".fgos/config.yaml");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    fs::remove_file(f.main.join(".fgos/config.yaml")).unwrap();
+    let error = catch_up(&f, &base, "deleted-store").unwrap_err();
+    assert_eq!(error.cause, "main-checkout-dirty-overlap");
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        base,
+        "main's ref does not move before the refusal"
+    );
+}
+
+#[test]
 fn catch_up_refuses_while_a_land_chain_is_active_on_the_ref() {
     let f = Fixture::new();
     let tip = commit_ahead(&f, "ahead", "c");
@@ -342,6 +463,125 @@ fn catch_up_refuses_while_a_land_chain_is_active_on_the_ref() {
     assert_eq!(error.cause, "resource-recovery-required");
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), f.request.target);
     drop(s);
+}
+
+/// A Land of `writer` prepared and then abandoned by a crash: its chain stays pending on trunk.
+fn leave_pending_land(f: &Fixture, writer: &str, id: &str) {
+    let session = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            writer,
+            id,
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    drop(session);
+}
+fn catch_up_proving(
+    f: &Fixture,
+    old: &str,
+    id: &str,
+    writer_is_dead: &dyn Fn(&str) -> bool,
+) -> Result<Receipt> {
+    f.driver.catch_up_main_checkout_settling(
+        &f.repo,
+        vec![],
+        &name("refs/heads/trunk"),
+        &oid(f, old),
+        &name("refs/remotes/origin/trunk"),
+        "fixture",
+        id,
+        &wal::OsFileSystem,
+        writer_is_dead,
+    )
+}
+
+#[test]
+fn catch_up_settles_a_pending_land_of_a_writer_proven_dead_and_lands() {
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "dead-session", "dead-land");
+    let receipt = catch_up_proving(&f, &f.request.target, "after-dead", &|w| {
+        w == "dead-session"
+    })
+    .unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), tip);
+    assert_eq!(fs::read_to_string(f.main.join("c")).unwrap(), "ahead\n");
+}
+
+#[test]
+fn a_merge_slot_lent_for_another_ref_is_not_taken_for_the_destinations_and_the_settle_refuses() {
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "dead-session", "dead-land");
+    git(&f.main, &["branch", "other"]);
+    let other = f
+        .driver
+        .acquire_merge_slot(&f.repo, &name("refs/heads/other"), 0)
+        .unwrap();
+    // The lent slot guards another ref: the settle needs trunk's own slot, which cannot be taken
+    // beside it, so nothing settles and trunk does not move.
+    let error = f
+        .driver
+        .catch_up_main_checkout_settling(
+            &f.repo,
+            other.lend().unwrap(),
+            &name("refs/heads/trunk"),
+            &oid(&f, &f.request.target),
+            &name("refs/remotes/origin/trunk"),
+            "fixture",
+            "after-dead-other-slot",
+            &wal::OsFileSystem,
+            &|w| w == "dead-session",
+        )
+        .unwrap_err();
+    assert_eq!(error.cause, "resource-recovery-required");
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        f.request.target
+    );
+    drop(other);
+    // Without the foreign slot the same proof settles the chain under trunk's own slot.
+    let receipt = catch_up_proving(&f, &f.request.target, "after-dead", &|w| {
+        w == "dead-session"
+    })
+    .unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
+}
+
+#[test]
+fn catch_up_keeps_refusing_a_pending_land_of_a_writer_not_proven_dead() {
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "live-session", "live-land");
+    // Another writer is proven dead, this one is not.
+    let error = catch_up_proving(&f, &f.request.target, "during-live", &|w| {
+        w == "someone-else"
+    })
+    .unwrap_err();
+    assert_eq!(error.cause, "resource-recovery-required");
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        f.request.target
+    );
+    assert_ne!(
+        git(
+            &f.main,
+            &["for-each-ref", "refs/fgos/git-operations/live-land/"]
+        ),
+        "",
+        "the refused catch-up settled nothing: the chain's pins are still held"
+    );
 }
 
 #[test]

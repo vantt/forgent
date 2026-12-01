@@ -1,7 +1,7 @@
 ---
 id: p-bb89e653
 title: resolveHoldTopology ignores its own root argument, always resolves holder from process.cwd() -- cand
-status: proposed
+status: dropped
 priority: P2
 area: general
 created: 2026-11-21
@@ -18,3 +18,5 @@ resolveHoldTopology(root) resolves holder identity from the passed root, not unc
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): stale

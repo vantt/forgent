@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use fgos_config::detect::PathDetectors;
 use fgos_git::{
@@ -30,17 +30,12 @@ use serde_json::Value;
 
 /// The remote a land publishes to; the same one the sequence counters use.
 const REMOTE: &str = "origin";
-/// How long the land waits for the target's merge slot and the main checkout.
+/// How long the land waits for the main checkout while it holds the merge slot, and for the merge slot itself in the
+/// publish step (whose busy refusal is not retried by a ticket).
 const WAIT_MS: u64 = 30_000;
-/// How long one catch-up attempt waits for the merge slot while retrying.
-const BUSY_ATTEMPT_WAIT_MS: u64 = 5_000;
-/// How long the retries run in all. The last attempt may start at the end of it and itself wait a few seconds per lock
-/// (worktree-admin, merge slot, main checkout), so a write answers within about 60 s: far inside the client's 180 s
-/// write reply timeout. `session write` has no route child, so the 60 s verb timeout does not bound it.
-const BUSY_BUDGET: Duration = Duration::from_millis(45_000);
-/// Pause before the next attempt: doubles from the first up to the cap.
-const BUSY_BACKOFF_FIRST: Duration = Duration::from_millis(500);
-const BUSY_BACKOFF_CAP: Duration = Duration::from_millis(4_000);
+/// How long a head's `session write` catch-up waits for a merge slot held by another land before it answers
+/// `lock-busy`: brief contention still answers synchronously, and the head's ticket owns the long wait.
+const CATCH_UP_SLOT_WAIT_MS: u64 = 5_000;
 /// Status entries per page (the Git door's own bound) and pages read at most: a checkout with more changed paths than
 /// this is not a checkout to write into.
 const STATUS_PAGE: usize = 4096;
@@ -49,12 +44,80 @@ const MAX_STATUS_PAGES: usize = 25;
 /// The publisher the composition root hands the supervisor route.
 pub fn publisher() -> WritePublisher {
     WritePublisher {
-        catch_up: std::sync::Arc::new(catch_up_main),
+        catch_up: std::sync::Arc::new(|root, writer| {
+            catch_up_main_within(root, writer, CATCH_UP_SLOT_WAIT_MS)
+        }),
         path_clean: std::sync::Arc::new(path_clean),
         path_oid: std::sync::Arc::new(path_oid),
         publish: std::sync::Arc::new(publish),
         save: std::sync::Arc::new(save),
     }
+}
+
+/// Edits one tracked file of the main checkout and publishes it to origin, or undoes the edit: catch up under the
+/// merge slot (30 s, because a confined caller's request is killed after 60 s), refuse a dirty path or a symlink
+/// anywhere along it, read the file, let `edit` turn what it holds into the bytes to publish, write them durably,
+/// land that one path as `role`, and on a refusal restore the original bytes (only while they are still our
+/// uncommitted edit) and catch up again so this checkout reads the winner of a lost race. Every refusal is one code.
+///
+/// `wait_ms` bounds every lock wait of the edit (the catch-up's merge slot and checkout waits, the land's, and the
+/// catch-up after a refusal), so a caller whose request is killed at a deadline sizes the budget to fit. A wait that
+/// runs out is an ordinary refusal and takes the same restore path. `edit` answers `Ok(None)` when the file already
+/// says what it should: nothing is written or published and the call returns `Ok(false)`; `Ok(true)` means the edit
+/// reached origin.
+pub fn publish_edit(
+    main: &Path,
+    path: &str,
+    role: &str,
+    actor: &str,
+    wait_ms: u64,
+    edit: impl FnOnce(&str) -> Result<Option<String>, String>,
+) -> Result<bool, String> {
+    catch_up_within(main, actor, wait_ms, wait_ms).map_err(|e| match e {
+        CatchUpRefusal::BranchAhead(_) => "write-branch-ahead".to_owned(),
+        CatchUpRefusal::Busy { code, .. } => code,
+        CatchUpRefusal::Refused(why) => why.code,
+    })?;
+    if !path_clean(main, path).map_err(|e| e.code)? {
+        return Err("admission-path-dirty".to_owned());
+    }
+    // A git tree may name symlinks; never follow one into a different directory at write time.
+    let mut walked = main.to_path_buf();
+    for part in path.split('/') {
+        walked.push(part);
+        if std::fs::symlink_metadata(&walked)
+            .map_err(|_| "admission-path-unreadable")?
+            .file_type()
+            .is_symlink()
+        {
+            return Err("admission-path-symlink".to_owned());
+        }
+    }
+    let original =
+        std::fs::read_to_string(&walked).map_err(|_| "admission-path-unreadable".to_owned())?;
+    let Some(edited) = edit(&original)? else {
+        return Ok(false);
+    };
+    let dir = walked.parent().ok_or("admission-path-unreadable")?;
+    let name = walked
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("admission-path-unreadable")?;
+    fgos_durable_file::replace_durably(dir, name, edited.as_bytes())
+        .map_err(|_| "admission-write-failed")?;
+    if let Err(why) = publish_within(main, path, role, actor, wait_ms) {
+        if path_clean(main, path).is_ok_and(|clean| !clean)
+            && std::fs::read_to_string(&walked).is_ok_and(|text| text == edited)
+        {
+            fgos_durable_file::replace_durably(dir, name, original.as_bytes())
+                .map_err(|_| format!("{}:admission-restore-failed", why.code))?;
+        }
+        // A push that lost the race leaves this trunk behind origin: pull it now, so this checkout reads the
+        // winner's bytes. Best effort; the next catch-up retries a failure.
+        let _ = catch_up_within(main, actor, wait_ms, wait_ms.min(CATCH_UP_SLOT_WAIT_MS));
+        return Err(why.code);
+    }
+    Ok(true)
 }
 
 /// Commits exactly `paths` of the linked worktree `checkout` on its checked-out branch with `message`, as `writer`:
@@ -138,6 +201,20 @@ fn refusal(code: &str, detail: impl Into<String>) -> PublishRefusal {
     }
 }
 
+/// Keep the failing boundary and Git's own classification/cause in the reply, including structured diagnostics.
+fn git_unavailable(step: &str, error: fgos_git::OperationError) -> PublishRefusal {
+    let code = serde_json::to_value(error.code).expect("Git result code serializes");
+    let mut detail = format!(
+        "{step}: {}: {}",
+        code.as_str().expect("Git result code is a token"),
+        error.cause
+    );
+    if let Some(diagnostic) = error.detail {
+        detail.push_str(&format!("; {diagnostic}"));
+    }
+    refusal("write-git-unavailable", detail)
+}
+
 struct Checkout {
     driver: GitDriver,
     repo: RepoHandle,
@@ -161,10 +238,10 @@ fn open(root: &Path) -> Result<Checkout, PublishRefusal> {
         ));
     }
     let (state, _) = fgos_holder_lock::state_root();
-    let driver = GitDriver::new(&state).map_err(|e| refusal("write-git-unavailable", e.cause))?;
+    let driver = GitDriver::new(&state).map_err(|e| git_unavailable("driver", e))?;
     let repo = match driver
         .resolve_repo(&main, &main)
-        .map_err(|e| refusal("write-git-unavailable", e.cause))?
+        .map_err(|e| git_unavailable("resolve-repo", e))?
     {
         ResolveRepo::Repository(repo) => repo,
         ResolveRepo::NotARepository => {
@@ -231,7 +308,7 @@ fn path_oid(root: &Path, path: &str) -> Result<String, PublishRefusal> {
         .driver
         .hash_object(&checkout.repo, fgos_git::ObjectType::Blob, &bytes)
         .map(|oid| oid.as_str().to_owned())
-        .map_err(|e| refusal("write-git-unavailable", e.cause))
+        .map_err(|e| git_unavailable("hash-object", e))
 }
 
 /// The project's `land.gates` and `land.regenerate` through the config door: project over global over the standard.
@@ -329,53 +406,24 @@ fn grant(checkout: &Checkout) -> Result<RemoteGrant, PublishRefusal> {
     })
 }
 
-/// Runs `attempt` until it does not refuse Busy (Git's retryable class, carried as [`CatchUpRefusal::Busy`]), pausing
-/// with doubling backoff between tries, for at most `budget`. A Busy that outlasts the budget comes back as that last
-/// Busy; any other result is returned as it is. `sleep` and `now` are parameters so the schedule is provable without
-/// waiting.
-pub fn retry_busy(
-    budget: Duration,
-    mut attempt: impl FnMut() -> Result<(), CatchUpRefusal>,
-    sleep: impl Fn(Duration),
-    now: impl Fn() -> Instant,
-) -> Result<(), CatchUpRefusal> {
-    let start = now();
-    let mut pause = BUSY_BACKOFF_FIRST;
-    loop {
-        match attempt() {
-            Err(busy @ CatchUpRefusal::Busy { .. }) => {
-                if now().duration_since(start) + pause > budget {
-                    return Err(busy);
-                }
-            }
-            other => return other,
-        }
-        sleep(pause);
-        pause = (pause * 2).min(BUSY_BACKOFF_CAP);
-    }
-}
-
-/// Fast-forwards the main checkout of `root` to its remote tip as `writer`, under the target's merge slot. A Busy
-/// refusal (a live writer's operation pending, a lock held) is retried within [`BUSY_BUDGET`].
-fn catch_up_main(root: &Path, writer: &str) -> Result<(), CatchUpRefusal> {
-    catch_up_main_within(root, writer, BUSY_BUDGET)
-}
-
-/// [`catch_up_main`] with its own retry budget, for a caller that must bound the wait.
+/// One catch-up attempt before the write, waiting up to `slot_wait_ms` for the target's merge slot. The merge slot is
+/// the first lock a catch-up takes and nothing else is held while it waits, so a caller that is not retried by a ticket
+/// may pass the full `BUSY_CEILING_MS`. Busy returns to the caller: the publisher owns no retry budget.
 pub fn catch_up_main_within(
     root: &Path,
     writer: &str,
-    budget: Duration,
+    slot_wait_ms: u64,
 ) -> Result<(), CatchUpRefusal> {
-    retry_busy(
-        budget,
-        || catch_up_once(root, writer),
-        std::thread::sleep,
-        Instant::now,
-    )
+    catch_up_within(root, writer, WAIT_MS, slot_wait_ms)
 }
 
-fn catch_up_once(root: &Path, writer: &str) -> Result<(), CatchUpRefusal> {
+/// [`catch_up_main_within`] with the checkout wait the land holds the slot for given too.
+fn catch_up_within(
+    root: &Path,
+    writer: &str,
+    wait_ms: u64,
+    slot_wait_ms: u64,
+) -> Result<(), CatchUpRefusal> {
     let checkout = open(root).map_err(CatchUpRefusal::Refused)?;
     let target = checked_out_branch(&checkout).map_err(CatchUpRefusal::Refused)?;
     let grant = grant(&checkout).map_err(CatchUpRefusal::Refused)?;
@@ -387,7 +435,8 @@ fn catch_up_once(root: &Path, writer: &str) -> Result<(), CatchUpRefusal> {
         operation_id: &operation_id,
         runner: &ShellRunner,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
-        wait_ms: BUSY_ATTEMPT_WAIT_MS,
+        wait_ms,
+        slot_wait_ms,
         backlog_index: None,
         worktree_removal: None,
     };
@@ -443,6 +492,17 @@ fn check_backlog_item(checkout: &Checkout, path: &str) -> Result<(), PublishRefu
 
 /// Lands `path` from the main checkout of `root` for the head holding `role`, written as `writer`. Returns the commit.
 fn publish(root: &Path, path: &str, role: &str, writer: &str) -> Result<String, PublishRefusal> {
+    publish_within(root, path, role, writer, WAIT_MS)
+}
+
+/// [`publish`] whose merge-slot and checkout waits are `wait_ms`.
+fn publish_within(
+    root: &Path,
+    path: &str,
+    role: &str,
+    writer: &str,
+    wait_ms: u64,
+) -> Result<String, PublishRefusal> {
     let checkout = open(root)?;
     if portfolio::backlog_item_name(path).is_some() {
         check_backlog_item(&checkout, path)?;
@@ -461,7 +521,8 @@ fn publish(root: &Path, path: &str, role: &str, writer: &str) -> Result<String, 
         operation_id: &operation_id,
         runner: &ShellRunner,
         log_dir: &checkout.main.join(".fgos").join("runtime").join("land"),
-        wait_ms: WAIT_MS,
+        wait_ms,
+        slot_wait_ms: wait_ms,
         backlog_index: Some(BacklogPort {
             classify: &portfolio::classify_backlog_ref,
             index: &index,

@@ -135,6 +135,9 @@ fn head_of(root: &Path, value: &str) -> Result<(String, String), Refusal> {
     }
 }
 
+/// The run-id prefix of the case ref the head request door mints for a window's own question.
+const HEAD_WINDOW_PREFIX: &str = "head-window-";
+
 /// Checks `value` against the three forms and against the files of the checkout `root`:
 /// `plans/discussions/ds-<id>-<topic>/`, `plans/<dir>/plan.md` (and its `phase-<nn>-*.md`), or the case run directory
 /// `.fgos/workflow-runs/<runId>`.
@@ -146,6 +149,9 @@ pub fn check(root: &Path, value: &str) -> Result<Ref, Refusal> {
             dir,
             phase: Some(nn),
         } => exists(root, &format!("plans/{dir}/plan.md")) && phase_file_exists(root, dir, nn),
+        // A request window's own ref: the request door mints `case:head-window-<request id>` for the question a
+        // head's request files, so no run directory exists to check it against.
+        Target::Case { run_id } if run_id.starts_with(HEAD_WINDOW_PREFIX) => true,
         Target::Case { run_id } => exists(root, &format!(".fgos/workflow-runs/{run_id}")),
     };
     if !found {

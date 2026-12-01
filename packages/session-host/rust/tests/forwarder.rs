@@ -142,6 +142,23 @@ fn an_argv_no_row_matches_is_asked_with_the_callers_own_words() {
 }
 
 #[test]
+fn a_read_verb_the_persona_lacks_is_refused_locally_and_never_asked() {
+    for persona in ["shaper", "lead"] {
+        let why = run(persona, json!(["supervisor", "queue"]), Path::new("/p")).unwrap_err();
+        assert!(why.starts_with("read-not-granted:"), "{persona}: {why}");
+    }
+    // A verb that is not a read row is still asked.
+    assert!(matches!(
+        run(
+            "lead",
+            json!(["worktree", "remove", "../w"]),
+            Path::new("/p")
+        ),
+        Ok(Planned::Ask(_))
+    ));
+}
+
+#[test]
 fn a_flag_that_changes_the_root_the_cwd_or_the_environment_is_refused() {
     for flag in [
         "-C",
@@ -402,6 +419,34 @@ fn a_config_patch_changed_after_the_window_read_it_does_not_reach_the_host() {
     );
 }
 
+// No existing test checks the lead's friction record at this window boundary.
+#[test]
+fn a_leads_friction_record_is_forwarded_not_asked() {
+    let argv = json!([
+        "friction",
+        "record",
+        "--kind",
+        "bug",
+        "--layer",
+        "session-host",
+        "--error-class",
+        "request-refused",
+        "--detail",
+        "request was refused"
+    ]);
+    let mut expected: Vec<String> = argv
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_str().unwrap().to_owned())
+        .collect();
+    expected.push("--json".into());
+    assert_eq!(
+        run("lead", argv, Path::new("/p")).unwrap(),
+        Planned::Run(expected)
+    );
+}
+
 #[test]
 fn a_raise_names_only_the_coordination_event_kinds() {
     for persona in ["lead", "supervisor"] {
@@ -410,21 +455,27 @@ fn a_raise_names_only_the_coordination_event_kinds() {
             "coordination-handoff",
             "coordination-chore",
         ] {
-            assert!(run(
-                persona,
-                json!([
-                    "supervisor",
-                    "raise",
-                    "--kind",
-                    kind,
-                    "--ref",
-                    "plan:x",
-                    "--reason",
-                    "r"
-                ]),
-                Path::new("/p")
-            )
-            .is_ok());
+            let argv = json!([
+                "supervisor",
+                "raise",
+                "--kind",
+                kind,
+                "--ref",
+                "plan:x",
+                "--reason",
+                "r"
+            ]);
+            let mut expected: Vec<String> = argv
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|word| word.as_str().unwrap().to_owned())
+                .collect();
+            expected.push("--json".into());
+            assert_eq!(
+                run(persona, argv, Path::new("/p")).unwrap(),
+                Planned::Run(expected)
+            );
         }
         for kind in [
             "head-gone",
@@ -606,6 +657,18 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
                 (code.into(), text.into()));
         }
     }
+    // A refusal whose text names no code of the mailbox's fixed forms is still the host's own answer.
+    let remote = "not recorded: the peer machine refused it";
+    assert_eq!(
+        read_answer(
+            false,
+            &json!({"data": {"ok": false, "text": remote}}).to_string(),
+            "",
+            Some(1)
+        )
+        .unwrap_err(),
+        ("host-refused".into(), remote.into())
+    );
     for doc in [
         json!({"data": {"code": "unknown-name", "text": "no recipient"}}),
         json!({"error": {"code": "unknown-name", "message": "no recipient"}}),
@@ -682,4 +745,31 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
         read_answer(true, &big, "", Some(0)).unwrap_err().0,
         "reply-too-large"
     );
+}
+
+#[test]
+fn a_forwarded_backlog_add_reads_only_stdin_never_a_path_the_head_names() {
+    let sent = run(
+        "shaper",
+        json!(["backlog", "add", "--input", "-"]),
+        Path::new("/p"),
+    )
+    .unwrap();
+    assert_eq!(
+        sent,
+        Planned::Run(
+            ["backlog", "add", "--input", "-", "--json"]
+                .map(String::from)
+                .to_vec()
+        )
+    );
+    for argv in [
+        json!(["backlog", "add", "--input", "/etc/passwd"]),
+        json!(["backlog", "add", "--input=row.json"]),
+        json!(["backlog", "add", "--input"]),
+        json!(["backlog", "add", "--input", "-", "--input", "row.json"]),
+    ] {
+        let why = run("shaper", argv.clone(), Path::new("/p")).unwrap_err();
+        assert!(why.contains("--input -"), "{argv}: {why}");
+    }
 }

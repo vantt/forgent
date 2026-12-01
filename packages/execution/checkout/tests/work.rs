@@ -5,9 +5,9 @@ mod common;
 use common::{git, Fixture};
 use fgos_checkout::{
     create_claim_worktree, create_dispatch_worktree, create_verify_checkout, create_worktree,
-    list_leftovers, reclaim_orphaned_checkout, record, refresh_unstarted_branch,
-    remove_dispatch_worktree, remove_worktree, resync_claim_worktree, Context, ErrorKind,
-    WorkCreate, WorkRemove,
+    list_leftovers, prune_missing_checkout, reclaim_orphaned_checkout, record,
+    refresh_unstarted_branch, remove_dispatch_worktree, remove_worktree, remove_worktree_held,
+    resync_claim_worktree, Context, ErrorKind, WorkCreate, WorkRemove,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -358,6 +358,42 @@ fn a_dispatch_cleanup_resets_what_a_failed_round_left_then_removes_and_never_fai
         )),
         "{log:?}"
     );
+}
+
+#[test]
+fn a_caller_holding_the_custody_removes_the_checkout_without_taking_it_again() {
+    let f = Fixture::new();
+    let made = create_worktree(&work(&f, "a1")).unwrap();
+    let driver = fgos_git::GitDriver::new(&f.state).unwrap();
+    let repo = match driver.resolve_repo(&made.path, &f.repo).unwrap() {
+        fgos_git::ResolveRepo::Repository(repo) => repo,
+        _ => panic!("not a repository"),
+    };
+    let lease = fgos_git::acquire_checkout_custody(&repo, &made.path).unwrap();
+    let refused = remove_worktree(&removal(&f, &made.path)).unwrap_err();
+    assert!(
+        refused.message.contains("worktree custody is held"),
+        "{refused}"
+    );
+    assert!(made.path.exists());
+    let held = fgos_holder_lock::BorrowedHandle::new(&lease).unwrap();
+    assert_eq!(
+        remove_worktree_held(&removal(&f, &made.path), held).unwrap(),
+        None
+    );
+    assert!(!made.path.exists());
+    assert!(!f.registered(&made.path));
+    drop(lease);
+}
+
+#[test]
+fn the_registration_of_a_checkout_whose_directory_is_gone_is_pruned() {
+    let f = Fixture::new();
+    let made = create_worktree(&work(&f, "a1")).unwrap();
+    fs::remove_dir_all(&made.path).unwrap();
+    assert!(f.registered(&made.path));
+    prune_missing_checkout(&ctx(&f), &made.path).unwrap();
+    assert!(!f.registered(&made.path));
 }
 
 #[test]

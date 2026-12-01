@@ -23,7 +23,8 @@ mod typed_wake;
 use super::mailbox_body;
 use super::mailbox_config::project_mailbox;
 use super::mailbox_identity::{
-    address, handle_conflicts, identified, is_alias, session_of, state_root, Addressed,
+    address, handle_conflicts, head_roles_of, identified, is_alias, register_confined_head,
+    session_of, state_root, Addressed,
 };
 use super::mailbox_remote;
 use crate::exit_codes;
@@ -347,16 +348,24 @@ fn list(long: bool, json: bool) -> MailboxAnswer {
     let root = state_root();
     let rows: Vec<ListRow> = heads
         .into_iter()
-        .map(|head| ListRow {
-            handle: root
+        .map(|head| {
+            let handle = root
                 .as_deref()
                 .and_then(|root| session_of(root, &head.key, &head.cli, Some(&head.head)))
-                .map(|info| info.handle),
-            tier: TestedClis::embedded().tier(&head.cli),
-            name: head.name,
-            key: head.key,
-            cli: head.cli,
-            liveness: head.liveness,
+                .map(|info| info.handle);
+            let roles = match (root.as_deref(), handle.as_deref()) {
+                (Some(root), Some(handle)) => head_roles_of(root, handle),
+                _ => Vec::new(),
+            };
+            ListRow {
+                handle,
+                roles,
+                tier: TestedClis::embedded().tier(&head.cli),
+                name: head.name,
+                key: head.key,
+                cli: head.cli,
+                liveness: head.liveness,
+            }
         })
         .collect();
     let data: Vec<Value> = rows
@@ -368,6 +377,7 @@ fn list(long: bool, json: bool) -> MailboxAnswer {
                 "cli": row.cli.as_str(),
                 "tier": row.tier,
                 "liveness": liveness_word(row.liveness),
+                "roles": row.roles,
             });
             if long {
                 entry["key"] = Value::from(row.key.as_str());
@@ -656,6 +666,41 @@ pub(crate) fn system_nudge(versions: &VersionSources) -> typed_wake::HostNudge {
     }
 }
 
+/// Makes a confined head a head of this record when it could not register
+/// itself (its hook cannot write the record): the caller's own CLI session, and
+/// for an alias `to`, the session Identity says holds it. See
+/// [`register_confined_head`].
+fn register_confined_heads(
+    fgos_dir: &Path,
+    record: &Record,
+    limits: &fgos_mailbox_core::Limits,
+    wait: Wait,
+    caller: &WriterKey,
+    to: Option<&str>,
+) {
+    let Some(root) = state_root() else {
+        return;
+    };
+    let project = super::mailbox_root::project_name(fgos_dir);
+    let holder = to
+        .filter(|to| is_alias(to))
+        .and_then(|to| {
+            fgos_identity::directory::resolve(
+                &root,
+                to,
+                &fgos_process::facts::judge_here,
+                None,
+                &fgos_identity::directory::NoTerminal,
+            )
+            .ok()
+        })
+        .and_then(|listed| listed.ids?.cli_session)
+        .and_then(|cli| WriterKey::new(cli.id).ok());
+    for key in std::iter::once(caller).chain(holder.as_ref()) {
+        register_confined_head(&root, fgos_dir, record, &project, key, limits, wait, now());
+    }
+}
+
 /// The caller's writer key: session identity's, attribution only; a head
 /// session attempt is its CLI session, as its hook binds it
 /// (`head_cli_session`).
@@ -729,6 +774,7 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             };
             let versions = version_sources(loaded.hook.hook.max_read_bytes);
             let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
+            register_confined_heads(&fgos_dir, &record, &loaded.limits, wait, &from, Some(to));
             let (recipient, role_holder) = if is_alias(to) {
                 let heads = match verbs::heads(&fgos_dir, &loaded.limits) {
                     Ok(heads) => heads,
@@ -848,13 +894,15 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
         MailboxRequest::List { long, json } => list(*long, *json),
         MailboxRequest::Status { json } => status(*json),
         MailboxRequest::Inbox { claim: false, json } => {
-            let (_, record, loaded, warning) = match open(*json) {
+            let (fgos_dir, record, loaded, warning) = match open(*json) {
                 Ok(opened) => opened,
                 Err(answer) => return *answer,
             };
             let Some(key) = caller() else {
                 return failed(record_error_text("caller-unknown"), *json, warning);
             };
+            let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
+            register_confined_heads(&fgos_dir, &record, &loaded.limits, wait, &key, None);
             match verbs::inbox(
                 &record,
                 &key,
@@ -881,6 +929,8 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             let Some(key) = caller() else {
                 return failed(record_error_text("caller-unknown"), *json, warning);
             };
+            let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
+            register_confined_heads(&fgos_dir, &record, &loaded.limits, wait, &key, None);
             let root = state_root();
             let handle_of =
                 |key: &WriterKey,
@@ -892,16 +942,39 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             let holder = |binding: &fgos_mailbox_core::Binding, role: &str| {
                 holds_role(root.as_deref(), &fgos_dir, binding, role)
             };
-            match verbs::inbox_claim_with_roles(
-                &record,
-                &key,
-                Wait::Ms(loaded.hook.verbs.lock_wait_ms),
-                &now,
-                &loaded.limits,
-                &handle_of,
-                &holder,
-                &mut stdout,
-            ) {
+            // The supervisor names the checkpoint on the claim a confined head's hook sent, in the environment of
+            // the host child only (the argv is the one the permission table decided); a claim a person or head
+            // makes itself has none and takes every pending item.
+            let at = std::env::var(fgos_mailbox::hook::shell::ClaimAt::ENV)
+                .ok()
+                .and_then(|value| fgos_mailbox::hook::shell::ClaimAt::from_env_value(&value));
+            let claimed = match at {
+                // A claim for a hook that reads its mail through a size-limited door takes what its
+                // checkpoint takes, as the hook's own drain does.
+                Some(at) => fgos_mailbox::hook::shell::inbox_claim_at(
+                    &record,
+                    &key,
+                    wait,
+                    &now,
+                    &loaded.limits,
+                    &loaded.hook,
+                    at,
+                    &handle_of,
+                    &holder,
+                    &mut stdout,
+                ),
+                None => verbs::inbox_claim_with_roles(
+                    &record,
+                    &key,
+                    wait,
+                    &now,
+                    &loaded.limits,
+                    &handle_of,
+                    &holder,
+                    &mut stdout,
+                ),
+            };
+            match claimed {
                 Ok(done) => MailboxAnswer {
                     data: json!({
                         "ok": done.written,

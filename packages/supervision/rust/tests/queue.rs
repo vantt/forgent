@@ -136,6 +136,15 @@ fn event(id: &str, ts: &str) -> RaisedEvent {
 }
 const A: &str = "00000000000000aa";
 const B: &str = "00000000000000bb";
+const C: &str = "00000000000000cc";
+
+/// One event through the batch form, which is what every other caller now uses: the batch of one
+/// answers exactly once, for that event.
+fn raise_one(q: &Queue, event: RaisedEvent) -> Result<Raised, fgos_supervision::queue::QueueError> {
+    let mut answers = q.raise(vec![event])?;
+    assert_eq!(answers.len(), 1, "a batch of one answers once");
+    Ok(answers.remove(0))
+}
 
 #[test]
 fn the_same_id_raised_twice_is_one_unhandled_event_and_a_duplicate() {
@@ -143,11 +152,11 @@ fn the_same_id_raised_twice_is_one_unhandled_event_and_a_duplicate() {
     let c = w.clone("a", "machine-aa");
     let q = c.queue();
     assert_eq!(
-        q.raise(event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
+        raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
         Raised::New
     );
     assert_eq!(
-        q.raise(event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
+        raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
         Raised::Duplicate
     );
     assert_eq!(q.unhandled().unwrap().len(), 1);
@@ -159,10 +168,9 @@ fn unhandled_orders_by_ts_then_id() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
     let q = c.queue();
-    q.raise(event(B, "2026-11-18T01:00:00.000Z")).unwrap();
-    q.raise(event(A, "2026-11-18T01:00:00.000Z")).unwrap();
-    q.raise(event("00000000000000cc", "2026-11-18T00:00:00.000Z"))
-        .unwrap();
+    raise_one(&q, event(B, "2026-11-18T01:00:00.000Z")).unwrap();
+    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+    raise_one(&q, event("00000000000000cc", "2026-11-18T00:00:00.000Z")).unwrap();
     let ids: Vec<_> = q.unhandled().unwrap().into_iter().map(|e| e.id).collect();
     assert_eq!(ids, ["00000000000000cc", A, B]);
 }
@@ -172,7 +180,7 @@ fn mark_handled_closes_the_event_and_a_second_call_is_a_no_op() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
     let q = c.queue();
-    q.raise(event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
     assert_eq!(q.mark_handled(&[A.into()], "supervisor").unwrap(), 1);
     assert!(q.unhandled().unwrap().is_empty());
     assert_eq!(q.mark_handled(&[A.into()], "supervisor").unwrap(), 0);
@@ -184,7 +192,7 @@ fn an_id_never_raised_refuses_event_unknown_and_writes_nothing() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
     let q = c.queue();
-    q.raise(event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
     let error = q
         .mark_handled(&[A.into(), B.into()], "supervisor")
         .unwrap_err();
@@ -207,7 +215,7 @@ fn an_event_without_kind_ref_or_a_16_hex_id_is_refused_as_bad_event() {
         event("xyz", "t"),
         event("00000000000000AA", "t"),
     ] {
-        assert_eq!(q.raise(bad).unwrap_err().code, "bad-event");
+        assert_eq!(raise_one(&q, bad).unwrap_err().code, "bad-event");
     }
     assert_eq!(q.unhandled_count().unwrap(), 0);
 }
@@ -218,10 +226,10 @@ fn two_machine_mirrors_raising_one_id_show_one_event_and_a_peer_handle_closes_it
     let a = w.clone("a", "machine-aa");
     let b = w.clone("b", "machine-bb");
     a.queue()
-        .raise(event(A, "2026-11-18T01:00:00.000Z"))
+        .raise(vec![event(A, "2026-11-18T01:00:00.000Z")])
         .unwrap();
     b.queue()
-        .raise(event(A, "2026-11-18T01:00:00.000Z"))
+        .raise(vec![event(A, "2026-11-18T01:00:00.000Z")])
         .unwrap();
     a.sync();
     b.sync();
@@ -239,7 +247,7 @@ fn an_unreadable_store_is_store_unavailable_not_an_empty_list() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
     let q = c.queue();
-    q.raise(event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
     fs::write(c.layout.store(), b"not json").unwrap();
     assert_eq!(q.unhandled().unwrap_err().code, "store-unavailable");
     assert_eq!(q.unhandled_count().unwrap_err().code, "store-unavailable");
@@ -250,7 +258,7 @@ fn a_skipped_foreign_mirror_refuses_store_unavailable_not_a_quiet_queue() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
     let q = c.queue();
-    q.raise(event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
     let dir = c.layout.common_dir.clone();
     let out = Command::new("git")
         .current_dir(&dir)
@@ -283,7 +291,7 @@ fn a_skipped_foreign_mirror_refuses_store_unavailable_not_a_quiet_queue() {
     );
     assert_eq!(q.unhandled().unwrap_err().code, "store-unavailable");
     assert_eq!(
-        q.raise(event(B, "2026-11-18T02:00:00.000Z"))
+        q.raise(vec![event(B, "2026-11-18T02:00:00.000Z")])
             .unwrap_err()
             .code,
         "store-unavailable"
@@ -295,7 +303,7 @@ fn two_overlapping_raises_of_one_id_append_one_new_and_one_duplicate() {
     let w = World::new();
     let c = w.clone("a", "machine-aa");
     c.queue()
-        .raise(event(B, "2026-11-18T00:00:00.000Z"))
+        .raise(vec![event(B, "2026-11-18T00:00:00.000Z")])
         .unwrap();
     for round in 0..4 {
         let id = format!("{:016x}", 0xa000 + round);
@@ -306,7 +314,7 @@ fn two_overlapping_raises_of_one_id_append_one_new_and_one_duplicate() {
                     s.spawn(|| {
                         let q = c.queue();
                         barrier.wait();
-                        q.raise(event(&id, "2026-11-18T01:00:00.000Z")).unwrap()
+                        raise_one(&q, event(&id, "2026-11-18T01:00:00.000Z")).unwrap()
                     })
                 })
                 .collect();
@@ -374,7 +382,7 @@ fn caller_coordination_event_unknown_kind_is_refused_as_bad_event() {
         reason: "reason".into(),
         next_command: "cmd".into(),
     };
-    let err = q.raise(bad_raised).unwrap_err();
+    let err = raise_one(&q, bad_raised).unwrap_err();
     assert_eq!(err.code, "bad-event");
 }
 
@@ -395,11 +403,11 @@ fn caller_coordination_event_raise_once_raise_twice_and_handled_leaves_queue() {
         .unwrap();
 
         // Raise once: returns Raised::New
-        assert_eq!(q.raise(event.clone()).unwrap(), Raised::New);
+        assert_eq!(raise_one(&q, event.clone()).unwrap(), Raised::New);
         assert_eq!(q.unhandled_count().unwrap(), 1);
 
         // Raise twice: returns Raised::Duplicate
-        assert_eq!(q.raise(event.clone()).unwrap(), Raised::Duplicate);
+        assert_eq!(raise_one(&q, event.clone()).unwrap(), Raised::Duplicate);
         assert_eq!(q.unhandled_count().unwrap(), 1);
 
         let unhandled = q.unhandled().unwrap();
@@ -419,4 +427,128 @@ fn caller_coordination_event_raise_once_raise_twice_and_handled_leaves_queue() {
         // Second mark_handled is a no-op
         assert_eq!(q.mark_handled(&[event.id], "supervisor").unwrap(), 0);
     }
+}
+
+// One tick's worth of rows: the batch answers per event, in input order, and appends only what is
+// new.
+// "One fold per batch" is not observable here (the real store exposes no read counter); the
+// watcher test `a_tick_with_many_answered_rows_raises_them_in_one_queue_call` owns that property.
+#[test]
+fn a_batch_answers_one_verdict_per_event_and_appends_only_the_new_ids_once_each() {
+    let w = World::new();
+    let c = w.clone("a", "machine-aa");
+    let q = c.queue();
+    raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap();
+    let answers = q
+        .raise(vec![
+            event(B, "2026-11-18T01:00:00.000Z"),
+            event(A, "2026-11-18T01:00:00.000Z"),
+            event(B, "2026-11-18T02:00:00.000Z"),
+            event(C, "2026-11-18T03:00:00.000Z"),
+        ])
+        .unwrap();
+    assert_eq!(
+        answers,
+        vec![
+            Raised::New,
+            Raised::Duplicate,
+            Raised::Duplicate,
+            Raised::New
+        ],
+        "input order, one verdict each: the id raised before and the id twice in this batch both say duplicate, and the second new id still says new"
+    );
+    let ids: Vec<_> = q.unhandled().unwrap().into_iter().map(|e| e.id).collect();
+    assert_eq!(
+        ids,
+        [A, B, C],
+        "the repeated id was appended once; both new payloads came through"
+    );
+    assert_eq!(q.unhandled_count().unwrap(), 3);
+}
+
+#[test]
+fn a_checkpoint_file_of_garbage_bytes_still_answers_the_events_raised() {
+    let w = World::new();
+    let c = w.clone("a", "machine-aa");
+    let cache = c.layout.common_dir.parent().unwrap().join(".fgos/cache");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("event-history.json"), b"not a checkpoint\n").unwrap();
+    let q = c.queue();
+    assert_eq!(
+        raise_one(&q, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
+        Raised::New
+    );
+    let ids: Vec<_> = q.unhandled().unwrap().into_iter().map(|e| e.id).collect();
+    assert_eq!(
+        ids,
+        [A],
+        "a file the store cannot read never hides an event"
+    );
+}
+
+#[test]
+fn a_fresh_queue_sees_an_event_another_queue_appended_after_its_checkpoint() {
+    let w = World::new();
+    let c = w.clone("a", "machine-aa");
+    let first = c.queue();
+    assert_eq!(
+        raise_one(&first, event(A, "2026-11-18T01:00:00.000Z")).unwrap(),
+        Raised::New
+    );
+    c.sync();
+    assert_eq!(c.queue().unhandled_count().unwrap(), 1);
+    let checkpoint = c
+        .layout
+        .common_dir
+        .parent()
+        .unwrap()
+        .join(".fgos/cache/event-history.json");
+    assert!(
+        checkpoint.is_file(),
+        "the fold leaves its checkpoint behind for the next process"
+    );
+    assert_eq!(
+        raise_one(&c.queue(), event(B, "2026-11-18T02:00:00.000Z")).unwrap(),
+        Raised::New
+    );
+    let ids: Vec<_> = c
+        .queue()
+        .unhandled()
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(
+        ids,
+        [A, B],
+        "a queue opened after the appends sees both events"
+    );
+}
+
+#[test]
+fn an_empty_batch_writes_nothing() {
+    let w = World::new();
+    let c = w.clone("a", "machine-aa");
+    let q = c.queue();
+    assert!(q.raise(Vec::new()).unwrap().is_empty());
+    assert!(q.unhandled().unwrap().is_empty());
+    assert!(!c.layout.store().exists(), "an empty batch opens no store");
+}
+
+#[test]
+fn one_bad_event_in_a_batch_refuses_bad_event_and_writes_nothing() {
+    let w = World::new();
+    let c = w.clone("a", "machine-aa");
+    let q = c.queue();
+    let mut bad = event("xyz", "t");
+    bad.subject = "item-2".into();
+    let refused = q
+        .raise(vec![event(B, "2026-11-18T01:00:00.000Z"), bad])
+        .unwrap_err();
+    assert_eq!(refused.code, "bad-event");
+    assert!(q.unhandled().unwrap().is_empty());
+    assert!(
+        !c.layout.store().exists(),
+        "a refused batch writes none of its events"
+    );
 }

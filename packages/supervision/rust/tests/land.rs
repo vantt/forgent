@@ -80,6 +80,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::PermissionsExt;
+        install_git_shim();
         let temp = std::env::temp_dir().join(format!(
             "fgos-sup-land-{}-{}",
             std::process::id(),
@@ -208,6 +209,8 @@ fn ports<'a>(env: &'a Env, next: &'a dyn Fn() -> String, wait_ms: u64) -> LandPo
         runner: &ShellRunner,
         log_dir: &env.log_dir,
         wait_ms,
+        // The fixture's one bound: a test that asks for no wait means the merge slot it takes first as well.
+        slot_wait_ms: wait_ms,
         backlog_index: None,
         worktree_removal: None,
     }
@@ -943,6 +946,58 @@ fn a_paths_land_commits_exactly_the_named_paths_and_runs_only_matching_gates() {
     assert!(!f.main.join("ran-for-b").exists());
 }
 
+/// A runner whose writer-liveness proof names one writer dead.
+struct ProvesDead(&'static str);
+impl fgos_supervision::land::CommandRunner for ProvesDead {
+    fn run(&self, cwd: &Path, command: &str, output: &fs::File) -> std::io::Result<bool> {
+        ShellRunner.run(cwd, command, output)
+    }
+    fn writer_is_dead(&self, writer: &str) -> bool {
+        writer == self.0
+    }
+}
+
+#[test]
+fn catch_up_passes_the_runners_dead_writer_proof_to_settle_a_pending_land() {
+    use fgos_git::{wal, LandRequest};
+    let f = Fixture::new();
+    f.topic("left", &[("b", "left\n")]);
+    let request = LandRequest {
+        source: git(&f.main, &["rev-parse", "refs/heads/left"]),
+        target: f.local_tip(),
+        destination: "refs/heads/trunk".into(),
+        message: "left by a crash".into(),
+        squash: false,
+        footprint: Some(vec![]),
+        subtree: None,
+        files: vec![],
+    };
+    let session = f
+        .env
+        .driver
+        .prepare_land(
+            &f.env.repo,
+            vec![],
+            &request,
+            "dead-session",
+            "left-land",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    drop(session);
+    f.move_remote("moved.txt", "from elsewhere\n");
+    let next = || format!("up-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut live = ports(&f.env, &next, 30_000);
+    let refusal = catch_up(&paths(&["a"]), &live).unwrap_err();
+    assert_eq!(refusal.code, "resource-recovery-required", "{refusal}");
+    assert_ne!(f.local_tip(), f.remote_tip());
+    let runner = ProvesDead("dead-session");
+    live.runner = &runner;
+    catch_up(&paths(&["a"]), &live).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
+}
+
 #[test]
 fn catch_up_alone_fast_forwards_and_refuses_a_local_branch_with_commits_the_remote_lacks() {
     let f = Fixture::new();
@@ -1330,6 +1385,275 @@ fn a_paths_land_whose_push_is_rejected_undoes_its_commit_and_lands_on_the_retry(
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(f.local_tip(), f.remote_tip());
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "landed\n");
+}
+
+/// Loses the answer of the next push to the fixture remote, the way a dropped connection does. The
+/// Git door runs the `git` found first on PATH when the process first resolves it, so a shim ahead
+/// of it is the transport: `after` sends the push and answers nothing, `before` sends nothing and
+/// answers nothing, `unreadable` sends the push and then cannot read the remote at all. The shim
+/// passes every other call, and every fixture without a mode file, straight to the real git.
+fn lose_push_answer(f: &Fixture, mode: &str) {
+    fs::write(f.temp.join("fault-mode"), mode).unwrap();
+}
+
+fn install_git_shim() {
+    use std::os::unix::fs::PermissionsExt;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let real = path
+            .split(':')
+            .map(|d| Path::new(d).join("git"))
+            .find(|c| c.is_file())
+            .expect("git on PATH");
+        let dir = std::env::temp_dir().join(format!("fgos-sup-land-shim-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let script = r#"#!/bin/sh
+cmd=''; dir=''
+for a in "$@"; do
+  case "$a" in
+    push|ls-remote) [ -z "$cmd" ] && cmd=$a ;;
+    */remote.git) dir=$(dirname "$a") ;;
+  esac
+done
+mode=$(cat "$dir/fault-mode" 2>/dev/null)
+case "$cmd:$mode" in
+  push:after) REAL "$@" >/dev/null 2>&1; [ -f "$dir/after-push" ] && sh "$dir/after-push" >/dev/null 2>&1; exit 1 ;;
+  push:before) : > "$dir/fault-ls-once"; exit 1 ;;
+  push:unreadable) REAL "$@" >/dev/null 2>&1; : > "$dir/fault-ls-all"; exit 1 ;;
+  ls-remote:*)
+    if [ -e "$dir/fault-ls-once" ]; then rm -f "$dir/fault-ls-once"; exit 128; fi
+    if [ -e "$dir/fault-ls-all" ]; then exit 128; fi ;;
+esac
+exec REAL "$@"
+"#
+        .replace("REAL", &format!("'{}'", real.display()));
+        let shim = dir.join("git");
+        fs::write(&shim, script).unwrap();
+        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("PATH", format!("{}:{path}", dir.display()));
+    });
+}
+
+/// Owns the unknown push outcome of a branch land: the remote holds the candidate, so the land
+/// settles as delivered with nothing pending and its candidate freed.
+#[test]
+fn a_branch_land_whose_push_answer_is_lost_after_the_remote_moved_settles_as_delivered() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let before = f.remote_tip();
+    lose_push_answer(&f, "after");
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_ne!(f.remote_tip(), before);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(pins(&f), "", "no pending Land and no kept candidate");
+}
+
+/// Runs `script` right after the next lost-answer push reached the remote, to move the remote on.
+fn after_push(f: &Fixture, script: &str) {
+    fs::write(f.temp.join("after-push"), script).unwrap();
+}
+
+/// A commit on top of the remote trunk, pushed from the other clone; `fetch` also brings it into
+/// the main checkout so that repository knows the object.
+fn descendant_script(f: &Fixture, fetch: bool) -> String {
+    let mut s = format!(
+        "set -e\ngit -C {o} pull -q --ff-only origin trunk\necho more > {o}/d\ngit -C {o} add d\ngit -C {o} commit -qm more\ngit -C {o} push -q origin trunk\n",
+        o = f.other.display()
+    );
+    if fetch {
+        s.push_str(&format!(
+            "git -C {} fetch -q origin trunk\n",
+            f.main.display()
+        ));
+    }
+    s
+}
+
+/// Owns the delivered decision for a remote tip that descends from the candidate: another push
+/// landed on top of it, so the land settles as delivered.
+#[test]
+fn a_branch_land_whose_remote_tip_descends_from_the_candidate_settles_as_delivered() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "after");
+    after_push(&f, &descendant_script(&f, true));
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(pins(&f), "", "no pending Land and no kept candidate");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    assert!(git_ok(
+        &f.main,
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &out.main_sha,
+            &f.remote_tip()
+        ]
+    ));
+}
+
+/// Owns the cannot-decide case: the remote tip is an object this repository does not have, so the
+/// land is never rolled back and keeps the recovery refusal.
+#[test]
+fn a_branch_land_whose_remote_tip_is_unknown_locally_stays_for_recover_and_is_not_rolled_back() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "after");
+    after_push(&f, &descendant_script(&f, false));
+    let refusal = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert!(
+        refusal.code.ends_with("remote-outcome-unknown"),
+        "{refusal:?}"
+    );
+    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
+    assert!(!refusal.retryable);
+    assert!(!pins(&f).is_empty(), "the operation stays for recovery");
+}
+
+/// Owns the delivered path when the push record cannot close: a recovery already running holds its
+/// lock, yet the remote holds the candidate, so the land still publishes locally.
+#[test]
+fn a_delivered_branch_land_publishes_even_when_the_push_record_cannot_be_closed() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "after");
+    let scope = hold_recovery_lock(&f);
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    drop(scope);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip(), "published locally");
+    let warning = out.push_record_warning.expect("open push record is warned");
+    assert!(warning.contains("-push"), "{warning}");
+    assert!(warning.contains("fgos git recover"), "{warning}");
+}
+
+/// A recovery already running holds the recovery lock, so a push record cannot be closed.
+fn hold_recovery_lock(f: &Fixture) -> fgos_holder_lock::LockScope {
+    use std::os::unix::fs::PermissionsExt;
+    let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+    let run_dir = f.main.join(".git/fgos/git");
+    fs::create_dir_all(&run_dir).unwrap();
+    for dir in [f.main.join(".git/fgos"), run_dir.clone()] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    scope
+        .acquire(
+            "recovery",
+            &std::collections::BTreeMap::from([(
+                "runDir".to_string(),
+                run_dir.to_string_lossy().into_owned(),
+            )]),
+            fgos_holder_lock::Wait::Ms(0),
+        )
+        .unwrap();
+    scope
+}
+
+/// Owns the delivered paths land whose push record cannot close: the commit is kept, the land
+/// settles as delivered, and the open record is warned about.
+#[test]
+fn a_delivered_paths_land_keeps_its_commit_and_warns_when_the_push_record_cannot_be_closed() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    lose_push_answer(&f, "after");
+    let scope = hold_recovery_lock(&f);
+    let out = f.land(&paths(&["a"]), &config(vec![gate("true")])).unwrap();
+    drop(scope);
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip(), "the commit is kept");
+    let warning = out.push_record_warning.expect("open push record is warned");
+    assert!(warning.contains("fgos git recover"), "{warning}");
+}
+
+/// Owns the unknown push outcome of a branch land whose push never reached the remote: the attempt
+/// is abandoned and settled, and the refusal is retryable with the push's own code.
+#[test]
+fn a_branch_land_whose_push_answer_is_lost_before_the_remote_moved_is_abandoned_and_retryable() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let before = f.remote_tip();
+    lose_push_answer(&f, "before");
+    let refusal = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert!(refusal.retryable, "{refusal:?}");
+    assert!(!refusal.detail.contains("fgos git recover"), "{refusal:?}");
+    assert_eq!(f.remote_tip(), before);
+    assert_eq!(pins(&f), "", "the abandoned attempt is settled");
+    fs::remove_file(f.temp.join("fault-mode")).unwrap();
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+/// Owns the unknown push outcome of a branch land whose remote cannot be read: today's refusal that
+/// names `fgos git recover` and leaves the operation pending.
+#[test]
+fn a_branch_land_whose_push_answer_is_lost_and_remote_unreadable_names_recover() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    lose_push_answer(&f, "unreadable");
+    let refusal = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "remote-outcome-unknown", "{refusal:?}");
+    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
+    assert!(!refusal.retryable);
+    assert!(!pins(&f).is_empty(), "the operation stays for recovery");
+}
+
+/// Owns the unknown push outcome of a paths land: the remote holds the commit, so the commit stays
+/// and the land is delivered.
+#[test]
+fn a_paths_land_whose_push_answer_is_lost_after_the_remote_moved_settles_as_delivered() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    lose_push_answer(&f, "after");
+    let out = f.land(&paths(&["a"]), &config(vec![gate("true")])).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert_eq!(pins(&f), "");
+}
+
+/// Owns the unknown push outcome of a paths land whose push never reached the remote: the commit is
+/// undone, local main is back, and the bytes stay.
+#[test]
+fn a_paths_land_whose_push_answer_is_lost_before_the_remote_moved_undoes_its_commit() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    let (local, remote) = (f.local_tip(), f.remote_tip());
+    lose_push_answer(&f, "before");
+    let refusal = f
+        .land(&paths(&["a"]), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert!(refusal.retryable, "{refusal:?}");
+    assert_eq!(f.remote_tip(), remote);
+    assert_eq!(f.local_tip(), local, "local main is back where it was");
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
+}
+
+/// Owns the unknown push outcome of a paths land whose remote cannot be read: today's refusal.
+#[test]
+fn a_paths_land_whose_push_answer_is_lost_and_remote_unreadable_keeps_the_commit_for_recover() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    let local = f.local_tip();
+    lose_push_answer(&f, "unreadable");
+    let refusal = f
+        .land(&paths(&["a"]), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "remote-outcome-unknown", "{refusal:?}");
+    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
+    assert_ne!(f.local_tip(), local, "the commit stays for the next sync");
 }
 
 #[test]
@@ -2682,6 +3006,8 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         worktrees_removed: Vec::new(),
         worktrees_kept: Vec::new(),
         worktree_list_error: None,
+        push_record_warning: None,
+        retained_note: None,
     };
 
     clean_landed_worktree(&ports, "topic-fail-list", "trunk", &mut outcome);
@@ -2750,4 +3076,166 @@ fn a_symlinked_directory_under_a_walk_origin_refuses_naming_the_path() {
         "must name the symlinked path: {}",
         refusal.detail
     );
+}
+
+/// A runner whose writer-liveness proof names several writers dead.
+struct ProvesAllDead(&'static [&'static str]);
+impl fgos_supervision::land::CommandRunner for ProvesAllDead {
+    fn run(&self, cwd: &Path, command: &str, output: &fs::File) -> std::io::Result<bool> {
+        ShellRunner.run(cwd, command, output)
+    }
+    fn writer_is_dead(&self, writer: &str) -> bool {
+        self.0.contains(&writer)
+    }
+}
+
+/// An attempt of `writer` that ended with its candidate kept: prepared, settled as abandoned, never
+/// acknowledged, so the chain is finished and its candidate worktree is still on disk.
+fn leave_kept_attempt(f: &Fixture, writer: &str, id: &str, topic: &str) {
+    let session = prepare_for(f, writer, id, topic, "refs/heads/trunk", f.local_tip());
+    drop(session);
+    f.env
+        .driver
+        .recover_land_within(&f.env.repo, vec![], writer, id, 0)
+        .unwrap();
+}
+
+/// Prepares a candidate for `writer` merging a fresh topic into `destination`.
+fn prepare_for(
+    f: &Fixture,
+    writer: &str,
+    id: &str,
+    topic: &str,
+    destination: &str,
+    target: String,
+) -> fgos_git::LandSession {
+    use fgos_git::{wal, LandRequest};
+    f.topic(topic, &[("b", topic)]);
+    let request = LandRequest {
+        source: git(&f.main, &["rev-parse", &format!("refs/heads/{topic}")]),
+        target,
+        destination: destination.into(),
+        message: format!("{topic} kept"),
+        squash: false,
+        footprint: Some(vec![]),
+        subtree: None,
+        files: vec![],
+    };
+    f.env
+        .driver
+        .prepare_land(
+            &f.env.repo,
+            vec![],
+            &request,
+            writer,
+            id,
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap()
+}
+
+/// A delivered land of `writer` (journal ends in a Land outcome) whose consumer never acknowledged it, so
+/// its candidate worktree and pins are still held. It lands on a side branch so the trunk stays put.
+fn leave_delivered_chain(f: &Fixture, writer: &str, id: &str, topic: &str) {
+    use fgos_git::{wal, LandEvidence};
+    let side = format!("side-{id}");
+    git(&f.main, &["branch", &side, &f.local_tip()]);
+    let target = git(&f.main, &["rev-parse", &format!("refs/heads/{side}")]);
+    let mut session = prepare_for(f, writer, id, topic, &format!("refs/heads/{side}"), target);
+    let c = session.candidate().unwrap().clone();
+    let evidence = LandEvidence {
+        source: c.source,
+        target: c.target,
+        candidate: c.candidate,
+        tree_digest: c.tree_digest,
+        evidence_digest: "fixture-run".into(),
+    };
+    f.env
+        .driver
+        .publish_land(&f.env.repo, &mut session, &evidence, &wal::OsFileSystem, 0)
+        .unwrap();
+    drop(session);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+}
+
+/// The retained chains whose candidate worktree is still on disk.
+fn retained_with_worktree(f: &Fixture) -> Vec<String> {
+    let listing = f.env.driver.list_retained_land(&f.env.repo, 4096).unwrap();
+    let mut ids: Vec<String> = listing["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["worktreePresent"] == true)
+        .map(|c| c["operationId"].as_str().unwrap().to_owned())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Owns the land door's closing step: a land frees the finished candidates earlier lands left, whether the
+/// chain was delivered or abandoned and whether its writer is proven dead or is the caller itself, keeps a
+/// writer not proven dead, and itself succeeds.
+#[test]
+fn a_land_frees_finished_candidates_of_dead_writers_and_its_own_and_keeps_a_live_writers() {
+    let f = Fixture::new();
+    leave_delivered_chain(&f, "dead-one", "kept-dead-delivered", "left-delivered");
+    leave_kept_attempt(&f, "dead-two", "kept-dead-abandoned", "left-abandoned");
+    leave_kept_attempt(&f, "fixture", "kept-own", "left-own");
+    leave_kept_attempt(&f, "live-other", "kept-live", "left-live");
+    assert_eq!(retained_with_worktree(&f).len(), 4);
+    let listing = f.env.driver.list_retained_land(&f.env.repo, 4096).unwrap();
+    let live_row = listing["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["operationId"] == "kept-live")
+        .unwrap();
+    assert_eq!(
+        live_row["pins"],
+        serde_json::json!([
+            "refs/fgos/git-operations/kept-live/candidate",
+            "refs/fgos/git-operations/kept-live/source/candidate",
+            "refs/fgos/git-operations/kept-live/target/candidate"
+        ]),
+        "the listing names every pin a chain holds"
+    );
+    f.topic("incoming", &[("a", "incoming\n")]);
+
+    let runner = ProvesAllDead(&["dead-one", "dead-two"]);
+    let next = || format!("up-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut live = ports(&f.env, &next, 30_000);
+    live.runner = &runner;
+    let out = land(&branch("incoming"), &config(vec![gate("true")]), &live).unwrap();
+
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(retained_with_worktree(&f), vec!["kept-live".to_string()]);
+    let note = out.retained_note.expect("the closing step reports");
+    for id in [
+        "kept-dead-delivered",
+        "kept-dead-abandoned",
+        "kept-own",
+        "kept-live",
+    ] {
+        assert!(note.contains(id), "{note}");
+    }
+}
+
+/// Owns the best-effort rule: when no writer is proven dead the closing step frees nothing, names what
+/// it kept, and the land still succeeds.
+#[test]
+fn a_land_still_succeeds_when_the_closing_free_keeps_every_chain() {
+    let f = Fixture::new();
+    leave_kept_attempt(&f, "dead-one", "kept-dead-one", "left-one");
+    f.topic("incoming", &[("a", "incoming\n")]);
+    let out = f
+        .land(&branch("incoming"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(
+        retained_with_worktree(&f),
+        vec!["kept-dead-one".to_string()]
+    );
+    let note = out.retained_note.expect("kept is named");
+    assert!(note.contains("kept-dead-one"), "{note}");
 }

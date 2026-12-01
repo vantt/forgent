@@ -87,8 +87,9 @@ fgctl upgrade - activate a newer release in this project and refresh fgctl
 
 Changes on disk:
   Stages the new release in the machine release store, switches the project's
-  activation to it (the old one is kept for `fgctl repair`), updates the pin,
-  then replaces this fgctl with the one the release ships when they differ,
+  activation to it (the old one is kept for `fgctl repair`), updates the pin
+  (a local --from path leaves the pin unchanged and records the release in the
+  activation instead), then replaces this fgctl with the one the release ships when they differ,
   keeping the old binary as <path>.prev. One fgctl serves every project on this
   machine.
 

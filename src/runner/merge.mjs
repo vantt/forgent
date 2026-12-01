@@ -40,7 +40,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { branchNameFor, branchExists, reclaimOrphanedCheckout, detectTrunk, inspectGit, resolveRefSha, checkoutPathForBranch, provisionDependencies, runWorktreeSetupCommands, createVerifyCheckout, removeWorktree, deleteBranchRef, gitWorktrees, realpathOrSelf } from './worktree.mjs';
+import { branchNameFor, branchExists, reclaimOrphanedCheckout, detectTrunk, inspectGit, resolveRefSha, checkoutPathForBranch, provisionDependencies, runWorktreeSetupCommands, createVerifyCheckout, createCheckout, removeWorktree, deleteBranchRef, gitWorktrees, realpathOrSelf } from './worktree.mjs';
 import { runGoalCheck, runInvariantChecks, invariantFailureAsCheck } from './goal-check.mjs';
 import { readConfig } from '../config/facade.mjs';
 import { normalizePath } from '../util/normalize-path.mjs';
@@ -57,7 +57,6 @@ import { createGitRecovery } from '../git/recovery.mjs';
 import { gitPortOptions } from '../git/inspect.mjs';
 import { createGitSync } from '../git/sync.mjs';
 import { nativeError } from '../git/native.mjs';
-import { createGitWorktree } from '../git/worktree.mjs';
 
 /** Wait budget for the target's merge slot and the main checkout when the caller gave no `--wait <ms>`:
  * waiting is the default, `--no-wait` (`lockWaitMs: 0`) is the opt-out. Other holders keep these locks
@@ -403,8 +402,18 @@ function landedPaths(repoRoot, branch, target, after) {
  * the kernel shows, and how long the wait lasted.
  */
 export function toMergeLockError(err, details = {}) {
-  if (err?.code !== 'lock-held' || err instanceof MergeError) return err;
-  const named = String(err.message).replace(/^holder-lock \(lock-held\): /, '');
+  if (err instanceof MergeError) return err;
+  const cause = String(err?.message);
+  if (cause.startsWith('lock-busy:')) {
+    return new MergeError(`cannot merge${details.branch ? ` "${details.branch}"` : ''}${details.targetRef ? ` into "${details.targetRef}"` : ''}: ${cause}`, {
+      ...details,
+      code: 'lock-held', retryable: true,
+      lock: cause.match(/\block=([^,\s]+)/)?.[1],
+      holders: [...cause.matchAll(/, pid=(\d+)/g)].map((match) => Number(match[1])),
+    });
+  }
+  if (err?.code !== 'lock-held') return err;
+  const named = cause.replace(/^holder-lock \(lock-held\): /, '');
   const into = details.targetRef ? ` into "${details.targetRef}"` : '';
   return new MergeError(`cannot merge${details.branch ? ` "${details.branch}"` : ''}${into}: ${named}.`, {
     ...details,
@@ -672,14 +681,13 @@ export async function performCatchUp(repoRoot, id, item, target, timeoutMs) {
     for (const p of merged) files.set(p, { path: p, bytes: mergedBytes.get(p) === null ? null : [...mergedBytes.get(p)] });
   }
   const options = gitPortOptions(repoRoot, { mutation: true });
-  const worktrees = createGitWorktree(options);
   let checkout = checkoutPathForBranch(repoRoot, ownBranch);
   const created = !checkout;
   if (!checkout) {
     const parent = path.join(fgosDirFromRoot(options.trustedMain), 'runtime', 'git-catchups');
     fs.mkdirSync(parent, { recursive: true });
     checkout = path.join(parent, crypto.randomUUID());
-    worktrees.create({ path: checkout, branch: ownBranch, base: resolveRefSha(repoRoot, ownBranch), operationId: crypto.randomUUID() });
+    createCheckout(repoRoot, { path: checkout, branch: ownBranch, base: resolveRefSha(repoRoot, ownBranch), provision: 'none' });
   }
   const custody = acquireSync(createLockScope('catchup-source'), 'dispatch-cwd', {
     fgosDir: fgosDirFromRoot(options.trustedMain), cwd: checkout,
@@ -729,8 +737,7 @@ export async function performCatchUp(repoRoot, id, item, target, timeoutMs) {
   } finally {
     if (created) {
       try {
-        const tip = resolveRefSha(checkout, 'HEAD');
-        worktrees.remove({ path: checkout, expectedTip: tip, deliveredTo: resolveRefSha(repoRoot, ownBranch), evidenceDigest: crypto.createHash('sha256').update(JSON.stringify({ operationId, tip })).digest('hex'), operationId: crypto.randomUUID() }, held);
+        removeWorktree(repoRoot, checkout, { deliveredTo: resolveRefSha(repoRoot, ownBranch), custody: custody.handle });
       } catch (err) {
         process.stderr.write(`fgos: catchup checkout retained at "${checkout}": ${err.message}\n`);
       }
@@ -873,7 +880,7 @@ export async function landRunnerItem(repoRoot, item, {
     const listed = lockHolders(lock, params);
     const holders = listed.kind === 'list' ? listed.holders.map((h) => h.pid) : [];
     return new MergeError(`cannot merge "${branch}" into "${target}": ${label} is held by another process${holders.length ? ` (pid ${holders.join(', ')})` : ''}.`, {
-      branch, targetRef: target, code: 'lock-held', holders, lock,
+      branch, targetRef: target, code: 'lock-held', retryable: true, holders, lock,
     });
   };
   // No-wait refuses a held slot before any read; Land's own try stays the decision.
@@ -992,9 +999,13 @@ export async function landRunnerItem(repoRoot, item, {
         branch, targetRef: target, code: cause,
       });
     }
-    if (typeof cause === 'string' && cause.startsWith('lock-acquire-unavailable')) {
-      // Land waits for its own full-ref slot at prepare and for main at publish.
-      throw lockHeld(phase === 'prepare' ? mergeSlot : ['main-checkout', { fgosDir }, 'main checkout (land)']);
+    if (typeof cause === 'string' && cause.startsWith('lock-unavailable:')) {
+      throw new MergeError(`cannot merge "${branch}" into "${target}": ${cause}`, {
+        branch, targetRef: target, code: 'lock-unavailable', reason: cause, retryable: false,
+      });
+    }
+    if (typeof cause === 'string' && cause.startsWith('lock-busy:')) {
+      throw toMergeLockError(new Error(cause), { branch, targetRef: target });
     }
     // Land takes worktree-admin itself at prepare and at publish; a busy one
     // is refused before any effect, so it is a retryable lock-held in both.

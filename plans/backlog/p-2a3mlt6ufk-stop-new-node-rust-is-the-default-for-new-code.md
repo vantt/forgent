@@ -13,8 +13,10 @@ Since 2026-11-18 the repo gained 400 new .rs files and 12 new .mjs: src/native/d
 
 # Done when
 
-(a) Design principles say new code is Rust; Node is only a thin caller into Rust and every new .mjs names its reason. The owner approves the wording before it lands: the planner shows him the draft through the secretary. (b) A mechanical guard in npm test: a frozen census of existing src/**/*.mjs and scripts/**/*.mjs (like the Git mutation census); a new .mjs outside it without a recorded reason turns the suite red, and the census may only shrink. (c) Every *-twin.mjs names the plan that retires it, and that plan appears in the Node-to-Rust inventory (p-vwpnx4gpow).
+A plain text list of the existing `src/**/*.mjs` and `scripts/**/*.mjs` files (no digests), and one small test in `npm test` that lists the real `.mjs` files and turns red when one is not on the list, saying new code is Rust or the reason must be recorded next to the new list entry. The list may only shrink. Wording of the rule (a) and the twin retire dates (c) are split out into p-ob4tkazsbg and p-po4nkcyzfq; no pre-commit hook in this item.
 
 # Notes
 
 A small plan, ordered before p-vwpnx4gpow. Owner approved 2026-11-23.
+
+Narrowed 2026-11-30 by the owner (via the secretary): the guard only stops new `.mjs` files, not growth of existing ones; the digest census and the pre-commit hook were dropped as heavier than the goal needs.

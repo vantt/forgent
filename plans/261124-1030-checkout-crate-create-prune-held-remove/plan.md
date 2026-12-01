@@ -1,11 +1,10 @@
 ---
 contract: plan-v1
 title: "The checkout crate creates at any branch, path and base, prunes a missing checkout and removes under a held custody handle; the four Node checkout copies move onto it"
-status: draft
+status: done
 priority: P1
-blockedBy:
-  - 261121-2110-component-authority-doors
-base: 5044d4cf44accb7dd04893bf8a98f49bd08388da
+blockedBy: []
+base: 78e49f83e880e6d0ea94d19aca749887f3d587ba
 footprint:
   - plans/261124-1030-checkout-crate-create-prune-held-remove/**
   - packages/execution/checkout/src/**
@@ -31,11 +30,18 @@ footprint:
   - test/suite-baseline.json
   - docs/platform/git/spec.md
   - docs/platform/runner/spec.md
+  - packages/git/node-addon/src/git.rs
+  - test/runner/worktree-admin-multiprocess.test.mjs
+  - apps/fgos/src/wiring/worktree.rs
+  - changelog.d/261129-1024-worktree-create-admin-wait.md
 source:
   - p-nwife3i4kc
   - p-fdkdy26tba
   - plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md
+  - plans/discussions/ds-pe5urfwk2i-checkout-crate-revalidate/DISCUSSION.md
 created: 2026-11-24
+lead: head:lead-forgent-261124-1030-checko-2c960
+host: fg-server2-jdp2bv
 ---
 
 # Checkout crate: create at branch/path/base, prune a missing checkout, remove under held custody
@@ -51,6 +57,12 @@ independent verify), step 7 (land, activate, doctor and smoke on this machine, D
 appears** (for example, who owns custody of a Land candidate), the work stops at that point and the debt waits for
 phase T2–T3 of HARDEN next round (D26). Backlog `p-fdkdy26tba` (the second worktree creator in unit handoff) is the
 same debt and is folded in, as its row asks.
+
+Refreshed 2026-11-29 from `plans/discussions/ds-pe5urfwk2i-checkout-crate-revalidate/DISCUSSION.md`: the
+premises were rechecked against main and still hold (the four copies are live and unchanged, the crate gaps are the
+same gaps, the door row still carries its four `debt` entries; §3 R3–R8 there). The refresh changes only paperwork:
+the doors blocker is gone (`done`), `base:` moves to current main, the `## Unattended run` section and the `[core]`
+marks are added, and the collision with `261125-2137` phase 9 is recorded. Scope, phases and criteria are unchanged.
 
 ## Outcome
 
@@ -69,18 +81,18 @@ create in `src/workflow/unit-handoff.mjs`; Land's catch-up create and remove in 
 
 ## Acceptance criteria
 
-1. `packages/component-authority/model/doors/checkout-make-provision-remove.yaml` has no `debt` key and no
+1. [core] `packages/component-authority/model/doors/checkout-make-provision-remove.yaml` has no `debt` key and no
    `retiredBy` key, and `test/architecture.test.mjs` no longer lists `make, provision and remove a checkout` in
    `NAMED_DOOR_DEBT`; `node --test test/architecture.test.mjs` passes.
-2. `rg -n "createWorktreeCheckoutSync|addWorktreeSync|\baddWorktree\b|pruneMissingCheckouts|createGitWorktree\(" src scripts bin`
+2. [core] `rg -n "createWorktreeCheckoutSync|addWorktreeSync|\baddWorktree\b|pruneMissingCheckouts|createGitWorktree\(" src scripts bin`
    finds no definition or call outside the checkout door's allowed files.
-3. `cargo test -p fgos-checkout` is green, including one test each for create at a given branch, path and base, for
+3. [core] `cargo test -p fgos-checkout` is green, including one test each for create at a given branch, path and base, for
    prune of a missing checkout, and for remove under a held custody hold (crate name from
    `packages/execution/checkout/Cargo.toml`).
-4. `node --test test/workflow/unit-handoff.test.mjs test/runner/merge.test.mjs test/runner/merge-land.test.mjs test/scripts/run-tests.test.mjs test/setup/git-mutation-census.test.mjs`
+4. [core] `node --test test/workflow/unit-handoff.test.mjs test/runner/merge.test.mjs test/runner/merge-land.test.mjs test/scripts/run-tests.test.mjs test/setup/git-mutation-census.test.mjs`
    passes.
-5. `npm test` and `cargo test --workspace` are green, run one at a time, on the merged tree.
-6. `reports/close.md` holds the before/after table (step 1 vs step 8, this machine, same load class), the net Δ
+5. [core] `npm test` and `cargo test --workspace` are green, run one at a time, on the merged tree.
+6. [core] `reports/close.md` holds the before/after table (step 1 vs step 8, this machine, same load class), the net Δ
    (Node + Rust + test) ≤ 0 or the deletion that pays for each increase, and doctor and smoke green on the activated
    release on this machine.
 
@@ -115,10 +127,10 @@ held custody hold.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Facts and baseline](phase-01-facts-and-baseline.md) | - | plans/261124-1030-checkout-crate-create-prune-held-remove/reports/facts.md | 1 | ready |
-| 2 | [Crate and addon entries](phase-02-crate-and-addon.md) | 1 | packages/execution/checkout/src/**, packages/execution/checkout/tests/**, packages/git/node-addon/src/checkout.rs, src/runner/worktree.mjs, test/runner/worktree-ports.test.mjs, test/runner/worktree.test.mjs | 2 | draft |
-| 3 | [Move the four callers and delete the copies](phase-03-move-callers.md) | 2 | src/runner/repo-locks.mjs, src/workflow/unit-handoff.mjs, src/runner/merge.mjs, scripts/lib/git-ports.mjs, scripts/run-tests.mjs, scripts/lib/test-file-watchdog.mjs, test/workflow/unit-handoff.test.mjs, test/runner/repo-locks-multiprocess.test.mjs, test/runner/merge.test.mjs, test/runner/merge-land.test.mjs, test/scripts/run-tests.test.mjs, packages/component-authority/model/doors/checkout-make-provision-remove.yaml, test/architecture.test.mjs, packages/git/contracts/mutation-census.v1.json, test/suite-baseline.json, docs/platform/git/spec.md, docs/platform/runner/spec.md | 3 | draft |
-| 4 | [Integration, land, activate and close](phase-04-integration-and-close.md) | 3 | plans/261124-1030-checkout-crate-create-prune-held-remove/reports/close.md | 4 | draft |
+| 1 | [Facts and baseline](phase-01-facts-and-baseline.md) | - | plans/261124-1030-checkout-crate-create-prune-held-remove/reports/facts.md | 1 | done |
+| 2 | [Crate and addon entries](phase-02-crate-and-addon.md) | 1 | packages/execution/checkout/src/**, packages/execution/checkout/tests/**, packages/git/node-addon/src/checkout.rs, src/runner/worktree.mjs, test/runner/worktree-ports.test.mjs, test/runner/worktree.test.mjs, `packages/git/node-addon/src/git.rs`, `apps/fgos/src/wiring/worktree.rs` | 2 | done |
+| 3 | [Move the four callers and delete the copies](phase-03-move-callers.md) | 2 | src/runner/repo-locks.mjs, src/workflow/unit-handoff.mjs, src/runner/merge.mjs, scripts/lib/git-ports.mjs, scripts/run-tests.mjs, scripts/lib/test-file-watchdog.mjs, test/workflow/unit-handoff.test.mjs, test/runner/repo-locks-multiprocess.test.mjs, test/runner/merge.test.mjs, test/runner/merge-land.test.mjs, test/scripts/run-tests.test.mjs, packages/component-authority/model/doors/checkout-make-provision-remove.yaml, test/architecture.test.mjs, packages/git/contracts/mutation-census.v1.json, test/suite-baseline.json, docs/platform/git/spec.md, docs/platform/runner/spec.md, `test/runner/worktree-admin-multiprocess.test.mjs`, `changelog.d/261129-1024-worktree-create-admin-wait.md` | 3 | done |
+| 4 | [Integration, land, activate and close](phase-04-integration-and-close.md) | 3 | plans/261124-1030-checkout-crate-create-prune-held-remove/reports/close.md | 4 | done |
 
 Every phase uses capability `code:implement`, except phases 1 and 4, which use `code:test` (evidence and the gate).
 
@@ -128,15 +140,40 @@ guard and the census change together, so no tree has a deleted copy with a stale
 behind. The hot files (the door row, `test/architecture.test.mjs`, the census, `test/suite-baseline.json`) have one
 writer, phase 3.
 
-Order against other plans: the doors plan (`261121-2110`, running) also writes
-`packages/component-authority/**`, `test/architecture.test.mjs` and `test/workflow/unit-handoff*`, so it is in
-`blockedBy`; D22 closes it after 12b and 12d. `261122-2108-delete-dead-node-execution-closure` (draft, also waiting
-for doors) shares the model, the guard, the census and `test/workflow/**`. Whichever of the two turns `ready` first
-runs first, and the other adds it to `blockedBy` at its own flip; the secretary and the supervisor choose by severity
-(D23, D24).
+Order against other plans: the doors plan (`261121-2110`) and `261122-2108-delete-dead-node-execution-closure`
+are both `done`, so neither blocks or competes any more. One draft plan collides: `261125-2137-domain-agnostic-item-component`
+phase 9 writes `src/runner/merge.mjs` and `test/runner/merge.test.mjs`, which phase 3 here also writes. Whichever of
+the two turns `ready` first runs first, and the other adds it to `blockedBy` when it flips. This plan flips first, so
+`261125-2137` adds `261124-1030-checkout-crate-create-prune-held-remove` to its `blockedBy` at its own flip.
 
-When doors is `done`: rebase `base:` onto `main`, rerun the check, set the plan and its phase rows to `ready`, and land
-`plan.md` alone. Phase 1 writes only its report and is `ready` now.
+## Unattended run
+
+### Host steps
+| step | argv | executor |
+|---|---|---|
+| full gate on the integrated tree (phase 4 step 2) | fgos release check --worktree <path> | lead |
+| land the integrated branch (phase 4 step 3) | fgos land | lead |
+| build, stage and activate the landed release on this machine, then its smoke probe (phase 4 step 3, D11) | fgos release run | supervisor |
+| doctor through the installed shim on the activated release (phase 4 step 3) | fgos doctor | supervisor |
+
+The recipe behind `fgos release run` is `release.*` in `.fgos/config.yaml`: checks are `npm test` and
+`cargo test --workspace`, apply is `fgctl upgrade` (build, stage, activate), the probe
+`test/live/head-grant-probe.live.mjs` is the smoke run, and a failed probe runs the rollback `fgctl repair`.
+In `packages/session-host/contracts/head-permissions.v1.json`, `release check` and `land` answer `allow` for the lead
+and `release run` answers `allow` for the supervisor. `fgos doctor` has no row, so for the supervisor it answers
+`ask` and files one owner question carrying the argv, its normal path; it is read-only and is never `deny`.
+
+### Cleanup
+Standing rule.
+
+### Beyond the rule
+None. No criterion is narrowed or `debt-ok`, no trust boundary or component is new (the owning door
+`checkout-make-provision-remove` already exists), and every step is revertible (Risks and rollback).
+
+### Split
+Serial in four phases, each needing the one before it; phase 3 stays one phase so the callers, door row, guard and
+census change together. Done as one change with no shims or staged releases, because the reverse path is reverting
+the phase commits and `fgctl repair` for the release.
 
 ## Owner questions
 
@@ -151,6 +188,7 @@ layer phase (D26).
 | Unit handoff relies on a refusal rule the crate's create lacks (or the reverse) | medium | phase 1 lists each copy's refusal rules beside the crate's; phase 2 adds a crate test per rule kept |
 | The test launcher's prune runs where the addon is not loaded | low | phase 1 checks how `scripts/run-tests.mjs` loads the addon; phase 3 keeps the launcher's existing load path |
 | Census or guard drift | low | phase 3 regenerates the census and runs `node --test test/architecture.test.mjs test/setup/git-mutation-census.test.mjs` |
+| A D26 boundary question stops the work, and the wait is open-ended | medium | HARDEN next round `261124-1026` is still `draft`, so a stop at a boundary question (D26) waits for its phases T2–T3 with no date. The lead records the stop and the question in the closing report and does not widen scope to avoid it |
 
 Rollback: each phase lands as one commit; `git revert` of phase 3, then phase 2, restores the copies with their debt
 entries. A bad release on this machine is rolled back with `fgctl repair`.

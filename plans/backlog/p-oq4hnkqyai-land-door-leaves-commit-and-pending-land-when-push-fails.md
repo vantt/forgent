@@ -1,7 +1,7 @@
 ---
 id: p-oq4hnkqyai
 title: "The land door leaves its commit on local main and a pending Land when the push does not complete, so every later land is refused (git, priority high; source: lead:SUPERVISOR, 2026-11-23)"
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-11-23

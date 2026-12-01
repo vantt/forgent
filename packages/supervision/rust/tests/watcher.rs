@@ -22,6 +22,8 @@ struct World {
     runs: RefCell<Vec<(Vec<String>, Option<i64>)>>,
     missing: RefCell<Vec<String>>,
     raised: RefCell<BTreeMap<String, RaisedEvent>>,
+    /// Every `raise` call the tick made, with the events it carried: the batch shape is the point.
+    raise_calls: RefCell<Vec<Vec<String>>>,
     wakes: RefCell<Vec<String>>,
     handled: RefCell<Vec<String>>,
     notified: RefCell<Vec<String>>,
@@ -179,13 +181,22 @@ impl EventSink for World {
         self.handled.borrow_mut().push(id.into());
         Ok(())
     }
-    fn raise(&self, event: RaisedEvent) -> Result<Raised, QueueError> {
+    fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
+        self.raise_calls
+            .borrow_mut()
+            .push(events.iter().map(|e| e.id.clone()).collect());
         let mut all = self.raised.borrow_mut();
-        if all.contains_key(&event.id) {
-            return Ok(Raised::Duplicate);
-        }
-        all.insert(event.id.clone(), event);
-        Ok(Raised::New)
+        Ok(events
+            .into_iter()
+            .map(|event| {
+                if all.contains_key(&event.id) {
+                    Raised::Duplicate
+                } else {
+                    all.insert(event.id.clone(), event);
+                    Raised::New
+                }
+            })
+            .collect())
     }
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         let handled = self.handled.borrow();
@@ -385,6 +396,35 @@ fn a_missing_state_raises_rows_in_the_window_once_and_the_next_tick_nothing_new(
 }
 
 #[test]
+fn a_tick_with_many_answered_rows_raises_them_in_one_queue_call() {
+    // The one owning proof of the one-read property: a tick with N > 1 answered rows folds the
+    // queue's stream once, because it raises the whole tick in one call and answers it per event.
+    let w = World::default();
+    at(&w, 1000);
+    w.rows.borrow_mut().extend([
+        row("late", "p3", "t3"),
+        row("early", "p1", "t1"),
+        row("early", "p1", "t1"),
+        row("middle", "p2", "t2"),
+    ]);
+    let report = run(&w, None, &settings(Action::WakeSupervisor));
+    let calls = w.raise_calls.borrow();
+    assert_eq!(calls.len(), 1, "the tick raises the queue once: {calls:?}");
+    assert_eq!(calls[0].len(), 4, "with every answered row in the batch");
+    assert_eq!(w.raised.borrow().len(), 3, "the repeated row is one event");
+    assert_eq!(
+        (report.raised, report.duplicate),
+        (3, 1),
+        "the counts equal the batch's answers"
+    );
+    assert_eq!(
+        *w.wakes.borrow(),
+        vec!["early p1".to_owned()],
+        "one wake, with the oldest event that routed to a wake"
+    );
+}
+
+#[test]
 fn three_new_wake_events_in_one_tick_make_one_wake_with_the_oldest() {
     let w = World::default();
     at(&w, 1000);
@@ -534,16 +574,35 @@ fn malformed_unmeasured_and_missing_definition_rows_are_counted_not_raised() {
     no_ts.ts = None;
     let mut unmeasured = row("b", "2", "t");
     unmeasured.unmeasured = true;
-    w.rows.borrow_mut().extend([no_ts, unmeasured]);
+    // A row the queue itself would refuse (an empty subject) is dropped here on its own too, so one
+    // broken definition cannot refuse the whole tick's batch and silence every other wake.
+    let refused = row("c", "", "tc");
+    w.rows
+        .borrow_mut()
+        .extend([no_ts, unmeasured, refused, row("good", "p9", "t9")]);
     w.missing.borrow_mut().push("absent.json".into());
-    let mut s = settings(Action::None);
+    let mut s = settings(Action::WakeSupervisor);
     s.definitions.push("absent.json".into());
     let report = run(&w, None, &s);
-    assert_eq!((report.raised, report.errors, report.unmeasured), (0, 1, 2));
+    assert_eq!((report.raised, report.errors, report.unmeasured), (1, 2, 2));
     assert_eq!(
         report.problems,
-        vec!["definition a answered a row with no ts; the row was dropped".to_owned()],
-        "a dropped row is named, with the definition and the missing field"
+        vec![
+            "definition a answered a row with no ts; the row was dropped".to_owned(),
+            "definition c answered a row the queue refuses (ref is empty); the row was dropped"
+                .to_owned(),
+        ],
+        "a dropped row is named, with the definition and the reason it was dropped"
+    );
+    assert_eq!(
+        *w.raise_calls.borrow(),
+        vec![vec![event_id("good", "p9", "t9")]],
+        "the dropped rows never reach the queue; the good row goes in the same one raise"
+    );
+    assert_eq!(
+        *w.wakes.borrow(),
+        vec!["good p9".to_owned()],
+        "the good row still raises and wakes despite the broken rows beside it"
     );
     let spans = w.spans.borrow();
     let problem = spans

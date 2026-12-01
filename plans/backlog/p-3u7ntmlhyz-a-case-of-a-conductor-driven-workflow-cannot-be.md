@@ -2,7 +2,7 @@
 id: p-3u7ntmlhyz
 title: A case of a conductor-driven workflow cannot be checked for freshness, because `readCase` supplies no current digests and a workflow whose `subject` is prose has no locator
 status: proposed
-priority: P2
+priority: P3
 area: collaboration-degree-part-b
 created: 2026-10-24
 ---

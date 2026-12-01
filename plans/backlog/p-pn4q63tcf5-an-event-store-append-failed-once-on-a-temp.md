@@ -18,3 +18,5 @@ A cause named for the sweep race (or the test's temp layout) and a fix with a pr
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Second sighting 2026-11-29 16:06: it failed release c-1437100-1795942312362 (checks-failed, the only red of 6126 tests) in test/direct/fgos-edit.test.mjs:487, event-store-io NotFound during sweep_temps of the events dir. A flake that fails a release blocks every plan waiting on activation (261129-0800-confined-heads-locks live check, 261129-0800-landing-load-dirty-main).

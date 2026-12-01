@@ -1,7 +1,7 @@
 ---
 id: p-hzzcgzhrv6
 title: "Refresh-ahead must not spend a live seat's single-use refresh token (S6A, priority high; source: lead:OPC review of e0134abff, 2026-11-19)"
-status: proposed
+status: done
 priority: P1
 area: execution
 created: 2026-11-19
@@ -18,3 +18,5 @@ Owning tests on both sides: a near-expiry live pair is not probed; with a live s
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

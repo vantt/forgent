@@ -18,8 +18,10 @@ import { grantOf, headPersonas } from './head-grants.mjs';
 import { discussionBranchOf, discussionWorktreeOf, subjectOfDir, taskOfHead } from './head-plan.mjs';
 import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
 import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { readyActivation } from '../util/spawn-detached-fgos.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
-import { listAssignmentRuns, loadRunnerConfigForDir } from '../native/execution-door.mjs';
+import { listAssignmentRuns, loadRunnerConfigForDir, seatSessionDir } from '../native/execution-door.mjs';
+import { readConfig } from '../config/facade.mjs';
 
 const PERSONA_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const NAME_PATTERN = /^[a-z0-9-]{1,32}$/;
@@ -58,9 +60,84 @@ export function readHeadPlacement(dir) {
   }
 }
 
+/** The `activationId` of the activation the project at `projectRoot` runs now, or null when none can be read. */
+export function activeActivationId(projectRoot) {
+  const id = readyActivation(projectRoot)?.activationId;
+  return typeof id === 'string' && id !== '' ? id : null;
+}
+
 export function writeHeadPlacement(dir, record) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   replaceDurably(dir, PLACEMENT_FILE, `${JSON.stringify(record)}\n`, FILE_MODE);
+}
+
+// ---- wake: resume the kept transcript, or start fresh -------------------------------------------
+
+/** The login store of the invocation a binding launches (`credentialStore`), or null when it declares none. */
+function storeOfBinding(binding, runnerConfig) {
+  const invocations = runnerConfig?.executors?.[binding?.executor]?.invocations;
+  if (!Array.isArray(invocations)) return null;
+  const invocation = invocations.find((i) => i?.id === binding?.invocation) ?? (binding?.invocation ? null : invocations[0]);
+  return invocation?.credentialStore ?? null;
+}
+
+/** The provider a binding logs in with: the login store its invocation reads, or null. Equal providers share one account's transcript. */
+export const providerOfBinding = (binding, runnerConfig) => storeOfBinding(binding, runnerConfig)?.use ?? null;
+
+const keptTranscript = (dir) => {
+  try { return typeof dir === 'string' && dir !== '' && fs.readdirSync(dir).length > 0; } catch { return false; }
+};
+
+/**
+ * Decides how a slept head wakes: `{ mode: 'resume', reason, seed: { from, sessionId } }` when every condition holds
+ * (context below `soft`, the same provider, the executor declares `resumeArgs`, the old session id is known, a
+ * transcript was kept), else `{ mode: 'fresh', reason }` naming the first condition that failed. `old` is the slept
+ * placement record; `old.resumeRefused` marks a resume the CLI already refused.
+ */
+export function decideWake({ old, binding, runnerConfig, soft, sessionDir = seatSessionDir }) {
+  const fresh = (reason) => ({ mode: 'fresh', reason });
+  if (old.resumeRefused) return fresh('resume-refused');
+  const fraction = old.contextFraction;
+  if (typeof fraction !== 'number' || !Number.isFinite(fraction)) return fresh('context-unmeasured');
+  if (fraction >= soft) return fresh('context-above-soft');
+  const provider = providerOfBinding(binding, runnerConfig);
+  if (!old.provider || !provider) return fresh('provider-unknown');
+  if (old.provider !== provider) return fresh('provider-changed');
+  if (!Array.isArray(storeOfBinding(binding, runnerConfig)?.resumeArgs)) return fresh('resume-unsupported');
+  if (typeof old.cliSessionId !== 'string' || old.cliSessionId === '') return fresh('no-cli-session');
+  let from = null;
+  try { from = old.runDir ? sessionDir(old.runDir) : null; } catch { from = null; }
+  if (!keptTranscript(from)) return fresh('transcript-not-kept');
+  return { mode: 'resume', reason: 'below-soft-same-provider', seed: { from, sessionId: old.cliSessionId } };
+}
+
+/** The opening a resumed head is typed: the plan and the worktrees are read again before it continues. */
+export function wakeLine(old) {
+  const dir = typeof old.plan === 'string' && old.plan !== '' ? old.plan.replace(/\/+$/, '') : null;
+  const phase = old.phase === undefined || old.phase === null || old.phase === '' ? null : String(old.phase).padStart(2, '0');
+  const reuse = dir && phase ? ` Reuse the worktree ${path.basename(dir)}-p${phase} if it is listed.` : '';
+  return `You were asleep and are woken now; your transcript was resumed. Before anything else re-read ${dir ? `${dir}/plan.md` : 'your plan'} and run \`git worktree list\`.${reuse} Then continue.`;
+}
+
+/** The soft threshold of a persona: its own override, else the global one. */
+function softOf(config, persona) {
+  const own = config?.personas?.[persona]?.soft;
+  return typeof own === 'number' ? own : config.soft;
+}
+
+/** How long a resumed launch is watched for the CLI exiting on a session it refused. */
+const RESUME_WINDOW_MS = 6_000;
+const RESUME_POLL_MS = 500;
+
+/** Whether the resumed head still holds its role after the window: false when the CLI exited, as it does on a refused session. */
+async function defaultResumeHeld({ role, projectRoot }, ports) {
+  const ask = ports.identity ?? ((q) => identityHolder(q.role, q.projectRoot));
+  const until = Date.now() + (ports.resumeWindowMs ?? RESUME_WINDOW_MS);
+  for (;;) {
+    if (!(await ask({ role, projectRoot })).live) return false;
+    if (Date.now() >= until) return true;
+    await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+  }
 }
 
 // ---- default ports ------------------------------------------------------------------------------
@@ -88,6 +165,24 @@ export function identityHolder(role, projectRoot) {
   // a caller that can wait treats it as transient by its own code.
   if (/ambiguous/.test(text)) throw new HeadStartError('identity-ambiguous', `Identity found more than one holder of ${role}: ${text.trim().slice(0, 300)}`);
   throw new HeadStartError('identity-unavailable', `Identity refused the lookup of ${role}: ${text.trim().slice(0, 300)}`);
+}
+
+/**
+ * Lands the planner's claim of its settled discussion on origin through the host (`fgos internal claim-planner`):
+ * `planner` and `host` go into the discussion's frontmatter, or the discussion is held by another machine or planner.
+ * Returns `{ claim: 'claimed' | 'ours' }`; a refusal throws `HeadStartError` with the route's own code
+ * (`held-other-machine:<host>`, `held-claimed:<planner>`, a publish refusal).
+ */
+export function defaultClaimPlanner({ projectRoot, discussionDir, planner }) {
+  const { bin } = resolveActiveHostBin();
+  if (!bin) throw new HeadStartError('planner-claim-unavailable', 'no fgos host binary found to claim the discussion for the planner');
+  const res = spawnSync(bin, ['internal', 'claim-planner', '--discussion', discussionDir, '--planner', planner, '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 120_000 });
+  if (res.error) throw new HeadStartError('planner-claim-unavailable', `the planner claim did not run: ${res.error.message}`);
+  let answer = null;
+  try { answer = JSON.parse(String(res.stdout ?? '').trim().split('\n').at(-1)); } catch { /* the exit code is the answer */ }
+  if (res.status === 0 && (answer?.claim === 'claimed' || answer?.claim === 'ours')) return { claim: answer.claim };
+  const code = typeof answer?.code === 'string' && answer.code !== '' ? answer.code : 'planner-claim-failed';
+  throw new HeadStartError(code, `${planner} was not started: the discussion ${discussionDir} was not claimed (${code})`);
 }
 
 /** The terminal slot key of a session's Identity record (`ids.terminal.key`), or null when it names none. */
@@ -305,7 +400,7 @@ export function isClaudeCodeBinding(binding, runnerConfig) {
   return executorId === 'claude';
 }
 
-export function mergeStatusLineSettings(args = []) {
+export function mergeClaudeLaunchSettings(args = []) {
   const result = [...args];
   const STATUS_LINE = {
     type: 'command',
@@ -319,6 +414,7 @@ export function mergeStatusLineSettings(args = []) {
       try { parsed = JSON.parse(raw); } catch {}
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         parsed.statusLine = STATUS_LINE;
+        parsed.promptSuggestionEnabled = false;
         result[idx] = `--settings=${JSON.stringify(parsed)}`;
       }
     } else if (idx + 1 < result.length) {
@@ -331,11 +427,12 @@ export function mergeStatusLineSettings(args = []) {
       }
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         parsed.statusLine = STATUS_LINE;
+        parsed.promptSuggestionEnabled = false;
         result[idx + 1] = JSON.stringify(parsed);
       }
     }
   } else {
-    result.push('--settings', JSON.stringify({ statusLine: STATUS_LINE }));
+    result.push('--settings', JSON.stringify({ statusLine: STATUS_LINE, promptSuggestionEnabled: false }));
   }
   return result;
 }
@@ -360,7 +457,7 @@ export function withHeadSettings(runnerConfig, binding) {
   const targetExec = cfg.executors[executorId];
   for (const inv of targetExec.invocations) {
     if (!invocationId || inv?.id === invocationId) {
-      inv.args = mergeStatusLineSettings(inv.args);
+      inv.args = mergeClaudeLaunchSettings(inv.args);
     }
   }
   return cfg;
@@ -377,7 +474,7 @@ export function withHeadSettings(runnerConfig, binding) {
  * tab the new one opens next to. `ports` as for `startHeadSession` (`taskOfHead(projectRoot, persona, name) -> { dir, path } | null`, `planOfHead(projectRoot, persona, name) -> { dir }` for a lead, `pin`, `handoff`, `opening`, `runnerConfig`, `bind`,
  * `launch`, `ensureWorktree({ projectRoot, path, branch }) -> { path }` for a shaper's discussion worktree). Returns `{ role, gen, key, placement, runDir, cli, persona }`; a refusal throws `HeadStartError`.
  */
-export async function placeHead({ persona, name, projectRoot, beside = null, gen = null, forQuestion = null } = {}, ports = {}) {
+export async function placeHead({ persona, name, projectRoot, beside = null, gen = null, forQuestion = null, wakeFrom = null } = {}, ports = {}) {
   assertHeadArgs({ persona, name, projectRoot, gen, forQuestion });
   const role = headRoleOf(persona, name);
   const generation = gen ?? nextHeadGeneration(projectRoot, persona, name);
@@ -389,6 +486,10 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
     task = await (ports.taskOfHead ?? ((root, p, n) => taskOfHead(root, p, n, { planOfHead: ports.planOfHead })))(projectRoot, persona, name);
     grant = grantOf(role, persona, { planDir: persona === 'lead' ? task.dir : null });
   } catch (err) { throw new HeadStartError(persona === 'lead' ? 'grant-invalid' : (err.code ?? 'task-not-found'), err.message); }
+  // A planner of a discussion claims it on origin before anything is placed: a refusal places nothing.
+  if (persona === 'planner' && task?.kind === 'discussion') {
+    await (ports.claimPlanner ?? defaultClaimPlanner)({ projectRoot, discussionDir: task.dir, planner: role });
+  }
   // A shaper works in its own linked worktree on the discussion branch; a rotation successor finds it registered and reuses it.
   let workdir = null;
   if (persona === 'shaper') {
@@ -401,7 +502,13 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
   const runnerConfig = await (ports.runnerConfig ?? defaultRunnerConfig)(projectRoot);
   const binding = await (ports.bind ?? bindHeadSeat)({ persona, key, runnerConfig, runtimeDir: ports.runtimeDir });
   const startRequest = headStartRequest({ persona, name, projectRoot, cli: binding.cli ?? 'claude', handoff, forQuestion, task });
-  const text = await (ports.opening ?? defaultOpening)({ projectRoot, request: startRequest, pinned });
+  let wake = null;
+  if (wakeFrom) {
+    const rotation = await (ports.sessionRotation ?? ((root) => readConfig({ projectRoot: root, sections: ['sessionRotation'] }).value.sessionRotation))(projectRoot);
+    wake = decideWake({ old: wakeFrom, binding, runnerConfig, soft: softOf(rotation, persona), ...(ports.sessionDir ? { sessionDir: ports.sessionDir } : {}) });
+  }
+  const resuming = wake?.mode === 'resume';
+  const text = resuming ? wakeLine(wakeFrom) : await (ports.opening ?? defaultOpening)({ projectRoot, request: startRequest, pinned });
   const launchRunnerConfig = withHeadSettings(runnerConfig, binding);
 
   const request = {
@@ -410,16 +517,25 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
     env: { TMPDIR: '/tmp', FGOS_HEAD_ROLE: role, FGOS_HEAD_PROJECT_ROOT: path.resolve(projectRoot), FGOS_HEAD_PERSONA: persona, FGOS_HEAD_NAME: name, FGOS_HEAD_GEN: String(generation) },
     projectRoot, beside, display: { role: persona, title: subjectOfHead(persona, name, task) },
     ...(workdir ? { workdir } : {}),
+    ...(resuming ? { seedSession: wake.seed } : {}),
   };
+  // A resume is tried once; when it cannot start, the same call starts fresh with the handoff (on the next generation).
+  const fallBack = () => placeHead({ persona, name, projectRoot, beside, gen: null, forQuestion, wakeFrom: { ...wakeFrom, resumeRefused: true } }, ports);
   let launched;
   try {
     launched = ports.launch ? await ports.launch(request) : await defaultLaunch(request);
   } catch (err) {
+    // A CLI that died before its supervisor bound is a refused resume too: the launch is unknown and its state is exited.
+    if (resuming && (['seed-failed', 'resume-unsupported'].includes(err.code) || (err.code === 'launch-unknown' && err.launchState === 'exited'))) return fallBack();
     const unbound = roleRefusalOf(projectRoot, key);
     if (unbound) throw new HeadStartError(unbound.code, `${role} was not started: ${unbound.why}`, { cause: err });
     throw new HeadStartError('start-refused', `${role} was not started: ${err.message}`, { cause: err, refusal: err.refusal ?? null });
   }
-  return { role, gen: generation, key: launched.placement.key, placement: launched.placement, runDir: launched.runDir, cli: binding.cli ?? null, persona: pinned.name ?? persona };
+  if (resuming && !(await (ports.resumeHeld ?? ((q) => defaultResumeHeld(q, ports)))({ role, projectRoot, key, runDir: launched.runDir, placement: launched.placement }))) return fallBack();
+  return {
+    role, gen: generation, key: launched.placement.key, placement: launched.placement, runDir: launched.runDir, cli: binding.cli ?? null, persona: pinned.name ?? persona,
+    provider: providerOfBinding(binding, runnerConfig), ...(wake ? { wake: { mode: wake.mode, reason: wake.reason } } : {}),
+  };
 }
 
 /**
@@ -451,7 +567,15 @@ export async function startHeadSession({ persona, name, projectRoot, beside = nu
     return { already: true, role, key, fronted: true };
   }
 
-  const placed = await placeHead({ persona, name, projectRoot, beside, gen, forQuestion }, ports);
-  writeHeadPlacement(lineageDir, { role, gen: placed.gen, placement: placed.placement, runDir: placed.runDir, persona: placed.persona, startedAt: new Date().toISOString() });
-  return { already: false, role, key: placed.key, placement: placed.placement, runDir: placed.runDir, cli: placed.cli };
+  // A head that went to sleep is woken here: its record is read before the new one replaces it.
+  const old = readHeadPlacement(lineageDir);
+  const wakeFrom = old?.retiredReason === 'sleep' ? old : null;
+  const placed = await placeHead({ persona, name, projectRoot, beside, gen, forQuestion, wakeFrom }, ports);
+  const activationId = activeActivationId(projectRoot);
+  writeHeadPlacement(lineageDir, {
+    role, gen: placed.gen, placement: placed.placement, runDir: placed.runDir, persona: placed.persona, startedAt: new Date().toISOString(),
+    ...(activationId ? { activationId } : {}),
+    ...(placed.provider ? { provider: placed.provider } : {}), ...(placed.wake ? { wake: placed.wake } : {}),
+  });
+  return { already: false, role, key: placed.key, placement: placed.placement, runDir: placed.runDir, cli: placed.cli, ...(placed.wake ? { wake: placed.wake } : {}) };
 }

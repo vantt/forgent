@@ -1,8 +1,8 @@
 ---
 id: p-4c81ca74
 title: "`fgos plan`'s split-work judgment (`buildDecomposePrompt`, `src/intake/plan.mjs`, cơ chế LLM thật qu"
-status: proposed
-priority: P2
+status: dropped
+priority: P3
 area: general
 created: 2026-07-28
 ---
@@ -18,3 +18,5 @@ created: 2026-07-28
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): stale

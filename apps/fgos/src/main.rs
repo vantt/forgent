@@ -45,6 +45,12 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
                 && call.parsed().flag("input")
                     == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
         }
+        // `backlog add --input -` carries the row on stdin.
+        "backlog.add" => {
+            use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
+            Call::new(cli_args).parsed().flag("input")
+                == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
+        }
         _ => false,
     }
 }
@@ -188,6 +194,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::authority::DESCRIPTOR,
     wiring::doc_locate::LOCATE_DESCRIPTOR,
     wiring::doc_locate::INDEX_DESCRIPTOR,
+    wiring::portfolio::ADD_DESCRIPTOR,
 ];
 
 /// The legacy payload root of the running release, for the verbs that read what it ships (its skills, its scripts).
@@ -235,6 +242,15 @@ fn main() {
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
             std::process::exit(wiring::seat_binding::main(&rest));
+        }
+        // `claim-planner --discussion <dir> --planner <head name> --json`: lands the planner claim on origin
+        // before a planner head is placed (see `wiring::supervision::claim_planner`).
+        if args.get(2).is_some_and(|a| a == "claim-planner") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::supervision::claim_planner(&rest));
         }
         // `head-questions --run-dir <dir>`: a confined head's owner-question writes, asked over its request
         // socket and served here with the caller taken from the head's envelope (see `wiring::head_questions`).
@@ -529,6 +545,16 @@ fn main() {
             active_payload_root,
         )));
     }
+    service.register_provider(Arc::new(wiring::portfolio::BacklogAddProvider::new(
+        wiring::portfolio::BacklogAddEnv {
+            publisher: wiring::session_write_publish::publisher(),
+            near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
+                payload_root: active_payload_root,
+                model_dir: fgos_distribution::store::machine_model_root(),
+                embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
+            }),
+        },
+    )));
     let tracker = service.tracker();
 
     match lane {

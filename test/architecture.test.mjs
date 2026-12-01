@@ -1793,7 +1793,6 @@ export const NAMED_DOOR_DEBT = new Set([
   'installation shim and activation record location',
   'kernel lock primitive',
   'list run directories (twin)',
-  'make, provision and remove a checkout',
   'no Node from the native packaging verbs',
   'process control: signal a process or group',
   'process facts: read /proc',

@@ -12,6 +12,8 @@ const VOCABULARY_JSON: &str = include_str!("../../contracts/plan-vocabulary.v1.j
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Vocabulary {
     pub statuses: Vec<String>,
+    /// The statuses a phase row may carry: the plan statuses plus `parked`.
+    pub phase_statuses: Vec<String>,
     pub priorities: Vec<String>,
     pub table_columns: Vec<String>,
     pub head_name_max: usize,
@@ -44,6 +46,7 @@ pub fn vocabulary() -> &'static Vocabulary {
         };
         Vocabulary {
             statuses: list("statuses"),
+            phase_statuses: list("phaseStatuses"),
             priorities: list("priorities"),
             table_columns: list("tableColumns"),
             head_name_max: number("max"),
@@ -156,6 +159,58 @@ pub struct Phase {
     /// An integer from 1.
     pub wave: u32,
     pub status: String,
+    /// The phase file named by a link in the title cell, relative to the plan directory.
+    pub file: Option<String>,
+    /// Why and by whom a `parked` phase is lifted, read from its phase file (see [`attach_parked`]).
+    pub parked: Option<Parked>,
+}
+
+/// The `Parked: <reason>; lifts: <q-id | plan dir | persona>` line under a phase file's H1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parked {
+    pub reason: String,
+    pub lifts: String,
+}
+
+/// Reads the park line: the first non-blank line after the H1 must be `Parked: <reason>; lifts: <who>`.
+pub fn read_parked(phase_text: &str) -> Option<Parked> {
+    let mut lines = phase_text.lines();
+    lines.find(|l| l.starts_with("# "))?;
+    let line = lines.find(|l| !l.trim().is_empty())?;
+    let rest = line.trim().strip_prefix("Parked:")?;
+    // Same grammar as the plan contract check: `;`, optional spaces, then `lifts:`.
+    let (reason, lifts) = rest.rmatch_indices("lifts:").find_map(|(i, _)| {
+        let head = rest[..i].trim_end();
+        head.strip_suffix(';')
+            .map(|r| (r, &rest[i + "lifts:".len()..]))
+    })?;
+    let (reason, lifts) = (reason.trim(), lifts.trim());
+    (!reason.is_empty() && !lifts.is_empty()).then(|| Parked {
+        reason: reason.to_string(),
+        lifts: lifts.to_string(),
+    })
+}
+
+/// Fills `parked` on every `parked` phase whose file `read` can return (given the path relative to the
+/// plan directory). A phase without a readable park line keeps `None`.
+pub fn attach_parked(plan: &mut Plan, read: &dyn Fn(&str) -> Option<String>) {
+    for phase in plan.phases.iter_mut().filter(|p| p.status == "parked") {
+        phase.parked = phase
+            .file
+            .as_deref()
+            .and_then(|f| read(f))
+            .and_then(|t| read_parked(&t));
+    }
+}
+
+/// A plan whose phases not `done`/`withdrawn` are all `parked`: nothing to run until a lifter acts.
+pub fn all_parked(plan: &Plan) -> bool {
+    let mut left = plan
+        .phases
+        .iter()
+        .filter(|p| !is_ended(&p.status))
+        .peekable();
+    left.peek().is_some() && left.all(|p| p.status == "parked")
 }
 
 /// A plan as the supervisor sees it.
@@ -460,6 +515,84 @@ pub fn admitted_text(text: &str, role: &str, base: &str, machine: &str) -> Resul
         .map_err(|e| e.to_string())?;
     }
     let start = text.find('\n').ok_or("plan-frontmatter-missing")? + 1;
+    let edited = String::from_utf8(doc.to_bytes()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{}{}{}",
+        &text[..start],
+        edited,
+        &text[start + front.len()..]
+    ))
+}
+
+/// What a planner start finds in a settled discussion's frontmatter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlannerClaim {
+    /// No machine holds the discussion: write `planner` and `host`.
+    Claim,
+    /// This machine and this planner name already hold it (a restart or a rotation successor): commit nothing.
+    Ours,
+    /// Refused, by code: `held-other-machine:<host>` or `held-claimed:<planner>`.
+    Refused(String),
+}
+
+fn discussion_frontmatter(text: &str) -> Result<Vec<(String, Value)>, String> {
+    let (front, _) = split_frontmatter(text).ok_or("discussion-frontmatter-missing")?;
+    let doc = parse(front.as_bytes(), Profile::Tool, "DISCUSSION.md").map_err(|e| e.to_string())?;
+    match doc.value() {
+        Value::Map(entries) => Ok(entries.clone()),
+        _ => Err("discussion-frontmatter-missing".to_owned()),
+    }
+}
+
+fn scalar_of(entries: &[(String, Value)], key: &str) -> Option<String> {
+    entries.iter().find_map(|(k, v)| match v {
+        Value::Str(s) if k == key && !s.is_empty() => Some(s.clone()),
+        _ => None,
+    })
+}
+
+/// Decides a planner start from the discussion text. `machine` is this machine's Identity id and `planner` the
+/// head name. A discussion with no `host` is claimable; one whose `host` is this machine is ours only for the same
+/// planner name (a gone planner's claim is raised, never taken over); another machine's claim is refused.
+pub fn planner_claim(text: &str, planner: &str, machine: &str) -> PlannerClaim {
+    let entries = match discussion_frontmatter(text) {
+        Ok(entries) => entries,
+        Err(code) => return PlannerClaim::Refused(code),
+    };
+    match scalar_of(&entries, "host") {
+        None => PlannerClaim::Claim,
+        Some(host) if host != machine => {
+            PlannerClaim::Refused(format!("held-other-machine:{host}"))
+        }
+        Some(_) => match scalar_of(&entries, "planner") {
+            Some(held) if held == planner => PlannerClaim::Ours,
+            Some(held) => PlannerClaim::Refused(format!("held-claimed:{held}")),
+            None => PlannerClaim::Claim,
+        },
+    }
+}
+
+/// Writes `planner` and `host` into a settled discussion's frontmatter through the YAML document door, keeping
+/// `status`, the `discussion:` marker, the body and every other byte. A discussion that is not `settled` is refused.
+pub fn claimed_discussion_text(text: &str, planner: &str, machine: &str) -> Result<String, String> {
+    let (front, _) = split_frontmatter(text).ok_or("discussion-frontmatter-missing")?;
+    let mut doc =
+        parse(front.as_bytes(), Profile::Tool, "DISCUSSION.md").map_err(|e| e.to_string())?;
+    let Value::Map(entries) = doc.value() else {
+        return Err("discussion-frontmatter-missing".to_owned());
+    };
+    if scalar_of(entries, "status").as_deref() != Some("settled") {
+        return Err("discussion-not-settled".to_owned());
+    }
+    for (key, value) in [("planner", planner), ("host", machine)] {
+        doc.set(
+            &[Segment::Key(key.to_owned())],
+            Value::Str(value.to_owned()),
+            CommentLoss::Refuse,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let start = text.find('\n').ok_or("discussion-frontmatter-missing")? + 1;
     let edited = String::from_utf8(doc.to_bytes()).map_err(|e| e.to_string())?;
     Ok(format!(
         "{}{}{}",
@@ -912,6 +1045,13 @@ fn unwrap_entry(entry: &str) -> String {
     }
 }
 
+/// The target of the first markdown link in a cell.
+fn link_target(cell: &str) -> Option<String> {
+    let after = &cell[cell.find("](")? + 2..];
+    let target = after[..after.find(')')?].trim();
+    (!target.is_empty()).then(|| target.to_string())
+}
+
 /// A cell without markdown links (`[text](url)` becomes `text`) and backticks; every `*` stays.
 fn keep_stars(cell: &str) -> String {
     let mut out = String::new();
@@ -1043,6 +1183,8 @@ fn read_phase_table(dir: &str, body: &str) -> Result<Vec<Phase>, PlanRefusal> {
             footprint: path_list(&cell(row, "footprint")),
             wave,
             status: plain(&cell(row, "status")).to_lowercase(),
+            file: link_target(&cell(row, "title")),
+            parked: None,
         });
     }
     Ok(phases)

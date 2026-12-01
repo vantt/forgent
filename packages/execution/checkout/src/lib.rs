@@ -26,7 +26,7 @@ pub use context::Context;
 pub use create::{create, CreateRequest, Created, Provision};
 pub use error::{Error, ErrorKind};
 pub use leftovers::{list_leftovers, Leftover};
-pub use orphan::{reclaim_orphaned_checkout, Reclaimed};
+pub use orphan::{prune_missing_checkout, reclaim_orphaned_checkout, Reclaimed};
 pub use provision::{provision, provision_dependencies, provision_skill_roots, run_setup_commands};
 pub use remove::{remove, RemoveRequest, Removed};
 pub use resync::{resync, ResyncRequest, Resynced};
@@ -34,7 +34,9 @@ pub use work_create::{
     branch_name_for, create_claim_worktree, create_dispatch_worktree, create_verify_checkout,
     create_worktree, WorkCreate, WorkCreated,
 };
-pub use work_remove::{remove_dispatch_worktree, remove_worktree, Retained, WorkRemove};
+pub use work_remove::{
+    remove_dispatch_worktree, remove_worktree, remove_worktree_held, Retained, WorkRemove,
+};
 
 /// The result of every operation of this crate.
 pub type Result<T> = std::result::Result<T, Error>;

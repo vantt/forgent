@@ -1,5 +1,8 @@
 //! Domain projections and their read ports. A failed source contributes no guessed records.
-use crate::{keeper::*, portfolio::Plan};
+use crate::{
+    keeper::*,
+    portfolio::{all_parked, Plan},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,8 +46,9 @@ impl Source for Plans<'_> {
                     item: p.dir.clone(),
                     step: "lead".into(),
                     waiting_on,
-                    // An unnamed running lead needs judgement, not a guessed Identity role.
-                    needs: role.map(|role| Need {
+                    // An unnamed running lead needs judgement, not a guessed Identity role; an
+                    // all-parked plan has nothing for a lead to run, so no lead is started for it.
+                    needs: role.filter(|_| !all_parked(p)).map(|role| Need {
                         kind: NeedKind::Role,
                         reference: role.into(),
                         max_rounds: None,
@@ -74,6 +78,88 @@ impl Source for WorkflowCases {
     }
     fn closed(&self, item: &str) -> bool {
         self.closed_items.iter().any(|id| id == item)
+    }
+}
+
+/// The newest owner question the secretary has not seen since her last start, by id. The wiring
+/// answers through the question store's door, never its file.
+pub trait OwnerInput {
+    fn unseen(&self) -> Result<Option<String>, SourceError>;
+}
+
+/// The secretary's one record while owner input waits for her, its step naming the newest unseen
+/// question so each new question is a new decision. No waiting: she is needed now.
+pub struct Questions<'a> {
+    pub role: &'a str,
+    pub input: &'a dyn OwnerInput,
+}
+impl Source for Questions<'_> {
+    fn records(&self) -> Result<Vec<Record>, SourceError> {
+        Ok(if let Some(question) = self.input.unseen()? {
+            vec![Record {
+                item: "secretary".into(),
+                step: format!("owner-input:{question}"),
+                waiting_on: None,
+                needs: Some(Need {
+                    kind: NeedKind::Role,
+                    reference: self.role.into(),
+                    max_rounds: None,
+                }),
+                outcome: None,
+            }]
+        } else {
+            vec![]
+        })
+    }
+    fn closed(&self, _: &str) -> bool {
+        false
+    }
+}
+
+/// The standing record of a settled discussion: computed each tick from the trunk's settled
+/// discussions (`settled`, directory names) and the portfolio, so a dropped one-shot event still
+/// yields exactly one planner start. A plan whose `source` names the discussion closes it.
+pub struct Discussions<'a> {
+    pub settled: &'a [String],
+    pub plans: &'a [Plan],
+    pub project_handle: &'a str,
+}
+impl Discussions<'_> {
+    fn named(&self, dir: &str) -> bool {
+        let topic = crate::discussion_source::topic_of_dir(dir);
+        self.plans.iter().any(|p| {
+            p.source.iter().any(|s| {
+                crate::discussion_source::discussion_dir(s) == Some(dir)
+                    || crate::discussion_source::source_topic(s) == Some(topic)
+            })
+        })
+    }
+}
+impl Source for Discussions<'_> {
+    fn records(&self) -> Result<Vec<Record>, SourceError> {
+        Ok(self
+            .settled
+            .iter()
+            .filter(|dir| !self.named(dir))
+            .map(|dir| Record {
+                item: dir.clone(),
+                step: "plan".into(),
+                waiting_on: None,
+                needs: Some(Need {
+                    kind: NeedKind::Role,
+                    reference: format!(
+                        "head:planner-{}",
+                        crate::portfolio::head_name(self.project_handle, dir)
+                    ),
+                    // One planner round: a planner that ends without landing a plan is judged, not restarted.
+                    max_rounds: Some(1),
+                }),
+                outcome: None,
+            })
+            .collect())
+    }
+    fn closed(&self, item: &str) -> bool {
+        self.named(item)
     }
 }
 
@@ -140,11 +226,13 @@ pub struct Collected {
     pub unavailable: Vec<Decision>,
 }
 
-/// Each source fails independently. Question answers clear only their own person wait.
+/// Each source fails independently. Question answers clear only their own person wait. A wait whose
+/// `until` has passed at `now` counts as no wait, so its start is checked against the holds too.
 pub fn collect_records(
     sources: &[(&str, Result<&dyn Source, SourceError>)],
     resolver: &dyn Resolver,
     starts: usize,
+    now: i64,
 ) -> Result<Collected, String> {
     let mut result = Collected {
         inputs: vec![],
@@ -183,7 +271,7 @@ pub fn collect_records(
                     if !item_closed
                         && actor == ActorState::NotLive
                         && record.outcome.is_none()
-                        && record.waiting_on.is_none()
+                        && record.waiting_on.as_ref().is_none_or(|w| wait_due(w, now))
                         && record.needs.is_some()
                     {
                         match resolver.start_hold(&record) {

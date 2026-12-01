@@ -1,7 +1,7 @@
 ---
 id: p-mpyb43sqfw
 title: "Refresh-ahead must not renew for a seat no token can cover (S6A, priority medium; source: lead:OPC review of 797a4f6d2, 2026-11-19)"
-status: proposed
+status: done
 priority: P2
 area: execution
 created: 2026-11-19
@@ -18,3 +18,5 @@ Owning tests both sides: a seat longer than the token lifetime is refused withou
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

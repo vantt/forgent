@@ -1,7 +1,7 @@
 ---
 id: p-dgs2lsfudr
 title: "The secretary's 15-minute question tick stopped firing for hours in some generations, and most answered questions have no relay record (secretary, priority P1; source: lead of plan 261122-0118-heads-stable-and-able, phase 10 measure, 2026-11-23)"
-status: proposed
+status: done
 priority: P1
 area: secretary
 created: 2026-11-23

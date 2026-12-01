@@ -1,7 +1,7 @@
 ---
 id: p-l54vuzupa5
 title: "test-select-mutate leaves a 7 GB mutation checkout under the cargo target of every worktree that runs the full suite (tests, priority high; source: lead:S6A, 2026-11-22 16:20)"
-status: proposed
+status: done
 priority: P1
 area: tests
 created: 2026-11-22

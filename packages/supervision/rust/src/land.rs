@@ -100,6 +100,19 @@ pub struct LandOutcome {
     pub worktrees_removed: Vec<String>,
     pub worktrees_kept: Vec<KeptWorktree>,
     pub worktree_list_error: Option<String>,
+    /// Set when the land delivered but its push record stayed open; names the record and the
+    /// recovery verb. The land itself is not failed.
+    pub push_record_warning: Option<String>,
+    /// What the closing free of earlier lands' finished candidates did, when it freed or kept any or could
+    /// not run. Never a refusal.
+    pub retained_note: Option<String>,
+}
+
+fn open_push_warning(push_id: &str, cause: &str) -> String {
+    format!(
+        "the land is delivered, but its push record {push_id} stayed open ({cause}); \
+         run `fgos git recover` to settle it"
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -177,6 +190,12 @@ fn tail(bytes: &[u8]) -> String {
 /// `true` when the command succeeded.
 pub trait CommandRunner {
     fn run(&self, cwd: &Path, command: &str, output: &File) -> std::io::Result<bool>;
+    /// The caller's positive proof that a writer session is gone and nothing live holds it. A land's
+    /// catch-up settles a pending Land chain of a writer proven dead and goes on. The default proves
+    /// nothing, so a runner that cannot judge writers keeps every pending chain refused.
+    fn writer_is_dead(&self, _writer: &str) -> bool {
+        false
+    }
 }
 
 /// `sh -c` in `cwd` with the caller's environment.
@@ -263,8 +282,14 @@ pub struct LandPorts<'a> {
     pub runner: &'a dyn CommandRunner,
     /// Where a gate's full output is kept, one `<operation id>.log` per failed operation.
     pub log_dir: &'a Path,
-    /// Bound on waiting for the merge slot and the main checkout.
+    /// Bound on waiting for the main checkout during publish, which happens while the merge slot is
+    /// already held: a land that has taken something waits no longer than this.
     pub wait_ms: u64,
+    /// Bound on waiting for the target's merge slot where it is the first lock the land takes and
+    /// nothing else is held: the slot a prepare, a paths land or a catch-up takes. A head's land
+    /// passes `BUSY_CEILING_MS` here, because another land holds that slot through its own gates for
+    /// minutes.
+    pub slot_wait_ms: u64,
     /// With the port, every land that commits a path the index is built from (a row file, a plan, a
     /// discussion, or the index itself) writes the generated `plans/backlog.md` in the same commit, a
     /// paths land into the main checkout and a branch land into the merge result; a paths land that
@@ -338,7 +363,7 @@ pub fn land(
     } else {
         Vec::new()
     };
-    match (&command.branch, &command.paths) {
+    let result = match (&command.branch, &command.paths) {
         (Some(branch), None) => Lander {
             ports,
             config,
@@ -351,10 +376,47 @@ pub fn land(
             regen_files,
         }
         .land_paths(command, paths),
-        _ => Err(refuse(
-            "land-request-invalid",
-            "give exactly one of a branch or a set of paths",
-        )),
+        _ => {
+            return Err(refuse(
+                "land-request-invalid",
+                "give exactly one of a branch or a set of paths",
+            ))
+        }
+    };
+    // The closing step runs after every settled land, delivered or refused: what it frees belongs to
+    // earlier lands, so this land's own outcome never depends on it.
+    let note = free_retained_candidates(ports);
+    result.map(|mut outcome| {
+        outcome.retained_note = note;
+        outcome
+    })
+}
+
+/// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort.
+/// A listing that fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
+fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
+    let dead = |writer: &str| ports.runner.writer_is_dead(writer);
+    match ports
+        .git
+        .free_retained_land_chains(ports.repo, ports.writer, &dead)
+    {
+        Err(cause) => Some(format!("freeing earlier candidates failed: {cause}")),
+        Ok(done) if done.freed.is_empty() && done.kept.is_empty() => None,
+        Ok(done) => {
+            let mut parts = Vec::new();
+            if !done.freed.is_empty() {
+                parts.push(format!("freed {}", done.freed.join(", ")));
+            }
+            if !done.kept.is_empty() {
+                let kept: Vec<String> = done
+                    .kept
+                    .iter()
+                    .map(|(id, cause)| format!("{id}: {cause}"))
+                    .collect();
+                parts.push(format!("kept {}", kept.join("; ")));
+            }
+            Some(parts.join("; "))
+        }
     }
 }
 
@@ -432,7 +494,7 @@ pub fn catch_up(command: &LandCommand, ports: &LandPorts<'_>) -> Result<(), Land
         .acquire_merge_slot(
             ports.repo,
             &ref_name(&format!("refs/heads/{target}"))?,
-            ports.wait_ms,
+            ports.slot_wait_ms,
         )
         .map_err(at("merge slot"))?;
     let held = || slot.lend().map_err(from_git);
@@ -601,6 +663,33 @@ fn lossy(path: &[u8]) -> String {
 
 type Held<'h> = Result<Vec<BorrowedHandle<'h>>, LandRefusal>;
 
+/// What one read of the remote target ref says about a push whose outcome is unknown.
+enum Delivery {
+    Delivered,
+    NotDelivered,
+    Undecided,
+}
+
+/// A refusal from a push that may have reached the remote: the Git door's code for a transfer with
+/// no answer, or the door's own for an unknown receipt.
+fn is_unknown_outcome(refusal: &LandRefusal) -> bool {
+    matches!(
+        refusal.code.as_str(),
+        "land-remote-outcome-unknown" | "remote-outcome-unknown"
+    )
+}
+
+/// A refusal for a push or publish whose result is not settled: it names `fgos git recover`.
+fn name_recovery(mut refusal: LandRefusal) -> LandRefusal {
+    if !refusal.detail.contains("fgos git recover") {
+        refusal.detail = format!(
+            "{}; the push or publish may have happened: run `fgos git recover`",
+            refusal.detail
+        );
+    }
+    refusal
+}
+
 /// Files the land door writes into the main checkout itself, each remembered with the bytes it held so a
 /// refused or unpublished land leaves the checkout as it found it.
 struct DoorWrites<'r> {
@@ -729,6 +818,9 @@ impl Lander<'_> {
     /// Fetch the target and fast-forward local main to the remote tip. Local main never holds an
     /// unpushed commit: a local tip with commits the remote lacks is `land-target-ahead`. `held`
     /// lends a lock the caller already holds (a paths land's merge slot) to every Git door called here.
+    /// A catch-up that settles a dead writer's pending Land chain always does so under the merge
+    /// slot: the one lent through `held`, or, when none is lent, the one the settle takes itself
+    /// (without waiting). A busy slot returns the original refusal, never a settle.
     fn sync_target<'h>(
         &self,
         branch: &str,
@@ -786,7 +878,7 @@ impl Lander<'_> {
                 .map_err(from_git)?
             {
                 p.git
-                    .catch_up_main_checkout(
+                    .catch_up_main_checkout_settling(
                         p.repo,
                         held()?,
                         &ref_name(&dest)?,
@@ -795,6 +887,7 @@ impl Lander<'_> {
                         p.writer,
                         &self.id(),
                         &wal::OsFileSystem,
+                        &|writer| p.runner.writer_is_dead(writer),
                     )
                     .map_err(at("fast-forward main"))?;
                 return Ok(());
@@ -1225,7 +1318,7 @@ impl Lander<'_> {
                 self.ports.writer,
                 &id,
                 &wal::OsFileSystem,
-                self.ports.wait_ms,
+                self.ports.slot_wait_ms,
             )
             .map_err(at("prepare"))?;
         Ok((session, id))
@@ -1250,15 +1343,17 @@ impl Lander<'_> {
     fn abandon(&self, session: fgos_git::LandSession, id: &str) -> Result<(), LandRefusal> {
         drop(session);
         let (git, repo, writer) = (self.ports.git, self.ports.repo, self.ports.writer);
-        git.recover_land(repo, vec![], writer, id)
+        let wait = fgos_holder_lock::BUSY_CEILING_MS;
+        git.recover_land_within(repo, vec![], writer, id, wait)
             .map_err(at("settle abandoned attempt"))?;
         let deferred = git
-            .acknowledge_land(
+            .acknowledge_land_within(
                 repo,
                 writer,
                 id,
                 "supervision-land-abandoned",
                 &wal::OsFileSystem,
+                wait,
             )
             .map_err(at("release abandoned attempt"))?;
         if deferred.is_empty() {
@@ -1284,6 +1379,8 @@ impl Lander<'_> {
     ) -> Result<Attempt, LandRefusal> {
         let p = self.ports;
         let dest = format!("refs/heads/{target_branch}");
+        // No merge slot is held yet, so none is lent: a dead writer's chain this catch-up settles
+        // runs under the slot the settle takes itself, and a busy slot keeps the original refusal.
         self.sync_target(target_branch, &|| Ok(vec![]))?;
         let source = self
             .resolve(&format!(
@@ -1389,13 +1486,7 @@ impl Lander<'_> {
         // After a push or publish was tried the answer is recovery, never busy: a retry would only
         // meet the pending operation again.
         refusal.retryable = false;
-        if !refusal.detail.contains("fgos git recover") {
-            refusal.detail = format!(
-                "{}; the push or publish may have happened: run `fgos git recover`",
-                refusal.detail
-            );
-        }
-        refusal
+        name_recovery(refusal)
     }
 
     /// Everything after prepare: regenerate, gate, push, publish. `live` holds the session until
@@ -1496,6 +1587,7 @@ impl Lander<'_> {
         // candidate: refuse before anything reaches the remote.
         self.require_clean_candidate(&candidate)?;
 
+        let mut push_record_warning: Option<String> = None;
         // Once the push was attempted, only a clean rejection proves nothing was published; any
         // other outcome leaves the session unsettled for `fgos git recover`.
         match self.push_candidate(session, target_branch) {
@@ -1505,6 +1597,31 @@ impl Lander<'_> {
                     target: target.clone(),
                     gates_run,
                 })))
+            }
+            Err(refusal) if is_unknown_outcome(&refusal) => {
+                // The push may or may not have landed: one read of the remote target ref decides.
+                // Never a second push; a read that cannot decide keeps the recovery refusal.
+                let push_id = format!("{session_id}-push");
+                match self.read_delivery(vec![], target_branch, &candidate_oid, target) {
+                    // The remote already holds the candidate: a push record that will not close
+                    // (a concurrent recover holds its lock) must not stop the local publish.
+                    Delivery::Delivered => {
+                        push_record_warning = self
+                            .close_push(&push_id, vec![])
+                            .err()
+                            .map(|e| open_push_warning(&push_id, &e.detail));
+                    }
+                    Delivery::NotDelivered => {
+                        self.close_push(&push_id, vec![])?;
+                        let (session, id) = live.take().ok_or_else(no_candidate)?;
+                        self.abandon(session, &id)?;
+                        return Err(LandRefusal {
+                            retryable: true,
+                            ..refusal
+                        });
+                    }
+                    Delivery::Undecided => return Err(self.unsettled(live, refusal)),
+                }
             }
             Err(refusal) => return Err(self.unsettled(live, refusal)),
         }
@@ -1540,6 +1657,8 @@ impl Lander<'_> {
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
+            push_record_warning,
+            retained_note: None,
         }))
     }
 
@@ -2135,6 +2254,59 @@ impl Lander<'_> {
         Ok(())
     }
 
+    /// Read the remote target ref once, after a push whose outcome is unknown. The remote holds the
+    /// candidate when its tip is the candidate or descends from it, checked by object id; it does not
+    /// when the tip is the base the push started from, or a commit this repository knows that does
+    /// not contain the candidate. Anything else (the read failed, the ref is absent, the tip is
+    /// unknown here) is undecided, and the caller keeps the recovery refusal.
+    fn read_delivery(
+        &self,
+        held: Vec<BorrowedHandle<'_>>,
+        target_branch: &str,
+        candidate: &Oid,
+        base: &Oid,
+    ) -> Delivery {
+        let p = self.ports;
+        let Ok(name) = ref_name(&format!("refs/heads/{target_branch}")) else {
+            return Delivery::Undecided;
+        };
+        let Ok(advertised) =
+            p.git
+                .inspect_remote(p.repo, held, p.remote, std::slice::from_ref(&name))
+        else {
+            return Delivery::Undecided;
+        };
+        let Some(tip) = advertised.iter().find(|r| r.name == name).map(|r| &r.oid) else {
+            return Delivery::Undecided;
+        };
+        if tip == candidate {
+            return Delivery::Delivered;
+        }
+        if tip == base {
+            return Delivery::NotDelivered;
+        }
+        let merge_base = p
+            .git
+            .compare_commits(p.repo, candidate, tip)
+            .ok()
+            .and_then(|facts| facts.get("mergeBase")?.as_str().map(str::to_owned));
+        match merge_base {
+            Some(base) if base == candidate.as_str() => Delivery::Delivered,
+            Some(_) => Delivery::NotDelivered,
+            None => Delivery::Undecided,
+        }
+    }
+
+    /// Close the transfer record of a push whose answer was lost, once the remote read has settled
+    /// what it did. The Git door records the unknown outcome from local state only; it sends nothing.
+    fn close_push(&self, push_id: &str, held: Vec<BorrowedHandle<'_>>) -> Result<(), LandRefusal> {
+        let p = self.ports;
+        p.git
+            .recover_transfer(p.repo, held, p.writer, push_id)
+            .map(|_| ())
+            .map_err(at("settle push record"))
+    }
+
     /// Push the session's candidate to the remote target branch from inside the live session;
     /// `false` when the remote moved.
     fn push_candidate(
@@ -2179,7 +2351,7 @@ impl Lander<'_> {
         // Land of the same target from the sync through the push.
         let slot = p
             .git
-            .acquire_merge_slot(p.repo, &ref_name(&dest)?, p.wait_ms)
+            .acquire_merge_slot(p.repo, &ref_name(&dest)?, p.slot_wait_ms)
             .map_err(at("merge slot"))?;
         let mut retries = 0;
         loop {
@@ -2784,15 +2956,38 @@ impl Lander<'_> {
         // With the slot held no Land of this machine can move the remote; a rejection is another
         // machine or an outside push. Nothing was published, so the commit is undone and the caller
         // retries from a fresh sync.
-        // A push that failed without an answer may have reached the remote: that commit stays, named,
-        // for the next land's sync to find on origin or for a person.
+        // A push that failed without an answer may have reached the remote: one read of the remote
+        // settles it as delivered or undone; only an unreadable remote leaves the commit for
+        // `fgos git recover`.
         // A push the door refused before sending anything left the remote untouched: undo it too.
-        let pushed = match self.push_local_door(target, held()?) {
+        let push_id = self.id();
+        let mut push_record_warning: Option<String> = None;
+        let pushed = match self.push_local_door(target, held()?, &push_id) {
             Ok(pushed) => pushed,
             Err((code, refusal)) if code != ResultCode::RemoteOutcomeUnknown => {
                 return Err(unpublished(refusal));
             }
-            Err((_, refusal)) => return Err(refusal),
+            Err((_, refusal)) => match self.read_delivery(held()?, target, &commit, tip) {
+                // The remote holds the commit: the land is delivered whatever the push answered.
+                Delivery::Delivered => {
+                    push_record_warning = match held() {
+                        Ok(held) => self
+                            .close_push(&push_id, held)
+                            .err()
+                            .map(|e| open_push_warning(&push_id, &e.detail)),
+                        Err(e) => Some(open_push_warning(&push_id, &e.detail)),
+                    };
+                    true
+                }
+                Delivery::NotDelivered => {
+                    self.close_push(&push_id, held()?)?;
+                    return Err(unpublished(LandRefusal {
+                        retryable: true,
+                        ..refusal
+                    }));
+                }
+                Delivery::Undecided => return Err(name_recovery(refusal)),
+            },
         };
         if !pushed {
             let refusal = refuse(
@@ -2821,6 +3016,8 @@ impl Lander<'_> {
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
+            push_record_warning,
+            retained_note: None,
         }))
     }
 
@@ -2857,16 +3054,18 @@ impl Lander<'_> {
 
     /// Push the local target branch itself; `false` when the remote rejected it as non-fast-forward.
     fn push_local(&self, branch: &str, held: Vec<BorrowedHandle<'_>>) -> Result<bool, LandRefusal> {
-        self.push_local_door(branch, held)
+        self.push_local_door(branch, held, &self.id())
             .map_err(|(_, refusal)| refusal)
     }
 
     /// `push_local`, with the Git door's code kept on a refusal so a caller can tell a push refused
-    /// before anything was sent from one whose outcome is unknown.
+    /// before anything was sent from one whose outcome is unknown. The push runs under `id`, so a
+    /// caller that settles an unknown outcome can close that same transfer.
     fn push_local_door(
         &self,
         branch: &str,
         held: Vec<BorrowedHandle<'_>>,
+        id: &str,
     ) -> Result<bool, (ResultCode, LandRefusal)> {
         let p = self.ports;
         let name = ref_name(&format!("refs/heads/{branch}"))
@@ -2883,7 +3082,7 @@ impl Lander<'_> {
                     destination: name,
                 }],
                 p.writer,
-                &self.id(),
+                id,
             )
             .map_err(|e| (e.code, from_git(e)))?;
         match receipt.remote {

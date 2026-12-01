@@ -2,7 +2,7 @@
 id: p-xtwobjzl2i
 title: A pass on one tree can vouch for another, because the tested-subject digest is computed at settle and copied onto receipts
 status: proposed
-priority: P2
+priority: P3
 area: collaboration-degree-part-b
 created: 2026-10-24
 ---

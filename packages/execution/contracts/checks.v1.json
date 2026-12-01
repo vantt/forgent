@@ -335,11 +335,11 @@
    "expect": {"passed":false,"message":"agy sub-HOME check failed (not a directory: ~/two ($ROOT/home/two)) — each sub-HOME an executor or a gemini account names must exist"}
   },
   {
-   "name": "agy: the default executor's own HOME and its invocations count",
+   "name": "agy: the default executor's own HOME counts as its mounted invocation's",
    "row": "agy-sub-homes-configured",
-   "runner": {"executor":{"command":"agy","env":{"HOME":"~/d1"},"invocations":[{"id":"i","env":{"HOME":"~/d2"}},{"id":"j","command":"claude","env":{"HOME":"~/d3"}}]}},
-   "machine": {"dirs":["$ROOT/home/d1"]},
-   "expect": {"passed":false,"message":"agy sub-HOME check failed (not a directory: ~/d2 ($ROOT/home/d2)) — each sub-HOME an executor or a gemini account names must exist"}
+   "runner": {"executor":{"command":"agy","env":{"HOME":"~/d1"}}},
+   "machine": {"dirs":["$ROOT/home/d2"]},
+   "expect": {"passed":false,"message":"agy sub-HOME check failed (not a directory: ~/d1 ($ROOT/home/d1)) — each sub-HOME an executor or a gemini account names must exist"}
   },
   {
    "name": "agy: a file in place of the sub-HOME is not a directory",

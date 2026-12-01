@@ -14,7 +14,7 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -24,8 +24,8 @@ use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
-    CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher, BIND_VERB,
-    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
+    BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher,
+    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -90,6 +90,8 @@ struct Publish {
     landed_by_catch_up: Option<String>,
     /// A file (path, content) a commit landing during the catch-up creates.
     landed_by_catch_up_at: Option<(String, String)>,
+    /// Content another writer puts in the file while the publish waits.
+    edited_during_publish: Option<String>,
     commit: Result<String, PublishRefusal>,
     calls: Arc<Mutex<Vec<String>>>,
 }
@@ -101,6 +103,7 @@ impl Default for Publish {
             clean: Ok(true),
             landed_by_catch_up: None,
             landed_by_catch_up_at: None,
+            edited_during_publish: None,
             commit: Ok("c0ffee".to_string()),
             calls: Arc::new(Mutex::new(Vec::new())),
         }
@@ -202,11 +205,13 @@ fn serve_config(
         host_bin: script.to_string_lossy().into_owned(),
         request_host_bin: None,
         cwd: dir.clone(),
+        project_root: dir.clone(),
         env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
         persona: "secretary".to_string(),
         role: "head:secretary-miu".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
         verb_timeout: timeout,
+        busy_wait: BusyWait::real(),
         holds_role: Box::new(move || {
             holds.clone().map_err(|code| HoldError {
                 code,
@@ -303,6 +308,9 @@ fn serve_config(
                     .lock()
                     .unwrap()
                     .push(format!("publish {path} {seen:?}"));
+                if let Some(edit) = &publish.edited_during_publish {
+                    fs::write(root.join(path), edit).unwrap();
+                }
                 publish.commit.clone()
             }
         }),
@@ -586,6 +594,79 @@ fn a_granted_request_runs_the_route_child_and_returns_its_line() {
     // One log line per request, never its arguments.
     let lines = wait_for_log(&served, "done");
     assert_eq!(lines, vec!["head-request r1 session start done -"]);
+}
+
+fn serve_stdin_host(name: &str) -> Served {
+    serve_config(
+        name,
+        "cat > \"$OUT/stdin\"; echo \"$@\" > \"$OUT/argv\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            cfg
+        },
+    )
+}
+
+fn ask_argv_with_stdin(socket: &Path, argv: &[&str], stdin: &str) -> Value {
+    request(
+        socket,
+        &json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv, "stdin": stdin}}),
+    )
+}
+
+#[test]
+fn a_forwarded_requests_stdin_reaches_the_host_childs_stdin_and_the_table_still_decides_the_argv() {
+    let served = serve_stdin_host("forward-stdin");
+    let body = "{\"title\":\"a row\"}\n";
+    let reply = ask_argv_with_stdin(&served.socket, &["backlog", "add", "--input", "-"], body);
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert_eq!(reply["data"]["id"], "p-aaaaaaaaaa");
+    assert_eq!(fs::read_to_string(served.dir.join("stdin")).unwrap(), body);
+    assert_eq!(
+        fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+        "backlog add --input - --json"
+    );
+    let verdict = can_i(&served.socket, &["backlog", "add", "--input", "-"]);
+    assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
+}
+
+#[test]
+fn a_forwarded_requests_stdin_over_the_cap_or_not_a_string_is_refused_and_nothing_runs() {
+    let served = serve_stdin_host("forward-stdin-over");
+    let argv = ["backlog", "add", "--input", "-"];
+    // A body over the cap makes a frame over the GO limit, which only a `session write` may send: the request is
+    // refused before the host starts, and the reply names the request's own id.
+    let frame = json!({"type": "REQUEST", "id": "r1", "verb": "fgos",
+        "args": {"argv": argv, "stdin": "x".repeat(64 * 1024 + 1)}})
+    .to_string();
+    let mut stream = UnixStream::connect(&served.socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    stream
+        .write_all(&(frame.len() as u32).to_be_bytes())
+        .unwrap();
+    stream.write_all(frame.as_bytes()).unwrap();
+    let over = read_frame(&mut stream).expect("a REPLY frame");
+    assert_eq!(over["result"], "refused", "{over}");
+    assert_eq!(over["code"], "bad-frame", "{over}");
+    drop(stream);
+    let not_text = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv, "stdin": 7}}),
+    );
+    assert_eq!(not_text["code"], "bad-args", "{not_text}");
+    assert!(
+        !served.dir.join("argv").exists(),
+        "the host was never started"
+    );
+    let at_cap = ask_argv_with_stdin(&served.socket, &argv, &"x".repeat(60 * 1024));
+    assert_eq!(at_cap["result"], "done", "{at_cap}");
 }
 
 #[test]
@@ -1481,6 +1562,238 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
     assert_eq!(fs::read_to_string(served.dir.join("argv")).unwrap(), before);
 }
 
+// The argv-window proof above uses a script host and cannot observe store admission or topology.
+// This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
+#[test]
+fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched() {
+    // Like the suite's harness artifacts, the host is built before the tests, never inside one.
+    let host = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("fgos");
+    assert!(
+        host.is_file(),
+        "build the host first: cargo build -p fgos --bin fgos"
+    );
+    // The last case is a head whose recorded root is the linked worktree itself: the verb still runs in the project.
+    for (nested, from_worktree) in [(false, false), (true, false), (false, true)] {
+        let served = serve(
+            if nested {
+                "forward-nested-project-store"
+            } else {
+                "forward-project-store"
+            },
+            DONE_LINE,
+            Ok(true),
+            &[],
+            Duration::from_secs(30),
+        );
+        let main = &served.dir;
+        commit_in(main);
+        fs::create_dir_all(main.join(".git/fgos/events/locks")).unwrap();
+        for path in [".git/fgos", ".git/fgos/events/locks"] {
+            fs::set_permissions(main.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let worktree = main.join("linked");
+        let added = std::process::Command::new("git")
+            .args(["worktree", "add", "-q", "--detach"])
+            .arg(&worktree)
+            .current_dir(main)
+            .output()
+            .unwrap();
+        assert!(
+            added.status.success(),
+            "{}",
+            String::from_utf8_lossy(&added.stderr)
+        );
+        fs::create_dir_all(worktree.join(".fgos/installation")).unwrap();
+        fs::write(
+            worktree.join(".fgos/installation/snapshot.json"),
+            "untouched\n",
+        )
+        .unwrap();
+        let project = if nested {
+            main.join("project")
+        } else {
+            main.clone()
+        };
+        fs::create_dir_all(project.join(".fgos")).unwrap();
+        if nested {
+            assert!(!main.join(".fgos").exists());
+        }
+        let state = main.join("state");
+        fgos_identity::machine::mint_here(&state).unwrap();
+        // Observe cwd at the real-host boundary: both nested and top-level projects share
+        // Git's event log, so the event alone cannot distinguish their invocation roots.
+        let launcher = main.join("real-host.sh");
+        fs::write(
+            &launcher,
+            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nprintf '%s\\n' \"$@\" > \"$CWD_RECORD.argv\"\nexec \"$REAL_HOST\" \"$@\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+        let cwd_record = main.join("host-cwd");
+        // Exercise the real envelope reader, not a test-only root override.
+        let mut envelope = session_envelope(&worktree, &launcher);
+        envelope["session"]["projectRoot"] =
+            json!(if from_worktree { &worktree } else { &project });
+        envelope["session"]["role"] = json!("head:lead-store-proof");
+        envelope["session"]["persona"] = json!("lead");
+        envelope["steps"] = json!([{"env": {
+            "PATH": std::env::var("PATH").unwrap(), "HOME": main, "FGOS_STATE_ROOT": state,
+            "REAL_HOST": host, "CWD_RECORD": cwd_record
+        }}]);
+        register(&state, "att-own", &["head:lead-store-proof"]);
+        let (_, server) = HeadRequests::from_envelope(&envelope, main, &state, &no_publisher())
+            .unwrap()
+            .unwrap();
+        let socket = main.join("project.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let worktree = served.dir.join("linked");
+        let snapshot = worktree.join(".fgos");
+        let before = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(before.status.success());
+        assert!(
+            String::from_utf8_lossy(&before.stdout).contains("?? .fgos/installation/snapshot.json")
+        );
+        let client = std::thread::spawn(move || {
+            ask_argv(
+                &socket,
+                &[
+                    "supervisor",
+                    "raise",
+                    "--kind",
+                    "coordination-help",
+                    "--ref",
+                    "plan:store-proof",
+                    "--reason",
+                    "linked checkout needs coordination",
+                ],
+            )
+        });
+        while !client.is_finished() {
+            server.poll(&listener);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let reply = client.join().unwrap();
+        assert_eq!(
+            reply["result"], "done",
+            "nested={nested} from_worktree={from_worktree}: {reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(&cwd_record).unwrap().trim(),
+            project.to_str().unwrap()
+        );
+        // A forwarded `questions` verb keeps the head's own checkout: its refs are checked against the files of the
+        // branch the planner or shaper works on, not the main checkout's.
+        if from_worktree {
+            // A ref that exists only on the head's own branch: a draft plan directory committed there.
+            let draft = "plans/branch-only-draft";
+            fs::create_dir_all(worktree.join(draft)).unwrap();
+            fs::write(worktree.join(draft).join("plan.md"), "draft\n").unwrap();
+            for step in [
+                vec!["add", draft],
+                vec![
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "-m",
+                    "draft",
+                ],
+            ] {
+                let out = std::process::Command::new("git")
+                    .args(&step)
+                    .current_dir(&worktree)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            assert!(!served.dir.join(draft).exists(), "the ref is branch-only");
+            // `questions ask` is a policy verb: its own request verb, run by the host's head-request route.
+            let argv_frame = |argv: Value| json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv}});
+            let frames = [
+                (argv_frame(json!(["questions", "list"])), "list"),
+                (argv_frame(json!(["--json", "questions", "list"])), "list"),
+                (
+                    json!({"type": "REQUEST", "id": "r1", "verb": "questions ask",
+                        "args": {"input": {"ref": "plan:branch-only-draft"}}}),
+                    "head-request",
+                ),
+            ];
+            for (frame, host_word) in frames {
+                let socket = main.join("project.sock");
+                let sent = frame.clone();
+                let client = std::thread::spawn(move || request(&socket, &sent));
+                while !client.is_finished() {
+                    server.poll(&listener);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                client.join().unwrap();
+                assert_eq!(
+                    fs::read_to_string(&cwd_record).unwrap().trim(),
+                    worktree.to_str().unwrap(),
+                    "a questions verb runs from the head's own worktree: {frame}"
+                );
+                let seen = fs::read_to_string(main.join("host-cwd.argv")).unwrap();
+                assert!(
+                    seen.lines().any(|word| word == host_word),
+                    "the host received the questions verb: {seen:?} for {frame}"
+                );
+            }
+        }
+        let events =
+            fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
+        let stored: Value = events
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|event| event["payload"]["ref"] == "plan:store-proof")
+            .unwrap();
+        let event_id = stored["payload"]["id"].as_str().unwrap();
+        assert_eq!(
+            reply["data"]["id"], event_id,
+            "the reply names the stored event"
+        );
+        assert!(events.contains("plan:store-proof"), "{events}");
+        assert!(
+            events.contains("linked checkout needs coordination"),
+            "{events}"
+        );
+        assert_eq!(
+            fs::read_to_string(snapshot.join("installation/snapshot.json")).unwrap(),
+            "untouched\n"
+        );
+        assert_eq!(fs::read_dir(&snapshot).unwrap().count(), 1);
+        assert_eq!(
+            fs::read_dir(snapshot.join("installation")).unwrap().count(),
+            1
+        );
+        let after = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(after.status.success());
+        assert_eq!(
+            before.stdout, after.stdout,
+            "the worktree snapshot must not change"
+        );
+    }
+}
+
 #[test]
 fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
     let served = serve_config(
@@ -1513,6 +1826,44 @@ fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
         &["mailbox", "send", "--to", "head:supervisor-x", "hello"],
     );
     assert_eq!(allowed["result"], "done", "{allowed}");
+}
+
+#[test]
+fn a_forwarded_backlog_verb_runs_as_the_bound_cli_session_of_its_heads_role_holder_not_the_attempt()
+{
+    let served = serve_config(
+        "backlog-bound-caller",
+        "cat > /dev/null; env > \"$OUT/env.txt\"; echo '{\"data\":{\"id\":\"p-aaaaaaaaaa\",\"warnings\":[]}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            let root = state_root("backlog-bound-identity", true);
+            bind_mail_caller(&root, &cfg.role);
+            cfg.env.insert(
+                "FGOS_STATE_ROOT".to_string(),
+                root.to_string_lossy().into_owned(),
+            );
+            cfg.env
+                .insert("FGOS_SESSION_ID".to_string(), "att-mail-caller".into());
+            cfg
+        },
+    );
+    let reply = ask_argv_with_stdin(
+        &served.socket,
+        &["backlog", "add", "--input", "-"],
+        "{\"title\":\"a row\"}\n",
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let env = fs::read_to_string(served.dir.join("env.txt")).unwrap();
+    assert!(
+        env.lines().any(|l| l == "FGOS_SESSION_ID=cli-mail-caller"),
+        "the verb runs as the bound session: {env}"
+    );
+    assert!(!env.contains("att-mail-caller"), "{env}");
 }
 
 #[test]
@@ -1551,6 +1902,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "caller-not-under-gate",
             "footprint-change-refused",
             "land-branch-lead-only",
+            "lock-busy",
             "not-a-file",
             "path-invalid",
             "path-not-granted",
@@ -1576,7 +1928,6 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "verb-timeout",
             "write-base-stale",
             "write-branch-ahead",
-            "write-busy",
             "write-catch-up-refused",
             "write-failed",
             "write-outside-footprint",
@@ -1796,6 +2147,14 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
         build(&|e| e["session"]["role"] = json!("head:nobody-x")),
         "head permission table",
     );
+    for root in [Value::Null, json!("relative/project"), json!(42), json!("")] {
+        assert!(
+            build(&|e| e["session"]["projectRoot"] = root.clone())
+                .unwrap()
+                .is_some(),
+            "an unusable projectRoot falls back to cwd: {root}"
+        );
+    }
     invalid(
         build(&|e| e["session"]["writes"] = json!("docs/backlog.md")),
         "session.writes is not an array",
@@ -2092,11 +2451,13 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         host_bin: "/bin/false".into(),
         request_host_bin: None,
         cwd: dir.clone(),
+        project_root: dir.clone(),
         env: BTreeMap::new(),
         persona: "planner".to_string(),
         role: role.to_string(),
         writes: Vec::new(),
         verb_timeout: Duration::from_secs(5),
+        busy_wait: BusyWait::real(),
         holds_role: Box::new(move || identity_holds(&r1, role, "att-bind", Some(&g1))),
         pending_rotation: Box::new(|| Ok(None)),
         registered: Box::new(move || identity_registered(&r2, "att-bind", Some(&g2))),
@@ -2190,6 +2551,57 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
     );
     assert_eq!(identity_holds(&root, role, "att-bind", None), Ok(false));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_bind_records_the_agent_process_for_a_codex_head_too_so_the_host_can_tell_it_is_still_the_bound_one(
+) {
+    let root = state_root("bind-codex", true);
+    // This test process is the agent, a direct child of the gate (its parent), and the connecting peer.
+    let pid = std::process::id();
+    let gate_pid = std::os::unix::process::parent_id();
+    let gate = HeadRef {
+        pid: gate_pid,
+        start_time: facts::identity_of(ProcId(gate_pid)).unwrap().start_time,
+    };
+    let key = WriterKey {
+        source: ENV_ORDER[0],
+        value: "att-codex",
+    };
+    fgos_identity::directory::register_writer(
+        &root,
+        None,
+        &key,
+        &gate,
+        &["head:lead-codex".to_string()],
+        false,
+        None,
+    )
+    .unwrap_or_else(|r| panic!("register: {} {}", r.reason, r.detail));
+    identity_bind(
+        &root,
+        &root,
+        "att-codex",
+        &gate,
+        &json!({"source": "CODEX_THREAD_ID", "value": "codex-thread-1"}),
+        Some(pid),
+    )
+    .expect("bind");
+    let holder = fgos_identity::directory::resolve(
+        &root,
+        "head:lead-codex",
+        &facts::judge_here,
+        None,
+        &fgos_identity::directory::NoTerminal,
+    )
+    .unwrap();
+    assert_eq!(holder.cli.as_str(), "codex");
+    let cli = holder.ids.unwrap().cli_session.unwrap();
+    assert_eq!(cli.pid, Some(pid));
+    assert_eq!(
+        cli.start_time,
+        Some(facts::identity_of(ProcId(pid)).unwrap().start_time)
+    );
 }
 
 // ---- session write: the supervisor replaces a granted file itself ---------------------------------------
@@ -2398,6 +2810,276 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
     );
 }
 
+/// Existing write tests own synchronous refusals; this owns the detached lock wait and its
+/// frozen base. A real registry lock gates catch-up; the real Node ticket reader reads the result.
+#[test]
+fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
+    for stale in [false, true] {
+        let module = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../src/session-host/head-request.mjs")
+            .canonicalize()
+            .unwrap();
+        let script = format!(
+            "node --input-type=module -e 'import {{requestResult}} from \"{}\"; const data = await requestResult({{projectRoot:process.env.OUT,role:\"head:secretary-miu\",id:\"w1\"}}); console.log(JSON.stringify({{result:\"done\",data}}));' 2> \"$OUT/node-error\"", 
+            module.display()
+        );
+        let served = serve_config(
+            if stale {
+                "busy-write-stale"
+            } else {
+                "busy-write-done"
+            },
+            &script,
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(30),
+            |mut cfg| {
+                cfg.env
+                    .insert("PATH".into(), std::env::var("PATH").unwrap());
+                cfg.catch_up = Box::new(|root| {
+                    let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+                    let params = BTreeMap::from([
+                        (
+                            "fgosDir".into(),
+                            root.join(".fgos").to_string_lossy().into_owned(),
+                        ),
+                        ("ref".into(), "refs%2Fheads%2Fmain".into()),
+                    ]);
+                    scope
+                        .acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
+                        .map(|_| ())
+                        .map_err(|e| CatchUpRefusal::Busy {
+                            code: "merge-slot-busy".into(),
+                            detail: e.to_string(),
+                        })
+                });
+                cfg
+            },
+        );
+        fs::create_dir_all(served.dir.join("docs")).unwrap();
+        fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+        let mut holder = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+        let params = BTreeMap::from([
+            (
+                "fgosDir".into(),
+                served.dir.join(".fgos").to_string_lossy().into_owned(),
+            ),
+            ("ref".into(), "refs%2Fheads%2Fmain".into()),
+        ]);
+        holder
+            .acquire("merge-slot", &params, fgos_holder_lock::Wait::Ms(0))
+            .unwrap();
+        let reply = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"w1", "verb":WRITE_VERB,
+            "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+        );
+        assert_eq!(
+            reply["data"],
+            json!({"ticket":"w1", "state":"running", "code":"lock-busy"}),
+            "{reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+            "old\n"
+        );
+        let running: Value = serde_json::from_str(
+            &fs::read_to_string(
+                served
+                    .dir
+                    .join(".fgos/runtime/head-tickets/secretary-miu/w1.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(running["state"], "running");
+        assert_eq!(running["code"], "lock-busy");
+        assert!(running["message"].as_str().unwrap().contains("merge-slot"));
+        let available = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"can1", "verb":"can-i", "args":{"argv":["questions"]}}),
+        );
+        assert_eq!(available["result"], "done", "{available}");
+        if stale {
+            fs::write(served.dir.join("docs/backlog.md"), "newer\n").unwrap();
+        }
+        drop(holder);
+        let ticket = settled_ticket(
+            &served
+                .dir
+                .join(".fgos/runtime/head-tickets/secretary-miu/w1.json"),
+        );
+        let read = request(
+            &served.socket,
+            &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}),
+        );
+        if stale {
+            assert_eq!(ticket["code"], "write-base-stale", "{ticket}");
+            assert_eq!(read["data"]["state"], "failed", "{read}");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+                "newer\n"
+            );
+        } else {
+            assert_eq!(ticket["state"], "done", "{ticket}");
+            assert_eq!(read["data"]["result"]["commit"], "c0ffee", "{read}");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+                "new\n"
+            );
+        }
+    }
+}
+
+/// A holder that never goes away: with the clock and the ceiling passed in, the ticket settles `failed` with
+/// `lock-busy` and the last holder, and the pauses between attempts follow the doubling schedule up to the cap
+/// and are cut to what is left of the ceiling. Owns the backoff schedule and the expiry.
+#[test]
+fn a_busy_write_that_never_frees_settles_failed_with_the_last_holder_after_the_backed_off_schedule()
+{
+    let pauses = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let attempts = Arc::new(Mutex::new(0u32));
+    let served = serve_config(
+        "busy-expiry",
+        DONE_LINE,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(10),
+        |mut cfg| {
+            let base = Instant::now();
+            let elapsed = Arc::new(Mutex::new(Duration::ZERO));
+            let (now_elapsed, sleep_elapsed, sleep_pauses) =
+                (elapsed.clone(), elapsed, pauses.clone());
+            cfg.busy_wait = BusyWait {
+                ceiling: Duration::from_secs(10),
+                first_pause: Duration::from_millis(500),
+                max_pause: Duration::from_secs(4),
+                now: Box::new(move || base + *now_elapsed.lock().unwrap()),
+                sleep: Box::new(move |pause| {
+                    sleep_pauses.lock().unwrap().push(pause);
+                    *sleep_elapsed.lock().unwrap() += pause;
+                }),
+            };
+            let counted = attempts.clone();
+            cfg.catch_up = Box::new(move |_| {
+                let mut n = counted.lock().unwrap();
+                *n += 1;
+                Err(CatchUpRefusal::Busy {
+                    code: "merge-slot-busy".into(),
+                    detail: format!("held by attempt {n}"),
+                })
+            });
+            cfg
+        },
+    );
+    fs::create_dir_all(served.dir.join("docs")).unwrap();
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+    let reply = request(
+        &served.socket,
+        &json!({"type":"REQUEST", "id":"x1", "verb":WRITE_VERB,
+        "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+    );
+    assert_eq!(
+        reply["data"],
+        json!({"ticket":"x1", "state":"running", "code":"lock-busy"}),
+        "{reply}"
+    );
+    let ticket = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/x1.json"),
+    );
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert_eq!(ticket["code"], "lock-busy", "{ticket}");
+    assert!(
+        ticket["message"]
+            .as_str()
+            .unwrap()
+            .contains("held by attempt 5"),
+        "{ticket}"
+    );
+    assert_eq!(*attempts.lock().unwrap(), 5);
+    let ms: Vec<u128> = pauses
+        .lock()
+        .unwrap()
+        .iter()
+        .map(Duration::as_millis)
+        .collect();
+    assert_eq!(ms, [500, 1000, 2000, 4000, 2500]);
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n"
+    );
+}
+
+/// The detached retry runs where nothing catches it: a panic inside it (a port, the loop) must still settle the
+/// ticket, or the head reads `running` for good and waits on a wait that ended. `catch_up` is a `Config` port, so
+/// the panic goes where a real port's own bug would: the first attempt refuses busy (which is what opens the
+/// ticket), and every attempt the retry makes panics.
+#[test]
+fn a_retry_that_panics_settles_its_ticket_failed() {
+    // An atomic, not a mutex: the panic inside the port must not poison the count the assertion reads.
+    let attempts = Arc::new(AtomicU32::new(0));
+    let seen = attempts.clone();
+    let served = serve_config(
+        "busy-panic",
+        DONE_LINE,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(10),
+        move |mut cfg| {
+            cfg.catch_up = Box::new(move |_| {
+                if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return Err(CatchUpRefusal::Busy {
+                        code: "merge-slot-busy".into(),
+                        detail: "held by another head".into(),
+                    });
+                }
+                panic!("the catch-up port lost its state");
+            });
+            cfg
+        },
+    );
+    fs::create_dir_all(served.dir.join("docs")).unwrap();
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+    let reply = request(
+        &served.socket,
+        &json!({"type":"REQUEST", "id":"p1", "verb":WRITE_VERB,
+        "args":{"path":"docs/backlog.md", "content":"new\n"}}),
+    );
+    assert_eq!(
+        reply["data"],
+        json!({"ticket":"p1", "state":"running", "code":"lock-busy"}),
+        "{reply}"
+    );
+    let ticket = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/p1.json"),
+    );
+    assert_eq!(ticket["state"], "failed", "{ticket}");
+    assert_eq!(ticket["code"], "verb-failed", "{ticket}");
+    assert!(
+        ticket["message"]
+            .as_str()
+            .unwrap()
+            .contains("the catch-up port lost its state"),
+        "{ticket}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n",
+        "nothing was written"
+    );
+    assert!(
+        attempts.load(Ordering::SeqCst) >= 2,
+        "the panic happened inside the retry, not the first attempt"
+    );
+}
+
 #[test]
 fn head_write_of_a_path_with_an_uncommitted_change_is_refused_and_writes_and_publishes_nothing() {
     let publish = Publish {
@@ -2437,14 +3119,6 @@ fn head_write_whose_catch_up_is_refused_is_refused_by_name_before_the_clean_chec
             CatchUpRefusal::Refused(refusal("main-checkout-catch-up-refused", "dirty")),
             "write-catch-up-refused",
             "main-checkout-catch-up-refused: dirty",
-        ),
-        (
-            CatchUpRefusal::Busy {
-                code: "resource-busy".into(),
-                detail: "fetch op-1 pending".into(),
-            },
-            "write-busy",
-            "resource-busy: fetch op-1 pending",
         ),
     ] {
         let publish = Publish {
@@ -2671,6 +3345,69 @@ fn head_write_refuses_a_base_for_a_file_that_does_not_exist_yet_and_takes_back_a
         !served.dir.join(path).exists(),
         "a refused new file is not left behind"
     );
+}
+
+#[test]
+fn head_write_whose_publish_is_refused_busy_puts_the_file_back_so_the_next_write_is_not_dirty() {
+    let busy = Publish {
+        commit: Err(PublishRefusal {
+            code: "merge-slot-busy".into(),
+            detail: "held".into(),
+        }),
+        ..Publish::default()
+    };
+    let served = write_served("write-publish-busy", &busy);
+    let reply = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "content": "new\n"}),
+    );
+    assert_eq!(
+        reply["data"]["publish"]["refusal"], "merge-slot-busy",
+        "{reply}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
+        "old\n",
+        "a publish refused before committing leaves the file as it was"
+    );
+}
+
+#[test]
+fn a_window_question_ref_has_the_form_the_questions_door_accepts_without_a_run_directory() {
+    // fgos-questions' refcheck accepts `case:head-window-<id>` with no run directory (its store_usecases test feeds
+    // that exact form to the ref check); this pins the minted form to it.
+    assert_eq!(
+        fgos_run_supervisor::head_request::window_ref("c-12-34"),
+        "case:head-window-c-12-34"
+    );
+}
+
+#[test]
+fn head_write_refused_busy_leaves_a_file_another_writer_changed_during_the_wait() {
+    for (name, path, existing) in [
+        ("write-busy-edit-existing", "docs/backlog.md", true),
+        ("write-busy-edit-created", "plans/backlog/p-busy.md", false),
+    ] {
+        let busy = Publish {
+            commit: Err(PublishRefusal {
+                code: "merge-slot-busy".into(),
+                detail: "held".into(),
+            }),
+            edited_during_publish: Some("concurrent\n".into()),
+            ..Publish::default()
+        };
+        let served = write_served(name, &busy);
+        let reply = write_request(&served.socket, json!({"path": path, "content": "new\n"}));
+        assert_eq!(
+            reply["data"]["publish"]["refusal"], "merge-slot-busy",
+            "existing={existing}: {reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join(path)).unwrap(),
+            "concurrent\n",
+            "existing={existing}: the other writer's edit survives the busy refusal"
+        );
+    }
 }
 
 #[test]
@@ -3159,4 +3896,22 @@ fn a_successor_that_holds_the_role_after_the_hand_over_gets_reads_and_writes_ali
     assert_eq!(read["code"], serde_json::Value::Null, "{read}");
     let write = ask(&served.socket, "session start");
     assert_eq!(write["code"], serde_json::Value::Null, "{write}");
+}
+
+#[test]
+fn a_run_that_pins_an_executor_cannot_reach_the_host_as_a_raw_argv_and_writes_no_ticket() {
+    // The frame's own keys are checked by the Node route (its test owns `override` as an unknown key) and the
+    // client refuses the flag before the socket call; this proves the window offers no way around the frame.
+    let served = granted("run-override", DONE_LINE);
+    let window = ask_argv(
+        &served.socket,
+        &["run", "p", "--override", "claude", "--sync", "main"],
+    );
+    assert_eq!(window["result"], "refused", "{window}");
+    assert_eq!(window["code"], "argv-not-allowed", "{window}");
+    assert!(!served.dir.join("argv").exists(), "no route child ran");
+    assert!(
+        !served.dir.join(".fgos/runtime/head-tickets").exists(),
+        "no ticket was written"
+    );
 }

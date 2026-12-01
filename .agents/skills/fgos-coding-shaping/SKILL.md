@@ -18,7 +18,7 @@ description: >-
 # fgos-coding-shaping
 
 Coding overlay of `fgos-shaping`. Load the `fgos-shaping` skill and follow it for everything shared: the conversational rules,
-the seven-section `DISCUSSION.md` shape, owner questions through `fgos questions ask`, the `discussion:`
+the seven-section `DISCUSSION.md` shape, owner questions through `fgos questions ask` (each with options carries `parts.default`: what you do, and when, if no answer comes), the `discussion:`
 marker, resumable rounds, distill mode and the settled/paused exits. Read
 `domains/coding/AGENTS.md` as the domain doctrine. This file keeps only what is
 specific to coding work; nothing generic is repeated here.
@@ -47,6 +47,11 @@ the shared settled/paused exits.
   tasks. Reuse the `parent` field, `fgos rollup <id>` and `fgos-coding-planning`
   step 4's split-list section.
 - Any item `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
+- A real problem the discussion exposes and does not own is a backlog row you open yourself with
+  `fgos backlog add --input -` (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the
+  door mints the id, stamps `createdBy` from your own Identity and lands the row with the regenerated index). Never open
+  a row with `fgos session write`, which edits an existing row only; mail the secretary only for a row that needs the
+  owner's own wording.
 - Call `fgos` subcommands directly: `fgos <verb> ...`.
 - Before the discussion or a spec names a component or contract, run
   `fgos authority locate "<one sentence>"` and use the owning row's name; when a

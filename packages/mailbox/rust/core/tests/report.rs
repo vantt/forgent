@@ -394,6 +394,7 @@ fn list_shows_one_line_per_head_with_its_name_handle_cli_tier_and_liveness_and_t
             handle: Some("claude-5v7u@fg-server".to_string()),
             tier: "turn",
             liveness: Liveness::Alive,
+            roles: vec!["head:secretary-miu".to_string()],
         },
         ListRow {
             name: name("forgent-codex-9c"),
@@ -402,16 +403,21 @@ fn list_shows_one_line_per_head_with_its_name_handle_cli_tier_and_liveness_and_t
             handle: None,
             tier: "turn",
             liveness: Liveness::Unknown,
+            roles: Vec::new(),
         },
     ];
     assert_eq!(
         list_text(&rows, false, &limits),
-        "forgent-claude-2b claude-5v7u@fg-server agent=claude tier=turn alive\n\
+        "forgent-claude-2b claude-5v7u@fg-server agent=claude tier=turn alive role=head:secretary-miu\n\
          forgent-codex-9c unknown agent=codex tier=turn unknown"
     );
-    assert!(list_text(&rows, true, &limits)
+    let long = list_text(&rows, true, &limits);
+    assert!(long.lines().all(|l| l.contains(" key=k-")));
+    assert!(long
         .lines()
-        .all(|l| l.contains(" key=k-")));
+        .next()
+        .unwrap()
+        .contains("alive role=head:secretary-miu key=k-claude"));
     assert_eq!(
         list_text(&[], false, &limits),
         "No heads in this project's mailbox yet."

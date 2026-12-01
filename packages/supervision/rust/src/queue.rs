@@ -1,23 +1,33 @@
 //! The supervisor's event queue: Event Store truth on the `project` stream. The watcher raises an
 //! event once, the supervisor drains it. Raised minus handled, folded across every machine's
-//! mirror, is the queue; nothing is cached and nothing else touches the stream.
+//! mirror, is the queue; the fold continues from a checkpoint file that the store overrides when
+//! it does not match, and nothing else touches the stream.
 use fgos_event_store::{
     append::{append, AppendRequest, EventInput},
+    checkpoint::Checkpoint,
     cursor::Cursor,
     errors::ErrorCode,
     identity::StoreIdentity,
     layout::{Layout, StreamId},
-    read::{read, ReadRequest},
+    read::{read, read_checkpointed, ReadRequest},
     registry::Registry,
 };
 use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_identity::text::iso_utc_now;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
 const RAISED: &str = "supervision.event-raised";
 const HANDLED: &str = "supervision.event-handled";
 const STREAM: &str = "project";
+/// The fold's checkpoint file, in the main checkout's `.fgos/cache/`. It is also the file the Node
+/// work-state read keeps: both ask the same query (the `project` stream, project order, this store
+/// as origin), so both readers continue from and refresh one history instead of rebuilding a file
+/// for each other, and a Node seal advances it for the fold too.
+const CHECKPOINT_FILE: &str = "event-history.json";
 const STALE: &str = "stale-view";
 const MAX_ATTEMPTS: usize = 8;
 
@@ -212,16 +222,35 @@ impl Queue {
         })
     }
 
-    /// Append `event` unless its id is already raised on any machine.
-    pub fn raise(&self, event: RaisedEvent) -> Result<Raised, QueueError> {
-        event.validate()?;
+    /// Append every event of `events` whose id is not already raised on any machine, folding the
+    /// stream once for the whole batch, and answer one verdict per event in input order. Every
+    /// event is validated first: one bad event refuses `bad-event` and nothing is written. An id
+    /// already raised answers `Duplicate`; an id twice in one batch is appended once and answers
+    /// `New` then `Duplicate`. An empty batch, or one with nothing new, writes nothing.
+    pub fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
+        for event in &events {
+            event.validate()?;
+        }
+        if events.is_empty() {
+            return Ok(Vec::new());
+        }
         self.retrying(|| {
             let (folded, origin) = self.fold()?;
-            if folded.raised.contains_key(&event.id) {
-                return Ok(Raised::Duplicate);
+            let mut seen = BTreeSet::new();
+            let mut answers = Vec::with_capacity(events.len());
+            let mut fresh = Vec::new();
+            for event in &events {
+                if folded.raised.contains_key(&event.id) || !seen.insert(event.id.clone()) {
+                    answers.push(Raised::Duplicate);
+                } else {
+                    answers.push(Raised::New);
+                    fresh.push((RAISED, event.payload()));
+                }
             }
-            self.append(RAISED, event.payload(), folded.cover, &origin)?;
-            Ok(Raised::New)
+            if !fresh.is_empty() {
+                self.append(&fresh, folded.cover, &origin)?;
+            }
+            Ok(answers)
         })
     }
 
@@ -270,7 +299,7 @@ impl Queue {
             let mut origin = origin;
             for id in &closing {
                 let (next, own) =
-                    self.append(HANDLED, json!({"id": id, "by": by}), cover, &origin)?;
+                    self.append(&[(HANDLED, json!({"id": id, "by": by}))], cover, &origin)?;
                 cover = next;
                 origin = own;
             }
@@ -282,26 +311,34 @@ impl Queue {
         StreamId::parse(STREAM).map_err(unavailable)
     }
 
-    /// Append one event; returns the cover and the store id for the next append of the same call.
-    /// A stale own-stream position is refused with `stale-view` so the caller refolds.
+    /// Append `events` (`(event_type, payload)` in order) as one append; returns the cover and the
+    /// store id for the next append of the same call. A stale own-stream position is refused with
+    /// `stale-view` so the caller refolds.
     fn append(
         &self,
-        event_type: &str,
-        payload: Value,
+        events: &[(&str, Value)],
         cover: BTreeMap<String, u64>,
         origin: &str,
     ) -> Result<(BTreeMap<String, u64>, String), QueueError> {
+        if events.is_empty() {
+            return Ok((cover, origin.to_owned()));
+        }
+        let ts = iso_utc_now();
+        let inputs: Vec<EventInput> = events
+            .iter()
+            .map(|(event_type, payload)| EventInput {
+                event_type: (*event_type).to_owned(),
+                schema_version: 1,
+                payload: payload.clone(),
+                ts: ts.clone(),
+            })
+            .collect();
         let result = append(
             &self.layout,
             &self.registry,
             AppendRequest {
                 stream: &Self::stream()?,
-                events: &[EventInput {
-                    event_type: event_type.to_owned(),
-                    schema_version: 1,
-                    payload,
-                    ts: iso_utc_now(),
-                }],
+                events: &inputs,
                 cursor: &cover,
                 writer: &self.writer,
                 machine: &self.machine,
@@ -329,6 +366,19 @@ impl Queue {
         Ok((next, own))
     }
 
+    /// `<main checkout>/.fgos/cache/<CHECKPOINT_FILE>`. The common directory is the main
+    /// checkout's `.git`, so its parent is that checkout. `None` when the common directory has no
+    /// parent: the fold then reads from zero and caches nothing.
+    fn checkpoint_file(&self) -> Option<PathBuf> {
+        Some(
+            self.layout
+                .common_dir
+                .parent()?
+                .join(".fgos/cache")
+                .join(CHECKPOINT_FILE),
+        )
+    }
+
     fn fold(&self) -> Result<(Folded, String), QueueError> {
         let origin = match std::fs::symlink_metadata(self.layout.store()) {
             Ok(_) => {
@@ -340,19 +390,26 @@ impl Queue {
             Err(e) => return Err(unavailable(e)),
         };
         let stream = Self::stream()?;
-        let result = read(
-            &self.driver,
-            &self.repo,
-            ReadRequest {
-                machine: &self.machine,
-                layout: &self.layout,
-                origin: &origin,
-                streams: std::slice::from_ref(&stream),
-                cursor: &Cursor::default(),
-                folded: &[],
-                project: true,
-            },
-        )
+        let request = ReadRequest {
+            machine: &self.machine,
+            layout: &self.layout,
+            origin: &origin,
+            streams: std::slice::from_ref(&stream),
+            cursor: &Cursor::default(),
+            folded: &[],
+            project: true,
+        };
+        let result = match self.checkpoint_file() {
+            Some(path) => read_checkpointed(
+                &self.driver,
+                &self.repo,
+                request,
+                None,
+                &Checkpoint { path, reuse: true },
+                None,
+            ),
+            None => read(&self.driver, &self.repo, request),
+        }
         .map_err(unavailable)?;
         if let Some(skipped) = result.skipped_mirrors.first() {
             return Err(unavailable(format!(

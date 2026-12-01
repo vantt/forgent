@@ -1,7 +1,7 @@
 ---
 id: p-nl4upzcvyh
 title: "From a confined shaper head, `supervisor wake` and `supervisor queue` fail ref-invalid and `mailbox send` to the supervisor fails host-failed (session-host, priority medium; source: footprint shaper, 2026-11-26 ~13:10)"
-status: proposed
+status: done
 priority: P2
 area: session-host
 created: 2026-11-26

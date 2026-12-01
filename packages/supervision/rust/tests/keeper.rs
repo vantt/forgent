@@ -67,10 +67,8 @@ fn two_parallel_steps_of_one_item_start_independently_and_duplicate_projections_
 }
 
 #[test]
-fn expiry_raises_once_across_three_ticks_from_history_and_never_clears_the_wait() {
-    // History deduplicates unchanged open decisions, including effects, not only expiry alarms.
-    let record = wait(Some("1970-01-01T00:01:39Z"));
-    let original = record.record.clone();
+fn unchanged_holds_alarms_and_live_delivery_are_recorded_once_across_ticks() {
+    // History deduplicates unchanged open decisions, including effects, not only alarms.
     let mut missing = input("missing");
     missing.record.needs = None;
     let mut orphan = input("orphan");
@@ -82,20 +80,18 @@ fn expiry_raises_once_across_three_ticks_from_history_and_never_clears_the_wait(
     let mut live = input("live");
     live.actor = ActorState::Live;
     let mut f = Fake {
-        records: vec![record.clone(), missing, orphan, capped, held, live],
+        records: vec![missing, orphan, capped, held, live],
         ..Fake::default()
     };
     for tick in 100..103 {
         let decisions = wake::run_keeper(&f.ports(), tick).unwrap();
         if tick == 100 {
-            assert_eq!(decisions.len(), 6);
             assert_eq!(
                 decisions
                     .iter()
                     .map(|d| d.reason.as_str())
                     .collect::<Vec<_>>(),
                 [
-                    "until-expired",
                     "needs-missing",
                     "orphan-record",
                     "round-cap",
@@ -103,19 +99,12 @@ fn expiry_raises_once_across_three_ticks_from_history_and_never_clears_the_wait(
                     "actor-live"
                 ]
             );
-            assert_eq!(
-                decisions[0].action,
-                Action::Raise {
-                    event: "until-expired".into(),
-                    id: "until:case:a:wait:1970-01-01T00:01:39Z".into()
-                }
-            );
         } else {
             assert!(decisions.is_empty());
         }
     }
-    assert_eq!(f.past.borrow().len(), 6, "no repeated history appends");
-    assert_eq!(f.events.borrow().len(), 4, "no repeated raises");
+    assert_eq!(f.past.borrow().len(), 5, "no repeated history appends");
+    assert_eq!(f.events.borrow().len(), 3, "no repeated raises");
     assert_eq!(
         f.calls
             .borrow()
@@ -124,28 +113,23 @@ fn expiry_raises_once_across_three_ticks_from_history_and_never_clears_the_wait(
             .count(),
         1
     );
-    assert_eq!(f.records[0].record, original);
-    let changed = wait(Some("1970-01-01T00:01:40Z"));
-    assert_eq!(
-        decide(&[changed], &f.past.borrow()).len(),
-        1,
-        "a new deadline is a new alarm"
-    );
-    // A different latest decision re-arms an open hold/wake/judgement, but expiry stays once-only.
-    let mut intervening = f.past.borrow()[4].clone();
+    // A different latest decision re-arms an open hold.
+    let mut intervening = f.past.borrow()[3].clone();
     intervening.reason = "resource-held".into();
     f.past.borrow_mut().push(intervening);
     assert_eq!(
         wake::run_keeper(&f.ports(), 103).unwrap()[0].reason,
         "identity-unknown"
     );
-    f.records[4].record.outcome = Some(keeper::Outcome::Done);
+    f.records[3].record.outcome = Some(keeper::Outcome::Done);
     assert!(wake::run_keeper(&f.ports(), 104).unwrap().is_empty());
 }
 
 #[test]
-fn waits_without_a_deadline_or_before_it_are_not_actionable_even_when_needs_is_present() {
-    // Waiting and expiry are keeper rules; source-specific question answers belong to sources.
+fn a_wait_holds_its_record_until_its_until_passes_then_the_record_starts_a_successor() {
+    // Waits without a deadline or before it start nobody, even when needs is present; a passed
+    // `until` makes the record actionable like any other (same caps, live wake, unknown hold).
+    // Source-specific question answers belong to sources.
     for until in [
         None,
         Some("1970-01-01T00:01:40.001Z"),
@@ -155,10 +139,347 @@ fn waits_without_a_deadline_or_before_it_are_not_actionable_even_when_needs_is_p
         record.record.needs = input("a").record.needs;
         assert!(decide(&[record], &[]).is_empty());
     }
+    let mut due = wait(Some("1970-01-01T00:01:40Z"));
+    due.record.needs = input("a").record.needs;
+    let started = decide(std::slice::from_ref(&due), &[]);
+    assert_eq!(started.len(), 1);
     assert_eq!(
-        decide(&[wait(Some("1970-01-01T00:01:40Z"))], &[])[0].reason,
-        "until-expired"
+        (&started[0].action, started[0].reason.as_str()),
+        (&Action::Start, "actionable")
     );
+    let mut live = due.clone();
+    live.actor = ActorState::Live;
+    assert_eq!(decide(&[live], &[])[0].action, Action::Wake);
+    let mut unknown = due.clone();
+    unknown.actor = ActorState::Unknown;
+    assert_eq!(decide(&[unknown], &[])[0].reason, "identity-unknown");
+    let mut over = due.clone();
+    over.record.needs.as_mut().unwrap().max_rounds = Some(0);
+    assert_eq!(decide(&[over], &[])[0].reason, "round-cap");
+    // A due wait with no need still asks for judgement, never an invented player.
+    let mut bare = wait(Some("1970-01-01T00:01:40Z"));
+    bare.record.needs = None;
+    assert_eq!(decide(&[bare], &[])[0].reason, "needs-missing");
+}
+
+#[test]
+fn an_unseen_owner_question_record_starts_the_secretary_when_she_is_not_live() {
+    let mut record = input("owner-input");
+    record.record.item = "secretary".into();
+    record.record.needs =
+        serde_json::from_value(json!({"kind": "role", "ref": "head:secretary-miu"})).unwrap();
+    let decisions = decide(std::slice::from_ref(&record), &[]);
+    assert_eq!(
+        (&decisions[0].action, decisions[0].reason.as_str()),
+        (&Action::Start, "actionable")
+    );
+    record.actor = ActorState::Live;
+    assert_eq!(decide(&[record], &[])[0].action, Action::Wake);
+}
+
+#[test]
+fn a_second_new_owner_question_wakes_the_live_secretary_again() {
+    let mut first = input("owner-input:q-1");
+    first.record.item = "secretary".into();
+    first.record.needs =
+        serde_json::from_value(json!({"kind": "role", "ref": "head:secretary-miu"})).unwrap();
+    first.actor = ActorState::Live;
+    let decisions = decide(std::slice::from_ref(&first), &[]);
+    assert_eq!(decisions[0].action, Action::Wake);
+    // The same question is the same decision; a newer one is a new decision.
+    assert!(decide(std::slice::from_ref(&first), &decisions).is_empty());
+    let mut second = first.clone();
+    second.record.step = "owner-input:q-2".into();
+    let again = decide(&[second], &decisions);
+    assert_eq!((again.len(), &again[0].action), (1, &Action::Wake));
+}
+
+#[derive(Default)]
+struct Heads {
+    activity: BTreeMap<String, Activity>,
+    idle: BTreeMap<String, i64>,
+    slept: RefCell<Vec<keeper::SleepOrder>>,
+}
+impl keeper::Sleepers for Heads {
+    fn activity(&self, role: &str) -> Activity {
+        self.activity
+            .get(role)
+            .copied()
+            .unwrap_or(Activity::Unknown)
+    }
+    fn idle_secs(&self, role: &str, _: i64) -> Option<i64> {
+        self.idle.get(role).copied()
+    }
+    fn sleep(&self, order: &keeper::SleepOrder) -> Result<(), String> {
+        self.slept.borrow_mut().push(order.clone());
+        Ok(())
+    }
+}
+
+fn waiting_head(role: &str, step: &str, wait: Value) -> Input {
+    Input {
+        record: serde_json::from_value(json!({
+            "item": "plan-x", "step": step, "waitingOn": wait,
+            "needs": {"kind": "role", "ref": role}
+        }))
+        .unwrap(),
+        item_closed: false,
+        actor: ActorState::Live,
+    }
+}
+
+#[test]
+fn an_idle_live_head_whose_records_all_wait_sleeps_until_the_earliest_wait_and_nobody_else_does() {
+    let settings = keeper::SleepSettings {
+        conversation_max_sec: 3600,
+        conversation_personas: vec!["secretary".into(), "shaper".into()],
+    };
+    let time = |until: &str| json!({"kind": "time", "ref": "t", "until": until});
+    let person = json!({"kind": "person", "ref": "q-1"});
+    let lead = "head:lead-plan-x";
+    let mut heads = Heads::default();
+    for role in [
+        lead,
+        "head:lead-active",
+        "head:secretary-miu",
+        "head:shaper-late",
+    ] {
+        heads.activity.insert(role.into(), Activity::Idle);
+    }
+    heads
+        .activity
+        .insert("head:lead-busy".into(), Activity::Busy);
+    heads
+        .activity
+        .insert("head:lead-unknown".into(), Activity::Unknown);
+    heads.idle.insert("head:secretary-miu".into(), 3599);
+    heads.idle.insert("head:shaper-late".into(), 3600);
+    let mut active = waiting_head("head:lead-active", "a", person.clone());
+    active.record.waiting_on = None;
+    let mut gone = waiting_head("head:lead-gone", "lead", person.clone());
+    gone.actor = ActorState::NotLive;
+    let records = vec![
+        waiting_head(lead, "lead", time("1970-01-01T05:00:00Z")),
+        waiting_head(lead, "second", time("1970-01-01T02:00:00Z")),
+        waiting_head("head:lead-busy", "lead", person.clone()),
+        waiting_head("head:lead-unknown", "lead", person.clone()),
+        active,
+        gone,
+        waiting_head("head:secretary-miu", "owner", person.clone()),
+        waiting_head("head:shaper-late", "owner", person),
+    ];
+    let orders = keeper::sleep_orders(&records, 100, &settings, &heads);
+    assert_eq!(
+        orders
+            .iter()
+            .map(|o| (o.role.as_str(), o.wake_at.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            // The earliest wait of the head's records; a head waiting only on a person gets the limit.
+            ("head:lead-plan-x", "1970-01-01T02:00:00Z"),
+            ("head:shaper-late", "1970-01-01T01:01:40.000Z"),
+        ]
+    );
+    assert_eq!(orders[0].records.len(), 2);
+    // A passed `until` is actionable, not a wait: the head stays for the start path.
+    let due = [waiting_head(lead, "lead", time("1970-01-01T00:01:40Z"))];
+    assert!(keeper::sleep_orders(&due, 100, &settings, &heads).is_empty());
+    assert_eq!(
+        keeper::run_sleeps(&records, 100, &settings, &heads).len(),
+        2
+    );
+    assert_eq!(heads.slept.borrow().len(), 2);
+}
+
+#[derive(Default)]
+struct Releases {
+    active: Option<String>,
+    started: BTreeMap<String, String>,
+    ordered: RefCell<BTreeMap<String, String>>,
+    rotated: RefCell<Vec<keeper::ReleaseOrder>>,
+}
+impl keeper::Releases for Releases {
+    fn active(&self) -> Option<String> {
+        self.active.clone()
+    }
+    fn started_on(&self, role: &str) -> Option<String> {
+        self.started.get(role).cloned()
+    }
+    fn ordered(&self, role: &str) -> Option<String> {
+        self.ordered.borrow().get(role).cloned()
+    }
+    fn rotate(&self, order: &keeper::ReleaseOrder) -> Result<(), String> {
+        self.ordered
+            .borrow_mut()
+            .insert(order.role.clone(), order.activation.clone());
+        self.rotated.borrow_mut().push(order.clone());
+        Ok(())
+    }
+}
+
+fn live_head(role: &str) -> Input {
+    let mut head = waiting_head(role, "lead", json!({"kind": "time", "ref": "t"}));
+    head.record.waiting_on = None;
+    head
+}
+
+fn pairs(list: &[(&str, &str)]) -> BTreeMap<String, String> {
+    list.iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_head_on_an_old_release_is_rotated_once_when_idle_never_mid_turn_and_a_current_head_never() {
+    let records = [
+        live_head("head:lead-stale-idle"),
+        live_head("head:lead-stale-busy"),
+        live_head("head:lead-unrecorded"),
+        live_head("head:lead-current"),
+    ];
+    let heads = Heads {
+        activity: [
+            ("head:lead-stale-idle", Activity::Idle),
+            ("head:lead-stale-busy", Activity::Busy),
+            ("head:lead-unrecorded", Activity::Idle),
+            ("head:lead-current", Activity::Idle),
+        ]
+        .into_iter()
+        .map(|(r, a)| (r.to_owned(), a))
+        .collect(),
+        ..Heads::default()
+    };
+    let started = pairs(&[
+        ("head:lead-stale-idle", "act-a"),
+        ("head:lead-stale-busy", "act-a"),
+        ("head:lead-current", "act-b"),
+    ]);
+    let releases = Releases {
+        active: Some("act-b".into()),
+        started: started.clone(),
+        ..Releases::default()
+    };
+    let none = Default::default();
+    let running = keeper::record_heads(&records);
+    keeper::run_release_rotations(&running, &none, &heads, &releases);
+    let roles: Vec<String> = releases
+        .rotated
+        .borrow()
+        .iter()
+        .map(|o| o.role.clone())
+        .collect();
+    assert_eq!(roles, ["head:lead-stale-idle", "head:lead-unrecorded"]);
+    assert!(releases
+        .rotated
+        .borrow()
+        .iter()
+        .all(|o| o.activation == "act-b"));
+    // The same head and activation are never ordered twice, though the records still show the old start.
+    keeper::run_release_rotations(&running, &none, &heads, &releases);
+    assert_eq!(releases.rotated.borrow().len(), 2);
+    // A new active activation is a new order for the same head.
+    let next = Releases {
+        active: Some("act-c".into()),
+        started: started.clone(),
+        ordered: releases.ordered.clone(),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&keeper::record_heads(&records), &none, &heads, &next);
+    assert!(next
+        .rotated
+        .borrow()
+        .iter()
+        .any(|o| o.role == "head:lead-stale-idle" && o.activation == "act-c"));
+    // A head another rule ended this tick, or a project with no active activation, gets none.
+    let skip = ["head:lead-stale-idle".to_owned()].into();
+    let fresh = Releases {
+        active: Some("act-b".into()),
+        started: started.clone(),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&keeper::record_heads(&records), &skip, &heads, &fresh);
+    assert!(fresh
+        .rotated
+        .borrow()
+        .iter()
+        .all(|o| o.role != "head:lead-stale-idle"));
+    let unreadable = Releases {
+        started,
+        ..Releases::default()
+    };
+    assert!(
+        keeper::release_orders(&keeper::record_heads(&records), &none, &heads, &unreadable)
+            .is_empty()
+    );
+}
+
+struct Logins {
+    accounts: BTreeMap<String, String>,
+    refreshed: RefCell<Vec<String>>,
+}
+impl keeper::Logins for Logins {
+    fn account_of(&self, role: &str) -> Option<String> {
+        self.accounts.get(role).cloned()
+    }
+    fn refresh(&self, account: &str) -> Result<(), String> {
+        self.refreshed.borrow_mut().push(account.to_owned());
+        if account == "claude/bad" {
+            Err("failed".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn each_account_with_a_live_head_is_refreshed_once_and_a_failed_account_blocks_no_other() {
+    let mut dead = live_head("head:lead-dead");
+    dead.actor = ActorState::NotLive;
+    let records = [
+        live_head("head:lead-a1"),
+        live_head("head:lead-a2"),
+        live_head("head:lead-b"),
+        live_head("head:lead-bad"),
+        live_head("head:lead-none"),
+        dead,
+    ];
+    let logins = Logins {
+        accounts: pairs(&[
+            ("head:lead-a1", "claude/a"),
+            ("head:lead-a2", "claude/a"),
+            ("head:lead-b", "claude/b"),
+            ("head:lead-bad", "claude/bad"),
+            ("head:lead-dead", "claude/gone"),
+        ]),
+        refreshed: RefCell::new(Vec::new()),
+    };
+    let results = keeper::refresh_logins(&keeper::record_heads(&records), &logins);
+    assert_eq!(
+        *logins.refreshed.borrow(),
+        ["claude/a", "claude/b", "claude/bad"]
+    );
+    assert_eq!(results.iter().filter(|(_, r)| r.is_err()).count(), 1);
+}
+
+#[test]
+fn a_running_head_no_keeper_record_names_is_still_rotated_and_refreshed() {
+    let running: std::collections::BTreeSet<String> = ["head:secretary-miu".to_owned()].into();
+    let heads = Heads {
+        activity: [("head:secretary-miu".to_owned(), Activity::Idle)].into(),
+        ..Heads::default()
+    };
+    let releases = Releases {
+        active: Some("act-b".into()),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&running, &Default::default(), &heads, &releases);
+    assert_eq!(releases.rotated.borrow().len(), 1);
+    let logins = Logins {
+        accounts: pairs(&[("head:secretary-miu", "claude/a")]),
+        refreshed: RefCell::new(Vec::new()),
+    };
+    keeper::refresh_logins(&running, &logins);
+    assert_eq!(*logins.refreshed.borrow(), ["claude/a"]);
 }
 
 #[test]
@@ -214,7 +535,7 @@ fn an_orphan_requires_judgement_without_closing_or_starting_it() {
 }
 
 #[test]
-fn every_closed_outcome_suppresses_even_orphan_and_expiry_decisions() {
+fn every_closed_outcome_suppresses_even_orphan_and_due_wait_decisions() {
     // Outcomes, not a domain status vocabulary, are the keeper's closure boundary.
     for outcome in ["done", "withdrawn", "wontfix", "cancelled"] {
         let mut record = wait(Some("1970-01-01T00:00:00Z"));
@@ -541,18 +862,18 @@ fn the_queue_adapter_encodes_logical_ids_stably_without_colliding_domain_keys() 
     let mut decision = Decision {
         item: "a:b".into(),
         step: "c".into(),
-        reason: "until-expired".into(),
+        reason: "needs-missing".into(),
         action: Action::Raise {
-            event: "until-expired".into(),
-            id: "until:a:b:c:1970-01-01T00:00:00Z".into(),
+            event: "needs-judgement".into(),
+            id: "judgement:a:b:c".into(),
         },
     };
     Raise::raise(&queue, &decision, 100).unwrap();
     let events = queue.unhandled().unwrap();
     assert_eq!(events.len(), 1);
     assert!(fgos_supervision::queue::valid_id(&events[0].id));
-    assert_eq!(events[0].kind, "until-expired");
-    assert_eq!(events[0].reason, "until-expired");
+    assert_eq!(events[0].kind, "needs-judgement");
+    assert_eq!(events[0].reason, "needs-missing");
     queue.mark_handled(&[events[0].id.clone()], "test").unwrap();
     Raise::raise(&queue, &decision, 101).unwrap();
     assert!(queue.unhandled().unwrap().is_empty());

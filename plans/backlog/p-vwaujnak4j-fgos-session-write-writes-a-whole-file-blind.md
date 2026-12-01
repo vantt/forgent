@@ -1,7 +1,7 @@
 ---
 id: p-vwaujnak4j
 title: "`fgos session write` writes a whole file blind and can lose newer updates (session-host, priority high; seen 2026-11-19)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-19
@@ -18,3 +18,5 @@ The write carries the base blob OID the writer read (contract `session write` ar
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

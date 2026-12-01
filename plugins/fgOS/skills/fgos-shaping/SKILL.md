@@ -34,7 +34,7 @@ below is shared and lives only here.
 ## Hard rules
 
 - Questions use self-contained citations (`../_shared/citation-format.md`) and
-  the decision-question template (`../_shared/decision-question.md`); early
+  the decision question of the communication standard (`../_shared/owner-communication.md#decision-question`); early
   steps need only its shared parts (what is happening, cause, scope of the
   answer), later steps all five.
 - Never lock a point into a D-ID from a single answer. A D-ID is minted only
@@ -61,7 +61,17 @@ below is shared and lives only here.
   `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "<round summary>"`, naming the files you edited
   (save commits exactly the literal paths it is given, not a directory). Nothing lands per round (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
   A round that ends waiting for the owner saves and stops. When the discussion is settled or paused, run
-  `fgos land --branch discussion/<dir>` once and stop; a shaper lands only its own discussion branch.
+  `fgos land --branch discussion/<dir>` once and stop; a shaper lands only its own discussion branch. A `lock-busy`
+  refusal means the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50`
+  (the wait is bounded by the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means
+  the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason
+  "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question.
+- A gap the discussion exposes (something real that must not be lost and is not this design) becomes a backlog row
+  you open yourself with `fgos backlog add --input -` (supervision spec §4.3): one JSON object on stdin carrying
+  `title`, `why`, `doneWhen`, `notes`, `area` and `priority`; the door mints the id, stamps `created` and `createdBy`
+  from your own Identity and lands the row with the regenerated `plans/backlog.md` in one commit. Never open a row with
+  `fgos session write`, which edits an existing row only, and never edit the index. Mail the secretary only for a row
+  that needs the owner's own wording.
 - A discussion that reached `settled` is final. To keep talking about a topic whose plan is already `done` or
   running, open a new discussion with a new id and cite the old one in its §1; never set the settled one back to
   `open`. The settled copy on main stays as the plan's source, and settling it a second time would start no planner
@@ -86,9 +96,9 @@ the hand-off block are required.
 
 ## Owner questions
 
-Ask the owner only with `fgos questions ask --input <file|-> --ref <origin>` (five-part form of `../_shared/decision-question.md`). Inside a head the
+Ask the owner only with `fgos questions ask --input <file|-> --ref <origin>` (five-part form of `../_shared/owner-communication.md#decision-question`). Inside a head the
 CLI goes through the request socket, which carries `questions ask`, `questions ack` and `questions cancel` for every
-head and `questions answer` for the secretary only. A shaper never answers; the owner does, through the secretary or
+head and `questions answer` for the secretary only. Every question with options carries `parts.default` in the input file: what you do, and when, if no answer comes. A shaper never answers; the owner does, through the secretary or
 S04.
 
 - Write the `q-` id into the origin (the §1 open list and the §3 row it belongs to), then keep shaping whatever the

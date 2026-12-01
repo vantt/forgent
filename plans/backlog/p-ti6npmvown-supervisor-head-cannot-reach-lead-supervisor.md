@@ -1,7 +1,7 @@
 ---
 id: p-ti6npmvown
 title: "The supervisor head cannot reach the unconfined lead:SUPERVISOR session, so every job its sandbox refuses becomes an owner question (supervisor, 2026-11-26)"
-status: proposed
+status: done
 priority: P1
 area: supervisor
 created: 2026-11-26

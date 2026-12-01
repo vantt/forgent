@@ -1,5 +1,9 @@
 # Phase 15: Integration of the players plan
 
+> 2026-11-29: phases 6, 7 and 17 moved to plan `261129-0719-stop-wake-never-fire`, whose own integration phase
+> writes their spec text (keeper sleep and wake, handoff records, wake resume). The bullets below that name them no
+> longer apply here.
+
 Depends on phases 2, 6, 7, 8, 11, 12, 13, 14 and 17. Since the 2026-11-25 split this phase integrates only the
 players plan. The keeper plan's phases are integrated by its own phase 18. Decisions: SR-D10 (integration phase),
 L5 (definition of done), the component-authority constraint (declare before code), design principle 7 (generated

@@ -1,7 +1,7 @@
 ---
 id: p-dkiyey4ttl
 title: Review the supervisor-based orchestration against other people's published experience (owner 2026-11-19)
-status: proposed
+status: done
 priority: P2
 area: supervisor
 created: 2026-11-19
@@ -18,3 +18,5 @@ A shaper discussion with the owner, then a written advice (strengths, difference
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

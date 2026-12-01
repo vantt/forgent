@@ -1372,6 +1372,36 @@ fn a_handle_identity_resolves_to_a_session_that_is_not_a_head_of_this_record_is_
 }
 
 #[test]
+fn mailbox_list_shows_the_head_role_its_identity_entry_holds_and_none_for_a_head_without_one() {
+    let (scene, root) = scene_with_head("list-role");
+    let list = |scene: &Scene| {
+        let out = scene.run(&scene.main(), Some("sender-a"), &["mailbox", "list"], b"");
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    let handle = identity_of(&root, "CLAUDE_CODE_SESSION_ID", WRITER).handle;
+    assert!(
+        !list(&scene).contains(" role="),
+        "a head with no role prints no role"
+    );
+
+    register_identity(
+        &root,
+        "CLAUDE_CODE_SESSION_ID",
+        WRITER,
+        &["head:secretary-miu"],
+    );
+
+    assert_eq!(
+        list(&scene),
+        format!(
+            "{} {handle} agent=claude tier=turn alive role=head:secretary-miu\n",
+            scene.head_name()
+        )
+    );
+}
+
+#[test]
 fn send_to_a_role_reaches_the_head_of_this_record_that_holds_it_and_names_the_holder() {
     let (scene, root) = scene_with_head("alias-role");
     let handle = register_identity(&root, "CLAUDE_CODE_SESSION_ID", WRITER, &["lead:MAIL"]);
@@ -3804,12 +3834,6 @@ struct MailHost {
 impl MailHost {
     fn start(scene: &Scene, root: &Path) -> Self {
         use fgos_identity::directory::{CliSessionIds, Entry, Ids};
-        use fgos_run_supervisor::head_request::HeadRequests;
-        use fgos_run_supervisor::route::WritePublisher;
-        use std::sync::{
-            atomic::{AtomicBool, Ordering},
-            Arc,
-        };
         let role = "head:supervisor-mail-test";
         let info = identity_of(root, "FGOS_SESSION_ID", "att-mail-host");
         let mut entry = Entry::new(
@@ -3835,12 +3859,31 @@ impl MailHost {
         });
         fgos_identity::directory::register(root, entry, false, &fgos_process::facts::judge_here)
             .unwrap();
-        let socket = scene.root.join("mail.sock");
+        Self::serve(scene, root, "att-mail-host", role, "supervisor", None)
+    }
+
+    /// The request listener of the head attempt `writer` holding `role` as `persona`; Identity already knows the
+    /// attempt.
+    fn serve(
+        scene: &Scene,
+        root: &Path,
+        writer: &str,
+        role: &str,
+        persona: &str,
+        gate: Option<fgos_identity::resolve::HeadRef>,
+    ) -> Self {
+        use fgos_run_supervisor::head_request::HeadRequests;
+        use fgos_run_supervisor::route::WritePublisher;
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+        let socket = scene.root.join(format!("{writer}.sock"));
         let envelope = serde_json::json!({
-            "cwd": scene.main(), "hostBin": fgos_bin(), "identity": {"writerId": "att-mail-host"},
-            "session": {"role": role, "persona": "supervisor", "requestSocketPath": socket},
-            "steps": [{"env": {"HOME": scene.home(), "PATH": std::env::var_os("PATH").unwrap_or_default(),
-                "FGOS_STATE_ROOT": root, "FGOS_SESSION_ID": "att-mail-host"}}],
+            "cwd": scene.main(), "hostBin": fgos_bin(), "identity": {"writerId": writer},
+            "session": {"role": role, "persona": persona, "requestSocketPath": socket},
+            "steps": [{"env": {"HOME": scene.home(), "PATH": std::env::var("PATH").unwrap_or_default(),
+                "FGOS_STATE_ROOT": root, "FGOS_SESSION_ID": writer}}],
         });
         let publisher = WritePublisher {
             catch_up: Arc::new(|_, _| unreachable!("no session write")),
@@ -3852,6 +3895,9 @@ impl MailHost {
         let (_, server) = HeadRequests::from_envelope(&envelope, &scene.root, root, &publisher)
             .unwrap()
             .unwrap();
+        if let Some(gate) = gate {
+            server.set_gate(gate);
+        }
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
@@ -3952,4 +3998,410 @@ fn a_confined_inbox_claim_reads_only_the_envelope_callers_mail_through_the_socke
     assert!(text.contains("| hi"), "{data}");
     assert_eq!(data["claimed"], serde_json::json!([recorded_id(&sent)]));
     assert_eq!(scene.message_states(), vec!["offered"]);
+}
+
+#[test]
+fn a_confined_hook_that_cannot_take_the_record_still_asks_its_supervisor_to_bind_the_session() {
+    use std::os::unix::fs::PermissionsExt;
+    let scene = Scene::new("confined-hook-bind");
+    let _root = identity_root(&scene);
+    let runtime = scene.main().join(".fgos/runtime");
+    fs::create_dir_all(&runtime).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o500)).unwrap();
+    let socket = scene.root.join("hook.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let out = scene.hook_as_head_env(
+        &["--cli", "claude", "--event", "post-tool-use"],
+        &post_tool_use(),
+        &[("FGOS_HEAD_REQUEST_SOCKET", &socket)],
+    );
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(listener.accept().is_ok(), "the hook never asked for a bind");
+}
+
+// A lead's hook cannot write the record, so nothing of it is there: the host registers it on the first mail verb
+// that names it, from what Identity holds after the supervisor's bind.
+#[test]
+fn a_confined_head_the_hook_could_not_register_is_registered_by_the_host_so_a_role_send_reaches_it_and_its_inbox_claim_drains_it(
+) {
+    let scene = Scene::new("confined-role");
+    let root = identity_root(&scene);
+    register_identity(&root, "CLAUDE_CODE_SESSION_ID", WRITER, &["lead:MAIL"]);
+    let info = identity_of(&root, "CLAUDE_CODE_SESSION_ID", WRITER);
+    let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(std::process::id()))
+        .unwrap()
+        .start_time;
+    let ids = fgos_identity::directory::Ids {
+        cli_session: Some(fgos_identity::directory::CliSessionIds {
+            source: "CLAUDE_CODE_SESSION_ID".into(),
+            id: WRITER.into(),
+            name: None,
+            name_source: None,
+            socket: None,
+            pid: Some(std::process::id()),
+            start_time: Some(start_time),
+        }),
+        ..Default::default()
+    };
+    fgos_identity::directory::refresh_ids(&root, &info.id, &info.handle, &ids).unwrap();
+
+    let sent = send_to(&scene, "lead:MAIL", false);
+    assert_eq!(sent.status.code(), Some(0), "{sent:?}");
+    assert_eq!(scene.message_states(), vec!["recorded".to_string()]);
+
+    let drained = scene.run(
+        &scene.main(),
+        Some(WRITER),
+        &["mailbox", "inbox", "--claim"],
+        b"",
+    );
+    assert_eq!(drained.status.code(), Some(0), "{drained:?}");
+    assert!(
+        String::from_utf8_lossy(&drained.stdout).contains("hi"),
+        "{drained:?}"
+    );
+    let name = name_of_key(&scene, WRITER);
+    let held = fgos_identity::directory::resolve(
+        &root,
+        WRITER,
+        &fgos_process::facts::judge_here,
+        None,
+        &fgos_identity::directory::NoTerminal,
+    )
+    .unwrap();
+    assert_eq!(held.ids.unwrap().mailbox.unwrap().name, name);
+}
+
+const LEAD_SUPERVISOR: &str = "00000000-0000-4000-8000-0000000000cc";
+const LEAD_ROLE: &str = "head:lead-mail-test";
+
+/// A lead with no writable record of its own: its hook sees a record directory it cannot create, and reaches the
+/// mailbox only through the request socket of its supervisor, a real host child holding the record. This test
+/// process is the lead's agent under the gate (its parent).
+struct Lead {
+    scene: Scene,
+    root: PathBuf,
+    host: MailHost,
+    view: PathBuf,
+    _supervisor: CodexHead,
+}
+
+impl Lead {
+    fn start(tag: &str) -> Self {
+        use fgos_identity::resolve::{HeadRef, ENV_ORDER};
+        use std::os::unix::fs::PermissionsExt;
+        let scene = Scene::new(tag);
+        let root = identity_root(&scene);
+        // The event store the parked step goes to: an initialised project (activation fence, private directories,
+        // a machine id), and a state directory others cannot write.
+        let main = scene.main();
+        let fence = main.join(".fgos/locks/activation.lock");
+        fs::create_dir_all(&fence).unwrap();
+        fs::write(
+            fence.join("TOMBSTONE"),
+            "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+        )
+        .unwrap();
+        let locks = main.join(".git/fgos/events/locks");
+        fs::create_dir_all(&locks).unwrap();
+        for dir in [root.clone(), main.join(".git/fgos"), locks] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        git(&main, &["config", "fgos.machineid", "m-lead-round-trip"]);
+        // The supervisor: an ordinary head with a writable record.
+        let supervisor = CodexHead::start(&scene, LEAD_SUPERVISOR);
+        // The lead's attempt, gated by this test process's parent.
+        let gate_pid = std::os::unix::process::parent_id();
+        let gate = HeadRef {
+            pid: gate_pid,
+            start_time: fgos_process::facts::identity_of(fgos_process::ProcId(gate_pid))
+                .unwrap()
+                .start_time,
+        };
+        let key = fgos_identity::resolve::WriterKey {
+            source: ENV_ORDER[0],
+            value: "att-lead-mail",
+        };
+        fgos_identity::directory::register_writer(
+            &root,
+            None,
+            &key,
+            &gate,
+            &[LEAD_ROLE.to_string()],
+            false,
+            None,
+        )
+        .unwrap_or_else(|r| panic!("register: {} {}", r.reason, r.detail));
+        let host = MailHost::serve(
+            &scene,
+            &root,
+            "att-lead-mail",
+            LEAD_ROLE,
+            "lead",
+            Some(gate),
+        );
+        // The lead's own view of the record cannot be created: its hook never holds it.
+        let view = scene.root.join("lead-view");
+        git(
+            &scene.root,
+            &["init", "-q", "--initial-branch=trunk", "lead-view"],
+        );
+        fs::create_dir_all(view.join(".fgos/runtime")).unwrap();
+        fs::set_permissions(
+            view.join(".fgos/runtime"),
+            fs::Permissions::from_mode(0o500),
+        )
+        .unwrap();
+        Self {
+            scene,
+            root,
+            host,
+            view,
+            _supervisor: supervisor,
+        }
+    }
+
+    /// The lead's hook for `event` with `payload`, through the supervisor's socket `socket`.
+    fn hook_through(&self, event: &str, payload: &[u8], socket: &Path) -> Output {
+        self.scene.hook_as_head_env(
+            &["--cli", "claude", "--event", event],
+            payload,
+            &[
+                ("FGOS_HEAD_REQUEST_SOCKET", socket),
+                ("FGOS_SESSION_ID", Path::new("att-lead-mail")),
+                ("CLAUDE_PROJECT_DIR", &self.view),
+            ],
+        )
+    }
+
+    fn hook(&self, event: &str, payload: &[u8]) -> Output {
+        self.hook_through(event, payload, &self.host.socket)
+    }
+
+    /// What the lead sees of the host's record in a sandbox: a copy of it as it is now, readable and not writable.
+    fn show_record_read_only(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        fn copy(from: &Path, to: &Path) {
+            fs::create_dir_all(to).unwrap();
+            for entry in fs::read_dir(from).unwrap().flatten() {
+                let (source, target) = (entry.path(), to.join(entry.file_name()));
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    copy(&source, &target);
+                } else if kind.is_file() {
+                    fs::copy(&source, &target).unwrap();
+                }
+            }
+        }
+        fn set_modes(dir: &Path, dir_mode: u32, file_mode: u32) {
+            for entry in fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if entry.file_type().unwrap().is_dir() {
+                    set_modes(&path, dir_mode, file_mode);
+                } else {
+                    fs::set_permissions(&path, fs::Permissions::from_mode(file_mode)).unwrap();
+                }
+            }
+            fs::set_permissions(dir, fs::Permissions::from_mode(dir_mode)).unwrap();
+        }
+        let runtime = self.view.join(".fgos/runtime");
+        let shown = runtime.join("mailbox");
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+        if shown.exists() {
+            set_modes(&shown, 0o700, 0o600);
+            fs::remove_dir_all(&shown).unwrap();
+        }
+        copy(&self.scene.mailbox_dir(), &shown);
+        set_modes(&shown, 0o500, 0o400);
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o500)).unwrap();
+    }
+
+    /// The supervisor mails `body` to the lead's role.
+    fn mail(&self, body: &str, wake: bool) {
+        let mut args = vec!["mailbox", "send"];
+        if wake {
+            args.push("--wake");
+        }
+        args.extend(["--to", LEAD_ROLE, body]);
+        let sent = self
+            .scene
+            .run(&self.scene.main(), Some(LEAD_SUPERVISOR), &args, b"");
+        assert_eq!(sent.status.code(), Some(0), "{sent:?}");
+    }
+}
+
+impl Drop for Lead {
+    fn drop(&mut self) {
+        let _ = Command::new("chmod")
+            .args(["-R", "u+rwx"])
+            .arg(self.view.join(".fgos/runtime"))
+            .status();
+    }
+}
+
+// The lead's whole mail path, with no writable record of its own: its hook binds the session through the socket
+// (a real `session bind session`), a host step is parked on the supervisor, the supervisor mails the result to
+// the lead's role before the lead ever ran a mail verb, and the lead's next hook drains it through the socket.
+#[test]
+fn a_lead_without_a_writable_record_binds_through_the_socket_and_reads_the_mail_its_supervisor_sends_to_its_role(
+) {
+    let lead = Lead::start("lead-round-trip");
+    let first = lead.hook("post-tool-use", &post_tool_use());
+    assert_eq!(first.status.code(), Some(0), "{first:?}");
+    assert!(first.stdout.is_empty(), "{first:?}");
+    // The bind moved the role to the lead's agent session, with its CLI profile.
+    let bound = fgos_identity::directory::resolve(
+        &lead.root,
+        LEAD_ROLE,
+        &fgos_process::facts::judge_here,
+        None,
+        &fgos_identity::directory::NoTerminal,
+    )
+    .unwrap();
+    assert_eq!(bound.cli.as_str(), "claude");
+    assert_eq!(bound.ids.unwrap().cli_session.unwrap().id, WRITER);
+
+    // The lead parks a host step on its supervisor.
+    let args = serde_json::json!({"argv": ["supervisor", "raise", "--kind", "coordination-help", "--ref", "host-step-1", "--reason", "run the host step", "--json"]});
+    let parked = fgos_run_supervisor::head_client::request_head(
+        &lead.host.socket,
+        "fgos",
+        &args,
+        "lead-raise",
+        std::time::Duration::from_secs(30),
+    );
+    assert!(parked.is_ok(), "{parked:?}");
+
+    // The supervisor mails the result to the lead's role: the lead never ran a mail verb.
+    lead.mail("host step done", false);
+
+    let second = lead.hook("post-tool-use", &post_tool_use());
+    assert_eq!(second.status.code(), Some(0), "{second:?}");
+    let text = String::from_utf8_lossy(&second.stdout);
+    assert!(text.contains("additionalContext"), "{second:?}");
+    assert!(text.contains("host step done"), "{second:?}");
+    assert!(lead.scene.message_states().contains(&"offered".to_string()));
+    // Delivered once.
+    let third = lead.hook("post-tool-use", &post_tool_use());
+    assert!(third.stdout.is_empty(), "{third:?}");
+}
+
+// Each mail is claimed only up to the bound a tool-call checkpoint shows inline, so a reply is never larger than
+// what one socket answer carries and nothing claimed is refused: the rest stays unclaimed for the next hook.
+#[test]
+fn a_lead_drains_several_large_mails_over_consecutive_hooks_through_the_socket_and_loses_none() {
+    let lead = Lead::start("lead-large-bodies");
+    let bind = lead.hook("post-tool-use", &post_tool_use());
+    assert_eq!(bind.status.code(), Some(0), "{bind:?}");
+    let markers = ["alpha", "bravo", "charlie", "delta", "echo"];
+    for marker in markers {
+        lead.mail(&format!("{marker} {}", "x".repeat(5000)), false);
+    }
+    let mut delivered = String::new();
+    for _ in 0..markers.len() + 1 {
+        let out = lead.hook("post-tool-use", &post_tool_use());
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(out.stdout.len() < 20_000, "{}", out.stdout.len());
+        delivered.push_str(&String::from_utf8_lossy(&out.stdout));
+    }
+    for marker in markers {
+        let frames = delivered.matches(&format!("{marker} xxxx")).count();
+        assert_eq!(frames, 1, "{marker} was delivered {frames} times");
+    }
+    assert!(
+        lead.scene.message_states().iter().all(|s| s == "offered"),
+        "{:?}",
+        lead.scene.message_states()
+    );
+}
+
+// A head that has mail neither pending nor owed costs no round trip on the supervisor's host.
+#[test]
+fn a_lead_with_no_mail_pending_does_not_ask_the_socket_at_a_tool_call() {
+    let lead = Lead::start("lead-no-mail");
+    let bind = lead.hook("post-tool-use", &post_tool_use());
+    assert_eq!(bind.status.code(), Some(0), "{bind:?}");
+    lead.mail("seen", false);
+    let seen = lead.hook("post-tool-use", &post_tool_use());
+    assert!(String::from_utf8_lossy(&seen.stdout).contains("seen"));
+    lead.show_record_read_only();
+    let counting = lead.scene.root.join("counting.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&counting).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let out = lead.hook_through("post-tool-use", &post_tool_use(), &counting);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        listener.accept().is_err(),
+        "the hook asked the socket with no mail pending"
+    );
+}
+
+// The Stop block through the door counts its blocks in the record the local drain counts in, and stops blocking
+// at the configured maximum.
+#[test]
+fn a_lead_stop_through_the_socket_blocks_at_most_the_configured_times_in_a_row() {
+    let lead = Lead::start("lead-stop-cap");
+    let stop =
+        fs::read(repo_root().join("packages/mailbox/contracts/fixtures/hooks/claude/stop.json"))
+            .unwrap();
+    // The same Stop of the same session, continued after a block: the later Stops of one run.
+    let mut continued: serde_json::Value = serde_json::from_slice(&stop).unwrap();
+    continued["stop_hook_active"] = serde_json::json!(true);
+    let continued = continued.to_string().into_bytes();
+    let bind = lead.hook("post-tool-use", &post_tool_use());
+    assert_eq!(bind.status.code(), Some(0), "{bind:?}");
+    let max = 3;
+    for turn in 0..max {
+        lead.mail(&format!("wake number {turn}"), true);
+        let payload = if turn == 0 { &stop } else { &continued };
+        let out = lead.hook("stop", payload);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains(&format!("wake number {turn}")), "{out:?}");
+    }
+    lead.mail("wake beyond the cap", true);
+    let capped = lead.hook("stop", &continued);
+    assert_eq!(capped.status.code(), Some(0), "{capped:?}");
+    assert!(capped.stdout.is_empty(), "{capped:?}");
+    assert_eq!(
+        lead.scene.message_states().last().map(String::as_str),
+        Some("recorded"),
+        "the mail past the cap stays pending"
+    );
+}
+
+// Pending wakes beyond what one socket answer carries are claimed a few at a time: each Stop shows the oldest that
+// fit, the rest stays unclaimed for the next Stop, and none is refused as too large or lost.
+#[test]
+fn a_lead_stop_through_the_socket_shows_quote_heavy_wakes_over_consecutive_stops_and_loses_none() {
+    let lead = Lead::start("lead-stop-large");
+    let stop =
+        fs::read(repo_root().join("packages/mailbox/contracts/fixtures/hooks/claude/stop.json"))
+            .unwrap();
+    let mut continued: serde_json::Value = serde_json::from_slice(&stop).unwrap();
+    continued["stop_hook_active"] = serde_json::json!(true);
+    let continued = continued.to_string().into_bytes();
+    let bind = lead.hook("post-tool-use", &post_tool_use());
+    assert_eq!(bind.status.code(), Some(0), "{bind:?}");
+    let markers = ["alpha", "bravo", "charlie"];
+    for marker in markers {
+        lead.mail(&format!("{marker} {}", "\"".repeat(16 * 1024 - 8)), true);
+    }
+    let mut delivered = String::new();
+    for turn in 0..markers.len() {
+        let out = lead.hook("stop", if turn == 0 { &stop } else { &continued });
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(out.stdout.len() < 60_000, "{}", out.stdout.len());
+        delivered.push_str(&String::from_utf8_lossy(&out.stdout));
+    }
+    for marker in markers {
+        assert!(delivered.contains(marker), "{marker} was never shown");
+    }
+    assert!(
+        lead.scene.message_states().iter().all(|s| s == "offered"),
+        "{:?}",
+        lead.scene.message_states()
+    );
 }

@@ -1,7 +1,7 @@
 ---
 id: p-l57a7tjhu7
 title: "Retained Land chains of an ended session can never be freed (git, priority high: ~89 GB under .fgos/runtime/git-candidates on fg-server2, 2026-11-19)"
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-11-19
@@ -18,3 +18,5 @@ Proposal (lead:OPC): recover may free a terminal retained Land of another writer
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-11-29: fixed by 9d8e1c2412 and 27ca79a371, and each land now frees finished candidates of dead writers (c0d1a18aa5, plan 261129-0800-landing-load-dirty-main). Readable per-chain causes stay open as p-psi2tkvfxm.

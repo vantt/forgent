@@ -28,7 +28,7 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {out:?}");
 }
 
-const QUESTION: &str = r#"{"stage":"planning","headline":"Which store do we use?","blocks":"plan p phase 3","parts":{"what":"choose a store","cause":"two stores exist","options":[{"label":"A","does":"d","gain":"g","harm":"h","cost":"c","recommended":true},{"label":"B","does":"d","gain":"g","harm":"h","cost":"c"}],"recommendation":"A","scope":{"allows":"A for this plan","forbids":"changing other plans"}}}"#;
+const QUESTION: &str = r#"{"stage":"planning","headline":"Which store do we use?","blocks":"plan p phase 3","parts":{"what":"choose a store","cause":"two stores exist","options":[{"label":"A","does":"d","gain":"g","harm":"h","cost":"c","recommended":true},{"label":"B","does":"d","gain":"g","harm":"h","cost":"c"}],"recommendation":"A","default":"Without an answer the asker keeps store A for this plan","scope":{"allows":"A for this plan","forbids":"changing other plans"}}}"#;
 
 /// The most a head request may take before its supervisor kills the route (`head-request.v1.json`, `verbTimeoutMs`).
 const VERB_TIMEOUT: Duration = Duration::from_secs(60);
@@ -274,6 +274,121 @@ fn a_role_no_session_holds_has_no_asker_and_an_unknown_verb_or_missing_envelope_
     );
 }
 
+/// Read-only CLI behavior is not covered by the socket wiring proofs: the host must not try to refresh a cache.
+#[test]
+fn read_verbs_leave_read_only_state_unchanged_without_warnings() {
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files.extend(tree(&path));
+            } else {
+                files.insert(path.clone(), fs::read(path).unwrap());
+            }
+        }
+        files
+    }
+    fn permissions(dir: &Path, mode: u32) {
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                permissions(&path, mode);
+            } else {
+                fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o666)).unwrap();
+            }
+        }
+    }
+
+    let scene = Scene::new("read-only");
+    let init = scene.fgos(&["identity", "project", "--init", "--json"], b"");
+    assert!(init.status.success(), "{init:?}");
+    let head = scene.head("head:supervisor-bob", "supervisor");
+    let (exit, asked) = scene.ask(&head, json!({}));
+    assert_eq!(exit, 0, "{asked}");
+    let id = asked["data"]["id"].as_str().unwrap();
+    let state = scene.project().join(".fgos");
+    // Use the real checkout payload for the read verb that still lives in Node, not a stub CLI.
+    use sha2::{Digest, Sha256};
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let digest = format!(
+        "sha256:{:x}",
+        Sha256::digest(fs::read(repo.join("bin/fgos.mjs")).unwrap())
+    );
+    let mut manifest = json!({
+        "schemaVersion": 1,
+        "entries": { "fgos": "target/debug/fgos" },
+        "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest } },
+        "requires": { "node": ">=18" },
+        "target": { "os": "linux", "arch": "x64" },
+        "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
+        "files": [{ "path": "bin/fgos.mjs", "kind": "file", "digest": digest, "mode": "755", "class": "legacy-node" }],
+    });
+    let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
+    manifest["artifactDigest"] =
+        json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
+    let manifest_path = scene.root.join("manifest.json");
+    fs::write(&manifest_path, manifest.to_string()).unwrap();
+    let before = tree(&state);
+    permissions(&state, 0o555);
+    let calls: Vec<Vec<&str>> = vec![
+        vec!["questions", "--json"],
+        vec!["questions", "list", "--all", "--json"],
+        vec!["questions", "show", id, "--json"],
+        vec!["session", "list", "--json"],
+        vec!["session", "read", "head:supervisor-bob", "--json"],
+        vec!["supervisor", "queue", "--json"],
+        vec!["supervisor", "plans", "--json"],
+        vec!["slots", "--json"],
+    ];
+    let outputs: Vec<_> = calls
+        .iter()
+        .map(|args| {
+            scene.fgos_with(
+                args,
+                b"",
+                &[
+                    ("FGOS_ACTIVE_RELEASE_PATH", &repo),
+                    ("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path),
+                ],
+            )
+        })
+        .collect();
+    let after = tree(&state);
+    permissions(&state, 0o755);
+    assert_eq!(before, after, "read verbs changed .fgos");
+    for (args, out) in calls.iter().zip(&outputs) {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        eprintln!(
+            "fgos {}: exit {:?}, stderr: {stderr}",
+            args.join(" "),
+            out.status.code()
+        );
+        assert!(
+            !stderr.contains("warning")
+                && !stderr.contains("Read-only")
+                && !stderr.contains("Permission denied"),
+            "{args:?}: {out:?}"
+        );
+        if args[0] == "session" && args[1] == "read" {
+            assert!(
+                !out.status.success(),
+                "fixture has no terminal pane: {out:?}"
+            );
+            assert!(stderr.contains("[session-has-no-pane]"), "{out:?}");
+        } else {
+            assert!(out.status.success(), "{args:?}: {out:?}");
+        }
+    }
+}
+
 /// Serves the request frames of `head-request.v1.json` on a socket: one connection per reply, the replies in order.
 /// Returns the requests it saw once every reply was sent.
 fn stub_socket(socket: &Path, replies: Vec<Value>) -> std::thread::JoinHandle<Vec<Value>> {
@@ -332,6 +447,59 @@ fn a_confined_ask_retries_a_busy_reply_over_its_request_socket_and_a_route_refus
     assert_eq!(seen[0]["verb"], json!("questions ask"));
     assert_eq!(seen[0]["args"], seen[1]["args"]);
     assert_eq!(seen[2]["verb"], json!("questions answer"));
+}
+
+#[test]
+fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally(
+) {
+    let scene = Scene::new("plain-socket");
+    let socket = scene.root.join("req.sock");
+    let server = stub_socket(
+        &socket,
+        vec![
+            json!({ "result": "asked", "data": { "question": "q-owner" } }),
+            json!({ "result": "done", "data": { "sessions": [] } }),
+            json!({ "result": "done", "data": { "question": { "id": "q-1" } } }),
+        ],
+    );
+    let env = [
+        ("FGOS_CONFINED", Path::new("1")),
+        ("FGOS_HEAD_REQUEST_SOCKET", socket.as_path()),
+    ];
+    let tree = || {
+        fn walk(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            let mut entries: Vec<_> = fs::read_dir(dir).unwrap().flatten().collect();
+            entries.sort_by_key(|e| e.path());
+            for entry in entries {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else {
+                    out.push((path.clone(), fs::read(&path).unwrap_or_default()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&scene.project().join(".fgos"), &mut out);
+        out
+    };
+    let before = tree();
+    let answer = scene.fgos_with(&["answer", "wk-1", "--text", "go ahead"], b"", &env);
+    let list = scene.fgos_with(&["session", "list", "--json"], b"", &env);
+    let show = scene.fgos_with(&["questions", "show", "q-1", "--json"], b"", &env);
+    let seen = server.join().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[0]["verb"], json!("fgos"));
+    assert_eq!(seen[0]["args"]["argv"][0], json!("answer"));
+    assert_eq!(seen[1]["args"]["argv"], json!(["session", "list"]));
+    assert_eq!(seen[2]["args"]["argv"], json!(["questions", "show", "q-1"]));
+    for (name, out) in [("answer", &answer), ("list", &list), ("show", &show)] {
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("Permission denied"),
+            "{name}: {out:?}"
+        );
+    }
+    assert_eq!(tree(), before, "a head's plain verbs wrote under .fgos");
 }
 
 #[test]

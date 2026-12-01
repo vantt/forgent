@@ -131,8 +131,8 @@ runner:
     # @fgos:doc One executor: an agent that runs work or a tool that is only present, with the invocations that start it.
     xai:
       # @fgos:doc What the executor is and how its invocations differ.
-      # @fgos:why [9548be33-0b94-4fe0-b02c-5d5eb0240a61] [migrate] carried over from config.json, reason never recorded
-      description: xai (Grok) provider via omp CLI (oh-my-pi, a pi fork) with the xai-vantt profile; replaces the pi grok-vantt login that kept needing re-OAuth. omp reads the profile through PI_CODING_AGENT_DIR like pi does. PI_CONFIG_DIR is a path relative to HOME that lands in /tmp, because omp writes a runtime directory under its config root and the confined home is read-only. omp uses glob instead of ls/find. The account files are declared in the user-level ~/.fgos/config.json (providers.xai).
+      # @fgos:why [fgos-run_unit-run-179591073581bc] the pinned login profile and the per-provider account list were removed; xai runs on the leased account
+      description: "xai (Grok) provider via omp CLI (oh-my-pi, a pi fork). Invocations: omp-cli-bwrap (headless), omp-herdr-bwrap (herdr pane). The confined account comes from the lease over runner.llmAccounts in the global config, and each confined invocation reads its login through its credentialStore (use omp, home PI_CODING_AGENT_DIR). omp reads that login home through PI_CODING_AGENT_DIR like pi does. PI_CONFIG_DIR is a path relative to HOME that lands in /tmp, because omp writes a runtime directory under its config root and the confined home is read-only. omp uses glob instead of ls/find."
   # @fgos:doc Milliseconds one run may take before it is stopped. Maximum: 14400000. Default: 900000.
   # @fgos:why [9548be33-0b94-4fe0-b02c-5d5eb0240a61] [migrate] carried over from config.json, reason never recorded
   timeoutMs: 2100000

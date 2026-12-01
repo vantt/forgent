@@ -1,8 +1,8 @@
 ---
 id: p-hxpt42sf2w
 title: Migrate quiesce counts any process whose command line names the workspace as a writer
-status: proposed
-priority: P2
+status: done
+priority: P3
 area: holder-lock
 created: 2026-10-25
 ---
@@ -18,3 +18,5 @@ A process counts as a writer only by its working directory or open store files i
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

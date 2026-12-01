@@ -331,6 +331,22 @@ fn screen(
             );
         }
     }
+    // A path a head names is a path of its own cage, not the host's: the client reads it there and sends the bytes
+    // as stdin, so a forwarded `backlog add` only ever reads `--input -`.
+    if words[0] == "backlog" && words.get(1).map(String::as_str) == Some("add") {
+        let mut inputs = words[2..].iter().enumerate().filter_map(|(at, word)| {
+            if word == "--input" {
+                Some(words[2..].get(at + 1).map(String::as_str))
+            } else {
+                word.strip_prefix("--input=").map(Some)
+            }
+        });
+        if !inputs.all(|value| value == Some("-")) {
+            return refuse(
+                "backlog add forwarded for a head reads only --input - (stdin): the host never opens a path the head names",
+            );
+        }
+    }
     let patch = if words[0] == "config" && words.get(1).map(String::as_str) == Some("patch") {
         Some(check_config_patch(&words, root)?)
     } else {
@@ -399,6 +415,9 @@ pub fn can_i(persona: &str, argv: &Value, root: &Path) -> (Decision, String) {
                 (_, Some(rule)) => {
                     format!("{line}: the row {:?} asks the owner", rule.prefix.join(" "))
                 }
+                (Decision::Deny, None) => format!(
+                    "{line}: read-not-granted: no row of {persona} holds this read verb, so nothing is asked"
+                ),
                 (_, None) => format!("{line}: no row matches, so the owner is asked"),
             };
             (verdict.decision, why)
@@ -418,6 +437,10 @@ pub fn plan(
 ) -> Result<Planned, Refused> {
     let (mut words, verdict, patch) = screen(persona, argv, root)?;
     match verdict.decision {
+        Decision::Deny if verdict.rule.is_none() => refuse(format!(
+            "read-not-granted: {} is a read verb {persona} does not hold; nothing is asked",
+            words.join(" ")
+        )),
         Decision::Deny => refuse(format!("{} is denied to {persona}", words.join(" "))),
         Decision::Ask => Ok(Planned::Ask(words)),
         Decision::Allow => {
@@ -564,7 +587,13 @@ pub fn read_answer(
         .or_else(|| bracketed.as_ref().map(|(c, _)| c.clone()))
         .or_else(|| provider.as_ref().map(|(c, _)| c.clone()))
         .unwrap_or_else(|| {
-            if whole.is_empty() && stderr.trim().is_empty() {
+            // A host verb that answered `ok: false` with its own text (a mail the host refused, for one) has a
+            // reason to show: name it a host refusal, never the silent-death code.
+            let refused_with_text =
+                data.is_some_and(|d| d["ok"] == Value::Bool(false) && d["text"].as_str().is_some());
+            if refused_with_text {
+                "host-refused".into()
+            } else if whole.is_empty() && stderr.trim().is_empty() {
                 "host-failed".into()
             } else {
                 "host-output-unreadable".into()

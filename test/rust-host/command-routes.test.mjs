@@ -164,6 +164,14 @@ test('the mailbox selector is native with send, inbox, list and status and their
   });
 });
 
+test('the backlog selector is native whole with the add sub-command and its --input flag', () => {
+  const routes = JSON.parse(fs.readFileSync(DEFAULT_ROUTES_PATH, 'utf8'));
+  assert.equal(routes.backlog.route_kind, 'native');
+  assert.equal(routes.backlog.operation_id, 'backlog.add');
+  assert.equal(routes.backlog.owner_path, 'apps/fgos');
+  assert.deepEqual(routes.backlog.subcommand_flags, { add: ['dir', 'json', 'help', 'input'] });
+});
+
 test('drift detection: clean committed file passes --check silently', () => {
   const check = checkCommandRoutes({
     routesPath: DEFAULT_ROUTES_PATH,

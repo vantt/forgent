@@ -70,6 +70,10 @@ Khi từ chối (`proposed → todo`), câu tương ứng:
 > "Việc `<id>` bị từ chối, lý do `<reason>`; quay lại `todo`, sẽ vào lại
 > frontier trừ khi chạm anti-loop max-visits."
 
+## Handoff khi một head ngủ
+
+Một head ngủ (`session stop --reason sleep`) ghi đúng một handoff với lý do `sleep` (`rotate: "sleep"`) trước khi dừng; handoff đó là thứ bản thay thế đọc khi mở mới. Lý do `sleep` là lý do duy nhất của đường này: không có lý do `yield` (yield khẩn không được giao, một lead nhường chỗ không giải phóng lane). Một handoff phối hợp (`coordination-handoff`) vẫn là một sự kiện trên hàng đợi giám sát do supervisor xử lý, không phải đóng một bản ghi rồi mở bản ghi kế tiếp. Chi tiết: [session-host/spec.md](../../session-host/spec.md) mục 8.10 và [supervision/spec.md](../../supervision/spec.md).
+
 ## Ranh giới tin cậy
 
 Bất biến môi trường: mỗi agent khởi đầu tại project-root CỦA NÓ (git-root của cwd nó đứng); worker không bao giờ thấy harness phát triển của xưởng — cách ly vị trí đến từ worktree-trong-tmp, đo định kỳ bằng canary item (worker tự khai môi trường, verify assert). Diễn tập/canary không bao giờ ghi vào nhật ký sự kiện thật.

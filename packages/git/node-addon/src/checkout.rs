@@ -3,11 +3,13 @@
 //! `message`, `worktreePath`, `command`, `details`), which the Node wrappers map to their own error classes. What a
 //! checkout lifecycle step does lives in the crate; this file marshals.
 use crate::check;
+use crate::git::handover::{consume, Loan};
 use fgos_checkout::{
-    create_claim_worktree, create_dispatch_worktree, create_verify_checkout, create_worktree,
-    list_leftovers, provision_dependencies, reclaim_orphaned_checkout, remove_dispatch_worktree,
-    remove_worktree, run_setup_commands, Context, Error as CheckoutError, ErrorKind, Refresh,
-    WorkCreate, WorkCreated, WorkRemove,
+    create, create_claim_worktree, create_dispatch_worktree, create_verify_checkout,
+    create_worktree, list_leftovers, provision_dependencies, prune_missing_checkout,
+    reclaim_orphaned_checkout, remove_dispatch_worktree, remove_worktree, remove_worktree_held,
+    run_setup_commands, Context, CreateRequest as CheckoutCreate, Error as CheckoutError,
+    ErrorKind, Provision, Refresh, WorkCreate, WorkCreated, WorkRemove,
 };
 use napi::{Error, Result};
 use napi_derive::napi;
@@ -56,6 +58,27 @@ impl From<CreateRequest> for WorkCreate {
             wait_ms: r.wait_ms,
         }
     }
+}
+
+/// How a new checkout is provisioned; any other value is a refused request.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ProvisionMode {
+    None,
+    Full,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CheckoutRequest {
+    ctx: Ctx,
+    path: PathBuf,
+    branch: Option<String>,
+    base: Option<String>,
+    provision: ProvisionMode,
+    wait_ms: Option<u64>,
+    /// The caller's own directory: a checkout made without a base bases on that checkout's HEAD.
+    cwd: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -245,6 +268,86 @@ pub fn remove_worktree_entry(request: Value) -> Result<Value> {
             None => Value::Null,
         })
         .map_err(refusal)
+    })
+}
+
+/// `removeWorktree` for a caller that holds the checkout's custody: the loan is consumed, never taken twice.
+#[napi(namespace = "checkout", js_name = "removeWorktreeHeld")]
+pub fn remove_worktree_held_entry(
+    request: Value,
+    loans: Vec<napi::bindgen_prelude::External<Loan>>,
+) -> Result<Value> {
+    guarded(|| {
+        let request: RemoveRequest = parse(request)?;
+        let mut held = consume(loans)?;
+        let custody = match (held.pop(), held.is_empty()) {
+            (Some(custody), true) => custody,
+            _ => {
+                return Err(bad_request(serde::de::Error::custom(
+                    "exactly one custody loan",
+                )))
+            }
+        };
+        remove_worktree_held(
+            &WorkRemove {
+                ctx: request.ctx.into(),
+                path: request.path,
+                delivered_to: request.delivered_to,
+                retain_to: request.retain_to,
+            },
+            custody,
+        )
+        .map(|retained| match retained {
+            Some(r) => json!({"retainedRef": r.retained_ref, "snapshot": r.snapshot}),
+            None => Value::Null,
+        })
+        .map_err(refusal)
+    })
+}
+
+/// Make a checkout at a path on a new branch (detached when none) from a base, provisioned or bare.
+#[napi(namespace = "checkout", js_name = "createCheckout")]
+pub fn create_checkout_entry(request: Value) -> Result<Value> {
+    guarded(|| {
+        let request: CheckoutRequest = parse(request)?;
+        let ctx: Context = request.ctx.into();
+        create(&CheckoutCreate {
+            cwd: request.cwd.unwrap_or_else(|| ctx.repo_root.clone()),
+            repo_root: ctx.repo_root,
+            state_root: ctx.state_root,
+            writer: ctx.writer,
+            path: request.path,
+            branch: request.branch,
+            base: request.base,
+            provision: match request.provision {
+                ProvisionMode::Full => Provision::Full,
+                ProvisionMode::None => Provision::None,
+            },
+            wait_ms: request.wait_ms,
+            disposable: false,
+        })
+        .map(|c| {
+            let branch = c
+                .handle
+                .branch
+                .map(|b| match b.strip_prefix("refs/heads/") {
+                    Some(short) => short.to_owned(),
+                    None => b,
+                });
+            json!({"path": shown(&c.handle.path), "branch": branch})
+        })
+        .map_err(refusal)
+    })
+}
+
+/// Prune the registration of a checkout whose directory is gone.
+#[napi(namespace = "checkout", js_name = "pruneMissingCheckout")]
+pub fn prune_missing_checkout_entry(request: Value) -> Result<Value> {
+    guarded(|| {
+        let request: PathRequest = parse(request)?;
+        prune_missing_checkout(&request.ctx.into(), &request.path)
+            .map(|()| Value::Null)
+            .map_err(refusal)
     })
 }
 

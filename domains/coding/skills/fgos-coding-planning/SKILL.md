@@ -112,7 +112,7 @@ Where the project has no model, `locate` answers `authority: inactive`: record
 Write (or enrich) `plan.md` scaled to the mode — a direct note for
 `tiny`, a fuller map for `high-risk`. End with the exact `## Outstanding
 questions` heading; its body is `None`, or the `q-` ids (each with its headline) of questions asked with
-`fgos questions ask`, never prose questions. Full
+`fgos questions ask` (each with `parts.default`: what you do, and when, if no answer comes), never prose questions. Full
 mechanics: `references/approach-and-shape.md`.
 
 ### Step 4: Decide the split, if any
@@ -143,6 +143,14 @@ labeled assumption; material → record the gap via `fgos decision` first,
 then hand back to `fgos-coding-exploring` directly, in this same session,
 with `item.workflowStep` staying `planning` throughout (there is no `planning ->
 exploring` edge). Full mechanics: `references/verify-sync-and-gap.md`.
+
+A real problem the plan must not absorb (outside its frame, and not a CONTEXT.md
+gap) is a backlog row you open yourself with `fgos backlog add --input -`: one JSON
+object on stdin carrying `title`, `why`, `doneWhen`, `notes`, `area` and `priority`;
+the door mints the id, stamps `created` and `createdBy` from your own Identity and
+lands the row with the regenerated `plans/backlog.md` in one commit. Never open a row
+with `fgos session write`, which edits an existing row only, and never edit the index.
+Mail the secretary only for a row that needs the owner's own wording.
 
 ## No claimed item: the plan path
 
@@ -235,6 +243,8 @@ Once `plan.md` is written, hand off for validation. Before Step 05 adoption, loa
   otherwise
 - moving `item.workflowStep` back to `exploring` for a mid-planning gap — no
   such edge exists; hand back via direct invocation instead
+- opening a backlog row with `fgos session write`, or editing `plans/backlog.md`
+  by hand, instead of `fgos backlog add --input -`
 
 Violating the letter of the rules is violating the spirit of the rules.
 

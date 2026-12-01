@@ -284,6 +284,7 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
                     Provision::Full
                 },
                 disposable: false,
+                wait_ms: None,
             })
             .map_err(refusal_of)?;
             serde_json::to_value(&created.handle)

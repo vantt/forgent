@@ -27,6 +27,9 @@
     },
     "created": {
       "type": "string"
+    },
+    "createdBy": {
+      "type": "string"
     }
   },
   "additionalProperties": true

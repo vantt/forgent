@@ -214,7 +214,7 @@ test('the payload entry runs session rotate and session answered for the envelop
   const role = 'head:planner-x';
   fs.writeFileSync(path.join(runDir, 'envelope.json'), JSON.stringify({ v: 3, cwd: project, unitRunId: 'head-planner-x-2', session: { role, requestSocketPath: '/run/s.sock' } }));
   const spawned = [];
-  const ports = { rotation: { holds: () => false, spawn: (spec) => { spawned.push(spec); return { pid: 99 }; } } };
+  const ports = { rotation: { holds: () => false, activeRelease: () => ({ payloadRoot: '/releases/active', hostBin: '/releases/active/bin/fgos' }), spawn: (spec) => { spawned.push(spec); return { pid: 99 }; } } };
 
   const rotate = await runHeadRequest({ runDir, request: { verb: 'session rotate', args: { persona: 'planner', name: 'x', reason: 'soft' } } }, ports);
   assert.deepEqual(rotate, { exit: 0, line: { result: 'done', data: { started: true, pid: 99 } } });
@@ -646,6 +646,19 @@ test('a shaper branch land of another branch is refused land-branch-not-own', as
   assert.equal(shaper.spawned.length, 0);
 });
 
+test('a shaper lands a discussion that exists only on its branch, and another shaper is refused land-branch-not-own', async (t) => {
+  const dir = 'ds-abcdefghij-branch-only';
+  const discussion = { handle: 'proj', listDiscussionDirs: () => [dir], readDiscussion: () => '---\nid: ds-abcdefghij\n---\n# d\n' };
+  const owner = headCase(t, { persona: 'shaper', name: 'proj-branch-only', writes: [`plans/discussions/${dir}`] });
+  const done = await owner.ask('land', { branch: `discussion/${dir}` }, 't1', { discussion });
+  assert.equal(done.exit, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(owner.ticketFile('t1'), 'utf8')).argv, ['land', '--json', '--branch', `discussion/${dir}`, '--footprint', `plans/discussions/${dir}`]);
+  const other = headCase(t, { persona: 'shaper', name: 'proj-someone-else', writes: ['plans/discussions/someone-else'] });
+  const refused = await other.ask('land', { branch: `discussion/${dir}` }, 't2', { discussion });
+  assert.equal(refused.line.code, 'land-branch-not-own');
+  assert.equal(other.spawned.length, 0);
+});
+
 test('a paths land from a planner inside its grant is accepted', async (t) => {
   const planner = headCase(t, { persona: 'planner', name: 'proj-p', writes: ['plans'] });
   assert.equal((await planner.ask('land', { paths: ['plans/a.md'], message: 'm' })).exit, 0);
@@ -807,6 +820,8 @@ test('session start passes forQuestion down to the opening, and the opening carr
   const ports = {
     taskOfHead: async () => ({ kind: 'discussion', dir: 'ds-aaaaaaaaaa-q', path: 'plans/discussions/ds-aaaaaaaaaa-q/DISCUSSION.md' }),
     pin: async () => ({ name: 'planner', text: '' }), handoff: async () => null, runnerConfig: async () => ({}), bind: async () => ({ cli: 'x' }),
+    // The scratch project is not a git repository, so the real planner claim has no origin to land on.
+    claimPlanner: async () => ({ claim: 'claimed' }),
     opening: async ({ request }) => { seen.push(request.payloads.find((p) => p.kind === 'for-question')?.questionId); return 'opening'; },
     launch: async () => ({ placement: { host: 'terminal', key: 'k' }, runDir: '/r' }), identity: () => ({ live: false }), host: {},
   };
@@ -956,6 +971,20 @@ test('a lead naming another plan in supervisor widen is refused plan-not-own', a
     criterion: 1,
   });
   assert.equal(res.line.code, 'plan-not-own');
+});
+
+test('the supervisor widens another plan and both of its paths reach the host argv', async (t) => {
+  const supervisor = headCase(t, { persona: 'supervisor', name: 'proj-s', writes: [] });
+  const started = await supervisor.ask('supervisor widen', {
+    plan: 'plans/other-plan/',
+    phase: '3',
+    paths: ['src/x.mjs', 'docs/y.md'],
+    criterion: 2,
+  }, 'w9');
+  assert.equal(started.exit, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(supervisor.ticketFile('w9'), 'utf8')).argv, [
+    'supervisor', 'widen', 'other-plan', '--phase', '3', '--path', 'src/x.mjs', '--path', 'docs/y.md', '--criterion', '2', '--json',
+  ]);
 });
 
 test('supervisor widen validates arguments and flags starting with dash', async (t) => {
@@ -1138,5 +1167,36 @@ lead: head:lead-proj-${planDir}
   });
   assert.equal(allowed.exit, 0);
   assert.equal(allowed.line.data.state, 'running');
+});
+
+test('a lead run carries sync, plan, phase, timeout and effort to the host argv and refuses override as an unknown key', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  await ask('run', { prompt: 'do it', writes: ['src/a/b.mjs'], worktree: '../wt', sync: 'main', plan: 'plans/p', phase: '2', timeout: '30m', effort: 'high' });
+  assert.deepEqual(ticketArgv(ticketFile('t1')), ['run', 'do it', '--writes', 'src/a/b.mjs', '--worktree', '../wt', '--sync', 'main', '--plan', 'plans/p', '--phase', '2', '--timeout', '30m', '--effort', 'high', '--json']);
+  const refused = await ask('run', { prompt: 'x', override: 'claude' }, 't2');
+  assert.equal(refused.line.code, 'bad-args');
+  assert.match(JSON.stringify(refused.line), /override/);
+  assert.equal(fs.existsSync(ticketFile('t2')), false);
+  assert.match(JSON.stringify((await ask('run', { prompt: 'x', sync: '--writes' }, 't3')).line), /bad-args|dash|start with/);
+});
+
+test('a secretary run keeps its ceilings for a timeout in minutes and carries plan, phase and effort', async (t) => {
+  const { ask, ticketFile, ports } = secretaryRun(t);
+  assert.equal((await ask('run', { prompt: 'x', timeout: '5m', plan: 'plans/p', phase: '1', effort: 'low' }, 'v1', ports)).exit, 0);
+  assert.deepEqual(ticketArgv(ticketFile('v1')), ['run', 'x', '--timeout', '5m', '--override', '{"tier":"standard"}', '--plan', 'plans/p', '--phase', '1', '--effort', 'low', '--json']);
+  assert.equal((await ask('run', { prompt: 'x', timeout: '16m' }, 'v2', ports)).line.code, 'run-ceiling-exceeded');
+  assert.equal((await ask('run', { prompt: 'x', timeout: '90s' }, 'v3', ports)).line.code, 'bad-args');
+});
+
+test('a session stop frame carries wakeAt, plan and phase to the stop door instead of refusing them as unknown keys', async (t) => {
+  const { ask, ports } = stopCase(t);
+  const reply = await ask('session stop', { persona: 'lead', name: 'proj-p', wakeAt: '2026-12-02T00:00:00Z', plan: 'plans/p', phase: '01' }, 's9', ports);
+  assert.match(JSON.stringify(reply.line), /wake-at-invalid/);
+});
+
+test('a session stop with reason sleep carries wakeAt, plan and phase through to a stopped head', async (t) => {
+  const { ask, ports } = stopCase(t);
+  const reply = await ask('session stop', { persona: 'lead', name: 'proj-p', reason: 'sleep', wakeAt: '2099-01-01T00:00:00Z', plan: 'plans/p', phase: '01' }, 's10', ports);
+  assert.deepEqual(reply.line.data, { stopped: true });
 });
 

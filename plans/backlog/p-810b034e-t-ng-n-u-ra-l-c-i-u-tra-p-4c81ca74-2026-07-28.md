@@ -2,7 +2,7 @@
 id: p-810b034e
 title: "Ý tưởng nêu ra lúc điều tra `p-4c81ca74` (2026-07-28, dogfood `tsk-1wd`): `bin/fgos.mjs` là cửa CLI"
 status: proposed
-priority: P2
+priority: P3
 area: general
 created: 2026-07-28
 ---

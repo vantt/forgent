@@ -9,6 +9,7 @@ import { REPO_ROOT, buildTestArgv, buildTestEnv } from './run-tests.mjs';
 import { ensureGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import { getFailedTestsFromJunit } from './test-select-compare.mjs';
 import { createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
+import { repositoryDirs } from './lib/git-dir-layout.mjs';
 import { ensureScriptAddon } from './lib/git-ports.mjs';
 
 function log(msg) { console.log(msg); }
@@ -161,20 +162,48 @@ export function runFullSuite({ cwd, spawn = spawnSync, timeoutMs = FULL_SUITE_TI
  * `stdio: 'inherit'` CLI use) so a mutation that breaks JS syntax can be
  * told apart from one a real assertion just caught.
  */
-/**
- * The Cargo target a throwaway checkout builds into: one of its own beside this checkout's, kept warm across runs.
- * Cargo keys path packages relative to the workspace root, so a checkout of another tree sharing this checkout's
- * target would overwrite its artifacts and leave the next build here "fresh" on the other tree's sources.
- */
-export function checkoutCargoTarget(env = process.env) {
-  return path.join(env.CARGO_TARGET_DIR || path.join(REPO_ROOT, 'target'), 'mutation-checkout');
+/** The tree's own Cargo target base: `CARGO_TARGET_DIR` or `<repo>/target`. Runs live under it only as a fallback. */
+function ownTargetBase(env, repoRoot = REPO_ROOT) {
+  return env.CARGO_TARGET_DIR || path.join(repoRoot, 'target');
 }
 
-export function runRelatedCaptured(files, { cwd, spawn = spawnSync } = {}) {
+/**
+ * The directory every run's own directory lives under: one place per repository, under its common git dir, so every
+ * worktree (whatever its own CARGO_TARGET_DIR) keeps its runs side by side and outside every target. Where that
+ * cannot be written (a read-only git dir) or there is no repository it falls back to `mutation-runs` inside
+ * the tree's own target.
+ */
+export function mutationRunsParent(env = process.env, repoRoot = REPO_ROOT) {
+  const own = path.join(ownTargetBase(env, repoRoot), 'mutation-runs');
+  const dirs = repositoryDirs(repoRoot);
+  if (!dirs) return own;
+  const shared = path.join(dirs.commonDir, 'fgos', 'mutation-runs');
+  try {
+    fs.mkdirSync(shared, { recursive: true });
+    fs.accessSync(shared, fs.constants.W_OK);
+    return shared;
+  } catch {
+    return own;
+  }
+}
+
+/**
+ * Creates this run's own directory (named by pid and time, made unique by the OS) under `mutationRunsParent`. The
+ * run builds its Cargo target in it and nothing else touches it, so two concurrent runs never share artifacts, and
+ * the run removes exactly this directory at its end.
+ */
+export function createMutationRunDir(env = process.env, repoRoot = REPO_ROOT) {
+  const parent = mutationRunsParent(env, repoRoot);
+  fs.mkdirSync(parent, { recursive: true });
+  return fs.mkdtempSync(path.join(parent, `${process.pid}-${Date.now()}-`));
+}
+
+export function runRelatedCaptured(files, { cwd, spawn = spawnSync, cargoTarget } = {}) {
+  if (!cargoTarget) throw new Error("runRelatedCaptured needs the run's own cargoTarget; no checkout is kept between runs");
   const relFiles = files.map((f) => path.relative(cwd, f));
   const env = buildTestEnv();
   // The native door loads only the release its own payload belongs to, so the checkout under test stages its own.
-  env.CARGO_TARGET_DIR = checkoutCargoTarget(env);
+  env.CARGO_TARGET_DIR = cargoTarget;
   ensureGitAddon(env, cwd);
   const result = spawn(process.execPath, buildTestArgv(relFiles, []), {
     cwd,
@@ -204,7 +233,7 @@ export function classifyOneMutant({
   mutant,
   rule,
   worktreePath,
-  runRelated = runRelatedCaptured,
+  runRelated,
   runFull = runFullSuite,
   fullBaseline = () => new Set(),
 }) {
@@ -260,14 +289,33 @@ export function classifyOneMutant({
   return { classification: classifyMutant(result) };
 }
 
+/**
+ * Runs every mutant. The run builds its checkouts' Cargo target in a directory of its own and removes it at the end
+ * (also when the run throws). There is no lock, so the run works in CI and from any linked worktree without waiting
+ * on or blocking other worktrees, and nothing is kept between runs, so concurrent runs never share artifacts.
+ * `options.env` and `options.repoRoot` choose where that directory is made (default: this process and checkout).
+ */
 export function runNightlyMutations(options = {}) {
+  const runDir = createMutationRunDir(options.env || process.env, options.repoRoot || REPO_ROOT);
+  try {
+    const runRelated = options.runRelated || runRelatedCaptured;
+    return runMutationsIn({
+      ...options,
+      runRelated: (files, opts) => runRelated(files, { ...opts, cargoTarget: runDir }),
+    });
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+}
+
+function runMutationsIn(options) {
   log("Starting nightly fault-injection mutation tests...");
   const ledger = [];
   const manifest = options.manifest || MANIFEST;
   const rawMutants = options.mutants || mutants;
   const enrichedMutants = generateMutantPayloads(rawMutants, manifest);
   const ledgerOut = options.ledgerOut || 'nightly-ledger.json';
-  const runRelated = options.runRelated || runRelatedCaptured;
+  const runRelated = options.runRelated;
   const runFull = options.runFull || runFullSuite;
   const checkouts = options.checkouts || headCheckouts();
 

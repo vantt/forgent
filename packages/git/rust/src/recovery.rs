@@ -8,6 +8,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+#[derive(Default)]
+struct CandidatePins {
+    direct: std::collections::HashSet<String>,
+    symbolic: std::collections::HashSet<String>,
+}
+
 /// Acquire only after the interrupted operation's complete resource authority.
 pub(crate) fn leaf(scope: &mut LockScope<'_>, repo: &RepoHandle) -> Result<()> {
     scope
@@ -96,6 +102,33 @@ impl GitDriver {
         }
         Ok(json!({"operations":operations,"complete":scan.complete}))
     }
+    /// Every candidate pin under the operations namespace, read through the
+    /// shared ref reader: the direct ones, and separately the symbolic ones, so
+    /// the caller refuses only a symbolic pin that belongs to a chain it reports.
+    fn candidate_pin_names(&self, repo: &RepoHandle) -> Result<CandidatePins> {
+        let prefix =
+            RefPrefix::parse("refs/fgos/git-operations/").map_err(|_| failure("invalid-ref"))?;
+        let mut pins = CandidatePins::default();
+        let mut cursor = None;
+        loop {
+            let page = self.list_refs(repo, std::slice::from_ref(&prefix), cursor, 4096)?;
+            for entry in page.entries {
+                let name = entry.name.as_str();
+                if !name.ends_with("/candidate") {
+                    continue;
+                }
+                match entry.value {
+                    RefValue::Symbolic(_) => pins.symbolic.insert(name.to_owned()),
+                    _ => pins.direct.insert(name.to_owned()),
+                };
+            }
+            if page.complete {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+        Ok(pins)
+    }
     /// Land chains that finished (delivered, abandoned or lost) but whose
     /// candidate worktree and pins are still held: the consumer has not yet
     /// acknowledged them, so the live chain is the retention marker and the
@@ -110,6 +143,7 @@ impl GitDriver {
             Err(e) => return Err(e.into()),
         };
         let scan = wal.scan(bound)?;
+        let present_pins = self.candidate_pin_names(repo)?;
         let mut candidates = vec![];
         for e in &scan.entries {
             if let Some(error) = &e.error {
@@ -131,17 +165,25 @@ impl GitDriver {
             };
             // Land holds up to three pins; report those actually present, and
             // skip a chain whose worktree and pins are all already gone.
-            let mut pins = vec![];
-            for suffix in ["", "/source", "/target"] {
-                let name = format!(
-                    "refs/fgos/git-operations/{}{suffix}/candidate",
-                    e.operation_id
-                );
-                let pin = RefName::parse(&name).map_err(failure)?;
-                if matches!(crate::refs::direct(self, repo, &pin)?, ExpectedTip::Oid(_)) {
-                    pins.push(name);
-                }
+            let names: Vec<String> = ["", "/source", "/target"]
+                .iter()
+                .map(|suffix| {
+                    format!(
+                        "refs/fgos/git-operations/{}{suffix}/candidate",
+                        e.operation_id
+                    )
+                })
+                .collect();
+            if names
+                .iter()
+                .any(|name| present_pins.symbolic.contains(name))
+            {
+                return Err(failure("symbolic-ref-refused"));
             }
+            let pins: Vec<String> = names
+                .into_iter()
+                .filter(|name| present_pins.direct.contains(name))
+                .collect();
             let worktree_present = land.candidate.worktree.exists();
             if !worktree_present && pins.is_empty() {
                 continue;

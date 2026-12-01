@@ -521,17 +521,20 @@ pub fn recover_git_operations(
             let chain_writer = operation["intent"]["writerIdentity"]
                 .as_str()
                 .unwrap_or_default();
-            let is_other_writer = !chain_writer.is_empty() && chain_writer != caller_writer;
-            let dead = is_other_writer && writer_is_dead(chain_writer);
-            let auth = if is_other_writer && dead {
-                crate::recovery::RecoveryAuthority::recovered_by(chain_writer, &caller_writer)
-            } else {
-                crate::recovery::RecoveryAuthority::direct(&caller_writer)
-            };
-            match driver.reconcile_operation(&repo, Vec::new(), auth, id, None) {
+            let attempt = settle_pending_chain(
+                &driver,
+                &repo,
+                Vec::new(),
+                id,
+                chain_writer,
+                &caller_writer,
+                writer_is_dead,
+            );
+            let dead = attempt.dead;
+            match attempt.result {
                 Ok(_) => {
                     settled.push(id.to_owned());
-                    if is_other_writer && dead {
+                    if dead {
                         settled_messages.push(format!(
                             "{id} (recovered by {caller_writer} for dead writer {chain_writer})"
                         ));
@@ -560,12 +563,45 @@ pub fn recover_git_operations(
     ))
 }
 
+/// What settling one pending chain found: whether its writer is proven dead (another writer than the caller, and
+/// `writer_is_dead` holds) and the driver's answer.
+pub(crate) struct ChainSettle {
+    pub dead: bool,
+    pub result: Result<Value, OperationError>,
+}
+
+/// The one door that settles a pending chain on behalf of the caller: a chain of the caller's own writer is settled
+/// directly, a chain of another writer proven dead by `writer_is_dead` is settled as recovered by the caller, and a
+/// chain of any other writer goes to the driver as the caller's own, which refuses it by its authority code. `held`
+/// lends locks the caller already holds. `recover` and a land's catch-up both settle through here.
+pub(crate) fn settle_pending_chain(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    held: Vec<fgos_holder_lock::BorrowedHandle<'_>>,
+    id: &str,
+    chain_writer: &str,
+    caller_writer: &str,
+    writer_is_dead: &dyn Fn(&str) -> bool,
+) -> ChainSettle {
+    let is_other_writer = !chain_writer.is_empty() && chain_writer != caller_writer;
+    let dead = is_other_writer && writer_is_dead(chain_writer);
+    let authority = if dead {
+        crate::recovery::RecoveryAuthority::recovered_by(chain_writer, caller_writer)
+    } else {
+        crate::recovery::RecoveryAuthority::direct(caller_writer)
+    };
+    ChainSettle {
+        dead,
+        result: driver.reconcile_operation(repo, held, authority, id, None),
+    }
+}
+
 /// Releases the candidate worktree and pins of every finished Land chain the caller's writer started, the same
 /// acknowledgement a land's own consumer gives; a chain whose checkout still reconciles loses its worktree and keeps
 /// its pins. A finished chain of another writer loses only its worktree, and only when `writer_is_dead` proves that
 /// writer gone; otherwise it is named with its writer and left alone. A chain still pending never appears in the
 /// listing.
-fn free_retained_land(
+pub(crate) fn free_retained_land(
     driver: &GitDriver,
     repo: &RepoHandle,
     own_writer: &dyn Fn() -> String,
@@ -617,6 +653,43 @@ fn free_retained_land(
         }
     }
     Ok(freed)
+}
+
+/// What one pass over the finished Land chains an earlier land left behind did: the operations whose candidate
+/// worktree was released, and the ones kept with why.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RetainedFreed {
+    pub freed: Vec<String>,
+    pub kept: Vec<(String, String)>,
+}
+
+impl GitDriver {
+    /// The land door's closing step: frees every finished Land chain whose writer is `own_writer`, or another
+    /// writer `writer_is_dead` proves gone, with the same rules and the same function `recover` uses. A chain of
+    /// a writer not proven dead is named and left alone. `Err` is the cause the listing could not be read.
+    pub fn free_retained_land_chains(
+        &self,
+        repo: &RepoHandle,
+        own_writer: &str,
+        writer_is_dead: &dyn Fn(&str) -> bool,
+    ) -> Result<RetainedFreed, String> {
+        let mut kept = Vec::new();
+        let freed = free_retained_land(
+            self,
+            repo,
+            &|| own_writer.to_owned(),
+            writer_is_dead,
+            &mut kept,
+        )
+        .map_err(|error| error.cause().to_owned())?;
+        Ok(RetainedFreed {
+            freed,
+            kept: kept
+                .into_iter()
+                .map(|k| (k.operation_id, k.cause))
+                .collect(),
+        })
+    }
 }
 
 /// A main-checkout catch-up journals as `RefUpdate` under its own binding; it is settled here too, since no other

@@ -1,7 +1,7 @@
 ---
 id: p-bxahsop7em
 title: "WORK: `loadDomainsFromDisk` in `src/state/domain-registry.mjs` walks `domains/` by hand"
-status: proposed
+status: done
 priority: P2
 area: domainization
 created: 2026-11-21
@@ -18,3 +18,5 @@ The loop at `:72` reads the directory itself while every other caller now goes t
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): `src/state/domain-registry.mjs:66-68` uses `domainCatalog()` from `src/util/domain-dirs.mjs:40`. The only `readdirSync` on `domains` is `dom

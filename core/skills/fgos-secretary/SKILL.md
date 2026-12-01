@@ -4,7 +4,7 @@ user-invocable: false
 description: >-
   Procedure of the secretary (Miu), the owner's front session: classify each request's domain, keep one backlog row per
   actionable request, route it (status from portfolio files, discussion to a shaper; ready work is raised on the
-  supervision queue and the supervisor woken), order topics by the product priority, report in at most 10 lines, and batch owner
+  supervision queue and the supervisor woken), order topics by the product priority, report in the status-report shape of the communication standard, and batch owner
   questions. Domain-free: it knows no domain's steps. Examples: "the owner sent a new request", "what is the status of
   topic X", "which questions are waiting for the owner".
 ---
@@ -31,7 +31,7 @@ the harness's own scheduler (in Claude Code: invoke the loop skill with `/loop 1
 which creates a session cron; it lives only in that session, so it is re-armed on every start).
 
 Each tick does, in order: read open owner questions (`fgos questions`), then unread mail (`fgos mailbox inbox`), then
-relay what is new to the owner in one batch in the five-part form (`core/skills/_shared/decision-question.md`), then the
+relay what is new to the owner in one batch in the five-part form (`core/skills/_shared/owner-communication.md#decision-question`), then the
 `fgos.coordination.question-relayed` records already described in this skill; a tick with nothing new ends at once with
 no message. The relay follows the cap of the 'Owner questions' section (at most 5 at a time, by priority then age);
 'new' means not yet relayed in this session, so a rotation successor relays the open ones again once.
@@ -51,16 +51,23 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
 
 1. **Clarify the domain.** Call `fgos-clarifying` (verdict only, no Work item, never `fgos submit`). If the verdict is
    unsure (`domainUnsure`), ask the owner one line and wait; park nothing else behind it.
-2. **Backlog row.** For an actionable request, mint an id with `fgos identity mint backlog` (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json) and write one row file at the path `fgos convention path --kind backlog-item --slug <id>-<slug>` prints, with
-   `fgos session write <that path> < row.md` (the row carries the backlog item frontmatter; a file missing a required key is refused `write-item-invalid`) (a new file, so there is nothing to copy or hash). Discussions and plans carry that id.
-   The land door regenerates `plans/backlog.md` in the same commit; never edit the index. On `write-busy` (a live Git operation of the host held the checkout through the host's own retries; nothing was written), wait a little and write again unchanged. `plans/` and `plans/discussions/` stay writable directly.
+2. **Backlog row.** For an actionable request, open one row with `fgos backlog add --input -` (supervision spec §4.3):
+   put one JSON object on stdin carrying `title` (one line, at most 200 characters), `why`, `doneWhen`, `notes`,
+   `area` and `priority`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
+   stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, writes the file and lands
+   it with the regenerated `plans/backlog.md` in one commit; the answer is `{id, path, commit, warnings}`. A refusal names
+   its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `near-duplicate` naming the row to extend,
+   `caller-unresolved`); a near-duplicate search that cannot run still creates the row and warns `dup-check-skipped`. P0
+   is yours alone (`priority-owner-only` for every other persona), because you relay the owner. `fgos session write`
+   on `plans/backlog/*` is for editing a row that already exists, never for opening one; never edit the index
+   `plans/backlog.md`, which the land door regenerates. Discussions and plans carry the row's id. A `lock-busy` refusal of the row's own land means it is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50`. A `lock-unavailable` refusal means the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan or head> --reason "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question. `plans/` and `plans/discussions/` stay writable directly; a `session write` of an existing row waits up to the 15-minute ceiling `BUSY_CEILING_MS` on a busy lock.
 3. **Route.**
 
    | State of the topic | Route |
    |---|---|
    | status question | answer inline from the backlog Status column, the `discussion:` marker and the plan `status` |
    | needs more than 1-2 rounds or detail reading | `fgos session start shaper --name <slug>` (the domain's shaper when it has one, else the core shaper using `fgos-shaping`) |
-   | `discussion: settled` | raise it on the queue and wake the supervisor (`fgos supervisor raise`, then `fgos supervisor wake`); the supervisor starts the planner; report the status |
+   | `discussion: settled` | nothing to raise or wake: the keeper starts the planner from the settled discussion itself, each tick; report the status |
    | plan `ready` | raise it on the queue and wake the supervisor the same way; the supervisor starts the lead; report the status |
    | a head must end | `fgos session stop <persona> --name <name> --reason "<why>"` (heads only) |
    | a short read-only chore the supervisor cannot take | `fgos run` inside the `secretary.run.*` ceilings (standard tier, 15 minutes, one unit) |
@@ -94,7 +101,8 @@ The table below lists only the rows with a live result from a run inside the sec
 | Verb | Door | Live result 2026-11-19 |
 |---|---|---|
 | `session start` | socket, via the payload client | OK (`session start shaper --name <n>` started a shaper; an unknown persona is `persona-not-found` with the known personas) |
-| `session write` | socket, via the payload client | refusal path OK (`write-base-stale` on a wrong `--base`); a good write is the backlog path in step 2 |
+| `session write` | socket, via the payload client | refusal path OK (`write-base-stale` on a wrong `--base`); it is for editing an existing row, never for opening one |
+| `fgos backlog add --input -` | socket, forwarded | not audited live: the one door a row is created through (supervision spec §4.3) |
 | `session bind session`, `session rotate`, `session answered`, `session restore role` | request socket | not audited (used by the rotation hooks, not typed by hand) |
 | `questions list` | socket, routed natively by the host | OK |
 | `questions answer` | socket, via the payload client | door reached (unknown id is `question-unknown`, exit 4); not run on a real question |
@@ -123,14 +131,14 @@ Friction you meet or an owner reports (a workaround, conflicting rules, a missin
 
 ## Reports
 
-At most 10 lines. Put the full report in a file named with `fgos convention path --kind report` and link it.
+In the status-report shape of `../_shared/owner-communication.md`. Put the full report in a file named with `fgos convention path --kind report` and link it.
 
 ## Owner questions
 
 Read the open questions with `fgos questions` (the owner question store). Show at most 5 at a time, ordered by plan priority,
-then age (what a question blocks is shown, not a sort key), headline first. Every question is in the five-part form of `core/skills/_shared/decision-question.md`, in the owner's plain words
-(see its "Make it easy to answer" section). Relay only questions that pass the when-to-ask rule (`core/skills/_shared/decision-question.md#when-to-ask`),
-and report self-decisions gathered by plan and by file. Rewrite a question that breaks the when-to-ask rule and template in `core/skills/_shared/decision-question.md` before showing it. Record the owner's reply with `fgos questions answer
+then age (what a question blocks is shown, not a sort key), headline first. Every question is in the five-part form of `core/skills/_shared/owner-communication.md#decision-question`, in the owner's plain words
+(see the presentation points of `core/skills/_shared/owner-communication.md`). Relay only questions that pass the when-to-ask rule (`core/skills/_shared/owner-communication.md#when-to-ask`),
+and report self-decisions gathered by plan and by file. Rewrite a question that breaks the when-to-ask rule and the decision question of `core/skills/_shared/owner-communication.md` before showing it. Questions are shown with lettered options (A to D), the recommended one first, and a "Default if no answer:" line; the owner may answer with the letter alone. Record the owner's reply with `fgos questions answer
 <id>`; only the secretary answers. Workflow gates keep their own door (`answerDoor` of the item).
 
 "Seen by the owner" means your message to the owner that names the question id: your report or batch. A question the

@@ -1,7 +1,7 @@
 ---
 id: p-dbh2oykqk5
 title: A lead's `supervisor raise` and `friction record` are refused `verb-not-granted` ("fgos is not in the grant") although its grant lists both
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-25

@@ -1,7 +1,7 @@
 ---
 id: p-uqanurjt42
 title: "A Busy refusal at publish leaves the head's written file uncommitted (session-host, priority high; source: lead:SECRETARY-CAPS review of plan 261119-1615 phase 6, 2026-11-19)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-19
@@ -18,3 +18,5 @@ A publish-side Busy refusal is retried like the catch-up, or the route restores 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Seen again 2026-11-29 (plan 261129-0800-confined-heads-locks, named debt 3): a `session write` whose publish-time merge-slot wait (30 s) expires leaves its file written, and the next write is refused `write-path-dirty`. Evidence: `plans/261129-0800-confined-heads-locks/reports/busy-waits.md`.

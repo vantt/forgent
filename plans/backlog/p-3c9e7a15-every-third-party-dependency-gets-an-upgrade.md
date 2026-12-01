@@ -2,7 +2,7 @@
 id: p-3c9e7a15
 title: Every third-party dependency gets an upgrade record and acceptance tests in its owning package
 status: proposed
-priority: P2
+priority: P3
 area: distribution
 created: 2026-10-23
 ---

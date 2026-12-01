@@ -256,7 +256,7 @@ pub fn project_request(
                 Verb::Widen(widen_command(
                     call,
                     call.value("phase").map_err(|e| refused("bad-args", e))?,
-                    list_of(call, "path").map_err(|e| refused("bad-args", e.message))?,
+                    repeated_list_of(call, "path").map_err(|e| refused("bad-args", e.message))?,
                     call.value("criterion")
                         .map_err(|e| refused("bad-args", e))?,
                 )?)
@@ -411,6 +411,29 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
 
 /// The list a flag carries: one value per use, each split on commas (the way the request route writes them).
 fn list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
+    list_in(call.flags(), name)
+}
+
+/// [`list_of`] for a flag the verb repeats (`--path a --path b`): the shared parser keeps only the last use of a flag
+/// unless it is told the flag repeats, so the call is read again with `name` declared repeatable.
+fn repeated_list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
+    use fgos_host_runtime::cli_args::parse_args_repeating;
+    let tokens: Vec<std::ffi::OsString> = call
+        .without_sub()
+        .into_iter()
+        .take_while(|t| t != "--")
+        .map(Into::into)
+        .collect();
+    let flag = format!("--{name}");
+    let parsed = parse_args_repeating(&tokens, &[flag.as_str()])
+        .map_err(|e| refused("bad-args", e.to_string()))?;
+    list_in(&parsed, name)
+}
+
+fn list_in(
+    parsed: &fgos_host_runtime::cli_args::ParsedArgs,
+    name: &str,
+) -> Result<Vec<String>, CategorisedRefusal> {
     use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
     let words = |text: &str| {
         text.split(',')
@@ -418,7 +441,7 @@ fn list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    match call.flags().flag(name) {
+    match parsed.flag(name) {
         None => Ok(Vec::new()),
         Some(FlagValue::One(FlagScalar::Str(text))) => Ok(words(text)),
         Some(FlagValue::Many(items)) => Ok(items
@@ -692,7 +715,10 @@ impl HostPortfolio {
                 continue;
             };
             match portfolio::read_plan(dir, &text) {
-                Ok(plan) => plans.push(plan),
+                Ok(mut plan) => {
+                    self.attach_parked_at(&driver, &repo, &tip, &mut plan);
+                    plans.push(plan);
+                }
                 Err(why) => refused.push(json!({
                     "dir": dir, "code": why.code(), "detail": why.to_string(),
                     "needsJudgement": portfolio::refused_ready_plan(&text)
@@ -701,6 +727,37 @@ impl HostPortfolio {
         }
         portfolio::order(&mut plans);
         Ok((plans, refused))
+    }
+
+    /// Reads each `parked` phase's file at the same trunk tip and records why and by whom it is lifted.
+    /// An unreadable phase file leaves that phase's park line empty; it never hides the plan.
+    fn attach_parked_at(&self, driver: &GitDriver, repo: &RepoHandle, tip: &Oid, plan: &mut Plan) {
+        let wanted: Vec<String> = plan
+            .phases
+            .iter()
+            .filter(|p| p.status == "parked")
+            .filter_map(|p| p.file.as_ref())
+            .map(|f| format!("plans/{}/{f}", plan.dir))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let paths: Vec<Vec<u8>> = wanted.iter().map(|p| p.clone().into_bytes()).collect();
+        let Ok(reads) = driver.read_paths_at(repo, tip, &paths, 256 * 1024) else {
+            return;
+        };
+        let mut texts: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for (path, read) in wanted.into_iter().zip(reads) {
+            if let PathValue::Blob(bytes) = read.value {
+                if let Ok(text) = String::from_utf8(bytes) {
+                    texts.insert(path, text);
+                }
+            }
+        }
+        let dir = plan.dir.clone();
+        portfolio::attach_parked(plan, &|file| {
+            texts.get(&format!("plans/{dir}/{file}")).cloned()
+        });
     }
 
     fn done(plans: &[Plan]) -> Vec<String> {
@@ -863,62 +920,107 @@ impl wake::Admission for HostAdmission {
             .map_err(|_| "land-root-unreadable".to_owned())?
             .ok_or("land-root-not-a-repository")?;
         let path = format!("plans/{}/plan.md", plan.dir);
-        let publisher = super::session_write_publish::publisher();
         let actor = writer();
-        (publisher.catch_up)(&main, &actor).map_err(|e| match e {
-            fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
-                "write-branch-ahead".to_owned()
+        // The helper's catch-up holds the merge slot first and waits 30 s: a confined supervisor reaches
+        // `supervisor wake` through the head-request forwarder, which kills the child after 60 s (VERB_TIMEOUT in
+        // packages/run-supervisor/rust/src/head_request.rs); a longer catch-up could be killed mid-publish and
+        // leave plan.md uncommitted. A refusal never starts a session; the helper undoes only our own bytes.
+        super::session_write_publish::publish_edit(
+            &main,
+            &path,
+            "keeper",
+            &actor,
+            ADMISSION_WAIT_MS,
+            |original| {
+                if portfolio::read_plan(&plan.dir, original).map_err(|e| e.code())? != *plan {
+                    return Err("admission-plan-stale".to_owned());
+                }
+                let (driver, repo) = GitDriver::open_at(&main)
+                    .map_err(|_| "land-git-unavailable")?
+                    .ok_or("land-root-not-a-repository")?;
+                let base = trunk_tip(&driver, &repo)?;
+                let machine = machine_id()?;
+                portfolio::admitted_text(original, role, base.as_str(), &machine).map(Some)
+            },
+        )
+        .map(|_| ())
+    }
+}
+
+/// Lock-wait budget of a plan admission's publish (a confined supervisor's request is killed after 60 s).
+const ADMISSION_WAIT_MS: u64 = 30_000;
+/// Lock-wait budget of a planner claim. `session start planner` runs through the head request socket, killed after
+/// 60 s (VERB_TIMEOUT in packages/run-supervisor/rust/src/head_request.rs), and the launch after the claim waits up
+/// to 45 s; the claim's merge-slot and checkout waits (at most four of them, one per git step) must fit the rest, so
+/// a busy slot ends in an ordinary refusal with the bytes restored, never a killed child.
+const CLAIM_WAIT_MS: u64 = 3_000;
+
+/// `fgos internal claim-planner --discussion <dir> --planner <head name> --json`: writes `planner` and `host`
+/// into the settled discussion's frontmatter on origin before the planner head is placed. Prints one JSON line:
+/// `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A claim that lost the race to another
+/// machine answers `held-other-machine:<host>` from what the catch-up read.
+pub fn claim_planner(args: &[String]) -> i32 {
+    let say = |value: Value, code: i32| {
+        println!("{value}");
+        code
+    };
+    let refuse = |code: &str| say(json!({ "code": code }), 1);
+    let (mut dir, mut planner) = (None, None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--discussion" => dir = it.next().cloned(),
+            "--planner" => planner = it.next().cloned(),
+            "--json" => {}
+            _ => return refuse("claim-usage"),
+        }
+    }
+    let (Some(dir), Some(planner)) = (dir, planner) else {
+        return refuse("claim-usage");
+    };
+    if dir.is_empty() || dir.contains(['/', '\\']) || dir.starts_with('.') || planner.is_empty() {
+        return refuse("claim-usage");
+    }
+    let main = match std::env::current_dir()
+        .map_err(|_| "land-root-unreadable")
+        .and_then(|cwd| fgos_git::main_checkout_root(&cwd).map_err(|_| "land-root-unreadable"))
+    {
+        Ok(Some(main)) => main,
+        Ok(None) => return refuse("land-root-not-a-repository"),
+        Err(code) => return refuse(code),
+    };
+    let machine = match machine_id() {
+        Ok(machine) => machine,
+        Err(code) => return refuse(&code),
+    };
+    let path = format!("plans/discussions/{dir}/DISCUSSION.md");
+    let actor = writer();
+    let outcome = super::session_write_publish::publish_edit(
+        &main,
+        &path,
+        "planner",
+        &actor,
+        CLAIM_WAIT_MS,
+        |original| match portfolio::planner_claim(original, &planner, &machine) {
+            portfolio::PlannerClaim::Claim => {
+                portfolio::claimed_discussion_text(original, &planner, &machine).map(Some)
             }
-            fgos_run_supervisor::route::CatchUpRefusal::Busy { code, .. } => code,
-            fgos_run_supervisor::route::CatchUpRefusal::Refused(why) => why.code,
-        })?;
-        if !(publisher.path_clean)(&main, &path).map_err(|e| e.code)? {
-            return Err("admission-path-dirty".to_owned());
-        }
-        // A git tree may name symlinks; never follow one into a different directory at write time.
-        for part in [
-            main.join("plans"),
-            main.join("plans").join(&plan.dir),
-            main.join(&path),
-        ] {
-            if std::fs::symlink_metadata(part)
-                .map_err(|_| "admission-path-unreadable")?
-                .file_type()
-                .is_symlink()
-            {
-                return Err("admission-path-symlink".to_owned());
+            portfolio::PlannerClaim::Ours => Ok(None),
+            portfolio::PlannerClaim::Refused(code) => Err(code),
+        },
+    );
+    match outcome {
+        Ok(true) => say(json!({ "claim": "claimed" }), 0),
+        Ok(false) => say(json!({ "claim": "ours" }), 0),
+        Err(code) => {
+            // A lost race left the winner's bytes in this checkout: name the winner, not the push failure.
+            let seen = std::fs::read_to_string(main.join(&path))
+                .map(|text| portfolio::planner_claim(&text, &planner, &machine));
+            match seen {
+                Ok(portfolio::PlannerClaim::Refused(held)) => refuse(&held),
+                _ => refuse(&code),
             }
         }
-        let file = main.join(&path);
-        let original = std::fs::read_to_string(&file).map_err(|_| "admission-path-unreadable")?;
-        if portfolio::read_plan(&plan.dir, &original).map_err(|e| e.code())? != *plan {
-            return Err("admission-plan-stale".to_owned());
-        }
-        let (driver, repo) = GitDriver::open_at(&main)
-            .map_err(|_| "land-git-unavailable")?
-            .ok_or("land-root-not-a-repository")?;
-        let base = trunk_tip(&driver, &repo)?;
-        let machine = machine_id()?;
-        let edited = portfolio::admitted_text(&original, role, base.as_str(), &machine)?;
-        let dir = file.parent().ok_or("admission-path-unreadable")?;
-        fgos_durable_file::replace_durably(dir, "plan.md", edited.as_bytes())
-            .map_err(|_| "admission-write-failed")?;
-        // This publisher composes Supervision's existing paths land (catch-up, gate, commit, push).
-        // A refusal never starts a session; undo only our still-uncommitted bytes on the normal path.
-        if let Err(why) = (publisher.publish)(&main, &path, "keeper", &actor) {
-            if (publisher.path_clean)(&main, &path).is_ok_and(|clean| !clean)
-                && std::fs::read_to_string(&file).is_ok_and(|text| text == edited)
-            {
-                fgos_durable_file::replace_durably(dir, "plan.md", original.as_bytes())
-                    .map_err(|_| format!("{}:admission-restore-failed", why.code))?;
-            }
-            // A push that lost the race to another machine's claim leaves this trunk behind origin: pull it now,
-            // so this checkout reads the winner's claim instead of a stale `ready`. Best effort; the next
-            // wake's catch-up retries a failure.
-            let _ = (publisher.catch_up)(&main, &actor);
-            return Err(why.code);
-        }
-        Ok(())
     }
 }
 
@@ -1009,10 +1111,7 @@ fn head_activity(
     if let Some(running) = lineage_tickets(root, lineage) {
         return running;
     }
-    let file = root
-        .join(".fgos/runtime/session-rotation")
-        .join(lineage)
-        .join("placement.json");
+    let file = placement_file(root, lineage);
     let Some(value) = std::fs::read(file)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -1091,10 +1190,7 @@ fn short_role_activity(
     let run_dir = lineage
         .as_deref()
         .and_then(|l| {
-            let file = root
-                .join(".fgos/runtime/session-rotation")
-                .join(l)
-                .join("placement.json");
+            let file = placement_file(root, l);
             let value = serde_json::from_slice::<Value>(&std::fs::read(file).ok()?).ok()?;
             value["runDir"].as_str().map(PathBuf::from)
         })
@@ -1116,8 +1212,77 @@ impl wake::StopSession for HostStop {
     }
 
     fn stop(&self, persona: &str, name: &str) -> Result<(), String> {
+        self.run_stop(&stop_argv(persona, name))?;
+        let role = if is_short_role(name) {
+            name.to_owned()
+        } else {
+            format!("head:{persona}-{name}")
+        };
+        forget_idle(&self.root, &role);
+        Ok(())
+    }
+}
+
+/// The argv of `session stop` that retires a head with reason `sleep`. The stop door takes the plan as a
+/// repo-relative path, while a record names the plan by its directory name.
+fn sleep_argv<'a>(
+    persona: &'a str,
+    name: &'a str,
+    wake_at: &'a str,
+    plan_dir: Option<&str>,
+) -> Vec<String> {
+    let mut argv: Vec<String> = [
+        "session",
+        "stop",
+        persona,
+        "--name",
+        name,
+        "--reason",
+        "sleep",
+        "--wake-at",
+        wake_at,
+    ]
+    .map(str::to_owned)
+    .into();
+    if let Some(dir) = plan_dir {
+        argv.extend(["--plan".to_owned(), format!("plans/{dir}")]);
+    }
+    argv.push("--json".to_owned());
+    argv
+}
+
+/// Drop a head's idle-since entry once it ends, so a successor never inherits the old idle timestamp.
+fn forget_idle(root: &Path, role: &str) {
+    let dir = state_dir(root, "keeper");
+    let Some(mut since) =
+        read_json(&dir.join("idle-since.json")).and_then(|v| v.as_object().cloned())
+    else {
+        return;
+    };
+    if since.remove(role).is_some() {
+        let _ = write_json(&dir, "idle-since.json", &Value::Object(since));
+    }
+}
+
+impl HostStop {
+    /// Retire a head with reason `sleep`; `plan` is the plan its records name. Phase 16's stop writes
+    /// the sleep fields and the handoff, so nothing is written from here.
+    fn sleep(
+        &self,
+        persona: &str,
+        name: &str,
+        wake_at: &str,
+        plan: Option<&str>,
+    ) -> Result<(), String> {
+        let argv = sleep_argv(persona, name, wake_at, plan);
+        self.run_stop(&argv.iter().map(String::as_str).collect::<Vec<_>>())?;
+        forget_idle(&self.root, &format!("head:{persona}-{name}"));
+        Ok(())
+    }
+
+    fn run_stop(&self, argv: &[&str]) -> Result<(), String> {
         let out = Command::new(host_binary())
-            .args(stop_argv(persona, name))
+            .args(argv)
             .current_dir(&self.root)
             .stdin(Stdio::null())
             .output()
@@ -1205,6 +1370,397 @@ impl supervisor::OpenQuestions for StoreOpenQuestions {
             .questions()
             .any(|q| q.state == State::Open && q.asked.origin.value == reference)
     }
+}
+
+/// The secretary's head role: the one conversation head whose owner input the keeper watches.
+const SECRETARY_ROLE: &str = "head:secretary-miu";
+
+/// Whether an open owner question was asked after the secretary last started (a start is the only
+/// moment she rereads the question store). Read through the question store's own door; an
+/// unreadable store is a failed source, never "nothing waiting". Mail to her is not a fact here:
+/// `mailbox send --wake` already reaches her, and the mailbox has no by-role unread read.
+struct StoreOwnerInput {
+    root: PathBuf,
+}
+
+impl sources::OwnerInput for StoreOwnerInput {
+    fn unseen(&self) -> Result<Option<String>, sources::SourceError> {
+        use fgos_questions::store::{fold, LogOpener, State};
+        let failed = |e: String| sources::SourceError(format!("questions-unreadable: {e}"));
+        let (persona, name) = head_target(SECRETARY_ROLE).unwrap_or_default();
+        // A project that never ran a secretary has none to start or wake.
+        let Some(placement) = read_json(&placement_file(&self.root, &format!("{persona}-{name}")))
+        else {
+            return Ok(None);
+        };
+        let started = placement["startedAt"]
+            .as_str()
+            .and_then(fgos_identity::text::iso_utc_secs)
+            .unwrap_or(0);
+        let Some(log) = super::questions::HostLogOpener::reader()
+            .open(&self.root)
+            .map_err(|e| failed(e.code.to_string()))?
+        else {
+            return Ok(None);
+        };
+        let events = log.read().map_err(|e| failed(e.code.to_string()))?;
+        // The newest unseen question names the decision: a later one is a new reason to wake her.
+        Ok(fold(&events)
+            .questions()
+            .filter(|q| {
+                q.state == State::Open
+                    && !q
+                        .asked
+                        .asker
+                        .head_roles()
+                        .any(|role| role.starts_with("head:secretary"))
+                    && fgos_identity::text::iso_utc_secs(&q.asked.asked_at)
+                        .is_none_or(|asked| asked >= started)
+            })
+            .max_by_key(|q| {
+                (
+                    fgos_identity::text::iso_utc_secs(&q.asked.asked_at),
+                    q.asked.id.clone(),
+                )
+            })
+            .map(|q| q.asked.id.clone()))
+    }
+}
+
+/// The keeper's sleep rule over real heads: pane and ticket activity through `HostStop`, idle time
+/// from the first tick that saw the head idle (a head seen busy forgets it), the stop door for the
+/// retire.
+struct KeeperSleepers {
+    root: PathBuf,
+}
+
+impl KeeperSleepers {
+    fn idle_file(&self) -> PathBuf {
+        state_dir(&self.root, "keeper").join("idle-since.json")
+    }
+}
+
+impl keeper::Sleepers for KeeperSleepers {
+    fn activity(&self, role: &str) -> wake::Activity {
+        use wake::StopSession;
+        let Some((persona, name)) = head_target(role) else {
+            return wake::Activity::Unknown;
+        };
+        let seen = HostStop {
+            root: self.root.clone(),
+        }
+        .activity(persona, name);
+        let mut since = read_json(&self.idle_file())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let changed = if seen == wake::Activity::Idle {
+            !since.contains_key(role) && {
+                since.insert(role.to_owned(), json!(now_secs()));
+                true
+            }
+        } else {
+            since.remove(role).is_some()
+        };
+        if changed {
+            let _ = write_json(
+                &state_dir(&self.root, "keeper"),
+                "idle-since.json",
+                &Value::Object(since),
+            );
+        }
+        seen
+    }
+
+    fn idle_secs(&self, role: &str, now: i64) -> Option<i64> {
+        read_json(&self.idle_file())?[role]
+            .as_i64()
+            .map(|since| now - since)
+    }
+
+    fn sleep(&self, order: &keeper::SleepOrder) -> Result<(), String> {
+        let (persona, name) = head_target(&order.role).ok_or("keeper-sleep-role-unknown")?;
+        let plan = order
+            .records
+            .iter()
+            .find(|(_, step)| step == "lead")
+            .map(|(item, _)| item.as_str());
+        HostStop {
+            root: self.root.clone(),
+        }
+        .sleep(persona, name, &order.wake_at, plan)
+    }
+}
+
+/// Retire the live heads whose records all wait and whose panes are idle. Never blocks the wake: a
+/// config that cannot be read, or a stop that fails, leaves the head for the next run.
+fn sleep_idle_heads(
+    root: &Path,
+    records: &[keeper::Input],
+    sleepers: &KeeperSleepers,
+) -> BTreeSet<String> {
+    let Ok(limit) = required_capacity(root, "watcher.conversationSleepMaxSec") else {
+        return BTreeSet::new();
+    };
+    let settings = keeper::SleepSettings {
+        conversation_max_sec: i64::try_from(limit).unwrap_or(i64::MAX),
+        conversation_personas: config_strings(root, "watcher.conversationPersonas"),
+    };
+    keeper::run_sleeps(records, now_secs(), &settings, sleepers)
+        .into_iter()
+        .map(|(order, _)| order.role)
+        .collect()
+}
+
+/// The placement record file of a head lineage (`<persona>-<name>`): where it was placed, the activation it
+/// started on and its run directory. The one place this path is spelled.
+fn placement_file(root: &Path, lineage: &str) -> PathBuf {
+    root.join(".fgos/runtime/session-rotation")
+        .join(lineage)
+        .join("placement.json")
+}
+
+/// A head's placement record, read by its role.
+fn head_placement(root: &Path, role: &str) -> Option<Value> {
+    let (persona, name) = head_target(role)?;
+    read_json(&placement_file(root, &format!("{persona}-{name}")))
+}
+
+/// The keeper's release rule over real heads: the activation the project runs now, the one a head recorded at
+/// start, the ledger of orders already given, and the existing `session rotate` door with reason `release`.
+struct KeeperReleases {
+    root: PathBuf,
+}
+
+impl KeeperReleases {
+    fn ledger_file(&self) -> PathBuf {
+        state_dir(&self.root, "keeper").join("release-orders.json")
+    }
+}
+
+impl keeper::Releases for KeeperReleases {
+    fn active(&self) -> Option<String> {
+        let activation = fgos_host_runtime::activation::ready_activation(&self.root)?;
+        activation["activationId"]
+            .as_str()
+            .map(str::to_owned)
+            .filter(|id| !id.is_empty())
+    }
+
+    fn started_on(&self, role: &str) -> Option<String> {
+        head_placement(&self.root, role)?["activationId"]
+            .as_str()
+            .map(str::to_owned)
+    }
+
+    fn ordered(&self, role: &str) -> Option<String> {
+        read_json(&self.ledger_file())?[role]
+            .as_str()
+            .map(str::to_owned)
+    }
+
+    fn rotate(&self, order: &keeper::ReleaseOrder) -> Result<(), String> {
+        let (persona, name) = head_target(&order.role).ok_or("keeper-release-role-unknown")?;
+        let ledger_of = |ordered: Option<&str>| -> Result<(), String> {
+            let mut ledger = read_json(&self.ledger_file())
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            match ordered {
+                Some(activation) => ledger.insert(order.role.clone(), json!(activation)),
+                None => ledger.remove(&order.role),
+            };
+            write_json(
+                &state_dir(&self.root, "keeper"),
+                "release-orders.json",
+                &Value::Object(ledger),
+            )
+        };
+        let before = keeper::Releases::ordered(self, &order.role);
+        ledger_of(Some(&order.activation))?;
+        let output = Command::new(host_binary())
+            .args(release_rotate_args(persona, name))
+            .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("session-rotate-unavailable: {e}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if stderr.contains("rotation-in-progress") || stdout.contains("rotation-in-progress") {
+            // No release rotation ran: the head is not ordered onto this activation, so the next tick asks again.
+            ledger_of(before.as_deref())?;
+            return Ok(());
+        }
+        Err(format!(
+            "session-rotate-exit-{}: {}",
+            output.status.code().unwrap_or(-1),
+            stderr.trim()
+        ))
+    }
+}
+
+/// The argv of the rotation the keeper orders for a head on an old release.
+fn release_rotate_args<'a>(persona: &'a str, name: &'a str) -> [&'a str; 8] {
+    [
+        "session", "rotate", persona, "--name", name, "--reason", "release", "--json",
+    ]
+}
+
+/// The keeper's login rule over real heads: a head's lease is the selection record in its run directory, and
+/// the refresh is `refresh_ahead`, which also pushes the store's login into every live home of the account.
+struct KeeperLogins {
+    root: PathBuf,
+    /// Account key to the lease facts `refresh_ahead` needs.
+    leases: RefCell<BTreeMap<String, Lease>>,
+}
+
+/// One account's lease facts from a head's selection record.
+#[derive(Clone)]
+struct Lease {
+    provider: String,
+    account_id: String,
+    source: Value,
+    /// The runtime directory the selection recorded for credential write-back; `None` takes the default.
+    runtime_dir: Option<PathBuf>,
+}
+
+/// How long the keeper waits for an account lock: a busy account is skipped and retried next tick.
+const KEEPER_LOGIN_LOCK_WAIT_MS: u64 = 2_000;
+
+impl keeper::Logins for KeeperLogins {
+    fn account_of(&self, role: &str) -> Option<String> {
+        let placement = head_placement(&self.root, role)?;
+        let run_dir = Path::new(placement["runDir"].as_str()?);
+        let selection = read_json(&run_dir.join("provider-capacity-selection.json"))?;
+        if selection["status"] != "selected" {
+            return None;
+        }
+        let provider = selection["provider"].as_str()?;
+        let account = selection["accountId"].as_str()?;
+        let source = selection["credentialSource"].clone();
+        if !source.is_object() {
+            return None;
+        }
+        let key = format!("{provider}/{account}");
+        let runtime_dir = selection
+            .pointer("/credentialWriteBack/runtimeDir")
+            .and_then(Value::as_str)
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from);
+        self.leases.borrow_mut().insert(
+            key.clone(),
+            Lease {
+                provider: provider.into(),
+                account_id: account.into(),
+                source,
+                runtime_dir,
+            },
+        );
+        Some(key)
+    }
+
+    fn refresh(&self, account: &str) -> Result<(), String> {
+        let lease = self
+            .leases
+            .borrow()
+            .get(account)
+            .cloned()
+            .ok_or("keeper-login-account-unknown")?;
+        let runtime_dir = lease
+            .runtime_dir
+            .or_else(fgos_execution_engine::accounts::host::default_runtime_dir)
+            .ok_or("keeper-login-runtime-dir-unknown")?;
+        let outcome = super::unit_run_host::execution::refresh_login(
+            &lease.provider,
+            &lease.account_id,
+            &lease.source,
+            &runtime_dir,
+            super::unit_run_host::execution::RefreshWindow {
+                seat_timeout_ms: None,
+                lock_wait_ms: Some(KEEPER_LOGIN_LOCK_WAIT_MS),
+            },
+        );
+        match outcome.status {
+            "renewed" | "skipped" | "fresh" => Ok(()),
+            status => Err(format!("{status}: {}", outcome.reason)),
+        }
+    }
+}
+
+/// The keeper's rules over live heads, after its wake: sleep the idle ones, rotate those on an old release
+/// (never one just put to sleep), and keep each live head's account login fresh. None blocks the wake.
+fn tend_heads(root: &Path, records: &[keeper::Input], raise: &dyn keeper::Raise) {
+    let sleepers = KeeperSleepers {
+        root: root.to_path_buf(),
+    };
+    let slept = sleep_idle_heads(root, records, &sleepers);
+    let heads = running_heads(root, records);
+    for (order, result) in keeper::run_release_rotations(
+        &heads,
+        &slept,
+        &sleepers,
+        &KeeperReleases {
+            root: root.to_path_buf(),
+        },
+    ) {
+        if let Err(code) = result {
+            raise_tending_failure(raise, "release-rotation", &order.role, &code);
+        }
+    }
+    for (account, result) in keeper::refresh_logins(
+        &heads,
+        &KeeperLogins {
+            root: root.to_path_buf(),
+            leases: RefCell::new(BTreeMap::new()),
+        },
+    ) {
+        if let Err(code) = result {
+            raise_tending_failure(raise, "login-refresh", &account, &code);
+        }
+    }
+}
+
+/// Every running head of this project: those Identity lists as holding a `head:` role here (the source
+/// `session list` reads), and those an open keeper record names. A head Identity cannot judge is left out;
+/// an unreadable directory falls back to the records alone.
+fn running_heads(root: &Path, records: &[keeper::Input]) -> BTreeSet<String> {
+    let mut heads = keeper::record_heads(records);
+    let (state, _) = fgos_holder_lock::state_root();
+    let ours = fgos_identity::project_info(&state, root).ok().map(|i| i.id);
+    if let (Some(ours), Ok(sessions)) = (ours, role_holders()) {
+        for session in sessions {
+            if session.project_id.as_deref() != Some(ours.as_str())
+                || !matches!(session.liveness, fgos_identity::Liveness::Alive)
+            {
+                continue;
+            }
+            heads.extend(
+                session
+                    .roles
+                    .into_iter()
+                    .filter(|role| keeper::head_persona(role).is_some()),
+            );
+        }
+    }
+    heads
+}
+
+/// One event per failed tending step, through the keeper's raise port. The id carries the rule, the subject and
+/// the failure code, so a failure that repeats every tick raises once; `code` holds a status or exit text, never
+/// a token.
+fn raise_tending_failure(raise: &dyn keeper::Raise, rule: &str, subject: &str, code: &str) {
+    let decision = keeper::Decision {
+        item: subject.to_owned(),
+        step: rule.to_owned(),
+        action: keeper::Action::Raise {
+            event: "needs-judgement".into(),
+            id: format!("tend:{rule}:{code}"),
+        },
+        reason: format!("{rule} failed: {code}"),
+    };
+    // A failed raise leaves the failure for the next tick's attempt; the wake never stops on it.
+    let _ = raise.raise(&decision, now_secs());
 }
 
 fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
@@ -1725,8 +2281,9 @@ fn run_wake(
             root: root.to_path_buf(),
             history: &history,
             started,
+            read: RefCell::new(Vec::new()),
         };
-        wake::wake(
+        let outcome = wake::wake(
             &wake::ScheduledPorts {
                 admission: ports,
                 keeper: keeper::Ports {
@@ -1738,7 +2295,9 @@ fn run_wake(
             },
             &wake_settings(root),
             wake::Trigger { trigger, subject },
-        )
+        );
+        tend_heads(root, &snapshot.read.borrow(), &queue);
+        outcome
     })
 }
 
@@ -1963,11 +2522,7 @@ impl sources::Heads for KeeperPlayers<'_> {
                 let Some((persona, name)) = head_target(role) else {
                     return keeper::ActorState::Unknown;
                 };
-                let file = self
-                    .root
-                    .join(".fgos/runtime/session-rotation")
-                    .join(format!("{persona}-{name}"))
-                    .join("placement.json");
+                let file = placement_file(&self.root, &format!("{persona}-{name}"));
                 match std::fs::read(&file) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         keeper::ActorState::NotLive
@@ -1993,14 +2548,7 @@ impl sources::Heads for KeeperPlayers<'_> {
         }
     }
     fn sleep_until(&self, role: &str) -> Option<String> {
-        let (persona, name) = head_target(role)?;
-        let p = read_json(
-            &self
-                .root
-                .join(".fgos/runtime/session-rotation")
-                .join(format!("{persona}-{name}"))
-                .join("placement.json"),
-        )?;
+        let p = head_placement(&self.root, role)?;
         (p["retiredReason"] == "sleep")
             .then(|| p["wakeAt"].as_str().map(str::to_owned))
             .flatten()
@@ -2302,6 +2850,8 @@ struct KeeperSnapshot<'a> {
     root: PathBuf,
     history: &'a KeeperHistory,
     started: &'a RefCell<BTreeSet<String>>,
+    /// The records of the last read, for the sleep rule that runs after the keeper's decisions.
+    read: RefCell<Vec<keeper::Input>>,
 }
 impl keeper::Snapshot for KeeperSnapshot<'_> {
     fn read(&self) -> Result<(Vec<keeper::Input>, keeper::Caps), String> {
@@ -2368,6 +2918,43 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
         } else {
             Err(sources::SourceError("not-configured".into()))
         };
+        let owner_input = StoreOwnerInput {
+            root: self.root.clone(),
+        };
+        let questions = sources::Questions {
+            role: SECRETARY_ROLE,
+            input: &owner_input,
+        };
+        // The trunk's settled discussions, read through the Git door each tick; unreadable is not empty.
+        let settled = if names.iter().any(|n| n == "discussions") {
+            (|| {
+                let handle = wake::Project::project(&HostProject {
+                    root: self.root.clone(),
+                })
+                .map(|p| p.handle)
+                .ok_or_else(|| sources::SourceError("project-unknown".into()))?;
+                let history = fgos_supervision::discussion_source::GitDiscussionHistory::open(
+                    &self.root, None,
+                )
+                .map_err(sources::SourceError)?
+                .ok_or_else(|| sources::SourceError("not-a-repository".into()))?;
+                let settled = fgos_supervision::discussion_source::DiscussionSource::new(history)
+                    .settled()
+                    .map_err(sources::SourceError)?;
+                Ok((handle, settled))
+            })()
+        } else {
+            Err(sources::SourceError("not-configured".into()))
+        };
+        let discussions = match (&settled, plans.as_ref()) {
+            (Ok((handle, settled)), Ok(plans)) => Ok(sources::Discussions {
+                settled,
+                plans,
+                project_handle: handle,
+            }),
+            (Err(e), _) => Err(e.clone()),
+            (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
+        };
         let registered = names
             .iter()
             .map(|name| {
@@ -2378,6 +2965,11 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
                         .map(|s| s as &dyn sources::Source)
                         .ok_or_else(|| sources::SourceError("plans-unavailable".into())),
                     "workflow-cases" => cases
+                        .as_ref()
+                        .map(|s| s as &dyn sources::Source)
+                        .map_err(Clone::clone),
+                    "questions" => Ok(&questions as &dyn sources::Source),
+                    "discussions" => discussions
                         .as_ref()
                         .map(|s| s as &dyn sources::Source)
                         .map_err(Clone::clone),
@@ -2392,7 +2984,8 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
         let remaining = capacity
             .free_lanes
             .saturating_sub(self.started.borrow().len());
-        let result = sources::collect_records(&registered, &players, remaining)?;
+        let result = sources::collect_records(&registered, &players, remaining, now_secs())?;
+        *self.read.borrow_mut() = result.inputs.clone();
         for decision in
             sources::source_status_decisions(&names, &result.unavailable, &past.decisions)
         {
@@ -2732,7 +3325,37 @@ fn run_tick(
         lock: &lock,
         queue: &queue,
     };
-    Ok(watcher::tick(&ports, &watcher_settings(root)))
+    let report = watcher::tick(&ports, &watcher_settings(root));
+    if tick_needs_tending(&report) {
+        tend_on_tick(root, &queue);
+    }
+    Ok(report)
+}
+
+/// A full tick that did not wake tends the heads itself: a wake already tends them once, and a tick that
+/// was idle or lost the watcher lock did no full pass. Without this a quiet project never rotates a head
+/// onto the active release or refreshes a login, because nothing wakes the supervisor there.
+fn tick_needs_tending(report: &watcher::TickReport) -> bool {
+    report.mode == watcher::Mode::Active
+        && report.wakes == 0
+        && report.outcome != watcher::Outcome::SkippedBusy
+}
+
+/// Reads the keeper's records, then runs the tending rules over them. An unreadable snapshot tends nothing.
+fn tend_on_tick(root: &Path, queue: &Queue) {
+    let history = KeeperHistory {
+        root: root.to_path_buf(),
+    };
+    let started = RefCell::new(BTreeSet::new());
+    let snapshot = KeeperSnapshot {
+        root: root.to_path_buf(),
+        history: &history,
+        started: &started,
+        read: RefCell::new(Vec::new()),
+    };
+    if keeper::Snapshot::read(&snapshot).is_ok() {
+        tend_heads(root, &snapshot.read.borrow(), queue);
+    }
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -2777,7 +3400,29 @@ fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
     }
 }
 
-fn run_land(root: &Path, command: &LandCommand) -> Result<Value, CategorisedRefusal> {
+/// Runs gate commands as `ShellRunner` does and answers the land door's writer-liveness question with
+/// Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
+/// its agent head and CLI process are judged gone.
+struct IdentityProvenRunner<'a> {
+    state: &'a Path,
+}
+
+impl fgos_supervision::land::CommandRunner for IdentityProvenRunner<'_> {
+    fn run(&self, cwd: &Path, command: &str, output: &std::fs::File) -> std::io::Result<bool> {
+        ShellRunner.run(cwd, command, output)
+    }
+    fn writer_is_dead(&self, writer: &str) -> bool {
+        super::git_incidents::writer_is_dead(self.state)(writer)
+    }
+}
+
+/// `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that holds an
+/// uncommitted edit in the main checkout must not sit on a held slot while that edit waits.
+fn run_land(
+    root: &Path,
+    command: &LandCommand,
+    slot_wait_ms: u64,
+) -> Result<Value, CategorisedRefusal> {
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
         .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
@@ -2819,15 +3464,17 @@ fn run_land(root: &Path, command: &LandCommand) -> Result<Value, CategorisedRefu
             .map(|_| ())
             .map_err(|refusal| worktree_removal_refusal_code(&refusal))
     };
+    let runner = IdentityProvenRunner { state: &state };
     let ports = LandPorts {
         git: &driver,
         repo: &repo,
         remote: &grant,
         writer: &writer,
         operation_id: &next,
-        runner: &ShellRunner,
+        runner: &runner,
         log_dir: &log_dir,
         wait_ms: 30_000,
+        slot_wait_ms,
         backlog_index: Some(BacklogPort {
             classify: &super::portfolio::classify_backlog_ref,
             index: &index,
@@ -2850,6 +3497,12 @@ fn run_land(root: &Path, command: &LandCommand) -> Result<Value, CategorisedRefu
     if let Some(err) = &landed.worktree_list_error {
         outcome_json["worktreeListError"] = json!(err);
     }
+    if let Some(warning) = &landed.push_record_warning {
+        outcome_json["pushRecordWarning"] = json!(warning);
+    }
+    if let Some(note) = &landed.retained_note {
+        outcome_json["retainedNote"] = json!(note);
+    }
     Ok(outcome_json)
 }
 
@@ -2861,7 +3514,14 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
 
     let publisher = super::session_write_publish::publisher();
     let actor = writer();
-    (publisher.catch_up)(&main, &actor).map_err(|e| match e {
+    // The merge slot is the first lock a catch-up takes, so a widen held by another land can wait to the
+    // ceiling with nothing else held; the route-owned ticket does not retry it.
+    super::session_write_publish::catch_up_main_within(
+        &main,
+        &actor,
+        fgos_holder_lock::BUSY_CEILING_MS,
+    )
+    .map_err(|e| match e {
         fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(_) => {
             refused("write-branch-ahead", "branch is ahead")
         }
@@ -2943,8 +3603,9 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
             message,
             ..LandCommand::default()
         };
-        // Keep run_land publishing route because publish hardcodes its commit message.
-        match run_land(&main, &land_cmd) {
+        // Keep run_land publishing route because publish hardcodes its commit message. The slot wait stays at the
+        // pre-ticket 30 s: the plan edit above is uncommitted, so it must not wait to the ceiling in the main checkout.
+        match run_land(&main, &land_cmd, 30_000) {
             Ok(data) => {
                 // Refresh the trunk reader's remote-tracking ref; a refresh failure cannot undo the landed commit.
                 let _ = (publisher.catch_up)(&main, &actor);
@@ -3054,7 +3715,16 @@ fn raise_event(
     )
     .map_err(queue_refusal)?;
     let id = event.id.clone();
-    let raised = open_queue(root)?.raise(event).map_err(queue_refusal)?;
+    // The door raises one event, so the batch of one answers exactly once.
+    let Some(raised) = open_queue(root)?
+        .raise(vec![event])
+        .map_err(queue_refusal)?
+        .pop()
+    else {
+        return Err(CategorisedRefusal::unexpected(
+            "queue-raise-answered-nothing",
+        ));
+    };
     let outcome = match raised {
         Raised::New => "raised",
         Raised::Duplicate => "duplicate",
@@ -3247,13 +3917,28 @@ fn type_into_session(
     let cli = fgos_mailbox_core::Cli::new(&session.cli)
         .ok()
         .filter(|cli| !cli.as_str().is_empty());
-    let version = cli.as_ref().and_then(|cli| {
-        let cli_session = session.ids.as_ref()?.cli_session.as_ref()?;
-        let head = json!({"pid": cli_session.pid, "startTime": cli_session.start_time});
-        let versions = super::mailbox_verbs::version_sources(MAX_VERSION_READ_BYTES);
-        fgos_mailbox::adapters::version::recipient_version(cli, &head.to_string(), &versions)
-    });
     let core = backend.core();
+    // The process to version is the one in the pane this verb types into, not the identity record's:
+    // a confined head's record carries no CLI pid.
+    let version = cli.as_ref().and_then(|cli| {
+        let foreground = core
+            .inspect_parts(
+                &pane,
+                fgos_terminal_control::core::Want {
+                    foreground: true,
+                    activity: false,
+                    detail: false,
+                },
+            )
+            .foreground?;
+        let tuple = fgos_process::facts::identity_of(fgos_process::ProcId(foreground.pid))?;
+        if tuple.start_time != foreground.start_time {
+            return None;
+        }
+        let head = tuple.to_record().to_json().to_string();
+        let versions = super::mailbox_verbs::version_sources(MAX_VERSION_READ_BYTES);
+        fgos_mailbox::adapters::version::recipient_version(cli, &head, &versions)
+    });
     let answer = PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text);
     record_coordination(root, payload_root, "type", subject, answer.cause());
     match answer {
@@ -3555,7 +4240,7 @@ pub fn answer(
             Ok(done(supervisor::done_json(), "done".to_owned()))
         }
         Verb::Land(command) => {
-            let data = run_land(root, command)?;
+            let data = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS)?;
             let text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             Ok(done(data, text))
         }
@@ -3642,6 +4327,60 @@ impl OperationProvider for SupervisionProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keepers_release_rotation_argv_only_uses_flags_session_rotate_declares() {
+        let manifest: Value = serde_json::from_str(include_str!(
+            "../../../../packages/host-runtime/contracts/command-manifest.json"
+        ))
+        .unwrap();
+        let rotate = manifest["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "session")
+            .unwrap()["subcommands"]["rotate"]["parameters"]["properties"]
+            .clone();
+        let argv = release_rotate_args("lead", "x");
+        assert_eq!(&argv[..3], ["session", "rotate", "lead"]);
+        for flag in argv.iter().filter_map(|a| a.strip_prefix("--")) {
+            assert!(
+                flag == "json" || rotate.get(flag).is_some(),
+                "session rotate does not declare --{flag}"
+            );
+        }
+        assert!(argv.windows(2).any(|w| w == ["--reason", "release"]));
+    }
+
+    #[test]
+    fn a_full_tick_without_a_wake_tends_the_heads_and_no_other_tick_does() {
+        use watcher::{Mode, Outcome};
+        let report = |mode, outcome, wakes| watcher::TickReport {
+            mode,
+            outcome,
+            interval: 60,
+            raised: 0,
+            duplicate: 0,
+            wakes,
+            notifies: 0,
+            errors: 0,
+            unmeasured: 0,
+            problems: Vec::new(),
+        };
+        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Noop, 0)));
+        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Error, 0)));
+        assert!(!tick_needs_tending(&report(
+            Mode::Active,
+            Outcome::WokeSupervisor,
+            1
+        )));
+        assert!(!tick_needs_tending(&report(Mode::Idle, Outcome::Noop, 0)));
+        assert!(!tick_needs_tending(&report(
+            Mode::Active,
+            Outcome::SkippedBusy,
+            0
+        )));
+    }
 
     fn scratch_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("fgos-stop-{tag}-{}", std::process::id()));
@@ -4003,6 +4742,7 @@ mod tests {
                 root: PathBuf::new(),
             },
             started: &started,
+            read: RefCell::new(Vec::new()),
         };
     }
 
@@ -4053,6 +4793,34 @@ mod tests {
             stop_argv("lead", "demo-x"),
             ["session", "stop", "lead", "--name", "demo-x", "--json"]
         );
+    }
+
+    #[test]
+    fn a_sleep_stop_names_the_plan_by_its_repo_relative_path() {
+        assert_eq!(
+            sleep_argv(
+                "lead",
+                "demo-x",
+                "2026-12-01T09:00:00Z",
+                Some("261129-0719-p")
+            ),
+            [
+                "session",
+                "stop",
+                "lead",
+                "--name",
+                "demo-x",
+                "--reason",
+                "sleep",
+                "--wake-at",
+                "2026-12-01T09:00:00Z",
+                "--plan",
+                "plans/261129-0719-p",
+                "--json"
+            ]
+        );
+        assert!(!sleep_argv("lead", "demo-x", "2026-12-01T09:00:00Z", None)
+            .contains(&"--plan".to_owned()));
     }
 
     #[test]
@@ -4168,5 +4936,51 @@ mod tests {
             "setting aside .env: No such file or directory (os error 2)",
         );
         assert_eq!(worktree_removal_refusal_code(&io_error), "unexpected");
+    }
+
+    // The host reader owns reading each parked phase file at the trunk tip; the verb's JSON depends on it.
+    #[test]
+    fn the_host_plan_reader_attaches_the_park_reason_and_lifter_of_a_parked_phase_from_the_trunk_tip(
+    ) {
+        let root = scratch_root("parked-reader");
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q"]);
+        let dir = root.join("plans/p-parked");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("plan.md"),
+            "---\ntitle: t\nstatus: running\npriority: P2\ncreated: 2026-11-01\nlead: head:lead-project-parked\nhost: m1\nfootprint:\n  - x/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | [a](phase-01.md) | - | `x/` | 1 | parked |\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("phase-01.md"),
+            "# Phase 1\n\nParked: waits on the owner;lifts: q-abc123\n\nbody\n",
+        )
+        .unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "plan"]);
+        let (plans, refusals) = HostPortfolio { root: root.clone() }
+            .read_with_refusals()
+            .unwrap();
+        assert!(refusals.is_empty(), "{refusals:?}");
+        let parked = plans[0].phases[0].parked.as_ref().expect("park line read");
+        assert_eq!(parked.reason, "waits on the owner");
+        assert_eq!(parked.lifts, "q-abc123");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

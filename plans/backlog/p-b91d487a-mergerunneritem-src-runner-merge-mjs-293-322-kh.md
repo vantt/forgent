@@ -1,8 +1,8 @@
 ---
 id: p-b91d487a
 title: "`mergeRunnerItem` (`src/runner/merge.mjs:293-322`) không có kiểm \"đã merge sẵn rồi\" trước khi thử `g"
-status: proposed
-priority: P2
+status: done
+priority: P3
 area: general
 created: 2026-07-28
 ---
@@ -18,3 +18,5 @@ created: 2026-07-28
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main

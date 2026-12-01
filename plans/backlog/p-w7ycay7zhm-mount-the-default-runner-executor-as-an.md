@@ -1,7 +1,7 @@
 ---
 id: p-w7ycay7zhm
 title: "Mount the default `runner.executor` as an invocation so the runner has one in-memory executor shape (runner, priority medium; source: `plans/261115-2328-execution-read-door/reports/phase-261117-1356-erd-p15-legacy-invocation.md`)"
-status: proposed
+status: done
 priority: P2
 area: runner-execution
 created: 2026-11-21

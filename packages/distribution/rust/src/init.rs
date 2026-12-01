@@ -1629,8 +1629,11 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
 
     publish_activation_file(&activation_path, &activation_binding)?;
 
-    // If tracked .fgos/distribution.json was absent or update requested, write it now
-    if args.update_pin || !distribution_path.exists() {
+    // Write the tracked pin when an update was requested, or when none exists yet.
+    // A release that carries an override reason (a local-build upgrade or the
+    // recovery override) never writes one, absent or present: the committed pin
+    // stays exactly as it is.
+    if args.update_pin || (!distribution_path.exists() && args.pin_override_reason.is_none()) {
         let pin = TrackedDistributionPin {
             schema_version: 1,
             project_runtime: ProjectRuntimePin {
@@ -1778,22 +1781,42 @@ pub fn upgrade_workspace_resolving(
         SourceChoice::Url(url) => {
             eprintln!("downloading {url}");
             let downloaded = fetch_url(&url)?;
-            upgrade_workspace(start_dir, &downloaded.tarball)
+            upgrade_workspace_tagged(start_dir, &downloaded.tarball, None, false)
         }
         SourceChoice::Release(version) => {
             let which = version.as_deref().unwrap_or("latest release");
             eprintln!("no local release given; downloading {which}");
             let downloaded = fetch_release(endpoint, version.as_deref())?;
             eprintln!("downloaded and verified {}", downloaded.origin);
-            upgrade_workspace_tagged(start_dir, &downloaded.tarball, downloaded.tag.as_deref())
+            upgrade_workspace_tagged(
+                start_dir,
+                &downloaded.tarball,
+                downloaded.tag.as_deref(),
+                false,
+            )
         }
         SourceChoice::Pinned => unreachable!("choose_source(_, false) never returns Pinned"),
     }
 }
 
-/// Upgrades workspace to a new release candidate (--from <source>).
+/// Upgrades workspace to a local build (`--from <path>`). The committed pin is
+/// left as it is and the activation records why it differs from the pin.
 pub fn upgrade_workspace(start_dir: &Path, from_source: &Path) -> Result<(), InitError> {
-    upgrade_workspace_tagged(start_dir, from_source, None)
+    upgrade_workspace_tagged(start_dir, from_source, None, true)
+}
+
+/// The activation reason a local-build upgrade records instead of rewriting
+/// the committed pin (the same field `fgctl init --override-pin` fills).
+pub const LOCAL_BUILD_UPGRADE_REASON: &str = "upgrade from a local build: pin left unchanged";
+
+/// What an upgrade does with the committed pin: a local build writes none and
+/// records [`LOCAL_BUILD_UPGRADE_REASON`]; a URL or release source rewrites it.
+fn upgrade_pin_policy(local_build: bool) -> (bool, Option<&'static str>) {
+    if local_build {
+        (false, Some(LOCAL_BUILD_UPGRADE_REASON))
+    } else {
+        (true, None)
+    }
 }
 
 /// [`upgrade_workspace`] plus the release tag the candidate was downloaded as.
@@ -1804,7 +1827,9 @@ fn upgrade_workspace_tagged(
     start_dir: &Path,
     from_source: &Path,
     release_tag: Option<&str>,
+    local_build: bool,
 ) -> Result<(), InitError> {
+    let (update_pin, override_reason) = upgrade_pin_policy(local_build);
     let workspace_root = workspace_root_of(start_dir)?;
     let workspace_id = compute_workspace_id(&workspace_root);
     let work_state_id = compute_work_state_id(&workspace_id);
@@ -1985,9 +2010,9 @@ fn upgrade_workspace_tagged(
         manifest: &manifest,
         previous_artifact_digest,
         tracked_pin: None,
-        update_pin: true,
+        update_pin,
         release_tag,
-        pin_override_reason: None,
+        pin_override_reason: override_reason,
         _lock: &lock,
     })
 }
@@ -2451,6 +2476,15 @@ mod tests {
             .collect();
         assert_eq!(names, vec![std::ffi::OsString::from("activation.json")]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_local_build_upgrade_keeps_the_pin_and_names_itself_a_url_or_tag_upgrade_rewrites_it() {
+        assert_eq!(
+            upgrade_pin_policy(true),
+            (false, Some(LOCAL_BUILD_UPGRADE_REASON))
+        );
+        assert_eq!(upgrade_pin_policy(false), (true, None));
     }
 
     #[test]

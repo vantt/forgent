@@ -208,7 +208,7 @@ impl Scene {
         // The fixture files the verbs read are not changes a landing should find in the main checkout.
         fs::write(
             project.join(".git/info/exclude"),
-            "defs/\ncore/\n.fgos/config.yaml\n.fgos/locks/\n.fgos/runtime/\n.fgos/observe/\n",
+            "defs/\ncore/\n.fgos/config.yaml\n.fgos/locks/\n.fgos/runtime/\n.fgos/observe/\n.fgos/cache/\n",
         )
         .unwrap();
     }
@@ -595,6 +595,221 @@ fn portfolio_host(text: &str) -> Option<String> {
         .host
 }
 
+const CLAIM_DIR: &str = "ds-bbbbbbbbbb-claim";
+
+/// Puts a settled discussion with frontmatter on origin from the winner's clone (the seed discussion carries only
+/// the marker). Returns its path.
+fn settle_claimable_discussion(winner: &Scene) -> String {
+    let path = format!("plans/discussions/{CLAIM_DIR}/DISCUSSION.md");
+    let project = winner.project();
+    fs::create_dir_all(project.join(format!("plans/discussions/{CLAIM_DIR}"))).unwrap();
+    fs::write(
+        project.join(&path),
+        "---\nid: ds-bbbbbbbbbb\ntitle: claim\nstatus: settled\nsource:\n  - p-aaaaaaaaaa\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n# Claim\n",
+    )
+    .unwrap();
+    git(&project, &["add", &path]);
+    git(&project, &["commit", "-q", "-m", "settle claim discussion"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    path
+}
+
+fn claim_args<'a>(planner: &'a str) -> [&'a str; 7] {
+    [
+        "internal",
+        "claim-planner",
+        "--discussion",
+        CLAIM_DIR,
+        "--planner",
+        planner,
+        "--json",
+    ]
+}
+
+/// What `internal claim-planner` printed, and whether it exited zero.
+fn claim_answer(scene: &Scene, planner: &str) -> (bool, Value) {
+    let out = scene.run(&claim_args(planner));
+    let line = String::from_utf8_lossy(&out.stdout);
+    let value = serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
+    (out.status.success(), value)
+}
+
+fn claim_commits(remote: &Path, path: &str) -> usize {
+    git(remote, &["log", "--format=%H", "main", "--", path])
+        .lines()
+        .count()
+}
+
+/// Makes `scene`'s land gate run `claim` (a command built by a scene) inside the land's own publish step.
+fn install_claim_gate(scene: &Scene, claim: &Command) {
+    let quote = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', r"'\''"));
+    let envs: Vec<String> = claim
+        .get_envs()
+        .filter_map(|(k, v)| v.map(|v| format!("{}={}", quote(k), quote(v))))
+        .collect();
+    let args: Vec<String> = claim.get_args().map(quote).collect();
+    let script = format!(
+        "#!/bin/sh\ncd {} || exit 0\nenv -i {} {} {} >/dev/null 2>&1\nexit 0\n",
+        quote(claim.get_current_dir().unwrap().as_os_str()),
+        envs.join(" "),
+        quote(claim.get_program()),
+        args.join(" ")
+    );
+    let gate = scene.root.join("claim-race-gate.sh");
+    fs::write(&gate, script).unwrap();
+    fs::set_permissions(&gate, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        scene.project().join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace("run: \"true\"", &format!("run: \"{}\"", gate.display())),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean(
+) {
+    let scene = Scene::new("claim-budget", WATCHER_CONFIG);
+    let path = settle_claimable_discussion(&scene);
+    let remote = scene.root.join("remote.git");
+    let settled_at = claim_commits(&remote, &path);
+    // A branch land holds the merge slot through a slow gate; the claim must give up inside its wait budget
+    // instead of waiting on the slot until the request that runs it is killed.
+    let project = scene.project();
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("src.txt"), "topic\n").unwrap();
+    git(&project, &["add", "src.txt"]);
+    git(&project, &["commit", "-q", "-m", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace("run: \"true\"", "run: \"sleep 12\""),
+    )
+    .unwrap();
+    let mut holder = scene
+        .command(&["land", "topic", "--json"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    let started = std::time::Instant::now();
+    let (ok, answer) = claim_answer(&scene, "head:planner-a");
+    let waited = started.elapsed();
+    assert!(!ok, "{answer}");
+    assert!(
+        answer["code"].as_str().is_some_and(|c| c.contains("busy")),
+        "the over-budget claim is refused as busy: {answer}"
+    );
+    assert!(
+        waited < std::time::Duration::from_secs(10),
+        "the claim ended inside its wait budget, not the holder's: {waited:?}"
+    );
+    assert!(git(&project, &["status", "--porcelain"]).is_empty());
+    let original = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(!original.contains("planner:"), "{original}");
+    assert_eq!(
+        fs::read_to_string(project.join(&path)).unwrap().trim_end(),
+        original.trim_end(),
+        "the checkout holds the bytes it started with"
+    );
+    assert_eq!(claim_commits(&remote, &path), settled_at, "no claim commit");
+    let _ = holder.wait();
+}
+
+#[test]
+fn a_planner_claim_reaches_origin_once_and_a_second_machine_or_planner_is_refused_without_a_commit()
+{
+    let (winner, loser, won, _lost) = two_machines();
+    let path = settle_claimable_discussion(&winner);
+    let remote = winner.root.join("remote.git");
+    let settled_at = claim_commits(&remote, &path);
+
+    let (ok, answer) = claim_answer(&winner, "head:planner-a");
+    assert!(ok, "{answer}");
+    assert_eq!(answer["claim"], "claimed");
+    let origin = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
+    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
+    assert!(origin.contains("status: settled\n"), "{origin}");
+    assert!(
+        origin.contains("\ndiscussion: settled\n\n# Claim"),
+        "{origin}"
+    );
+    assert_eq!(claim_commits(&remote, &path), settled_at + 1);
+    let tip = git(&remote, &["rev-parse", "main"]);
+
+    // A restart or a rotation successor of the same planner on the same machine commits nothing.
+    let (ok, answer) = claim_answer(&winner, "head:planner-a");
+    assert!(ok, "{answer}");
+    assert_eq!(answer["claim"], "ours");
+    assert_eq!(
+        git(&remote, &["rev-parse", "main"]),
+        tip,
+        "no second commit"
+    );
+
+    // Another planner name on the same machine is raised, never taken over.
+    let (ok, answer) = claim_answer(&winner, "head:planner-b");
+    assert!(!ok);
+    assert_eq!(answer["code"], "held-claimed:head:planner-a");
+
+    // Another machine reads the winner's host and refuses.
+    let (ok, answer) = claim_answer(&loser, "head:planner-a");
+    assert!(!ok);
+    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
+    assert_eq!(
+        git(&remote, &["rev-parse", "main"]),
+        tip,
+        "nothing new on origin"
+    );
+    assert!(git(&loser.project(), &["status", "--porcelain"]).is_empty());
+    assert_eq!(
+        fs::read_to_string(loser.project().join(&path))
+            .unwrap()
+            .trim_end(),
+        origin.trim_end()
+    );
+}
+
+#[test]
+fn two_clones_claiming_one_discussion_end_with_one_claim_and_the_loser_restores_its_bytes() {
+    let (winner, loser, won, lost) = two_machines();
+    let path = settle_claimable_discussion(&winner);
+    let remote = winner.root.join("remote.git");
+    let settled_at = claim_commits(&remote, &path);
+    // Between the loser's catch-up and its push the winner's whole claim runs and reaches origin.
+    install_claim_gate(&loser, &winner.command(&claim_args("head:planner-a")));
+
+    let (ok, answer) = claim_answer(&loser, "head:planner-b");
+    assert!(!ok, "{answer}");
+    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
+    let origin = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
+    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
+    assert!(
+        !origin.contains(&lost),
+        "the loser's machine id never reaches origin"
+    );
+    assert_eq!(
+        claim_commits(&remote, &path),
+        settled_at + 1,
+        "one claim on origin"
+    );
+    let loser_project = loser.project();
+    assert_eq!(
+        fs::read_to_string(loser_project.join(&path))
+            .unwrap()
+            .trim_end(),
+        origin.trim_end(),
+        "the loser's file is origin's bytes"
+    );
+    assert_eq!(
+        git(&loser_project, &["rev-parse", "main"]),
+        git(&remote, &["rev-parse", "main"])
+    );
+    assert!(git(&loser_project, &["status", "--porcelain"]).is_empty());
+}
+
 /// A fake herdr (the run-supervisor crate's stand-in CLI, answering from files) whose one allocated slot `key` reads as
 /// an idle agent; the returned listener is the fake server's socket and stays open while the test runs.
 struct IdleHerdr {
@@ -879,7 +1094,7 @@ fn a_running_plan_whose_named_lead_role_is_held_by_a_live_non_head_session_repor
     assert_eq!(view["leadsWaiting"], 0, "{view}");
 }
 
-const PHASE_QUESTION: &str = r#"{"stage":"planning","headline":"Which store do we use?","blocks":"phase 1","parts":{"what":"choose a store","cause":"two stores exist","options":[{"label":"A","does":"d","gain":"g","harm":"h","cost":"c","recommended":true},{"label":"B","does":"d","gain":"g","harm":"h","cost":"c"}],"recommendation":"A","scope":{"allows":"A for this plan","forbids":"changing other plans"}}}"#;
+const PHASE_QUESTION: &str = r#"{"stage":"planning","headline":"Which store do we use?","blocks":"phase 1","parts":{"what":"choose a store","cause":"two stores exist","options":[{"label":"A","does":"d","gain":"g","harm":"h","cost":"c","recommended":true},{"label":"B","does":"d","gain":"g","harm":"h","cost":"c"}],"recommendation":"A","default":"Without an answer the asker keeps store A for this plan","scope":{"allows":"A for this plan","forbids":"changing other plans"}}}"#;
 
 #[test]
 fn a_live_lead_whose_only_open_phase_has_an_open_question_in_the_store_is_counted_waiting() {
@@ -1028,6 +1243,8 @@ lead: lead:S6A\n\
         "1",
         "--path",
         "tests/new_path.rs",
+        "--path",
+        "tests/other_path.rs",
         "--criterion",
         "2",
         "--json",
@@ -1038,7 +1255,7 @@ lead: lead:S6A\n\
     assert_eq!(data["criterion"], 2, "{data}");
     assert_eq!(
         data["added"],
-        serde_json::json!(["tests/new_path.rs"]),
+        serde_json::json!(["tests/new_path.rs", "tests/other_path.rs"]),
         "{data}"
     );
     assert_eq!(data["unchanged"], serde_json::json!([]), "{data}");
@@ -1059,18 +1276,19 @@ lead: lead:S6A\n\
 
     let committed_plan = git(&project, &["show", "main:plans/260101-0000-demo/plan.md"]);
     assert!(
-        committed_plan.contains("- tests/new_path.rs"),
-        "frontmatter footprint must contain tests/new_path.rs: {committed_plan}"
+        committed_plan.contains("- tests/new_path.rs")
+            && committed_plan.contains("- tests/other_path.rs"),
+        "frontmatter footprint must contain both paths: {committed_plan}"
     );
     assert!(
-        committed_plan.contains("`src/**`, `tests/new_path.rs`"),
+        committed_plan.contains("`src/**`, `tests/new_path.rs`, `tests/other_path.rs`"),
         "phase table row must contain tests/new_path.rs: {committed_plan}"
     );
 
     let last_msg = git(&project, &["log", "-1", "--pretty=%B"]);
     assert!(
         last_msg.starts_with(
-            "plan(260101-0000-demo): widen phase 1 footprint by tests/new_path.rs for criterion 2:"
+            "plan(260101-0000-demo): widen phase 1 footprint by tests/new_path.rs, tests/other_path.rs for criterion 2:"
         ),
         "commit message must match format: {last_msg}"
     );
@@ -1344,18 +1562,18 @@ fn a_confined_land_that_names_the_footprint_is_refused_before_the_socket() {
 
 /// A live session of this project holding `role`, with a terminal pane in Identity; returns its handle.
 fn register_session(scene: &Scene, role: &str, value: &str) -> String {
-    register_session_at(scene, role, value, None, false)
+    register_session_at(scene, role, value, None, false, None)
 }
 
-/// [`register_lead_session`] whose CLI session carries this test process's pid, so the host can read the head's CLI
-/// version from a Claude sessions file named after that pid.
+/// [`register_lead_session`] whose CLI session record carries no pid and no start time: the confined shape of a
+/// head whose CLI version can only come from the process running in its pane.
 fn register_claude_head(scene: &Scene, role: &str, value: &str, key: &str) -> String {
-    register_session_at(scene, role, value, Some(key), true)
+    register_session_at(scene, role, value, Some(key), true, None)
 }
 
 /// [`register_session`] whose terminal group names the slot `key`, as a lead's supervisor records it.
 fn register_lead_session(scene: &Scene, role: &str, value: &str, key: &str) -> String {
-    register_session_at(scene, role, value, Some(key), false)
+    register_session_at(scene, role, value, Some(key), false, None)
 }
 
 fn register_session_at(
@@ -1364,6 +1582,7 @@ fn register_session_at(
     value: &str,
     key: Option<&str>,
     with_cli_session: bool,
+    cli_pid: Option<u32>,
 ) -> String {
     let state = scene.root.join("state");
     let info = fgos_identity::session_for(
@@ -1392,7 +1611,7 @@ fn register_session_at(
             name: None,
             name_source: None,
             socket: None,
-            pid: Some(std::process::id()),
+            pid: cli_pid,
             start_time: None,
         }),
         terminal: Some(fgos_identity::directory::TerminalIds {
@@ -1522,7 +1741,8 @@ fn session_read_resolves_its_target_through_identity_before_it_reaches_the_termi
 }
 
 #[test]
-fn session_type_is_refused_until_an_open_event_names_the_target_session() {
+fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refused_until_an_open_event_names_the_session(
+) {
     let scene = Scene::new("type", WATCHER_CONFIG);
     let handle = register_session(&scene, "lead:S6A", "type-target");
     let args = [
@@ -1602,19 +1822,32 @@ fn session_type_is_refused_until_an_open_event_names_the_target_session() {
         "stuck with an unsent wake line",
         "--json",
     ]);
-    let config_dir = scene.root.join("claude-config");
-    fs::create_dir_all(config_dir.join("sessions")).unwrap();
+    // The pane's foreground process is a Claude whose executable sits in `versions/<pin>`; the verb takes
+    // the version from that process, not from the head's identity record.
+    let pin = fgos_agent_protocol::terminal::adapter_for("claude")
+        .unwrap()
+        .pinned_version()
+        .to_string();
+    let folder = scene.root.join("claude-exe/versions");
+    fs::create_dir_all(&folder).unwrap();
+    let exe = folder.join(&pin);
+    // `install` writes the executed copy in its own process, so no forked child holds it open (ETXTBSY).
+    assert!(std::process::Command::new("install")
+        .args(["-m", "700"])
+        .arg(std::fs::canonicalize("/bin/sh").unwrap())
+        .arg(&exe)
+        .status()
+        .unwrap()
+        .success());
+    // A shell copy, not `sleep`: a multicall `sleep` refuses to run under a version-number name.
+    let mut foreground = std::process::Command::new(&exe)
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
     fs::write(
-        config_dir
-            .join("sessions")
-            .join(format!("{}.json", std::process::id())),
-        format!(
-            r#"{{"pid":{},"version":"{}"}}"#,
-            std::process::id(),
-            fgos_agent_protocol::terminal::adapter_for("claude")
-                .unwrap()
-                .pinned_version()
-        ),
+        herdr.dir.join("foreground.pid"),
+        foreground.id().to_string(),
     )
     .unwrap();
     let type_to_head = |extra: &[&str]| {
@@ -1623,7 +1856,6 @@ fn session_type_is_refused_until_an_open_event_names_the_target_session() {
         ];
         args.extend_from_slice(extra);
         let mut command = scene.command(&args);
-        command.env("CLAUDE_CONFIG_DIR", &config_dir);
         for (k, v) in &herdr.env {
             command.env(k, v);
         }
@@ -1647,6 +1879,8 @@ fn session_type_is_refused_until_an_open_event_names_the_target_session() {
     let answer: Value = serde_json::from_slice(&held.stdout).unwrap();
     assert_eq!(answer["data"]["held"], true, "{answer}");
     assert!(answer["data"].get("typed").is_none(), "{answer}");
+    let _ = foreground.kill();
+    let _ = foreground.wait();
 }
 
 #[test]

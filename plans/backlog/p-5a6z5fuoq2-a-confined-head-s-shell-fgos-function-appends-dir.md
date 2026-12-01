@@ -1,7 +1,7 @@
 ---
 id: p-5a6z5fuoq2
 title: A confined head's shell `fgos` function appends `--dir`, so every plain `fgos` call is refused `argv-not-allowed`
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-25

@@ -20,6 +20,10 @@ A wake is one turn: never end it before your done step (a phase set `done` in it
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event.
+When no phase of the plan can run until the party answers, also set that phase `parked` in the phase table and put
+`Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under the phase file's H1, landed once with
+`fgos land --paths` (a checkpoint, not a note per step). `fgos supervisor plans` then reports the plan parked and no
+lead is restarted for it; the lifter sets the phase back to `ready`: you do, while you are live; with no live lead and the lifter an answered owner question or a `done` plan, the supervisor lands it back to `ready` with `fgos land --paths`. `parked` is a phase status only, never a plan status.
 Parking is an event, not a commit (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json). The event carries the reason; the owner's
 question is in the question store. Land the plan directory only when a phase becomes `done`, when the plan changes
 status, or when a file's meaning changes for a later session (a decision, a corrected brief).
@@ -37,7 +41,10 @@ status, or when a file's meaning changes for a later session (a decision, a corr
 
 For each phase of the wave whose footprint is disjoint from the others in it:
 
-1. `fgos worktree create <path> --branch <name>`. The path is absolute, in the sibling worktrees directory of the
+1. Before creating a phase worktree, look for `<plan dir name>-p<NN>` in `git worktree list` and reuse it when it is
+   there (a lead that slept, or a restarted one, finds its unlanded work in it; the brief or the wake handoff names
+   plan and phase); create one only when it is absent. Nothing stores a copy of the path. To create:
+   `fgos worktree create <path> --branch <name>`. The path is absolute, in the sibling worktrees directory of the
    project (`<parent of the project root>/<project directory name>-worktrees/`, e.g.
    `/home/me/projects/forgent-worktrees/`), never inside the project root or your plan directory. One worktree per
    phase: reuse the one worktree for later units of the same phase (run inside it with `--sync <trunk>` when it must
@@ -46,7 +53,8 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    (git keys the worktree by it) and is named from the plan and phase: `<plan dir name>-p<NN>`. The branch is
    `<plan slug>/p<NN>`.
    A refusal: Rule: driver-discipline (in AGENTS.md; set in .fgos/instructions/effective/rules.json). A refused verb is reported in the plan file or with
-   `fgos questions ask`; never investigate it in the host's source.
+   `fgos questions ask`; never investigate it in the host's source. A lock refusal is neither of those: `lock-busy` is
+   read on its ticket and `lock-unavailable` is raised as coordination-help (Land refusals, below).
 2. Decide first (Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json); an `out-of-process` answer runs through
    `fgos run "<prompt naming the phase file>" [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths>`
    (only these flags pass), with `--writes` inside the plan footprint and `--provider` naming the executor `decide`
@@ -54,7 +62,8 @@ For each phase of the wave whose footprint is disjoint from the others in it:
 3. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 50). A failed ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind.
    Never end your turn while a `run` or `land` ticket of yours is `running`: nothing wakes you when it settles. Repeat
    `fgos request result <id> --wait 50` until it leaves `running`, then continue (review, land). If it is still
-   `running` after 12 waits, park the phase as an event naming the ticket id and that reason.
+   `running` after 18 waits, park the phase as an event naming the ticket id and that reason: a ticket may wait a
+   lock to the 15-minute busy ceiling (`BUSY_CEILING_MS`), which is 18 waits of 50 seconds.
 4. Review each result with a `code-reviewer` subagent on `git diff origin/main...HEAD` of the branch, with the phase
    file as the spec. Fix blocking findings through another unit (reusing the phase worktree).
 5. Land with `fgos land <branch> [--test <path>...]` (name the tests the phase file lists). After a successful branch
@@ -78,19 +87,31 @@ never SIGKILL a test run.
 
 | Code | Do |
 |---|---|
-| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 50`, then retry the run; otherwise ask the owner in the five-part form (`../_shared/decision-question.md`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
+| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 50`, then retry the run; otherwise ask the owner in the five-part form (`../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `land-gate-missing` | the project has no `land.gates`: ask the owner with `fgos questions ask` |
 | `land-outside-footprint` | the branch changed a path outside the footprint: fix the branch; if the path is needed to meet the plan's acceptance, widen it with `fgos supervisor widen` as above, never the owner |
 | `land-conflict-aborted` | rebase onto the trunk tip, resolve, land again |
 | `land-recovery-required` | raise it for the supervisor, which holds `fgos git recover` |
+| `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
+| `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen` as above; a change beyond approved acceptance criteria goes to the owner in the five-part form |
+
+## Runs that need an override
+
+`--override` and `--account` are the owner's argv: your request socket refuses them (`bad-args`, detail `flag-not-forwarded:--override`), and so any flag a frame does not list. When a run needs an override, put the exact argv into your one owner request for the plan (standing order 2026-11-30 11:01) for the owner to run from their own shell; never try to send `--override` through your socket. A read verb you lack answers `argv-not-allowed` (`read-not-granted:`) and files nothing.
 
 ## Never
 
 - Anything `core/agents/lead.yaml` puts outside the lead; widen the plan footprint except through `fgos supervisor widen`.
-- Ask outside `fgos questions ask` (granted to every head; `../_shared/decision-question.md`).
-- Change the plan's approved outcome or acceptance yourself: that is an owner question (`../_shared/decision-question.md#when-to-ask`); widening its files to meet them is not.
+- Ask without `parts.default` in the input (what you do, and when, if no answer comes), or ask outside `fgos questions ask` (granted to every head; `../_shared/owner-communication.md#decision-question`).
+- Change the plan's approved outcome or acceptance yourself: that is an owner question (`../_shared/owner-communication.md#when-to-ask`); widening its files to meet them is not.
 
 ## Reports
 
-At most 10 lines. Put the full report in the plan's `reports/` directory, named with `fgos convention path --kind report`.
+In the status-report shape of `../_shared/owner-communication.md`. Put the full report in the plan's `reports/` directory, named with `fgos convention path --kind report`.
+
+A repeatable fact you learned that must not be lost is a backlog row, and you open it yourself with `fgos backlog add --input -`
+(one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the door mints the id, stamps
+`createdBy` from your own Identity and lands the row with the regenerated index). `fgos session write` on
+`plans/backlog/*` edits an existing row, never opens one. Mail the secretary only for a row that needs the owner's own
+wording.

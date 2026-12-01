@@ -1,7 +1,7 @@
 ---
 id: p-xuazywhh56
 title: "A settled discussion whose wake was lost is never planned (supervision, priority high; source: owner via Miu, 2026-11-20, discussion work-data-model)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-20

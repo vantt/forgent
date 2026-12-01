@@ -10,6 +10,7 @@
 
 use crate::wiring;
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue, ParsedArgs};
+use fgos_session_host::permissions;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -99,6 +100,7 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
     ("doc", wiring::doc_locate::SUBCOMMANDS),
+    ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
 ];
 
 /// The sub-command a verb runs when the call names none, by selector.
@@ -605,22 +607,187 @@ fn window_call<R: std::io::Read>(
             argv.push(detail_from_stdin(stdin)?);
         }
     }
-    Ok(ConfinedCall {
-        verb: frame,
-        args: serde_json::json!({ "argv": argv }),
+    let mut args = serde_json::json!({ "argv": argv });
+    if frame == FGOS_FRAME && argv.len() > 1 && argv[0] == "backlog" && argv[1] == "add" {
+        // The row is read here, inside the caller's own cage: a path it names is no path of the host, so the host
+        // verb always gets `--input -` and the bytes in the request.
+        let body = backlog_input_in_cage(&mut argv, stdin)?;
+        args = serde_json::json!({ "argv": argv, "stdin": body });
+        refuse_over_frame_cap(frame, &args)?;
+    }
+    Ok(ConfinedCall { verb: frame, args })
+}
+
+/// Refuses before sending a frame the socket would not take: the whole request (its type, an id of the longest length
+/// the server accepts, the verb and the args, with the stdin JSON-escaped inside) must fit the frame cap, which is
+/// smaller than the stdin that may be read.
+fn refuse_over_frame_cap(frame: &str, args: &serde_json::Value) -> Result<(), String> {
+    use fgos_run_supervisor::go_channel::MAX_FRAME_BYTES;
+    let id = "x".repeat(fgos_run_supervisor::head_request::MAX_ID_LEN);
+    let encoded =
+        serde_json::json!({ "type": "REQUEST", "id": id, "verb": frame, "args": args }).to_string();
+    if encoded.len() > MAX_FRAME_BYTES {
+        return Err(format!(
+            "text-over-cap: the request is {} bytes encoded and a frame holds at most {MAX_FRAME_BYTES}",
+            encoded.len()
+        ));
+    }
+    Ok(())
+}
+
+/// The most bytes a confined `backlog add` reads from its input.
+const MAX_BACKLOG_INPUT_BYTES: u64 = 64 * 1024;
+
+/// Reads the input `--input <file|->` names (a file of the caller's own filesystem, or stdin) and leaves `--input -`
+/// in `argv` in its place.
+fn backlog_input_in_cage<R: std::io::Read>(
+    argv: &mut Vec<String>,
+    stdin: &mut R,
+) -> Result<String, String> {
+    use std::io::Read;
+    let refuse = |why: String| format!("bad-args: backlog add: {why}");
+    let at = argv
+        .iter()
+        .position(|w| w == "--input" || w.starts_with("--input="))
+        .ok_or_else(|| refuse("needs --input <file|->".to_owned()))?;
+    let named = if let Some(value) = argv[at].strip_prefix("--input=") {
+        let value = value.to_owned();
+        argv.remove(at);
+        value
+    } else {
+        let value = argv
+            .get(at + 1)
+            .cloned()
+            .ok_or_else(|| refuse("needs --input <file|->".to_owned()))?;
+        argv.drain(at..at + 2);
+        value
+    };
+    if argv
+        .iter()
+        .any(|w| w == "--input" || w.starts_with("--input="))
+    {
+        return Err(refuse("takes one --input".to_owned()));
+    }
+    argv.push("--input".to_owned());
+    argv.push("-".to_owned());
+    let mut bytes = Vec::new();
+    let read = if named == "-" {
+        stdin
+            .take(MAX_BACKLOG_INPUT_BYTES + 1)
+            .read_to_end(&mut bytes)
+    } else {
+        std::fs::File::open(&named).and_then(|file| {
+            file.take(MAX_BACKLOG_INPUT_BYTES + 1)
+                .read_to_end(&mut bytes)
+        })
+    };
+    read.map_err(|e| refuse(format!("cannot read --input {named}: {e}")))?;
+    if bytes.len() as u64 > MAX_BACKLOG_INPUT_BYTES {
+        return Err(refuse(format!(
+            "the input is over {MAX_BACKLOG_INPUT_BYTES} bytes"
+        )));
+    }
+    String::from_utf8(bytes).map_err(|e| refuse(format!("the input is not UTF-8: {e}")))
+}
+
+/// The frames of the head request contract whose args this client builds from a call's flags; a table row of
+/// policy `node` or `native` reaches the socket only when its prefix is one of them.
+const BUILT_FRAMES: &[&str] = &[
+    "land",
+    "run",
+    "worktree create",
+    "request result",
+    "session stop",
+    "release run",
+    "release check",
+    "supervisor done",
+    "supervisor widen",
+    "metrics record",
+];
+
+/// The flags each frame carries; any other flag of the host verb is refused by name, never dropped. `land` lists the
+/// three it refuses with its own text. A frame's positionals (a path, a plan, a persona) are not flags here: the
+/// host verb's same-named flag is refused.
+fn frame_flags(verb: &str) -> &'static [&'static str] {
+    match verb {
+        "land" => &[
+            "branch",
+            "paths",
+            "test",
+            "message",
+            "footprint",
+            "target",
+            "squash",
+        ],
+        "run" => &[
+            "provider",
+            "capability",
+            "worktree",
+            "writes",
+            "sync",
+            "plan",
+            "phase",
+            "timeout",
+            "effort",
+        ],
+        "worktree create" => &["branch", "base"],
+        "request result" => &["wait"],
+        "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
+        "release run" => &["rollback"],
+        "release check" => &["worktree"],
+        "supervisor widen" => &["phase", "path", "criterion"],
+        _ => &[],
+    }
+}
+
+/// The first flag of the call named `name`, written `--name` or `--name=value`.
+fn named_with_value(call: &Call, name: &str) -> bool {
+    let with_value = format!("{name}=");
+    call.flags_scope
+        .names_in_node_order()
+        .into_iter()
+        .any(|n| n == name || n.starts_with(&with_value))
+}
+
+/// The refusal of a flag a frame does not carry (the `flag_outside` door of every framed verb).
+fn not_forwarded(flag: &str) -> String {
+    format!("flag-not-forwarded:--{flag}: this head request does not carry --{flag}")
+}
+
+/// Verbs that never run locally inside a head's cage even though no persona has a row for them: with a request
+/// socket they go to it in the window frame, where the server asks or denies them.
+const NEVER_LOCAL_VERBS: &[&str] = &["answer"];
+
+/// Where a confined worker's call goes: the doors a worker without a request socket keeps, as it always had them.
+enum WorkerDoor {
+    Window,
+    Frame(&'static str),
+}
+
+fn worker_door(selector: &str, sub: Option<&str>) -> Option<WorkerDoor> {
+    Some(match (selector, sub) {
+        ("session", Some("read" | "type")) | ("watcher", Some("tune")) | ("slots", _) => {
+            WorkerDoor::Window
+        }
+        ("supervisor", Some("handled" | "plans" | "queue" | "raise" | "wake")) => {
+            WorkerDoor::Window
+        }
+        ("questions", None | Some("list")) => WorkerDoor::Window,
+        ("land", _) => WorkerDoor::Frame("land"),
+        ("worktree", Some("create")) => WorkerDoor::Frame("worktree create"),
+        ("request", Some("result")) => WorkerDoor::Frame("request result"),
+        ("session", Some("stop")) => WorkerDoor::Frame("session stop"),
+        ("supervisor", Some("done")) => WorkerDoor::Frame("supervisor done"),
+        _ => return None,
     })
 }
 
 /// The call as the head request contract reads it, or why the call cannot be one. `None`: the call is not of a
 /// verb the contract names, so it takes the route its selector has. This is the one confined rule of the host
-/// (PS-20): a confined caller reaches `land`, `worktree create`, `request result`, `session stop`,
-/// `supervisor done` and `metrics record` (the policy verbs, each a frame of its own name), and `supervisor
-/// handled|raise|queue|plans|wake`, `slots`, `questions`, `watcher tune`, `session read|type`, `friction record`,
-/// `config patch` and `metrics prune` (the argv window: one `fgos` frame carrying its own words), and asks
-/// `can-i <argv>` of the table, only through its supervisor's request socket. `run` goes there only from a head with a grant (`head_socket`: it has a request
-/// socket, as for `metrics record|prune`); a confined worker without one takes the native `run` verb, which refuses its writing run before admission
-/// and lets a read-only one go on, as the Node arm did. The marker is the caller's to check; this reads the words and
-/// that one fact.
+/// (PS-20). A head (`head_socket`: it has a request socket) sends an argv to that socket when the permission table
+/// (`fgos_session_host::permissions`) has a row for it; the row's policy names the frame, not this client. A
+/// confined worker without a socket keeps only the doors of `worker_door`. The marker is the caller's to check; this
+/// reads the words and that one fact.
 ///
 /// Flags a confined caller must not choose (`land --footprint`, `--target`, `--squash`) are refused here with the
 /// contract's own `bad-args`, since the contract has no key for them.
@@ -645,43 +812,49 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
     use serde_json::{json, Map, Value};
     let selector = cli_args.first()?.to_string_lossy().into_owned();
     let call = Call::new(cli_args);
-    // The verbs the permission table decides as plain argv (the forward rows) travel as the caller's own words in one
-    // window frame; the table, not this client, says whether the persona may run them. A confined worker has no
-    // socket and keeps the local route of the verbs that need one; only a head asks through its own.
-    let window = match (selector.as_str(), call.sub_word()) {
-        ("session", Some("read" | "type")) | ("watcher", Some("tune")) | ("slots", _) => true,
-        ("supervisor", Some("raise" | "handled" | "queue" | "plans" | "wake")) => true,
-        ("questions", None | Some("list")) => true,
-        ("metrics", Some("prune")) | ("friction", Some("record")) | ("config", Some("patch")) => {
-            head_socket
+    let verb: &'static str = if head_socket {
+        if selector == CAN_I_SELECTOR {
+            return Some(window_call(&cli_args[1..], CAN_I_FRAME, stdin));
         }
-        ("git", Some("recover")) | ("dispatch", Some("probe-account")) => head_socket,
-        // A head's mail goes through its window so the table limits the recipient of a lead or planner.
-        ("mailbox", Some("send" | "inbox")) => head_socket,
-        // Only the delivered-to form is a row of the table; any other `worktree remove` keeps its local route.
-        ("worktree", Some("remove")) => head_socket && call.flags().flag("delivered-to").is_some(),
-        _ => false,
-    };
-    if window {
-        return Some(window_call(cli_args, FGOS_FRAME, stdin));
-    }
-    if selector == CAN_I_SELECTOR && head_socket {
-        return Some(window_call(&cli_args[1..], CAN_I_FRAME, stdin));
-    }
-    let verb: &'static str = match (selector.as_str(), call.sub_word()) {
-        ("land", _) => "land",
-        ("run", _) if head_socket => "run",
-        ("worktree", Some("create")) => "worktree create",
-        ("request", Some("result")) => "request result",
-        ("session", Some("stop")) => "session stop",
-        // A confined worker has no socket and keeps the local route of this one; only a head asks through its own.
-        ("metrics", Some("record")) if head_socket => "metrics record",
-        // The release recipe runs from the window (the permission table lets the supervisor and secretary ask).
-        ("release", Some("run")) if head_socket => "release run",
-        // The project's checks alone, on one linked worktree (the permission table lets only the lead ask).
-        ("release", Some("check")) if head_socket => "release check",
-        ("supervisor", Some("done")) => "supervisor done",
-        _ => return None,
+        if NEVER_LOCAL_VERBS.contains(&selector.as_str()) {
+            return Some(window_call(cli_args, FGOS_FRAME, stdin));
+        }
+        // The table denies a flag before the verb words; the client keeps such a call local, as it always did.
+        if permissions::is_long_flag(&selector) {
+            return None;
+        }
+        let words: Vec<String> = cli_args
+            .iter()
+            .map(|w| w.to_string_lossy().into_owned())
+            .collect();
+        let rule = permissions::route_of(&words)?;
+        match rule.policy {
+            permissions::Policy::Forward => {
+                return Some(window_call(cli_args, FGOS_FRAME, stdin));
+            }
+            permissions::Policy::Node | permissions::Policy::Native => {
+                // The table denies a flag among the verb words too; the client keeps such a call local.
+                let verb_words = rule
+                    .prefix
+                    .iter()
+                    .filter(|w| !permissions::is_long_flag(w))
+                    .count();
+                if words
+                    .iter()
+                    .take(verb_words)
+                    .any(|w| permissions::is_long_flag(w))
+                {
+                    return None;
+                }
+                let frame = rule.prefix.join(" ");
+                BUILT_FRAMES.iter().copied().find(|built| *built == frame)?
+            }
+        }
+    } else {
+        match worker_door(&selector, call.sub_word())? {
+            WorkerDoor::Window => return Some(window_call(cli_args, FGOS_FRAME, stdin)),
+            WorkerDoor::Frame(verb) => verb,
+        }
     };
     let built = (|| -> Result<Value, String> {
         let mut args = Map::new();
@@ -720,6 +893,23 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     .collect(),
             ))
         };
+        if verb == "run" {
+            if let Some(flag) = ["override", "account"]
+                .iter()
+                .find(|f| named_with_value(&call, f))
+            {
+                return Err(format!(
+                    "flag-not-forwarded:--{flag}: --{flag} pins an executor or a login, which only the owner sets; the owner runs that argv from their own shell"
+                ));
+            }
+        }
+        // `--dir` aims a call at a project; the cage already fixes it, so a head naming one is refused, not dropped.
+        if named_with_value(&call, "dir") {
+            return Err(not_forwarded("dir"));
+        }
+        if let Some(flag) = call.flag_outside(frame_flags(verb)) {
+            return Err(not_forwarded(flag));
+        }
         match verb {
             "land" => {
                 if let Some(flag) = ["footprint", "target", "squash"]
@@ -750,9 +940,18 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     return Err("bad-args: run takes one prompt".to_owned());
                 };
                 args.insert("prompt".to_owned(), json!(prompt));
-                text(&mut args, "provider", "provider")?;
-                text(&mut args, "capability", "capability")?;
-                text(&mut args, "worktree", "worktree")?;
+                for flag in [
+                    "provider",
+                    "capability",
+                    "worktree",
+                    "sync",
+                    "plan",
+                    "phase",
+                    "timeout",
+                    "effort",
+                ] {
+                    text(&mut args, flag, flag)?;
+                }
                 if let Some(writes) = list("writes")? {
                     args.insert("writes".to_owned(), json!(writes));
                 }
@@ -787,6 +986,9 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 args.insert("persona".to_owned(), json!(persona));
                 text(&mut args, "name", "name")?;
                 text(&mut args, "reason", "reason")?;
+                text(&mut args, "wakeAt", "wake-at")?;
+                text(&mut args, "plan", "plan")?;
+                text(&mut args, "phase", "phase")?;
             }
             // `--rollback` runs only the recipe's rollback; the recipe itself is never named by the caller.
             "release run" => {
@@ -794,9 +996,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     return Err(
                         "bad-args: release run takes no argument besides --rollback".to_owned()
                     );
-                }
-                if let Some(flag) = call.flag_outside(&["rollback"]) {
-                    return Err(format!("bad-args: release run takes no --{flag}"));
                 }
                 if call.flags().flag("rollback").is_some() {
                     args.insert("rollback".to_owned(), json!(true));
@@ -809,13 +1008,47 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                         "bad-args: release check takes no argument besides --worktree".to_owned(),
                     );
                 }
-                if let Some(flag) = call.flag_outside(&["worktree"]) {
-                    return Err(format!("bad-args: release check takes no --{flag}"));
-                }
                 if call.value("worktree")?.is_none() {
                     return Err("bad-args: release check needs --worktree <path>".to_owned());
                 }
                 text(&mut args, "worktree", "worktree")?;
+            }
+            // The caller names the plan, the phase, the paths (`--path` repeats or is comma-separated) and the
+            // criterion; the supervisor checks the plan against the caller's own role.
+            "supervisor widen" => {
+                let [plan] = words.as_slice() else {
+                    return Err("bad-args: supervisor widen takes one plan".to_owned());
+                };
+                args.insert("plan".to_owned(), json!(plan));
+                text(&mut args, "phase", "phase")?;
+                // `--path` repeats: the shared parser keeps only the last use unless told the flag repeats.
+                let repeated =
+                    fgos_host_runtime::cli_args::parse_args_repeating(&cli_args[1..], &["--path"])
+                        .map_err(|e| format!("bad-args: {e:?}"))?;
+                let paths: Vec<String> = match repeated.flag("path") {
+                    None => Vec::new(),
+                    Some(FlagValue::One(FlagScalar::Str(t))) => vec![t.clone()],
+                    Some(FlagValue::Many(items)) => items
+                        .iter()
+                        .filter_map(|i| match i {
+                            FlagScalar::Str(t) => Some(t.clone()),
+                            FlagScalar::Bool => None,
+                        })
+                        .collect(),
+                    Some(_) => return Err("bad-args: --path requires a value".to_owned()),
+                }
+                .iter()
+                .flat_map(|t| t.split(','))
+                .filter(|w| !w.is_empty())
+                .map(str::to_owned)
+                .collect();
+                args.insert("paths".to_owned(), json!(paths));
+                if let Some(criterion) = call.value("criterion")? {
+                    let number: u64 = criterion.parse().map_err(|_| {
+                        format!("bad-args: --criterion needs a number, got {criterion}")
+                    })?;
+                    args.insert("criterion".to_owned(), json!(number));
+                }
             }
             // The records themselves are read from stdin by the socket sender, which holds the stream.
             "metrics record" => {
@@ -1300,23 +1533,286 @@ mod confined_tests {
     }
 
     #[test]
-    fn a_heads_mail_goes_through_the_window_and_a_confined_worker_keeps_its_local_route() {
+    fn a_confined_worker_without_a_socket_keeps_the_local_route_of_mail() {
         for argv in [
             vec!["mailbox", "send", "--to", "head:supervisor-x", "hello"],
             vec!["mailbox", "inbox"],
             vec!["mailbox", "inbox", "--claim"],
+            vec!["questions", "show", "q1"],
+            vec!["session", "list"],
         ] {
             let os: Vec<OsString> = argv.iter().map(OsString::from).collect();
-            let call = confined(&argv).expect("a head's mail is a window call");
-            assert_eq!(
-                call.expect("a valid call"),
-                ConfinedCall {
-                    verb: FGOS_FRAME,
-                    args: json!({"argv": argv})
-                }
-            );
             assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
         }
+    }
+
+    /// Prefixes whose socket frame another client serves (the Node payload for `session start|write|save|rotate|
+    /// answered|restore role`, the session hooks, the questions route): they keep their local route here.
+    const OTHER_CLIENT_DOORS: &[&str] = &[
+        "session start",
+        "session rotate",
+        "session answered",
+        "session restore role",
+        "session bind session",
+        "session write",
+        "session save",
+        "questions ask",
+        "questions ack",
+        "questions cancel",
+        "questions answer",
+    ];
+
+    /// A prefix as an argv a caller could type: a flag word of the prefix gets a value, and the frames this client
+    /// builds from arguments get the minimal ones they need to be a valid call.
+    fn argv_of(prefix: &[String]) -> Vec<String> {
+        let mut argv = Vec::new();
+        for word in prefix {
+            argv.push(word.clone());
+            if word.starts_with("--") {
+                argv.push("x".to_owned());
+            }
+        }
+        let extra: &[&str] = match prefix.join(" ").as_str() {
+            "run" => &["p"],
+            "worktree create" => &["../w"],
+            "session stop" => &["lead"],
+            "backlog add" => &["--input", "-"],
+            "release check" => &["--worktree", "../w"],
+            "supervisor widen" => &["plan", "--phase", "1", "--path", "a.md", "--criterion", "1"],
+            _ => &[],
+        };
+        argv.extend(extra.iter().map(|w| (*w).to_owned()));
+        argv
+    }
+
+    #[test]
+    fn a_confined_backlog_add_reads_its_input_in_its_own_cage_and_sends_the_bytes_with_input_dash()
+    {
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        let mut stdin = std::io::Cursor::new(b"{\"title\":\"from stdin\"}".to_vec());
+        let call = confined_head_call_with_reader(
+            &os(&["backlog", "add", "--input", "-", "--json"]),
+            true,
+            &mut stdin,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(call.args["argv"], json!(["backlog", "add", "--input", "-"]));
+        assert_eq!(call.args["stdin"], "{\"title\":\"from stdin\"}");
+
+        let file = std::env::temp_dir().join(format!("backlog-input-{}.json", std::process::id()));
+        std::fs::write(&file, "{\"title\":\"from a file\"}").unwrap();
+        let named = file.to_str().unwrap();
+        let call = confined_head_call_with_reader(
+            &os(&["backlog", "add", "--input", named]),
+            true,
+            &mut std::io::empty(),
+        )
+        .unwrap()
+        .unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(call.args["argv"], json!(["backlog", "add", "--input", "-"]));
+        assert_eq!(call.args["stdin"], "{\"title\":\"from a file\"}");
+
+        let over = std::io::Cursor::new(vec![b'x'; 64 * 1024 + 1]);
+        let err =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                over
+            })
+            .unwrap()
+            .unwrap_err();
+        assert!(err.contains("over 65536 bytes"), "{err}");
+    }
+
+    #[test]
+    fn a_row_that_fits_the_read_cap_but_not_the_frame_once_escaped_is_refused_before_sending() {
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        // 40,000 quotes are under the read cap, and 80,000 bytes once JSON-escaped in the frame.
+        let quotes = std::io::Cursor::new(vec![b'"'; 40_000]);
+        let err =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                quotes
+            })
+            .unwrap()
+            .unwrap_err();
+        assert!(err.starts_with("text-over-cap: "), "{err}");
+
+        let fits = std::io::Cursor::new(vec![b'x'; 60_000]);
+        let call =
+            confined_head_call_with_reader(&os(&["backlog", "add", "--input", "-"]), true, &mut {
+                fits
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(call.args["stdin"].as_str().map(str::len), Some(60_000));
+    }
+
+    #[test]
+    fn every_row_of_every_persona_of_the_table_reaches_the_request_socket_in_its_policy_frame() {
+        use permissions::Policy;
+        let mut policy_of_prefix: std::collections::BTreeMap<String, Policy> = Default::default();
+        let mut checked = 0;
+        for (persona, rule) in permissions::rows() {
+            let name = rule.prefix.join(" ");
+            let seen = policy_of_prefix.entry(name.clone()).or_insert(rule.policy);
+            assert_eq!(*seen, rule.policy, "{persona}: {name} has two policies");
+            let argv = argv_of(&rule.prefix);
+            let os: Vec<OsString> = argv.iter().map(OsString::from).collect();
+            let routed = confined_head_call_with_reader(&os, true, &mut std::io::empty());
+            match rule.policy {
+                Policy::Forward => {
+                    let call = routed.unwrap_or_else(|| panic!("{persona}: {name} has no route"));
+                    assert_eq!(call.expect("a forwarded call").verb, FGOS_FRAME, "{name}");
+                }
+                Policy::Node | Policy::Native if OTHER_CLIENT_DOORS.contains(&name.as_str()) => {
+                    assert!(routed.is_none(), "{name} is served by another client");
+                }
+                Policy::Node | Policy::Native => {
+                    let call = routed.unwrap_or_else(|| panic!("{persona}: {name} has no route"));
+                    let call = call.unwrap_or_else(|e| panic!("{persona}: {name}: {e}"));
+                    assert_eq!(call.verb, name, "{persona}");
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked > 0);
+    }
+
+    #[test]
+    fn every_flag_the_host_run_and_session_stop_verbs_accept_is_in_the_frame_or_refused_by_name() {
+        // The flags a host verb accepts, read from the data that registers it, never typed here: the native route
+        // table, or the command manifest for a verb the Node registry serves.
+        fn host_flags(frame: &str) -> Vec<String> {
+            let words: Vec<&str> = frame.split(' ').collect();
+            let routes = command_routes();
+            if let Some(route) = routes.get(words[0]) {
+                if route.route_kind == "native" {
+                    let found = match (&route.subcommand_flags, words.get(1)) {
+                        (Some(by_sub), Some(sub)) => by_sub.get(*sub),
+                        _ => route.accepted_flags.as_ref(),
+                    };
+                    return found.unwrap_or_else(|| panic!("{frame}: no flags")).clone();
+                }
+            }
+            let manifest: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../packages/host-runtime/contracts/command-manifest.json"
+            ))
+            .unwrap();
+            let command = manifest["commands"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == words[0])
+                .unwrap_or_else(|| panic!("{frame}: not in the manifest"));
+            let params = match words.get(1) {
+                Some(sub) => &command["subcommands"][*sub]["parameters"],
+                None => &command["parameters"],
+            };
+            params["properties"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{frame}: no parameters"))
+                .keys()
+                .cloned()
+                .collect()
+        }
+        let mut walked = 0;
+        for frame in BUILT_FRAMES {
+            let prefix: Vec<String> = frame.split(' ').map(str::to_owned).collect();
+            let base = argv_of(&prefix);
+            let baseline = confined(&base.iter().map(String::as_str).collect::<Vec<_>>())
+                .expect("a framed verb")
+                .unwrap_or_else(|e| panic!("{frame}: {e}"));
+            let mut flags = host_flags(frame);
+            flags.retain(|f| f != "help" && f != "json");
+            flags.push("dir".to_owned());
+            for flag in flags {
+                for written in [
+                    vec![format!("--{flag}"), "x".to_owned()],
+                    vec![format!("--{flag}=x")],
+                ] {
+                    let mut argv: Vec<&str> = base.iter().map(String::as_str).collect();
+                    argv.extend(written.iter().map(String::as_str));
+                    match confined(&argv).expect("a framed verb") {
+                        Ok(call) => assert!(
+                            call.args != baseline.args,
+                            "{frame} {written:?} was dropped without a word: {:?}",
+                            call.args
+                        ),
+                        Err(refusal) => assert!(
+                            refusal.starts_with(&format!("flag-not-forwarded:--{flag}"))
+                                || refusal.contains(&format!("--{flag}")),
+                            "{frame} {written:?}: {refusal}"
+                        ),
+                    }
+                    walked += 1;
+                }
+            }
+        }
+        assert!(walked > 50, "{walked}");
+    }
+
+    #[test]
+    fn a_flag_is_refused_by_name_before_the_arity_of_the_call_is_read() {
+        let refusal = confined(&["session", "stop", "--role", "lead:X"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(
+            refusal.starts_with("flag-not-forwarded:--role"),
+            "{refusal}"
+        );
+        let refusal = confined(&["run", "--override", "x"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(
+            refusal.contains("--override") && refusal.contains("own shell"),
+            "{refusal}"
+        );
+        let refusal = confined(&["run", "p", "--account=x"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(refusal.contains("own shell"), "{refusal}");
+        let refusal = confined(&["supervisor", "done", "--x", "y"])
+            .expect("a framed verb")
+            .expect_err("refused");
+        assert!(refusal.starts_with("flag-not-forwarded:--x"), "{refusal}");
+    }
+
+    #[test]
+    fn a_run_from_a_head_that_pins_an_executor_or_login_is_refused_naming_the_flag_and_the_owner_path(
+    ) {
+        for flag in ["override", "account"] {
+            let refusal = confined(&["run", "p", &format!("--{flag}"), "x", "--sync", "main"])
+                .expect("a framed verb")
+                .expect_err("refused before the socket");
+            assert!(
+                refusal.starts_with(&format!("flag-not-forwarded:--{flag}")),
+                "{refusal}"
+            );
+            assert!(refusal.contains("own shell"), "{refusal}");
+        }
+    }
+
+    #[test]
+    fn a_widen_call_builds_its_plan_phase_every_path_and_criterion() {
+        assert_eq!(
+            built(&[
+                "supervisor",
+                "widen",
+                "p",
+                "--phase",
+                "2",
+                "--path",
+                "a.md",
+                "--path",
+                "b/c.md,d.md",
+                "--criterion",
+                "3",
+            ]),
+            ConfinedCall {
+                verb: "supervisor widen",
+                args: json!({"plan": "p", "phase": "2", "paths": ["a.md", "b/c.md", "d.md"], "criterion": 3})
+            }
+        );
     }
 
     #[test]
@@ -1370,54 +1866,66 @@ mod confined_tests {
                 "{words:?}"
             );
         }
-        for sub in ["ask", "ack", "cancel", "answer", "show"] {
+        for sub in ["ask", "ack", "cancel", "answer"] {
             assert!(confined(&["questions", sub, "q1"]).is_none(), "{sub}");
         }
+        // `answer` has no row, yet never runs in a head's cage: it goes to the socket; a worker without one keeps its route.
+        let words = &["answer", "q1", "text"][..];
+        assert_eq!(built(words).args, json!({ "argv": words }));
+        let os: Vec<OsString> = words.iter().map(OsString::from).collect();
+        assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
+    }
+
+    #[test]
+    fn a_flag_before_the_verb_words_keeps_the_local_route() {
+        assert!(confined(&["--json", "land", "x"]).is_none());
+        assert!(confined(&["supervisor", "--json", "done"]).is_none());
+        assert!(confined(&["worktree", "--json", "create", "../w"]).is_none());
     }
 
     #[test]
     fn the_other_contract_verbs_map_their_words_and_flags() {
-        assert_eq!(built(&["supervisor", "done"]).verb, "supervisor done");
-        // The forward rows travel as the caller's own words; the table, not this client, judges them.
-        for words in [
-            &["supervisor", "handled", "ab12", "cd34"][..],
-            &[
-                "supervisor",
-                "raise",
-                "--kind",
-                "coordination-help",
-                "--ref",
-                "r",
-                "--reason",
-                "x",
-            ][..],
-            &["supervisor", "queue"][..],
-            &["supervisor", "plans"][..],
-            &["supervisor", "wake"][..],
-            &["slots"][..],
-            &["session", "read", "head:planner-x", "--lines", "20"][..],
-            &["session", "type", "head:planner-x", "--text", "go"][..],
-            &["watcher", "tune", "stuck", "--set", "k=1", "--arm"][..],
-            &["metrics", "prune", "--apply"][..],
-            &["git", "recover"][..],
-            &["dispatch", "probe-account", "acct"][..],
-            &["worktree", "remove", "../w", "--delivered-to", "main"][..],
-            &["config", "patch", "patch.yaml", "--reason", "tune watcher"][..],
-        ] {
-            let mut with_json = words.to_vec();
-            with_json.push("--json");
-            assert_eq!(
-                built(&with_json),
-                ConfinedCall {
-                    verb: "fgos",
-                    args: json!({ "argv": words })
-                },
-                "{words:?}"
-            );
-        }
+        // Which frame each table row reaches is owned by the table-walk test; this keeps the argument mapping.
         assert_eq!(
             built(&["session", "stop", "lead", "--name", "p-x", "--reason", "done"]).args,
             json!({"persona": "lead", "name": "p-x", "reason": "done"})
+        );
+        assert_eq!(
+            built(&[
+                "session",
+                "stop",
+                "lead",
+                "--name",
+                "p-x",
+                "--reason",
+                "sleep",
+                "--wake-at",
+                "2026-12-02T00:00:00Z",
+                "--plan",
+                "plans/p",
+                "--phase",
+                "01"
+            ])
+            .args,
+            json!({"persona": "lead", "name": "p-x", "reason": "sleep", "wakeAt": "2026-12-02T00:00:00Z", "plan": "plans/p", "phase": "01"})
+        );
+        assert_eq!(
+            built(&[
+                "run",
+                "do it",
+                "--sync",
+                "main",
+                "--plan",
+                "plans/p",
+                "--phase",
+                "2",
+                "--timeout",
+                "30m",
+                "--effort",
+                "high"
+            ])
+            .args,
+            json!({"prompt": "do it", "sync": "main", "plan": "plans/p", "phase": "2", "timeout": "30m", "effort": "high"})
         );
         assert_eq!(
             built(&["request", "result", "t1", "--wait", "30"]).args,
@@ -1549,7 +2057,7 @@ mod confined_tests {
         };
         assert!(call(&["release", "run"], false).is_none());
         let plain = call(&["release", "run"], true).unwrap().unwrap();
-        assert_eq!((plain.verb, plain.args), ("release run", json!({})));
+        assert_eq!(plain.args, json!({}));
         let rollback = call(&["release", "run", "--rollback"], true)
             .unwrap()
             .unwrap();
@@ -1569,10 +2077,7 @@ mod confined_tests {
         let frame = call(&["release", "check", "--worktree", "/w"], true)
             .unwrap()
             .unwrap();
-        assert_eq!(
-            (frame.verb, frame.args),
-            ("release check", json!({"worktree": "/w"}))
-        );
+        assert_eq!(frame.args, json!({"worktree": "/w"}));
         assert!(call(&["release", "check"], true).unwrap().is_err());
         assert!(call(&["release", "check", "/w"], true).unwrap().is_err());
         assert!(call(
@@ -1632,13 +2137,12 @@ mod confined_tests {
     }
 
     #[test]
-    fn run_goes_to_the_request_socket_only_from_a_head_that_has_one() {
+    fn a_confined_worker_without_a_socket_keeps_the_local_route_of_every_socket_only_verb() {
         let os: Vec<OsString> = ["run", "do it", "--writes", "src/a"]
             .iter()
             .map(OsString::from)
             .collect();
         assert!(confined_head_call(&os, false).is_none());
-        assert!(confined_head_call(&os, true).is_some());
         let friction: Vec<OsString> = [
             "friction",
             "record",
@@ -1657,17 +2161,15 @@ mod confined_tests {
         .map(OsString::from)
         .collect();
         assert!(confined_head_call(&friction, false).is_none());
-        assert!(confined_head_call(&friction, true).is_some());
         let config_patch: Vec<OsString> = ["config", "patch", "patch.yaml"]
             .iter()
             .map(OsString::from)
             .collect();
         assert!(confined_head_call(&config_patch, false).is_none());
-        assert!(confined_head_call(&config_patch, true).is_some());
         let land: Vec<OsString> = ["land"].iter().map(OsString::from).collect();
         assert!(
             confined_head_call(&land, false).is_some(),
-            "only run looks at the socket"
+            "a worker without a socket keeps the land door"
         );
     }
 }

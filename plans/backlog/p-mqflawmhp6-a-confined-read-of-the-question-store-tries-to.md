@@ -1,7 +1,7 @@
 ---
 id: p-mqflawmhp6
 title: "A confined read of the question store tries to install the cache view (questions, priority low; source: lead:SECRETARY-CAPS live grant audit of plan 261119-1615 phase 7 from the secretary's sandbox, 2026-11-19)"
-status: proposed
+status: done
 priority: P3
 area: questions
 created: 2026-11-19

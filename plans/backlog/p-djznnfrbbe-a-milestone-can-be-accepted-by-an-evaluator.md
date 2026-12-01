@@ -2,7 +2,7 @@
 id: p-djznnfrbbe
 title: A milestone can be accepted by an evaluator kind its guard does not name, because the rule is not enforced on every event path
 status: proposed
-priority: P2
+priority: P3
 area: collaboration-degree-part-b
 created: 2026-10-24
 ---

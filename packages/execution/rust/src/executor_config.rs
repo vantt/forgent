@@ -3,7 +3,9 @@
 //! be refused; the launch path takes the block it answers. The registry lookup and the provider family are
 //! [`crate::executor_model`]'s.
 
-use crate::executor_model::{family_of, lookup_executor, FamilySource, ModelError};
+use crate::executor_model::{
+    default_invocation, family_of, lookup_executor, FamilySource, ModelError,
+};
 use crate::js::{text, truthy};
 use serde_json::{json, Map, Value};
 
@@ -104,6 +106,17 @@ fn first_cli<'a>(invocations: &'a [Value], id: Option<&str>) -> Option<&'a Value
     })
 }
 
+/// The invocation an entry replaced by the default executor mounts: `Some` when `invocations` is exactly the one
+/// cli invocation `default` (a `default_invocation`) names, equal to it key for key. A user's own invocation is
+/// never mistaken for the mount however it is named: it may carry what the mount cannot (`credentialStore`,
+/// `confinement`), and it answers only its own id.
+fn mounted_only<'a>(invocations: &'a [Value], default: &Value) -> Option<&'a Value> {
+    let [only] = invocations else {
+        return None;
+    };
+    (only == default).then_some(only)
+}
+
 fn pick_keys(source: &Value, keys: &[&str], into: &mut Map<String, Value>) {
     for key in keys {
         if let Some(value) = source.get(*key) {
@@ -142,10 +155,12 @@ fn invocation_block(invocation: &Value, provider: Option<&Value>, env: Option<&V
     Value::Object(block)
 }
 
-/// Resolves which executor block applies for `executor_id` and gates its egress. Precedence: the registry entry
-/// that declares its own `command`/`adapter`, its cli invocation (the named one, else the first), the default
-/// executor's cli invocation, an `agentType`-only entry built over the default executor, then the default
-/// executor itself. A resolved block that leaves the Claude ecosystem needs `allowCrossProvider: true`.
+/// Resolves which executor block applies for `executor_id` and gates its egress. Precedence: the entry's cli
+/// invocation (the named one, else the first), an `agentType`-only entry built over the default executor's mounted
+/// `<program>-cli` invocation (`default_invocation`), then that mounted invocation itself; the launch fields come
+/// from the invocation in every case. A requested id that names no invocation of an entry whose invocations are
+/// exactly the one the default executor mounts resolves to that mounted invocation. A resolved block that leaves
+/// the Claude ecosystem needs `allowCrossProvider: true`.
 pub fn resolve_executor_config(
     runner: &Value,
     executor_id: Option<&str>,
@@ -183,7 +198,13 @@ pub fn resolve_executor_config(
     let invocations = entry
         .and_then(|e| e.get("invocations"))
         .and_then(Value::as_array);
-    let cli_invocation = invocations.and_then(|list| first_cli(list, invocation_id));
+    let default_invocation = default_invocation(runner);
+    let cli_invocation = invocations
+        .and_then(|list| first_cli(list, invocation_id))
+        .or_else(|| {
+            invocation_id?;
+            mounted_only(invocations?, default_invocation.as_ref()?)
+        });
     if let (Some(list), None) = (invocations, cli_invocation) {
         let id = executor_id.unwrap_or_default();
         let has = |sep: &str, with_id: bool| {
@@ -215,7 +236,6 @@ pub fn resolve_executor_config(
         }));
     }
 
-    let default_executor = runner.get("executor").filter(|e| truthy(Some(e)));
     let effective_agent_type = entry
         .and_then(|e| e.get("agentType"))
         .filter(|v| !v.is_null())
@@ -226,52 +246,31 @@ pub fn resolve_executor_config(
     let via_agent_type = cli_invocation.is_none()
         && !own_launch
         && effective_agent_type.is_some()
-        && default_executor.is_some();
-    let default_cli = if entry.is_none() {
-        default_executor
-            .and_then(|d| d.get("invocations"))
-            .and_then(Value::as_array)
-            .and_then(|list| first_cli(list, None))
-    } else {
-        None
-    };
+        && default_invocation.is_some();
 
     let by_executor: Option<Value> = if let Some(invocation) = cli_invocation {
-        let env = invocation.get("env");
         Some(invocation_block(
             invocation,
             entry.and_then(|e| e.get("provider")),
-            env,
-        ))
-    } else if let (Some(entry), true) = (entry, own_launch) {
-        Some(entry.clone())
-    } else if let Some(invocation) = default_cli {
-        let env = invocation
-            .get("env")
-            .filter(|v| !v.is_null())
-            .or_else(|| default_executor.and_then(|d| d.get("env")));
-        Some(invocation_block(
-            invocation,
-            default_executor.and_then(|d| d.get("provider")),
-            env,
+            invocation.get("env"),
         ))
     } else if via_agent_type {
-        default_executor
+        default_invocation
+            .as_ref()
             .zip(effective_agent_type)
             .map(|(base, agent_type)| build_agent_type_executor(base, agent_type))
             .transpose()?
     } else {
-        None
+        default_invocation
+            .as_ref()
+            .map(|invocation| invocation_block(invocation, None, invocation.get("env")))
     };
-    if by_executor.is_none() && default_executor.is_none() {
+    let Some(executor) = by_executor else {
         return Err(ModelError::coded(
             "runner-executor-missing",
             EXECUTOR_MISSING_MESSAGE.into(),
         ));
-    }
-    let executor = by_executor
-        .or_else(|| default_executor.cloned())
-        .unwrap_or(Value::Null);
+    };
     let command = executor.get("command").and_then(Value::as_str);
     if command.is_none() || !executor.get("args").is_some_and(Value::is_array) {
         return Err(ModelError::runner(

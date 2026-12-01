@@ -12,7 +12,8 @@
 use crate::bind::{effective_rigor, EFFORTS};
 use crate::decide::{BindFailure, DecideFailure, SeatBinder, WorkSeatAsk};
 use crate::executor_model::{
-    resolve_executor_governance, resolve_executor_provider, Governance, ModelError,
+    default_invocation, resolve_executor_governance, resolve_executor_provider, Governance,
+    ModelError,
 };
 use crate::js::truthy;
 use crate::seat_resolver::{RIGORS, SEAT_ROLES};
@@ -331,20 +332,20 @@ pub fn effective_dispatch_policy(
         op_policy.get("preferExecutor"),
     ])
     .filter(|v| !v.is_null());
-    let default_executor: Option<String> = runner_config
-        .and_then(|r| set(r.get("executor")))
-        .filter(|d| truthy(Some(d)))
-        .and_then(|default| {
-            let registry = runner.get("executors").filter(|e| truthy(Some(e)));
-            [
-                default.get("command").and_then(Value::as_str),
-                Some("claude"),
-            ]
-            .into_iter()
-            .flatten()
-            .find(|id| !id.is_empty() && registry.is_none_or(|all| truthy(all.get(*id))))
-            .map(str::to_string)
-        });
+    let default_executor: Option<String> =
+        runner_config
+            .and_then(default_invocation)
+            .and_then(|default| {
+                let registry = runner.get("executors").filter(|e| truthy(Some(e)));
+                [
+                    default.get("command").and_then(Value::as_str),
+                    Some("claude"),
+                ]
+                .into_iter()
+                .flatten()
+                .find(|id| !id.is_empty() && registry.is_none_or(|all| truthy(all.get(*id))))
+                .map(str::to_string)
+            });
     let pinned_executor: Option<Value> = named_executor
         .cloned()
         .or(default_executor.map(Value::String));

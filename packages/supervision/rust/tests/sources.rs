@@ -141,6 +141,7 @@ struct Runtime {
     commands: RefCell<Vec<Vec<String>>>,
     starts: RefCell<std::collections::BTreeMap<Key, u64>>,
     now: Cell<u64>,
+    raised: RefCell<Vec<String>>,
 }
 impl Snapshot for Runtime {
     fn read(&self) -> Result<(Vec<Input>, Caps), String> {
@@ -194,8 +195,9 @@ impl Players for Runtime {
     }
 }
 impl Raise for Runtime {
-    fn raise(&self, _: &Decision, _: i64) -> Result<(), String> {
-        panic!("all source records have needs")
+    fn raise(&self, d: &Decision, _: i64) -> Result<(), String> {
+        self.raised.borrow_mut().push(d.reason.clone());
+        Ok(())
     }
 }
 fn execute(collected: Collected) -> Runtime {
@@ -206,6 +208,7 @@ fn execute(collected: Collected) -> Runtime {
         commands: RefCell::new(vec![]),
         starts: RefCell::new(Default::default()),
         now: Cell::new(100),
+        raised: RefCell::new(vec![]),
     };
     wake::run_keeper(
         &keeper::Ports {
@@ -228,7 +231,7 @@ fn one_unavailable_source_does_not_block_parallel_spawns_and_a_second_wake_waits
         ("plans", Err(SourceError("read-failed".into()))),
         ("workflow-cases", Ok(&cases)),
     ];
-    let rt = execute(collect_records(&sources, &facts, 2).unwrap());
+    let rt = execute(collect_records(&sources, &facts, 2, 100).unwrap());
     assert_eq!(rt.decisions.borrow()[0].reason, "source-unavailable");
     assert_eq!(
         *rt.commands.borrow(),
@@ -271,14 +274,14 @@ fn a_person_wait_becomes_actionable_only_after_the_questions_door_says_answered(
     });
     let facts = Facts::default();
     assert!(
-        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1).unwrap())
+        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
             .commands
             .borrow()
             .is_empty()
     );
     facts.answered.set(true);
     assert_eq!(
-        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1).unwrap())
+        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
             .commands
             .borrow()
             .len(),
@@ -291,7 +294,7 @@ fn held_resources_keep_the_record_waiting_and_just_started_unknown_players_are_n
     cases.records.push(cases.records[0].clone());
     let facts = Facts::default();
     facts.held.set(true);
-    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2).unwrap());
+    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap());
     assert!(rt.commands.borrow().is_empty());
     assert!(rt
         .decisions
@@ -302,12 +305,12 @@ fn held_resources_keep_the_record_waiting_and_just_started_unknown_players_are_n
     assert_eq!(facts.capacity_probes.get(), 2);
     facts.live.set(ActorState::Unknown);
     facts.held.set(false);
-    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2).unwrap());
+    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap());
     assert!(rt.commands.borrow().is_empty());
     assert_eq!(facts.capacity_probes.get(), 2);
     cases.closed_items.push("case-one".into());
     facts.live.set(ActorState::NotLive);
-    let collected = collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2).unwrap();
+    let collected = collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap();
     assert!(collected.inputs.iter().all(|input| input.item_closed));
     assert_eq!(
         facts.capacity_probes.get(),
@@ -331,6 +334,7 @@ fn a_failed_start_check_holds_only_its_record_and_the_plan_source_still_runs() {
         &[("workflow-cases", Ok(&cases)), ("plans", Ok(&plans))],
         &facts,
         3,
+        100,
     )
     .unwrap();
     assert_eq!(collected.inputs.len(), 3);
@@ -406,4 +410,218 @@ fn the_host_source_codec_refuses_unknown_fields_malformed_caps_and_invalid_waits
         )
         .is_err());
     }
+}
+
+#[test]
+fn a_running_plan_whose_remaining_phases_are_all_parked_yields_no_lead_need() {
+    let text = |second: &str| {
+        format!("---\ntitle: Test\npriority: P1\nstatus: running\nlead: head:lead-project-plan\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | Build | - | src/x | 1 | done |\n| 2 | Wait | - | src/y | 2 | parked |\n| 3 | More | - | src/z | 2 | {second} |\n")
+    };
+    let facts = Facts::default();
+    for (second, needs) in [("parked", false), ("ready", true)] {
+        let plans = [portfolio::read_plan("plan-one", &text(second)).unwrap()];
+        let source = Plans {
+            plans: &plans,
+            heads: &facts,
+        };
+        let records = source.records().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].needs.is_some(), needs, "{second}");
+    }
+}
+
+struct Owner(Result<Option<String>, SourceError>);
+impl OwnerInput for Owner {
+    fn unseen(&self) -> Result<Option<String>, SourceError> {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn unseen_owner_input_is_one_actionable_secretary_record_and_none_leaves_no_record() {
+    let unseen = Owner(Ok(Some("q-1".into())));
+    let record = Questions {
+        role: "head:secretary-miu",
+        input: &unseen,
+    }
+    .records()
+    .unwrap();
+    assert_eq!(record.len(), 1);
+    assert_eq!(
+        (record[0].item.as_str(), record[0].step.as_str()),
+        ("secretary", "owner-input:q-1")
+    );
+    assert!(record[0].waiting_on.is_none());
+    let need = record[0].needs.as_ref().unwrap();
+    assert_eq!(
+        (need.kind, need.reference.as_str()),
+        (NeedKind::Role, "head:secretary-miu")
+    );
+    let seen = Owner(Ok(None));
+    assert!(Questions {
+        role: "head:secretary-miu",
+        input: &seen,
+    }
+    .records()
+    .unwrap()
+    .is_empty());
+    // An unreadable store is a failed source, never "nothing waiting".
+    let broken = Owner(Err(SourceError("questions-unreadable".into())));
+    let source = Questions {
+        role: "head:secretary-miu",
+        input: &broken,
+    };
+    let collected = collect_records(
+        &[("questions", Ok(&source as &dyn Source))],
+        &Facts::default(),
+        1,
+        100,
+    )
+    .unwrap();
+    assert!(collected.inputs.is_empty());
+    assert_eq!(collected.unavailable[0].reason, "source-unavailable");
+}
+
+#[test]
+fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_not() {
+    let mut cases = case_source();
+    cases.records.truncate(1);
+    cases.records[0].waiting_on = Some(WaitingOn {
+        kind: WaitKind::Time,
+        reference: "t".into(),
+        until: Some("1970-01-01T00:01:39Z".into()),
+    });
+    let facts = Facts::default();
+    facts.held.set(true);
+    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap());
+    assert!(rt.commands.borrow().is_empty());
+    assert!(rt
+        .decisions
+        .borrow()
+        .iter()
+        .all(|d| d.action == Action::Hold && d.reason == "resource-held"));
+    assert_eq!(facts.capacity_probes.get(), 1);
+    cases.records[0].waiting_on.as_mut().unwrap().until = Some("1970-01-01T00:01:41Z".into());
+    collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap();
+    assert_eq!(
+        facts.capacity_probes.get(),
+        1,
+        "a wait not yet due claims nothing"
+    );
+    facts.held.set(false);
+    cases.records[0].waiting_on.as_mut().unwrap().until = Some("1970-01-01T00:01:39Z".into());
+    assert_eq!(
+        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
+            .commands
+            .borrow()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_settled_discussion_with_no_plan_is_one_standing_planner_start_and_a_plan_naming_it_closes_it()
+{
+    let dir = "ds-aaaaaaaaaa-topic";
+    let settled = [dir.to_string()];
+    let naming = portfolio::read_plan(
+        "plan-two",
+        &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - plans/discussions/{dir}/DISCUSSION.md\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
+    )
+    .unwrap();
+    // No event anywhere: the record is computed from the trunk's discussions and the portfolio.
+    let plans = [plan("running")];
+    let open = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    let records = open.records().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        (records[0].item.as_str(), records[0].step.as_str()),
+        (dir, "plan")
+    );
+    let need = records[0].needs.as_ref().unwrap();
+    assert_eq!(need.kind, NeedKind::Role);
+    assert!(need.reference.starts_with("head:planner-proj-"));
+    assert!(!open.closed(dir));
+    let rt = execute(
+        collect_records(
+            &[("discussions", Ok(&open as &dyn Source))],
+            &Facts::default(),
+            1,
+            100,
+        )
+        .unwrap(),
+    );
+    assert_eq!(rt.commands.borrow().len(), 1, "one planner start");
+
+    let plans = [naming];
+    let landed = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    assert!(landed.records().unwrap().is_empty());
+    assert!(landed.closed(dir));
+}
+
+#[test]
+fn a_plan_naming_the_discussion_by_an_older_path_closes_the_settled_discussion() {
+    let dir = "ds-aaaaaaaaaa-topic";
+    let settled = [dir.to_string()];
+    for old in [
+        "docs/discussions/topic/DISCUSSION.md",
+        "docs/history/topic/DISCUSSION.md",
+    ] {
+        let naming = portfolio::read_plan(
+            "plan-old",
+            &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - {old}\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
+        )
+        .unwrap();
+        let plans = [naming];
+        let open = Discussions {
+            settled: &settled,
+            plans: &plans,
+            project_handle: "proj",
+        };
+        assert!(open.records().unwrap().is_empty(), "{old}");
+        assert!(open.closed(dir), "{old}");
+    }
+}
+
+#[test]
+fn a_planner_that_ends_without_a_plan_is_not_started_again_and_the_round_cap_is_raised() {
+    let dir = "ds-aaaaaaaaaa-topic";
+    let settled = [dir.to_string()];
+    let plans: [portfolio::Plan; 0] = [];
+    let open = Discussions {
+        settled: &settled,
+        plans: &plans,
+        project_handle: "proj",
+    };
+    let facts = Facts::default();
+    let rt = execute(
+        collect_records(&[("discussions", Ok(&open as &dyn Source))], &facts, 1, 100).unwrap(),
+    );
+    assert_eq!(
+        rt.commands.borrow().len(),
+        1,
+        "first round starts the planner"
+    );
+    // The planner ended and nothing landed: the same record is back with no player alive.
+    rt.now.set(10_000);
+    wake::run_keeper(
+        &keeper::Ports {
+            snapshot: &rt,
+            history: &rt,
+            players: &rt,
+            raise: &rt,
+        },
+        10_000,
+    )
+    .unwrap();
+    assert_eq!(rt.commands.borrow().len(), 1, "no second start");
+    assert_eq!(*rt.raised.borrow(), ["round-cap".to_string()]);
 }

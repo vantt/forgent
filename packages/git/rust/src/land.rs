@@ -21,13 +21,14 @@ fn acquire_or_busy(
 ) -> Result<()> {
     match scope.acquire(name, params, Wait::Ms(wait_ms)) {
         Ok(_) => Ok(()),
-        Err(fgos_holder_lock::ScopeError::Acquire(acquire))
+        Err(error @ fgos_holder_lock::ScopeError::Acquire { .. })
             if matches!(
-                *acquire,
-                fgos_holder_lock::Acquire::Held { .. } | fgos_holder_lock::Acquire::Timeout { .. }
+                &error,
+                fgos_holder_lock::ScopeError::Acquire { acquire, .. } if matches!(**acquire,
+                fgos_holder_lock::Acquire::Held { .. } | fgos_holder_lock::Acquire::Timeout { .. })
             ) =>
         {
-            Err(busy(busy_code))
+            Err(busy(busy_code).with_diagnostic(error))
         }
         Err(other) => Err(failure(other)),
     }
@@ -228,6 +229,11 @@ fn slot_key(reference: &str) -> String {
         })
         .collect()
 }
+fn lend_all<'a>(held: &'a [BorrowedHandle<'_>]) -> Result<Vec<BorrowedHandle<'a>>> {
+    held.iter()
+        .map(|h| BorrowedHandle::new(h.as_ref()).map_err(failure))
+        .collect()
+}
 fn held<'a>(scope: &'a LockScope<'_>) -> Result<Vec<BorrowedHandle<'a>>> {
     Ok(vec![BorrowedHandle::new(
         scope
@@ -307,6 +313,11 @@ impl GitDriver {
     /// differs between the target tip and the candidate, or one in the declared
     /// footprint. Every other dirty path stays untouched through the two-tree
     /// `read-tree -m -u`. Land and catch-up share this one rule.
+    ///
+    /// Store paths are skipped only while they are untracked bytes. A tracked
+    /// `.fgos/` file its move changes is a path like any other: judging it here is
+    /// what turns `read-tree -m -u`'s "Entry not uptodate" — refused only after the
+    /// ref already moved — into a refusal before the compare-and-swap.
     fn land_gate(
         &self,
         repo: &RepoHandle,
@@ -347,7 +358,7 @@ impl GitDriver {
             )?;
             for entry in page.entries {
                 let p = fgos_write_scope::path_text(&entry.path).map_err(failure)?;
-                if is_store_path(p) {
+                if entry.untracked && is_store_path(p) {
                     continue;
                 }
                 dirty = true;
@@ -1214,8 +1225,105 @@ impl GitDriver {
     /// non-fast-forward move, a dirty path the move changes, a stale `expected_old` and any
     /// active chain on the ref. Its chain carries the catch-up binding, so an interrupted one
     /// is recovered under the main-checkout authority (`recover_main_checkout_catch_up`).
+    /// A never-dead wrapper of `catch_up_main_checkout_settling`; it remains only for `tests/pending_op_liveness.rs`.
     #[allow(clippy::too_many_arguments)]
     pub fn catch_up_main_checkout<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        target: &RefName,
+        expected_old: &Oid,
+        remote_tracking: &RefName,
+        writer: &str,
+        id: &str,
+        filesystem: &F,
+    ) -> Result<Receipt> {
+        self.catch_up_main_checkout_settling(
+            repo,
+            held,
+            target,
+            expected_old,
+            remote_tracking,
+            writer,
+            id,
+            filesystem,
+            &|_| false,
+        )
+    }
+
+    /// `catch_up_main_checkout` that also settles a pending Land chain on the ref whose writer
+    /// `writer_is_dead` proves gone, the same settle `recover` gives it, then goes on. A chain of a
+    /// writer not proven dead, or one the settle cannot finish, still refuses with its own code.
+    /// The settle runs under the destination's merge slot: `held` lends the one the caller holds,
+    /// otherwise the settle takes it itself without waiting, and a busy slot returns the original refusal.
+    #[allow(clippy::too_many_arguments)]
+    pub fn catch_up_main_checkout_settling<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        target: &RefName,
+        expected_old: &Oid,
+        remote_tracking: &RefName,
+        writer: &str,
+        id: &str,
+        filesystem: &F,
+        writer_is_dead: &dyn Fn(&str) -> bool,
+    ) -> Result<Receipt> {
+        let mut settled: Vec<String> = Vec::new();
+        loop {
+            let refusal = match self.catch_up_once(
+                repo,
+                lend_all(&held)?,
+                target,
+                expected_old,
+                remote_tracking,
+                writer,
+                id,
+                filesystem,
+            ) {
+                Ok(receipt) => return Ok(receipt),
+                Err(refusal) => refusal,
+            };
+            let Some(blocker) = refusal.operation_id.clone() else {
+                return Err(refusal);
+            };
+            if refusal.cause != "resource-recovery-required" || settled.contains(&blocker) {
+                return Err(refusal);
+            }
+            let chain_writer = match Wal::open_existing(repo.common_dir(), wal::OsFileSystem)
+                .and_then(|wal| wal.inspect(&blocker))
+            {
+                Ok(chain)
+                    if matches!(&chain.intent().kind, OperationKind::Land(p)
+                        if p.request.destination == target.as_str()) =>
+                {
+                    chain.intent().writer_identity.clone()
+                }
+                _ => return Err(refusal),
+            };
+            // Unlike `recover`, a catch-up settles only a chain whose writer is proven gone: a
+            // pending chain of a writer that may be alive is not this door's to touch.
+            if chain_writer == writer || !writer_is_dead(&chain_writer) {
+                return Err(refusal);
+            }
+            let attempt = crate::incidents::settle_pending_chain(
+                self,
+                repo,
+                lend_all(&held)?,
+                &blocker,
+                &chain_writer,
+                writer,
+                writer_is_dead,
+            );
+            if attempt.result.is_err() {
+                return Err(refusal);
+            }
+            settled.push(blocker);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn catch_up_once<F: wal::FileSystem>(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
@@ -1506,9 +1614,13 @@ impl GitDriver {
         let repo = &operation_repo;
         let mut scope =
             crate::refs::acquire_worktree_admin(repo, held, fgos_holder_lock::Wait::Ms(5000))?;
-        scope
-            .acquire("main-checkout", &params(repo), Wait::Ms(5000))
-            .map_err(failure)?;
+        acquire_or_busy(
+            &mut scope,
+            "main-checkout",
+            &params(repo),
+            5000,
+            "main-checkout-busy",
+        )?;
         crate::recovery::leaf(&mut scope, repo)?;
         let admin = scope.handle("worktree-admin").expect("acquired");
         let wal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem)?;
@@ -1884,13 +1996,29 @@ impl GitDriver {
         authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
     ) -> Result<Receipt> {
+        self.recover_land_within(repo, held_locks, authority, id, 0)
+    }
+
+    /// [`Self::recover_land`] where the merge slot and the recovery leaf wait at most `wait_ms`
+    /// for a holder. The CLI recovery verb passes 0 (a busy holder refuses at once); a caller
+    /// settling its own attempt passes its ceiling.
+    pub fn recover_land_within<'a>(
+        &self,
+        repo: &RepoHandle,
+        held_locks: Vec<BorrowedHandle<'_>>,
+        authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
+        id: &str,
+        wait_ms: u64,
+    ) -> Result<Receipt> {
         let authority = authority.into();
-        let caller = LockScope::seeded(held_locks).map_err(failure)?;
-        if caller
+        let mut slot = LockScope::seeded(held_locks).map_err(failure)?;
+        // A caller already holding the destination's merge slot (a land's catch-up) lends it; nothing
+        // above it may be held.
+        if slot
             .holding()
             .map_err(failure)?
             .iter()
-            .any(|h| h.rank >= 20)
+            .any(|h| h.rank > 20 || (h.rank == 20 && h.name != "merge-slot"))
         {
             return Err(failure("lock-order-violation"));
         }
@@ -1931,10 +2059,19 @@ impl GitDriver {
         {
             return Err(failure("land-authority-mismatch"));
         }
-        let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
+        // Only the destination's own merge slot counts as lent. A slot lent for another ref is not it:
+        // the destination's slot is then taken here, and holding a second slot of the same rank is a
+        // lock-order refusal, so the settle refuses instead of running under the wrong ref's slot.
         let p = merge_slot_params(repo, &req.destination);
-        slot.acquire("merge-slot", &p, Wait::Ms(0))
-            .map_err(failure)?;
+        let slot_lent = match slot.handle("merge-slot") {
+            Some(h) => {
+                h.path() == fgos_holder_lock::lock_path("merge-slot", &p).map_err(failure)?
+            }
+            None => false,
+        };
+        if !slot_lent {
+            acquire_or_busy(&mut slot, "merge-slot", &p, wait_ms, "merge-slot-busy")?;
+        }
         // A crashed `push_land_candidate` leaves its temporary branch. The Refs door drops it
         // under the merge slot with the candidate as exact-old and under the same operation id
         // as the normal path, so a half-done drop replays. A refusal (branch in use, moved, or
@@ -1958,9 +2095,13 @@ impl GitDriver {
             held(&slot)?,
             fgos_holder_lock::Wait::Ms(5000),
         )?;
-        scope
-            .acquire("main-checkout", &params(repo), Wait::Ms(5000))
-            .map_err(failure)?;
+        acquire_or_busy(
+            &mut scope,
+            "main-checkout",
+            &params(repo),
+            5000,
+            "main-checkout-busy",
+        )?;
         fgos_holder_lock::validate_quiescent(scope.handle("main-checkout").unwrap())
             .map_err(failure)?;
         // A recovery leaf is last; it never substitutes for slot/admin/main.
@@ -1969,9 +2110,13 @@ impl GitDriver {
             "runDir".into(),
             repo.common_dir().join("fgos/git").to_string_lossy().into(),
         );
-        scope
-            .acquire("recovery", &recovery_params, Wait::Ms(0))
-            .map_err(failure)?;
+        acquire_or_busy(
+            &mut scope,
+            "recovery",
+            &recovery_params,
+            wait_ms,
+            "recovery-busy",
+        )?;
         if let Some(c) = compact {
             return land_outcome_receipt(id, &intent, &c.outcome()?, repo);
         }
@@ -2336,8 +2481,7 @@ impl GitDriver {
         );
         let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
         let p = merge_slot_params(repo, &payload.request.destination);
-        slot.acquire("merge-slot", &p, Wait::Ms(0))
-            .map_err(failure)?;
+        acquire_or_busy(&mut slot, "merge-slot", &p, 0, "merge-slot-busy")?;
         Ok(self
             .release_land_worktree(
                 repo,
@@ -2366,6 +2510,21 @@ impl GitDriver {
         acknowledgement: &str,
         filesystem: &F,
     ) -> Result<Vec<String>> {
+        self.acknowledge_land_within(repo, writer, id, acknowledgement, filesystem, 0)
+    }
+
+    /// [`Self::acknowledge_land`] where the merge slot waits at most `wait_ms`. Cleanup after a
+    /// delivered land and CLI recovery pass 0 (a busy slot leaves the cleanup for `fgos git
+    /// recover`); abandoning an attempt passes its ceiling.
+    pub fn acknowledge_land_within<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        writer: &str,
+        id: &str,
+        acknowledgement: &str,
+        filesystem: &F,
+        wait_ms: u64,
+    ) -> Result<Vec<String>> {
         if acknowledgement.is_empty() {
             return Err(failure("land-consumer-acknowledgement-required"));
         }
@@ -2378,9 +2537,12 @@ impl GitDriver {
         if let Some(c) = wal.compacted(id)? {
             let intent = compact_land_intent(&wal, &c, repo, writer)?;
             let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
-            let p = merge_slot_params(repo, intent.resource_set.first().unwrap());
-            slot.acquire("merge-slot", &p, Wait::Ms(0))
-                .map_err(failure)?;
+            let destination = intent
+                .resource_set
+                .first()
+                .ok_or_else(|| failure("land-compaction-intent-incomplete"))?;
+            let p = merge_slot_params(repo, destination);
+            acquire_or_busy(&mut slot, "merge-slot", &p, wait_ms, "merge-slot-busy")?;
             let scope = crate::refs::acquire_worktree_admin(
                 repo,
                 held(&slot)?,
@@ -2426,8 +2588,7 @@ impl GitDriver {
         };
         let mut slot = LockScope::seeded(vec![]).map_err(failure)?;
         let p = merge_slot_params(repo, &payload.request.destination);
-        slot.acquire("merge-slot", &p, Wait::Ms(0))
-            .map_err(failure)?;
+        acquire_or_busy(&mut slot, "merge-slot", &p, wait_ms, "merge-slot-busy")?;
         if let Some(deferred) = self.release_land_worktree(
             repo,
             &wal,
@@ -2485,13 +2646,10 @@ impl GitDriver {
                     .map_err(failure)?;
             }
             let terminal = wal.inspect(id)?;
-            crate::refs::release_pin(
-                self,
-                repo,
-                scope.handle("worktree-admin").unwrap(),
-                &wal,
-                &terminal,
-            )?;
+            let admin = scope
+                .handle("worktree-admin")
+                .ok_or_else(|| failure("land-worktree-admin-missing"))?;
+            crate::refs::release_pin(self, repo, admin, &wal, &terminal)?;
             let terminal = wal.inspect(id)?;
             let authority = Authority {
                 scope: &scope,

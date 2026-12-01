@@ -1,7 +1,7 @@
 ---
 id: p-nyhaakrsvz
 title: "`fgos session stop` cannot end a head whose request socket is gone; it ends stop-not-ended and only a SIGTERM from the unconfined session ends the head (session-host, priority high; source: lead of plan 261124-0004 and owner report, 2026-11-25)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-25

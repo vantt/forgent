@@ -1,7 +1,7 @@
 ---
 id: p-v5on3imj3d
 title: "A lead's `fgos run` silently drops `--sync`, `--plan`, `--phase` and `--timeout` (session-host, priority P2; source: lead of plan 261121-2110-component-authority-doors, its plan.md note of 2026-11-24, line \"Head request route\")"
-status: proposed
+status: dropped
 priority: P2
 area: session-host
 created: 2026-11-24
@@ -21,3 +21,4 @@ The owner picks one: (a) a lead may pass a timeout (capped by the configured cei
 
 # Notes
 
+Merged 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): merge-into p-hrdctochba

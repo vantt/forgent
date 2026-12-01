@@ -23,7 +23,7 @@ Related:
 - docs/platform/identity/spec.md
 - docs/platform/observe/spec.md
 - docs/platform/session-host/spec.md
-- core/skills/_shared/decision-question.md
+- core/skills/_shared/owner-communication.md
 ```
 
 ## 1. Purpose and owned decisions
@@ -51,7 +51,7 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 
 | Entity | Fields | Contract |
 |---|---|---|
-| Question | `id` (`q-...`, minted by `fgos identity mint question`), `askedAt`, `asker{sessionId, handle, roles, persona?, pane?, machine}`, `stage`, `ref{value, branch, commit}`, `headline`, `blocks`, `parts{what, cause, options[{label, does, gain, harm, cost, recommended?}], recommendation, scope{allows, forbids}}`, `migrated`, `supersedes?` | payload of `questions.asked`: `packages/questions/contracts/question-event-payloads.v1.json` |
+| Question | `id` (`q-...`, minted by `fgos identity mint question`), `askedAt`, `asker{sessionId, handle, roles, persona?, pane?, machine}`, `stage`, `ref{value, branch, commit}`, `headline`, `blocks`, `parts{what, cause, options[{label, does, gain, harm, cost, recommended?}], recommendation, default?, scope{allows, forbids}}`, `migrated`, `supersedes?` | payload of `questions.asked`: `packages/questions/contracts/question-event-payloads.v1.json` |
 | Answer | `id`, `option?`, `text?` (at least one), `by`, `via?`, `answeredAt` | payload of `questions.answered` |
 | Ack | `id`, `by`, `at` | payload of `questions.acked` |
 | Cancel | `id`, `by`, `reason`, `at` | payload of `questions.cancelled` |
@@ -60,6 +60,12 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
   door: every measurable limit is data there (headline one line, at most 120 characters; `what` and `cause` at most
   600 characters each; 2-4 options; a `label` of at most 60 characters; exactly one option recommended; `scope.allows`
   and `scope.forbids`; `blocks` present). The guide carries the rules a program cannot measure.
+- **The stated default.** A decision question also states `parts.default`: what the asker does, and when, if no answer
+  comes. It is required exactly when the options are, so a decision question without it is refused `question-unclear`
+  naming `parts.default`; it is optional under the discovery exception, which offers no option to default to. A
+  `parts.default` that is present but empty or blank is refused `question-unclear` naming `parts.default` at every
+  stage, discovery included (`minLength: 1` in the contract). The field is optional on read, so a question asked
+  before it existed still folds.
 - Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `exploring`, when the
   ref is a `discussion:` ref and `stage` is `shaping`, or when the question is `--migrated`. Never on a caller flag.
 - `--ref` is one of `discussion:<topic>#Q<n>`, `plan:<dir>[#phase-<nn>]`, `case:<runId>[#<gate>]`. It is checked in the
@@ -82,9 +88,11 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 - **Cross-machine conflict rule.** `answer` refuses a second answer with `question-already-answered` against the local
   read. When two machines answer before they sync, the fold keeps the first answer in the Event Store's causal order
   (the reader's order, never a wall clock) and shows the other as a conflict on `show`.
-- **Per-machine view** `.fgos/cache/questions.json` holds the fold. The verb rewrites it after every write and every
-  read of the stream, and `fgos events sync` makes any `questions` call refresh it. The hook reads only this file, which
-  a confined head can read; when it is missing, the hook prints nothing. Nothing else is cached.
+- **Per-machine view** `.fgos/cache/questions.json` holds the fold after a successful write verb (`ask`, `answer`,
+  `ack`, `cancel`). Only the write completion refreshes it; a refresh failure is a warning because the event is already
+  durable. Read verbs (`list`, `show`) fold the stream without writing any file or warning about an unwritable cache.
+  After `fgos events sync`, reads and the receipt hook see remote events directly through the crate's fold; no local
+  write or cache refresh is needed. The view has no causal watermark, so its file timestamp cannot certify freshness.
 - **Linux only.** The Event Store runs on Linux only (`docs/platform/event-store/spec.md`, section 22). On every other
   platform each `fgos questions` verb refuses with `event-store-unsupported-platform`. This is an owner question, not a
   silent limit.
@@ -94,25 +102,42 @@ copy and receive the answer back); the wake-up of an idle or gone asker (supervi
 | Verb | Effect |
 |---|---|
 | `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command; a "needs you" count first. Open gates and `fgos ask` items appear beside the store's questions through the doctor bridge request `work-questions`, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
-| `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. |
-| `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
-| `answer <id> [--option <label>] [--text <t>] [--source <s>]` | Appends `questions.answered` once. `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. |
+| `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. |
+| `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
+| `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once. `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. |
 | `ack <id>` | Appends `questions.acked`. |
 | `cancel <id> --reason <t>` | Appends `questions.cancelled`. |
+
+**The letters are one order.** `questions list`, `show`, the answer command and the gateway dashboard all show the
+options recommended first, then the rest as the asker wrote them, each prefixed with the letter of its place (`A.` to
+`D.`). A letter the asker wrote by hand in front of a label is replaced by the letter of the place the option holds,
+so a label is never lettered twice and never carries a place it no longer holds. The same order gives
+the display and the letter an answer names, so the two cannot drift: the list row and the list line print the command
+with that letter, `fgos questions answer <id> --option A`. `show` prints no answer command; it prints the options in
+this order under these letters, and its `Recommendation:` line names the recommended option the same way, as the
+letter of its place (always `A`, since it is shown first) and the label with any hand letter replaced, never the
+asker's raw recommendation string. The dashboard shows the same letters, order, recommendation line and default line.
 
 **Head-socket verbs.** A confined head reaches the door through its request socket: `questions ask`, `questions ack`
 and `questions cancel` for every head, `questions answer` for the secretary only. They are declared in
 `packages/run-supervisor/contracts/head-request.v1.json` and served by the host's internal route, which reads the
 trusted envelope itself; the asker comes from the envelope and cannot be forged. Inside a head, the CLI forwards write
-sub-verbs through the existing head client, retrying a `busy` answer up to 3 times, 1 s apart. Reads go straight to
-the store.
+sub-verbs through the existing head client, retrying a `busy` answer up to 3 times, 1 s apart. The list goes through
+the head's argv window; `show` currently reads the store directly. Both read verbs fold without refreshing the view.
 
 ## 5. Who may answer, ack and cancel
 
 | Action | Allowed |
 |---|---|
 | answer | only the owner: refused with `answer-not-owner` when an agent CLI is among the caller's process ancestors (a walk of the process tree matching the kernel names of the known agent CLIs; env is never read). Exceptions: the secretary head answers through its socket with `--source secretary`, and `by` is the owner; the detached gateway and a terminal with no agent ancestor pass as the owner |
-| ack, cancel | the asker session; any session holding the same `head:` role (a rotated successor, or a successor started with the gone asker's role); any head session for a question whose asker held no `head:` role or which is `migrated` |
+| ack | the asker session; any session holding the same `head:` role (a rotated successor, or a successor started with the gone asker's role); any head session for a question whose asker held no `head:` role or which is `migrated` |
+| cancel | everyone who may ack, plus any session holding a role starting `head:supervisor` or `head:secretary` (live: `head:supervisor-forgent`, `head:secretary-miu`). The record names that caller as `by` and keeps the `--reason`; no answer is written, so closing a moot question never records a decision the owner did not make |
+
+**How an answer names its option.** `--option` takes an exact label first, then a single letter (`A` to `D`, in
+either case) names the place on screen. A letter past the last option names no option and is refused
+`question-unclear` on `option`, as an unknown label is. A hand letter an asker wrote in front of a label (`B. Keeper
+...`) is replaced by the letter of the place that option holds on display, so a label is never lettered twice and
+never carries a place it no longer holds. The record keeps the option's own label, not the letter.
 
 **The owner rule guards against mistakes, not attack.** It stops an agent answering in the owner's place by accident. It
 is not a security boundary: a determined local process can still reach the store.
@@ -149,7 +174,13 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 
 ## 8. Hook
 
-`fgos hook questions` writes nothing and exits 0 always. It reads the per-machine view only.
+`fgos hook questions` writes no project state (it may initialize machine Git state) and exits 0 always. In a
+repository it folds the questions stream through the Event Store's checkpointed reader, not a write door or the
+potentially stale per-machine view. Its rebuildable history checkpoint lives in machine state, keyed by the clone's
+common Git directory; unchanged sealed history is reused across hook processes. This includes answers received from
+another machine, even when no local write has refreshed the view or the view is missing. Outside a repository or
+when the stream read fails (including Git/floor access failures in a confined head), it falls back to the existing
+bounded per-machine view reader. That fallback may deliver a stale notice; an unreadable or invalid view is silent.
 
 - `UserPromptSubmit`: one context line for each answered question of this session that has no ack.
 - `Stop`: only when `stop_hook_active` is false, it blocks once, listing only answered questions whose notice is not
@@ -165,7 +196,7 @@ Each refusal is a stable code with an exit category from `packages/host-runtime/
 | Identity | Identity mints `q-` ids, resolves the asker, holds roles, and owns the agent-ancestry check. Questions never reads env to learn who called |
 | Event Store | Event Store owns durability, seal, sync, locks and the platform limit. Questions registers one consumer and imports nothing from other consumers |
 | Session Host | Session Host owns placement; the pane is read when available and shown only, never used to wake. The head request socket carries the head-verbs |
-| Supervision | The supervisor plan owns the watcher, the action table and the successor session; it acts on `question-answered` minus `acked`, own machine only |
+| Supervision | The supervisor plan owns the watcher, the action table and the successor session; it acts on `question-answered` minus `acked`, own machine only. Its keeper reads the store through the question door as the `questions` scheduling source: an unseen open owner question makes the secretary's record actionable, so a new question wakes her with no event |
 | Workflow | Gates and `fgos ask` stay as they are, listed beside the store through the bridge. Folding them waits for the Work layer |
 
 ## 10. Non-goals
@@ -212,18 +243,25 @@ Settled in [DISCUSSION.md](../../../plans/discussions/ds-hme6khnird-owner-questi
 | QP-22 | Heads reach the door through the request socket | section 4 |
 | QP-23 | Per-machine view `.fgos/cache/questions.json` | section 3 |
 
+Settled in [DISCUSSION.md](../../../plans/discussions/ds-5uimz4g5yu-head-rights-small-fixes/DISCUSSION.md) §4;
+planned in [plan.md](../../../plans/261129-0800-head-rights-small-fixes/plan.md) phase 1.
+
+| Decision | Where it lands |
+|---|---|
+| `cancel` also admits a session holding a `head:supervisor*` or `head:secretary*` role, on any open or answered question, including one whose asker has ended; `ack` keeps its rule, and no owner answer is written | section 5 (the `ack` and `cancel` rows), `packages/questions/contracts/refusals.v1.json` (`not-asker`), `packages/run-supervisor/contracts/head-request.v1.json` (`questions cancel`) |
+
 Settled in [DISCUSSION.md](../../../plans/discussions/ds-jxoz3h2qgk-when-to-ask/DISCUSSION.md) section 4; planned in
 [plan.md](../../../plans/261127-0144-when-to-ask-owner-rule/plan.md).
 
 | Decision | Where it lands |
 |---|---|
-| Scope is every question an agent sends the owner, not just the seed questions | `core/skills/_shared/decision-question.md#when-to-ask` |
-| The owner answers only questions that set or change a direction; an actionable task finds a safe, reversible way, does it, and reports | `core/skills/_shared/decision-question.md#when-to-ask` |
-| Widening a plan footprint to meet the plan's own acceptance is actionable, not an owner question | `core/skills/_shared/decision-question.md#when-to-ask` |
+| Scope is every question an agent sends the owner, not just the seed questions | `core/skills/_shared/owner-communication.md#when-to-ask` |
+| The owner answers only questions that set or change a direction; an actionable task finds a safe, reversible way, does it, and reports | `core/skills/_shared/owner-communication.md#when-to-ask` |
+| Widening a plan footprint to meet the plan's own acceptance is actionable, not an owner question | `core/skills/_shared/owner-communication.md#when-to-ask` |
 | "A ready plan runs without the owner" split into discussion ds-que32ftgg6; this discussion keeps the execution-time rule | handed off |
-| An agent never derives a higher owner intent to override a written outcome or acceptance; changing an approved goal is an owner question | `core/skills/_shared/decision-question.md#when-to-ask` |
-| Every agent runs three questions before proposing or asking (intent clear, fastest direction does not deviate from approved goal, real reverse path) | `core/skills/_shared/decision-question.md#when-to-ask` |
-| No new report channel; self-decisions are recorded where the work lives, secretary gathers them by plan and file; the channel must not depend on the secretary's tick | `core/skills/_shared/decision-question.md#when-to-ask` |
+| An agent never derives a higher owner intent to override a written outcome or acceptance; changing an approved goal is an owner question | `core/skills/_shared/owner-communication.md#when-to-ask` |
+| Every agent runs three questions before proposing or asking (intent clear, fastest direction does not deviate from approved goal, real reverse path) | `core/skills/_shared/owner-communication.md#when-to-ask` |
+| No new report channel; self-decisions are recorded where the work lives, secretary gathers them by plan and file; the channel must not depend on the secretary's tick | `core/skills/_shared/owner-communication.md#when-to-ask` |
 | Missing hands (raise for supervisor when granted, otherwise infrastructure gap) and precedent (coach) are not owner questions | handed off |
 
 Settled facts recorded while writing the contracts:
@@ -232,4 +270,5 @@ Settled facts recorded while writing the contracts:
   `shaping` on a `discussion:` ref; `migrated`), so each source still holds.
 - Exit categories reuse the existing table; `question-unknown` is `not-found`, `question-already-answered` and
   `question-not-open` are `conflict`, input faults are `validation`, identity and ownership faults are `precondition`.
-- Orchestration skeleton plan (`261122-0056-orchestration-skeleton`, integrated 2026-11-27), one door for asking any person (the owner confirmed one scheduling record per open step and handoff closing one record and opening the next, on `q-e2bpqz65c2`): questions gain the optional recipient `to`, the notifier port and verified external answers (section 5.1). Questions are not a scheduling-record source: a step that waits on a person answers `waitingOn: person` with the question id, and the keeper reads that question's state from this crate; answered means actionable. A new event type under `schemaVersion` 1 means an older release skips events carrying the new fields (section 5.1).
+- Orchestration skeleton plan (`261122-0056-orchestration-skeleton`, integrated 2026-11-27), one door for asking any person (the owner confirmed one scheduling record per open step and handoff closing one record and opening the next, on `q-e2bpqz65c2`): questions gain the optional recipient `to`, the notifier port and verified external answers (section 5.1). Questions were not a scheduling-record source then; since 2026-11-30 the `questions` source exists only to wake the secretary on an unseen open owner question (below). A step that waits on a person answers `waitingOn: person` with the question id, and the keeper reads that question's state from this crate; answered means actionable. A new event type under `schemaVersion` 1 means an older release skips events carrying the new fields (section 5.1).
+- Stop and wake of heads (discussion `ds-aozqmqwk5h-stop-wake-never-fire`, plan `261129-0719-stop-wake-never-fire`, 2026-11-30): a new open owner question wakes the secretary through the keeper's `questions` scheduling source, with no event. The source counts open owner questions only, not unread mail, because `fgos mailbox send --wake` already wakes her. The other decisions of that discussion are in [supervision/spec.md](../supervision/spec.md) section 8; the urgent yield is not delivered.

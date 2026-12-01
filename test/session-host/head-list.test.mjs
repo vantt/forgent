@@ -46,6 +46,36 @@ test('the view joins sleep and manual retirement with live holders, and writes n
   assert.deepEqual(snapshot(projectRoot), before);
 });
 
+test('a head row names the provider account its run leased, and omits it when the run leased none', async () => {
+  const projectRoot = rootOf();
+  const leased = path.join(projectRoot, 'run-leased');
+  const refused = path.join(projectRoot, 'run-refused');
+  fs.mkdirSync(leased);
+  fs.mkdirSync(refused);
+  fs.writeFileSync(path.join(leased, 'provider-capacity-selection.json'), JSON.stringify({ status: 'selected', provider: 'claude', accountId: 'tetcu' }));
+  fs.writeFileSync(path.join(refused, 'provider-capacity-selection.json'), JSON.stringify({ status: 'refused', provider: 'claude', accountId: 'tetnu' }));
+  placement(projectRoot, 'a', { runDir: leased });
+  placement(projectRoot, 'b', { runDir: refused });
+  placement(projectRoot, 'c');
+  const rows = await listHeads({ projectRoot }, { identity: () => [] });
+  assert.deepEqual(rows.map(({ role, account }) => ({ role, account })), [
+    { role: 'head:lead-a', account: 'claude/tetcu' },
+    { role: 'head:lead-b', account: undefined },
+    { role: 'head:lead-c', account: undefined },
+  ]);
+});
+
+test('a head row names the activation its placement recorded, and omits it when none was recorded', async () => {
+  const projectRoot = rootOf();
+  placement(projectRoot, 'a', { activationId: 'act-1' });
+  placement(projectRoot, 'b');
+  const rows = await listHeads({ projectRoot }, { identity: () => [] });
+  assert.deepEqual(rows.map(({ role, activationId }) => ({ role, activationId })), [
+    { role: 'head:lead-a', activationId: 'act-1' },
+    { role: 'head:lead-b', activationId: undefined },
+  ]);
+});
+
 test('a missing lineage directory stays missing and unplaced live heads and short-role leads still appear', async () => {
   const projectRoot = rootOf();
   const rows = await listHeads({ projectRoot }, { identity: () => [

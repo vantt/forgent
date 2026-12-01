@@ -165,31 +165,63 @@ pub struct HostRenewal;
 
 impl CredentialRenewal for HostRenewal {
     fn renew(&self, ask: &RenewAsk<'_>) -> Result<Option<Value>, String> {
-        let source = source_of(ask.credential_source);
-        let home = env_var("HOME");
-        let probe = AccountsProbe {
-            home_dir: home.clone(),
-            inherited: std::env::vars().collect(),
-        };
-        let now = || now_millis() as f64;
-        let live_seats = AttemptHomeRecords::default();
-        let mut options = RefreshOptions::new(&TargetAccountLocks, &probe, &BundledSqlite, &now);
-        options.seat_timeout_ms = Some(ask.seat_timeout_ms as f64);
-        options.live_seat_homes = &live_seats;
-        let outcome = refresh_ahead(
-            &RefreshRequest {
-                provider: ask.provider,
-                account_id: ask.account_id,
-                credential_source: &source,
-                runtime_dir: ask.runtime_dir,
-                home_dir: home.as_deref(),
+        let outcome = refresh_login(
+            ask.provider,
+            ask.account_id,
+            ask.credential_source,
+            ask.runtime_dir,
+            RefreshWindow {
+                seat_timeout_ms: Some(ask.seat_timeout_ms as f64),
+                lock_wait_ms: None,
             },
-            &options,
         );
         Ok(Some(
             json!({ "status": outcome.status, "reason": outcome.reason }),
         ))
     }
+}
+
+/// How a refresh-ahead differs from the default: the seat window it must cover and how long it waits for the
+/// account lock.
+#[derive(Default, Clone, Copy)]
+pub struct RefreshWindow {
+    pub seat_timeout_ms: Option<f64>,
+    pub lock_wait_ms: Option<u64>,
+}
+
+/// The one refresh-ahead of a login store: in a copy fgOS holds, under the account lock of the store's runtime
+/// directory, with the account module's credential probe and the bundled SQLite engine. A seat still running on
+/// the store may hold the only good login, so its home is taken first. The seat's renewal and the keeper's
+/// login rule both call it.
+pub fn refresh_login(
+    provider: &str,
+    account_id: &str,
+    credential_source: &Value,
+    runtime_dir: &Path,
+    window: RefreshWindow,
+) -> fgos_execution_engine::credentials::RefreshOutcome {
+    let source = source_of(credential_source);
+    let home = env_var("HOME");
+    let probe = AccountsProbe {
+        home_dir: home.clone(),
+        inherited: std::env::vars().collect(),
+    };
+    let now = || now_millis() as f64;
+    let live_seats = AttemptHomeRecords::default();
+    let mut options = RefreshOptions::new(&TargetAccountLocks, &probe, &BundledSqlite, &now);
+    options.seat_timeout_ms = window.seat_timeout_ms;
+    options.lock_wait_ms = window.lock_wait_ms;
+    options.live_seat_homes = &live_seats;
+    refresh_ahead(
+        &RefreshRequest {
+            provider,
+            account_id,
+            credential_source: &source,
+            runtime_dir,
+            home_dir: home.as_deref(),
+        },
+        &options,
+    )
 }
 
 /// `probeCredential` of `createCredentialProbe()` (`src/runner/dispatch/provider-credential-probe.mjs:173`): one

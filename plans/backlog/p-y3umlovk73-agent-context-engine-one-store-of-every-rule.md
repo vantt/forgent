@@ -1,7 +1,7 @@
 ---
 id: p-y3umlovk73
 title: "Agent Context Engine: the one store of every rule in the system, without duplicates or conflicts"
-status: proposed
+status: done
 priority: P1
 area: instructions
 created: 2026-11-25
@@ -18,3 +18,5 @@ Every fgOS-owned rule lives in ACE with one owner; ACE refuses a rule that dupli
 # Notes
 
 The ordering against ASC and whether ACE splits out of packaging-distribution are open in the discussion (P1, P3).
+
+Closed 2026-11-30 by the stabilization cleanup (ds-mqxkeqf44j cleanup list, owner approved): already-done-on-main (the "ASC is ACE's only reader" clause is unverified)

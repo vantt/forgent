@@ -1499,16 +1499,25 @@ impl GitDriver {
         if let Some(verdict) = key.as_ref().and_then(|key| read_floor_record(&record, key)) {
             return Ok(verdict);
         }
-        let verdict = self.probe_floor()?;
-        if let Some(key) = key {
+        let (verdict, persistent) = self.probe_floor()?;
+        self.record_floor(key.as_ref(), &verdict, persistent);
+        Ok(verdict)
+    }
+    fn record_floor(
+        &self,
+        key: Option<&serde_json::Value>,
+        verdict: &GitFloorVerdict,
+        persistent: bool,
+    ) {
+        // Temp scratch can have different execution/mount permissions. Its answer belongs only to this process.
+        if let Some(key) = key.filter(|_| persistent) {
             // A record that cannot be written only costs the next process a probe.
             let _ = fgos_durable_file::replace_durably(
                 &self.state_root,
                 FLOOR_RECORD,
-                floor_record(&key, &verdict).to_string().as_bytes(),
+                floor_record(key, verdict).to_string().as_bytes(),
             );
         }
-        Ok(verdict)
     }
     fn floor_key(&self) -> Option<serde_json::Value> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -1561,7 +1570,7 @@ impl GitDriver {
             "configs": configs.paths.iter().zip(&configs.files).collect::<Vec<_>>(),
         }))
     }
-    fn probe_floor(&self) -> Result<GitFloorVerdict> {
+    fn probe_floor(&self) -> Result<(GitFloorVerdict, bool)> {
         let out = self.invoke(
             None,
             &self.state_root,
@@ -1597,21 +1606,30 @@ impl GitDriver {
             probes: Vec::new(),
         };
         if numeric < minimum {
-            return Ok(verdict);
+            return Ok((verdict, true));
         }
-        let dir = self.state_root.join(format!(
+        // Probe on the verified state filesystem, not a possibly noexec TMPDIR. Only a read-only/unwritable
+        // root may fall back; that filesystem's verdict must never become the shared floor record.
+        let name = format!(
             "git-floor-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        driver_directory_builder(0o700).create(&dir).map_err(io)?;
+        );
+        let (dir, persistent) = match create_probe_directory(&self.state_root, &name) {
+            Ok(dir) => (dir, true),
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EACCES) | Some(libc::EROFS)) => {
+                let temp = fs::canonicalize(std::env::temp_dir()).map_err(io)?;
+                (create_probe_directory(&temp, &name).map_err(io)?, false)
+            }
+            Err(e) => return Err(io(e)),
+        };
         let result = self.probe_features(&dir, &mut verdict);
         // Probe evidence is diagnostic, not operation evidence; no WAL is here.
         let cleanup = fs::remove_dir_all(&dir).map_err(io);
         result?;
         cleanup?;
         verdict.supported = verdict.probes.iter().all(|p| p.passed);
-        Ok(verdict)
+        Ok((verdict, persistent))
     }
     fn probe_features(&self, dir: &Path, verdict: &mut GitFloorVerdict) -> Result<()> {
         let run = |args: &[&str]| {
@@ -1740,6 +1758,24 @@ impl GitDriver {
         });
         Ok(())
     }
+}
+
+/// Exclusive scratch creation: stale or pre-created names never get reused or removed by the probe.
+fn create_probe_directory(root: &Path, name: &str) -> std::io::Result<PathBuf> {
+    use std::hash::{BuildHasher, Hasher};
+    let mut dir = root.join(name);
+    for attempt in 0..4 {
+        match driver_directory_builder(0o700).create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 3 => {
+                let mut random = std::collections::hash_map::RandomState::new().build_hasher();
+                random.write_u32(std::process::id());
+                dir = root.join(format!("{name}-{:016x}", random.finish()));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!()
 }
 
 /// A path as the shell Git runs `core.sshCommand` through reads it: that shell drops a backslash,
@@ -3021,6 +3057,65 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+    /// Existing record validation does not prove that a temp-filesystem verdict is never stored.
+    #[cfg(unix)]
+    #[test]
+    fn a_floor_probed_in_temp_is_not_recorded_even_if_the_state_root_becomes_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        struct Restore(PathBuf, fs::Permissions);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                fs::set_permissions(&self.0, self.1.clone()).unwrap();
+            }
+        }
+        let t = Temp::new();
+        let driver = GitDriver::new(&t.0).unwrap();
+        let key = driver.floor_key().expect("floor key");
+        let restore = Restore(t.0.clone(), fs::metadata(&t.0).unwrap().permissions());
+        fs::set_permissions(&t.0, fs::Permissions::from_mode(0o500)).unwrap();
+        assert_eq!(
+            fs::create_dir(t.0.join("unwritable"))
+                .unwrap_err()
+                .raw_os_error(),
+            Some(libc::EACCES)
+        );
+        let (verdict, persistent) = driver.probe_floor().unwrap();
+        assert!(!persistent, "the read-only state root forced temp scratch");
+        assert!(verdict.supported, "{verdict:?}");
+        drop(restore);
+        // The root is writable at persistence time: absence must come from policy, not a failed write.
+        driver.record_floor(Some(&key), &verdict, persistent);
+        assert!(!t.0.join(FLOOR_RECORD).exists());
+        driver.record_floor(Some(&key), &verdict, true);
+        assert!(
+            read_floor_record(&t.0.join(FLOOR_RECORD), &key)
+                .unwrap()
+                .supported
+        );
+    }
+
+    /// Floor-record tests never exercise scratch-name collisions.
+    #[test]
+    fn probe_scratch_retries_a_precreated_name_without_touching_it() {
+        let t = Temp::new();
+        let occupied = t.0.join("probe");
+        fs::create_dir(&occupied).unwrap();
+        fs::write(occupied.join("keep"), "foreign").unwrap();
+        let scratch = create_probe_directory(&t.0, "probe").unwrap();
+        assert_ne!(scratch, occupied);
+        assert_eq!(scratch.parent(), Some(t.0.as_path()));
+        assert!(scratch
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("probe-"));
+        assert_eq!(
+            fs::read_to_string(occupied.join("keep")).unwrap(),
+            "foreign"
+        );
+        assert!(fs::read_dir(scratch).unwrap().next().is_none());
+    }
+
     #[test]
     fn floor_record_is_reused_only_for_the_same_key_and_consistent_verdict() {
         let t = Temp::new();
@@ -3547,7 +3642,8 @@ mod tests {
         let state = outer.0.join("state root");
         let driver = GitDriver::new(&state).unwrap();
         // The probe itself, not the process-wide verdict another test may have fixed already.
-        let floor = driver.probe_floor().unwrap();
+        let (floor, persistent) = driver.probe_floor().unwrap();
+        assert!(persistent, "writable state scratch is persistent");
         assert!(floor.supported, "{floor:?}");
     }
     #[test]

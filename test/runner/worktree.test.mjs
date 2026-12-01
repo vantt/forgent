@@ -3,7 +3,7 @@ import { activateGitFixture, discardFixtureWorktree } from './worktree-native-fi
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createLockScope, HolderLockError } from '../../src/holder-lock/index.mjs';
+import { acquireSync, createLockScope, HolderLockError } from '../../src/holder-lock/index.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
 import { landRunnerItem } from '../../src/runner/merge.mjs';
@@ -19,6 +19,8 @@ import {
   removeDispatchWorktree,
   createBranchRef,
   removeWorktree,
+  createCheckout,
+  pruneMissingCheckout,
   listLeftovers,
   branchNameFor,
   branchExists,
@@ -1010,4 +1012,22 @@ test('a worktree-admin another process holds refuses every Work creator as a loc
     holder.child.kill('SIGKILL');
     await holder.exited;
   }
+});
+
+test('createCheckout, held-custody removal and missing-checkout prune reach the crate', () => {
+  const repoRoot = initTempRepo();
+  const place = path.join(mkWorktreeDir(), 'made');
+  const made = createCheckout(repoRoot, { path: place, branch: 'feature/wired', provision: 'none', waitMs: 150 });
+  assert.deepEqual(made, { path: place, branch: 'feature/wired' });
+  assert.equal(checkedOutBranch(place), 'feature/wired');
+  const held = acquireSync(createLockScope('worktree-custody'), 'dispatch-cwd', { fgosDir: path.join(repoRoot, '.fgos'), cwd: place });
+  assert.equal(held.result, 'acquired');
+  try { removeWorktree(repoRoot, place, { custody: held.handle }); } finally { held.handle.release(); }
+  assert.equal(fs.existsSync(place), false);
+  assert.equal(branchExists(repoRoot, 'feature/wired'), true);
+  const gone = path.join(mkWorktreeDir(), 'gone');
+  createCheckout(repoRoot, { path: gone, branch: 'feature/gone' });
+  fs.rmSync(gone, { recursive: true });
+  pruneMissingCheckout(repoRoot, gone);
+  assert.doesNotMatch(execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repoRoot, encoding: 'utf8' }), /gone/);
 });

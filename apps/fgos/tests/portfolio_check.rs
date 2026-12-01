@@ -195,7 +195,8 @@ fn test_create_and_edit_item() {
         status: Some("proposed".to_string()),
         priority: Some("P2".to_string()),
         area: Some("test".to_string()),
-        created: Some("2026-11-21".to_string()),
+        created: "2026-11-21".to_string(),
+        created_by: Some("shaper:sam".to_string()),
         why: Some("Because we need it".to_string()),
         done_when: Some("Tests pass".to_string()),
         notes: Some("Initial notes".to_string()),
@@ -209,6 +210,13 @@ fn test_create_and_edit_item() {
     let created_item = parse_backlog_item(&created.rel_path, &created_text).unwrap();
     assert_eq!(created_item.title, "Test Create Item");
     assert_eq!(created_item.status, "proposed");
+    // The caller names the creation date and the author; the row records both as given.
+    assert_eq!(created_item.created, "2026-11-21");
+    assert_eq!(created_item.created_by.as_deref(), Some("shaper:sam"));
+    assert!(
+        created_text.contains("createdBy: shaper:sam"),
+        "{created_text}"
+    );
 
     // Edit item
     let edit_req = EditItemRequest {
@@ -231,6 +239,7 @@ fn test_create_and_edit_item() {
     assert_eq!(parsed.status, "in-flight");
     assert_eq!(parsed.priority, "P0");
     assert_eq!(parsed.notes, "Updated notes");
+    assert_eq!(parsed.created_by.as_deref(), Some("shaper:sam"));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -245,6 +254,7 @@ fn test_generate_backlog_index() {
             priority: "P0".to_string(),
             area: "core".to_string(),
             created: "2026-11-20".to_string(),
+            created_by: None,
             filename: "p-nsngcpgoi2-second.md".to_string(),
             rel_path: PathBuf::from("plans/backlog/p-nsngcpgoi2-second.md"),
             why: "why".to_string(),
@@ -258,6 +268,7 @@ fn test_generate_backlog_index() {
             priority: "P1".to_string(),
             area: "runner".to_string(),
             created: "2026-11-19".to_string(),
+            created_by: None,
             filename: "p-rw5iadsp2p-first.md".to_string(),
             rel_path: PathBuf::from("plans/backlog/p-rw5iadsp2p-first.md"),
             why: "why".to_string(),
@@ -360,6 +371,7 @@ Plan outcome
         priority: "P1".to_string(),
         area: "portfolio".to_string(),
         created: "2026-11-21".to_string(),
+        created_by: None,
         filename: "p-rw5iadsp2p-item.md".to_string(),
         rel_path: PathBuf::from("plans/backlog/p-rw5iadsp2p-item.md"),
         why: "".to_string(),
@@ -536,7 +548,8 @@ fn a_new_item_takes_a_minted_id_and_a_malformed_plan_source_is_unknown() {
             status: None,
             priority: None,
             area: None,
-            created: None,
+            created: "2026-11-21".to_string(),
+            created_by: None,
             why: None,
             done_when: None,
             notes: None,

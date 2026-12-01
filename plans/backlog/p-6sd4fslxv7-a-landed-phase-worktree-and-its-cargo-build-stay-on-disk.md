@@ -1,7 +1,7 @@
 ---
 id: p-6sd4fslxv7
 title: "A landed phase's worktree and its cargo build stay on disk until someone removes them by hand (git/supervision, priority high; source: owner, 2026-11-22 14:55)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-22
@@ -18,3 +18,5 @@ After a successful branch land, the land door removes that branch's worktree thr
 # Notes
 
 Related: p-ces4w7vbsi (target directories outside any worktree have no reaping verb). Folded into plan 261122-0118-heads-stable-and-able as an owner-approved addition, 2026-11-22 14:55.
+
+Done 2026-11-29: fixed by 49c4081c54 (land door removes a landed clean worktree), per discussion ds-ikrebviq4h O2; closed with plan 261129-0800-landing-load-dirty-main.

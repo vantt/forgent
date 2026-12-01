@@ -2,7 +2,7 @@
 id: p-shtdt7wpfh
 title: The closed guard catalog has no primitive for a reviewer's verdict, and a solo activity whose workflow requires a verify receipt can still pass with no verify command
 status: proposed
-priority: P2
+priority: P3
 area: collaboration-degree-part-b
 created: 2026-10-24
 ---
