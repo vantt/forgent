@@ -1,5 +1,7 @@
 # Phase 3: The land regenerates the effective rules file
 
+Parked: the first rule-unit land needs the supervisor to recover land attempt land-119193-1796153448259007623-1, apply and land reports/land-regenerate-agents.yaml, and clean the main checkout's AGENTS.md and CLAUDE.md (event 52ac104fa1d7ef3c); lifts: supervisor
+
 Capability: `code:implement`. Acceptance criterion 4 of `plan.md`. The owner answered q-monb6owkm5 on
 2026-12-01 with **A. Land regenerates rules.json**: the protected config key `land` may change, for
 `land.regenerate` `run`, `files` and `when` of the effective rules file only. Any other land key, a gate
