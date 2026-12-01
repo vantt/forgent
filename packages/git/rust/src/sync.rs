@@ -502,19 +502,25 @@ impl GitDriver {
             ],
         )?)
     }
-    pub fn inspect_sync(
+    pub fn inspect_sync<'a>(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
-        writer: &str,
+        authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
     ) -> Result<SyncResult> {
+        let authority = authority.into();
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
         let mut scope = scope(repo, held)?;
         crate::recovery::leaf(&mut scope, repo)?;
         let wal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem)?;
-        self.continue_sync_scoped(repo, &scope, &wal, writer, id, false)
+        let mut result =
+            self.continue_sync_scoped(repo, &scope, &wal, authority.authority, id, false)?;
+        if let Some(recorder) = authority.recorder {
+            result.warnings.push(format!("recovered by {recorder}"));
+        }
+        Ok(result)
     }
     pub fn continue_sync(
         &self,

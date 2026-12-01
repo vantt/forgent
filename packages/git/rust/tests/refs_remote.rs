@@ -1172,6 +1172,31 @@ fn ref_admission_settles_a_dead_writers_chain_and_keeps_refusing_a_live_one() {
 }
 
 #[test]
+fn a_ref_chain_settled_for_a_dead_writer_records_the_settling_writer_on_the_receipt() {
+    let f = Fixture::new("files");
+    let name = RefName::parse("refs/heads/topic").unwrap();
+    git(&f.path, &["update-ref", name.as_str(), f.first.as_str()]);
+    f.driver
+        .change_ref(
+            &f.repo,
+            vec![],
+            &name,
+            &ExpectedTip::Oid(f.first.clone()),
+            &ExpectedTip::Oid(f.second.clone()),
+            false,
+            "killed-writer",
+            "crash",
+            &Stop("after-target-cas"),
+        )
+        .unwrap_err();
+    let receipt = f
+        .driver
+        .reconcile_operation(&f.repo, vec![], ("killed-writer", "other"), "crash", None)
+        .unwrap();
+    assert_eq!(receipt["recoveredBy"], "other", "{receipt}");
+}
+
+#[test]
 fn ref_admission_refuses_busy_and_does_not_settle_while_a_dead_writers_operation_lock_is_held() {
     let f = Fixture::new("files");
     let name = RefName::parse("refs/heads/topic").unwrap();

@@ -88,8 +88,25 @@ pub(crate) struct Settle<'a, 'b> {
 }
 /// The chains a settle pass tried and failed to settle, with the cause, so the refusal that follows names it.
 #[derive(Default)]
-pub(crate) struct Settled(Vec<(String, String)>);
+pub(crate) struct Settled {
+    settled: Vec<String>,
+    failed: Vec<(String, String)>,
+}
 impl Settled {
+    /// The chain `id` was settled by this pass.
+    pub(crate) fn settled(&self, id: &str) -> bool {
+        self.settled.iter().any(|s| s == id)
+    }
+    /// Every due chain failed with `cause` (the locks the recovery needs could not be lent).
+    pub(crate) fn failed_all(due: Vec<(String, String)>, cause: &str) -> Self {
+        Self {
+            settled: Vec::new(),
+            failed: due
+                .into_iter()
+                .map(|(id, _)| (id, cause.to_owned()))
+                .collect(),
+        }
+    }
     pub(crate) fn attach(&self, error: OperationError) -> OperationError {
         match error.operation_id.clone() {
             Some(id) => self.attach_for(error, &id),
@@ -98,7 +115,7 @@ impl Settled {
     }
     /// Names the failed settle of chain `id` on the refusal that chain causes.
     pub(crate) fn attach_for(&self, error: OperationError, id: &str) -> OperationError {
-        match self.0.iter().find(|(failed, _)| failed == id) {
+        match self.failed.iter().find(|(failed, _)| failed == id) {
             Some((_, cause)) => {
                 error.with_diagnostic(format!("settling the dead writer's chain failed: {cause}"))
             }
@@ -139,9 +156,23 @@ pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
     id: &str,
     resources: &[String],
 ) -> Settled {
-    let mut settled = Settled::default();
+    settle_chains(
+        settle,
+        dead_writer_chains(settle.repo, wal, settle.writer, id, resources),
+    )
+}
+/// The chains (id, writer) whose settle is due on `resources`; one read of `wal.active`. Every settle door uses this
+/// filter: another writer than `writer`, an unfinished chain of a settleable kind, no live git-operation lock.
+pub(crate) fn dead_writer_chains<F: wal::FileSystem>(
+    repo: &RepoHandle,
+    wal: &Wal<F>,
+    writer: &str,
+    id: &str,
+    resources: &[String],
+) -> Vec<(String, String)> {
+    let mut due = Vec::new();
     let Ok(active) = wal.active(crate::wal::WAL_SCAN_BOUND) else {
-        return settled;
+        return due;
     };
     for chain in active {
         let intent = chain.intent();
@@ -158,10 +189,11 @@ pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
                     | OperationKind::Sync(_)
                     | OperationKind::Restore(_)
             )
-            || intent.writer_identity == settle.writer
+            || intent.writer_identity.is_empty()
+            || intent.writer_identity == writer
             || wal.operation_live(chain_id)
             || !crate::incidents::writer_proven_dead(
-                settle.repo.common_dir(),
+                repo.common_dir(),
                 chain_id,
                 &intent.writer_identity,
                 &|_| false,
@@ -169,6 +201,14 @@ pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
         {
             continue;
         }
+        due.push((chain_id.clone(), intent.writer_identity.clone()));
+    }
+    due
+}
+/// Settles the due chains through the one settle door, lending the locks `settle.held` names.
+pub(crate) fn settle_chains(settle: &Settle<'_, '_>, due: Vec<(String, String)>) -> Settled {
+    let mut settled = Settled::default();
+    for (chain_id, chain_writer) in due {
         let lent = settle
             .held
             .iter()
@@ -179,8 +219,8 @@ pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
                 settle.driver,
                 settle.repo,
                 lent,
-                chain_id,
-                &intent.writer_identity,
+                &chain_id,
+                &chain_writer,
                 settle.writer,
                 &|_| false,
             )
@@ -188,8 +228,9 @@ pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
             .map(|_| ()),
             Err(e) => Err(failure(format!("{e:?}"))),
         };
-        if let Err(error) = outcome {
-            settled.0.push((chain_id.clone(), error.cause));
+        match outcome {
+            Ok(()) => settled.settled.push(chain_id),
+            Err(error) => settled.failed.push((chain_id, error.cause)),
         }
     }
     settled
@@ -1160,6 +1201,11 @@ fn acquire_admin<'a>(
     mut scope: LockScope<'a>,
     wait: Wait,
 ) -> Result<LockScope<'a>> {
+    // A caller that already holds worktree-admin lends it; nothing waits on it again.
+    if scope.handle("worktree-admin").is_some() {
+        scope.validate().map_err(failure)?;
+        return Ok(scope);
+    }
     scope
         .assert_can_acquire("worktree-admin")
         .map_err(failure)?;

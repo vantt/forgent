@@ -1275,13 +1275,15 @@ impl GitDriver {
         )?;
         Ok(())
     }
-    pub fn recover_restore(
+    pub fn recover_restore<'a>(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
-        writer: &str,
+        authority: impl Into<crate::recovery::RecoveryAuthority<'a>>,
         id: &str,
     ) -> Result<RestoreResult> {
+        let authority = authority.into();
+        let writer = authority.authority;
         let repo = self.checkout_repository(repo)?;
         let mut scope = checkout::scope(&repo, held)?;
         crate::recovery::leaf(&mut scope, &repo)?;
@@ -1290,7 +1292,11 @@ impl GitDriver {
             return Err(failure("restore-already-acknowledged"));
         }
         let chain = wal.inspect(id)?;
-        self.restore_observe(&repo, &scope, &wal, &chain, writer)
+        let mut result = self.restore_observe(&repo, &scope, &wal, &chain, writer)?;
+        if let Some(recorder) = authority.recorder {
+            result.warnings.push(format!("recovered by {recorder}"));
+        }
+        Ok(result)
     }
     fn restore_observe<F: wal::FileSystem>(
         &self,

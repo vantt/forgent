@@ -919,6 +919,21 @@ fn terminal_commit_history_is_bounded_and_compacted_receipts_replay() {
 }
 
 #[test]
+fn a_sync_chain_settled_for_a_dead_writer_records_the_settling_writer() {
+    let f = Fixture::new();
+    interrupted(&f, "interrupted", 1, true);
+    let result = f
+        .driver
+        .inspect_sync(&f.repo, f.held(), ("fixture", "other"), "interrupted")
+        .unwrap();
+    assert!(
+        result.warnings.iter().any(|w| w == "recovered by other"),
+        "{:?}",
+        result.warnings
+    );
+}
+
+#[test]
 fn sync_inspection_closes_interruption_before_merge_and_allows_fresh_commit() {
     for phase in [0, 1, 2] {
         let f = Fixture::new();
