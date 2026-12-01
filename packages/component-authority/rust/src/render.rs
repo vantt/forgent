@@ -253,8 +253,52 @@ fn holder_portal(
         .unwrap_or_else(|| "—".to_owned())
 }
 
-/// The facts cell of one decision kind: its `facts` when set, else the owner's spec and its children's specs.
-fn holder_facts(kind: &DecisionKind, owner: Option<&Component>, model: &Model) -> Vec<String> {
+fn collect_spec_files_under(dir: &Path, repo_root: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            collect_spec_files_under(&path, repo_root, out);
+        } else if path.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
+            if let Ok(rel) = path.strip_prefix(repo_root) {
+                let rel_str = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if !rel_str.is_empty() {
+                    out.push(rel_str);
+                }
+            }
+        }
+    }
+}
+
+fn owner_path_specs(owner: &Component, repo_root: &Path) -> Vec<String> {
+    let mut specs = Vec::new();
+    for prefix in &owner.paths {
+        let full = repo_root.join(prefix);
+        if full.is_dir() {
+            collect_spec_files_under(&full, repo_root, &mut specs);
+        } else if full.is_file() && full.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
+            specs.push(prefix.trim_end_matches('/').to_owned());
+        }
+    }
+    specs.sort();
+    specs
+}
+
+/// The facts cell of one decision kind: its `facts` when set, else the owner's spec, its children's specs,
+/// and any `spec.md` files found under the owner's `paths`.
+fn holder_facts(
+    kind: &DecisionKind,
+    owner: Option<&Component>,
+    model: &Model,
+    repo_root: &Path,
+) -> Vec<String> {
     let explicit = kind
         .facts
         .as_ref()
@@ -279,10 +323,14 @@ fn holder_facts(kind: &DecisionKind, owner: Option<&Component>, model: &Model) -
         .iter()
         .filter(|component| component.parent.as_deref() == Some(kind.owner.as_str()))
         .map(|component| component.spec.clone());
+    let path_specs = owner
+        .map(|owner| owner_path_specs(owner, repo_root))
+        .unwrap_or_default();
     unique_in_order(
         owner_spec
             .into_iter()
             .chain(children)
+            .chain(path_specs)
             .filter(|spec| !spec.is_empty()),
     )
 }
@@ -326,7 +374,7 @@ fn governance_holder_body(model: &Model, repo_root: &Path) -> String {
                 .collect()
         };
         let portal = holder_portal(kind, owner, narrative_area, repo_root);
-        let facts: Vec<String> = holder_facts(kind, owner, model)
+        let facts: Vec<String> = holder_facts(kind, owner, model, repo_root)
             .iter()
             .map(|fact| code(fact))
             .collect();
@@ -959,6 +1007,7 @@ coverage:
   canonical: demo
   aliases: []
   meaning: demo component
+  summary: Provides a demo component for render tests.
   hexagon: kernel
   stack: T0-native
   orchestration-ring: none
@@ -974,6 +1023,7 @@ coverage:
   canonical: cross
   aliases: []
   meaning: cross-area component
+  summary: Provides a cross-area component for render tests.
   hexagon: kernel
   stack: T0-native
   orchestration-ring: none
@@ -1231,6 +1281,71 @@ coverage:
         );
         assert!(
             block.contains("| demo-scope → demo | `docs/platform/demo/README.md` | `docs/platform/demo/spec.md` | `docs/platform/demo/decisions/` |"),
+            "{block}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_holder_row_lists_spec_files_under_the_owner_paths_even_without_child_rows() {
+        let root = seed("holder-path-specs");
+        put(
+            &root,
+            &format!("{MODEL_DIR}/components.yaml"),
+            r#"- id: demo
+  canonical: demo
+  aliases: []
+  meaning: demo component
+  summary: Provides a demo component for render tests.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
+  paths:
+    - packages/demo/
+    - docs/platform/demo/
+  owns:
+    - demo thing
+  mustNotOwn: []
+  spec: docs/platform/demo/spec.md
+  status: live
+"#,
+        );
+        put(
+            &root,
+            &format!("{MODEL_DIR}/contracts.yaml"),
+            "[]\n",
+        );
+        put(
+            &root,
+            &format!("{MODEL_DIR}/decision-kinds.yaml"),
+            r#"- id: demo-kind
+  canonical: "decision-kind:demo-kind"
+  aliases:
+    - demo-scope
+  meaning: demo decisions
+  owner: demo
+  narrative: docs/platform/demo/decisions/
+"#,
+        );
+        put(&root, "docs/platform/demo/spec.md", "# demo\n");
+        put(&root, "docs/platform/demo/README.md", "# demo readme\n");
+        put(
+            &root,
+            "docs/platform/demo/subcomponents/sub-one/spec.md",
+            "# sub one\n",
+        );
+        put(
+            &root,
+            "docs/platform/demo/contracts/unrelated.md",
+            "# contract\n",
+        );
+        write_views(&root).unwrap();
+        let block = block_of(
+            &read(&root, "docs/platform/governance.md"),
+            "governance-holder-table",
+        );
+        assert!(
+            block.contains("| demo-scope → demo | `docs/platform/demo/README.md` | `docs/platform/demo/spec.md`; `docs/platform/demo/subcomponents/sub-one/spec.md` | `docs/platform/demo/decisions/` |"),
             "{block}"
         );
         let _ = fs::remove_dir_all(&root);

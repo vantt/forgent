@@ -8,7 +8,6 @@
   consumers:
     - runner
     - execution-core
-    - work-driver
     - packaging-distribution
   path: packages/host-runtime/contracts/exit-codes.v1.json
   evidence:
@@ -23,9 +22,8 @@
   meaning: "mọi caller ↔ store: bốn vế: (a) verbs một-cửa-GHI — đọc tự do; (b) event schema v2; (c) luật evolution (additive event, lazy view key, tolerate-unknown-field, hard-fail-unknown-version); (d) bất biến phi-chu-trình (record ADR0012 (acyclic unified blocks+parent-child graph at the write door)): đồ thị cạnh-định-kiểu hợp nhất `blocks`+`parent-child` (chiếu từ `deps`+`parent`) được cửa ghi bảo đảm phi-chu-trình — `addWork`/`editWork` từ chối mọi ghi khép một chu trình trên đồ thị hợp nhất, không chỉ trên `deps`. Nợ có tên: một-cửa là per-process; multi-process cần lease (chưa có)"
   provider: work-state
   consumers:
-    - work-driver
-    - workflow
     - runner
+    - workflow
     - host-surface
     - execution-core
   evidence:
@@ -41,8 +39,7 @@
   provider: runner
   consumers:
     - host-surface
-    - work-driver
-    - agent-coordination-engine
+    - runner
   evidence:
     - src/runner/loop.mjs
     - src/runner/dispatch/
@@ -58,7 +55,7 @@
   provider: work-state
   consumers:
     - host-surface
-    - work-driver
+    - runner
     - questions
   evidence:
     - docs/platform/work-state/spec.md
@@ -83,8 +80,7 @@
   provider: runner
   consumers:
     - host-surface
-    - agent-coordination-engine
-    - work-driver
+    - runner
   path: docs/platform/runner/contracts/routing-handoff.md
   evidence:
     - docs/platform/runner/contracts/routing-handoff.md
@@ -107,7 +103,6 @@
   consumers:
     - host-surface
     - runner
-    - work-driver
   evidence: []
   status: planned
   reason: architecture-map maturity was idea; schema has no idea enum so status is planned.
@@ -157,8 +152,7 @@
     - fgos-gateway.v1
   meaning: "fgos Gateway REST server ↔ web/desktop/API clients: `fgos-gateway.v1`: REST `/v1` qua HTTP+JSON; OpenAPI là contract được phục vụ tại `/contract`"
   provider: fgos-gateway
-  consumers:
-    - herdr-web-dashboard
+  consumers: []
   path: docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml
   evidence:
     - docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml
@@ -187,14 +181,13 @@
     - docs.agent-coordination/workflow-stage-operation
     - workflow-step-operation
   meaning: "Workflow step definition ↔ Assignment builder: `workflow-step-operation`: operation identity, TaskSpec, Skill, Role, dispatch hints và evidence/mutation expectations được normalize/de-duplicate rồi chiếu vào Assignment; payload hiện không có version field"
-  provider: agent-coordination
+  provider: workflow
   consumers:
     - workflow
     - execution-core
-    - work-driver
+    - runner
     - coding-domain
     - domain-components
-    - agent-coordination-engine
     - group-thinking
     - host-surface
   path: docs/platform/agent-coordination/contracts/workflow-stage-operation.md
@@ -210,16 +203,15 @@
     - docs.agent-coordination/assignment-run-runresult
     - Assignment
   meaning: "Assignment repository ↔ Dispatch Control Plane: `Assignment`: immutable persisted request được đọc lại qua attempts/recovery; payload hiện không có contract/schema version field (chỉ có policy/normalizer stamps). DispatchPlan không có id riêng và tiếp tục được chở trong `assignment-run.v2`"
-  provider: agent-coordination
+  provider: run-result
   consumers:
     - dispatch-transport
     - execution-core
     - run-result
-    - team-cognition-engine
-    - work-driver
+    - observe
+    - runner
     - coding-domain
     - host-surface
-    - agent-coordination-engine
   path: docs/platform/agent-coordination/contracts/assignment-run-runresult.md
   evidence:
     - docs/platform/agent-coordination/contracts/assignment-run-runresult.md
@@ -408,7 +400,7 @@
   canonical: docs.herdr-web-dashboard/gateway-readiness
   aliases: []
   meaning: Prose contract gateway-readiness.md under docs/platform/herdr-web-dashboard/contracts/.
-  provider: herdr-web-dashboard
+  provider: fgos-gateway
   consumers: []
   path: docs/platform/herdr-web-dashboard/contracts/gateway-readiness.md
   evidence: []
@@ -592,10 +584,8 @@
   meaning: Prose contract unit-run-result.md under docs/platform/runner/contracts/.
   provider: run-result
   consumers:
-    - agent-coordination-engine
-    - team-cognition-engine
     - observe
-    - work-driver
+    - runner
     - work-state
     - group-thinking
   path: docs/platform/runner/contracts/unit-run-result.md
@@ -606,7 +596,7 @@
   canonical: docs.ui-spec/15-system-events
   aliases: []
   meaning: Prose contract 15-system-events.md under docs/platform/ui-spec/contracts/.
-  provider: ui-spec
+  provider: fgos-gateway
   consumers: []
   path: docs/platform/ui-spec/contracts/15-system-events.md
   evidence: []
@@ -615,7 +605,7 @@
   canonical: docs.ui-spec/20-domain-rules
   aliases: []
   meaning: Prose contract 20-domain-rules.md under docs/platform/ui-spec/contracts/.
-  provider: ui-spec
+  provider: fgos-gateway
   consumers: []
   path: docs/platform/ui-spec/contracts/20-domain-rules.md
   evidence: []
@@ -624,7 +614,7 @@
   canonical: docs.ui-spec/30-states-and-errors
   aliases: []
   meaning: Prose contract 30-states-and-errors.md under docs/platform/ui-spec/contracts/.
-  provider: ui-spec
+  provider: fgos-gateway
   consumers: []
   path: docs/platform/ui-spec/contracts/30-states-and-errors.md
   evidence: []
@@ -1332,10 +1322,8 @@
   meaning: Machine-readable contract file run-result.read.v1.json owned under packages/run-result/contracts/.
   provider: run-result
   consumers:
-    - agent-coordination-engine
-    - team-cognition-engine
     - observe
-    - work-driver
+    - runner
     - work-state
     - group-thinking
   path: packages/run-result/contracts/run-result.read.v1.json
@@ -1348,10 +1336,8 @@
   meaning: Machine-readable contract file unit-summary.read.v3.json owned under packages/run-result/contracts/.
   provider: run-result
   consumers:
-    - agent-coordination-engine
-    - team-cognition-engine
     - observe
-    - work-driver
+    - runner
     - work-state
     - group-thinking
   path: packages/run-result/contracts/unit-summary.read.v3.json
@@ -1739,7 +1725,7 @@
   meaning: "Work Driver / domain callers ↔ Domain Registry: load legal workflow/stage/operation declarations and workflow definition validation/projection without inventing undeclared domain operations"
   provider: domain-registry-loader
   consumers:
-    - work-driver
+    - runner
     - workflow
     - coding-domain
     - domain-components
@@ -1752,8 +1738,6 @@
   meaning: "Group-Thinking Protocol Pack ↔ Agent Coordination / Team Cognition: versioned protocol definitions and public request/replay/contribution/aggregation contracts only"
   provider: group-thinking
   consumers:
-    - agent-coordination-engine
-    - team-cognition-engine
     - host-surface
   evidence: []
   status: planned

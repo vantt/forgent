@@ -68,9 +68,7 @@ fn every_model_row_obeys_the_enums_ranges_and_non_empty_rules_of_the_schema() {
         assert!(is_id(&comp.id), "{label} id does not match pattern");
         assert!(!comp.canonical.is_empty(), "{label} empty canonical");
         assert!(!comp.meaning.is_empty(), "{label} empty meaning");
-        if let Some(summary) = &comp.summary {
-            assert!(!summary.is_empty(), "{label} empty summary");
-        }
+        assert!(!comp.summary.trim().is_empty(), "{label} empty summary");
         assert!(
             COMPONENT_STATUSES.contains(&comp.status.as_str()),
             "{label} invalid status \"{}\"",
@@ -950,6 +948,7 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "canonical",
             "aliases",
             "meaning",
+            "summary",
             "paths",
             "owns",
             "mustNotOwn",
@@ -1173,25 +1172,34 @@ fn the_loader_refuses_a_component_row_missing_a_required_field() {
         "doors/one.yaml",
         "job: j\nkind: door\nseverity: low\npatterns: []\nallowed: []\n",
     );
-    let component = |status: &str| {
+    let component = |extra: &str| {
         format!(
-            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n{status}"
+            "- id: a\n  canonical: a\n  aliases: []\n  meaning: m\n  paths: []\n  owns: []\n  mustNotOwn: []\n  spec: s\n{extra}"
         )
     };
 
-    write_model_file(&dir, "components.yaml", &component("  status: live\n"));
+    write_model_file(
+        &dir,
+        "components.yaml",
+        &component("  summary: s\n  status: live\n"),
+    );
     Model::load_dir(&dir).expect("the complete row loads");
 
-    write_model_file(&dir, "components.yaml", &component(""));
+    write_model_file(&dir, "components.yaml", &component("  summary: s\n"));
     let error = Model::load_dir(&dir).expect_err("a row without status is refused");
     assert!(error.to_string().contains("status"), "{error}");
+    assert!(error.to_string().contains("components.yaml"), "{error}");
+
+    write_model_file(&dir, "components.yaml", &component("  status: live\n"));
+    let error = Model::load_dir(&dir).expect_err("a row without summary is refused");
+    assert!(error.to_string().contains("summary"), "{error}");
     assert!(error.to_string().contains("components.yaml"), "{error}");
     let _ = fs::remove_dir_all(&dir);
 }
 
 fn component_claiming(id: &str, paths: &[&str]) -> Component {
     serde_json::from_value(serde_json::json!({
-        "id": id, "canonical": id, "aliases": [], "meaning": "m",
+        "id": id, "canonical": id, "aliases": [], "meaning": "m", "summary": "s",
         "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
         "paths": paths, "owns": [], "mustNotOwn": [], "spec": "s", "status": "live"
     }))
