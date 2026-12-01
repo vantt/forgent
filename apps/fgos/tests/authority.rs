@@ -110,7 +110,7 @@ fn a_vietnamese_and_an_english_description_of_atomic_writes_both_rank_durable_fi
         assert_eq!(first["id"], "durable-file", "{sentence}: {first}");
         assert_eq!(first["kind"], "component", "{sentence}: {first}");
         assert_eq!(first["matchedOn"], "alias", "{sentence}: {first}");
-        assert_eq!(first["layerings"]["hexagon"], "kernel", "{first}");
+        assert_eq!(first["layerings"]["hexagon"], "infra", "{first}");
         assert_eq!(first["layerings"]["stack"], "T0-native", "{first}");
         assert_eq!(first["layerings"]["orchestration-ring"], "none", "{first}");
         assert_eq!(first["layerings"]["domain-scope"], "core", "{first}");
@@ -361,7 +361,7 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
     authority_data_in(&project, &["render"]);
     let view_file = project.join("docs/platform/component-boundary.md");
     let before = fs::read_to_string(&view_file).unwrap();
-    assert!(before.contains("| `durable-file` | — | kernel | T0-native | none | live |"));
+    assert!(before.contains("| `durable-file` | — | infra | T0-native | none | live |"));
 
     let data = authority_data_in(
         &project,
@@ -386,7 +386,7 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
 
     let after = fs::read_to_string(&view_file).unwrap();
     assert_ne!(before, after, "the update must change the rendered view");
-    assert!(after.contains("| `durable-file` | — | kernel | T0-native | none | designed |"));
+    assert!(after.contains("| `durable-file` | — | infra | T0-native | none | designed |"));
     let check = authority_data_in(&project, &["render", "--check"]);
     assert_eq!(check["drift"], serde_json::json!([]), "{check}");
     let _ = fs::remove_dir_all(&project);
