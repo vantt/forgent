@@ -357,6 +357,24 @@ fn pending(driver: &GitDriver, repo: &RepoHandle) -> Result<Vec<Value>, FactErro
     }
 }
 
+/// The `(operation id, writer)` of every pending chain of the repository `cwd` sits in: the pending listing alone,
+/// without the rest of a status. A directory that is no repository, or has no journal, lists none.
+pub fn pending_writers(state_root: &Path, cwd: &Path) -> Result<Vec<(String, String)>, FactError> {
+    let main = main_checkout_of(cwd);
+    let Some((driver, repo)) = open(state_root, cwd, &main)? else {
+        return Ok(Vec::new());
+    };
+    Ok(pending(&driver, &repo)?
+        .iter()
+        .filter_map(|operation| {
+            Some((
+                operation["operationId"].as_str()?.to_owned(),
+                operation["intent"]["writerIdentity"].as_str()?.to_owned(),
+            ))
+        })
+        .collect())
+}
+
 /// Every open Git incident of the repository `cwd` sits in. Read-only.
 pub fn read_git_status(state_root: &Path, cwd: &Path) -> GitStatus {
     let main = main_checkout_of(cwd);
@@ -575,7 +593,7 @@ pub(crate) struct ChainSettle {
 /// changed, other boot). An `Alive` or `Unknown` judgement, a chain with no recorded facts, and a chain that has
 /// an outcome are never process proof. Every settle path of a pending chain (`recover`, a land's catch-up) takes
 /// its `writer_is_dead` from here; the release of a finished (retained) Land uses the Identity proof alone.
-pub(crate) fn writer_proven_dead(
+pub fn writer_proven_dead(
     common: &Path,
     id: &str,
     writer: &str,
@@ -607,7 +625,7 @@ pub(crate) fn settle_pending_chain(
     };
     ChainSettle {
         dead,
-        result: driver.reconcile_operation(repo, held, authority, id, None),
+        result: driver.reconcile_settled_operation(repo, held, authority, id),
     }
 }
 
