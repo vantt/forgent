@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Head requests carry every flag or refuse it by name, read verbs never file an owner question, and mailbox list shows each head's role"
 description: "Step 1b of the order of all work (D4 of ds-mqxkeqf44j, owner order 2026-11-30 evening): the confined head's request frames for run and session stop stop dropping flags silently, a read verb a persona lacks is refused locally instead of filing an owner question, and fgos mailbox list prints the role of each head so a head can find the secretary and the supervisor."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: 9b7f8a816b7b9898708af18fd9ccd05dd7b85cf5
