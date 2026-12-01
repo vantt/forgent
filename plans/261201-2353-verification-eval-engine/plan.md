@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "One verification and eval engine: declared check contracts, a verify door that runs typed checks, and an eval mode of case x k trials with results on record v2"
 description: "Execution gains a fixed set of checker kinds and runs a declared list of checks with four-state verdicts and evidence (item.verify becomes one command check); Workflow runs a frozen suite of cases x k clean trials through fgos run under a quota ceiling; Observe keeps check and trial results as record v2 kinds (the eval journal moves onto them) and answers pass^k, pass@k and tokens per verified success through named definitions; lead and validating treat a deterministic hard-gate case below its declared pass^k as a blocking finding."
-status: ready
+status: running
 priority: P2
 blockedBy: []
-base: 0dbbfefc33516e6505dc4162d57efe49fbe7c132
+base: fafbb5cecc0a9596efa1874d427da8db050f5831
 source:
   - plans/discussions/ds-ydthwymix3-verification-eval-harness/DISCUSSION.md
   - p-wrohrsasnp
@@ -76,6 +76,8 @@ footprint:
   - changelog.d/261201-2353-eval-run.md
   - changelog.d/261201-2353-judge-checker.md
   - changelog.d/261201-2353-eval-hard-gate.md
+lead: head:lead-forgent-261201-2353-verifi-7b8ef
+host: fg-server2-jdp2bv
 ---
 
 # One verification and eval engine
