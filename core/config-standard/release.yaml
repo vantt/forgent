@@ -14,7 +14,7 @@ release:
   rollback: null
   # @fgos:doc How many release gates (release runs and release checks) the machine runs at once, and how long one waits for a seat.
   gate:
-    # @fgos:doc The most release gates that hold a checkout at one time on this machine; a gate beyond it waits for a seat. Default: 1.
+    # @fgos:doc The most release gates that hold a checkout at one time on this machine; a gate beyond it waits for a seat. Minimum: 1. Default: 1.
     ceiling: 1
-    # @fgos:doc Seconds a gate waits for a seat before it fails gate-lane-busy and makes no checkout. Default: 1800.
+    # @fgos:doc Seconds a gate waits for a seat before it fails gate-lane-busy and makes no checkout. Minimum: 0. Default: 1800.
     waitSec: 1800

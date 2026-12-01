@@ -205,6 +205,8 @@ pub struct Config {
     pub project_root: PathBuf,
     /// The step environment: the route child starts with exactly this.
     pub env: BTreeMap<String, String>,
+    /// The machine lock root the release gate pool lives under.
+    pub lock_root: PathBuf,
     /// The caller's persona (`envelope.session.persona`, else the persona its role spells): the key the permission
     /// table is read with. The sandbox cannot change it; the envelope is digest-protected.
     pub persona: String,
@@ -376,6 +378,7 @@ impl HeadRequests {
             cwd: cwd.clone(),
             project_root,
             env: step_env,
+            lock_root: fgos_holder_lock::lock_root(),
             persona,
             role: role.clone(),
             writes,
@@ -2136,32 +2139,16 @@ impl HostRelease {
     /// `release.gate.ceiling` and `release.gate.waitSec` out of `fgos config show --path release`, the standard's
     /// defaults when the answer carries none (a ceiling below 1 reads as 1).
     fn gate_settings(&self) -> (u64, u64) {
-        fn leaf(value: &Value) -> &Value {
-            match value {
-                Value::Object(object) if object.contains_key("value") => leaf(&object["value"]),
-                other => other,
-            }
-        }
-        fn gate_of(value: &Value) -> Option<&Value> {
-            match value {
-                Value::Object(object) => object
-                    .get("gate")
-                    .or_else(|| object.values().find_map(gate_of)),
-                _ => None,
-            }
-        }
         let answer = self
             .host_json(&["config", "show", "--path", "release", "--json"])
             .unwrap_or(Value::Null);
-        let gate = gate_of(answer.get("value").unwrap_or(&answer));
-        let read = |key: &str| {
-            gate.and_then(|g| leaf(g).get(key))
-                .map(leaf)
-                .and_then(Value::as_u64)
-        };
+        let gate = &answer["value"]["gate"];
         (
-            read("ceiling").unwrap_or(GATE_CEILING_DEFAULT).max(1),
-            read("waitSec").unwrap_or(GATE_WAIT_SEC_DEFAULT),
+            gate["ceiling"]
+                .as_u64()
+                .unwrap_or(GATE_CEILING_DEFAULT)
+                .max(1),
+            gate["waitSec"].as_u64().unwrap_or(GATE_WAIT_SEC_DEFAULT),
         )
     }
 
@@ -2169,15 +2156,8 @@ impl HostRelease {
     /// configured wait is `gate-lane-busy`; nothing has been made by then.
     fn take_gate(&self) -> Result<crate::lanes::Lane, (&'static str, String)> {
         let (ceiling, wait_sec) = self.gate_settings();
-        let (root, _) = fgos_holder_lock::state_root::state_root_from(|key| {
-            self.cfg
-                .env
-                .get(key)
-                .cloned()
-                .or_else(|| std::env::var(key).ok())
-        });
         crate::lanes::take(
-            &root.join("locks"),
+            &self.cfg.lock_root,
             crate::lanes::GATE_POOL,
             Some(ceiling),
             wait_sec.saturating_mul(1000),

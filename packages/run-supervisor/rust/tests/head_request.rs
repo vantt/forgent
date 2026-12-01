@@ -206,13 +206,8 @@ fn serve_config(
         request_host_bin: None,
         cwd: dir.clone(),
         project_root: dir.clone(),
-        env: BTreeMap::from([
-            ("OUT".to_string(), dir.to_string_lossy().into_owned()),
-            (
-                "FGOS_STATE_ROOT".to_string(),
-                dir.join("gate-state").to_string_lossy().into_owned(),
-            ),
-        ]),
+        env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+        lock_root: dir.join("gate-state/locks"),
         persona: "secretary".to_string(),
         role: "head:secretary-miu".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
@@ -1212,8 +1207,7 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
         &[],
         Duration::from_secs(5),
         |mut cfg| {
-            // A live state root the supervisor's step environment carries (the gate pool's seats live under it);
-            // the checks must still not inherit it.
+            // A live state root the supervisor's step environment carries; the checks must still not inherit it.
             let live = cfg.run_dir.join("live-state").to_string_lossy().into_owned();
             cfg.env.insert("FGOS_STATE_ROOT".to_string(), live);
             cfg
@@ -1322,13 +1316,7 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
 
 /// A lead's request socket over a project that is a git repository with one linked worktree beside it.
 fn serve_lead(name: &str, recipe: &Value) -> (Served, PathBuf) {
-    serve_lead_in(name, recipe, None)
-}
-
-/// [`serve_lead`] whose step environment pins the machine state root (where the gate pool's seats live).
-fn serve_lead_in(name: &str, recipe: &Value, state_root: Option<&Path>) -> (Served, PathBuf) {
     let body = release_host(recipe, "free");
-    let pinned = state_root.map(|root| root.to_string_lossy().into_owned());
     let served = serve_config(
         name,
         &body,
@@ -1339,9 +1327,6 @@ fn serve_lead_in(name: &str, recipe: &Value, state_root: Option<&Path>) -> (Serv
         |mut cfg| {
             cfg.persona = "lead".to_string();
             cfg.role = "head:lead-x".to_string();
-            if let Some(root) = &pinned {
-                cfg.env.insert("FGOS_STATE_ROOT".to_string(), root.clone());
-            }
             cfg
         },
     );
@@ -1453,13 +1438,6 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
     let _ = fs::remove_dir_all(&worktree);
 }
 
-fn gate_state_root(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-gate-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
-    root
-}
-
 /// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
 /// child is how its holder dies.
 fn hold_gate_seat(root: &Path, k: u64) -> std::process::Child {
@@ -1505,8 +1483,8 @@ fn gate_recipe(ceiling: u64, marker: &str) -> Value {
 
 #[test]
 fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_makes_no_checkout() {
-    let root = gate_state_root("busy");
-    let (served, worktree) = serve_lead_in("gate-busy", &gate_recipe(1, "ran"), Some(&root));
+    let (served, worktree) = serve_lead("gate-busy", &gate_recipe(1, "ran"));
+    let root = served.dir.join("gate-state");
     let mut holder = hold_gate_seat(&root, 0);
     let started = Instant::now();
     check_request(
@@ -1537,13 +1515,43 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
     assert_eq!(settled["state"], "done", "{settled}");
     assert!(served.dir.join("ran").exists());
     let _ = fs::remove_dir_all(&worktree);
-    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and_makes_no_checkout() {
+    let body = release_host(&gate_recipe(1, "ran"), "free");
+    let served = serve("gate-run", &body, Ok(true), &[], Duration::from_secs(5));
+    commit_in(&served.dir);
+    let root = served.dir.join("gate-state");
+    let mut holder = hold_gate_seat(&root, 0);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "gr1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/gr1.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    let name = served.dir.file_name().unwrap().to_string_lossy();
+    let checkouts = served.dir.parent().unwrap().join(format!("{name}-worktrees"));
+    assert!(
+        !checkouts.join("release-check-gr1").exists(),
+        "a refused gate makes no checkout"
+    );
+    assert!(!served.dir.join("ran").exists(), "a refused gate runs no check");
+    assert!(!served.dir.join("applied").exists(), "a refused gate applies nothing");
+    let _ = holder.kill();
+    let _ = holder.wait();
 }
 
 #[test]
 fn two_gates_at_ceiling_two_both_run() {
-    let root = gate_state_root("two");
-    let (served, worktree) = serve_lead_in("gate-two", &gate_recipe(2, "ran"), Some(&root));
+    let (served, worktree) = serve_lead("gate-two", &gate_recipe(2, "ran"));
+    let root = served.dir.join("gate-state");
     let mut holder = hold_gate_seat(&root, 0);
     check_request(
         &served.socket,
@@ -1556,7 +1564,6 @@ fn two_gates_at_ceiling_two_both_run() {
     let _ = holder.kill();
     let _ = holder.wait();
     let _ = fs::remove_dir_all(&worktree);
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -2576,6 +2583,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         cwd: dir.clone(),
         project_root: dir.clone(),
         env: BTreeMap::new(),
+        lock_root: dir.join("locks"),
         persona: "planner".to_string(),
         role: role.to_string(),
         writes: Vec::new(),
