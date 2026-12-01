@@ -297,8 +297,21 @@ pub fn refresh_ahead(request: &RefreshRequest<'_>, options: &RefreshOptions<'_>)
             return outcome("skipped", code);
         }
     };
-    // A copy renewed in a pane may hold the only good pair even while the source still looks fresh.
-    if !in_window(before_entry.due_ms) && !has_leftovers(&account_dir) {
+    let homes = super::credential_write_back_target(
+        request.provider,
+        request.account_id,
+        source,
+        request.runtime_dir,
+        request.home_dir,
+    )
+    .map(|target| options.live_seat_homes.homes(&target))
+    .unwrap_or_default();
+    // A copy renewed in a pane may hold the only good pair even while the source still looks fresh; a live home older
+    // than the store is brought up to it, which needs the lock.
+    if !in_window(before_entry.due_ms)
+        && !has_leftovers(&account_dir)
+        && !homes_older_than_store(layout, request.provider, &home, &homes, now(), options.sqlite)
+    {
         return outcome("fresh", "outside-window");
     }
     let Ok(lock) = options.locks.acquire(
@@ -309,26 +322,135 @@ pub fn refresh_ahead(request: &RefreshRequest<'_>, options: &RefreshOptions<'_>)
     ) else {
         return outcome("skipped", "lock-busy");
     };
-    let homes = super::credential_write_back_target(
-        request.provider,
-        request.account_id,
-        source,
-        request.runtime_dir,
-        request.home_dir,
-    )
-    .map(|target| options.live_seat_homes.homes(&target))
-    .unwrap_or_default();
+    let mut result = refresh_under_lock(&UnderLock {
+        request,
+        options,
+        layout,
+        home: &home,
+        account_dir: &account_dir,
+        homes: &homes,
+        lock: lock.as_ref(),
+        base_threshold,
+        threshold,
+        seat_outlives_any_token,
+    });
+    if layout.seat_must_not_refresh() {
+        let left_behind =
+            push_store_into_homes(layout, request, &home, &homes, now(), options.sqlite);
+        if !left_behind.is_empty() {
+            let items: Vec<String> = left_behind
+                .iter()
+                .map(|(seat, code)| format!("{seat} ({code})"))
+                .collect();
+            let base = if result.reason == "applied" {
+                "applied"
+            } else {
+                result.reason.as_str()
+            };
+            result.reason = format!("{base} left-behind: {}", items.join(", "));
+            result.left_behind = left_behind;
+        }
+    }
+    result
+}
+
+/// Whether some live home holds an older login of the provider than the store: the lock-free check that decides if
+/// the push needs the account lock.
+fn homes_older_than_store(
+    layout: Layout,
+    provider: &str,
+    home: &Path,
+    homes: &[PathBuf],
+    now: f64,
+    sqlite: &dyn SqliteAdapter,
+) -> bool {
+    layout.seat_must_not_refresh()
+        && homes
+            .iter()
+            .any(|dir| judge_copy(layout, provider, dir, home, now, sqlite) == Verdict::Newer)
+}
+
+/// Replace the provider entry of every live home that holds an older login than the store's, through the store's
+/// compare-before-write apply, under the account lock the caller holds. A home whose own login is later is left
+/// alone; a home that cannot be read or written (a vanished one is never recreated) is named in the returned list
+/// with the reason.
+fn push_store_into_homes(
+    layout: Layout,
+    request: &RefreshRequest<'_>,
+    home: &Path,
+    homes: &[PathBuf],
+    now: f64,
+    sqlite: &dyn SqliteAdapter,
+) -> Vec<(String, String)> {
+    let mut left_behind = Vec::new();
+    for dir in homes {
+        if same_account(layout, request.provider, home, dir, sqlite) == Some(false) {
+            continue;
+        }
+        let desc = || {
+            crate::confinement::cleanup::read_attempt_home_record(dir, None, None)
+                .and_then(|r| r.get("runDir").and_then(Value::as_str).map(str::to_owned))
+                .unwrap_or_else(|| dir.to_string_lossy().into_owned())
+        };
+        match apply_renewed_credential(&ApplyRequest {
+            layout_name: layout.name(),
+            source_home: dir,
+            copy_home: home,
+            provider: Some(request.provider),
+            require_future: true,
+            now,
+            sqlite,
+        }) {
+            Ok(ApplyOutcome::Applied(_) | ApplyOutcome::Unchanged) => {}
+            Ok(ApplyOutcome::ApplyDeferred(code)) => left_behind.push((desc(), code)),
+            Ok(ApplyOutcome::Unreadable(code)) => left_behind.push((desc(), code.to_string())),
+            Err(err) => left_behind.push((desc(), err)),
+        }
+    }
+    left_behind
+}
+
+struct UnderLock<'a> {
+    request: &'a RefreshRequest<'a>,
+    options: &'a RefreshOptions<'a>,
+    layout: Layout,
+    home: &'a Path,
+    account_dir: &'a Path,
+    homes: &'a [PathBuf],
+    lock: &'a dyn AccountLockGuard,
+    base_threshold: f64,
+    threshold: f64,
+    seat_outlives_any_token: bool,
+}
+
+/// The renewal itself, with the account lock held: take a live seat's newer login, apply staged copies, and renew in
+/// scratch when the window says so.
+fn refresh_under_lock(args: &UnderLock<'_>) -> RefreshOutcome {
+    let UnderLock {
+        request,
+        options,
+        layout,
+        home,
+        account_dir,
+        homes,
+        lock,
+        base_threshold,
+        threshold,
+        seat_outlives_any_token,
+    } = *args;
+    let (home, account_dir, now) = (home.to_path_buf(), account_dir.to_path_buf(), options.now);
+    let in_window = |due: f64| due - now() < threshold;
     let taken = !homes.is_empty()
         && take_live_seat_login(
             &account_dir,
             layout,
             request,
             &home,
-            &homes,
-            lock.as_ref(),
+            homes,
+            lock,
             options,
         );
-    apply_agent_copies(&account_dir, layout, request, &home, lock.as_ref(), options);
+    apply_agent_copies(&account_dir, layout, request, &home, lock, options);
     apply_leftovers(
         &account_dir,
         layout.name(),
@@ -384,8 +506,7 @@ pub fn refresh_ahead(request: &RefreshRequest<'_>, options: &RefreshOptions<'_>)
         home: &home,
         account_dir: &account_dir,
         key: &entry.key,
-        sharing_seats: &sharing_seats,
-        lock: lock.as_ref(),
+        lock,
         options,
     })
 }
@@ -427,19 +548,17 @@ struct RenewInScratchArgs<'a> {
     home: &'a Path,
     account_dir: &'a Path,
     key: &'a str,
-    sharing_seats: &'a [PathBuf],
     lock: &'a dyn AccountLockGuard,
     options: &'a RefreshOptions<'a>,
 }
 
 fn renew_in_scratch(args: &RenewInScratchArgs<'_>) -> RefreshOutcome {
-    let (layout, request, home, account_dir, key, sharing_seats, lock, options) = (
+    let (layout, request, home, account_dir, key, lock, options) = (
         args.layout,
         args.request,
         args.home,
         args.account_dir,
         args.key,
-        args.sharing_seats,
         args.lock,
         args.options,
     );
@@ -544,59 +663,13 @@ fn renew_in_scratch(args: &RenewInScratchArgs<'_>) -> RefreshOutcome {
             remove_all(&scratch);
             if matches!(other, ApplyOutcome::Applied(_)) {
                 clear_failure(account_dir);
-                let mut left_behind = Vec::new();
-                for seat_dir in sharing_seats {
-                    let seat_desc =
-                        crate::confinement::cleanup::read_attempt_home_record(seat_dir, None, None)
-                            .and_then(|r| {
-                                r.get("runDir").and_then(Value::as_str).map(str::to_owned)
-                            })
-                            .unwrap_or_else(|| seat_dir.to_string_lossy().into_owned());
-                    match layout.read(seat_dir, true, sqlite) {
-                        Ok(_) => {
-                            let apply_seat = ApplyRequest {
-                                layout_name: layout.name(),
-                                source_home: seat_dir,
-                                copy_home: home,
-                                provider: Some(request.provider),
-                                require_future: true,
-                                now: now(),
-                                sqlite,
-                            };
-                            match apply_renewed_credential(&apply_seat) {
-                                Ok(ApplyOutcome::Applied(_)) | Ok(ApplyOutcome::Unchanged) => {}
-                                Ok(ApplyOutcome::ApplyDeferred(code)) => {
-                                    left_behind.push((seat_desc, code));
-                                }
-                                Ok(ApplyOutcome::Unreadable(code)) => {
-                                    left_behind.push((seat_desc, code.to_string()));
-                                }
-                                Err(err) => {
-                                    left_behind.push((seat_desc, err));
-                                }
-                            }
-                        }
-                        Err(code) => {
-                            left_behind.push((seat_desc, code.to_string()));
-                        }
-                    }
-                }
                 let _ = record_renewal_owner(account_dir, "fgOS refresh-ahead", now());
                 report_lifetime_shortfall(layout, request.provider, home, renewed_at, sqlite);
-                let reason = if left_behind.is_empty() {
-                    "applied".to_string()
-                } else {
-                    let items: Vec<String> = left_behind
-                        .iter()
-                        .map(|(seat, code)| format!("{seat} ({code})"))
-                        .collect();
-                    format!("applied left-behind: {}", items.join(", "))
-                };
                 return RefreshOutcome {
                     status: "renewed",
-                    reason,
+                    reason: "applied".to_string(),
                     owner: Some("fgOS refresh-ahead".to_string()),
-                    left_behind,
+                    left_behind: Vec::new(),
                 };
             }
             let reason = if probe_ok {
