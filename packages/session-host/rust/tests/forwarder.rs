@@ -142,6 +142,23 @@ fn an_argv_no_row_matches_is_asked_with_the_callers_own_words() {
 }
 
 #[test]
+fn a_read_verb_the_persona_lacks_is_refused_locally_and_never_asked() {
+    for persona in ["shaper", "lead"] {
+        let why = run(persona, json!(["supervisor", "queue"]), Path::new("/p")).unwrap_err();
+        assert!(why.starts_with("read-not-granted:"), "{persona}: {why}");
+    }
+    // A verb that is not a read row is still asked.
+    assert!(matches!(
+        run(
+            "lead",
+            json!(["worktree", "remove", "../w"]),
+            Path::new("/p")
+        ),
+        Ok(Planned::Ask(_))
+    ));
+}
+
+#[test]
 fn a_flag_that_changes_the_root_the_cwd_or_the_environment_is_refused() {
     for flag in [
         "-C",

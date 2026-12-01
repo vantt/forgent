@@ -74,7 +74,8 @@ pub struct Cage {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
     pub decision: Decision,
-    /// The row that decided; `None` when no row matched (the default `ask`).
+    /// The row that decided; `None` when no row matched (`ask`, or `deny` for a read row only another persona holds:
+    /// `read-not-granted`).
     pub rule: Option<Rule>,
 }
 
@@ -292,8 +293,14 @@ pub fn decide(persona: &str, argv: &[String]) -> Option<Verdict> {
                 rule: Some(rule.clone()),
             }
         }
+        // A verb some persona holds as a read row never files an owner question: a read the caller lacks is refused
+        // (`Deny` with no row: `read-not-granted`). Every other argv no row matches is asked.
         None => Verdict {
-            decision: Decision::Ask,
+            decision: if route_of(argv).is_some_and(|row| row.read) {
+                Decision::Deny
+            } else {
+                Decision::Ask
+            },
             rule: None,
         },
     })
