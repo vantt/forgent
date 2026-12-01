@@ -805,8 +805,8 @@
     - packages/process/rust/
   exceptions:
     - path: src/native/door.mjs
-      hexagon: infra
-      reason: "the one in-process door that locates, verifies and loads the combined native addon once per process; it loads native code, so it is an infra adapter"
+      hexagon: kernel
+      reason: "loads the native addon, which is infra by what it does; kept at kernel because the blocking one-way import guard in test/architecture.test.mjs reads this value and kernel files import it (src/workflow/definition.mjs, src/state/graph-adapter.mjs); the owner question q-rvwbfgqkyh decides how such files are recorded"
     - path: src/native/dispatch-depth.mjs
       hexagon: kernel
       reason: "reads how deep in a chain of dispatches this process runs without loading anything, so bin/fgos.mjs can ask it on every verb; pure, no I/O"
@@ -864,9 +864,6 @@
     - path: src/util/spawn-detached-fgos.mjs
       hexagon: infra
       reason: "spawns a detached fgos child process, so it reaches the process adapter"
-    - path: src/util/yaml.mjs
-      hexagon: infra
-      reason: "parses and writes YAML through the native yaml door, so it reaches an infra adapter"
   owns:
     - pure foundation utilities
     - common path and text helpers
