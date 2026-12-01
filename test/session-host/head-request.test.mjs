@@ -214,7 +214,7 @@ test('the payload entry runs session rotate and session answered for the envelop
   const role = 'head:planner-x';
   fs.writeFileSync(path.join(runDir, 'envelope.json'), JSON.stringify({ v: 3, cwd: project, unitRunId: 'head-planner-x-2', session: { role, requestSocketPath: '/run/s.sock' } }));
   const spawned = [];
-  const ports = { rotation: { holds: () => false, spawn: (spec) => { spawned.push(spec); return { pid: 99 }; } } };
+  const ports = { rotation: { holds: () => false, activeRelease: () => ({ payloadRoot: '/releases/active', hostBin: '/releases/active/bin/fgos' }), spawn: (spec) => { spawned.push(spec); return { pid: 99 }; } } };
 
   const rotate = await runHeadRequest({ runDir, request: { verb: 'session rotate', args: { persona: 'planner', name: 'x', reason: 'soft' } } }, ports);
   assert.deepEqual(rotate, { exit: 0, line: { result: 'done', data: { started: true, pid: 99 } } });

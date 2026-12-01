@@ -5,7 +5,10 @@
 // `{ pid: null, error }` and decides what the missing child costs.
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { activationFilePath, hostBinFromActivation, installationDir, readActivationFile } from './host-bin-path.mjs';
+import { releasePayloadManifest, releasePayloadRoot } from './payload-root.mjs';
 
 /** The CLI entry a detached child runs: the entry of the release payload this module sits in. */
 export const OWN_CLI = fileURLToPath(new URL('../../bin/fgos.mjs', import.meta.url));
@@ -32,4 +35,52 @@ export function spawnDetachedCli({ args, cwd = process.cwd(), env = process.env,
   } finally {
     if (logFd !== null) fs.closeSync(logFd);
   }
+}
+
+export class ActiveReleaseError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'ActiveReleaseError';
+    this.code = code;
+  }
+}
+
+/** The project's activation record when it is `ready`, else null (also when the record cannot be read). The one reader of "the release the project runs now". */
+export function readyActivation(projectRoot) {
+  try {
+    const activation = readActivationFile(activationFilePath(projectRoot));
+    return activation?.status === 'ready' ? activation : null;
+  } catch { return null; }
+}
+
+/**
+ * The payload root, legacy-node entry and host binary of the release the project's activation names, read through
+ * the activation, host-binary and manifest readers (`components.legacyNode.root` / `.entry`). Never falls back to the
+ * running payload or to an inherited `FGOS_HOST_BIN` / `FGOS_ACTIVE_*`: an unreadable activation throws
+ * `ActiveReleaseError` (`activation-unreadable`).
+ * @returns {{ activationId: string | null, releasePath: string, hostBin: string, payloadRoot: string, cliPath: string }}
+ */
+export function activeReleaseEntry(projectRoot) {
+  const refuse = (detail) => new ActiveReleaseError('activation-unreadable', `the active release of ${projectRoot} cannot be read: ${detail}`);
+  try { readActivationFile(activationFilePath(projectRoot)); } catch (err) { throw refuse(err.message); }
+  const activation = readyActivation(projectRoot);
+  if (!activation) throw refuse('no ready activation');
+  const hostBin = hostBinFromActivation(installationDir(projectRoot));
+  if (!hostBin) throw refuse('the activation names no usable host binary');
+  const legacy = releasePayloadManifest(hostBin, null)?.manifest?.components?.legacyNode;
+  const payloadRoot = releasePayloadRoot(hostBin);
+  const safe = (p) => typeof p === 'string' && p !== '' && !path.isAbsolute(p) && !p.split(/[\\/]/).includes('..');
+  if (!payloadRoot || !safe(legacy?.entry)) throw refuse('the manifest names no legacy-node root and entry');
+  const cliPath = path.join(payloadRoot, legacy.entry);
+  for (const needed of [cliPath, path.join(payloadRoot, 'src', 'session-rotation', 'rotate.mjs')]) {
+    if (!fs.existsSync(needed)) throw refuse(`entry ${needed} is missing`);
+  }
+  return { activationId: typeof activation.activationId === 'string' ? activation.activationId : null, releasePath: path.resolve(activation.releasePath), hostBin, payloadRoot, cliPath };
+}
+
+/** `env` for a child that must run on `release`: its host binary named, every inherited active-release variable dropped. */
+export function envForRelease(env, release) {
+  const child = { ...env, FGOS_HOST_BIN: release.hostBin };
+  for (const key of Object.keys(child)) if (key.startsWith('FGOS_ACTIVE_')) delete child[key];
+  return child;
 }

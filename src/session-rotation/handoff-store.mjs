@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { installOnce, replaceDurably } from '../native/door.mjs';
 
-export const HANDOFF_REASONS = Object.freeze(['soft', 'hard', 'manual', 'sleep']);
+export const HANDOFF_REASONS = Object.freeze(['soft', 'hard', 'manual', 'sleep', 'release', 'login']);
 
 const FILE_MODE = 0o600;
 const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;

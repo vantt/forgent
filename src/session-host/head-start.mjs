@@ -18,6 +18,7 @@ import { grantOf, headPersonas } from './head-grants.mjs';
 import { discussionBranchOf, discussionWorktreeOf, subjectOfDir, taskOfHead } from './head-plan.mjs';
 import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
 import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { readyActivation } from '../util/spawn-detached-fgos.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 import { listAssignmentRuns, loadRunnerConfigForDir, seatSessionDir } from '../native/execution-door.mjs';
 import { readConfig } from '../config/facade.mjs';
@@ -57,6 +58,17 @@ export function readHeadPlacement(dir) {
     if (err.code === 'ENOENT' || err instanceof SyntaxError) return null;
     throw err;
   }
+}
+
+/** The `activationId` of the activation the project at `projectRoot` runs now, or null when none can be read. */
+export function activeActivationId(projectRoot) {
+  const id = readyActivation(projectRoot)?.activationId;
+  return typeof id === 'string' && id !== '' ? id : null;
+}
+
+/** The activation a head was started under (`activationId` of its placement record), or null when it recorded none. The read the keeper asks through the host. */
+export function headActivationId(projectRoot, persona, name) {
+  return readHeadPlacement(lineageDirOf(projectRoot, persona, name))?.activationId ?? null;
 }
 
 export function writeHeadPlacement(dir, record) {
@@ -564,8 +576,10 @@ export async function startHeadSession({ persona, name, projectRoot, beside = nu
   const old = readHeadPlacement(lineageDir);
   const wakeFrom = old?.retiredReason === 'sleep' ? old : null;
   const placed = await placeHead({ persona, name, projectRoot, beside, gen, forQuestion, wakeFrom }, ports);
+  const activationId = activeActivationId(projectRoot);
   writeHeadPlacement(lineageDir, {
     role, gen: placed.gen, placement: placed.placement, runDir: placed.runDir, persona: placed.persona, startedAt: new Date().toISOString(),
+    ...(activationId ? { activationId } : {}),
     ...(placed.provider ? { provider: placed.provider } : {}), ...(placed.wake ? { wake: placed.wake } : {}),
   });
   return { already: false, role, key: placed.key, placement: placed.placement, runDir: placed.runDir, cli: placed.cli, ...(placed.wake ? { wake: placed.wake } : {}) };

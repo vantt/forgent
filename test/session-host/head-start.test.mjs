@@ -12,7 +12,7 @@ import { ensureGitAddon } from '../helpers/git-addon.mjs';
 import { seedStubAgentClis } from '../helpers/agent-clis.mjs';
 import { readRawProjectConfig } from '../helpers/config-fixture.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
-import { bindHeadSeat, defaultEnsureWorktree, headKeyOf, headRoleOf, headStartRequest, HeadStartError, HEAD_HARD_CEILING_MS, lineageDirOf, personasHeadsFirst, placeHead, readHeadPlacement, startHeadSession } from '../../src/session-host/head-start.mjs';
+import { activeActivationId, headActivationId, bindHeadSeat, defaultEnsureWorktree, headKeyOf, headRoleOf, headStartRequest, HeadStartError, HEAD_HARD_CEILING_MS, lineageDirOf, personasHeadsFirst, placeHead, readHeadPlacement, startHeadSession } from '../../src/session-host/head-start.mjs';
 import { grantOf } from '../../src/session-host/head-grants.mjs';
 import { fgosDirFromRoot } from '../../src/util/fgos-file-registry.mjs';
 import { headOf } from '../../src/native/execution-door.mjs';
@@ -398,6 +398,20 @@ test('a secretary launches with the paths its grant names; the lineage keeps the
   const kept = JSON.parse(fs.readFileSync(path.join(lineageDirOf(projectRoot, 'secretary', 'miu'), 'placement.json'), 'utf8'));
   assert.equal(kept.placement.key, out.key);
   assert.equal(out.key, 'cmd_head-secretary-miu-2');
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+});
+
+test('a started head records the activation it runs, and the record is readable by head', async () => {
+  const projectRoot = scratch();
+  assert.equal(headActivationId(projectRoot, 'secretary', 'miu'), null, 'no record yet');
+  fs.mkdirSync(path.join(projectRoot, '.fgos', 'installation'), { recursive: true });
+  fs.writeFileSync(path.join(projectRoot, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', activationId: 'act-A', releasePath: '/r/a' }));
+  assert.equal(activeActivationId(projectRoot), 'act-A');
+  const { ports } = fakes();
+  await startHeadSession({ persona: 'secretary', name: 'miu', projectRoot, gen: 1 }, ports);
+  assert.equal(headActivationId(projectRoot, 'secretary', 'miu'), 'act-A');
+  fs.rmSync(path.join(projectRoot, '.fgos', 'installation', 'activation.json'));
+  assert.equal(activeActivationId(projectRoot), null, 'an unreadable activation is no id');
   fs.rmSync(projectRoot, { recursive: true, force: true });
 });
 

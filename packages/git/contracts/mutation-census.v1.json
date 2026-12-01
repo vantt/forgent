@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "cf0deee4449db542a5e3c97e85aeed7090958dab5b6d6350ad9e17b202bb9755",
+  "payloadDigest": "e378bb9added48522b46a0ff42ca798e3b906b35faa7efe9a6112652c0cca501",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1647,10 +1647,10 @@
     "src/session-host/head-plan.mjs": "58c99e5d028ceb54f56c0c306e7a882c7b4bf14c1ad91dc1e4c1e038b308b612",
     "src/session-host/head-request-client.mjs": "eab9e61a4ca6e8185f7fb3d40e42ac55151bf8564ee4233a6c7f686fa032e052",
     "src/session-host/head-request.mjs": "518cabd49db83432ed721c612ad00ab73c2e4360dd353b5d202e4b3d1de33c09",
-    "src/session-host/head-start.mjs": "0f58974ce1457d8313d95fd4f91e40359429dfc884a2516e89f471243e650ed4",
+    "src/session-host/head-start.mjs": "c0ae2e69bff90054111772d54cb1b64496bbb364620bd66d95620d030b3e6fcb",
     "src/session-host/head-stop.mjs": "9b8bb41613842d08268e2dc8b49a2db9d61686219dacbfb99d4a70c153e5d41c",
-    "src/session-rotation/handoff-store.mjs": "6d4593a26fa1e1cfe03e8b9fe4fa63533b118aa7c030f96d8a09e9855f691ac9",
-    "src/session-rotation/rotate.mjs": "d3ef32980ddd2809f6c92832402dcf21c844dabf49c57570e102605e6ed423b9",
+    "src/session-rotation/handoff-store.mjs": "a10197b2725021867f9de551e60f06a3a956d61a0b8311ff46a23b4587e25f8d",
+    "src/session-rotation/rotate.mjs": "663ffde0e765e51bb8af05adffee9b881fd7148c52762dacba3b8c9533a199e2",
     "src/setup/bin-discovery.mjs": "b5302797ac763fecb24608818bdc8bf37850e0cd5d7a9d98ae677e1f3e684633",
     "src/setup/blind-steps-proven-pools.mjs": "4062cad666cced30aeb6dd3d4c44e67bfe716b4d33ac22b486c6fd19bd94e5b3",
     "src/setup/checks.mjs": "3b193399b45a62f7372cde5c6a771a963b3d9f42ecaf9a0d2d6549f6d82434ce",
@@ -1718,7 +1718,7 @@
     "src/util/release-targets.mjs": "70506033b228e93512b336a5b793c1531d858abc580531c94be4785a0ce410b2",
     "src/util/session-identity.mjs": "7c70786ce06227000a83ec460ecfb38cc430b7814074bf619a474402a7bf305c",
     "src/util/slug.mjs": "73ede6899f3214b920683290ce6cce7a2c717fbb80ae88860000348fe8be8c27",
-    "src/util/spawn-detached-fgos.mjs": "866621bef7a6ca6900a2b90f9488a0ab139b573c41c6b885b61af470523c1be1",
+    "src/util/spawn-detached-fgos.mjs": "f06d42fd8941add06661af8f3cd32fa9a205c6e316953a8a82d062480fb89da5",
     "src/util/start-context.mjs": "79f47ed8ccb88d17034370fd4e4366292816ec216b799edd5b7babbcecd54bc0",
     "src/util/store-error.mjs": "c4718424cba7a88262d5c7d4c06b3f28ec1c75bd622b8bacb699c7cd6765cfdb",
     "src/util/unique-tmp-tag.mjs": "712eb59d8753224dc3197af5739a3a01fa4188f0b60e6e8ed22a1854d8b68dde",
@@ -5048,21 +5048,21 @@
     },
     {
       "path": "src/session-host/head-start.mjs",
-      "line": 147,
+      "line": 159,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-start.mjs",
-      "line": 172,
+      "line": 184,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-start.mjs",
-      "line": 290,
+      "line": 302,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

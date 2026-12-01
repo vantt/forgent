@@ -28,13 +28,13 @@ import { readConfig } from '../config/facade.mjs';
 import { acquireSync, createLockScope, probe } from '../holder-lock/index.mjs';
 import { requestCancel } from '../run-supervisor/cancel-registry.mjs';
 import {
-  assertHeadArgs, headKeyOf, headRoleOf, identityHolder, lineageDirOf, nextHeadGeneration, placeHead, readHeadPlacement, slotKeyOf, writeHeadPlacement,
+  activeActivationId, assertHeadArgs, headKeyOf, headRoleOf, identityHolder, lineageDirOf, nextHeadGeneration, placeHead, readHeadPlacement, slotKeyOf, writeHeadPlacement,
 } from '../session-host/head-start.mjs';
 import { taskOfHead } from '../session-host/head-plan.mjs';
 import { requestHeadRestoreRole } from '../session-host/head-request-client.mjs';
 import { readLastAssistantMessage } from '../session-host/client.mjs';
 import { seatSessionDir } from '../runner/dispatch/confinement/authority.mjs';
-import { spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
+import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
 import { HANDOFF_REASONS, redactText, writeHandoff } from './handoff-store.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 import { providerCapacityStatePaths, quarantineProviderAccount } from '../runner/dispatch/provider-capacity.mjs';
@@ -345,6 +345,12 @@ const reloadOf = (config, persona) => (config.personas?.[persona]?.reload ?? [])
   .filter((p) => typeof p === 'string' && p !== '' && p.length <= 300).slice(0, MAX_LIST);
 
 /** The portfolio entries that exist in the project; a path the project does not have is left out quietly. */
+/** The placement-record field naming the activation the project runs now (none when it cannot be read). */
+const activationField = (projectRoot) => {
+  const activationId = activeActivationId(projectRoot);
+  return activationId ? { activationId } : {};
+};
+
 const existingIn = (projectRoot, portfolio) => portfolio.filter((p) => !path.isAbsolute(p) && fs.existsSync(path.join(projectRoot, p)));
 
 // ---- orphan resolution -----------------------------------------------------------------------------
@@ -395,7 +401,7 @@ function resolveOrphan({ projectRoot, persona, name }, ports) {
     if (complete) {
       if (!successor.placement?.key) fail('placement-unknown', 'the orphan rotation has no recorded successor placement');
       if (!old?.runDir) fail('placement-unknown', 'the orphan rotation has no recorded head placement');
-      (ports.recordPlacement ?? writeHeadPlacement)(dir, { role, gen: pending.gen, placement: successor.placement, runDir: successor.runDir, persona: successor.persona, startedAt: pending.startedAt });
+      (ports.recordPlacement ?? writeHeadPlacement)(dir, { role, gen: pending.gen, placement: successor.placement, runDir: successor.runDir, persona: successor.persona, startedAt: pending.startedAt, ...activationField(projectRoot) });
       if (!end(old.runDir)) fail('cancel-unwritable', 'the orphan rotation could not request the old head to stop');
     } else if (successor?.runDir && !end(successor.runDir)) {
       fail('cancel-unwritable', 'the orphan rotation could not request the successor to stop');
@@ -454,7 +460,7 @@ export async function rotateHeadSession(request, ports = {}) {
         return false;
       }
     };
-    step('record-placement', () => recordPlacement(dir, { role, gen, placement: successor.placement, runDir: successor.runDir, persona: successor.persona, startedAt: new Date(clock.now()).toISOString() }));
+    step('record-placement', () => recordPlacement(dir, { role, gen, placement: successor.placement, runDir: successor.runDir, persona: successor.persona, startedAt: new Date(clock.now()).toISOString(), ...activationField(projectRoot) }));
     step('clear-pending', () => fs.rmSync(pendingFile, { force: true }));
     const oldEnded = step('end-old', () => end(old.runDir)) === true;
     if (!oldEnded) incident(dir, { event: 'old-not-ended', role, code: 'cancel-unwritable', detail: `no stop request could be written for ${old.runDir}` });
@@ -654,8 +660,16 @@ function startRotation(checked, dir, ports) {
   if ((ports.holds ?? rotationHolds)(checked)) return { started: false, reason: 'rotation-in-progress' };
   const file = path.join(dir, `request-${crypto.randomBytes(6).toString('hex')}.json`);
   writeJson(dir, path.basename(file), { ...checked, requestedAt: new Date().toISOString() });
+  // The executor, and with it the successor it starts, runs from the active release, never the payload this process sits in.
+  let release;
+  try { release = (ports.activeRelease ?? activeReleaseEntry)(checked.projectRoot); } catch (err) {
+    fs.rmSync(file, { force: true });
+    incident(dir, { event: 'rotation-not-started', code: err.code ?? 'activation-unreadable', detail: String(err.message ?? err).slice(0, 300) });
+    return { started: false, reason: err.code ?? 'activation-unreadable' };
+  }
+  const rotatePath = path.join(release.payloadRoot, 'src', 'session-rotation', 'rotate.mjs');
   const spawned = (ports.spawn ?? spawnDetachedCli)({
-    executable: process.execPath, args: [ENTRY, '--request', file], cwd: checked.projectRoot, env: ports.env ?? process.env, logPath: path.join(dir, 'rotation.log'),
+    executable: process.execPath, args: [rotatePath, '--request', file], cwd: checked.projectRoot, env: envForRelease(ports.env ?? process.env, release), logPath: path.join(dir, 'rotation.log'),
   });
   if (spawned.pid === null) {
     fs.rmSync(file, { force: true });
