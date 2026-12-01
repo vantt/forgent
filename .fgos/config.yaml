@@ -356,7 +356,7 @@ land:
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census
     # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches in the candidate before or after the run.
-    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
+    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02)
     files:
       - packages/git/contracts/mutation-census.v1.json
       - packages/host-runtime/contracts/command-routes.json
@@ -365,6 +365,7 @@ land:
       - .claude/skills/**
       - plugins/fgOS/skills/**
       - .fgos/instructions/effective/rules.json
+      - AGENTS.md
     # @fgos:doc Path globs; the command runs only if a landed path matches one. Absent runs it on every landing.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     when:
