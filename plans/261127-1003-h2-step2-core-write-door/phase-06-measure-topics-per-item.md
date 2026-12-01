@@ -1,11 +1,13 @@
 ---
 phase: 6
 title: "Measure topics per retrospective item"
-status: running
+status: parked
 dependencies: [5]
 ---
 
 # Phase 6: measure topics per retrospective item
+
+Parked: needs at least 5 work items at status `retrospective` (0 on 2026-12-01); lifts: supervisor
 
 ## Inputs
 
