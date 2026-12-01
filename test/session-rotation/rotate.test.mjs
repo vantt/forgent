@@ -20,7 +20,7 @@ import { providerCapacityStatePaths } from '../../src/runner/dispatch/provider-c
 ensureGitAddon();
 process.env.FGOS_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-rotate-state-root-'));
 
-const ACTIVE = { activeRelease: () => ({ payloadRoot: '/releases/active' }) };
+const ACTIVE = { activeRelease: () => ({ payloadRoot: '/releases/active', hostBin: '/releases/active/bin/fgos' }) };
 const OLD = { host: 'terminal', key: 'cmd_old' };
 const NEW = { host: 'terminal', key: 'cmd_new' };
 
@@ -94,6 +94,8 @@ test('a holder poll that sees two holders once and then one completes the rotati
 
 test('the old session is ended only after the successor answered and Identity names it the holder', async (t) => {
   const { root, dir } = project(t);
+  fs.mkdirSync(path.join(root, '.fgos', 'installation'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', activationId: 'act-B', releasePath: '/r/b' }));
   let moved = false;
   const { calls, ports, request } = fakes(root, {
     holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
@@ -116,6 +118,7 @@ test('the old session is ended only after the successor answered and Identity na
   assert.deepEqual(calls.end, ['/run/old']);
   assert.equal(readHeadPlacement(dir).placement.key, 'cmd_new', 'the placement record follows the role');
   assert.equal(readHeadPlacement(dir).gen, 2);
+  assert.equal(readHeadPlacement(dir).activationId, 'act-B', 'the successor records the activation it runs under');
   assert.equal(fs.existsSync(path.join(dir, 'rotation.json')), false, 'no rotation is left pending');
   const latest = JSON.parse(fs.readFileSync(path.join(dir, 'latest.json'), 'utf8'));
   const handoffText = fs.readFileSync(path.join(dir, latest.file), 'utf8');
@@ -624,7 +627,11 @@ function releaseFixture(t) {
   for (const id of ['old', 'new']) {
     const releasePath = path.join(root, 'releases', id);
     fs.mkdirSync(path.join(releasePath, 'payload', 'bin'), { recursive: true });
+    fs.mkdirSync(path.join(releasePath, 'payload', 'src', 'session-rotation'), { recursive: true });
+    fs.mkdirSync(path.join(releasePath, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(releasePath, 'bin', 'fgos'), '#!/bin/sh\n', { mode: 0o755 });
     fs.writeFileSync(path.join(releasePath, 'payload', 'bin', 'fgos.mjs'), '');
+    fs.writeFileSync(path.join(releasePath, 'payload', 'src', 'session-rotation', 'rotate.mjs'), '');
     fs.writeFileSync(path.join(releasePath, 'manifest.json'), JSON.stringify({ components: { legacyNode: { root: 'payload', entry: 'bin/fgos.mjs' } } }));
     releases[id] = releasePath;
   }
@@ -646,6 +653,21 @@ test('a release rotation starts its executor from the active release, not the re
   assert.equal(spawned[0].args[0], path.join(releases.old, 'payload', 'src', 'session-rotation', 'rotate.mjs'));
   assert.equal(spawned[1].args[0], path.join(releases.new, 'payload', 'src', 'session-rotation', 'rotate.mjs'));
   assert.ok(ROTATION_REASONS.includes('release'));
+});
+
+test('the executor env names the active release host binary and carries no value of the requester release', (t) => {
+  const { root, releases, activate } = releaseFixture(t);
+  const spawned = [];
+  const ports = {
+    holds: () => false, spawn: (spec) => { spawned.push(spec); return { pid: 7 }; },
+    env: { PATH: process.env.PATH, FGOS_HOST_BIN: '/releases/a/bin/fgos', FGOS_ACTIVE_MANIFEST_PATH: '/releases/a/manifest.json', FGOS_ACTIVE_RELEASE: 'a' },
+  };
+  activate('new');
+  requestRotation({ persona: 'planner', name: 'x', reason: 'release', projectRoot: root }, ports);
+  const { env } = spawned[0];
+  assert.equal(env.FGOS_HOST_BIN, path.join(releases.new, 'bin', 'fgos'));
+  assert.deepEqual(Object.keys(env).filter((k) => k.startsWith('FGOS_ACTIVE_')), []);
+  assert.ok(!JSON.stringify(env).includes('/releases/a/'), 'no value of the requester release is inherited');
 });
 
 test('a rotation whose activation cannot be read is refused by name and leaves no request file', (t) => {

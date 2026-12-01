@@ -17,7 +17,8 @@ import { createSessionHost } from './client.mjs';
 import { grantOf, headPersonas } from './head-grants.mjs';
 import { discussionBranchOf, discussionWorktreeOf, subjectOfDir, taskOfHead } from './head-plan.mjs';
 import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
-import { activationFilePath, installationDir, readActivationFile, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
+import { readyActivation } from '../util/spawn-detached-fgos.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 import { listAssignmentRuns, loadRunnerConfigForDir, seatSessionDir } from '../native/execution-door.mjs';
 import { readConfig } from '../config/facade.mjs';
@@ -61,10 +62,8 @@ export function readHeadPlacement(dir) {
 
 /** The `activationId` of the activation the project at `projectRoot` runs now, or null when none can be read. */
 export function activeActivationId(projectRoot) {
-  try {
-    const id = readActivationFile(activationFilePath(projectRoot))?.activationId;
-    return typeof id === 'string' && id !== '' ? id : null;
-  } catch { return null; }
+  const id = readyActivation(projectRoot)?.activationId;
+  return typeof id === 'string' && id !== '' ? id : null;
 }
 
 /** The activation a head was started under (`activationId` of its placement record), or null when it recorded none. The read the keeper asks through the host. */
