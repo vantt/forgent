@@ -145,9 +145,10 @@ Capability of every phase: `code:implement` (phase 4's gate run is the lead's ho
 | land that config change | fgos land --paths .fgos/config.yaml --message "chore(config): the land regenerates the effective rules file" | supervisor |
 | full gate on the integrated tree | fgos release check --worktree <path> | lead |
 
-The patch file is written by phase 3 inside this plan's `reports/` directory; it sets `land.regenerate.run`
-(the current command plus the rules compile), adds `.fgos/instructions/effective/rules.json` to
-`land.regenerate.files`, and adds the rule-unit source globs to `land.regenerate.when`. `land` is a
+The patch file is written by phase 3 inside this plan's `reports/` directory; it keeps `land.regenerate.run`
+unchanged (its `npm run build:skills` already compiles `rules.json` in the candidate with a host built from the
+candidate), adds `.fgos/instructions/effective/rules.json` to `land.regenerate.files`, and adds the rule-unit
+source globs not yet covered to `land.regenerate.when`. `land` is a
 `protectedConfigPaths` key (`packages/session-host/contracts/head-permissions.v1.json`), hence the owner
 question below.
 
@@ -180,11 +181,12 @@ phase, no staged releases, because each change is a narrowing of a refusal with 
   `packages/git/rust/tests/land.rs` (`dirty_own_paths_block_before_cas`) still own that rule. Proof point at
   validating: phase 1's test lands with an untracked file in the plan dir and is refused with a dirty path in
   the diff.
-- **The regenerate step cannot reach a host binary inside the candidate checkout.** `compileRuleSet` needs
-  `FGOS_HOST_BIN` or an activated release; a candidate checkout has no `.fgos/installation`. Phase 3 step 1
-  proves which one the land's runner gives, and sets `FGOS_HOST_BIN` to the running host in the land's gate and
-  regenerate environment in `apps/fgos/src/wiring/supervision.rs` when it is absent. Medium risk; proof point
-  carried to validating.
+- **The regenerate step cannot reach a host binary inside the candidate checkout.** Settled in phase 3: the
+  land's existing `npm run build:skills` regeneration stages a host built from the candidate
+  (`scripts/lib/git-addon-stage.mjs`, never an inherited `FGOS_HOST_BIN`) and already compiles `rules.json`
+  there (land logs show it); the land discarded the file only because it was not a regenerated file. Exporting
+  the running host as `FGOS_HOST_BIN` was tried and dropped at review: a lagging activated release fails the
+  compile.
 - **A regenerated `.fgos/` path is refused by the land's own regenerate judge.** `regen_files` goes through
   `fgos_write_scope::canonicalize_all` and the commit path through git's `is_store_path`; phase 3 proves the
   committed candidate carries the new `rules.json` (tracked store files are gated like any path, per
