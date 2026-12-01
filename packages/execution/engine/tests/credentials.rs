@@ -149,11 +149,20 @@ fn expiry_vectors_name_each_layouts_entries_and_failure_codes() {
                     assert_eq!(e.due_ms, w["dueMs"].as_f64().unwrap(), "{id}");
                 }
             }
-            Err(code) => assert_eq!(
-                (expected["ok"].as_bool(), expected["code"].as_str()),
-                (Some(false), Some(code)),
-                "{id}"
-            ),
+            Err(code) => {
+                // Phase 4 moved Rust's `PiAuthJson` to `unsupported-layout` when `auth.json` has no `oauth`
+                // entry (API-key logins only); `expiry.v1.json` stays frozen on the retired Node twin.
+                let expected_code = if id == "pi-no-oauth-entry" {
+                    Some("unsupported-layout")
+                } else {
+                    expected["code"].as_str()
+                };
+                assert_eq!(
+                    (expected["ok"].as_bool(), expected_code),
+                    (Some(false), Some(code)),
+                    "{id}"
+                );
+            }
         }
         fs::remove_dir_all(dir).unwrap();
     }
@@ -726,6 +735,70 @@ fn refresh_ahead_renews_inside_a_scratch_copy_and_applies_it_to_the_source() {
         .status,
         "fresh"
     );
+    for dir in [source, runtime] {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn refresh_ahead_leaves_an_api_key_pi_login_alone_and_still_flags_a_broken_oauth_entry() {
+    let (source, runtime) = (scratch("api-key-source"), scratch("api-key-runtime"));
+    let now = || NOW;
+    let probe = Never;
+    let request = RefreshRequest {
+        provider: "openrouter",
+        account_id: "acct",
+        credential_source: &source_pi(&source),
+        runtime_dir: &runtime,
+        home_dir: None,
+    };
+
+    let api_key_only = json!({
+        "openrouter": { "type": "api_key", "key": "FAKE-API-KEY-VALUE" }
+    })
+    .to_string();
+    fs::write(source.join("auth.json"), &api_key_only).unwrap();
+    let api_key_outcome = refresh_ahead(
+        &request,
+        &RefreshOptions::new(&Free, &probe, &NoSqlite, &now),
+    );
+    assert_eq!(
+        (api_key_outcome.status, api_key_outcome.reason.as_str()),
+        ("skipped", "unsupported-layout")
+    );
+    assert_eq!(
+        fs::read_to_string(source.join("auth.json")).unwrap(),
+        api_key_only
+    );
+
+    let broken_oauth = json!({
+        "openrouter": { "type": "oauth", "access": "FAKE-ACCESS", "refresh": "FAKE-REFRESH" }
+    })
+    .to_string();
+    fs::write(source.join("auth.json"), &broken_oauth).unwrap();
+    let broken_outcome = refresh_ahead(
+        &request,
+        &RefreshOptions::new(&Free, &probe, &NoSqlite, &now),
+    );
+    assert_eq!(
+        (broken_outcome.status, broken_outcome.reason.as_str()),
+        ("skipped", "unexpected-shape")
+    );
+
+    let non_numeric_expires = json!({
+        "openrouter": { "type": "oauth", "access": "FAKE-ACCESS", "refresh": "FAKE-REFRESH", "expires": "soon" }
+    })
+    .to_string();
+    fs::write(source.join("auth.json"), &non_numeric_expires).unwrap();
+    let non_numeric_outcome = refresh_ahead(
+        &request,
+        &RefreshOptions::new(&Free, &probe, &NoSqlite, &now),
+    );
+    assert_eq!(
+        (non_numeric_outcome.status, non_numeric_outcome.reason.as_str()),
+        ("skipped", "unexpected-shape")
+    );
+
     for dir in [source, runtime] {
         fs::remove_dir_all(dir).unwrap();
     }

@@ -226,11 +226,13 @@ impl Layout {
             Layout::PiAuthJson => {
                 let parsed = read_json_file(&home.join("auth.json"), agent)?;
                 let map = parsed.doc.as_object().ok_or("unexpected-shape")?;
+                let mut has_oauth = false;
                 let mut entries = Vec::new();
                 for (key, value) in map {
                     if value.is_object()
                         && value.get("type").and_then(Value::as_str) == Some("oauth")
                     {
+                        has_oauth = true;
                         if let Some(expires) = finite(value.get("expires")) {
                             let ms = to_ms(expires);
                             entries.push(Entry {
@@ -243,6 +245,9 @@ impl Layout {
                             });
                         }
                     }
+                }
+                if !has_oauth {
+                    return Err("unsupported-layout");
                 }
                 if entries.is_empty() {
                     return Err("unexpected-shape");
