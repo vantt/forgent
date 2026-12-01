@@ -258,13 +258,21 @@ fn two_pools_seat_separately_so_a_full_worker_pool_leaves_the_gate_pool_free() {
             && lock_root.join("gate").join("0.lock").exists(),
         "each pool holds its own seat files"
     );
-    assert_eq!(lanes::snapshot(&lock_root, 2).live, 2, "a gate is no worker");
+    assert_eq!(
+        lanes::snapshot(&lock_root, 2).live,
+        2,
+        "a gate is no worker"
+    );
     drop(gate);
     assert!(matches!(
         lanes::take(&lock_root, lanes::GATE_POOL, Some(1), 0).unwrap(),
         Lane::Held { k: 0, .. }
     ));
-    assert_eq!(lanes::snapshot(&lock_root, 2).live, 2, "the workers still hold theirs");
+    assert_eq!(
+        lanes::snapshot(&lock_root, 2).live,
+        2,
+        "the workers still hold theirs"
+    );
     drop(workers);
 }
 

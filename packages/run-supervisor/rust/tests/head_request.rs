@@ -1208,7 +1208,11 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
         Duration::from_secs(5),
         |mut cfg| {
             // A live state root the supervisor's step environment carries; the checks must still not inherit it.
-            let live = cfg.run_dir.join("live-state").to_string_lossy().into_owned();
+            let live = cfg
+                .run_dir
+                .join("live-state")
+                .to_string_lossy()
+                .into_owned();
             cfg.env.insert("FGOS_STATE_ROOT".to_string(), live);
             cfg
         },
@@ -1492,17 +1496,31 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
         "gb1",
         &json!({"worktree": worktree.to_string_lossy()}),
     );
-    let settled = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/lead-x/gb1.json"));
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gb1.json"),
+    );
     assert_eq!(settled["state"], "failed", "{settled}");
     assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
-    assert!(started.elapsed() >= Duration::from_millis(900), "it waited its configured second");
+    assert!(
+        started.elapsed() >= Duration::from_millis(900),
+        "it waited its configured second"
+    );
     let name = served.dir.file_name().unwrap().to_string_lossy();
-    let checkouts = served.dir.parent().unwrap().join(format!("{name}-worktrees"));
+    let checkouts = served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{name}-worktrees"));
     assert!(
         !checkouts.join("release-check-chk-gb1").exists(),
         "a refused gate makes no checkout"
     );
-    assert!(!served.dir.join("ran").exists(), "a refused gate runs no check");
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a refused gate runs no check"
+    );
     // The killed holder's seat is free again: the kernel freed it with the process.
     let _ = holder.kill();
     let _ = holder.wait();
@@ -1511,14 +1529,19 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
         "gb2",
         &json!({"worktree": worktree.to_string_lossy()}),
     );
-    let settled = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/lead-x/gb2.json"));
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gb2.json"),
+    );
     assert_eq!(settled["state"], "done", "{settled}");
     assert!(served.dir.join("ran").exists());
     let _ = fs::remove_dir_all(&worktree);
 }
 
 #[test]
-fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and_makes_no_checkout() {
+fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and_makes_no_checkout()
+{
     let body = release_host(&gate_recipe(1, "ran"), "free");
     let served = serve("gate-run", &body, Ok(true), &[], Duration::from_secs(5));
     commit_in(&served.dir);
@@ -1537,13 +1560,23 @@ fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and
     assert_eq!(settled["state"], "failed", "{settled}");
     assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
     let name = served.dir.file_name().unwrap().to_string_lossy();
-    let checkouts = served.dir.parent().unwrap().join(format!("{name}-worktrees"));
+    let checkouts = served
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("{name}-worktrees"));
     assert!(
         !checkouts.join("release-check-gr1").exists(),
         "a refused gate makes no checkout"
     );
-    assert!(!served.dir.join("ran").exists(), "a refused gate runs no check");
-    assert!(!served.dir.join("applied").exists(), "a refused gate applies nothing");
+    assert!(
+        !served.dir.join("ran").exists(),
+        "a refused gate runs no check"
+    );
+    assert!(
+        !served.dir.join("applied").exists(),
+        "a refused gate applies nothing"
+    );
     let _ = holder.kill();
     let _ = holder.wait();
 }
@@ -1558,8 +1591,15 @@ fn two_gates_at_ceiling_two_both_run() {
         "gt1",
         &json!({"worktree": worktree.to_string_lossy()}),
     );
-    let settled = settled_ticket(&served.dir.join(".fgos/runtime/head-tickets/lead-x/gt1.json"));
-    assert_eq!(settled["state"], "done", "the second seat was free: {settled}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/gt1.json"),
+    );
+    assert_eq!(
+        settled["state"], "done",
+        "the second seat was free: {settled}"
+    );
     assert!(served.dir.join("ran").exists());
     let _ = holder.kill();
     let _ = holder.wait();
