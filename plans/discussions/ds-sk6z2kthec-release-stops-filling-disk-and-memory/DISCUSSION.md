@@ -57,6 +57,18 @@ Round 1 (2026-11-29): the three rows are one chain. A gate's checks run as child
 supervisor, inside its 12G `OOMPolicy=stop` scope; a memory kill there kills the head, the cleanup line never runs,
 and the 8-50 GB checkout stays.
 
+Round 5 (2026-12-01 ~15:10 +07, shaper). Main moved to `ce3cebf30b`: plan
+`plans/261201-1157-one-release-gate-per-machine-and-no-leftover-checkouts` (status running, owner order in
+`plans/standing-orders.md`) already landed D1 (gate pool `gate` in `packages/run-supervisor/rust/src/lanes.rs`,
+`gate-lane-busy`), the shared land Cargo target, removal on every exit, `--keep-checkout`, and the reaper that settles
+dead runner tickets (D5 target part, D6, D7; commits `f89910c19c`..`553ea27eba`). Its phases 4-5 (specs, measure) are
+still `ready`. It leaves to this discussion: gate isolation (D4, now G9), the wrapper (D8, Q3) and the land track. So
+AC1, AC4, AC5 (target part) and AC7 are carried by that plan, not a new one. Root disk 67G free, 4 leftovers remain
+(they predate the reaper; the next gate start should remove them). Lane check (owner asked): there are two pools on
+one door, not three mechanisms: `lane` (worker seats) and `gate` (release gates), both `lanes::take` over holder-lock;
+the supervision "lane pool" only reads them (`fgos slots`). The component-boundary row of `supervision` still claims
+"plan lane pool", which the code does not own: a doc mismatch for the naming topic below.
+
 ## 2. Mục tiêu & đề bài
 
 A release gate (`fgos release run` from the supervisor or secretary, `fgos release check --worktree` from a lead) must
@@ -152,6 +164,9 @@ Other points get a D-ID only after they hold across more than one round.
   process (the head's run supervisor), which is the bug; D4 would add a second kind. Recorded G9: run the gate as its
   own attempt through the run supervisor door so adopt and the sweep settle a dead one. D4 and D6 hold, their
   mechanism waits on G9's facts.
+- 2026-12-01 ~15:10 (shaper, round 5): owner asked to rename the upper supervisor layer to orchestration and to
+  check the three lanes. Lanes: two pools on one door (above). Found plan 261201-1157 already carries D1, D6, D7 and the
+  shared target. The rename is outside this topic; handed to the secretary as its own topic.
 
 ## 6. Thiết kế đã chốt {#design}
 
