@@ -353,10 +353,10 @@ land:
   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
   regenerate:
     # @fgos:doc Shell command that regenerates the files.
-    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] D1 of ds-yf3vnbidi6: the land door rebuilds the generated skill surfaces (plan 261126-2324 phase 3)
+    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census
     # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches in the candidate before or after the run.
-    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] D1 of ds-yf3vnbidi6: the land door rebuilds the generated skill surfaces (plan 261126-2324 phase 3)
+    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     files:
       - packages/git/contracts/mutation-census.v1.json
       - packages/host-runtime/contracts/command-routes.json
@@ -364,8 +364,9 @@ land:
       - .agents/skills/**
       - .claude/skills/**
       - plugins/fgOS/skills/**
+      - .fgos/instructions/effective/rules.json
     # @fgos:doc Path globs; the command runs only if a landed path matches one. Absent runs it on every landing.
-    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] D1 of ds-yf3vnbidi6: the land door rebuilds the generated skill surfaces (plan 261126-2324 phase 3)
+    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     when:
       - src/**
       - apps/**
@@ -374,6 +375,8 @@ land:
       - scripts/**
       - core/**
       - domains/**
+      - components/*/instructions/**
+      - fgos/agents/**
 # @fgos:doc The project watcher: a no-LLM timer tick that runs detection definitions and records each raised event once.
 watcher:
   # @fgos:doc The action per row kind.
