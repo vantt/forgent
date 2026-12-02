@@ -36,3 +36,13 @@ Commands:
 - `node scripts/run-tests.mjs test/config/*.mjs test/setup/*.test.mjs` (the runner stages the addon and host itself; 293 tests): 291 pass, 2 fail, both outside this unit's write scope:
   1. `test/config/facade.test.mjs:163` still asserts YAML wins when both files exist; it now gets `config-legacy-shadowed`. Needs the case changed to assert that refusal.
   2. `test/setup/git-mutation-census.test.mjs`: the generated `packages/git/contracts/mutation-census.v1.json` hashes `src/config/facade.mjs`; regenerate with `node scripts/git-one-door-scan.mjs --write-census`.
+
+## Fix round 2
+
+- `packages/git/node-addon/src/lib.rs` `versions()`: `config` 4 -> 5. `src/native/door.mjs`: abiClauses `config` is `x >= 5` and the doc comment says "config 5 adds source". `test/git/native-load.test.mjs`: expects `config: 5`. No other namespace changed.
+- `test/config/facade.test.mjs`: the both-files case now asserts `ConfigDoorError` with code `config-legacy-shadowed`, then removes the JSON file and keeps the YAML-only assertion. Other cases are unchanged.
+- `cargo test --locked -p fgos-node-addon`: green (the napi_object_seal load line is printed by the yaml_parts test binary, which still passes 3/3).
+- `node scripts/run-tests.mjs test/config/config-door.test.mjs test/config/facade.test.mjs test/git/native-load.test.mjs test/setup/registrations.test.mjs test/architecture.test.mjs`: facade, native-load and registrations pass. 2 fail, both outside this unit's scope:
+  1. `test/config/config-door.test.mjs:36` asserts `v.config === 4`; needs 5.
+  2. `test/architecture.test.mjs` door row: `packages/component-authority/model/doors/locate-and-read-a-project-config-file.yaml` lists `src/config/facade.mjs`, which no longer matches the row's patterns (stale); drop it from the row.
+- The mutation census test was not run separately; it fails until the lead regenerates the census, as expected.
