@@ -4,8 +4,7 @@ Lead: `head:lead-forgent-261201-1536-provid-2b20f`. Date: 2026-12-02.
 
 ## Outcome
 
-Phases 1-4 are done and phase 5's docs are landed; phase 5 is parked only on a green full gate, which the
-gate machine's `/tmp/r` disk quota blocks. A worker stopped by its provider (quota, credits) on an exit-0 run now settles
+All five phases are done; the full gate is green on main at `a3ef77809b`. A worker stopped by its provider (quota, credits) on an exit-0 run now settles
 `provider-limit`, commits nothing, quarantines the account with cause `quota`, and walks on to the next candidate
 when it changed no files. `fgos dispatch explain` binds through the live lease overlay and the one account
 readiness rule, so it names the candidate the live walk takes. An API-key pi login no longer prints the
@@ -56,8 +55,7 @@ Footprint widened twice through `fgos supervisor widen`: phase 4 by `packages/ex
    own `models.json`, which is the owner's file. The remainder stays on p-h4iivn52op (the backlog door refused a
    new row as its near-duplicate): bound a pi seat's `max_tokens` by the seat's output budget once pi offers a
    launch flag, or document the `models.json` setting per account.
-6. **Specs and changelog met** (`becd6ce688`). **Full gate pending**: no single green run yet, all reds
-   environmental; see Gate below.
+6. **Met.** Specs and changelog landed (`becd6ce688`); full gate green at `a3ef77809b` (run 4 below).
 
 ## Gate
 
@@ -85,6 +83,9 @@ green run, so phase 5 is parked on that proof only: the docs and changelog lande
 closes when one `fgos release check` on main at or after `becd6ce688` is green after the `/tmp/r` quota is
 cleared (supervisor).
 
+- Run 4 (`c-34447-1796178699273`), after the supervisor cleared `/tmp` (12G free, two stale test-run dirs
+  removed): tip `a3ef77809b` (main), `npm test` exit 0 and `cargo test --workspace` exit 0, `green: true`.
+
 ## Review findings and dispositions
 
 Reviews by independent subagents on each branch diff against its phase file.
@@ -111,7 +112,10 @@ p-h4iivn52op open, narrowed to its second defect (`max_tokens`, criterion 5's na
 
 ## Cleanup
 
-The land door removed all five phase worktrees. No branch or worktree of this plan is left.
+The land door removed all five phase worktrees. The gate-only worktree
+`/home/vantt/projects/forgent-worktrees/261201-1536-provider-stop-moves-the-walk-on-p05` (branch
+`provider-stop-moves-the-walk-on/p05-gate`, no commits beyond main `a3ef77809b`) is handed to the supervisor for
+`fgos worktree remove --delivered-to main`.
 
 ## Unresolved
 

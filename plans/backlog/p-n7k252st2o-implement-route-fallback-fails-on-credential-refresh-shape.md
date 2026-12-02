@@ -1,7 +1,7 @@
 ---
 id: p-n7k252st2o
 title: "The code:implement route falls back from gemini (quota out) to thehive/deepseek, which fails exit 11 on credential refresh-ahead unexpected-shape (execution, priority medium; source: closing report of plan 261122-1950)"
-status: proposed
+status: done
 priority: P1
 area: execution-core
 created: 2026-11-28

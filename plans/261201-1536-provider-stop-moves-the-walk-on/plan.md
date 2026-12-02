@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "A provider stop moves the fallback walk on: a quota or credit stop is read even when the agent exits 0, never commits a partial result, quarantines the account, and dispatch explain shows the same next candidate the live walk takes"
 description: "Step 3 of the order of all work (D4 of ds-mqxkeqf44j, ring cause 10, provider fallback and credentials): the run supervisor reads the provider's stop signal on an exit-0 run with no outbox result, the agent protocol finds a 402 or quota error that a trailing settle event hides, a provider stop beats an inferred pass so the runner commits nothing, dispatch explain binds through the live walk's own account view and lease overlay, and refresh-ahead treats an API-key login as a layout it does not renew instead of an unexpected shape."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 5744c96897033479c7ca146e2c3be4f3d4128e9f
@@ -168,7 +168,7 @@ signal of the second through item 4. Decided here and reported, not asked (produ
 | 2 | [A provider stop commits nothing and moves the walk on](phase-02-provider-stop-commits-nothing.md) | - | packages/execution/engine/src/steps/settle_attempt.rs, packages/execution/engine/src/settlement/evidence.rs, packages/execution/engine/src/settlement/pipeline.rs, packages/execution/engine/tests/settlement.rs, packages/execution/engine/tests/unit_run.rs | 1 | done |
 | 3 | [explain binds like the live walk](phase-03-explain-binds-like-the-live-walk.md) | - | packages/execution/rust/src/explain.rs, packages/execution/rust/src/accounts.rs, packages/execution/engine/src/planning/bind_facade.rs, packages/execution/engine/tests/planning.rs, apps/fgos/src/wiring/dispatch_decide.rs, apps/fgos/src/wiring/unit_run_host/accounts.rs, apps/fgos/tests/cli_tests.rs, `packages/seat-binding/rust/src/rank.rs`, `packages/execution/rust/tests/golden_bind.rs` | 1 | done |
 | 4 | [Refresh-ahead leaves an API-key login alone](phase-04-refresh-ahead-api-key-login.md) | - | packages/execution/engine/src/credentials/layout.rs, packages/execution/engine/src/credentials/renew.rs, packages/execution/engine/src/assignment_runner/lease.rs, packages/execution/engine/tests/credentials.rs, packages/execution/engine/src/transport/provider_adapter.rs, packages/execution/engine/tests/transport.rs, src/runner/dispatch/provider-credential-renewal.mjs, test/runner/provider-credential-renewal.test.mjs, `packages/execution/contracts/credentials/expiry.v1.json` | 1 | done |
-| 5 | [Specs, changelog and the full gate](phase-05-specs-changelog-and-gate.md) | 1, 2, 3, 4 | docs/platform/agent-protocol/spec.md, docs/platform/runner/spec.md, docs/platform/runner/contracts/unit-run-result.md, docs/platform/agent-confinement/spec.md, changelog.d/261201-1536-provider-stop-moves-the-walk-on.md, plans/261201-1536-provider-stop-moves-the-walk-on/reports/** | 2 | parked |
+| 5 | [Specs, changelog and the full gate](phase-05-specs-changelog-and-gate.md) | 1, 2, 3, 4 | docs/platform/agent-protocol/spec.md, docs/platform/runner/spec.md, docs/platform/runner/contracts/unit-run-result.md, docs/platform/agent-confinement/spec.md, changelog.d/261201-1536-provider-stop-moves-the-walk-on.md, plans/261201-1536-provider-stop-moves-the-walk-on/reports/** | 2 | done |
 
 Checked with `node scripts/plan-contract-check.mjs --plan plans/261201-1536-provider-stop-moves-the-walk-on` and
 `fgos resource-check --plan plans/261201-1536-provider-stop-moves-the-walk-on`. Phases 1-4 own disjoint files and

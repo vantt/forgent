@@ -1,7 +1,7 @@
 ---
 id: p-2gucjbaqev
 title: "Live fallback for code:implement walks to deepseek/thehive, which dispatch explain marks pool-unusable, and never tries the claude candidate that explain lists next (execution, P1; source: lead of plan 261117-0833, help event 0c22d522ef1ea846, 2026-11-30)"
-status: proposed
+status: done
 priority: P1
 area: execution-core
 created: 2026-11-30
