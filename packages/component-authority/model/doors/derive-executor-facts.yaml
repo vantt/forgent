@@ -27,5 +27,5 @@ debt:
     reason: "twin, same vectors as the contract: credentialStoreOf and providerAccountInventory stay for the mailbox lane and the session-head start"
   - path: src/runner/dispatch/llm-accounts.mjs
     reason: "twin, same vectors as the contract: readLlmAccounts and legacyStateKey stay for the mailbox lane's frozen harness reach"
-retiredBy: "the mailbox lane re-measures its frozen experiment sets for the mailbox-reached twins (provider-adapter, llm-accounts, provider-capacity); S7 for the session-head capacity overlay"
+retiredBy: "261124-1026-harden-next-round#T7: the Node payload goes, and with it the twins (provider-adapter, llm-accounts, provider-capacity) and the session-head capacity overlay; the mailbox lane's frozen experiment sets stop reaching the twins before then"
 reason: the facts about an executor (its family, lookup, confinement, credential store, effort levels, posture, account inventory, config shape) are derived once, in the fgos-execution crate, over executor-model.v1.json and its vectors. launch runs in the host since S6a; each Node definition left is a declared twin proven on the same vectors
