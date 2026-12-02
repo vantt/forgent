@@ -361,14 +361,13 @@ function checkUnattendedRun(body, errors) {
   }
 }
 
-const DECLARE_KINDS = ['component', 'decision-kind', 'door', 'contract'];
+const DECLARE_KINDS = ['component', 'door', 'contract'];
 const DECLARE_LINE = new RegExp(`^declare:\\s*(${DECLARE_KINDS.join('|')})\\s+[A-Za-z0-9][A-Za-z0-9-]*$`);
 
-/** The ids a model row can be named by in an Authority map: component, decision kind and contract ids, door slugs. */
+/** The ids a model row can be named by in an Authority map: component and contract ids, door slugs. */
 function modelRowIds(model) {
   return new Set([
     ...(model.components ?? []).map((row) => row.id),
-    ...(model.decisionKinds ?? []).map((row) => row.id),
     ...(model.contracts ?? []).map((row) => row.id),
     ...(model.doors ?? []).map((row) => row.slug),
   ]);

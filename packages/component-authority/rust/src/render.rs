@@ -8,8 +8,8 @@
 //! and is never touched. A view is drift when its block is missing (`required`) or when the block on disk
 //! differs from the render.
 
-use crate::model::{Component, DecisionKind, DoorPath, Model, ModelError};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use crate::model::{Component, DoorPath, Model, ModelError};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -193,14 +193,6 @@ fn owner_table_body(model: &Model) -> String {
     lines.join("\n")
 }
 
-fn first_non_empty<'a>(candidates: &[Option<&'a str>]) -> Option<&'a str> {
-    candidates
-        .iter()
-        .copied()
-        .flatten()
-        .find(|text| !text.is_empty())
-}
-
 fn unique_in_order(items: impl Iterator<Item = String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     items.filter(|item| seen.insert(item.clone())).collect()
@@ -210,191 +202,35 @@ fn is_printable_ascii(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|ch| ('\x20'..='\x7e').contains(&ch))
 }
 
-/// The portal cell of one decision kind: its `readFirst` when set, else the first derived candidate that exists
-/// in the repository, else the owner's spec, the narrative, or a dash.
-fn holder_portal(
-    kind: &DecisionKind,
-    owner: Option<&Component>,
-    narrative_area: Option<&str>,
-    repo_root: &Path,
-) -> String {
-    if let Some(read_first) = kind.read_first.as_deref().map(str::trim) {
-        if !read_first.is_empty() {
-            return read_first.to_owned();
-        }
-    }
-    let area = match owner {
-        Some(owner) => area_of(owner),
-        None => narrative_area,
-    };
-    let mut candidates: Vec<String> = Vec::new();
-    if let Some(area) = area {
-        candidates.push(format!("docs/platform/{area}/README.md"));
-    }
-    if let Some(spec) = owner.and_then(|owner| non_empty(&owner.spec)) {
-        candidates.push(spec.to_owned());
-    }
-    if let Some(narrative) = non_empty(&kind.narrative) {
-        candidates.push(narrative.to_owned());
-    }
-    candidates
-        .into_iter()
-        .find(|rel| {
-            let file_part = rel.split('#').next().unwrap_or("");
-            repo_root.join(file_part).exists()
-        })
-        .or_else(|| {
-            first_non_empty(&[
-                owner.map(|owner| owner.spec.as_str()),
-                Some(kind.narrative.as_str()),
-            ])
-            .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "—".to_owned())
-}
-
-fn collect_spec_files_under(dir: &Path, repo_root: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        let ft = meta.file_type();
-        if ft.is_symlink() {
-            continue;
-        }
-        if ft.is_dir() {
-            collect_spec_files_under(&path, repo_root, out);
-        } else if ft.is_file() && path.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
-            if let Ok(rel) = path.strip_prefix(repo_root) {
-                let rel_str = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                if !rel_str.is_empty() {
-                    out.push(rel_str);
-                }
-            }
-        }
-    }
-}
-
-fn owner_path_specs(owner: &Component, repo_root: &Path) -> Vec<String> {
-    let mut specs = Vec::new();
-    for prefix in &owner.paths {
-        let full = repo_root.join(prefix);
-        if full.is_dir() {
-            collect_spec_files_under(&full, repo_root, &mut specs);
-        } else if full.is_file() && full.file_name().and_then(|n| n.to_str()) == Some("spec.md") {
-            specs.push(prefix.trim_end_matches('/').to_owned());
-        }
-    }
-    specs.sort();
-    specs
-}
-
-/// The facts cell of one decision kind: its `facts` when set, else the owner's spec, its children's specs,
-/// and any `spec.md` files found under the owner's `paths`.
-fn holder_facts(
-    kind: &DecisionKind,
-    owner: Option<&Component>,
-    model: &Model,
-    repo_root: &Path,
-) -> Vec<String> {
-    let explicit = kind
-        .facts
-        .as_ref()
-        .filter(|facts| !facts.is_null() && facts.as_str() != Some(""));
-    if let Some(facts) = explicit {
-        let list: Vec<&serde_json::Value> = match facts {
-            serde_json::Value::Array(items) => items.iter().collect(),
-            single => vec![single],
-        };
-        return unique_in_order(
-            list.into_iter()
-                .map(|item| match item {
-                    serde_json::Value::String(text) => text.trim().to_owned(),
-                    other => other.to_string().trim().to_owned(),
-                })
-                .filter(|text| !text.is_empty()),
-        );
-    }
-    let owner_spec = owner.map(|owner| owner.spec.clone());
-    let children = model
-        .components
-        .iter()
-        .filter(|component| component.parent.as_deref() == Some(kind.owner.as_str()))
-        .map(|component| component.spec.clone());
-    let path_specs = owner
-        .map(|owner| owner_path_specs(owner, repo_root))
-        .unwrap_or_default();
-    unique_in_order(
-        owner_spec
-            .into_iter()
-            .chain(children)
-            .chain(path_specs)
-            .filter(|spec| !spec.is_empty()),
-    )
-}
-
-/// The governance "Decision scope to holder table": the same four columns and the same scope-to-holder shape the
-/// hand-written table carried, so every legacy scope alias survives and `fgos decision-index` keeps resolving
-/// narratives from them. Optional `readFirst` / `facts` on a decision kind override the derived cells.
-fn governance_holder_body(model: &Model, repo_root: &Path) -> String {
-    let mut by_id: HashMap<&str, &Component> = HashMap::new();
-    for component in &model.components {
-        by_id.insert(component.id.as_str(), component);
-    }
+/// The governance "Decision scope to holder table": one row per live or designed component. Each component is
+/// its own decision scope: the scope cell is its id with its ASCII aliases, read-first is its `spec`, and the
+/// narrative home is its `decisions` path when it names one, else its `spec`.
+fn governance_holder_body(model: &Model) -> String {
     let mut lines = vec![
         NOTE.to_owned(),
         String::new(),
-        "| Scope (legacy alias retained) | Read first | Facts and RULs | Narrative home |"
-            .to_owned(),
-        "| --- | --- | --- | --- |".to_owned(),
+        "| Scope (id and ASCII aliases) | Read first | Narrative home |".to_owned(),
+        "| --- | --- | --- |".to_owned(),
     ];
-    for kind in &model.decision_kinds {
-        let owner = by_id.get(kind.owner.as_str()).copied();
-        let narrative_area = area_under_docs_platform(&kind.narrative);
-        let target = first_non_empty(&[
-            narrative_area,
-            Some(kind.owner.as_str()),
-            Some(kind.id.as_str()),
-        ])
-        .unwrap_or("");
-        // Prefer ASCII aliases as the left side (matches the hand-written table's English scopes).
-        let ascii_aliases: Vec<&String> = kind
-            .aliases
-            .iter()
-            .filter(|alias| is_printable_ascii(alias) && alias.as_str() != target)
+    for component in sorted_components(model) {
+        if !matches!(component.status.as_str(), "live" | "designed") {
+            continue;
+        }
+        let scope: Vec<&str> = std::iter::once(component.id.as_str())
+            .chain(
+                component
+                    .aliases
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|alias| is_printable_ascii(alias) && *alias != component.id),
+            )
             .collect();
-        let scope_parts: Vec<String> = if ascii_aliases.is_empty() {
-            vec![format!("{} → {target}", kind.id)]
-        } else {
-            ascii_aliases
-                .iter()
-                .map(|alias| format!("{alias} → {target}"))
-                .collect()
-        };
-        let portal = holder_portal(kind, owner, narrative_area, repo_root);
-        let facts: Vec<String> = holder_facts(kind, owner, model, repo_root)
-            .iter()
-            .map(|fact| code(fact))
-            .collect();
+        let narrative = component.decisions.as_deref().unwrap_or(&component.spec);
         lines.push(format!(
-            "| {} | {} | {} | {} |",
-            cell(&scope_parts.join("<br>")),
-            if portal == "—" {
-                portal
-            } else {
-                code(&portal)
-            },
-            join_or_dash(facts, "; "),
-            code(&kind.narrative),
+            "| {} | {} | {} |",
+            cell(&scope.join("<br>")),
+            code_or_dash(&component.spec),
+            code_or_dash(narrative),
         ));
     }
     lines.join("\n")
@@ -563,7 +399,7 @@ struct ViewDefinition {
 
 /// Every view this renderer owns. `required` means the block must already be in the file, so a view cannot
 /// silently stop being generated. A missing block on a view that is not required is simply not rendered yet.
-fn view_definitions(model: &Model, repo_root: &Path) -> Vec<ViewDefinition> {
+fn view_definitions(model: &Model) -> Vec<ViewDefinition> {
     let def = |view, file, body| ViewDefinition {
         view,
         file,
@@ -583,7 +419,7 @@ fn view_definitions(model: &Model, repo_root: &Path) -> Vec<ViewDefinition> {
         def(
             "governance-holder-table",
             governance,
-            governance_holder_body(model, repo_root),
+            governance_holder_body(model),
         ),
         def("system-overview-area-map", overview, area_map_body(model)),
         def(
@@ -650,7 +486,7 @@ pub struct ComputedView {
 /// shares a file carries the same fully-applied `previous`/`next` pair.
 pub fn compute_views(repo_root: &Path) -> Result<Vec<ComputedView>, RenderError> {
     let model = Model::load(repo_root)?;
-    let defs = view_definitions(&model, repo_root);
+    let defs = view_definitions(&model);
 
     let mut previous_by_file: BTreeMap<&str, String> = BTreeMap::new();
     for def in &defs {
@@ -830,7 +666,7 @@ fn holder_section(governance: &str) -> String {
 /// The holder-view preview report: the generated table and a row-by-row diff against `governance.md`.
 pub fn build_holder_view_preview(repo_root: &Path) -> Result<String, RenderError> {
     let model = Model::load(repo_root)?;
-    let generated_body = governance_holder_body(&model, repo_root);
+    let generated_body = governance_holder_body(&model);
     let governance_path = repo_root
         .join("docs")
         .join("platform")
@@ -852,7 +688,7 @@ pub fn build_holder_view_preview(repo_root: &Path) -> Result<String, RenderError
         .keys()
         .chain(generated_by_scope.keys())
         .collect();
-    let narrative = |row: &Vec<String>| row.get(3).cloned().unwrap_or_default();
+    let narrative = |row: &Vec<String>| row.get(2).cloned().unwrap_or_default();
     let mut diff_lines = vec![
         "| Scope | Status | Current narrative home | Generated narrative home | Notes |".to_owned(),
         "| --- | --- | --- | --- | --- |".to_owned(),
@@ -870,7 +706,7 @@ pub fn build_holder_view_preview(repo_root: &Path) -> Result<String, RenderError
                 cell(&narrative(current)),
             )),
             (Some(current), Some(generated)) => {
-                let notes: Vec<String> = (0..4)
+                let notes: Vec<String> = (0..3)
                     .filter(|&i| {
                         current.get(i).map(String::as_str).unwrap_or("")
                             != generated.get(i).map(String::as_str).unwrap_or("")
@@ -1043,7 +879,6 @@ coverage:
   status: live
 "#,
         );
-        put(&root, &format!("{model}decision-kinds.yaml"), "[]\n");
         put(
             &root,
             &format!("{model}contracts.yaml"),
@@ -1227,81 +1062,16 @@ coverage:
     }
 
     #[test]
-    fn a_holder_row_uses_the_read_first_and_facts_overrides_when_set() {
-        let root = seed("holder-override");
-        put(
-            &root,
-            &format!("{MODEL_DIR}/decision-kinds.yaml"),
-            r#"- id: demo-kind
-  canonical: "decision-kind:demo-kind"
-  aliases:
-    - demo-scope
-  meaning: demo decisions
-  owner: demo
-  narrative: docs/platform/demo/decisions/
-  readFirst: docs/platform/demo/contracts/special.md#anchor-one
-  facts: docs/platform/demo/contracts/special.md#anchor-one
-"#,
-        );
-        put(&root, "docs/platform/demo/decisions/.keep", "");
-        put(
-            &root,
-            "docs/platform/demo/contracts/special.md",
-            "# special\n",
-        );
-        put(&root, "docs/platform/demo/spec.md", "# demo\n");
-        put(&root, "docs/platform/demo/README.md", "# demo readme\n");
-
-        write_views(&root).unwrap();
-        let block = block_of(
-            &read(&root, "docs/platform/governance.md"),
-            "governance-holder-table",
-        );
-        let row = "| demo-scope → demo | `docs/platform/demo/contracts/special.md#anchor-one` | `docs/platform/demo/contracts/special.md#anchor-one` | `docs/platform/demo/decisions/` |";
-        assert!(block.contains(row), "{block}");
-        assert!(!block.contains("docs/platform/demo/README.md"), "{block}");
-        assert!(!block.contains("docs/platform/demo/spec.md"), "{block}");
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_holder_row_without_overrides_derives_its_portal_and_facts() {
-        let root = seed("holder-derived");
-        put(
-            &root,
-            &format!("{MODEL_DIR}/decision-kinds.yaml"),
-            r#"- id: demo-kind
-  canonical: "decision-kind:demo-kind"
-  aliases:
-    - demo-scope
-  meaning: demo decisions
-  owner: demo
-  narrative: docs/platform/demo/decisions/
-"#,
-        );
-        put(&root, "docs/platform/demo/spec.md", "# demo\n");
-        put(&root, "docs/platform/demo/README.md", "# demo readme\n");
-        write_views(&root).unwrap();
-        let block = block_of(
-            &read(&root, "docs/platform/governance.md"),
-            "governance-holder-table",
-        );
-        assert!(
-            block.contains("| demo-scope → demo | `docs/platform/demo/README.md` | `docs/platform/demo/spec.md` | `docs/platform/demo/decisions/` |"),
-            "{block}"
-        );
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_holder_row_lists_spec_files_under_the_owner_paths_even_without_child_rows() {
-        let root = seed("holder-path-specs");
+    fn a_holder_row_names_the_component_with_its_ascii_aliases_its_spec_and_its_decisions_home() {
+        let root = seed("holder-decisions");
         put(
             &root,
             &format!("{MODEL_DIR}/components.yaml"),
             r#"- id: demo
   canonical: demo
-  aliases: []
+  aliases:
+    - demo-scope
+    - phạm vi demo
   meaning: demo component
   summary: Provides a demo component for render tests.
   hexagon: kernel
@@ -1309,53 +1079,69 @@ coverage:
   orchestration-ring: none
   paths:
     - packages/demo/
-    - docs/platform/demo/
   owns:
     - demo thing
   mustNotOwn: []
   spec: docs/platform/demo/spec.md
+  decisions: docs/platform/demo/decisions/
   status: live
+- id: plain
+  canonical: plain
+  aliases: []
+  meaning: plain component
+  summary: Provides a plain component for render tests.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
+  paths:
+    - packages/plain/
+  owns:
+    - plain thing
+  mustNotOwn: []
+  spec: docs/platform/plain/spec.md
+  status: live
+- id: gone
+  canonical: gone
+  aliases: []
+  meaning: retired component
+  summary: Provides a retired component for render tests.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
+  paths:
+    - packages/gone/
+  owns:
+    - gone thing
+  mustNotOwn: []
+  spec: docs/platform/gone/spec.md
+  status: retired
 "#,
         );
         put(&root, &format!("{MODEL_DIR}/contracts.yaml"), "[]\n");
-        put(
-            &root,
-            &format!("{MODEL_DIR}/decision-kinds.yaml"),
-            r#"- id: demo-kind
-  canonical: "decision-kind:demo-kind"
-  aliases:
-    - demo-scope
-  meaning: demo decisions
-  owner: demo
-  narrative: docs/platform/demo/decisions/
-"#,
-        );
-        put(&root, "docs/platform/demo/spec.md", "# demo\n");
-        put(&root, "docs/platform/demo/README.md", "# demo readme\n");
-        put(
-            &root,
-            "docs/platform/demo/subcomponents/sub-one/spec.md",
-            "# sub one\n",
-        );
-        put(
-            &root,
-            "docs/platform/demo/contracts/unrelated.md",
-            "# contract\n",
-        );
         write_views(&root).unwrap();
         let block = block_of(
             &read(&root, "docs/platform/governance.md"),
             "governance-holder-table",
         );
         assert!(
-            block.contains("| demo-scope → demo | `docs/platform/demo/README.md` | `docs/platform/demo/spec.md`; `docs/platform/demo/subcomponents/sub-one/spec.md` | `docs/platform/demo/decisions/` |"),
+            block.contains("| demo<br>demo-scope | `docs/platform/demo/spec.md` | `docs/platform/demo/decisions/` |"),
             "{block}"
+        );
+        assert!(
+            block.contains(
+                "| plain | `docs/platform/plain/spec.md` | `docs/platform/plain/spec.md` |"
+            ),
+            "{block}"
+        );
+        assert!(
+            !block.contains("gone"),
+            "a retired component has no row: {block}"
         );
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn the_model_loads_components_decision_kinds_contracts_and_door_files_for_rendering() {
+    fn the_model_loads_components_contracts_and_door_files_for_rendering() {
         let root = seed("model-load");
         let model = Model::load(&root).unwrap();
         assert!(!model.components.is_empty());
@@ -1455,32 +1241,17 @@ coverage:
         let root = seed("preview");
         put(
             &root,
-            &format!("{MODEL_DIR}/decision-kinds.yaml"),
-            r#"- id: demo-kind
-  canonical: "decision-kind:demo-kind"
-  aliases:
-    - demo-scope
-  meaning: demo decisions
-  owner: demo
-  narrative: docs/platform/demo/decisions/
-"#,
-        );
-        put(
-            &root,
             "docs/platform/governance.md",
-            "# gov\n\n## Decision scope to holder table\n\n| Scope | Read first | Facts | Narrative |\n| --- | --- | --- | --- |\n| old-scope → old | `a` | `b` | `docs/old/` |\n\n## Next\n",
+            "# gov\n\n## Decision scope to holder table\n\n| Scope | Read first | Narrative |\n| --- | --- | --- |\n| old-scope | `a` | `docs/old/` |\n\n## Next\n",
         );
         let preview = build_holder_view_preview(&root).unwrap();
         assert!(
             preview.starts_with("# Holder view preview (component-authority)\n"),
             "{preview}"
         );
+        assert!(preview.contains("| demo | added | — |"), "{preview}");
         assert!(
-            preview.contains("| demo-scope → demo | added | — |"),
-            "{preview}"
-        );
-        assert!(
-            preview.contains("| old-scope → old | missing | `docs/old/` | — |"),
+            preview.contains("| old-scope | missing | `docs/old/` | — |"),
             "{preview}"
         );
         assert!(preview.ends_with("\n"), "{preview}");
@@ -1492,27 +1263,12 @@ coverage:
         let root = seed("preview-short-row");
         put(
             &root,
-            &format!("{MODEL_DIR}/decision-kinds.yaml"),
-            r#"- id: demo-kind
-  canonical: "decision-kind:demo-kind"
-  aliases:
-    - demo-scope
-  meaning: demo decisions
-  owner: demo
-  narrative: docs/platform/demo/decisions/
-"#,
-        );
-        put(
-            &root,
             "docs/platform/governance.md",
-            "# gov\n\n## Decision scope to holder table\n\n| Scope | Read first | Facts | Narrative |\n| --- | --- | --- | --- |\n| demo-scope → demo |\n\n## Next\n",
+            "# gov\n\n## Decision scope to holder table\n\n| Scope | Read first | Narrative |\n| --- | --- | --- |\n| demo |\n\n## Next\n",
         );
         let preview = build_holder_view_preview(&root).unwrap();
-        assert!(
-            preview.contains("| demo-scope → demo | changed | "),
-            "{preview}"
-        );
-        assert!(preview.contains("col3 differs; col4 differs"), "{preview}");
+        assert!(preview.contains("| demo | changed | "), "{preview}");
+        assert!(preview.contains("col2 differs; col3 differs"), "{preview}");
         let _ = fs::remove_dir_all(&root);
     }
 }

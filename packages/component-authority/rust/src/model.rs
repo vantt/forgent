@@ -113,21 +113,6 @@ pub struct Component {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DecisionKind {
-    pub id: String,
-    pub canonical: String,
-    pub aliases: Vec<String>,
-    pub meaning: String,
-    pub owner: String,
-    pub narrative: String,
-    #[serde(default, rename = "readFirst", skip_serializing_if = "Option::is_none")]
-    pub read_first: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub facts: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum DoorPath {
     Plain(String),
@@ -235,7 +220,6 @@ impl Layers {
 pub struct Model {
     pub layers: Layers,
     pub components: Vec<Component>,
-    pub decision_kinds: Vec<DecisionKind>,
     pub contracts: Vec<Contract>,
     pub doors: Vec<Door>,
 }
@@ -521,7 +505,7 @@ fn has_plan_or_backlog_pointer(text: &str) -> bool {
     })
 }
 
-/// Checks that `component` owns code under `coverage.roots`, a decision kind, a provided contract, a door,
+/// Checks that `component` owns code under `coverage.roots`, a provided contract, a door,
 /// or is `designed`/`planned` with a plan or backlog pointer.
 pub fn check_component_owns_something(
     model: &Model,
@@ -539,10 +523,6 @@ pub fn check_component_owns_something(
                 .any(|root| path_under_root(p, root))
         })
     };
-    let has_decision_kind = model
-        .decision_kinds
-        .iter()
-        .any(|dk| dk.owner == component.id);
     let has_contract = model.contracts.iter().any(|c| c.provider == component.id);
     let has_door = model
         .doors
@@ -555,13 +535,13 @@ pub fn check_component_owns_something(
             .is_some_and(has_plan_or_backlog_pointer)
             || has_plan_or_backlog_pointer(&component.spec));
 
-    if has_code || has_decision_kind || has_contract || has_door || has_pointer {
+    if has_code || has_contract || has_door || has_pointer {
         Ok(())
     } else {
         Err(RuleViolation {
             code: "owns-nothing",
             detail: format!(
-                "component \"{}\" owns nothing: no path under coverage.roots, no decision kind, no contract it provides, no door, and not designed/planned with a plan or backlog pointer",
+                "component \"{}\" owns nothing: no path under coverage.roots, no contract it provides, no door, and not designed/planned with a plan or backlog pointer",
                 component.id
             ),
         })
@@ -741,9 +721,9 @@ impl Model {
         Self::load_dir(dir).map(Some)
     }
 
-    /// Loads a model from its directory: `layers.yaml`, `components.yaml`, `decision-kinds.yaml`
-    /// (optional: a model without it has no decision kinds), `contracts.yaml` and `doors/*.yaml`. Doors are
-    /// ordered by file name.
+    /// Loads a model from its directory: `layers.yaml`, `components.yaml`, `contracts.yaml` and
+    /// `doors/*.yaml`. Doors are ordered by file name. A `decision-kinds.yaml` file is refused by name:
+    /// each component is its own decision scope and names its narrative home in `decisions`.
     pub fn load_dir(dir: &Path) -> Result<Self, ModelError> {
         let layers_path = dir.join("layers.yaml");
         let layers_value = read_json_value(&layers_path)?;
@@ -783,12 +763,17 @@ impl Model {
             });
         }
 
-        let decision_kinds_path = dir.join("decision-kinds.yaml");
-        let decision_kinds = if decision_kinds_path.exists() {
-            read(&decision_kinds_path)?
-        } else {
-            Vec::new()
-        };
+        let retired_kinds_path = dir.join("decision-kinds.yaml");
+        let leftover_is_empty = retired_kinds_path.exists()
+            && read_json_value(&retired_kinds_path)?
+                .as_array()
+                .is_some_and(Vec::is_empty);
+        if retired_kinds_path.exists() && !leftover_is_empty {
+            return Err(ModelError::Invalid {
+                path: retired_kinds_path,
+                reason: "decision-kinds.yaml is retired: each component is its own decision scope; move aliases onto the component's `aliases` and a narrative home that is not its spec into the component's `decisions` field".to_string(),
+            });
+        }
         let contracts = read(&dir.join("contracts.yaml"))?;
         let doors_dir = dir.join("doors");
         let entries = fs::read_dir(&doors_dir).map_err(|error| io_error(&doors_dir, &error))?;
@@ -810,7 +795,6 @@ impl Model {
         Ok(Self {
             layers,
             components,
-            decision_kinds,
             contracts,
             doors,
         })
@@ -892,7 +876,6 @@ coverage:
   status: live
 "#,
         );
-        write(dir, "decision-kinds.yaml", "[]\n");
         write(dir, "contracts.yaml", "[]\n");
         write(
             dir,
@@ -915,12 +898,21 @@ allowed:
     }
 
     #[test]
-    fn a_model_without_decision_kinds_loads_with_none() {
-        let dir = scratch("no-decision-kinds");
+    fn a_model_directory_with_a_decision_kinds_file_is_refused_by_name() {
+        let dir = scratch("retired-decision-kinds");
         valid_model(&dir);
-        fs::remove_file(dir.join("decision-kinds.yaml")).unwrap();
-        let model = Model::load_dir(&dir).unwrap();
-        assert!(model.decision_kinds.is_empty());
+        write(&dir, "decision-kinds.yaml", "- slug: old\n");
+        let error = Model::load_dir(&dir).unwrap_err().to_string();
+        assert!(error.contains("decision-kinds.yaml"), "{error}");
+        assert!(error.contains("decisions"), "{error}");
+    }
+
+    #[test]
+    fn an_empty_leftover_decision_kinds_file_is_ignored() {
+        let dir = scratch("empty-decision-kinds");
+        valid_model(&dir);
+        write(&dir, "decision-kinds.yaml", "[]\n");
+        Model::load_dir(&dir).unwrap();
     }
 
     #[test]

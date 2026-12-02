@@ -12,8 +12,7 @@ use fgos_component_authority::model::{
     Severity, LAYERING_RULE_KINDS, LAYERING_SOURCES,
 };
 use fgos_component_authority::{
-    Component, Contract, Coverage, DecisionKind, Door, DoorPath, Layering, LayeringValue, Layers,
-    Model, Port,
+    Component, Contract, Coverage, Door, DoorPath, Layering, LayeringValue, Layers, Model, Port,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -116,19 +115,6 @@ fn every_model_row_obeys_the_enums_ranges_and_non_empty_rules_of_the_schema() {
     }
 
     assert!(
-        !model.decision_kinds.is_empty(),
-        "decision kinds must not be empty"
-    );
-    for (idx, dk) in model.decision_kinds.iter().enumerate() {
-        let label = format!("decisionKind[{idx}] ({})", dk.id);
-        assert!(!dk.id.is_empty(), "{label} empty id");
-        assert!(!dk.canonical.is_empty(), "{label} empty canonical");
-        assert!(!dk.meaning.is_empty(), "{label} empty meaning");
-        assert!(!dk.owner.is_empty(), "{label} empty owner");
-        assert!(!dk.narrative.is_empty(), "{label} empty narrative");
-    }
-
-    assert!(
         !model.doors.is_empty(),
         "doors directory must contain door definitions"
     );
@@ -180,26 +166,7 @@ fn every_parent_component_reference_exists_in_components() {
 }
 
 #[test]
-fn every_decision_kind_owner_exists_in_components() {
-    let model = model();
-    let ids = component_ids(&model);
-    for dk in &model.decision_kinds {
-        assert!(
-            !dk.owner.is_empty(),
-            "Decision kind \"{}\" must have owner string",
-            dk.id
-        );
-        assert!(
-            ids.contains(dk.owner.as_str()),
-            "Decision kind \"{}\" owner \"{}\" does not exist in components",
-            dk.id,
-            dk.owner
-        );
-    }
-}
-
-#[test]
-fn every_spec_and_decision_kind_narrative_path_exists_on_disk() {
+fn every_spec_and_decisions_path_exists_on_disk() {
     let model = model();
     let root = repo_root();
     for comp in &model.components {
@@ -209,14 +176,13 @@ fn every_spec_and_decision_kind_narrative_path_exists_on_disk() {
             comp.id,
             comp.spec
         );
-    }
-    for dk in &model.decision_kinds {
-        assert!(
-            root.join(&dk.narrative).exists(),
-            "Decision kind \"{}\" narrative path missing on disk: {}",
-            dk.id,
-            dk.narrative
-        );
+        if let Some(decisions) = &comp.decisions {
+            assert!(
+                root.join(decisions).exists(),
+                "Component \"{}\" decisions path missing on disk: {decisions}",
+                comp.id
+            );
+        }
     }
 }
 
@@ -362,7 +328,7 @@ fn every_component_paths_entry_exists_on_disk() {
 }
 
 #[test]
-fn canonical_and_aliases_are_unique_across_components_and_decision_kinds_case_insensitively() {
+fn canonical_and_aliases_are_unique_across_components_case_insensitively() {
     let model = model();
     let mut names: HashMap<String, String> = HashMap::new();
     let mut claim = |name: &str, what: &str, owner: String| {
@@ -376,13 +342,6 @@ fn canonical_and_aliases_are_unique_across_components_and_decision_kinds_case_in
         let owner = format!("component:{}", comp.id);
         claim(&comp.canonical, "canonical", owner.clone());
         for alias in &comp.aliases {
-            claim(alias, "alias", owner.clone());
-        }
-    }
-    for dk in &model.decision_kinds {
-        let owner = format!("decisionKind:{}", dk.id);
-        claim(&dk.canonical, "canonical", owner.clone());
-        for alias in &dk.aliases {
             claim(alias, "alias", owner.clone());
         }
     }
@@ -976,32 +935,9 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "orchestration-ring": "none", "reason": "r"
         }),
     );
-    assert_row_matches_schema::<DecisionKind>(
-        "decisionKind",
-        &defs["decisionKind"],
-        &[
-            "id",
-            "canonical",
-            "aliases",
-            "meaning",
-            "owner",
-            "narrative",
-            "readFirst",
-            "facts",
-        ],
-        &[
-            "id",
-            "canonical",
-            "aliases",
-            "meaning",
-            "owner",
-            "narrative",
-        ],
-        &[],
-        serde_json::json!({
-            "id": "k", "canonical": "k", "aliases": [], "meaning": "m", "owner": "o",
-            "narrative": "n", "readFirst": "r", "facts": "f"
-        }),
+    assert!(
+        defs.get("decisionKind").is_none(),
+        "the schema carries no decision kind row"
     );
     assert_eq!(
         string_set(&defs["door"]["properties"]["severity"]["enum"]),
@@ -1167,7 +1103,6 @@ fn the_loader_refuses_a_component_row_missing_a_required_field() {
         "layers.yaml",
         "layerings: []\ndomains: []\ncoverage:\n  roots: []\n  ignore: []\n",
     );
-    write_model_file(&dir, "decision-kinds.yaml", "[]\n");
     write_model_file(&dir, "contracts.yaml", "[]\n");
     write_model_file(
         &dir,

@@ -75,7 +75,7 @@ Headings (any level) for each, in this order:
 3. **Non-goals**: what is deliberately left out.
 4. **Authority map**: a table `New thing | Model row | Note`, between Non-goals and Phases. Each new
    decision, function, module, verb or contract maps to a row id that `fgos authority locate "<sentence>"`
-   returns, or to `declare: <kind> <id>` when no row owns it (`kind` is `component`, `decision-kind`,
+   returns, or to `declare: <kind> <id>` when no row owns it (`kind` is `component`,
    `door` or `contract`). A row that overlaps something that already exists says
    `survivor: <id>; retired: <path>`. Applies only where the project has a component authority model
    (`packages/component-authority/model/` in the fgOS repository, `.fgos/authority/model/` elsewhere);
@@ -181,7 +181,7 @@ The phase table has exactly these columns (order free):
 - Authority map: the validating reviewer rejects a plan whose map is missing or unproven (a row id that
   `fgos authority locate` does not return, a `declare` with no reason, an overlap with no `survivor:`).
   Until documentation H2 admission exists, that review is the independent admission step for each `declare`
-  in the map; a new component or decision kind still needs the owner's answered question (`fgos authority
+  in the map; a new component still needs the owner's answered question (`fgos authority
   declare --approved-by <q-id>`). The check for `draft` and `ready` plans fails a missing `Authority map`
   heading, a row id that is not in the model and is not a `declare:` line, and an `overlaps` line without
   `survivor:`; it skips the rule where the project has no model, and for plans created before 2026-11-24.

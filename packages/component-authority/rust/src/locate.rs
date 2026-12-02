@@ -1,4 +1,4 @@
-//! `locate`: rank the model's components, decision kinds, contracts and doors against a sentence.
+//! `locate`: rank the model's components, contracts and doors against a sentence.
 //!
 //! Both sides are lowercased and Vietnamese diacritics are folded, then tokenised. Ranking, best first: the
 //! whole sentence equals a canonical id (`EXACT_CANONICAL_BASE`), the whole sentence equals an alias
@@ -18,7 +18,6 @@ const ALIAS_BASE: u32 = 2_000;
 #[serde(rename_all = "kebab-case")]
 pub enum MatchKind {
     Component,
-    DecisionKind,
     Contract,
     Door,
 }
@@ -176,15 +175,6 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
         severity: None,
         layerings: component_layering_values(&model.layers, row),
     }));
-    rows.extend(model.decision_kinds.iter().map(|row| Row {
-        kind: MatchKind::DecisionKind,
-        id: &row.id,
-        canonical: &row.canonical,
-        aliases: &row.aliases,
-        meaning: &row.meaning,
-        severity: None,
-        layerings: BTreeMap::new(),
-    }));
     rows.extend(model.contracts.iter().map(|row| Row {
         kind: MatchKind::Contract,
         id: &row.id,
@@ -265,7 +255,6 @@ mod tests {
                 coverage: Coverage::default(),
             },
             components,
-            decision_kinds: vec![],
             contracts: vec![],
             doors: vec![],
         }

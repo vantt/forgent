@@ -64,15 +64,15 @@ Each job has one owner. No second component, and no document, does the same job.
 | Decision history: why, when, and which decision replaced which | D-ADR records | An ADR's scope is the id of the component that holds the topic. The narrative lives in the "Lịch sử quyết định" section of the row's `spec`, or in the place the row names in its `decisions` field. An old scope id resolves through `aliases`. |
 | Documentation: `architecture-map.md`, `component-boundary.md`, `system-overview`, the governance tables | Renders and reading paths | Generated from the model, with no hand-written authority. |
 
-Decision kinds are removed as a model row kind: the holder table of `governance.md` and the scope column of the decision index are read from component rows, and a component row gains the field `decisions` (section 2.2). The code change (deleting `decision-kinds.yaml` and `--kind decision-kind`, adding `decisions`, resolving old scopes through `aliases`) lands with the later plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`; until it lands the model still carries `decision-kinds.yaml` and section 2.7 describes it.
+Components are the decision scopes: the holder table of `governance.md` and the scope column of the decision index are read from component rows, and a component row carries the field `decisions` (section 2.2). An old decision kind id resolves through the `aliases` of the component that took it over; decision kinds were retired into component rows, so each component is its own decision scope.
 
 ## 2. Data model
 
-Sections 2.1-2.3, the `summary` field, the new section 3.2 checks and the section 4 checks are designed and land with plan `261127-1247-component-authority-layerings` phases 2-7; decision-kind removal and the render layout land with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`.
+Sections 2.1-2.3, the `summary` field, the new section 3.2 checks and the section 4 checks are designed and land with plan `261127-1247-component-authority-layerings` phases 2-7; the render layout lands with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`.
 
 The structural model stores these row kinds under `packages/component-authority/model/`, validated against `packages/component-authority/contracts/model.v1.json`:
 
-The model files are YAML (`layers.yaml`, `components.yaml`, `contracts.yaml`, `doors/<slug>.yaml`, and until the later plan named under "Four owners" lands, `decision-kinds.yaml`). Only the Rust crate reads them; every other reader, Node tests and code included, takes the loaded model from `fgos authority model --json`. The generated ownership views of the platform docs are written by `fgos authority render` (`--check` reports drift without writing).
+The model files are YAML (`layers.yaml`, `components.yaml`, `contracts.yaml`, `doors/<slug>.yaml`). Only the Rust crate reads them; every other reader, Node tests and code included, takes the loaded model from `fgos authority model --json`. The generated ownership views of the platform docs are written by `fgos authority render` (`--check` reports drift without writing).
 
 ### 2.1 Layerings
 
@@ -152,7 +152,7 @@ Defined in `components.yaml`:
 - `owns`: Array of responsibilities and boundaries owned.
 - `mustNotOwn`: Array of explicit non-goals and forbidden boundaries.
 - `spec`: Canonical specification path.
-- `decisions`: Where the component's decision narrative lives; default is the "Lịch sử quyết định" section of `spec`. The field lands with the later plan named under "Four owners".
+- `decisions`: Where the component's decision narrative lives; default is the "Lịch sử quyết định" section of `spec`. An old decision scope id resolves through the `aliases` of the component row.
 - `aliases` also carry the id of every row merged into this one or deleted in its favour, so `locate` finds the old name.
 - `status`: Lifecycle state (`live`, `designed`, `planned`, `draft`). Status is checked against real code, not trusted from the field: a crate that runs makes the row `live`.
 
@@ -205,15 +205,9 @@ Defined in `contracts.yaml`:
 
 The former file-to-layer mapping (`files.json`) moved from `docs/architecture-manifest.json` (retired; last commit 00dddf7ae) during model migration and is gone: layering values come from the component rows and their path `exceptions`.
 
-### 2.7 Decision kinds (removed by the later plan)
+### 2.7 Decision scopes
 
-Decision kinds are no longer a row kind of the model (see "Four owners"); the code change lands with plan `261201-1206-component-authority-decision-kinds-and-rendered-prose`. Until it lands, `decision-kinds.yaml` still holds:
-- `id`: Stable decision kind identifier.
-- `canonical`: Canonical name.
-- `aliases`: Alternative and legacy scope strings (derived from `docs/platform/governance.md#decision-scope-to-holder-table`).
-- `meaning`: Sentence explaining the scope of decisions covered.
-- `owner`: Exactly one component ID that owns this decision kind.
-- `narrative`: Canonical path where decision narratives live.
+Decision kinds are not a row kind of the model. Each component row is a decision scope: an ADR scope is a component id, the narrative lives in the `decisions` field of the row (default: the "Lịch sử quyết định" section of its `spec`), and an old kind id resolves through the component `aliases`.
 
 ## 3. Operations: `locate` and `declare`
 
@@ -221,7 +215,7 @@ Component Authority provides two operational doors (specified for implementation
 
 ### 3.1 `locate`
 
-`locate` accepts a natural language sentence describing an intended task or capability and returns matching components, doors, and contracts (and decision kinds until the later plan retires them).
+`locate` accepts a natural language sentence describing an intended task or capability and returns matching components, doors, and contracts.
 
 - First: Matches against canonical names, recorded aliases, and meaning sentences. An old component id resolves through the `aliases` of its successor.
 - When it suggests where code belongs, it answers all four layerings, so the caller sees the component from every view at once.
@@ -229,7 +223,7 @@ Component Authority provides two operational doors (specified for implementation
 
 ### 3.2 `declare`
 
-`declare` registers a new structural row (component, door, or contract), or updates an existing component row with `--update`. (Today it still registers and relocates a decision kind; the later plan removes that.)
+`declare` registers a new structural row (component, door, or contract), or updates an existing component row with `--update`. The declare kinds are `component`, `door` and `contract`.
 
 Checks at the door, on a new row and on an update alike:
 
@@ -241,8 +235,7 @@ Checks at the door, on a new row and on an update alike:
 - A component row carries a `summary`.
 
 - Reuses the admission model from Documentation H2 (`docs/platform/documentation/subcomponents/admission/spec.md`): an independent reviewer verifies the declaration within an approved frame.
-- **A new component always requires project owner approval** (a new decision kind did too, until the later plan retires them).
-- Moving a decision kind between components requires an approved plan naming the surviving owner (same caveat).
+- **A new component always requires project owner approval**.
 - When new synonyms are identified, they are recorded as aliases on the existing row to prevent duplicate implementations.
 - With `--kind component --update`, the row carries the existing `id` and the fields to change. Each supplied field replaces that field; omitted fields stay unchanged. The merged row passes the same checks as a new component row and needs no owner question or `--approved-by`. The `id` is the lookup key, not a rename target; an unknown id is refused, and changing `parent` is refused. Other row kinds do not support `--update`.
 - In the fgOS repository, a successful declaration also re-renders the generated ownership views. If that render fails after the model write, the answer reports the model write and the render failure separately.
@@ -313,6 +306,11 @@ With the establishment of Component Authority, previous disparate ownership ledg
 
 ## 7. Lịch sử quyết định
 
+### Decision kind được gộp vào hàng component
+
+- **Ngày**: 2026-12-02
+- **Nội dung**: decision kind bị retire: `decision-kinds.yaml`, `declare --kind decision-kind` và cờ `--plan`/`--move` đã bị xoá; mỗi hàng component là một decision scope, narrative nằm ở trường `decisions` (mặc định là spec), id kind cũ phân giải qua `aliases` của component.
+
 ### Component authority khai bốn layering như dữ liệu, luật như code
 
 - **Ngày**: 2026-11-27 (phần bốn chủ / bỏ decision-kinds và bản render tài liệu kiến trúc / trường summary: 2026-11-28)
@@ -366,7 +364,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 - **Ngày**: 2026-11-24
 - **Lời chủ dự án**: câu trả lời phương án A cho việc plan contract bắt buộc có Authority map.
 - **Nguồn**: `plans/261121-2110-component-authority-doors/plan.md`
-- **Nội dung**: `declare` là đường ghi duy nhất vào mô hình của một project: kiểm tra trước, rồi ghi YAML qua các cửa YAML và durable-file. `locate` và `model` trả `authority: inactive` (exit 0) ở project chưa có mô hình. Mô hình nằm ở `packages/component-authority/model/` trong repo fgOS và ở `.fgos/authority/model/` ở project khác. Thành phần mới hoặc decision kind mới luôn cần một câu hỏi chủ dự án đã được trả lời. Plan contract thêm mục **Authority map**: mỗi quyết định, hàm hoặc module mới ánh xạ tới một hàng của mô hình hoặc tới một `declare`, và plan chồng lên thứ đã có phải nêu bên sống sót. `scripts/plan-contract-check.mjs` kiểm tra mục này với plan `draft`/`ready` tạo từ 2026-11-24 trở đi, nên các plan cũ vẫn land được. Các skill planning, implement, validating, shaping và tài liệu gọi `locate` trước khi viết và `declare` khi tạo.
+- **Nội dung**: `declare` là đường ghi duy nhất vào mô hình của một project: kiểm tra trước, rồi ghi YAML qua các cửa YAML và durable-file. `locate` và `model` trả `authority: inactive` (exit 0) ở project chưa có mô hình. Mô hình nằm ở `packages/component-authority/model/` trong repo fgOS và ở `.fgos/authority/model/` ở project khác. Thành phần mới luôn cần một câu hỏi chủ dự án đã được trả lời. Plan contract thêm mục **Authority map**: mỗi quyết định, hàm hoặc module mới ánh xạ tới một hàng của mô hình hoặc tới một `declare`, và plan chồng lên thứ đã có phải nêu bên sống sót. `scripts/plan-contract-check.mjs` kiểm tra mục này với plan `draft`/`ready` tạo từ 2026-11-24 trở đi, nên các plan cũ vẫn land được. Các skill planning, implement, validating, shaping và tài liệu gọi `locate` trước khi viết và `declare` khi tạo.
 
 ### Quyết định 7 — Mỗi hàng cửa đóng bằng cách xoá bản cũ; nợ có tên là ngoại lệ duy nhất
 

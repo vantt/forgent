@@ -401,9 +401,10 @@ check exists it is named, otherwise the reviewer checks it.
    guard every boundary.
 6. **KISS and DRY.** Keep the algorithm small, remove duplicated code, and add
    no file or intermediate layer you do not need.
-7. **One authority, one source of truth.** Each component owns exactly one kind
-   of decision. Code and its documentation agree at one source; generated text
-   is regenerated from its source, never copied by hand.
+7. **One authority, one source of truth.** Each component does one job, and no
+   second component does a similar job. Code and its documentation agree at
+   one source; generated text is regenerated from its source, never copied by
+   hand.
 8. **One proof.** A behaviour, not a line, is what a test preserves. Each
    behaviour has one owning proof at the lowest layer that can observe it, and
    each boundary above it (Node route over a Rust port, CLI over a use case, e2e
@@ -536,7 +537,7 @@ Standing process law for every plan, recorded with no per-plan owner approval. W
 
 **Every acceptance criterion is marked `[core]` or `[debt-ok]`.** The owner marks them when the discussion settles; an unmarked criterion counts as `core`. A `debt-ok` criterion that cannot be met inside the plan's frame does not stop the plan: the lead records the remainder as named debt in its closing report in the plan directory and asks the secretary to open the backlog row (no head writes `plans/backlog.md`); the plan still reaches `done`. A `core` criterion that cannot be met is a real deviation and goes to the run-time ask rule (ds-jxoz3h2qgk).
 
-**Beyond the rule asks once, before `ready`.** One batched owner question, and only the phases it touches wait, for any of: debt on a `core` criterion or narrowing one; a new or widened trust boundary (a new grant, a sandbox read, a global config change, a `protectedConfigPaths` key); a new component or decision kind (`fgos authority declare`) or a change to a locked law; an irreversible step; a plan-specific fallback ("if X, do Y") the plan wants pre-approved. Everything else in U1-U4 is decided by the agent and reported, never asked.
+**Beyond the rule asks once, before `ready`.** One batched owner question, and only the phases it touches wait, for any of: debt on a `core` criterion or narrowing one; a new or widened trust boundary (a new grant, a sandbox read, a global config change, a `protectedConfigPaths` key); a new component (`fgos authority declare`) or a change to a locked law; an irreversible step; a plan-specific fallback ("if X, do Y") the plan wants pre-approved. Everything else in U1-U4 is decided by the agent and reported, never asked.
 
 **What the check enforces.** For a plan going `ready`, `scripts/plan-contract-check.mjs` fails when: the Unattended run section is missing; a host step has no argv or no executor; an acceptance criterion has no `core` / `debt-ok` mark; a beyond-the-rule item has no answered `q-` id. It reads shape only. Whether the permission table allows an argv, and whether the footprint trace is complete, are the validator's judgment.
 

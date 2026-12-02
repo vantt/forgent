@@ -1,6 +1,6 @@
 //! `declare`: the one write path into the model. A row is checked against `contracts/model.v1.json`, against the
 //! rows already in the model (names, references, contract providers), against the files it names and, for a new
-//! component or decision kind, against an owner answer; only then is it written into the model's YAML.
+//! component, against an owner answer; only then is it written into the model's YAML.
 //!
 //! The crate resolves no path and asks no question store itself: the caller passes the model directory, the
 //! project root that the row's paths are relative to, and an [`Approvals`] port that says whether an owner
@@ -13,7 +13,7 @@ use crate::model::{
     check_component_owns_something, check_component_ring_stack_order,
     check_contract_ring_stack_order, check_declared_layerings, check_live_contract_provider,
     check_not_retired, check_same_as, refuse_old_component_fields, Component, Contract, Coverage,
-    DecisionKind, Door, Layers, Model, ModelError, RuleViolation,
+    Door, Layers, Model, ModelError, RuleViolation,
 };
 use fgos_yaml_doc::model::{Profile, Segment, Value};
 use fgos_yaml_doc::{emit, parse, CommentLoss};
@@ -23,7 +23,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const COMPONENTS: &str = "components.yaml";
-const DECISION_KINDS: &str = "decision-kinds.yaml";
 const CONTRACTS: &str = "contracts.yaml";
 const LAYERS: &str = "layers.yaml";
 const DOORS: &str = "doors";
@@ -51,18 +50,9 @@ const COMPONENT_ORDER: &[&str] = &[
     "owns",
     "mustNotOwn",
     "spec",
+    "decisions",
     "status",
     "reason",
-];
-const DECISION_KIND_ORDER: &[&str] = &[
-    "id",
-    "canonical",
-    "aliases",
-    "meaning",
-    "owner",
-    "narrative",
-    "readFirst",
-    "facts",
 ];
 const DOOR_ORDER: &[&str] = &[
     "job",
@@ -91,11 +81,10 @@ const CONTRACT_ORDER: &[&str] = &[
     "reason",
 ];
 
-/// Which row `declare` adds (or, for a decision kind with `move_owner`, which row it moves).
+/// Which row `declare` adds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Component,
-    DecisionKind,
     Door,
     Contract,
 }
@@ -104,7 +93,6 @@ impl Kind {
     pub fn parse(word: &str) -> Option<Self> {
         match word {
             "component" => Some(Self::Component),
-            "decision-kind" => Some(Self::DecisionKind),
             "door" => Some(Self::Door),
             "contract" => Some(Self::Contract),
             _ => None,
@@ -114,7 +102,6 @@ impl Kind {
     pub fn word(self) -> &'static str {
         match self {
             Self::Component => "component",
-            Self::DecisionKind => "decision-kind",
             Self::Door => "door",
             Self::Contract => "contract",
         }
@@ -173,12 +160,8 @@ pub struct DeclareRequest<'a> {
     pub kind: Kind,
     /// The row as the schema names it. A door row also carries `slug`, its file name without `.yaml`.
     pub row: &'a serde_json::Value,
-    /// The owner question whose answer approves a new component or decision kind.
+    /// The owner question whose answer approves a new component.
     pub approved_by: Option<&'a str>,
-    /// The plan directory whose Authority map names the survivor of a move.
-    pub plan: Option<&'a Path>,
-    /// Moves the owner of an existing decision kind: the row carries only `id` and the new `owner`.
-    pub move_owner: bool,
     /// Updates an existing component row; the row carries `id` and the fields to change, and each given field replaces the row's field.
     pub update: bool,
 }
@@ -213,40 +196,22 @@ pub fn declare(
     } else {
         empty_model()
     };
-    if request.update && request.move_owner {
-        return Err(Refusal::new(
-            "update-unsupported",
-            "--update and --move cannot be used together",
-        ));
-    }
     if request.update && request.kind != Kind::Component {
         return Err(Refusal::new(
             "update-unsupported",
             "--update applies to component rows only",
         ));
     }
-    if request.move_owner && request.kind != Kind::DecisionKind {
-        return Err(Refusal::new(
-            "move-unsupported",
-            "--move applies to the owner of a decision kind only",
-        ));
-    }
-    let planned = if request.move_owner {
-        plan_move(&model, dir, root, request, present)?
-    } else if request.update {
+    let planned = if request.update {
         plan_component_update(&model, dir, root, request.row, present)?
     } else {
         match request.kind {
             Kind::Component => plan_component(&model, dir, root, request.row, present)?,
-            Kind::DecisionKind => plan_decision_kind(&model, dir, root, request.row, present)?,
             Kind::Door => plan_door(&model, dir, root, request.row)?,
             Kind::Contract => plan_contract(&model, dir, root, request.row, present)?,
         }
     };
-    if matches!(request.kind, Kind::Component | Kind::DecisionKind)
-        && !request.move_owner
-        && !request.update
-    {
+    if request.kind == Kind::Component && !request.update {
         require_answered(approvals, request.approved_by)?;
     }
     let mut writes = Vec::new();
@@ -298,7 +263,6 @@ fn empty_model() -> Model {
             coverage: Coverage::default(),
         },
         components: Vec::new(),
-        decision_kinds: Vec::new(),
         contracts: Vec::new(),
         doors: Vec::new(),
     }
@@ -309,7 +273,6 @@ fn bootstrap_writes(dir: &Path, target: &str) -> Vec<FileWrite> {
     let mut writes = vec![
         (LAYERS, EMPTY_LAYERS),
         (COMPONENTS, EMPTY_LIST),
-        (DECISION_KINDS, EMPTY_LIST),
         (CONTRACTS, EMPTY_LIST),
     ]
     .into_iter()
@@ -334,7 +297,7 @@ fn require_answered(approvals: &dyn Approvals, question: Option<&str>) -> Result
     let question = question.ok_or_else(|| {
         Refusal::new(
             "approval-required",
-            "a new component or decision kind needs --approved-by <question id> naming an answered owner question",
+            "a new component needs --approved-by <question id> naming an answered owner question",
         )
     })?;
     match approvals
@@ -452,7 +415,7 @@ fn require_component(model: &Model, field: &str, id: &str) -> Result<(), Refusal
     }
 }
 
-/// Every canonical name and alias the model's components, decision kinds and contracts use, folded.
+/// Every canonical name and alias the model's components and contracts use, folded.
 fn used_names(model: &Model) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut add = |canonical: &str, aliases: &[String]| {
@@ -460,9 +423,6 @@ fn used_names(model: &Model) -> BTreeSet<String> {
         names.extend(aliases.iter().map(|alias| fold(alias)));
     };
     for row in &model.components {
-        add(&row.canonical, &row.aliases);
-    }
-    for row in &model.decision_kinds {
         add(&row.canonical, &row.aliases);
     }
     for row in &model.contracts {
@@ -854,67 +814,6 @@ fn plan_component_update(
     })
 }
 
-fn check_facts(facts: &serde_json::Value) -> Result<(), Refusal> {
-    let fine = |text: &serde_json::Value| text.as_str().is_some_and(|text| !text.is_empty());
-    match facts {
-        serde_json::Value::String(_) if fine(facts) => Ok(()),
-        serde_json::Value::Array(items) if !items.is_empty() && items.iter().all(fine) => Ok(()),
-        _ => Err(invalid(
-            "facts is one non-empty path or a non-empty list of them",
-        )),
-    }
-}
-
-fn plan_decision_kind(
-    model: &Model,
-    dir: &Path,
-    root: &Path,
-    row: &serde_json::Value,
-    present: bool,
-) -> Result<Planned, Refusal> {
-    let kind: DecisionKind = decode(row)?;
-    non_empty("id", &kind.id)?;
-    non_empty("meaning", &kind.meaning)?;
-    non_empty("owner", &kind.owner)?;
-    non_empty("narrative", &kind.narrative)?;
-    if let Some(read_first) = &kind.read_first {
-        non_empty("readFirst", read_first)?;
-    }
-    if let Some(facts) = &kind.facts {
-        check_facts(facts)?;
-    }
-    if model
-        .decision_kinds
-        .iter()
-        .any(|existing| existing.id == kind.id)
-    {
-        return Err(Refusal::new(
-            "id-taken",
-            format!("decision kind \"{}\" already exists", kind.id),
-        ));
-    }
-    require_new_names(model, &kind.canonical, &kind.aliases)?;
-    require_component(model, "owner", &kind.owner)?;
-    let mut named: Vec<&str> = vec![kind.narrative.as_str()];
-    named.extend(kind.read_first.as_deref());
-    match &kind.facts {
-        Some(serde_json::Value::String(text)) => named.push(text),
-        Some(serde_json::Value::Array(items)) => {
-            named.extend(items.iter().filter_map(|item| item.as_str()))
-        }
-        _ => {}
-    }
-    require_paths(root, "narrative, readFirst or facts", named)?;
-    list_planned(
-        dir,
-        present,
-        DECISION_KINDS,
-        kind.id.clone(),
-        row.clone(),
-        ordered(row, DECISION_KIND_ORDER),
-    )
-}
-
 fn plan_contract(
     model: &Model,
     dir: &Path,
@@ -1063,122 +962,6 @@ fn plan_door(
     })
 }
 
-// ---------------------------------------------------------------------------------------------
-// Moving a decision kind's owner
-
-/// The ids that a plan's Authority map names after `survivor:`.
-fn survivors_named(text: &str) -> Vec<String> {
-    let mut in_map = false;
-    let mut found = Vec::new();
-    for line in text.lines() {
-        if line.starts_with("## ") {
-            in_map = line.trim_end().eq_ignore_ascii_case("## Authority map");
-            continue;
-        }
-        if !in_map {
-            continue;
-        }
-        let mut rest = line;
-        while let Some(at) = rest.find("survivor:") {
-            rest = &rest[at + "survivor:".len()..];
-            let id: String = rest
-                .trim_start_matches([' ', '`'])
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-                .collect();
-            if !id.is_empty() {
-                found.push(id);
-            }
-        }
-    }
-    found
-}
-
-fn plan_move(
-    model: &Model,
-    dir: &Path,
-    root: &Path,
-    request: &DeclareRequest,
-    present: bool,
-) -> Result<Planned, Refusal> {
-    let object = request
-        .row
-        .as_object()
-        .ok_or_else(|| invalid("a move row is an object with \"id\" and \"owner\""))?;
-    if object.len() != 2 || !object.contains_key("id") || !object.contains_key("owner") {
-        return Err(invalid(
-            "a move row carries exactly \"id\" and the new \"owner\"",
-        ));
-    }
-    let (id, owner) = match (object["id"].as_str(), object["owner"].as_str()) {
-        (Some(id), Some(owner)) => (id, owner),
-        _ => return Err(invalid("\"id\" and \"owner\" are strings")),
-    };
-    let index = present
-        .then(|| model.decision_kinds.iter().position(|kind| kind.id == id))
-        .flatten()
-        .ok_or_else(|| {
-            Refusal::new(
-                "reference-missing",
-                format!("decision kind \"{id}\" is not in the model"),
-            )
-        })?;
-    require_component(model, "owner", owner)?;
-    let plan = request.plan.ok_or_else(|| {
-        Refusal::new(
-            "move-needs-plan",
-            "moving a decision kind's owner needs --plan <dir> naming a plan whose Authority map names the survivor",
-        )
-    })?;
-    let plan_dir = if plan.is_absolute() {
-        plan.to_path_buf()
-    } else {
-        root.join(plan)
-    };
-    let plan_file = plan_dir.join("plan.md");
-    let text = fs::read_to_string(&plan_file).map_err(|error| {
-        Refusal::new(
-            "move-needs-plan",
-            format!("{}: {error}", plan_file.display()),
-        )
-    })?;
-    if !survivors_named(&text)
-        .iter()
-        .any(|survivor| survivor == owner || survivor == id)
-    {
-        return Err(Refusal::new(
-            "move-needs-plan",
-            format!(
-                "the Authority map of {} names no `survivor: {owner}` or `survivor: {id}`",
-                plan_file.display()
-            ),
-        ));
-    }
-    let text = current_text(dir, DECISION_KINDS, present)?;
-    let mut document = parse(text.as_bytes(), Profile::Tool, DECISION_KINDS)
-        .map_err(|r| refused_yaml(DECISION_KINDS, r))?;
-    document
-        .set(
-            &[Segment::Index(index), Segment::Key("owner".to_owned())],
-            Value::Str(owner.to_owned()),
-            CommentLoss::Refuse,
-        )
-        .map_err(|r| refused_yaml(DECISION_KINDS, r))?;
-    let mut row = serde_json::to_value(&model.decision_kinds[index])
-        .map_err(|error| invalid(error.to_string()))?;
-    row["owner"] = serde_json::Value::String(owner.to_owned());
-    Ok(Planned {
-        id: id.to_owned(),
-        row,
-        target: DECISION_KINDS.to_owned(),
-        write: FileWrite {
-            dir: dir.to_path_buf(),
-            name: DECISION_KINDS.to_owned(),
-            bytes: document.to_bytes(),
-        },
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1208,7 +991,7 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    /// A project with a one-component model (a note above its row), a decision kind, a contract and a door.
+    /// A project with a one-component model (a note above its row), a contract and a door.
     fn project(name: &str) -> (PathBuf, PathBuf) {
         let root = scratch(name);
         write(&root, "src/a/lib.rs", "");
@@ -1261,11 +1044,6 @@ coverage:
         );
         write(
             &model,
-            "decision-kinds.yaml",
-            "- id: dk\n  canonical: decision-kind:dk\n  aliases: []\n  meaning: m\n  owner: a\n  narrative: docs/a.md\n",
-        );
-        write(
-            &model,
             "contracts.yaml",
             "- id: C1\n  canonical: C1\n  aliases: []\n  meaning: m\n  provider: a\n  consumers:\n    - a\n  path: docs/a.md\n  evidence: []\n  status: live\n",
         );
@@ -1308,8 +1086,6 @@ coverage:
                 kind,
                 row,
                 approved_by: approved,
-                plan: None,
-                move_owner: false,
                 update: false,
             },
             &ANSWERED,
@@ -1371,8 +1147,6 @@ coverage:
                 kind: Kind::Component,
                 row: &row,
                 approved_by: Some("q-1"),
-                plan: None,
-                move_owner: false,
                 update: false,
             },
             &Answer(QuestionState::Open),
@@ -1382,11 +1156,9 @@ coverage:
             &model,
             &root,
             &DeclareRequest {
-                kind: Kind::DecisionKind,
-                row: &json!({"id":"d2","canonical":"decision-kind:d2","aliases":[],"meaning":"m","owner":"a","narrative":"docs/a.md"}),
+                kind: Kind::Component,
+                row: &component_row("d2"),
                 approved_by: Some("q-1"),
-                plan: None,
-                move_owner: false,
                 update: false,
             },
             &Answer(QuestionState::Unknown),
@@ -1407,7 +1179,7 @@ coverage:
             "name-taken"
         );
         let mut row = component_row("b");
-        row["aliases"] = json!(["decision-kind:dk"]);
+        row["aliases"] = json!(["first"]);
         assert_eq!(
             code(run(&model, &root, Kind::Component, &row, Some("q"))),
             "name-taken"
@@ -1427,11 +1199,6 @@ coverage:
         row["parent"] = json!("ghost");
         assert_eq!(
             code(run(&model, &root, Kind::Component, &row, Some("q"))),
-            "reference-missing"
-        );
-        let kind = json!({"id":"d2","canonical":"decision-kind:d2","aliases":[],"meaning":"m","owner":"ghost","narrative":"docs/a.md"});
-        assert_eq!(
-            code(run(&model, &root, Kind::DecisionKind, &kind, Some("q"))),
             "reference-missing"
         );
         let contract = json!({"id":"C2","canonical":"C2","aliases":[],"meaning":"m","provider":"ghost","consumers":["a"],"evidence":[],"status":"live"});
@@ -1503,52 +1270,6 @@ coverage:
             code(run(&model, &root, Kind::Component, &row, Some("q"))),
             "row-invalid"
         );
-    }
-
-    #[test]
-    fn moving_a_decision_kind_owner_needs_a_plan_whose_authority_map_names_the_survivor() {
-        let (root, model) = project("move");
-        let mut other = component_row("b");
-        other["canonical"] = json!("beta");
-        run(&model, &root, Kind::Component, &other, Some("q")).unwrap();
-        let row = json!({"id":"dk","owner":"b"});
-        let plan = Path::new("plans/p");
-        let request = |plan: Option<&'static Path>| DeclareRequest {
-            kind: Kind::DecisionKind,
-            row: &row,
-            approved_by: None,
-            plan,
-            move_owner: true,
-            update: false,
-        };
-        let refused = declare(&model, &root, &request(None), &ANSWERED).unwrap_err();
-        assert_eq!(refused.code, "move-needs-plan");
-        write(&root, "plans/p/plan.md", "## Authority map\n\n| x | y |\n| a | survivor: c; retired: z |\n\n## Phases\nsurvivor: b\n");
-        let refused = declare(&model, &root, &request(Some(plan)), &ANSWERED).unwrap_err();
-        assert_eq!(
-            refused.code, "move-needs-plan",
-            "a survivor outside the map does not count"
-        );
-        write(
-            &root,
-            "plans/p/plan.md",
-            "## Authority map\n\n| x | y |\n| a | survivor: b; retired: z |\n",
-        );
-        let moved = declare(&model, &root, &request(Some(plan)), &ANSWERED).unwrap();
-        assert_eq!(moved.id, "dk");
-        let loaded = Model::load_dir(&model).unwrap();
-        assert_eq!(loaded.decision_kinds[0].owner, "b");
-        let refused = declare(
-            &model,
-            &root,
-            &DeclareRequest {
-                kind: Kind::Door,
-                ..request(Some(plan))
-            },
-            &ANSWERED,
-        )
-        .unwrap_err();
-        assert_eq!(refused.code, "move-unsupported");
     }
 
     #[test]
@@ -1641,7 +1362,7 @@ coverage:
     }
 
     #[test]
-    fn the_first_declare_in_a_project_without_a_model_creates_the_five_files_and_the_row() {
+    fn the_first_declare_in_a_project_without_a_model_creates_the_model_files_and_the_row() {
         let root = scratch("bootstrap");
         write(&root, "src/a/lib.rs", "");
         write(&root, "docs/b.md", "# b\n");
@@ -1652,19 +1373,18 @@ coverage:
         for name in [
             "layers.yaml",
             "components.yaml",
-            "decision-kinds.yaml",
             "contracts.yaml",
             "doors/.gitkeep",
         ] {
             assert!(model.join(name).exists(), "{name}");
         }
+        assert!(
+            !model.join("decision-kinds.yaml").exists(),
+            "a new model carries no decision-kinds file"
+        );
         let loaded = Model::load_dir(&model).unwrap();
         assert_eq!(loaded.components.len(), 1);
-        assert!(
-            loaded.decision_kinds.is_empty()
-                && loaded.contracts.is_empty()
-                && loaded.doors.is_empty()
-        );
+        assert!(loaded.contracts.is_empty() && loaded.doors.is_empty());
     }
 
     #[test]
@@ -1697,8 +1417,6 @@ coverage:
                 kind: Kind::Component,
                 row: &update_row,
                 approved_by: None,
-                plan: None,
-                move_owner: false,
                 update: true,
             },
             &ANSWERED,
@@ -1732,8 +1450,6 @@ coverage:
                 kind: Kind::Component,
                 row: &update_row,
                 approved_by: None,
-                plan: None,
-                move_owner: false,
                 update: true,
             },
             &ANSWERED,
@@ -1781,8 +1497,6 @@ coverage:
                 kind,
                 row,
                 approved_by: None,
-                plan: None,
-                move_owner: false,
                 update: true,
             },
             &ANSWERED,
@@ -1820,33 +1534,12 @@ coverage:
         assert_eq!(read_tree(&model), before);
 
         // Kind other than component -> update-unsupported
-        let bad_kind_dk = run_update(&model, &root, Kind::DecisionKind, &json!({"id": "dk"}));
-        assert_eq!(code(bad_kind_dk), "update-unsupported");
-        assert_eq!(read_tree(&model), before);
-
         let bad_kind_door = run_update(&model, &root, Kind::Door, &json!({"slug": "one"}));
         assert_eq!(code(bad_kind_door), "update-unsupported");
         assert_eq!(read_tree(&model), before);
 
         let bad_kind_contract = run_update(&model, &root, Kind::Contract, &json!({"id": "C1"}));
         assert_eq!(code(bad_kind_contract), "update-unsupported");
-        assert_eq!(read_tree(&model), before);
-
-        // Update with move_owner -> update-unsupported
-        let update_and_move = declare(
-            &model,
-            &root,
-            &DeclareRequest {
-                kind: Kind::Component,
-                row: &json!({"id": "a"}),
-                approved_by: None,
-                plan: None,
-                move_owner: true,
-                update: true,
-            },
-            &ANSWERED,
-        );
-        assert_eq!(code(update_and_move), "update-unsupported");
         assert_eq!(read_tree(&model), before);
 
         // Bad status -> row-invalid
@@ -1980,8 +1673,6 @@ coverage:
                 kind: Kind::Component,
                 row: &update_row,
                 approved_by: None,
-                plan: None,
-                move_owner: false,
                 update: true,
             },
             &Answer(QuestionState::Unknown),
@@ -2141,7 +1832,6 @@ coverage:
             "components.yaml",
             "- id: a\n  canonical: alpha\n  aliases: []\n  meaning: m\n  summary: Summarizes component a.\n  hexagon: use-case\n  stack: T8-delivery\n  orchestration-ring: launcher\n  paths:\n    - src/a/\n  owns: []\n  mustNotOwn: []\n  spec: docs/a.md\n  status: live\n",
         );
-        write(&model, "decision-kinds.yaml", "[]\n");
         write(
             &model,
             "contracts.yaml",
