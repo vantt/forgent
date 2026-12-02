@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f0716204b197f9d4956401c0f0a754d9fb29058a6c6a45b846e29d484e767709",
+  "payloadDigest": "e509b2503c876d2a9ef18110aa1fc8d59f04796b395fc5f513f8db112f0de42c",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -230,7 +230,7 @@
     "apps/fgos/tests/windows_lock_hold_route.rs": "9cedd72a21ef501d00d37ce8fe1f52bb33cbfa799774470534c96dc59a4959aa",
     "apps/fgos/tests/windows_predecessor_stress.rs": "1b5268d306deffe0946748a441a1b107427469d310348d6866efd9237b95ada8",
     "apps/fgos/tests/windows_semantics_probe.rs": "ecb59690bbf1259baa1defb6417c24005138526bb565f216f9db3c2ad784d240",
-    "apps/fgos/tests/windows_support/mod.rs": "2b8a17676526c87ea5ecfb2074a70a3511fbf9267f9de78a35dc355f272830fb",
+    "apps/fgos/tests/windows_support/mod.rs": "051d6424420d37021b214c1232d5421b1e6a452ab7dff4c8bbeada74da76d52e",
     "bin/fgos-runner.mjs": "5e09ca42a394267dc54a4cbff4cbf5f527330162916f32f1f49a5fe9c9379f63",
     "bin/fgos.mjs": "e031ef3ee491763357dda88e31392510922271fcd9d8d2cd58d8e26ffa75968b",
     "core/skills/_shared/capability-catalog.md": "2efc2799306f3ea8db6077d7c3ae13564b98306bf13b7bd64e02ae231492f14a",
@@ -904,7 +904,7 @@
     "packages/holder-lock/rust/src/port.rs": "4ce92c1e1ee054cbd914556098404403addf357716b00a107be9086cb5b4e31b",
     "packages/holder-lock/rust/src/predecessor.rs": "04735a46e5476bd41697f2b3f3584f5a844af98dd0cf90965727e5a4578f547d",
     "packages/holder-lock/rust/src/route.rs": "7b01639549c285b1877fdcebcec9aae8595b5a901d1b7b43a9a02df9dddfec02",
-    "packages/holder-lock/rust/src/route/hold.rs": "4ee8d55e75bc6481f45cc27a7b72a9e85ec00def95a1a091db9fc4f251d3ec0e",
+    "packages/holder-lock/rust/src/route/hold.rs": "19dc61f82187fd7c444a6b37518c3adc7ab8469a133212cfed6a24c29bf8b03b",
     "packages/holder-lock/rust/src/scope.rs": "76ee4e47d0625a8bd1c67bf0a04bbeb8e1e874473019f7a1e65ea54110031db8",
     "packages/holder-lock/rust/src/semantics.rs": "cfb5e67d996db60f4493678cf1dbb2898c4d1028f6e6102d3c026dddd6763e91",
     "packages/holder-lock/rust/src/state_root.rs": "3495be27ddd89e8fed9e05053bf1731a87054da8c472a6772cf8f51fc1b3e94a",
@@ -1139,8 +1139,8 @@
     "packages/process/rust/src/platform/linux.rs": "a778afbb1f92233cc6abd8604bf45384533a998c841416a22f4bc9678d639a41",
     "packages/process/rust/src/platform/macos.rs": "dcc9cc3a1e41d80b4ab19088420d2a7a77a76279c4382f6536d61ae60f5c520b",
     "packages/process/rust/src/platform/mod.rs": "b4ff396d9b969422f781e6255727dc0928ca00da032db87c7f7fc497d1be879f",
-    "packages/process/rust/src/platform/windows.rs": "5d2c60cbd58d0b0bd6f5bce31909090bcfecb2577355147eb5a003f2d7891b57",
-    "packages/process/rust/src/platform/windows_job.rs": "3490b99ce02e234bb15bc83f355185063b8accb0917b0412ff2e99a9efcb3404",
+    "packages/process/rust/src/platform/windows.rs": "47b4bcfbdaf57165f3632321e597a83f4f17a58d26a128dd68f9c5065ce06d46",
+    "packages/process/rust/src/platform/windows_job.rs": "1c2308f411d4abdfe4347c07f43bfbf8ad91b55ac574898b8abc82a5c0284ae5",
     "packages/process/rust/src/platform/windows_spawn.rs": "4f17c5bcfc1d1691a70135ea13ec29a44979f600ae527f96bdaa1930afdd9fd2",
     "packages/process/rust/src/spawn.rs": "28e01c9c2ae8a1dfa83043a4f512b353b0cb3fca9a4517f176eea619b2e7bb8b",
     "packages/process/rust/tests/common/mod.rs": "4c5caaca18815ba835a6ff9ae6b22e08af6e997ebbd152249fa9121a960e5863",
@@ -1159,7 +1159,7 @@
     "packages/process/rust/tests/signal_identity.rs": "36bee6ab2257b034ef078634d460df983bc2a394c9a08bc887cf2a5cf8df9124",
     "packages/process/rust/tests/spawn_fds_leak.rs": "63ea77dde20e2fe791d3d08b97c2c08313ebcdc324b1c3117ffee1dd3218e471",
     "packages/process/rust/tests/spawn_mapped.rs": "0f6fe2829371478458a8773ce4e3927abf76d3ba12e142e88690aa195dbb33f1",
-    "packages/process/rust/tests/windows_job_domain.rs": "ef875f367c2bd361ba1e9743eb021bedfd7fac299781cc650e72fe06d6ba419c",
+    "packages/process/rust/tests/windows_job_domain.rs": "dd7ff80976311e01e4356e7dbb3869daa9b59f1faf87a74710fcc3b57d6f96fe",
     "packages/process/rust/tests/windows_scan.rs": "fa2bf830ffe5563a6d62530332cfae9ff6615eff6d754e38e416847bdc466a51",
     "packages/process/rust/tests/windows_spawn.rs": "ac45d3b618d92790e926c41e7910f95f46440aab35ce1100e7f16c7a6b73fa97",
     "packages/questions/rust/src/caller.rs": "3f414a0989b20b241000992b9846f5160a2cc4a9dd21a40279938882200c21c5",
@@ -1475,7 +1475,7 @@
     "scripts/lib/mailbox-behaviour-v7i.mjs": "87a21d8ef4d1567e3ad3139853bd14a4ccf5a1d2acb0ae63118ef226ecf5debe",
     "scripts/lib/mailbox-behaviour-v7j.mjs": "5b65f8e7db99ef19ca4a62cacadacd29f8de6b95021916c4809f97cabd217707",
     "scripts/lib/mailbox-live-cli.mjs": "084b02bbadd408f0cecb4888ba37cf760005931887b5ec31f5ba2d6e1c0ba484",
-    "scripts/lib/mailbox-live-confined.mjs": "4baa91f6c54aaad70ea7297a9355d0beac5e2cdda5abaf7a87bd635a749950b4",
+    "scripts/lib/mailbox-live-confined.mjs": "2d3845ffe048bcb918bfa52fa7e45762057f5de0ef958bd628c51dfefedc870a",
     "scripts/lib/mailbox-role-recorder.mjs": "b45702d191ab0ce223c9be0795fd9b573d73ff5a88a89007457de1da24f4c8ae",
     "scripts/lib/mailbox-wake-probe.mjs": "bdba8f043335de5c70149d48ed656e3c359531426b2f98c1c4037cc0b6970085",
     "scripts/lib/rust-source.mjs": "c4b3e57b99f377e182742d1540c9f88e3a028863e005485d0485fdf830edb7bf",
@@ -1496,7 +1496,7 @@
     "scripts/previous-release-tag.mjs": "d79809904f630061da723099f65817f18367462d1d9d64982426c58eb05d6a0f",
     "scripts/probe-storytelling-material.mjs": "b2991c1c14879193953d901e9122a9e511136a91907949643b7f1af008590df4",
     "scripts/project-agents.mjs": "5a437ca3655723518005ac1b89e5e32c0a5eba6b7273ae071b686d123db681e7",
-    "scripts/record-mailbox-hook-fixtures.mjs": "f1a1f57799f537c46cf582310a1b00deecb2befeba3eab73b33789b8822a1cf3",
+    "scripts/record-mailbox-hook-fixtures.mjs": "33912217c27e232e8c0d4bf93e5b0ce42b5b79e9d8eefb12afe66438b202d100",
     "scripts/regenerate-observe-fixtures.mjs": "582d85470927ceb64440c2cbb8da86c837ef942b8eba035a0c1039ae5d516e7d",
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
     "scripts/run-rust-dev-host.mjs": "4f2e65268fe8302d51e43be84d9d00a022595c7143275bde6b045dd7f367de35",
@@ -2859,7 +2859,7 @@
     },
     {
       "path": "apps/fgos/tests/windows_support/mod.rs",
-      "line": 173,
+      "line": 150,
       "spawn": "Command::new",
       "binary": "? exe of start_with",
       "class": "rust-test"
@@ -3985,7 +3985,7 @@
     },
     {
       "path": "packages/process/rust/src/platform/windows.rs",
-      "line": 698,
+      "line": 762,
       "spawn": "Command::new",
       "binary": "cmd",
       "class": "rust-test"
@@ -4782,15 +4782,15 @@
     },
     {
       "path": "scripts/record-mailbox-hook-fixtures.mjs",
-      "line": 1192,
+      "line": 1198,
       "spawn": "createTerminalControl -> src/terminal-control/client.mjs:110",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/record-mailbox-hook-fixtures.mjs",
-      "line": 1330,
-      "spawn": "cmdRun -> scripts/record-mailbox-hook-fixtures.mjs:315",
+      "line": 1336,
+      "spawn": "cmdRun -> scripts/record-mailbox-hook-fixtures.mjs:316",
       "binary": "(command-line arguments)",
       "class": "configured-binary"
     },

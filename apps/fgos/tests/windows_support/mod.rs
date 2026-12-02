@@ -10,14 +10,12 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use fgos_holder_lock::HelperExe;
+use fgos_process::platform::windows::process_snapshot;
 use serde_json::{json, Value};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+    CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-};
 use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
 
 pub fn fgos() -> PathBuf {
@@ -119,33 +117,12 @@ pub fn children_named(exe: &str) -> Vec<u32> {
 /// parent is `parent`; a parent that already ended is still named by its
 /// children.
 pub fn children_of(parent: u32, exe: &str) -> Vec<u32> {
-    let me = parent;
-    let mut found = Vec::new();
-    // SAFETY: a process snapshot and a sized entry.
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == INVALID_HANDLE_VALUE {
-            return found;
-        }
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut more = Process32FirstW(snap, &mut entry) != 0;
-        while more {
-            let len = entry
-                .szExeFile
-                .iter()
-                .position(|c| *c == 0)
-                .unwrap_or(entry.szExeFile.len());
-            if entry.th32ParentProcessID == me
-                && String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(exe)
-            {
-                found.push(entry.th32ProcessID);
-            }
-            more = Process32NextW(snap, &mut entry) != 0;
-        }
-        CloseHandle(snap);
-    }
-    found
+    process_snapshot()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entry| entry.parent.0 == parent && entry.exe.eq_ignore_ascii_case(exe))
+        .map(|entry| entry.pid.0)
+        .collect()
 }
 
 /// A `fgos internal lock-hold` helper this test started; ended on drop.

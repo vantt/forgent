@@ -326,13 +326,8 @@ mod os {
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, FILETIME, HANDLE,
-        INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, Thread32First, Thread32Next,
-        PROCESSENTRY32W, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD, THREADENTRY32,
-    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
         JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
@@ -342,9 +337,8 @@ mod os {
     };
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess, OpenThread,
-        ResumeThread, TerminateProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
-        THREAD_SUSPEND_RESUME,
+        GetCurrentProcessId, OpenProcess, OpenThread, ResumeThread, TerminateProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
     };
 
     use super::{
@@ -352,8 +346,9 @@ mod os {
         OrphanWindow, ProcEntry,
     };
     use crate::control::{signal_by_identity, Signal};
-    use crate::facts::{Observed, ProcTuple};
+    use crate::facts::{Observed, ProcTuple, StartTime};
     use crate::platform;
+    use crate::platform::windows::{only_thread_of, process_snapshot, WaitHandle};
     use crate::{signal_settled, DomainState, KillOutcome, ProcId, WindowsJob};
 
     const JOB_OBJECT_ASSIGN_PROCESS_RIGHT: u32 = 0x0001;
@@ -400,43 +395,10 @@ mod os {
         }
     }
 
-    fn creation_time(handle: HANDLE) -> Option<u64> {
-        // SAFETY: four valid out-pointers for a handle opened with query access.
-        unsafe {
-            let (mut c, mut e, mut k, mut u): (FILETIME, FILETIME, FILETIME, FILETIME) =
-                std::mem::zeroed();
-            (GetProcessTimes(handle, &mut c, &mut e, &mut k, &mut u) != 0).then(|| filetime_u64(&c))
-        }
-    }
-
-    fn signaled(handle: HANDLE) -> bool {
-        // SAFETY: a zero wait only polls the state of an open handle.
-        unsafe { WaitForSingleObject(handle, 0) == WAIT_OBJECT_0 }
-    }
-
-    /// Open `pid` for waiting; the creation time rides along when it is readable.
-    /// `Err` carries the Win32 error: `ERROR_INVALID_PARAMETER` means gone.
-    fn open_for_wait(pid: u32) -> Result<(Owned, Option<u64>), i32> {
-        for access in [SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE] {
-            // SAFETY: OpenProcess takes plain values and returns a handle or null.
-            let handle = unsafe { OpenProcess(access, 0, pid) };
-            if !handle.is_null() {
-                let handle = Owned(handle);
-                let created = (access != SYNCHRONIZE)
-                    .then(|| creation_time(handle.0))
-                    .flatten();
-                return Ok((handle, created));
-            }
-            // SAFETY: reads the calling thread's last error.
-            let err = unsafe { GetLastError() } as i32;
-            if err == ERROR_INVALID_PARAMETER as i32 {
-                return Err(err);
-            }
-            if access == SYNCHRONIZE {
-                return Err(err);
-            }
-        }
-        unreachable!("the loop returns on its last access")
+    /// Whether the process behind `handle` has ended; a handle that cannot be waited on reads as
+    /// still running.
+    fn signaled(handle: &WaitHandle) -> bool {
+        handle.ended().unwrap_or(false)
     }
 
     fn wide(name: &str) -> Vec<u16> {
@@ -521,8 +483,10 @@ mod os {
     pub fn job_name(prefix: &str, lock_name: &str) -> String {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let creation = {
-            // SAFETY: the pseudo handle of this process is always valid.
-            creation_time(unsafe { GetCurrentProcess() }).unwrap_or(0)
+            match crate::facts::self_start_time() {
+                Some(StartTime::FileTime(created)) => created,
+                _ => 0,
+            }
         };
         format_job_name(
             prefix,
@@ -533,37 +497,12 @@ mod os {
         )
     }
 
-    /// The thread id of the only thread of `pid`, a process created suspended.
-    fn only_thread_of(pid: u32) -> io::Result<u32> {
-        // SAFETY: a thread snapshot and a sized entry.
-        unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return Err(io::Error::last_os_error());
-            }
-            let snap = Owned(snap);
-            let mut entry: THREADENTRY32 = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
-            let mut more = Thread32First(snap.0, &mut entry) != 0;
-            while more {
-                if entry.th32OwnerProcessID == pid {
-                    return Ok(entry.th32ThreadID);
-                }
-                more = Thread32Next(snap.0, &mut entry) != 0;
-            }
-        }
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("no thread of pid {pid} in the snapshot"),
-        ))
-    }
-
     /// Put a child created with `CREATE_SUSPENDED` into `job`, then resume its
     /// main thread, so it runs its first instruction inside the job. On any
     /// failure the suspended child is terminated and the error returned.
     pub fn assign_and_resume(job: &Job, child: &Child) -> io::Result<()> {
         let process = child.as_raw_handle() as HANDLE;
-        let thread = match only_thread_of(child.id()) {
+        let thread = match only_thread_of(ProcId(child.id())) {
             Ok(thread_id) => {
                 // SAFETY: opening a thread for suspend/resume rights, then using the handle it returns.
                 let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, thread_id) };
@@ -692,38 +631,20 @@ mod os {
     /// One Toolhelp process with the handle that read it.
     struct Snap {
         entry: ProcEntry,
-        handle: Option<Owned>,
+        handle: Option<WaitHandle>,
         in_job: bool,
     }
 
     fn snapshot(job: Option<HANDLE>) -> Vec<Snap> {
-        let mut rows = vec![];
-        // SAFETY: a process snapshot and a sized entry.
-        unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return rows;
-            }
-            let snap = Owned(snap);
-            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut more = Process32FirstW(snap.0, &mut entry) != 0;
-            while more {
-                rows.push(read_row(
-                    entry.th32ProcessID,
-                    entry.th32ParentProcessID,
-                    job,
-                ));
-                more = Process32NextW(snap.0, &mut entry) != 0;
-            }
-        }
-        rows
+        process_snapshot()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|process| read_row(process.pid.0, process.parent.0, job))
+            .collect()
     }
 
     fn read_row(pid: u32, ppid: u32, job: Option<HANDLE>) -> Snap {
-        // SAFETY: OpenProcess takes plain values and returns a handle or null.
-        let raw = unsafe { OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if raw.is_null() {
+        let Ok(handle) = WaitHandle::open(ProcId(pid)) else {
             return Snap {
                 entry: ProcEntry {
                     pid,
@@ -733,18 +654,17 @@ mod os {
                 handle: None,
                 in_job: false,
             };
-        }
-        let handle = Owned(raw);
+        };
         let in_job = job.is_some_and(|job| {
             let mut result = 0;
             // SAFETY: both handles are open; one BOOL out.
-            unsafe { IsProcessInJob(handle.0, job, &mut result) != 0 && result != 0 }
+            unsafe { IsProcessInJob(handle.as_raw(), job, &mut result) != 0 && result != 0 }
         });
         Snap {
             entry: ProcEntry {
                 pid,
                 ppid,
-                created: creation_time(handle.0),
+                created: handle.created_filetime(),
             },
             handle: Some(handle),
             in_job,
@@ -756,7 +676,7 @@ mod os {
     /// A process seen as a domain member, held by a `SYNCHRONIZE` handle so its
     /// pid cannot be reused while the view lives.
     struct Tracked {
-        handle: Owned,
+        handle: WaitHandle,
         created: Option<u64>,
     }
 
@@ -907,7 +827,13 @@ mod os {
                 let opened =
                     match snapped.and_then(|s| s.handle.take().map(|h| (h, s.entry.created))) {
                         Some(pair) => Ok(pair),
-                        None => open_for_wait(pid),
+                        // `Err` carries the Win32 error: `ERROR_INVALID_PARAMETER` means gone.
+                        None => WaitHandle::open(ProcId(pid))
+                            .map(|handle| {
+                                let created = handle.created_filetime();
+                                (handle, created)
+                            })
+                            .map_err(|err| err.raw_os_error().unwrap_or(0)),
                     };
                 match opened {
                     Ok((handle, created)) => {
@@ -923,7 +849,7 @@ mod os {
                 .iter()
                 .map(|(pid, t)| MemberState {
                     pid: *pid,
-                    signaled: signaled(t.handle.0),
+                    signaled: signaled(&t.handle),
                 })
                 .collect();
             let outside_job = named
@@ -932,7 +858,7 @@ mod os {
                 .filter_map(|(pid, _)| {
                     self.tracked
                         .get(pid)
-                        .filter(|t| !signaled(t.handle.0))
+                        .filter(|t| !signaled(&t.handle))
                         .and_then(|t| t.created.map(|c| (*pid, c)))
                 })
                 .collect();

@@ -134,6 +134,9 @@ unsafe fn job_active(job: HANDLE) -> Option<u32> {
     if ok == 0 { None } else { Some(info.ActiveProcesses) }
 }
 
+// This is the one snapshot walk kept outside `fgos_process::platform::windows::process_snapshot`: the probe is a
+// standalone package that measures the OS mechanisms the design relies on, so it takes no workspace crate
+// (see Cargo.toml) and must not measure them through the code under test.
 unsafe fn parent_map() -> BTreeMap<u32, u32> {
     let mut m = BTreeMap::new();
     let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);

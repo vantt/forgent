@@ -131,6 +131,12 @@ impl ProcessHandle {
         if self.wait(0)? {
             return Ok(None);
         }
+        self.creation_filetime().map(Some)
+    }
+
+    /// The creation FILETIME, read whether or not the process has ended (the process object
+    /// keeps it). Needs query access.
+    fn creation_filetime(&self) -> io::Result<u64> {
         let mut creation = FileTime::default();
         let mut exit = FileTime::default();
         let mut kernel = FileTime::default();
@@ -140,7 +146,7 @@ impl ProcessHandle {
         {
             return Err(io::Error::last_os_error());
         }
-        Ok(Some(creation.as_u64()))
+        Ok(creation.as_u64())
     }
 }
 
@@ -177,6 +183,18 @@ impl WaitHandle {
     /// opened for waiting alone.
     pub fn start_time(&self) -> io::Result<Option<StartTime>> {
         Ok(self.0.creation_time()?.map(StartTime::FileTime))
+    }
+
+    /// The creation FILETIME of the process whether or not it has ended, so a parent that
+    /// exited still dates its children. `None` when the handle was opened for waiting alone.
+    pub fn created_filetime(&self) -> Option<u64> {
+        self.0.creation_filetime().ok()
+    }
+
+    /// The raw handle, for a Win32 call that takes a process handle (`IsProcessInJob`). It stays
+    /// owned by `self` and valid while `self` lives.
+    pub fn as_raw(&self) -> *mut c_void {
+        (self.0).0
     }
 
     /// Whether the process has ended.
@@ -228,10 +246,22 @@ const PARAMETERS_CURRENT_DIRECTORY: usize = 0x38;
 /// The longest path a `UNICODE_STRING` here can describe, in bytes.
 const MAX_PATH_BYTES: usize = 32_768 * 2;
 
-/// Every process in a Toolhelp process snapshot as its pid and image file
-/// name (`szExeFile`), the Idle process left out. `None` when the snapshot
-/// cannot be taken.
-pub fn process_entries() -> Option<Vec<(ProcId, String)>> {
+/// One process of a Toolhelp snapshot: its pid, its recorded parent and its image file name
+/// (`szExeFile`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotEntry {
+    /// The process id.
+    pub pid: ProcId,
+    /// The parent pid the kernel recorded; it may name a process that has ended.
+    pub parent: ProcId,
+    /// The image file name, without a directory.
+    pub exe: String,
+}
+
+/// Every process in one Toolhelp process snapshot, the Idle process left out. `None` when the
+/// snapshot cannot be taken. This is the one walk of the snapshot in the tree: every Windows
+/// caller reads the process table through it.
+pub fn process_snapshot() -> Option<Vec<SnapshotEntry>> {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -254,16 +284,49 @@ pub fn process_entries() -> Option<Vec<(ProcId, String)>> {
                     .iter()
                     .position(|&unit| unit == 0)
                     .unwrap_or(entry.szExeFile.len());
-                entries.push((
-                    ProcId(entry.th32ProcessID),
-                    String::from_utf16_lossy(&entry.szExeFile[..len]),
-                ));
+                entries.push(SnapshotEntry {
+                    pid: ProcId(entry.th32ProcessID),
+                    parent: ProcId(entry.th32ParentProcessID),
+                    exe: String::from_utf16_lossy(&entry.szExeFile[..len]),
+                });
             }
             more = Process32NextW(snapshot, &mut entry) != 0;
         }
         CloseHandle(snapshot);
         Some(entries)
     }
+}
+
+/// The thread id of the only thread of `pid`, a process created suspended, from a Toolhelp thread
+/// snapshot.
+pub fn only_thread_of(pid: ProcId) -> io::Result<u32> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+    };
+    // SAFETY: a thread snapshot, a sized entry, and the snapshot handle closed once.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(snapshot, &mut entry) != 0;
+        while more {
+            if entry.th32OwnerProcessID == pid.0 {
+                let thread = entry.th32ThreadID;
+                CloseHandle(snapshot);
+                return Ok(thread);
+            }
+            more = Thread32Next(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("no thread of pid {} in the snapshot", pid.0),
+    ))
 }
 
 /// A 32-bit FNV-1a digest of the user SID in the process token: the value
@@ -610,7 +673,7 @@ impl ProcessPlatform for Windows {
     }
 
     fn scan(&self, filter: &ScanFilter) -> Scan {
-        let Some(entries) = process_entries() else {
+        let Some(entries) = process_snapshot() else {
             return Scan::Unsupported;
         };
         let own = ProcId(std::process::id());
@@ -618,16 +681,16 @@ impl ProcessPlatform for Windows {
         Scan::Views(
             entries
                 .into_iter()
-                .filter(|(pid, _)| *pid != own || filter.include_self)
-                .filter_map(|(pid, name)| self.view_with(pid, Some(name), filter, &host))
+                .filter(|entry| entry.pid != own || filter.include_self)
+                .filter_map(|entry| self.view_with(entry.pid, Some(entry.exe), filter, &host))
                 .collect(),
         )
     }
 
     fn view_of(&self, pid: ProcId, filter: &ScanFilter) -> Option<ProcView> {
-        let name = process_entries()
-            .and_then(|entries| entries.into_iter().find(|(id, _)| *id == pid))
-            .map(|(_, name)| name);
+        let name = process_snapshot()
+            .and_then(|entries| entries.into_iter().find(|entry| entry.pid == pid))
+            .map(|entry| entry.exe);
         self.view_with(pid, name, filter, &self.host())
     }
 
@@ -658,7 +721,8 @@ impl ProcessPlatform for Windows {
         };
         // The handle keeps the pid from being reused between this check and the kill.
         match handle.creation_time() {
-            Ok(Some(creation)) if creation.to_string() == tuple.start_time => {}
+            Ok(Some(creation)) if StartTime::FileTime(creation).to_string() == tuple.start_time => {
+            }
             Ok(_) => return SignalOutcome::IdentityMismatch,
             Err(_) => return SignalOutcome::IdentityUnknown,
         }

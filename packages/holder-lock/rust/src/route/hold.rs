@@ -459,46 +459,17 @@ mod win {
     use std::time::Duration;
 
     use fgos_process::facts::{self, StartTime, WaitHandle};
+    use fgos_process::platform::windows::process_snapshot;
     use fgos_process::ProcId;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
-    };
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-        TH32CS_SNAPPROCESS,
-    };
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
 
-    struct Owned(HANDLE);
-
-    impl Drop for Owned {
-        fn drop(&mut self) {
-            // SAFETY: a handle this struct opened and owns.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-
-    /// The parent's pid, from a Toolhelp snapshot.
+    /// The parent's pid, from the process snapshot.
     fn parent_pid() -> Option<u32> {
-        // SAFETY: a process snapshot and a sized entry.
-        unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return None;
-            }
-            let snap = Owned(snap);
-            let me = GetCurrentProcessId();
-            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut more = Process32FirstW(snap.0, &mut entry) != 0;
-            while more {
-                if entry.th32ProcessID == me {
-                    return Some(entry.th32ParentProcessID);
-                }
-                more = Process32NextW(snap.0, &mut entry) != 0;
-            }
-            None
-        }
+        let me = ProcId(std::process::id());
+        process_snapshot()?
+            .into_iter()
+            .find(|entry| entry.pid == me)
+            .map(|entry| entry.parent.0)
     }
 
     /// Mark this process's own standard handles non-inheritable, so nothing
