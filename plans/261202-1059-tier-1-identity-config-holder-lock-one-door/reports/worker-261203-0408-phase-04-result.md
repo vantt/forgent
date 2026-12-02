@@ -54,3 +54,10 @@ install the guard (adapter). The rule is gone from it.
 - `cargo test -p fgos-holder-lock`: 73 passed, 1 failed: only `status::tests::a_holder_that_is_not_a_fgos_process_is_a_problem_and_a_free_file_is_not` (the known environment failure).
 - `cargo test --locked -p fgos-node-addon`: ok (11 + 3 passed). `cargo fmt --all -- --check`: clean.
 - Node suite (197 tests: 178 pass, 18 skipped, 1 fail). The failure is `test/holder-lock/windows-facade.test.mjs` "the stale work-directory sweep removes old directories of dead owners only" (sweep returned 0, expected 1). It judges a dead pid's liveness, the same environment sensitivity as the Rust status test; it does not touch hot-guard. I did not rebuild the node addon, so the Node tests ran against the existing addon binary, not the new `hotExecRefusal` shape. The hot-lock-guard tests need a rebuilt addon to exercise it.
+
+## Fix round 2
+
+Reworded the stale `spawnWithLocks` and exec-guard text: holder-lock spec (lend paragraph; exec rule now in `hot_record.rs` via `hotExecRefusal`, categories via `hotErrorCategory`, `hot-guard.mjs` is the adapter), run-supervisor spec, event-store spec, and two Rust comments (comments only).
+
+Results: `cargo fmt --all -- --check` ok; `cargo check -p fgos-execution-engine -p fgos-run-supervisor` ok (one existing warning); `doc-health.test.mjs` 12/12 pass.
+`rg -n spawnWithLocks src test docs packages apps` still prints one line: `packages/git/contracts/mutation-census.v1.json:4871`, a census entry for a function that no longer exists. It is outside the write scope and left for a separate change.

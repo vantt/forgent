@@ -659,8 +659,8 @@ pub struct AttemptLocks {
     /// The caller holds the cwd lease (custody) and keeps it; the attempt never acquires one.
     pub cwd_lease_is_custody: bool,
     /// Under custody, the copy of the caller's lease that goes to the supervisor as descriptor 4, lent from the
-    /// caller's handle (`Handle::lend`), as Node's `spawnWithLocks([attempt, custody])` hands the custody
-    /// description over: the caller keeps holding it and its release only closes.
+    /// caller's handle (`Handle::lend`), as a lend of the custody
+    /// description: the caller keeps holding it and its release only closes.
     pub custody_copy: Option<fs::File>,
     /// Under custody, the lock file of the caller's lease, which the envelope names.
     pub custody_path: Option<PathBuf>,
