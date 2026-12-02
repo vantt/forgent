@@ -1,5 +1,7 @@
 # Phase 5: Integrate, set the cap, close the rows
 
+Parked: criterion 6 waits on the owner answer to q-lmtooxdrgl (fgos config set supervisor.maxLeads 2, run by the supervisor); criterion 7 waits on a green `fgos release check` of main, red only on /tmp/r storage (supervisor event eb4862ed4c68da0a); lifts: q-lmtooxdrgl and supervisor
+
 Capability: `code:test`. Wave 2, after phases 1-4.
 
 ## Inputs
