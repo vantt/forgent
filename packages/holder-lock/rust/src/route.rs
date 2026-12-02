@@ -618,6 +618,7 @@ mod quiesce {
     /// a hung share cannot hold the scan.
     struct CwdResolver {
         resolve: fn(&Path) -> std::io::Result<PathBuf>,
+        #[cfg_attr(not(windows), allow(dead_code))]
         wait: Duration,
         seen: HashMap<PathBuf, Option<PathBuf>>,
     }
@@ -637,18 +638,34 @@ mod quiesce {
             if let Some(known) = self.seen.get(cwd) {
                 return known.clone();
             }
+            let resolved = self.resolve_bounded(cwd);
+            self.seen.insert(cwd.to_path_buf(), resolved.clone());
+            resolved
+        }
+
+        /// Off Windows the resolver only returns the recorded path, so it runs
+        /// inline; on Windows canonicalizing can hang on a dead network share,
+        /// so it runs on a thread the wait bounds. A thread that cannot start
+        /// counts as unreadable.
+        #[cfg(not(windows))]
+        fn resolve_bounded(&self, cwd: &Path) -> Option<PathBuf> {
+            Some((self.resolve)(cwd).unwrap_or_else(|_| cwd.to_path_buf()))
+        }
+
+        #[cfg(windows)]
+        fn resolve_bounded(&self, cwd: &Path) -> Option<PathBuf> {
             let (tx, rx) = std::sync::mpsc::channel();
             let (resolve, owned) = (self.resolve, cwd.to_path_buf());
-            std::thread::spawn(move || {
-                let _ = tx.send(resolve(&owned));
-            });
-            let resolved = match rx.recv_timeout(self.wait) {
+            std::thread::Builder::new()
+                .spawn(move || {
+                    let _ = tx.send(resolve(&owned));
+                })
+                .ok()?;
+            match rx.recv_timeout(self.wait) {
                 Ok(Ok(path)) => Some(path),
                 Ok(Err(_)) => Some(cwd.to_path_buf()),
                 Err(_) => None,
-            };
-            self.seen.insert(cwd.to_path_buf(), resolved.clone());
-            resolved
+            }
         }
     }
 
@@ -917,7 +934,6 @@ mod quiesce {
             let recorded_cwd = view.cwd.clone();
             if recorded_cwd.is_some() && resolved_cwd.is_none() {
                 view.cwd = None;
-                view.unreadable.push("cwd".to_string());
             }
             let argv = view.cmdline.clone().unwrap_or_default();
             // A process belongs to the workspace whose directory it works in
@@ -1223,6 +1239,7 @@ mod quiesce {
             Ok(path.to_path_buf())
         }
 
+        #[cfg(windows)]
         fn hangs(_: &Path) -> std::io::Result<PathBuf> {
             std::thread::sleep(Duration::from_secs(30));
             Ok(PathBuf::new())
@@ -1238,6 +1255,7 @@ mod quiesce {
             assert_eq!(CANONICALIZATIONS.load(Ordering::SeqCst), 2);
         }
 
+        #[cfg(windows)]
         #[test]
         fn a_directory_that_does_not_resolve_in_time_is_unreadable_and_asked_no_more() {
             let mut cwds = CwdResolver::new(hangs, Duration::from_millis(50));

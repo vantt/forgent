@@ -926,15 +926,15 @@ mod tests {
         }
     }
 
-    /// A file nobody holds is "free" where the platform lists holders (Linux) and "unknown"
-    /// where it cannot (Windows); either way it is not "held".
-    fn assert_free_or_unlistable(status: &Value) {
-        let want: &[&str] = if cfg!(target_os = "linux") {
-            &["free"]
+    /// A parametric row's status for a file nobody holds: "unknown" exactly when that
+    /// instance's holders cannot be listed (holders is null), otherwise "free".
+    fn assert_free_or_unlistable(status: &Value, instance: &Value) {
+        let want = if instance["holders"].is_null() {
+            "unknown"
         } else {
-            &["free", "unknown"]
+            "free"
         };
-        assert!(want.contains(&status.as_str().unwrap()), "{status}");
+        assert_eq!(status, want, "{instance}");
     }
 
     fn keys(value: &Value) -> Vec<&str> {
@@ -988,20 +988,13 @@ mod tests {
             keys(&report["mainCheckout"]),
             ["outcome", "holders", "path", "guarantee"]
         );
-        assert_eq!(
-            keys(&report["locks"][0]),
-            [
-                "name",
-                "kind",
-                "scope",
-                "rank",
-                "path",
-                "status",
-                "holders",
-                "via",
-                "guarantee"
-            ]
-        );
+        // A fixed row prints "holdersNote" right after "holders" exactly when holders cannot be listed.
+        let mut fixed_keys = vec!["name", "kind", "scope", "rank", "path", "status", "holders"];
+        if report["locks"][0]["holders"].is_null() {
+            fixed_keys.push("holdersNote");
+        }
+        fixed_keys.extend(["via", "guarantee"]);
+        assert_eq!(keys(&report["locks"][0]), fixed_keys);
         assert_eq!(
             keys(&report["locks"][1]),
             [
@@ -1016,7 +1009,7 @@ mod tests {
                 "instances"
             ]
         );
-        assert_free_or_unlistable(&report["mainCheckout"]["outcome"]);
+        assert_eq!(report["mainCheckout"]["outcome"], "free");
     }
 
     #[cfg(target_os = "linux")]
@@ -1065,7 +1058,10 @@ mod tests {
             "an empty placeholder and other names match nothing: {paths:?}"
         );
         assert!(paths[0].ends_with("merge-slot--main.lock"));
-        assert_free_or_unlistable(&report["locks"][0]["status"]);
+        assert_free_or_unlistable(
+            &report["locks"][0]["status"],
+            &report["locks"][0]["instances"][0],
+        );
         #[cfg(target_os = "linux")]
         {
             let _held = hold(&fx.locks().join("merge-slot--main.lock"));

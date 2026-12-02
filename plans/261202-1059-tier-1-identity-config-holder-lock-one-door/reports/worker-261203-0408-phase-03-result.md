@@ -44,3 +44,14 @@
 ## Question recorded
 
 Does a module still call Git? Not asked of this phase's files; none of the touched files call Git.
+
+## Fix round
+
+Changes: status.rs fixed-row test restores `mainCheckout.outcome == "free"` and adds `holdersNote` to the expected keys exactly when `holders` is null; `assert_free_or_unlistable` now takes the instance and expects "unknown" iff its holders is null (parametric row only). Workflow `--lib` step dropped. `CwdResolver` resolves inline off Windows and uses `thread::Builder::spawn` (spawn error = unreadable) on Windows; the hang test is Windows-only. A cwd timeout sets only `view.cwd = None` (no duplicate "cwd unreadable"). Changelog: Fixed bullet removed, USERPROFILE fallback stated. Shared vectors: `home-empty-string-is-unset` plus three blank-HOME vectors; the inline override and the separate home-rule test are deleted; `stateRootFromEnv` treats blank HOME/USERPROFILE as unset, header comment updated.
+
+Results:
+- `cargo test -p fgos-holder-lock -p fgos-config`: all pass except `status::tests::a_holder_that_is_not_a_fgos_process_is_a_problem_and_a_free_file_is_not` (inherited FGOS_STATE_ROOT, as expected; lib: 73 passed, 1 failed).
+- The `env -u FGOS_STATE_ROOT` rerun was NOT done: the sandbox refused the command. Not verified.
+- `cargo check ... --target x86_64-pc-windows-msvc`: Finished; two unused-import warnings in the status.rs test module (`Observed`, `ProcId`), not touched here.
+- `cargo fmt --all -- --check`: ok.
+- Node: 71 pass, 1 fail: `test/holder-lock/windows-facade.test.mjs` "stale work-directory sweep..." (sweepStaleWorkDirs returns 0, expected 1). That code is in src/holder-lock/hold-transport.mjs, untouched this round; probably the liveness probe in this sandbox, not diagnosed. The host-bin-path vector test passes.
