@@ -51,7 +51,7 @@ The target documentation system separates these concerns into clearer anchors:
 
 ## 3. Current Shape
 
-This section answers one question: from which angles can the same system be looked at? fgOS is ranked four ways, called layerings, and every layering ranks the same set of components. A layering is one point of view with its own language; the views can overlap, and reading one component through all four shows its role and whether it is organized sensibly (a component that needs many exceptions, or spans many values of one layering, is doing several jobs).
+This section answers one question: from which angles can the same system be looked at? fgOS is ranked four ways, called layerings, and each layering applies to a different unit. The `stack` layering ranks components: its values are capability tiers, declared on the component row and overridden by path exceptions. The `hexagon` and `domain-scope` layerings classify code paths inside or across components: `hexagon` gives a path its ports-and-adapters role, defaulted from the owning component and overridden by path exceptions, and `domain-scope` separates paths under `domains/<name>/` from the shared core. The `orchestration-ring` layering ranks the scope at which a decision is made: it gives each component the orchestration role that scope belongs to, declared rather than derived from its tier. A layering is one point of view with its own language; the views can overlap, and reading one component through all four shows its role and whether it is organized sensibly (a component that needs many exceptions, or spans many values of one layering, is doing several jobs).
 
 Read each section below in order: the heading is the question the layering answers, then its meaning, a diagram of the value order, each value with a few example components, how it differs from the others, and its rules. Detailed component authority is in `component-boundary.md`, and the component specs hold the detail behind each row.
 
@@ -100,7 +100,7 @@ flowchart TD
 
 Distinct from: stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components.
 
-Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port.
+Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port, unless another rule of the same layering forbids the dependency.
 
 Rule `port-wiring`: Code that is not infra does not import infra and calls it through a port declared on its own side; infra imports only the port it implements; entry is the only place that wires a port to an adapter.
 
@@ -172,7 +172,7 @@ flowchart TD
 
 Distinct from: hexagon ranks inner core vs outer adapter role; stack ranks bottom-up capability dependency tiers between components. orchestration-ring ranks orchestration decision scope.
 
-Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port.
+Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port, unless another rule of the same layering forbids the dependency.
 
 ### At what scope is an orchestration decision made?
 
@@ -219,7 +219,7 @@ flowchart TD
 
 Distinct from: stack ranks capability build dependencies; orchestration-ring ranks orchestration decision scope and cannot be derived from stack.
 
-Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port.
+Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port, unless another rule of the same layering forbids the dependency.
 
 ### Is the code shared across fgOS, or private to one business domain?
 
@@ -242,7 +242,7 @@ flowchart TD
 
 Distinct from: hexagon.domain is the rule core inside a component; domain-scope separates shared core from isolated business domains.
 
-Rule `isolation`: Files of values at the same level never touch each other.
+Rule `isolation`: Code of the first value is shared and never depends on code of another value; code of two different other values never touches; code of any other value may depend on the shared first value.
 <!-- /generated:component-authority:architecture-map-layerings -->
 
 ## 4. Change Rule

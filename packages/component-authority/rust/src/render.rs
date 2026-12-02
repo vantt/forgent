@@ -396,8 +396,8 @@ fn architecture_map_contracts_body(model: &Model) -> String {
 /// One sentence per rule kind, fixed in code: the model picks kinds, nothing interprets free-form rules.
 fn rule_sentence(kind: &str) -> &'static str {
     match kind {
-        "order-downward" => "A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port.",
-        "isolation" => "Files of values at the same level never touch each other.",
+        "order-downward" => "A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port, unless another rule of the same layering forbids the dependency.",
+        "isolation" => "Code of the first value is shared and never depends on code of another value; code of two different other values never touches; code of any other value may depend on the shared first value.",
         "port-wiring" => "Code that is not infra does not import infra and calls it through a port declared on its own side; infra imports only the port it implements; entry is the only place that wires a port to an adapter.",
         _ => "",
     }
@@ -913,8 +913,11 @@ mod tests {
     values:
       - name: kernel
         meaning: pure core
+      - name: infra
+        meaning: external adapters
     rules:
       - order-downward
+      - port-wiring
     source: declared
   - id: stack
     aliases: []
@@ -926,6 +929,8 @@ mod tests {
     values:
       - name: T0-native
         meaning: leaf
+      - name: T9-surface
+        meaning: surface
     rules:
       - order-downward
     source: declared
@@ -942,6 +947,21 @@ mod tests {
     rules:
       - order-downward
     source: declared
+  - id: domain-scope
+    aliases: []
+    questions:
+      - Is the code shared or domain-private?
+    meaning: Shared core versus one business domain.
+    granularity: file path
+    distinctFrom: stack
+    values:
+      - name: core
+        meaning: shared platform code
+      - name: domain
+        meaning: code private to one domain
+    rules:
+      - isolation
+    source: fromPaths
 domains: []
 coverage:
   roots:
@@ -1341,6 +1361,23 @@ coverage:
         assert!(body.contains("Distinct from: stack"), "{body}");
         assert!(
             body.contains("Rule `order-downward`: A file depends only"),
+            "{body}"
+        );
+        // Each rule kind the model selects renders as its whole sentence, never a summary.
+        assert!(
+            body.contains(
+                "Rule `port-wiring`: Code that is not infra does not import infra and calls it \
+                 through a port declared on its own side; infra imports only the port it \
+                 implements; entry is the only place that wires a port to an adapter."
+            ),
+            "{body}"
+        );
+        assert!(
+            body.contains(
+                "Rule `isolation`: Code of the first value is shared and never depends on code \
+                 of another value; code of two different other values never touches; code of any \
+                 other value may depend on the shared first value."
+            ),
             "{body}"
         );
         let _ = fs::remove_dir_all(&root);
