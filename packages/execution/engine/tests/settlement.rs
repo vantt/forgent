@@ -367,7 +367,11 @@ fn an_unclaimed_provider_stop_beats_an_inferred_pass_on_exit_zero() {
     let claim = json!({"status": "done"});
     let claimed = classify(Some(&claim));
     assert_eq!(
-        (claimed.exec_status, claimed.confidence_level, claimed.verdict),
+        (
+            claimed.exec_status,
+            claimed.confidence_level,
+            claimed.verdict
+        ),
         ("completed", "verified", "pass")
     );
     assert_eq!(claimed.failure, None);

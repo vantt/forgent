@@ -1522,7 +1522,9 @@ mod run_loop {
         ) -> Result<BoundSeat, RunUnitError> {
             let binding = match &self.bind_fn {
                 Some(f) => f(ask, walk),
-                None => json!({ "executor": format!("exec-{}", ask["seat"].as_str().unwrap()), "invocation": "cli", "transport": "process" }),
+                None => {
+                    json!({ "executor": format!("exec-{}", ask["seat"].as_str().unwrap()), "invocation": "cli", "transport": "process" })
+                }
             };
             Ok(BoundSeat {
                 binding,
@@ -2141,8 +2143,8 @@ mod run_loop {
     ) -> Value {
         use fgos_execution_engine::settlement::{AccountsFaultSink, FrictionSink, GitDoor};
         use fgos_execution_engine::steps::{
-            settle_attempt, AttemptHomeFinalizer, FinalizedHome, HomeState, PaneScreen,
-            StepError, StepOutcome, StepPorts,
+            settle_attempt, AttemptHomeFinalizer, FinalizedHome, HomeState, PaneScreen, StepError,
+            StepOutcome, StepPorts,
         };
         use fgos_run_supervisor::controller::lease::{
             acquire_run_control, build_run_control_holder, AcquireOptions, AcquireOutcome,
@@ -2380,7 +2382,10 @@ mod run_loop {
         assert_eq!(git(&repo.tree, &["status", "--porcelain"]), "?? b.txt");
         assert!(result["results"][0].get("commit").is_none(), "{result:#}");
         let attempt_rr = &result["results"][0]["runResult"];
-        assert_eq!(attempt_rr["classification"]["execution"]["status"], "failed");
+        assert_eq!(
+            attempt_rr["classification"]["execution"]["status"],
+            "failed"
+        );
         assert_eq!(
             attempt_rr["classification"]["assessment"]["verdict"],
             "not-applicable"
@@ -2473,12 +2478,12 @@ mod run_loop {
         let dispatched = host.dispatched.lock().unwrap().clone();
         assert_eq!(dispatched.len(), 2, "{dispatched:?}");
         assert!(dispatched[0].ends_with("/producer/1"), "{dispatched:?}");
-        assert!(
-            dispatched[1].ends_with("/producer/1-fb1"),
-            "{dispatched:?}"
-        );
+        assert!(dispatched[1].ends_with("/producer/1-fb1"), "{dispatched:?}");
         let record = record_of(&repo, &result);
-        assert_eq!(record["bindings"]["producer/1"][0]["outcome"], "provider-limit");
+        assert_eq!(
+            record["bindings"]["producer/1"][0]["outcome"],
+            "provider-limit"
+        );
         assert_eq!(record["bindings"]["producer/1"][1]["outcome"], "pass");
         assert_eq!(
             record["bindings"]["producer/1"][1]["binding"]["executor"],
