@@ -87,7 +87,9 @@ pub enum ConventionError {
     InvalidKind(String),
     #[error("invalid-type: report type is empty or malformed")]
     InvalidType,
-    #[error("invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)")]
+    #[error(
+        "invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)"
+    )]
     InvalidSlug,
     #[error("missing-id: a {kind} slug needs its id; pass the id as --type (for example {example}) or start the slug with it (for example {example}-my-topic)")]
     MissingId {
@@ -209,7 +211,18 @@ fn parse_id_and_slug<'a>(
             return Ok((&input.slug[..13], &input.slug[14..]));
         }
     }
-    if normalize_slug(input.slug).is_none() {
+    let id_only = |id_len: usize, is_valid: fn(&str) -> bool| {
+        let slug = input.slug;
+        slug.len() >= id_len
+            && slug.is_char_boundary(id_len)
+            && is_valid(&slug[..id_len])
+            && matches!(&slug[id_len..], "" | "-")
+    };
+    let slug_is_only_an_id = match kind {
+        "discussion" => id_only(13, is_valid_discussion_id),
+        _ => id_only(12, is_valid_backlog_id),
+    };
+    if slug_is_only_an_id || normalize_slug(input.slug).is_none() {
         return Err(ConventionError::InvalidSlug);
     }
     let (kind, example) = match kind {
