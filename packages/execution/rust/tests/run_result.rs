@@ -527,7 +527,6 @@ fn classify_dirt(
     dirty: &[&str],
     before: &[(&str, &str)],
     now: &[(&str, &str)],
-    run_passed: bool,
 ) -> Vec<PreExistingDirt> {
     let dirty: Vec<String> = dirty.iter().map(|p| (*p).to_string()).collect();
     let scope = vec!["src/**".to_string()];
@@ -536,7 +535,6 @@ fn classify_dirt(
         &dirt_hashes(before),
         &dirt_hashes(now),
         Some(&scope),
-        run_passed,
     )
     .unwrap()
 }
@@ -547,7 +545,6 @@ fn a_file_dirty_before_a_passing_run_is_committed_inside_writes_and_named_and_le
         &["src/a.rs", "docs/b.md"],
         &[("src/a.rs", "h1"), ("docs/b.md", "h2")],
         &[("src/a.rs", "h1x"), ("docs/b.md", "h2")],
-        true,
     );
     assert_eq!(got[0].disposition, DirtDisposition::Commit);
     assert_eq!(got[0].before_hash.as_deref(), Some("h1"));
@@ -555,25 +552,9 @@ fn a_file_dirty_before_a_passing_run_is_committed_inside_writes_and_named_and_le
 }
 
 #[test]
-fn a_failing_run_commits_no_pre_existing_dirt() {
-    let got = classify_dirt(
-        &["src/a.rs"],
-        &[("src/a.rs", "h1")],
-        &[("src/a.rs", "h1")],
-        false,
-    );
-    assert_eq!(got[0].disposition, DirtDisposition::Held);
-}
-
-#[test]
 fn pre_existing_dirt_the_run_cannot_judge_is_refused_by_name_never_inconclusive() {
-    let unrecorded = classify_dirt(&["src/a.rs"], &[], &[("src/a.rs", "h1")], true);
-    let vanished = classify_dirt(
-        &["src/a.rs"],
-        &[("src/a.rs", "h1")],
-        &[("src/a.rs", "")],
-        true,
-    );
+    let unrecorded = classify_dirt(&["src/a.rs"], &[], &[("src/a.rs", "h1")]);
+    let vanished = classify_dirt(&["src/a.rs"], &[("src/a.rs", "h1")], &[("src/a.rs", "")]);
     assert_eq!(
         unrecorded[0].disposition,
         DirtDisposition::Refused("pre-existing-dirt-unrecorded".into())

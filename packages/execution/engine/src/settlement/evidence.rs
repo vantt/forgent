@@ -250,6 +250,14 @@ pub fn classify_evidence_to_outcome_facts(input: &EvidenceInput<'_>) -> Evidence
 
     let has_external = !input.changed_files.is_empty() || !input.edited_sync_conflicts.is_empty();
 
+    // A worker that says it is blocked stays blocked when the only fault is dirt settlement cannot judge.
+    if claim_status == Some("blocked")
+        && input
+            .attribution_refusal_code
+            .is_none_or(|c| c.starts_with("pre-existing-dirt-"))
+    {
+        return facts("completed", "reported", "blocked", None, allow());
+    }
     if let Some(code) = input.attribution_refusal_code {
         return facts(
             "failed",
@@ -258,9 +266,6 @@ pub fn classify_evidence_to_outcome_facts(input: &EvidenceInput<'_>) -> Evidence
             failure("policy", code),
             Some(json!({"disposition": "refuse", "code": code})),
         );
-    }
-    if claim_status == Some("blocked") {
-        return facts("completed", "reported", "blocked", None, allow());
     }
     if input.agent_claim.is_some() && claim_status == Some("done") {
         let verdict = if claim_verdict == Some("findings") {

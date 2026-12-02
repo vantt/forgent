@@ -804,6 +804,80 @@ mod git_backed {
             .unwrap());
     }
 
+    fn pinned_commit(
+        f: &Fixture,
+        baseline: &fgos_git::CommitBaseline,
+        pin: &(String, String),
+        id: &str,
+    ) -> Result<fgos_git::CommitResult, fgos_git::OperationError> {
+        let held = vec![fgos_holder_lock::BorrowedHandle::new(f.lease.as_ref().unwrap()).unwrap()];
+        f.driver.scoped_commit_pinned(
+            &f.repo,
+            held,
+            &baseline.released(std::slice::from_ref(pin)),
+            &fgos_git::CommitRequest {
+                writes: scope(&["b.txt"]),
+                message: "feat(x): finish b".into(),
+            },
+            "fixture",
+            id,
+            &fgos_git::wal::OsFileSystem,
+            std::slice::from_ref(pin),
+        )
+    }
+
+    fn sha(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(bytes))
+    }
+
+    #[test]
+    fn a_write_between_release_and_staging_is_refused_before_any_commit_is_written() {
+        let f = Fixture::new();
+        fs::write(f.tree.join("b.txt"), "inherited\n").unwrap();
+        let baseline = clear(&f, &scope(&["b.txt"]));
+        assert_eq!(baseline.dirty.len(), 1, "b.txt was dirty before the run");
+        let head = git(&f.tree, &["rev-parse", "HEAD"]);
+        // Settlement judged "judged\n"; the file holds other bytes by the time the commit stages it.
+        fs::write(f.tree.join("b.txt"), "written after settle\n").unwrap();
+        let pin = ("b.txt".to_string(), sha(b"judged\n"));
+        let error = pinned_commit(&f, &baseline, &pin, "op-pin-1").unwrap_err();
+        assert_eq!(error.cause, "pre-existing-dirt-changed-after-settle");
+        assert_eq!(git(&f.tree, &["rev-parse", "HEAD"]), head, "no commit");
+        assert_eq!(git(&f.tree, &["diff", "--cached", "--name-only"]), "");
+        assert_eq!(
+            fs::read_to_string(f.tree.join("b.txt")).unwrap(),
+            "written after settle\n",
+            "the file is left as it was"
+        );
+    }
+
+    #[test]
+    fn a_pinned_file_that_still_holds_the_judged_bytes_is_committed() {
+        let f = Fixture::new();
+        fs::write(f.tree.join("b.txt"), "inherited\n").unwrap();
+        let baseline = clear(&f, &scope(&["b.txt"]));
+        fs::write(f.tree.join("b.txt"), "judged\n").unwrap();
+        let pin = ("b.txt".to_string(), sha(b"judged\n"));
+        let done = pinned_commit(&f, &baseline, &pin, "op-pin-2").unwrap();
+        assert_eq!(done.files, vec!["b.txt".to_string()]);
+        assert_eq!(git(&f.tree, &["show", "HEAD:b.txt"]), "judged");
+    }
+
+    #[test]
+    fn a_resumed_commit_already_applied_is_recovered_without_reading_the_pin() {
+        let f = Fixture::new();
+        fs::write(f.tree.join("b.txt"), "inherited\n").unwrap();
+        let baseline = clear(&f, &scope(&["b.txt"]));
+        fs::write(f.tree.join("b.txt"), "judged\n").unwrap();
+        let pin = ("b.txt".to_string(), sha(b"judged\n"));
+        let first = pinned_commit(&f, &baseline, &pin, "op-pin-3").unwrap();
+        // The file moves on after the commit landed; replaying the same operation must still answer the commit.
+        fs::write(f.tree.join("b.txt"), "edited later\n").unwrap();
+        let again = pinned_commit(&f, &baseline, &pin, "op-pin-3").unwrap();
+        assert_eq!(again.oid, first.oid);
+    }
+
     #[test]
     fn a_round_that_changed_nothing_in_scope_is_no_changes() {
         let f = Fixture::new();
@@ -1700,7 +1774,8 @@ mod run_loop {
         let after =
             fgos_execution_engine::settlement::evidence::current_content_hash(&tree, "b.txt")
                 .unwrap();
-        let mut result = passed(&["b.txt"]);
+        // Settlement lists an inherited file only under `preExistingDirt`, never in `changedFiles`.
+        let mut result = passed(&[]);
         result["evidence"]["preExistingDirt"] = json!([{
             "path": "b.txt",
             "afterHash": after,

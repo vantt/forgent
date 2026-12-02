@@ -245,7 +245,8 @@ pub struct PolicyInput<'a> {
 pub enum DirtDisposition {
     /// Inside the unit's `writes`, the run passed and the content is judgeable: commit what is on disk at settle.
     Commit,
-    /// Inside the unit's `writes`, but the run did not pass: commit nothing.
+    /// Inside the unit's `writes`, but the round did not pass or was refused by name: commit nothing. Settlement
+    /// sets it once the outcome is known; the classification never does.
     Held,
     /// Outside the unit's `writes`: stays uncommitted, and is named.
     OutsideWrites,
@@ -267,12 +268,14 @@ pub struct PreExistingDirt {
 
 pub const PRE_EXISTING_DIRT_UNRECORDED: &str = "pre-existing-dirt-unrecorded";
 pub const PRE_EXISTING_DIRT_VANISHED: &str = "pre-existing-dirt-vanished";
+/// An inherited file that is a symbolic link: its settle hash and the commit's pin read different things.
+pub const PRE_EXISTING_DIRT_SYMLINK: &str = "pre-existing-dirt-symlink";
 
 /// Decide each pre-launch dirty file.
 ///
 /// `before` maps a dirty path to its pre-launch hash (`""` for a file absent then); a path with no entry was never
-/// recorded. `at_settle` maps a path to its hash now (`""` for absent). A file inside `write_scope` of a passing run
-/// is committed as it is at settle. One whose before state was never recorded, or that existed before and is gone
+/// recorded. `at_settle` maps a path to its hash now (`""` for absent). A file inside `write_scope` is committed
+/// as it is at settle; the caller holds it back when the round's outcome is not a pass. One whose before state was never recorded, or that existed before and is gone
 /// now, cannot be judged and is refused by name rather than judged inconclusive. A file outside the scope is left
 /// and named.
 pub fn classify_pre_existing_dirt(
@@ -280,15 +283,12 @@ pub fn classify_pre_existing_dirt(
     before: &BTreeMap<String, String>,
     at_settle: &BTreeMap<String, String>,
     write_scope: Option<&[String]>,
-    run_passed: bool,
 ) -> Result<Vec<PreExistingDirt>, ScopeError> {
     let mut out = Vec::new();
     for path in dirty_before {
         let before_hash = before.get(path).filter(|h| !h.is_empty()).cloned();
         let disposition = if !covered(path, write_scope)? {
             DirtDisposition::OutsideWrites
-        } else if !run_passed {
-            DirtDisposition::Held
         } else if !before.contains_key(path) {
             DirtDisposition::Refused(PRE_EXISTING_DIRT_UNRECORDED.to_string())
         } else if before_hash.is_some() && at_settle.get(path).is_none_or(|h| h.is_empty()) {

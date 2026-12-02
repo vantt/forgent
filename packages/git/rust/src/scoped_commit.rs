@@ -64,21 +64,27 @@ impl CommitBaseline {
     }
     /// The baseline with the settled files let through to the commit. A baseline-dirty path is never committed;
     /// `pinned` names the inherited files the caller's judgment accepted as the run's work, each with the sha256 of
-    /// the bytes it judged (`""` for a file judged absent). A file whose bytes are not those now has changed since
-    /// the judgment and refuses the commit by name; no other baseline-dirty path is released. The released baseline
-    /// is what the intent digest binds, so a replay must pin the same files.
-    pub fn releasing(&self, repo: &RepoHandle, pinned: &[(String, String)]) -> Result<Self> {
+    /// the bytes it judged (`""` for a file judged absent). No other baseline-dirty path is released. The released
+    /// baseline is what the intent digest binds, so a replay must pin the same files. Releasing reads no file: the
+    /// pin is enforced by [`Self::check_pinned`] ahead of a fresh commit and, authoritatively, on the staged blob
+    /// by `scoped_commit_pinned`.
+    pub fn released(&self, pinned: &[(String, String)]) -> Self {
+        let mut released = self.clone();
+        released
+            .dirty
+            .retain(|(p, _)| !pinned.iter().any(|(q, _)| q == p));
+        released
+    }
+    /// Refuses `pre-existing-dirt-changed-after-settle` when a pinned file's bytes are not the ones judged. A
+    /// symbolic link never matches a pin (settlement refuses it by name before it is pinned).
+    pub fn check_pinned(repo: &RepoHandle, pinned: &[(String, String)]) -> Result<()> {
         let root = root(repo)?;
         for (path, sha256) in pinned {
             if !is_pinned_content(root, path, sha256)? {
                 return Err(failure("pre-existing-dirt-changed-after-settle"));
             }
         }
-        let mut released = self.clone();
-        released
-            .dirty
-            .retain(|(p, _)| !pinned.iter().any(|(q, _)| q == p));
-        Ok(released)
+        Ok(())
     }
 }
 impl CommitRequest {
@@ -1042,10 +1048,11 @@ impl GitDriver {
         scope: &LockScope<'_>,
         head: &str,
         selected: &[String],
+        pinned: &[(String, String)],
     ) -> Result<(String, Vec<RawEntry>)> {
         // Each round removes at least one corrupt file; a tree chain is shallow.
         for _ in 0..MAX_HEAL_ROUNDS {
-            let corrupt = match self.stage_selected(repo, scope, head, selected) {
+            let corrupt = match self.stage_selected(repo, scope, head, selected, pinned) {
                 Ok((tree, staged)) => {
                     let ids = staged_object_ids(repo, &tree, &staged)?;
                     let corrupt = crate::objects::corrupt_loose_objects(repo.common_dir(), &ids)
@@ -1080,6 +1087,7 @@ impl GitDriver {
         scope: &LockScope<'_>,
         head: &str,
         selected: &[String],
+        pinned: &[(String, String)],
     ) -> Result<(String, Vec<RawEntry>)> {
         self.stage_paths(
             repo,
@@ -1087,6 +1095,17 @@ impl GitDriver {
             &["-c", "core.fsync=loose-object", "add", "-A"],
             selected,
         )?;
+        // The file may have changed between the pin check and `add`: what is staged is what the commit names.
+        for (path, sha256) in pinned {
+            if self
+                .staged_blob_sha256(repo, scope, path)?
+                .as_deref()
+                .unwrap_or("")
+                != sha256
+            {
+                return Err(failure("pre-existing-dirt-changed-after-settle"));
+            }
+        }
         let tree = self.checkout_text(
             repo,
             scope,
@@ -1116,6 +1135,45 @@ impl GitDriver {
             return Err(failure("staged-set-mismatch"));
         }
         Ok((tree, staged))
+    }
+    /// The sha256 of the blob the index holds for `path`; `None` when the index has no entry, and a mismatching
+    /// marker for anything that is not a regular file (a link or a gitlink), which no pin matches.
+    fn staged_blob_sha256(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        path: &str,
+    ) -> Result<Option<String>> {
+        use sha2::{Digest, Sha256};
+        let listing = self.checkout_bytes(
+            repo,
+            scope,
+            &[
+                "--literal-pathspecs",
+                "ls-files",
+                "--stage",
+                "-z",
+                "--",
+                path,
+            ],
+        )?;
+        let text = std::str::from_utf8(&listing).map_err(failure)?;
+        let Some(entry) = text.split('\0').find(|e| !e.is_empty()) else {
+            return Ok(None);
+        };
+        let mut fields = entry.split(['\t', ' ']);
+        let (mode, oid) = (fields.next().unwrap_or(""), fields.next().unwrap_or(""));
+        if mode != "100644" && mode != "100755" {
+            return Ok(Some(format!("not-a-regular-file:{mode}")));
+        }
+        // Read back through the path's filters, so a repository that normalises line endings on `add` still shows
+        // the bytes the file held.
+        let blob = self.checkout_bytes(
+            repo,
+            scope,
+            &["cat-file", "--filters", &format!("--path={path}"), oid],
+        )?;
+        Ok(Some(format!("{:x}", Sha256::digest(&blob))))
     }
     /// Removes the corrupt loose files and drops the selected paths from the
     /// index (which also drops the cached trees above them), so the next
@@ -1366,10 +1424,29 @@ impl GitDriver {
         id: &str,
         filesystem: &dyn wal::FileSystem,
     ) -> Result<CommitResult> {
+        self.scoped_commit_pinned(repo, held, baseline, request, writer, id, filesystem, &[])
+    }
+    /// [`Self::scoped_commit`] for a baseline released with [`CommitBaseline::released`]: each pinned file's staged
+    /// blob must hash to its pin, or the commit is refused `pre-existing-dirt-changed-after-settle` before it is
+    /// written. A commit already applied is recovered without reading any pin.
+    #[allow(clippy::too_many_arguments)]
+    pub fn scoped_commit_pinned(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        baseline: &CommitBaseline,
+        request: &CommitRequest,
+        writer: &str,
+        id: &str,
+        filesystem: &dyn wal::FileSystem,
+        pinned: &[(String, String)],
+    ) -> Result<CommitResult> {
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
         let scope = scope(repo, held)?;
-        self.commit_scoped(repo, &scope, baseline, request, writer, id, filesystem)
+        self.commit_scoped(
+            repo, &scope, baseline, request, writer, id, filesystem, pinned,
+        )
     }
     #[allow(clippy::too_many_arguments)]
     fn commit_scoped(
@@ -1381,6 +1458,7 @@ impl GitDriver {
         writer: &str,
         id: &str,
         filesystem: &dyn wal::FileSystem,
+        pinned: &[(String, String)],
     ) -> Result<CommitResult> {
         if request.message.is_empty()
             || request.message.contains('\0')
@@ -1618,7 +1696,8 @@ impl GitDriver {
             .collect::<Result<BTreeMap<_, _>>>()?;
         let mut recorded_terminal = None;
         let mut prepared = (|| {
-            let (tree, staged) = self.stage_healed(repo, scope, &baseline.head, &selected)?;
+            let (tree, staged) =
+                self.stage_healed(repo, scope, &baseline.head, &selected, pinned)?;
             // The fsync above covers what Git wrote now. An object that already
             // existed (freshened, not rewritten) and the directory entries are
             // made durable here, before `git commit` can move the branch to name

@@ -286,19 +286,20 @@ impl<'a> UnitGit<'a> {
         pinned: &[(String, String)],
         on_prepared: &mut dyn FnMut(&PreparedCommit) -> Result<(), String>,
     ) -> Value {
+        // A resumed commit may already be applied; recovery comes first and reads no pin, so only a fresh commit
+        // is checked here. The staged blob is checked again inside the commit.
+        if !pinned.is_empty() && args.resume.is_none() {
+            if let Err(error) = CommitBaseline::check_pinned(self.repo, pinned) {
+                let mut out = json!({ "outOfScope": [], "preExistingInScope": args.exclude_paths })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                out.extend(refusal(&error));
+                return Value::Object(out);
+            }
+        }
         let released = match (pinned.is_empty(), args.baseline) {
-            (false, Some(baseline)) => match baseline.releasing(self.repo, pinned) {
-                Ok(released) => Some(released),
-                Err(error) => {
-                    let mut out =
-                        json!({ "outOfScope": [], "preExistingInScope": args.exclude_paths })
-                            .as_object()
-                            .cloned()
-                            .unwrap_or_default();
-                    out.extend(refusal(&error));
-                    return Value::Object(out);
-                }
-            },
+            (false, Some(baseline)) => Some(baseline.released(pinned)),
             _ => None,
         };
         let args = &CommitArgs {
@@ -312,7 +313,7 @@ impl<'a> UnitGit<'a> {
         ) {
             object.insert("needsWrites".into(), needs.clone());
         }
-        match self.commit_inner(args, &mut base, on_prepared) {
+        match self.commit_inner(args, pinned, &mut base, on_prepared) {
             Ok(value) => value,
             Err(error) => {
                 let mut out = base.as_object().cloned().unwrap_or_default();
@@ -325,6 +326,7 @@ impl<'a> UnitGit<'a> {
     fn commit_inner(
         &self,
         args: &CommitArgs<'_>,
+        pinned: &[(String, String)],
         base: &mut Value,
         on_prepared: &mut dyn FnMut(&PreparedCommit) -> Result<(), String>,
     ) -> Result<Value, OperationError> {
@@ -455,7 +457,7 @@ impl<'a> UnitGit<'a> {
         }
         let result = match recovered {
             Some(r) => r,
-            None => self.driver.scoped_commit(
+            None => self.driver.scoped_commit_pinned(
                 self.repo,
                 self.held()?,
                 baseline,
@@ -463,6 +465,7 @@ impl<'a> UnitGit<'a> {
                 self.writer,
                 &operation_id,
                 &fs,
+                pinned,
             )?,
         };
         let mut extra = Map::new();

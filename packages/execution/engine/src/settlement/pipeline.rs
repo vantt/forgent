@@ -16,7 +16,7 @@ use crate::accounts::fault::{classify_fault, FaultInput};
 use crate::accounts::host::Host;
 use crate::accounts::{SystemHost, LEASE_CONFLICT_REASON};
 use crate::confinement::request::seat_session_dir;
-use crate::run_result::attribution::{DirtDisposition, PreExistingDirt};
+use crate::run_result::attribution::{DirtDisposition, PreExistingDirt, PRE_EXISTING_DIRT_SYMLINK};
 use crate::run_result::vocabulary::LEASE_CONFLICT_FAILURE_CODE;
 use crate::run_result::{normalize_run_result_v3, read_settled_result};
 use crate::transport::visibility_session::{iso_now, mark_run_settled};
@@ -714,7 +714,9 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         input.dirty_before_snapshots,
         settlement_cwd,
         declared_coverage,
-        changed.changed_files.is_empty(),
+        // Inherited files are the whole of the round's work only for a run that claimed work; a run with no claim
+        // has nothing to judge, and a path it lost stays the lost-path warning.
+        changed.changed_files.is_empty() && artifacts.agent_claim.is_some(),
     )?;
     let (mut policy, mut facts) = judge(&pre_existing_dirt)?;
     let refused_by_name = facts
@@ -724,12 +726,16 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         && pre_existing_dirt
             .iter()
             .any(|d| matches!(d.disposition, DirtDisposition::Refused(_)));
-    if facts.verdict != "pass" && !refused_by_name {
+    if facts.verdict != "pass" {
+        // A round that did not pass commits nothing inherited: a refusal by name keeps its own file refused and
+        // every other file is held.
         for d in &mut pre_existing_dirt {
-            if matches!(
-                d.disposition,
-                DirtDisposition::Commit | DirtDisposition::Refused(_)
-            ) {
+            let hold = match d.disposition {
+                DirtDisposition::Commit => true,
+                DirtDisposition::Refused(_) => !refused_by_name,
+                _ => false,
+            };
+            if hold {
                 d.disposition = DirtDisposition::Held;
             }
         }
@@ -992,18 +998,6 @@ fn pre_existing_dirt_of(
         None if inherited_is_only_work => &no_snapshots,
         None => return Ok(Vec::new()),
     };
-    // Without snapshots only a file still on disk is work a commit could take; one that is gone is a lost path.
-    let present: Vec<String>;
-    let dirty_before = if snapshots.is_none() {
-        present = dirty_before
-            .iter()
-            .filter(|rel| current_content_hash(cwd, rel).is_some())
-            .cloned()
-            .collect();
-        &present[..]
-    } else {
-        dirty_before
-    };
     // `""` reads as absent, the convention the attribution maps share.
     let before: BTreeMap<String, String> = snaps
         .iter()
@@ -1018,13 +1012,23 @@ fn pre_existing_dirt_of(
             )
         })
         .collect();
-    // Judged as a passing run would be; the caller holds the commits back when the outcome is not a pass.
-    crate::run_result::attribution::classify_pre_existing_dirt(
+    // The caller holds the commits back when the outcome is not a pass.
+    let mut dirt = crate::run_result::attribution::classify_pre_existing_dirt(
         dirty_before,
         &before,
         &at_settle,
         Some(scope),
-        true,
     )
-    .map_err(scope_error)
+    .map_err(scope_error)?;
+    // The settle hash is of the bytes a path reads as, the commit pin is of the file itself, so a symbolic link
+    // would never match its pin: it is refused by name instead of committed.
+    for d in &mut dirt {
+        if d.disposition != DirtDisposition::OutsideWrites
+            && std::fs::symlink_metadata(cwd.join(&d.path))
+                .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            d.disposition = DirtDisposition::Refused(PRE_EXISTING_DIRT_SYMLINK.to_string());
+        }
+    }
+    Ok(dirt)
 }
