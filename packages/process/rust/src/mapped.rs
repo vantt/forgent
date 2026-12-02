@@ -1,19 +1,20 @@
 //! Spawn with an explicit descriptor map, as one request the platform can
 //! start without forking the caller.
 //!
-//! [`crate::control::spawn_with_fds`] maps descriptors from inside a
-//! `Command`'s pre-exec hook, which forces a full `fork` of the caller: in a
-//! large process (Node with its heap) that copy costs milliseconds per child.
-//! [`spawn_mapped`] takes the whole request instead, so on Linux with glibc
-//! it starts the child with `posix_spawn` (a `vfork`-style clone that shares
-//! the caller's memory until exec) and applies the same map as file
-//! actions: each slot and each given stdio file is a `dup2` of a
-//! close-on-exec duplicate, every other descriptor that would survive exec
-//! is closed, the child leads its own process group or session when asked,
+//! [`spawn_mapped`] takes the whole request so on Linux with glibc and on
+//! macOS it starts the child with `posix_spawn` (sharing the caller's memory
+//! until exec) and applies the same map as file actions: each slot and each
+//! given stdio file is a `dup2` of a close-on-exec duplicate, every other
+//! descriptor that would survive exec is closed (`POSIX_SPAWN_CLOEXEC_DEFAULT`
+//! with `addinherit_np` on macOS, `addclose` gaps plus `addclosefrom_np` on
+//! glibc Linux), the child leads its own process group or session when asked,
 //! and it gets an empty signal mask and default `SIGPIPE` (what `Command`
-//! gives a child). Elsewhere it runs the `Command` path. A program that
-//! cannot be executed is an error of the call. Every contained child (the
-//! containment drivers' `spawn_in`) starts through this door.
+//! gives a child). On non-glibc Linux (and when [`MappedControl`] asks for
+//! pre-exec control that `posix_spawn` cannot express) it runs the `Command`
+//! path, closing non-slot descriptors in `pre_exec` with `close_range` plus
+//! gap `close-on-exec` updates. A program that cannot be executed is an error
+//! of the call. Every contained child (the containment drivers' `spawn_in`)
+//! starts through this door.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -81,13 +82,25 @@ pub struct MappedChild {
 
 #[derive(Debug)]
 enum Inner {
-    #[cfg_attr(all(target_os = "linux", target_env = "gnu"), allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Std(std::process::Child),
-    #[cfg_attr(not(all(target_os = "linux", target_env = "gnu")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")),
+        allow(dead_code)
+    )]
     Spawned {
         pid: u32,
         status: Option<ExitStatus>,
     },
+}
+
+/// Extra child setup between fork and exec that `posix_spawn` cannot express.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MappedControl {
+    /// Linux: arm `PR_SET_PDEATHSIG(SIGKILL)` and refuse if the parent changed.
+    pub die_with_parent: bool,
+    /// Unix: make the child's new process group the foreground group of stdin's terminal.
+    pub foreground_tty: bool,
 }
 
 impl MappedChild {
@@ -135,10 +148,51 @@ impl MappedChild {
             Inner::Spawned { pid, status } => reap(*pid, status, libc::WNOHANG),
         }
     }
+
+    /// Wait for the child to exit, draining any piped stdout and stderr in parallel.
+    pub fn wait_with_output(mut self) -> io::Result<std::process::Output> {
+        use std::io::Read;
+        drop(self.stdin.take());
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        match (self.stdout.take(), self.stderr.take()) {
+            (None, None) => {}
+            (Some(mut out), None) => {
+                out.read_to_end(&mut stdout)?;
+            }
+            (None, Some(mut err)) => {
+                err.read_to_end(&mut stderr)?;
+            }
+            (Some(mut out), Some(mut err)) => {
+                let (out_res, err_res) = std::thread::scope(|s| {
+                    let err_handle = s.spawn(|| {
+                        let mut buf = Vec::new();
+                        err.read_to_end(&mut buf).map(|_| buf)
+                    });
+                    let out_res = out.read_to_end(&mut stdout);
+                    let err_res = err_handle
+                        .join()
+                        .unwrap_or_else(|_| Err(io::Error::other("stderr reader panicked")));
+                    (out_res, err_res)
+                });
+                out_res?;
+                stderr = err_res?;
+            }
+        }
+        let status = self.wait()?;
+        Ok(std::process::Output {
+            status,
+            stdout,
+            stderr,
+        })
+    }
 }
 
 /// `waitpid` once (retrying on `EINTR`) unless already reaped; `None` only
 /// under `WNOHANG` while the child runs.
+#[cfg_attr(
+    not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")),
+    allow(dead_code)
+)]
 fn reap(
     pid: u32,
     status: &mut Option<ExitStatus>,
@@ -167,19 +221,71 @@ fn reap(
     }
 }
 
-/// Start `request` with `fd_map` (see the module note). A slot below 3 is
-/// refused, as for `spawn_with_fds`.
+fn validate_slots(fd_map: &[(FdSlot, &File)]) -> io::Result<(Vec<libc::c_int>, libc::c_int)> {
+    let mut slots: Vec<libc::c_int> = Vec::with_capacity(fd_map.len());
+    for (slot, _) in fd_map {
+        let slot = libc::c_int::try_from(slot.0)
+            .ok()
+            .filter(|s| *s >= 3)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("slot {} is below 3 or not a descriptor number", slot.0),
+                )
+            })?;
+        if slots.contains(&slot) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("slot {slot} is mapped twice"),
+            ));
+        }
+        slots.push(slot);
+    }
+    let above = slots.iter().max().map_or(3, |last| last + 1);
+    Ok((slots, above))
+}
+
+fn duplicate_above(file: &File, min_fd: libc::c_int) -> io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: F_DUPFD_CLOEXEC duplicates a descriptor we borrow.
+    let dup = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, min_fd) };
+    if dup < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `dup` is a descriptor this call just created.
+    Ok(unsafe { OwnedFd::from_raw_fd(dup) })
+}
+
+/// Start `request` with `fd_map` (see the module note). A slot below 3 or a
+/// duplicate slot is refused.
 pub fn spawn_mapped(request: &MappedSpawn, fd_map: &[(FdSlot, &File)]) -> io::Result<MappedChild> {
+    spawn_mapped_with(request, fd_map, MappedControl::default())
+}
+
+/// Start `request` with `fd_map` and extra child setup `control` (see [`spawn_mapped`]).
+pub fn spawn_mapped_with(
+    request: &MappedSpawn,
+    fd_map: &[(FdSlot, &File)],
+    control: MappedControl,
+) -> io::Result<MappedChild> {
     if request.argv.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "argv is empty"));
     }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
-        posix::spawn(request, fd_map)
+        if control == MappedControl::default() {
+            posix::spawn(request, fd_map, control)
+        } else {
+            with_command(request, fd_map, control)
+        }
     }
-    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    #[cfg(target_os = "macos")]
     {
-        with_command(request, fd_map)
+        posix::spawn(request, fd_map, control)
+    }
+    #[cfg(not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")))]
+    {
+        with_command(request, fd_map, control)
     }
 }
 
@@ -232,10 +338,46 @@ pub fn spawn_detached(
     spawn_mapped(&request, &[]).map(|child| child.id())
 }
 
-/// The `Command` path: the same request through `spawn_with_fds`.
-#[cfg_attr(all(target_os = "linux", target_env = "gnu"), allow(dead_code))]
-fn with_command(request: &MappedSpawn, fd_map: &[(FdSlot, &File)]) -> io::Result<MappedChild> {
+/// The `Command` path: non-glibc Linux, and requests needing pre-exec setup
+/// (`die_with_parent` or `foreground_tty`) that `posix_spawn` cannot express.
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(
+    not(any(target_os = "linux", not(all(target_os = "linux", target_env = "gnu")))),
+    allow(dead_code)
+)]
+fn with_command(
+    request: &MappedSpawn,
+    fd_map: &[(FdSlot, &File)],
+    control: MappedControl,
+) -> io::Result<MappedChild> {
+    use std::os::fd::{AsRawFd, OwnedFd};
+    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
+
+    let (slots, above) = validate_slots(fd_map)?;
+    let sources: Vec<OwnedFd> = fd_map
+        .iter()
+        .map(|(_, file)| duplicate_above(file, above))
+        .collect::<io::Result<_>>()?;
+    let plan: Vec<(libc::c_int, libc::c_int)> = slots
+        .iter()
+        .copied()
+        .zip(sources.iter().map(|s| s.as_raw_fd()))
+        .collect();
+
+    // `Command` opens the pipe it reports an exec failure through at the
+    // lowest free numbers, inside `spawn`. Hold every free mapped slot with a
+    // close-on-exec placeholder until `spawn` returns so that pipe never lands
+    // on a slot `dup2` is about to replace.
+    let mut placeholders: Vec<OwnedFd> = Vec::new();
+    for ((_, file), slot) in fd_map.iter().zip(&slots) {
+        // SAFETY: fcntl only reads the flags of a descriptor number.
+        if unsafe { libc::fcntl(*slot, libc::F_GETFD) } >= 0 {
+            continue;
+        }
+        placeholders.push(duplicate_above(file, *slot)?);
+    }
+
     let mut cmd = Command::new(&request.argv[0]);
     cmd.args(&request.argv[1..]);
     if request.clear_env {
@@ -245,20 +387,16 @@ fn with_command(request: &MappedSpawn, fd_map: &[(FdSlot, &File)]) -> io::Result
     if let Some(cwd) = &request.cwd {
         cmd.current_dir(cwd);
     }
-    use std::os::unix::process::CommandExt;
     match request.lead {
-        MappedLead::Caller => {}
-        MappedLead::Group => _ = cmd.process_group(0),
-        // SAFETY: setsid is async-signal-safe and touches no memory of the parent.
-        MappedLead::Session => unsafe {
-            cmd.pre_exec(|| {
-                if libc::setsid() < 0 {
-                    Err(io::Error::last_os_error())
-                } else {
-                    Ok(())
-                }
-            });
-        },
+        MappedLead::Caller => {
+            if control.foreground_tty {
+                cmd.process_group(0);
+            }
+        }
+        MappedLead::Group => {
+            cmd.process_group(0);
+        }
+        MappedLead::Session => {}
     }
     let stdio = |s: MappedStdio| -> io::Result<Stdio> {
         Ok(match s {
@@ -271,7 +409,77 @@ fn with_command(request: &MappedSpawn, fd_map: &[(FdSlot, &File)]) -> io::Result
     cmd.stdin(stdio(request.stdio[0])?)
         .stdout(stdio(request.stdio[1])?)
         .stderr(stdio(request.stdio[2])?);
-    let mut child = crate::control::spawn_with_fds(cmd, fd_map)?;
+
+    let gaps: Vec<libc::c_int> = (3..above).filter(|fd| !slots.contains(fd)).collect();
+    let need_setsid = request.lead == MappedLead::Session;
+    // Capture the parent pid before fork so `die_with_parent` catches a parent
+    // that exited before `prctl` ran in the child.
+    #[cfg(target_os = "linux")]
+    let parent_pid = unsafe { libc::getpid() };
+
+    // SAFETY: the closure calls only async-signal-safe functions on plain
+    // integers and buffers prepared before fork.
+    unsafe {
+        cmd.pre_exec(move || {
+            if need_setsid && libc::setsid() < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if control.foreground_tty {
+                let mut blocked: libc::sigset_t = std::mem::zeroed();
+                let mut previous: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut blocked);
+                libc::sigaddset(&mut blocked, libc::SIGTTOU);
+                libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, &mut previous);
+                let rc = libc::tcsetpgrp(0, libc::getpgrp());
+                let err = io::Error::last_os_error();
+                libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut());
+                if rc < 0 {
+                    return Err(err);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            if control.die_with_parent {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if libc::getppid() != parent_pid {
+                    return Err(io::Error::from_raw_os_error(libc::ESRCH));
+                }
+            }
+            for &(slot, src) in &plan {
+                if libc::dup2(src, slot) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            // Mark every non-slot descriptor close-on-exec instead of closing
+            // immediately so `Command`'s own close-on-exec exec-error pipe
+            // stays open until exec fails or succeeds.
+            for &gap in &gaps {
+                let flags = libc::fcntl(gap, libc::F_GETFD);
+                if flags >= 0
+                    && (flags & libc::FD_CLOEXEC) == 0
+                    && libc::fcntl(gap, libc::F_SETFD, flags | libc::FD_CLOEXEC) < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            #[cfg(target_os = "linux")]
+            if libc::syscall(
+                libc::SYS_close_range,
+                above as libc::c_uint,
+                u32::MAX,
+                libc::CLOSE_RANGE_CLOEXEC,
+            ) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let spawned = cmd.spawn();
+    drop(placeholders);
+    drop(sources);
+    let mut child = spawned?;
     let stdin = child.stdin.take().map(owned_file);
     let stdout = child.stdout.take().map(owned_file);
     let stderr = child.stderr.take().map(owned_file);
@@ -283,17 +491,29 @@ fn with_command(request: &MappedSpawn, fd_map: &[(FdSlot, &File)]) -> io::Result
     })
 }
 
-#[cfg_attr(all(target_os = "linux", target_env = "gnu"), allow(dead_code))]
+#[cfg(not(target_os = "macos"))]
 fn owned_file(pipe: impl Into<std::os::fd::OwnedFd>) -> File {
     File::from(pipe.into())
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos"))]
 mod posix {
     use super::*;
     use std::ffi::CString;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
+
+    #[cfg(target_os = "macos")]
+    extern "C" {
+        fn posix_spawn_file_actions_addinherit_np(
+            actions: *mut libc::posix_spawn_file_actions_t,
+            filedes: libc::c_int,
+        ) -> libc::c_int;
+        fn posix_spawn_file_actions_addchdir_np(
+            actions: *mut libc::posix_spawn_file_actions_t,
+            path: *const libc::c_char,
+        ) -> libc::c_int;
+    }
 
     struct Actions(libc::posix_spawn_file_actions_t);
     impl Drop for Actions {
@@ -325,12 +545,35 @@ mod posix {
 
     fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
         let mut fds = [0; 2];
-        // SAFETY: pipe2 fills two descriptors owned below.
-        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-            return Err(io::Error::last_os_error());
+        #[cfg(target_os = "linux")]
+        {
+            // SAFETY: pipe2 fills two descriptors owned below.
+            if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: both were just created by pipe2.
+            Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
         }
-        // SAFETY: both were just created by pipe2.
-        Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
+        #[cfg(target_os = "macos")]
+        {
+            // SAFETY: pipe fills two descriptors owned below.
+            if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: both were just created by pipe.
+            let (read, write) =
+                unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+            for fd in [read.as_raw_fd(), write.as_raw_fd()] {
+                // SAFETY: fcntl reads and sets FD_CLOEXEC on descriptors we own.
+                let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+                if flags < 0
+                    || unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok((read, write))
+        }
     }
 
     /// The child's program path: `argv[0]` itself when it holds `/`, else the
