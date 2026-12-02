@@ -698,3 +698,4 @@
 | [p-yd2a2j6ruy](backlog/p-yd2a2j6ruy-backlog-area-check-finds-the-component-model-through-the-one-authority-model-door.md) | Backlog area check finds the component model through the one authority model door | proposed | P3 | component-authority | - |
 | [p-4vrkzdsrop](backlog/p-4vrkzdsrop-split-the-identity-directory-store-and-the-identity-crate-root-by-role.md) | Split the identity directory store and the identity crate root by role | proposed | P3 | identity | - |
 | [p-eoxnl7prii](backlog/p-eoxnl7prii-split-infra-work-out-of-the-merge-state-and-events-verbs-so-host-surface-files-rank-honestly.md) | Split infra work out of the merge, state and events verbs so host-surface files rank honestly | proposed | P3 | host-surface | - |
+| [p-siokth5z3p](backlog/p-siokth5z3p-move-the-git-node-addon-out-of-the-git-package-to-the-tier-it-serves.md) | Move the git node-addon out of the git package to the tier it serves | proposed | P3 | git | - |
