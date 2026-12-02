@@ -56,5 +56,5 @@ allowed:
   - path: scripts/record-mailbox-hook-fixtures.mjs
     count: 8
     reason: the fixture recorder spawns the shim of the workspace it builds
-retiredBy: "the Node reader retires with the Node payload (S7); no herdr or other Rust debt is left"
+retiredBy: "261124-1026-harden-next-round#T7: the Node reader (src/util/host-bin-path.mjs) retires with the Node payload; no herdr or other Rust debt is left"
 reason: distribution writes the record and the shim, the host reads them; in Node only host-bin-path knows where they are; core/skills/_shared/fgos-cli-fallback.md names the shim path in prose as a known markdown copy
