@@ -1,6 +1,7 @@
 // Shared critical-section depth and process guard; no consumer dependencies.
 import childProcess from 'node:child_process';
 import nodeModule from 'node:module';
+import { nativeDoor } from '../native/door.mjs';
 
 /** Error raised by hot-lock operations. `code` is the contract name; `category` feeds
  * the CLI's exit-code table (a timeout is `lock-timeout`, the rest are
@@ -10,7 +11,7 @@ export class HotLockError extends Error {
     super(message);
     this.name = 'HotLockError';
     this.code = code;
-    this.category = code === 'hot-lock-timeout' ? 'lock-timeout' : 'precondition';
+    this.category = nativeDoor().holderLock.hotErrorCategory(code);
     Object.assign(this, details);
   }
 }
@@ -34,8 +35,10 @@ export function hotLockDepth() {
 }
 
 function failIfInside(what) {
+  // The rule (and its message) is the holder-lock crate's; this adapter only counts depth and throws.
   if (depth > 0) {
-    throw new HotLockError('exec-under-hot-lock', `${what} was called inside a hot-lock critical section; resolve it before taking the lock and pass it in`);
+    const message = nativeDoor().holderLock.hotExecRefusal(depth, what);
+    if (message !== null) throw new HotLockError('exec-under-hot-lock', message);
   }
 }
 

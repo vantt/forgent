@@ -252,6 +252,30 @@ pub fn clear(fgos_dir: &Path, resource: &str, token: &[u8]) -> Result<bool, HotR
     Ok(outcome.unwrap_or(false))
 }
 
+/// The error code of a child-process call made inside a hot critical section.
+pub const EXEC_UNDER_HOT_LOCK: &str = "exec-under-hot-lock";
+
+/// The guard rule: a process inside a hot critical section (`depth > 0`) may not start a child
+/// process. Returns the refusal message for the call `what`, or `None` when the call is allowed.
+/// The Node adapter counts the depth and wraps the child-process entries; the rule is only here.
+pub fn exec_refusal(depth: u32, what: &str) -> Option<String> {
+    (depth > 0).then(|| {
+        format!(
+            "{what} was called inside a hot-lock critical section; resolve it before taking the lock and pass it in"
+        )
+    })
+}
+
+/// The CLI exit-code category of a hot-lock error code: a timeout is `lock-timeout`, every other
+/// refusal is a caller-correctable `precondition`.
+pub fn error_category(code: &str) -> &'static str {
+    if code == "hot-lock-timeout" {
+        "lock-timeout"
+    } else {
+        "precondition"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,6 +499,16 @@ mod tests {
             Reclaim::Changed
         );
         assert!(fixture.record().exists());
+    }
+
+    #[test]
+    fn the_guard_refuses_a_child_process_only_inside_a_critical_section() {
+        assert_eq!(exec_refusal(0, "child_process.spawn"), None);
+        let message = exec_refusal(1, "child_process.spawn").unwrap();
+        assert!(message
+            .starts_with("child_process.spawn was called inside a hot-lock critical section"));
+        assert_eq!(error_category("hot-lock-timeout"), "lock-timeout");
+        assert_eq!(error_category(EXEC_UNDER_HOT_LOCK), "precondition");
     }
 
     #[test]
