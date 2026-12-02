@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { ROTATION_REASONS, checkStopFacts, markSuccessorAnswered, requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
+import { ROTATION_REASONS, checkStopFacts, hostSaysLoggedOut, markSuccessorAnswered,requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
 import { lineageDirOf, readHeadPlacement, writeHeadPlacement } from '../../src/session-host/head-start.mjs';
 import { taskOfHead } from '../../src/session-host/head-plan.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
@@ -56,6 +56,7 @@ function fakes(root, { onSleep = () => {}, holder = { live: true, session: 'old-
       return { role: 'head:planner-x', gen: request.gen, key: NEW.key, placement: NEW, runDir: '/run/new', cli: null, persona: 'planner' };
     },
     closed: () => true,
+    loggedOut: () => false,
     restoreRole: (ask) => { calls.restore.push(ask); },
     config: () => ({ keep: 10, answerWaitMs: 5000 }),
     clock: { now: () => now, sleep: async (ms) => { now += ms; sleeps += 1; await onSleep(sleeps); } },
@@ -125,6 +126,117 @@ test('the old session is ended only after the successor answered and Identity na
   assert.match(handoffText, /backlog rows/, 'a rotation hands the question over in the handoff');
   assert.match(rotationIdOf(handoffText) ?? '', /^[a-f0-9]{16}$/, 'the handoff carries the id the successor must echo');
   assert.equal(calls.released, 1, 'the lineage lock is given back');
+});
+
+test('a head whose login expired is stopped first and never waited on for a final turn', async (t) => {
+  const { root, dir } = project(t);
+  let moved = false;
+  const { calls, ports, request } = fakes(root, {
+    holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+    onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+  });
+  ports.loggedOut = () => true;
+  // A manual rotation would wait for the old head's turn to end; a logged-out head never ends it.
+  ports.lastMessage = () => { throw new Error('the logged-out head must not be read for a final turn'); };
+  const result = await rotateHeadSession({ ...request, reason: 'manual' }, ports);
+  assert.equal(result.rotated, true);
+  assert.deepEqual(calls.order.slice(0, 2), ['end /run/old', 'place'], 'the logged-out head is stopped before its successor starts');
+  const events = fs.readFileSync(path.join(dir, 'incidents.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).event);
+  assert.ok(events.includes('old-logged-out'));
+});
+
+test('a refused start after the logged-out stop reports the start refusal, not old-not-live', async (t) => {
+  const { root } = project(t);
+  const { calls, ports, request } = fakes(root, { placeFails: 'start-refused' });
+  ports.loggedOut = () => true;
+  // The stop this rotation wrote is what the run now looks like.
+  ports.oldStopped = () => calls.end.length > 0;
+  const result = await rotateHeadSession({ ...request, reason: 'manual' }, ports);
+  assert.equal(result.rotated, false);
+  assert.equal(result.reason, 'start-refused');
+});
+
+const hostAnswer = (answer, extra = {}) => ({
+  resolveBin: () => ({ bin: '/host/fgos' }),
+  run: () => ({ status: 0, stdout: JSON.stringify({ data: answer }), ...extra }),
+});
+
+test('the host answering activity logged-out is the only answer that makes a head logged out', () => {
+  assert.equal(hostSaysLoggedOut('head:planner-x', '/p', hostAnswer({ activity: 'logged-out' })), true);
+  for (const activity of ['busy', 'idle', 'unknown', undefined]) {
+    assert.equal(hostSaysLoggedOut('head:planner-x', '/p', hostAnswer({ activity })), false, String(activity));
+  }
+});
+
+test('a host that is missing, refuses, errors or answers garbage never makes a head logged out', () => {
+  const run = (over) => hostSaysLoggedOut('head:planner-x', '/p', { resolveBin: () => ({ bin: '/host/fgos' }), ...over });
+  assert.equal(run({ resolveBin: () => ({ bin: null }) }), false);
+  assert.equal(run({ run: () => ({ status: 4, stdout: '{"data":{"activity":"logged-out"}}' }) }), false);
+  assert.equal(run({ run: () => ({ error: new Error('timeout'), status: null, stdout: '' }) }), false);
+  assert.equal(run({ run: () => ({ status: 0, stdout: 'not json' }) }), false);
+  assert.equal(run({ run: () => { throw new Error('spawn failed'); } }), false);
+});
+
+test('the host is asked through session read for the head role', () => {
+  let argv = null;
+  hostSaysLoggedOut('head:planner-x', '/p', { resolveBin: () => ({ bin: '/host/fgos' }), run: (bin, args) => { argv = [bin, ...args]; return { status: 0, stdout: '{}' }; } });
+  assert.deepEqual(argv.slice(0, 4), ['/host/fgos', 'session', 'read', 'head:planner-x']);
+  assert.ok(argv.includes('--json'));
+});
+
+test('the host binary is resolved and run from the project root', () => {
+  let resolvedWith = null;
+  let ranWith = null;
+  hostSaysLoggedOut('head:planner-x', '/the/project', {
+    resolveBin: (opts) => { resolvedWith = opts; return { bin: '/host/fgos' }; },
+    run: (bin, args, opts) => { ranWith = opts; return { status: 0, stdout: '{}' }; },
+  });
+  assert.equal(resolvedWith?.cwd, '/the/project');
+  assert.equal(ranWith?.cwd, '/the/project');
+});
+
+test('a head the host calls logged out is stopped, then its successor starts, with no handoff wait', async (t) => {
+  const { root } = project(t);
+  let moved = false;
+  const { calls, ports, request } = fakes(root, {
+    holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+    onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+  });
+  ports.loggedOut = () => hostSaysLoggedOut('head:planner-x', root, hostAnswer({ activity: 'logged-out' }));
+  ports.lastMessage = () => { throw new Error('the logged-out head must not be read for a final turn'); };
+  const result = await rotateHeadSession({ ...request, reason: 'manual' }, ports);
+  assert.equal(result.rotated, true);
+  assert.deepEqual(calls.order.slice(0, 2), ['end /run/old', 'place']);
+});
+
+test('a head the host calls busy, or whose host answer fails, is not stopped before its successor starts', async (t) => {
+  for (const host of [hostAnswer({ activity: 'busy' }), { resolveBin: () => ({ bin: '/host/fgos' }), run: () => ({ status: 4, stdout: '' }) }]) {
+    const { root } = project(t);
+    let moved = false;
+    const { calls, ports, request } = fakes(root, {
+      holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+      onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+    });
+    ports.loggedOut = () => hostSaysLoggedOut('head:planner-x', root, host);
+    const result = await rotateHeadSession(request, ports);
+    assert.equal(result.rotated, true);
+    assert.equal(calls.order[0], 'place');
+  }
+});
+
+test('with no logged-out fact from the host, a working pane showing a git auth error is never stopped for it', async (t) => {
+  const { root, dir } = project(t);
+  let moved = false;
+  const { calls, ports, request } = fakes(root, {
+    holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+    onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+  });
+  ports.loggedOut = () => hostSaysLoggedOut('head:planner-x', root, { resolveBin: () => ({ bin: null }) });
+  const result = await rotateHeadSession(request, ports);
+  assert.equal(result.rotated, true);
+  assert.equal(calls.order[0], 'place', 'the old head is not stopped before its successor starts');
+  const incidents = path.join(dir, 'incidents.jsonl');
+  assert.ok(!fs.existsSync(incidents) || !fs.readFileSync(incidents, 'utf8').includes('old-logged-out'));
 });
 
 test('a manual rotation is recorded as manual and hands off the old session\'s final message and the persona\'s existing portfolio', async (t) => {

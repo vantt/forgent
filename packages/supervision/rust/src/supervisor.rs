@@ -43,97 +43,65 @@ pub struct ParkedPhase {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlansView {
     pub rows: Vec<PlanRow>,
-    /// Live leads that count against `max_leads`: a lead whose plan waits outside is not here.
+    /// What counts against `max_leads`: see [`lead_load`].
     pub leads_live: usize,
-    /// Live leads of a plan that waits on the owner (see [`OpenQuestions`]); they hold no slot.
-    pub leads_waiting: usize,
     pub max_leads: usize,
 }
 
-/// Whether the owner has an open question with this ref in the question store. A store that
-/// cannot be read answers `false`: nothing is waiting.
-pub trait OpenQuestions {
-    fn has_open(&self, reference: &str) -> bool;
-}
-
-/// A plan waits outside when every phase not yet done has an open owner question, on the phase
-/// (`plan:<dir>#phase-NN`) or on the whole plan (`plan:<dir>`).
-fn waits_on_owner(p: &Plan, open: &dyn OpenQuestions) -> bool {
-    let whole = open.has_open(&format!("plan:{}", p.dir));
-    let mut pending = p.phases.iter().filter(|ph| ph.status != "done").peekable();
-    pending.peek().is_some()
-        && pending.all(|ph| {
-            let n = ph
-                .id
-                .parse::<u32>()
-                .map_or(ph.id.clone(), |n| format!("{n:02}"));
-            whole || open.has_open(&format!("plan:{}#phase-{n}", p.dir))
-        })
-}
-
-/// Count distinct lead roles, including Identity roles with no running plan. Only a known live
-/// lead whose every running plan waits on the owner releases its slot; unknown never means free.
-pub fn lead_counts(
+/// The one count `supervisor.maxLeads` caps, for admission, the keeper's lead-slot check and the plans view: each
+/// `running` plan on this machine counts once, with or without a live lead and whether or not it waits on the owner.
+/// A live (or unknown: never free) lead of this project adds one more only when no running plan accounts for it:
+/// a role is accounted for when a running plan names it as its `lead`, or when it is the lead role of that plan's own
+/// head name. A lead whose plan is done or absent therefore counts once as unknown, never twice for one plan.
+pub fn lead_load(
     plans: &[Plan],
     roles: &[String],
+    project_handle: &str,
     project_id: &str,
     holder: &dyn Fn(&str) -> Holder,
-    questions: &dyn OpenQuestions,
     machine: &str,
-) -> (usize, usize) {
-    // A plan running on another machine holds no lead slot here.
-    let plans: Vec<Plan> = plans
+) -> usize {
+    let running: Vec<&Plan> = plans.iter().filter(|p| p.status == "running").collect();
+    let accounted = |role: &str| {
+        running.iter().any(|p| {
+            p.lead.as_deref() == Some(role)
+                || role == format!("head:lead-{}", head_name(project_handle, &p.dir))
+        })
+    };
+    let here = running
         .iter()
         .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
-        .cloned()
-        .collect();
-    let plans = plans.as_slice();
-    let mut roles = roles.to_vec();
-    roles.extend(
-        plans
-            .iter()
-            .filter(|p| p.status == "running")
-            .filter_map(|p| p.lead.clone()),
-    );
-    roles.sort();
-    roles.dedup();
-    let (mut live, mut waiting) = (0, 0);
-    for role in roles {
-        match holder(&role) {
-            Holder::Live { project_id: id } if id == project_id => {
-                let owned: Vec<_> = plans
-                    .iter()
-                    .filter(|p| p.status == "running" && p.lead.as_ref() == Some(&role))
-                    .collect();
-                if !owned.is_empty() && owned.iter().all(|p| waits_on_owner(p, questions)) {
-                    waiting += 1;
-                } else {
-                    live += 1;
-                }
-            }
-            Holder::Unknown => live += 1,
-            _ => {}
-        }
-    }
-    (live, waiting)
+        .count();
+    let mut unaccounted: Vec<&String> = roles.iter().filter(|r| !accounted(r)).collect();
+    unaccounted.sort();
+    unaccounted.dedup();
+    here + unaccounted
+        .into_iter()
+        .filter(|role| match holder(role) {
+            Holder::Live { project_id: id } => id == project_id,
+            Holder::Unknown => true,
+            Holder::NotLive => false,
+        })
+        .count()
 }
 
 /// The portfolio rows in the order given (the caller orders them), with `holder` answering who
-/// holds a role now and `project_id` this project's id. Lane freedom is not read here; `fgos
-/// slots` owns it.
+/// holds a role now and `project_id` this project's id. `roles` are the project's lead roles, so
+/// `leads_live` is the count admission holds on: running plans plus live leads no running plan
+/// accounts for. Lane freedom is not read here; `fgos slots` owns it.
+#[allow(clippy::too_many_arguments)]
 pub fn plans(
     plans: &[Plan],
     done_dirs: &[String],
+    roles: &[String],
     project_handle: &str,
     project_id: &str,
     holder: &dyn Fn(&str) -> Holder,
     max_leads: usize,
-    questions: &dyn OpenQuestions,
     machine: &str,
 ) -> PlansView {
     let open = admissible(plans, done_dirs, machine);
-    let (leads_live, leads_waiting) =
-        lead_counts(plans, &[], project_id, holder, questions, machine);
+    let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
     let rows = plans
         .iter()
         .map(|p| {
@@ -192,7 +160,6 @@ pub fn plans(
     PlansView {
         rows,
         leads_live,
-        leads_waiting,
         max_leads,
     }
 }
@@ -333,7 +300,7 @@ impl PlansView {
                 v
             })
             .collect();
-        serde_json::json!({"plans": rows, "leadsLive": self.leads_live, "leadsWaiting": self.leads_waiting, "maxLeads": self.max_leads})
+        serde_json::json!({"plans": rows, "leadsLive": self.leads_live, "maxLeads": self.max_leads})
     }
 }
 

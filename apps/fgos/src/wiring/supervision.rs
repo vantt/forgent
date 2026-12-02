@@ -1142,7 +1142,58 @@ fn host_pane_activity(placement: &fgos_session_host::Placement, run_dir: &Path) 
         },
     );
     let live = seen.pane == fgos_terminal_control::port::PaneState::Live;
-    pane_activity(live, seen.activity.as_ref().map(|a| a.state.as_str()))
+    classify_pane(
+        live,
+        seen.activity.as_ref().map(|a| a.state.as_str()),
+        || {
+            core.read(&placement.key, Some(LOGIN_SCREEN_LINES), None)
+                .ok()
+        },
+    )
+}
+
+/// A pane's activity: a pane that is working or blocked is `Busy` whatever its text says, and only an idle live pane
+/// is read for the agent CLI's own login notice (`LoggedOut`). The screen is read lazily, never for a working pane.
+fn classify_pane(
+    live: bool,
+    agent_status: Option<&str>,
+    screen: impl FnOnce() -> Option<String>,
+) -> wake::Activity {
+    match pane_activity(live, agent_status) {
+        wake::Activity::Idle if screen().is_some_and(|s| screen_shows_dead_login(&s)) => {
+            wake::Activity::LoggedOut
+        }
+        seen => seen,
+    }
+}
+
+/// How many lines of a pane are read for the dead-login wording.
+const LOGIN_SCREEN_LINES: u32 = 30;
+
+/// How many of the last non-empty lines of an idle pane can hold the CLI's own login notice.
+const LOGIN_NOTICE_TAIL: usize = 6;
+
+/// Whether an idle pane shows the agent CLI's own dead-login notice (`Not logged in · Please run /login`) at its
+/// prompt. The reader is the agent protocol's own classifier, tried for every CLI it knows, over the last few lines
+/// only: older scrollback is tool output or the agent's own text. A `fatal:` line is git speaking (`fatal:
+/// Authentication failed for ...`), never the CLI's notice, and the classifier would otherwise strip that label.
+/// Silence is never read as logged out.
+fn screen_shows_dead_login(screen: &str) -> bool {
+    let mut tail: Vec<&str> = screen
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .rev()
+        .take(LOGIN_NOTICE_TAIL)
+        .filter(|l| !l.trim_start().to_lowercase().starts_with("fatal:"))
+        .collect();
+    tail.reverse();
+    let tail = tail.join("\n");
+    fgos_agent_protocol::direct::CLIS
+        .iter()
+        .filter_map(|cli| fgos_agent_protocol::terminal::adapter_for(cli))
+        .any(|adapter| {
+            adapter.classify_blocked(&tail) == Some(fgos_agent_protocol::BlockedReason::Login)
+        })
 }
 
 /// A lead started by hand holds a short role (`lead:<LANE>`) and has no head lineage; the wake door names it by that
@@ -1349,26 +1400,6 @@ impl supervisor::Askers for StoreAskers {
         let role = asker.head_roles().next()?.clone();
         let persona = asker.persona.clone()?;
         Some(supervisor::Asker { role, persona })
-    }
-}
-
-/// Open owner questions, read from the owner-question store; an unreadable store has none.
-struct StoreOpenQuestions {
-    root: PathBuf,
-}
-
-impl supervisor::OpenQuestions for StoreOpenQuestions {
-    fn has_open(&self, reference: &str) -> bool {
-        use fgos_questions::store::{fold, LogOpener, State};
-        let Ok(Some(log)) = super::questions::HostLogOpener::reader().open(&self.root) else {
-            return false;
-        };
-        let Ok(events) = log.read() else {
-            return false;
-        };
-        fold(&events)
-            .questions()
-            .any(|q| q.state == State::Open && q.asked.origin.value == reference)
     }
 }
 
@@ -2036,6 +2067,40 @@ impl watcher::Definitions for QueryDefinitions {
             rows_of(&answer)
         }
     }
+
+    fn dead_head_sockets(&self) -> Result<Vec<watcher::DeadHeadSocket>, String> {
+        let heads = running_heads(&self.root, &[]);
+        Ok(dead_sockets_of(
+            &self.root,
+            &heads,
+            &fgos_run_supervisor::controller::scope::SystemEndDead::new(),
+        ))
+    }
+}
+
+/// The live heads whose recorded request socket has no listener, each judged by the run supervisor's own
+/// `request_socket_unbound` on the head's run dir. `since` is the attempt id the envelope fixed at start, so
+/// one dead socket names one episode however many ticks see it; a head whose envelope has no attempt id is left out.
+fn dead_sockets_of(
+    root: &Path,
+    heads: &BTreeSet<String>,
+    ports: &dyn fgos_run_supervisor::controller::scope::EndDeadPorts,
+) -> Vec<watcher::DeadHeadSocket> {
+    heads
+        .iter()
+        .filter_map(|role| {
+            let run_dir = PathBuf::from(head_placement(root, role)?["runDir"].as_str()?);
+            fgos_run_supervisor::controller::scope::request_socket_unbound(&run_dir, ports).ok()?;
+            let envelope = read_json(&run_dir.join("envelope.json"))?;
+            Some(watcher::DeadHeadSocket {
+                head: role.clone(),
+                socket: envelope["session"]["requestSocketPath"]
+                    .as_str()?
+                    .to_owned(),
+                since: envelope["attemptId"].as_str()?.to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// The pace definitions the doctor reads: they carry no `row` template and are never raised, so each one that
@@ -2338,9 +2403,6 @@ fn with_wake_ports<T>(
         stop: &stop,
         portfolio: &portfolio,
         admission: &HostAdmission {
-            root: root.to_path_buf(),
-        },
-        questions: &StoreOpenQuestions {
             root: root.to_path_buf(),
         },
         queue: &queue,
@@ -2760,9 +2822,10 @@ impl sources::Resolver for KeeperPlayers<'_> {
                 root: self.root.clone(),
             };
             let roles = wake::Identity::lead_roles(&identity, &project.id)?;
-            let counts = supervisor::lead_counts(
+            let load = supervisor::lead_load(
                 &plans,
                 &roles,
+                &project.handle,
                 &project.id,
                 &|role| {
                     if self.started.borrow().contains(role) {
@@ -2771,12 +2834,9 @@ impl sources::Resolver for KeeperPlayers<'_> {
                         wake::Identity::holder(&identity, role)
                     }
                 },
-                &StoreOpenQuestions {
-                    root: self.root.clone(),
-                },
                 &machine_id()?,
             );
-            return Ok(self.claim_lead_slot(counts.0, max));
+            return Ok(self.claim_lead_slot(load, max));
         }
         Ok(None)
     }
@@ -3843,7 +3903,32 @@ fn read_session(root: &Path, target: &str, lines: u32) -> Result<Value, Categori
         .read_recent(&pane, lines)
         .map_err(terminal_refusal)?;
     let (text, truncated) = tail_of(screen, MAX_READ_BYTES);
-    Ok(json!({"session": session.handle, "lines": lines, "truncated": truncated, "text": text}))
+    // The head's activity comes from the wake's own classifier, so a caller outside the host (the rotation executor)
+    // reads the same fact the wake does; a session that holds no head role has none to classify.
+    let activity = session
+        .roles
+        .iter()
+        .find_map(|role| head_target(role))
+        .map_or(wake::Activity::Unknown, |(persona, name)| {
+            head_activity(root, &format!("{persona}-{name}"), host_pane_activity)
+        });
+    Ok(json!({
+        "session": session.handle,
+        "lines": lines,
+        "truncated": truncated,
+        "text": text,
+        "activity": activity_word(&activity),
+    }))
+}
+
+/// The word `session read` answers for a head's activity.
+fn activity_word(activity: &wake::Activity) -> &'static str {
+    match activity {
+        wake::Activity::Idle => "idle",
+        wake::Activity::Busy => "busy",
+        wake::Activity::LoggedOut => "logged-out",
+        wake::Activity::Unknown => "unknown",
+    }
 }
 
 /// Whether an open event names `session`: by its id (whole, or the agent CLI's own id after the machine part, which is
@@ -4112,9 +4197,15 @@ pub fn answer(
                 .map_err(|e| refused("supervisor-config-invalid", e))?;
             let machine = machine_id()
                 .map_err(|code| refused(&code, "this machine has no readable Identity id"))?;
+            let identity = HostIdentity {
+                root: root.to_path_buf(),
+            };
+            let roles = wake::Identity::lead_roles(&identity, &project.id)
+                .map_err(|e| refused("identity-unreadable", e))?;
             let view = supervisor::plans(
                 &plans,
                 &HostPortfolio::done(&plans),
+                &roles,
                 &project.handle,
                 &project.id,
                 &|role| {
@@ -4126,9 +4217,6 @@ pub fn answer(
                     )
                 },
                 max_leads,
-                &StoreOpenQuestions {
-                    root: root.to_path_buf(),
-                },
                 &machine,
             );
             let unreadable_count = unreadable.len();
@@ -4553,6 +4641,72 @@ mod tests {
         std::fs::write(dir.join("placement.json"), file.to_string()).unwrap();
     }
 
+    struct SocketTable {
+        bound: BTreeSet<String>,
+    }
+
+    impl fgos_run_supervisor::controller::scope::EndDeadPorts for SocketTable {
+        fn dead(&self, _: &Value) -> bool {
+            false
+        }
+        fn stop_unit(&mut self, _: &str, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn signal_record(&mut self, _: &Value, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn sleep(&mut self, _: u64) {}
+        fn adopt(&mut self, _: &Path) -> Value {
+            Value::Null
+        }
+        fn bound_sockets(&self) -> Option<BTreeSet<String>> {
+            Some(self.bound.clone())
+        }
+        fn file_age_ms(&self, _: &Path) -> Option<u64> {
+            Some(u64::MAX)
+        }
+    }
+
+    #[test]
+    fn a_live_head_whose_request_socket_is_not_bound_is_reported_dead_with_a_stable_since() {
+        let scratch = scratch_root("dead-sockets");
+        let root = scratch.as_path();
+        let mut heads = BTreeSet::new();
+        for (role, socket) in [("head:lead-a", "/s/a.sock"), ("head:lead-b", "/s/b.sock")] {
+            let lineage = role.strip_prefix("head:").unwrap();
+            let run_dir = root.join("runs").join(lineage);
+            std::fs::create_dir_all(&run_dir).unwrap();
+            std::fs::write(
+                run_dir.join("envelope.json"),
+                json!({"attemptId": format!("att-{lineage}"), "session": {"requestSocketPath": socket}})
+                    .to_string(),
+            )
+            .unwrap();
+            let rotation = root.join(".fgos/runtime/session-rotation").join(lineage);
+            std::fs::create_dir_all(&rotation).unwrap();
+            std::fs::write(
+                rotation.join("placement.json"),
+                json!({"placement": {"host": "terminal", "key": "k"}, "runDir": run_dir})
+                    .to_string(),
+            )
+            .unwrap();
+            heads.insert(role.to_owned());
+        }
+        let ports = SocketTable {
+            bound: BTreeSet::from(["/s/b.sock".to_owned()]),
+        };
+        let first = dead_sockets_of(root, &heads, &ports);
+        assert_eq!(
+            first,
+            vec![watcher::DeadHeadSocket {
+                head: "head:lead-a".into(),
+                socket: "/s/a.sock".into(),
+                since: "att-lead-a".into(),
+            }]
+        );
+        assert_eq!(dead_sockets_of(root, &heads, &ports), first);
+    }
+
     fn idle_pane(_: &fgos_session_host::Placement, _: &Path) -> wake::Activity {
         wake::Activity::Idle
     }
@@ -4744,6 +4898,66 @@ mod tests {
         assert_eq!(
             head_activity(&root, "supervisor-x", idle_pane),
             wake::Activity::Busy
+        );
+    }
+
+    #[test]
+    fn a_pane_showing_the_dead_login_wording_is_logged_out_and_a_quiet_pane_is_not() {
+        assert!(screen_shows_dead_login(
+            "earlier output\nNot logged in \u{b7} Please run /login\n> \n"
+        ));
+        assert!(!screen_shows_dead_login("> \n  esc to interrupt\n"));
+        assert!(!screen_shows_dead_login(""));
+    }
+
+    const GIT_AUTH_SCREEN: &str =
+        "$ git push\nfatal: Authentication failed for 'https://example.test/r.git'\n> \n";
+    const QUOTED_LOGIN_SCREEN: &str = "\u{23fa} Bash(grep login log)\n  \u{23bf}  \"Not logged in \u{b7} Please run /login\"\n> \n";
+    const REAL_LOGIN_SCREEN: &str = "\u{23fa} done\nNot logged in \u{b7} Please run /login\n> \n";
+
+    #[test]
+    fn git_auth_error_and_quoted_login_text_are_not_the_cli_login_notice() {
+        assert!(!screen_shows_dead_login(GIT_AUTH_SCREEN));
+        assert!(!screen_shows_dead_login(QUOTED_LOGIN_SCREEN));
+        assert!(screen_shows_dead_login(REAL_LOGIN_SCREEN));
+    }
+
+    #[test]
+    fn session_read_names_each_activity_the_wake_classifier_can_answer() {
+        assert_eq!(activity_word(&wake::Activity::Idle), "idle");
+        assert_eq!(activity_word(&wake::Activity::Busy), "busy");
+        assert_eq!(activity_word(&wake::Activity::LoggedOut), "logged-out");
+        assert_eq!(activity_word(&wake::Activity::Unknown), "unknown");
+    }
+
+    #[test]
+    fn a_working_pane_is_never_logged_out_whatever_its_screen_shows() {
+        for screen in [GIT_AUTH_SCREEN, QUOTED_LOGIN_SCREEN, REAL_LOGIN_SCREEN] {
+            let seen = classify_pane(true, Some("working"), || {
+                panic!("a working pane's screen is not read")
+            });
+            assert_eq!(seen, wake::Activity::Busy, "{screen}");
+        }
+    }
+
+    #[test]
+    fn only_an_idle_pane_with_the_login_notice_is_logged_out() {
+        let read = |s: &'static str| move || Some(s.to_owned());
+        assert_eq!(
+            classify_pane(true, Some("idle"), read(REAL_LOGIN_SCREEN)),
+            wake::Activity::LoggedOut
+        );
+        assert_eq!(
+            classify_pane(true, Some("idle"), read(GIT_AUTH_SCREEN)),
+            wake::Activity::Idle
+        );
+        assert_eq!(
+            classify_pane(true, Some("idle"), read(QUOTED_LOGIN_SCREEN)),
+            wake::Activity::Idle
+        );
+        assert_eq!(
+            classify_pane(false, Some("idle"), read(REAL_LOGIN_SCREEN)),
+            wake::Activity::Unknown
         );
     }
 

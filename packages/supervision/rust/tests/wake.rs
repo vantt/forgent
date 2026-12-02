@@ -40,7 +40,6 @@ struct Fake {
     admission_error: Option<String>,
     admitted: RefCell<Vec<(String, String)>>,
     published: RefCell<Vec<Plan>>,
-    questions: Vec<String>,
     started: RefCell<Vec<(String, String)>>,
     start_error: RefCell<Option<String>>,
     activity: Cell<Option<Activity>>,
@@ -80,7 +79,6 @@ impl Fake {
             stop: self,
             portfolio: self,
             admission: self,
-            questions: self,
             queue: self,
             log: self,
             clock: self,
@@ -151,11 +149,6 @@ impl Identity for Fake {
             .filter(|r| r.starts_with("head:lead-"))
             .cloned()
             .collect())
-    }
-}
-impl supervisor::OpenQuestions for Fake {
-    fn has_open(&self, reference: &str) -> bool {
-        self.questions.iter().any(|r| r == reference)
     }
 }
 impl Admission for Fake {
@@ -455,25 +448,11 @@ fn a_running_plan_reads_its_named_leads_liveness_in_this_project() {
         hosted(running("gamma", Some("lead:OTHER")), Some(M)),
         plan("delta", "ready"),
     ];
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, &NoQuestions, M);
-    assert_eq!((view.leads_live, view.max_leads), (1, 4));
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
+    assert_eq!((view.leads_live, view.max_leads), (3, 4));
     let live: Vec<_> = view.rows.iter().map(|r| r.lead_live).collect();
     assert_eq!(live, [Some(true), Some(false), Some(false), None]);
     assert!(view.rows.iter().all(|r| !r.lead_unnamed));
-}
-
-struct NoQuestions;
-impl supervisor::OpenQuestions for NoQuestions {
-    fn has_open(&self, _: &str) -> bool {
-        false
-    }
-}
-
-struct OpenRefs(&'static [&'static str]);
-impl supervisor::OpenQuestions for OpenRefs {
-    fn has_open(&self, reference: &str) -> bool {
-        self.0.contains(&reference)
-    }
 }
 
 fn two_phase_running(dir: &str, lead: &str, second: &str) -> Plan {
@@ -490,44 +469,54 @@ fn live_here(_: &str) -> Holder {
 }
 
 #[test]
-fn a_live_lead_whose_every_open_phase_has_an_open_owner_question_holds_no_slot() {
+fn two_running_plans_with_live_leads_count_two_and_the_view_has_no_waiting_count() {
     let plans = vec![
         two_phase_running("alpha", "lead:A", "todo"),
         two_phase_running("beta", "lead:B", "todo"),
     ];
-    let asked = OpenRefs(&["plan:alpha#phase-02", "plan:beta"]);
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &live_here, 1, &asked, M);
-    assert_eq!((view.leads_live, view.leads_waiting), (0, 2));
-    assert_eq!(view.to_json()["leadsWaiting"], 2);
-
-    let answered = OpenRefs(&["plan:alpha#phase-02"]);
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &live_here, 1, &answered, M);
-    assert_eq!((view.leads_live, view.leads_waiting), (1, 1));
-
-    let none = supervisor::plans(&plans, &[], HANDLE, "p1", &live_here, 1, &NoQuestions, M);
-    assert_eq!((none.leads_live, none.leads_waiting), (2, 0));
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &live_here, 1, M);
+    assert_eq!(view.leads_live, 2);
+    assert!(view.to_json().get("leadsWaiting").is_none());
 }
 
 #[test]
-fn a_plan_with_a_not_done_phase_lacking_an_open_question_does_not_wait() {
-    let plans = vec![running("alpha", Some("lead:A"))];
-    let view = supervisor::plans(
-        &plans,
-        &[],
-        HANDLE,
-        "p1",
-        &live_here,
-        4,
-        &OpenRefs(&["plan:alpha#phase-02"]),
-        M,
+fn one_lead_per_running_plan_counts_once_whether_named_by_the_plan_or_by_its_head_name() {
+    let plans = vec![running("alpha", None), running("beta", Some("lead:B"))];
+    let alpha_role = format!("head:lead-{}", head_name(HANDLE, "alpha"));
+    let roles = vec![alpha_role, "lead:B".to_owned()];
+    let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
+    assert_eq!(
+        load, 2,
+        "two running plans, each lead accounted for by its plan"
     );
-    assert_eq!((view.leads_live, view.leads_waiting), (1, 0));
+}
+
+#[test]
+fn a_live_lead_of_a_done_or_absent_plan_counts_once_never_twice() {
+    let plans = vec![running("alpha", Some("lead:A"))];
+    let roles = vec![
+        "lead:A".to_owned(),
+        "head:lead-gone".to_owned(),
+        "head:lead-gone".to_owned(),
+    ];
+    let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
+    assert_eq!(load, 2);
+}
+
+#[test]
+fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
+    let plans = vec![running("alpha", Some("lead:A"))];
+    let roles = vec!["lead:A".to_owned(), "head:lead-gone".to_owned()];
+    let view = supervisor::plans(&plans, &[], &roles, HANDLE, "p1", &live_here, 4, M);
+    let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
+    assert_eq!(view.leads_live, 2);
+    assert_eq!(view.leads_live, load);
 }
 
 #[test]
 fn a_running_plan_naming_no_lead_is_held_and_never_a_restart_candidate() {
     let plans = vec![running("alpha", None)];
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, &NoQuestions, M);
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
     assert_eq!(view.rows[0].lead_live, None);
     assert!(view.rows[0].lead_unnamed && !view.rows[0].admissible);
     let json = view.to_json();
@@ -548,9 +537,9 @@ fn running_plans_split_by_host_into_watched_elsewhere_and_unnamed() {
         hosted(running("alive", Some("lead:S1")), None),
         hosted(running("dead", Some("lead:GONE")), None),
     ];
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, &NoQuestions, M);
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
     // The plan on another machine holds no slot even though its role reads live here.
-    assert_eq!(view.leads_live, 1);
+    assert_eq!(view.leads_live, 3);
     let rows = &view.rows;
     assert_eq!(
         (rows[0].lead_live, rows[0].host_unnamed),
@@ -871,6 +860,67 @@ fn a_ready_plan_over_the_live_lead_cap_is_held_with_a_reason() {
 }
 
 #[test]
+fn two_running_plans_one_without_a_live_lead_hold_a_third_ready_plan_and_edit_no_plan() {
+    let mut f = admission_fixture(2, 4);
+    f.plans = vec![
+        running("working", Some("head:lead-working")),
+        running("leadless", None),
+        plan("third", "ready"),
+    ];
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert!(f.admitted.borrow().is_empty() && f.started.borrow().is_empty());
+    assert_eq!(
+        decisions(&f),
+        vec![("plan:third".into(), "held-max-leads".into())]
+    );
+}
+
+#[test]
+fn a_supervisor_between_turns_is_stopped_and_replaced_by_the_next_wake() {
+    let f = live_with(Activity::Idle).with_event("plan-done");
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert_eq!(
+        *f.stopped.borrow(),
+        vec![("supervisor".to_owned(), supervisor_name(HANDLE))]
+    );
+    assert_eq!(f.started.borrow().len(), 1);
+}
+
+#[test]
+fn a_logged_out_supervisor_is_not_live_for_the_wake() {
+    let f = live_with(Activity::LoggedOut).with_event("plan-done");
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert_eq!(f.stopped.borrow().len(), 1);
+    assert_eq!(f.started.borrow().len(), 1);
+}
+
+#[test]
+fn a_finished_supervisor_is_left_running_while_a_start_is_backed_off() {
+    let f = live_with(Activity::Idle).with_event("plan-done");
+    f.state.set(WakeState {
+        last_attempt: Some(f.now.get() - 300),
+        failures: 99,
+    });
+    let outcome = f.wake();
+    assert_eq!(outcome, WakeOutcome::Backoff);
+    assert!(f.stopped.borrow().is_empty() && f.started.borrow().is_empty());
+}
+
+#[test]
+fn a_working_or_just_started_supervisor_is_never_replaced() {
+    let f = live_with(Activity::Busy).with_event("plan-done");
+    assert_eq!(f.wake(), WakeOutcome::AlreadyLive);
+    let g = live_with(Activity::Idle).with_event("plan-done");
+    g.state.set(WakeState {
+        last_attempt: Some(g.now.get() - 10),
+        failures: 0,
+    });
+    assert_eq!(g.wake(), WakeOutcome::AlreadyLive);
+    assert!(f.stopped.borrow().is_empty() && g.stopped.borrow().is_empty());
+}
+
+#[test]
 fn no_free_lane_holds_ready_plans_without_starting_the_supervisor() {
     let f = admission_fixture(2, 0);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
@@ -889,12 +939,11 @@ fn admissions_reserve_a_lane_before_the_new_lead_can_take_its_worker_seat() {
 }
 
 #[test]
-fn an_unknown_lead_identity_holds_a_slot_even_with_an_open_owner_question() {
+fn an_unknown_lead_identity_holds_a_slot_whether_or_not_a_running_plan_names_it() {
     for named in [false, true] {
         let mut f = admission_fixture(1, 2);
         if named {
             f.plans.push(running("working", Some("head:lead-working")));
-            f.questions.push("plan:working".into());
         }
         f.unknown_roles.push("head:lead-working".into());
         assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
@@ -938,18 +987,6 @@ fn an_unreadable_identity_directory_refuses_admission_without_consuming_the_even
         vec![("plan:alpha".into(), "identity-unreadable".into())]
     );
     assert_eq!(f.events.borrow().len(), 1);
-}
-
-#[test]
-fn admission_preserves_the_live_waiting_leads_slot_exemption() {
-    let mut f = admission_fixture(1, 1);
-    f.plans.push(running("working", Some("lead:WAITING")));
-    f.live_roles.borrow_mut().push("lead:WAITING".into());
-    f.questions.push("plan:working#phase-01".into());
-    f.wake();
-    assert_eq!(f.admitted.borrow().len(), 1);
-    assert_eq!(decisions(&f)[0].1, "admitted");
-    assert_eq!(f.started.borrow().len(), 1);
 }
 
 #[test]

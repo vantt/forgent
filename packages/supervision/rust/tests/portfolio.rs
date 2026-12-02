@@ -155,20 +155,14 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
     assert_eq!(dirs, ["hit", "free"]);
 
     use fgos_supervision::{supervisor, wake::Holder};
-    struct NoQuestions;
-    impl supervisor::OpenQuestions for NoQuestions {
-        fn has_open(&self, _: &str) -> bool {
-            false
-        }
-    }
     let view = supervisor::plans(
         &plans,
+        &[],
         &[],
         "project",
         "p1",
         &|_| Holder::NotLive,
         2,
-        &NoQuestions,
         "m1",
     );
     let json = view.to_json();
@@ -807,21 +801,15 @@ fn parked_plan(second_status: &str) -> Plan {
 fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_reason_and_lifter_and_not_restarted(
 ) {
     use fgos_supervision::{supervisor, wake::Holder};
-    struct NoQuestions;
-    impl supervisor::OpenQuestions for NoQuestions {
-        fn has_open(&self, _: &str) -> bool {
-            false
-        }
-    }
     let view = |plan: Plan| {
         supervisor::plans(
             &[plan],
+            &[],
             &[],
             "project",
             "p1",
             &|_| Holder::NotLive,
             2,
-            &NoQuestions,
             "m1",
         )
     };
@@ -836,13 +824,13 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     let live = supervisor::plans(
         &[parked_plan("parked")],
         &[],
+        &[],
         "project",
         "p1",
         &|_| Holder::Live {
             project_id: "p1".to_string(),
         },
         2,
-        &NoQuestions,
         "m1",
     );
     assert_eq!(live.rows[0].lead_live, Some(true));

@@ -20,6 +20,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { replaceDurably } from '../native/door.mjs';
 import { judge, selfRecord } from '../native/process-identity.mjs';
@@ -36,6 +37,7 @@ import { readLastAssistantMessage } from '../session-host/client.mjs';
 import { seatSessionDir } from '../runner/dispatch/confinement/authority.mjs';
 import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
 import { HANDOFF_REASONS, redactText, writeHandoff } from './handoff-store.mjs';
+import { resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 import { providerCapacityStatePaths, quarantineProviderAccount } from '../runner/dispatch/provider-capacity.mjs';
 
@@ -288,6 +290,22 @@ async function askRestoreRole({ runDir, persona, name }) {
   return requestHeadRestoreRole({ persona, name }, { socketPath });
 }
 
+/**
+ * Whether the host's one activity classifier calls the head `role` logged out: `session read <role> --json` through the
+ * active host binary, true only when its `activity` is `logged-out`. A missing host, a refusal, an unreadable answer or
+ * any other activity is false. `run` and `resolveBin` are the test seams.
+ */
+export function hostSaysLoggedOut(role, projectRoot, { run = spawnSync, resolveBin = resolveActiveHostBin } = {}) {
+  try {
+    const { bin } = resolveBin({ cwd: projectRoot });
+    if (!bin) return false;
+    const out = run(bin, ['session', 'read', role, '--lines', '1', '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 20_000 });
+    if (out.error || out.status !== 0) return false;
+    const answer = JSON.parse(out.stdout);
+    return (answer?.data ?? answer)?.activity === 'logged-out';
+  } catch { return false; }
+}
+
 const realClock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 const CUT_MARKER = '…(earlier text cut)\n';
@@ -529,9 +547,20 @@ export async function rotateHeadSession(request, ports = {}) {
       return await abandon('old-not-live', `${role}: the old run was asked to stop or had closed, there is nothing to rotate`);
     }
 
+    // A head whose login is gone cannot finish a turn or write a handoff: it is not live, so it is stopped here and
+    // its successor starts, instead of waiting on a turn that never ends.
+    // The fact comes only from the host's one classifier, through `session read` (its `activity` field); any error or
+    // unknown answer is "not logged out", so a head is never stopped on doubt.
+    const oldLoggedOut = await (ports.loggedOut ?? (() => hostSaysLoggedOut(role, projectRoot)))(old, projectRoot);
+    if (oldLoggedOut) {
+      incident(dir, { event: 'old-logged-out', role, detail: `${role}'s pane shows an expired login; it is stopped without waiting for its final turn` });
+      if (!end(old.runDir)) incident(dir, { event: 'old-not-ended', role, code: 'cancel-unwritable', detail: `no stop request could be written for ${old.runDir}` });
+    }
+
     const id = crypto.randomBytes(8).toString('hex');
     const lastAssistantMessage = stopFacts.lastAssistantMessage
-      ?? (reason === 'manual' ? await lastMessageOfOld(old, ports, clock) : null);
+      ?? (oldLoggedOut ? '(not found: the old session\'s login had expired)'
+        : reason === 'manual' ? await lastMessageOfOld(old, ports, clock) : null);
     let task = null;
     try {
       task = await (ports.taskOfHead ?? taskOfHead)(projectRoot, persona, name, ports);
@@ -593,7 +622,7 @@ export async function rotateHeadSession(request, ports = {}) {
       successor = await (ports.place ?? placeHead)({ persona, name, projectRoot, beside: slotKeyOf(holder.record), gen }, { runtimeDir: ports.runtimeDir, ...(ports.placePorts ?? {}) });
       writeJson(dir, 'rotation.json', { ...readJson(pendingFile), successor });
     } catch (err) {
-      if (isOldRunStopped()) {
+      if (!oldLoggedOut && isOldRunStopped()) {
         const errCode = err?.code ?? err?.message ?? String(err);
         return await abandon('old-not-live', `${role}: the old run was asked to stop or had closed (${errCode}), there is nothing to rotate`);
       }
