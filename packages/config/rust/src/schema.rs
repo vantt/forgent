@@ -31,7 +31,6 @@ fn key_names(path: &[Segment]) -> Option<Vec<&str>> {
         .collect()
 }
 
-
 /// The most suggestions an unknown key gets.
 const SUGGESTIONS: usize = 3;
 
@@ -396,14 +395,16 @@ impl Schemas {
         let mut close: Vec<(usize, String)> = self
             .names_under(&path[..depth])
             .into_iter()
-            .map(|name| (
+            .map(|name| {
+                (
                     // Names are compared ignoring case.
                     fgos_host_runtime::cli_args::edit_distance(
                         &wrong.to_lowercase(),
                         &name.to_lowercase(),
                     ),
                     name,
-                ))
+                )
+            })
             .filter(|(d, _)| *d <= near.max(2))
             .collect();
         close.sort();

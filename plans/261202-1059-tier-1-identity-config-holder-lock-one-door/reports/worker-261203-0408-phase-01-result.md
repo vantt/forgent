@@ -17,3 +17,22 @@
 ## Notes for phase 8
 
 - Config crate root has no Git edge; the `provider` module does.
+
+## Fix round
+
+What changed:
+- `packages/git/node-addon/src/config.rs`: new `config.source` entry. It calls the crate's `files::select_source` beneath the canonical project root (`.fgos`), returns `{ path, format, text }` or `null` (no source, tombstone-only JSON, or a project directory that does not exist). Both files present is `config-legacy-shadowed`; symlinks are refused by the crate's open-beneath. Refusals surface as the door's normal failure. No crate change was needed (`select_source`, `Source`, `FileError` were already public); `lib.rs` untouched.
+- `src/config/facade.mjs`: `readProjectConfigSource(dir)` is one `call('source', ...)`, same exported shape (plain object `{ path, format, text }` or `null`); `fs` and `fgosDirFromRoot` imports dropped. `sessionClass()` left alone.
+- `packages/config/rust/src/schema.rs`: rustfmt applied.
+- `packages/config/rust/Cargo.toml`: host-provider comment now says the addon and gateway never pull the Git crate or identity's provider through config; host-runtime dropped from the edge list.
+- `packages/observe/rust/src/friction.rs`: `edit_distance` import moved into the top import block.
+
+Behaviour change (intended, the crate's rule): a project holding both `config.yaml` and `config.json` now throws `config-legacy-shadowed` instead of silently returning the YAML.
+
+Commands:
+- `cargo test -p fgos-config -p fgos-host-runtime -p fgos-distribution -p fgos-observe`: all green.
+- `cargo test --locked -p fgos-node-addon`: green (11 + 3 passed).
+- `cargo fmt --all -- --check`: clean.
+- `node scripts/run-tests.mjs test/config/*.mjs test/setup/*.test.mjs` (the runner stages the addon and host itself; 293 tests): 291 pass, 2 fail, both outside this unit's write scope:
+  1. `test/config/facade.test.mjs:163` still asserts YAML wins when both files exist; it now gets `config-legacy-shadowed`. Needs the case changed to assert that refusal.
+  2. `test/setup/git-mutation-census.test.mjs`: the generated `packages/git/contracts/mutation-census.v1.json` hashes `src/config/facade.mjs`; regenerate with `node scripts/git-one-door-scan.mjs --write-census`.

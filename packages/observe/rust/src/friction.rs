@@ -16,6 +16,7 @@ use crate::shard::{self, is_session_shard, StoredRecord, UnsafeShard};
 use crate::store_lock::acquire_store_lock;
 use crate::time::{now_iso, ParsedWindow};
 use fgos_host_runtime::civil_time::{format_unix_millis_rfc3339, parse_rfc3339_millis};
+use fgos_host_runtime::cli_args::edit_distance;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -544,8 +545,6 @@ fn normalized(class: &str) -> String {
         .flat_map(char::to_lowercase)
         .collect()
 }
-
-use fgos_host_runtime::cli_args::edit_distance;
 
 /// Whether two different signatures read as one thing: the same once spelling is ignored, or one letter apart in a
 /// name of eight letters or more. Shorter names a letter apart are usually different words (`usage`, `image`).

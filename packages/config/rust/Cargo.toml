@@ -10,7 +10,7 @@ fgos-yaml-doc = { path = "../../yaml-doc/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 fgos-canonical-json = { path = "../../canonical-json/rust" }
-# Only the writer id types are used; the host provider (and its host-runtime, git and convention edges) stays out.
+# Only the writer id types are used; the host provider (and its git and convention edges) stays out.
 fgos-identity = { path = "../../identity/rust", default-features = false }
 # The one edit distance (`cli_args::edit_distance`) for key suggestions; host-runtime depends on no config crate.
 fgos-host-runtime = { path = "../../host-runtime/rust" }
@@ -22,7 +22,7 @@ sha2.workspace = true
 jsonschema.workspace = true
 
 [features]
-# Off by default: only `apps/fgos` turns it on, so the addon and the gateway never pull the host runtime.
+# Off by default: only `apps/fgos` turns it on, so the addon and the gateway never pull the Git crate or identity's provider through config.
 default = []
 host-provider = ["dep:fgos-git", "fgos-identity/provider"]
 
