@@ -1,0 +1,21 @@
+---
+id: p-copmhjykio
+title: Stale fgos-test-run-* directories fill the /tmp quota and nothing removes them when a test run is killed
+status: proposed
+priority: P2
+area: run-supervisor
+created: 2026-12-02
+createdBy: secretary:fgos-nlbq@fg-server2
+---
+
+# Why
+
+A test run creates an fgos-test-run-* directory under /tmp and removes it only when it ends cleanly. A killed or crashed run leaves it behind, and the leftovers filled the /tmp quota on 2026-12-01 22:13 and 2026-12-02 17:10, which stalled gates and heads.
+
+# Done when
+
+A test run's fgos-test-run-* directory is removed when the run ends however it ends, and the next run removes any such directory left by a dead run. A killed test run leaves none behind after the next run starts.
+
+# Notes
+
+Owner order narrow B, 2026-12-02 17:45 (relayed by lead:SUPERVISOR). Evidence: .fgos/runtime/tmp/supervisor-help-tally.tsv. Belongs to the ops-blockers plan 261202-1740, fault 4, with p-2pv5c5o25g.
