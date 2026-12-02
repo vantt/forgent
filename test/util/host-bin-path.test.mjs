@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { PROJECT_SHIM_RELATIVE, hostBinFromActivation, projectShimPath, readActivationFile, resolveActiveHostBin, routeEnv } from '../../src/util/host-bin-path.mjs';
+import { PROJECT_SHIM_RELATIVE, hostBinFromActivation, projectShimPath, readActivationFile, resolveActiveHostBin, routeEnv, stateRootFromEnv } from '../../src/util/host-bin-path.mjs';
 import { resolveHostBin } from '../../src/util/host-bin.mjs';
 
 const DIGEST_A = `sha256:${'a'.repeat(64)}`;
@@ -198,7 +198,10 @@ test('host .fgos ancestor walk from a nested cwd resolves through the one resolv
       );
       const stopped = resolveActiveHostBin({ cwd: innerDeep });
       assert.equal(stopped.bin, null);
-      assert.deepEqual(stopped.tried, [path.join(inner, '.fgos', 'installation', 'activation.json')]);
+      assert.deepEqual(stopped.tried, [
+        path.join(inner, '.fgos', 'installation', 'activation.json'),
+        'activation.json artifactDigest is missing or malformed -- run fgctl repair',
+      ]);
       assert.equal(resolveHostBin(innerDeep), null);
     });
   });
@@ -245,6 +248,24 @@ test('the activation reader answers the record, null for no file, and throws for
   fs.writeFileSync(file, '{not json');
   assert.throws(() => readActivationFile(file), SyntaxError);
   assert.equal(hostBinFromActivation(root), null, 'the host lookup treats an unreadable record as no activation');
+});
+
+test('stateRootFromEnv agrees with every shared state-root vector the Rust door is checked against', () => {
+  const vectors = JSON.parse(fs.readFileSync(new URL('../../packages/holder-lock/contracts/state-root.vectors.v1.json', import.meta.url), 'utf8')).vectors;
+  const forThisPlatform = vectors.filter((v) => !v.platforms || v.platforms.includes(process.platform === 'win32' ? 'windows' : 'posix'));
+  assert.ok(forThisPlatform.length >= 15, 'the vectors were read');
+  for (const vector of forThisPlatform) {
+    const got = stateRootFromEnv({ ...vector.env });
+    if (vector.expect.stateRoot !== undefined) assert.equal(got, vector.expect.stateRoot, vector.name);
+    else assert.deepEqual(got.split(path.sep), vector.expect.stateRootComponents, vector.name);
+  }
+});
+
+test('a refused activation says why and names fgctl repair through the tried list', () => {
+  const { root } = workspace('fgos-hbp-why-', { status: 'staging' });
+  const result = resolveActiveHostBin({ fgosDir: path.join(root, '.fgos'), cwd: root, ignoreEnv: true });
+  assert.equal(result.bin, null);
+  assert.ok(result.tried.some((line) => line.includes('not ready') && line.includes('fgctl repair')), result.tried.join('; '));
 });
 
 test('the project shim lives at the installation bin under the project root, in one relative form', () => {

@@ -75,7 +75,10 @@ function insideRoot(file, root) {
   }
 }
 
-function stateRootFromEnv(env = process.env) {
+// The one forced Node copy of the state-root formula (fgos_holder_lock::state_root): the Rust door is
+// reached through driver.mjs, which imports this leaf, so this module cannot call it. A test in
+// host-bin-path.test.mjs checks this copy against packages/holder-lock/contracts/state-root.vectors.v1.json.
+export function stateRootFromEnv(env = process.env) {
   const nonBlank = (key) => {
     const value = env[key];
     return typeof value === 'string' && value.trim() !== '' ? value : null;
@@ -109,23 +112,29 @@ export function readActivationFile(activationPath) {
   return JSON.parse(text);
 }
 
-/** Binary of the release `<installationDir>/activation.json` activates, or
- * null when there is no ready activation, its digest or state root is invalid,
- * or the resolved release lies inside the project or is not a usable file
- * inside the release. */
+/** Binary of the activated release, or null; see activationHostBin for the reason a null carries. */
 export function hostBinFromActivation(installationDir) {
+  return activationHostBin(installationDir).bin;
+}
+
+/** The release binary `<installationDir>/activation.json` activates, as `{ bin, reason }`: `bin` is null
+ * when there is no ready activation, its digest or state root is invalid, or the resolved release lies
+ * inside the project or is not a usable file inside the release; `reason` then names why and the repair
+ * (`fgctl repair`), the words the shim prints. */
+export function activationHostBin(installationDir) {
+  const refuse = (why) => ({ bin: null, reason: `${why} -- run fgctl repair` });
   let activation;
   try {
     activation = readActivationFile(path.join(installationDir, 'activation.json'));
   } catch {
-    return null;
+    return refuse('activation.json cannot be read');
   }
-  if (activation?.status !== 'ready') return null;
+  if (activation?.status !== 'ready') return refuse(`active runtime is not ready (${activation?.status ?? 'no activation'})`);
   const digest = activation.artifactDigest;
   const match = typeof digest === 'string' && DIGEST_RE.exec(digest);
-  if (!match) return null;
+  if (!match) return refuse('activation.json artifactDigest is missing or malformed');
   const storeRoot = stateRootFromEnv();
-  if (!path.isAbsolute(storeRoot)) return null;
+  if (!path.isAbsolute(storeRoot)) return refuse(`the state root ${storeRoot} is not an absolute path`);
   const projectRoot = projectRootFromInstallationDir(installationDir);
   const checkInsideProject = projectRoot !== path.parse(projectRoot).root;
   const releaseNames = process.platform === 'win32'
@@ -143,8 +152,8 @@ export function hostBinFromActivation(installationDir) {
       // try next directory spelling
     }
   }
-  if (!releaseDir) return null;
-  if (checkInsideProject && insideRoot(releaseDir, projectRoot)) return null;
+  if (!releaseDir) return refuse(`release ${digest} is not in the store ${storeRoot}`);
+  if (checkInsideProject && insideRoot(releaseDir, projectRoot)) return refuse(`refusing active release inside project (${releaseDir})`);
   const candidates = [path.join(releaseDir, 'bin', 'fgos'), path.join(releaseDir, 'bin', 'fgos.exe')];
   for (const candidate of candidates) {
     if (
@@ -152,10 +161,10 @@ export function hostBinFromActivation(installationDir) {
       && insideRoot(candidate, releaseDir)
       && (!checkInsideProject || !insideRoot(candidate, projectRoot))
     ) {
-      return candidate;
+      return { bin: candidate, reason: null };
     }
   }
-  return null;
+  return refuse(`active release entry not found in ${releaseDir}`);
 }
 
 /**
@@ -180,15 +189,17 @@ export function resolveActiveHostBin({ fgosDir, cwd = process.cwd(), ignoreEnv =
   if (typeof fgosDir === 'string' && fgosDir) {
     const installationDir = path.join(path.dirname(path.resolve(fgosDir)), INSTALLATION);
     tried.push(path.join(installationDir, 'activation.json'));
-    const bin = hostBinFromActivation(installationDir);
+    const { bin, reason } = activationHostBin(installationDir);
     if (bin) return { bin, tried };
+    tried.push(reason);
   }
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
     const installationDir = path.join(dir, INSTALLATION);
     if (fs.existsSync(path.join(installationDir, 'activation.json'))) {
       tried.push(path.join(installationDir, 'activation.json'));
-      const bin = hostBinFromActivation(installationDir);
+      const { bin, reason } = activationHostBin(installationDir);
       if (bin) return { bin, tried };
+      if (!tried.includes(reason)) tried.push(reason);
       break;
     }
     if (path.dirname(dir) === dir) {

@@ -85,7 +85,7 @@ else _fgos_store=.local/state/fgos
 fi
 while :; do case $_fgos_store in *\\*) _fgos_store=${{_fgos_store%%\\*}}/${{_fgos_store#*\\}} ;; *) break ;; esac; done
 case $_fgos_store in
-  /*|[A-Za-z]:/*) ;;
+  /*) ;;
   *) echo "fgos: the state root $_fgos_store is not an absolute path -- run fgctl repair" >&2; exit 3 ;;
 esac
 _fgos_release=$_fgos_store/releases/$_fgos_digest
@@ -97,7 +97,8 @@ case $_fgos_inst_dir in
 esac
 _fgos_release_real=$(CDPATH= cd -P -- "$_fgos_release" 2>/dev/null && pwd -P) || _fgos_release_real=
 _fgos_bin_real=$(CDPATH= cd -P -- "$_fgos_release/bin" 2>/dev/null && pwd -P) || _fgos_bin_real=
-if [ -n "$_fgos_project" ] && [ "$_fgos_project" != / ]; then
+[ -n "$_fgos_project" ] || {{ echo "fgos: cannot resolve the project root of this shim -- run fgctl repair" >&2; exit 3; }}
+if [ "$_fgos_project" != / ]; then
   case $_fgos_release_real in
     "$_fgos_project"|"$_fgos_project"/*)
       echo "fgos: refusing active release inside project ($_fgos_release_real) -- run fgctl repair" >&2
@@ -365,7 +366,9 @@ mod tests {
         assert!(fgos.body.contains("artifactDigest"));
         assert!(!fgos.body.contains("releasePath"));
         assert!(fgos.body.contains("FGOS_STATE_ROOT"));
-        assert!(fgos.body.contains(r#"_fgos_entry="$_fgos_release/bin/fgos""#));
+        assert!(fgos
+            .body
+            .contains(r#"_fgos_entry="$_fgos_release/bin/fgos""#));
         assert!(fgos.body.contains(r#"exec "$_fgos_entry" "$@""#));
         let runner = shims.iter().find(|s| s.name == "fgos-runner").unwrap();
         assert!(runner
@@ -644,7 +647,10 @@ mod tests {
         assert_eq!(out.status.code(), Some(0), "{out:?}");
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(!stdout.contains("PLANTED"), "{stdout}");
-        assert!(stdout.contains(&format!("ran {}/bin/fgos", scene.store.join("releases").join(DIGEST_A).display())));
+        assert!(stdout.contains(&format!(
+            "ran {}/bin/fgos",
+            scene.store.join("releases").join(DIGEST_A).display()
+        )));
 
         // The hyphenated `sha256-<hex>` store directory spelling also works.
         let hyphen_scene = shim_scene(
@@ -655,14 +661,18 @@ mod tests {
             .store
             .join("releases")
             .join(format!("sha256-{}", "b".repeat(64)));
-        write_entry_script(&hyphen_dir.join("bin/fgos"), "#!/bin/sh\necho \"hyphen $0\"\n");
+        write_entry_script(
+            &hyphen_dir.join("bin/fgos"),
+            "#!/bin/sh\necho \"hyphen $0\"\n",
+        );
         let out = run_shim(
             &hyphen_scene.shim,
             &path,
             &[("FGOS_STATE_ROOT", hyphen_scene.store.to_str().unwrap())],
         );
         assert_eq!(out.status.code(), Some(0), "{out:?}");
-        assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("hyphen {}", hyphen_dir.join("bin/fgos").display())));
+        assert!(String::from_utf8_lossy(&out.stdout)
+            .contains(&format!("hyphen {}", hyphen_dir.join("bin/fgos").display())));
 
         let upper_digest = format!("sha256:{}", "A".repeat(64));
         let traversal_digest = "sha256:../../../evil";
@@ -732,8 +742,12 @@ mod tests {
         }
 
         let absent_scene = shim_scene("absent", "");
-        std::fs::remove_file(absent_scene.project.join(".fgos/installation/activation.json"))
-            .unwrap();
+        std::fs::remove_file(
+            absent_scene
+                .project
+                .join(".fgos/installation/activation.json"),
+        )
+        .unwrap();
         let out = run_shim(
             &absent_scene.shim,
             &path,
@@ -753,7 +767,10 @@ mod tests {
         );
         let in_project_store = scene.project.join(".local/state/fgos");
         write_entry_script(
-            &in_project_store.join("releases").join(DIGEST_A).join("bin/fgos"),
+            &in_project_store
+                .join("releases")
+                .join(DIGEST_A)
+                .join("bin/fgos"),
             "#!/bin/sh\necho PLANTED\n",
         );
         let out = run_shim(
@@ -897,7 +914,10 @@ mod tests {
         write_entry_script(&scene.entry, &script);
         let mut env: Vec<(&str, String)> =
             names.iter().map(|n| (*n, format!("caller-{n}"))).collect();
-        env.push(("FGOS_STATE_ROOT", scene.store.to_string_lossy().into_owned()));
+        env.push((
+            "FGOS_STATE_ROOT",
+            scene.store.to_string_lossy().into_owned(),
+        ));
         let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (*n, v.as_str())).collect();
         let out = run_shim_within(&scene.shim, &env, std::time::Duration::from_secs(5))
             .expect("the shim returned");
@@ -942,7 +962,9 @@ mod tests {
             .collect();
         let scene = shim_scene(
             "long-tail",
-            &format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\",\n{tail}}}\n"),
+            &format!(
+                "{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\",\n{tail}}}\n"
+            ),
         );
         let env = [("FGOS_STATE_ROOT", scene.store.to_str().unwrap())];
         let stop = "  [ -z \"$_fgos_found_status\" ] || [ -z \"$_fgos_found_digest\" ] || break\n";
@@ -952,8 +974,8 @@ mod tests {
         write_entry_script(&yardstick, &body.replace(stop, ""));
         let timed = |file: &Path| {
             let start = std::time::Instant::now();
-            let out = run_shim_within(file, &env, std::time::Duration::from_secs(120))
-                .expect("returned");
+            let out =
+                run_shim_within(file, &env, std::time::Duration::from_secs(120)).expect("returned");
             assert_eq!(out.status.code(), Some(0), "{out:?}");
             start.elapsed()
         };

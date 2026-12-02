@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "2b465d4e1c1c8c42353d1daad7f75025c177de0b258dc34ffdfa06dbd668c9ad",
+  "payloadDigest": "4099f292afd5749f8afbc94e54d8ea6a61f50a4288b6bdc9761c80dd8a31c568",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -449,7 +449,7 @@
     "packages/distribution/rust/src/path_links.rs": "fca28665200e6157411d4088829a26c2442bd563d2bd081b3d85a157c218c711",
     "packages/distribution/rust/src/rc_lines.rs": "3869eb0946dd1d9a128d6fa11892174a22931cd95ddbaa9c9bab8318b43eeddd",
     "packages/distribution/rust/src/release_rows.rs": "e2a2cf192abbe31bfa02658818715225fae44c4e0da63bc9188547467a7c7a12",
-    "packages/distribution/rust/src/shim.rs": "03ad502807c3743b185f5165f4c5ee7b677d689da3fc9e11e8dabfa44f376d2e",
+    "packages/distribution/rust/src/shim.rs": "595fa949b8107b6cdcedb8d219c33bf27a4fbc48bd0a2483ea1a4b3fb79c422b",
     "packages/distribution/rust/src/skill_stamp.rs": "f704fd4b3312f43025919a24c2a3b924236baab73f196b1e4f5ceb266bbc24c7",
     "packages/distribution/rust/src/source_payload.rs": "0609d8eba6ae83153acd510419c16e9b917e26de59be755e5d3a1fa9b5eef4cd",
     "packages/distribution/rust/src/store.rs": "1f0a53e0db73ae7bf77b57f1e1fc5e490d2728253901f304a6d7d95c663338ab",
@@ -1708,7 +1708,7 @@
     "src/util/format-duration.mjs": "aa3d4629659f6b635267965013716b45e71120cce5282f6b2a4503148c616ce9",
     "src/util/format-lock-duration.mjs": "87e069a71d25348768de8fe5116d2ac3759a2c1e775433a6511750491f874b3e",
     "src/util/git-paths.mjs": "fbb0b5af5b149853b9d5279062d417cee88a24ce161f782b5ae6dec3d10f1941",
-    "src/util/host-bin-path.mjs": "63a13f14a088bd9be44bd6c02cf95fdb01be10eff56dab69d12dc0889ff9b8e7",
+    "src/util/host-bin-path.mjs": "b02584c4d87d3d22cdd8ec155b9323930196a5cecdac259db22ee65ac3178565",
     "src/util/host-bin.mjs": "33c004986a72c2bf292763bbf5d3a6fc2fc628c36b8b8b27f1ec5190e1858b8f",
     "src/util/identity-mint.mjs": "3d34b5b798486a8c747a33fe8bc7e7c1899d5eb6f5ae4d744e03580bfa0ae197",
     "src/util/normalize-path.mjs": "e1519327a67834d6309a0e92e69d5fb46bb671a7ddfbe9ef5c36acc22fc3062a",
@@ -1718,7 +1718,7 @@
     "src/util/release-targets.mjs": "70506033b228e93512b336a5b793c1531d858abc580531c94be4785a0ce410b2",
     "src/util/session-identity.mjs": "7c70786ce06227000a83ec460ecfb38cc430b7814074bf619a474402a7bf305c",
     "src/util/slug.mjs": "73ede6899f3214b920683290ce6cce7a2c717fbb80ae88860000348fe8be8c27",
-    "src/util/spawn-detached-fgos.mjs": "f06d42fd8941add06661af8f3cd32fa9a205c6e316953a8a82d062480fb89da5",
+    "src/util/spawn-detached-fgos.mjs": "801c28231bd02174b9442013a2175133c68a5edadb1efc6b160c0122949a1c13",
     "src/util/start-context.mjs": "79f47ed8ccb88d17034370fd4e4366292816ec216b799edd5b7babbcecd54bc0",
     "src/util/store-error.mjs": "c4718424cba7a88262d5c7d4c06b3f28ec1c75bd622b8bacb699c7cd6765cfdb",
     "src/util/unique-tmp-tag.mjs": "712eb59d8753224dc3197af5739a3a01fa4188f0b60e6e8ed22a1854d8b68dde",
@@ -3030,44 +3030,23 @@
     },
     {
       "path": "packages/distribution/rust/src/shim.rs",
-      "line": 429,
+      "line": 506,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/distribution/rust/src/shim.rs",
-      "line": 447,
+      "line": 568,
       "spawn": "Command::new",
       "binary": "? shim of run_shim",
       "class": "rust-test"
     },
     {
       "path": "packages/distribution/rust/src/shim.rs",
-      "line": 556,
+      "line": 808,
       "spawn": "Command::new",
       "binary": "? shim of run_shim_within",
-      "class": "rust-test"
-    },
-    {
-      "path": "packages/distribution/rust/src/shim.rs",
-      "line": 596,
-      "spawn": "Command::new",
-      "binary": "sh",
-      "class": "rust-test"
-    },
-    {
-      "path": "packages/distribution/rust/src/shim.rs",
-      "line": 642,
-      "spawn": "Command::new",
-      "binary": "sh",
-      "class": "rust-test"
-    },
-    {
-      "path": "packages/distribution/rust/src/shim.rs",
-      "line": 703,
-      "spawn": "Command::new",
-      "binary": "sh",
       "class": "rust-test"
     },
     {
