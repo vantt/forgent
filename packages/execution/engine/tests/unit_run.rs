@@ -1271,6 +1271,8 @@ mod run_loop {
         admit: Admission,
         recheck: Recheck,
         settles: Mutex<Vec<Value>>,
+        /// Runs when the run rechecks its effect: after settlement judged the round, before the commit.
+        at_recheck: Option<Box<dyn Fn() + Send + Sync>>,
     }
 
     impl Port {
@@ -1280,6 +1282,7 @@ mod run_loop {
                 admit: Admission::Refused(refusal("unused")),
                 recheck: Recheck::Ok,
                 settles: Mutex::default(),
+                at_recheck: None,
             }
         }
     }
@@ -1302,6 +1305,9 @@ mod run_loop {
             Ok(self.admit.clone())
         }
         fn recheck_effect(&self, _: &str, _: &str, _: &[String]) -> Result<Recheck, Self::Error> {
+            if let Some(hook) = &self.at_recheck {
+                hook();
+            }
             Ok(self.recheck.clone())
         }
         fn settle(&self, _: &str, settle: &Value) -> Result<(), Self::Error> {
@@ -1678,6 +1684,131 @@ mod run_loop {
             bytes,
             fgos_execution_engine::unit_run::record::record_bytes(&record)
         );
+    }
+
+    /// A file inside the unit's writes that is already dirty when the run starts.
+    fn dirty_b(repo: &Repo) {
+        fs::write(repo.tree.join("b.txt"), "inherited\n").unwrap();
+    }
+
+    /// The agent of a unit that finds `b.txt` dirty and finishes it. The stub host runs no settlement, so the
+    /// run result carries what settlement records for such a file: the `commit` disposition and the sha256 of the
+    /// bytes it judged (hashed by the same helper settlement uses).
+    fn producer_finishes_inherited_b(seat: &SeatDispatch<'_>) -> Value {
+        let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+        fs::write(tree.join("b.txt"), "b\n").unwrap();
+        let after =
+            fgos_execution_engine::settlement::evidence::current_content_hash(&tree, "b.txt")
+                .unwrap();
+        let mut result = passed(&["b.txt"]);
+        result["evidence"]["preExistingDirt"] = json!([{
+            "path": "b.txt",
+            "afterHash": after,
+            "disposition": { "kind": "commit" },
+        }]);
+        result
+    }
+
+    fn admitted_port() -> Port {
+        Port {
+            admit: Admission::Admitted {
+                reservation_id: "res-1".into(),
+                case_id: "case-1".into(),
+                seat_launch_ceiling: Some(4),
+            },
+            ..Port::free()
+        }
+    }
+
+    fn case_options(host: &Host<'_, Port>) -> Value {
+        let mut options = host.options(writing_unit());
+        options["caseRef"] = json!({ "caseId": "case-1", "activity": "build" });
+        options
+    }
+
+    #[test]
+    fn a_passing_run_commits_the_inherited_file_inside_writes_with_the_content_the_run_ended_with()
+    {
+        let repo = Repo::new();
+        dirty_b(&repo);
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(producer_finishes_inherited_b),
+        );
+        let result = run_unit(&case_options(&host), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(
+            result["results"][0]["commit"]["status"], "committed",
+            "{result:#}"
+        );
+        assert_eq!(result["results"][0]["commit"]["files"], json!(["b.txt"]));
+        assert_eq!(repo.head_subject(), "feat(x): add b");
+        assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "b");
+        assert_eq!(git(&repo.tree, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn an_inherited_file_changed_after_settlement_refuses_the_commit_by_name_and_commits_nothing() {
+        let repo = Repo::new();
+        dirty_b(&repo);
+        let before = git(&repo.tree, &["rev-parse", "HEAD"]);
+        let tree = repo.tree.clone();
+        let port = Port {
+            at_recheck: Some(Box::new(move || {
+                fs::write(tree.join("b.txt"), "changed after settle\n").unwrap();
+            })),
+            ..admitted_port()
+        };
+        let host = Host::new(
+            &repo,
+            Some(port),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(producer_finishes_inherited_b),
+        );
+        let result = run_unit(&case_options(&host), &host).unwrap();
+        let rendered = format!("{result:#}");
+        assert!(
+            rendered.contains("pre-existing-dirt-changed-after-settle"),
+            "{rendered}"
+        );
+        assert_ne!(result["outcome"], "pass", "{rendered}");
+        assert_eq!(
+            git(&repo.tree, &["rev-parse", "HEAD"]),
+            before,
+            "nothing was committed"
+        );
+        assert_eq!(
+            fs::read_to_string(repo.tree.join("b.txt")).unwrap(),
+            "changed after settle\n"
+        );
+    }
+
+    #[test]
+    fn a_failing_run_commits_nothing_and_leaves_the_inherited_file_dirty() {
+        let repo = Repo::new();
+        dirty_b(&repo);
+        let before = git(&repo.tree, &["rev-parse", "HEAD"]);
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                fs::write(tree.join("b.txt"), "b\n").unwrap();
+                json!({
+                    "runId": "run-1",
+                    "classification": { "outcome": { "category": "provider-failure", "reason": "crashed" } },
+                    "agentClaim": { "status": "failed" },
+                    "evidence": { "changedFiles": ["b.txt"] },
+                })
+            }),
+        );
+        let result = run_unit(&case_options(&host), &host).unwrap();
+        assert_ne!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(git(&repo.tree, &["rev-parse", "HEAD"]), before);
+        assert_eq!(git(&repo.tree, &["status", "--porcelain"]), "?? b.txt");
     }
 
     #[test]
