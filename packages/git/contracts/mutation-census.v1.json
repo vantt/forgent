@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "77aa80b919a4589b780f2c6d1632eee02f091529543ebad1d7ea4007e9bad2ee",
+  "payloadDigest": "9a9840d53719ba70f2668503e83f22a85e2a1ba8eba912061ab4cae84774f5a5",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -903,7 +903,7 @@
     "packages/holder-lock/rust/src/origin.rs": "bb1b83fd875746b6907894a3aeaaee2e5013c45661b7a199bb425882bd9c2317",
     "packages/holder-lock/rust/src/port.rs": "4ce92c1e1ee054cbd914556098404403addf357716b00a107be9086cb5b4e31b",
     "packages/holder-lock/rust/src/predecessor.rs": "04735a46e5476bd41697f2b3f3584f5a844af98dd0cf90965727e5a4578f547d",
-    "packages/holder-lock/rust/src/route.rs": "7b01639549c285b1877fdcebcec9aae8595b5a901d1b7b43a9a02df9dddfec02",
+    "packages/holder-lock/rust/src/route.rs": "25a98a6c6825455a57f962c66a5b4141975d687f0ee956ea38a7ef67bec97684",
     "packages/holder-lock/rust/src/route/hold.rs": "19dc61f82187fd7c444a6b37518c3adc7ab8469a133212cfed6a24c29bf8b03b",
     "packages/holder-lock/rust/src/scope.rs": "76ee4e47d0625a8bd1c67bf0a04bbeb8e1e874473019f7a1e65ea54110031db8",
     "packages/holder-lock/rust/src/semantics.rs": "45a21d3e5527d416d573b7a81115559385a6eabd79995b7414daf633be1fb7dc",
