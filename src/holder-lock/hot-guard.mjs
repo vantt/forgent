@@ -4,8 +4,8 @@ import nodeModule from 'node:module';
 import { nativeDoor } from '../native/door.mjs';
 
 /** Error raised by hot-lock operations. `code` is the contract name; `category` feeds
- * the CLI's exit-code table (a timeout is `lock-timeout`, the rest are
- * caller-correctable `precondition`s). */
+ * the CLI's exit-code table and is decided by the holder-lock crate from
+ * packages/holder-lock/contracts/hot-lock.v1.json, not here. */
 export class HotLockError extends Error {
   constructor(code, message, details = {}) {
     super(message);
@@ -14,7 +14,7 @@ export class HotLockError extends Error {
     Object.assign(this, details);
   }
 
-  /** Resolved on first read, so building the error never touches the native door. */
+  /** Read from the crate when asked, so building the error never touches the native door. */
   get category() {
     return nativeDoor().holderLock.hotErrorCategory(this.code);
   }

@@ -1,5 +1,7 @@
 # Phase 4 result: holder-lock Node, hot guard rule to Rust, spawnWithLocks gone
 
+(Fix round 3 is at the end of this file.)
+
 ## Changes
 
 Step 1, hot guard rule to the crate:
@@ -61,3 +63,9 @@ Reworded the stale `spawnWithLocks` and exec-guard text: holder-lock spec (lend 
 
 Results: `cargo fmt --all -- --check` ok; `cargo check -p fgos-execution-engine -p fgos-run-supervisor` ok (one existing warning); `doc-health.test.mjs` 12/12 pass.
 `rg -n spawnWithLocks src test docs packages apps` still prints one line: `packages/git/contracts/mutation-census.v1.json:4871`, a census entry for a function that no longer exists. It is outside the write scope and left for a separate change.
+
+## Fix round 3
+
+- `test/holder-lock/hot-lock-contract.test.mjs`: added the assert that an unknown code (`validation`) falls back to `precondition`.
+- `src/holder-lock/hot-guard.mjs`: the category getter doc now says it is read from the crate when asked; the class doc points at `packages/holder-lock/contracts/hot-lock.v1.json` and the crate instead of hard-coding the rule.
+- Verify: `node scripts/run-tests.mjs test/holder-lock/hot-lock-contract.test.mjs test/state/hot-lock-guard.test.mjs`: 9 pass, 0 fail. The runner addon had the new functions (the category test passed through the door).
