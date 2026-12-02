@@ -985,9 +985,8 @@ fn spawn_supervisor(
     #[cfg(unix)]
     {
         use fgos_process::mapped::{MappedLead, MappedSpawn, MappedStdio};
-        let argv = std::iter::once(command.get_program().to_owned())
-            .chain(command.get_args().map(ToOwned::to_owned))
-            .collect();
+        let mut argv: Vec<std::ffi::OsString> = vec![command.get_program().to_owned()];
+        argv.extend(command.get_args().map(ToOwned::to_owned));
         let env = command
             .get_envs()
             .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))

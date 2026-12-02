@@ -656,9 +656,8 @@ fn spawn_agent(
         );
         PathBuf::from("/")
     };
-    let argv: Vec<OsString> = std::iter::once(OsString::from(&config.command))
-        .chain(config.args.iter().map(OsString::from))
-        .collect();
+    let mut argv: Vec<OsString> = vec![config.command.clone().into()];
+    argv.extend(config.args.iter().map(OsString::from));
     let mut env: Vec<(OsString, OsString)> = config
         .env
         .iter()

@@ -276,7 +276,7 @@ pub fn spawn_mapped_with(
         if control == MappedControl::default() {
             posix::spawn(request, fd_map, control)
         } else {
-            with_command(request, fd_map, control)
+            with_command(request, fd_map, control, true)
         }
     }
     #[cfg(target_os = "macos")]
@@ -285,7 +285,7 @@ pub fn spawn_mapped_with(
     }
     #[cfg(not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")))]
     {
-        with_command(request, fd_map, control)
+        with_command(request, fd_map, control, true)
     }
 }
 
@@ -338,21 +338,6 @@ pub fn spawn_detached(
     spawn_mapped(&request, &[]).map(|child| child.id())
 }
 
-/// The `Command` path: non-glibc Linux, and requests needing pre-exec setup
-/// (`die_with_parent` or `foreground_tty`) that `posix_spawn` cannot express.
-#[cfg(not(target_os = "macos"))]
-#[cfg_attr(
-    not(any(target_os = "linux", not(all(target_os = "linux", target_env = "gnu")))),
-    allow(dead_code)
-)]
-fn with_command(
-    request: &MappedSpawn,
-    fd_map: &[(FdSlot, &File)],
-    control: MappedControl,
-) -> io::Result<MappedChild> {
-    with_command_using(request, fd_map, control, true)
-}
-
 /// Descriptors at or above `above` that are open in this process, read in the
 /// parent so the child never allocates. Used when `close_range` cannot mark
 /// the range close-on-exec (kernels before 5.11).
@@ -366,12 +351,15 @@ fn open_fds_from(above: libc::c_int) -> Vec<libc::c_int> {
         .collect()
 }
 
+/// The `Command` path: non-glibc Linux, and requests needing pre-exec setup
+/// (`die_with_parent` or `foreground_tty`) that `posix_spawn` cannot express.
+/// `use_close_range` false forces the `/proc/self/fd` fallback.
 #[cfg(not(target_os = "macos"))]
 #[cfg_attr(
     not(any(target_os = "linux", not(all(target_os = "linux", target_env = "gnu")))),
     allow(dead_code)
 )]
-fn with_command_using(
+fn with_command(
     request: &MappedSpawn,
     fd_map: &[(FdSlot, &File)],
     control: MappedControl,
@@ -1115,8 +1103,13 @@ mod tests {
             lead: MappedLead::Caller,
             stdio: [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Null],
         };
-        let mut child = with_command(&req, &[(FdSlot(4), &mapped)], MappedControl::default())
-            .expect("with_command spawn");
+        let mut child = with_command(
+            &req,
+            &[(FdSlot(4), &mapped)],
+            MappedControl::default(),
+            true,
+        )
+        .expect("with_command spawn");
         let mut out = String::new();
         child
             .stdout
@@ -1147,8 +1140,13 @@ mod tests {
             argv: vec!["/nonexistent/fgos-with-command-missing".into()],
             ..req
         };
-        let err = with_command(&missing, &[(FdSlot(4), &mapped)], MappedControl::default())
-            .expect_err("missing program must error via Command's exec pipe");
+        let err = with_command(
+            &missing,
+            &[(FdSlot(4), &mapped)],
+            MappedControl::default(),
+            true,
+        )
+        .expect_err("missing program must error via Command's exec pipe");
         assert_eq!(err.kind(), io::ErrorKind::NotFound, "{err}");
 
         std::fs::remove_dir_all(dir).ok();
@@ -1181,7 +1179,7 @@ mod tests {
             lead: MappedLead::Caller,
             stdio: [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Null],
         };
-        let mut child = with_command_using(
+        let mut child = with_command(
             &req,
             &[(FdSlot(4), &mapped)],
             MappedControl::default(),

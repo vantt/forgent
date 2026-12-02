@@ -312,9 +312,8 @@ mod unix {
             .custom_flags(libc::O_CLOEXEC)
             .open(run_dir.join("supervisor.log"))
             .map_err(|e| fail(format!("supervisor.log: {e}")))?;
-        let argv: Vec<OsString> = std::iter::once(OsString::from(&spec.host_bin))
-            .chain(spec.argv.iter().map(OsString::from))
-            .collect();
+        let mut argv: Vec<OsString> = vec![spec.host_bin.clone().into()];
+        argv.extend(spec.argv.iter().map(OsString::from));
         let env: Vec<(OsString, OsString)> = spec
             .env
             .iter()

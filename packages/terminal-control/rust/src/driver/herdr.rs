@@ -421,10 +421,10 @@ fn wait_for_exit(#[cfg(unix)] exit_fd: Option<&std::os::fd::OwnedFd>, left: Dura
 #[cfg(unix)]
 fn start(cmd: &Command) -> std::io::Result<fgos_process::mapped::MappedChild> {
     use fgos_process::mapped::{MappedLead, MappedSpawn, MappedStdio};
+    let mut argv: Vec<std::ffi::OsString> = vec![cmd.get_program().to_owned()];
+    argv.extend(cmd.get_args().map(ToOwned::to_owned));
     let request = MappedSpawn {
-        argv: std::iter::once(cmd.get_program().to_owned())
-            .chain(cmd.get_args().map(ToOwned::to_owned))
-            .collect(),
+        argv,
         env: cmd
             .get_envs()
             .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))

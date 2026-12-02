@@ -35,6 +35,20 @@
       "class": "configured-binary",
       "reason": "a land.gates command line from the trusted main checkout's project config (land.schema.yaml, x-fgos-sensitivity: command), run through the POSIX shell's -c operand in the candidate checkout, like worktreeSetup.commands; the scanner's Rust path classifies a shell only by a literal",
       "retireWhen": "the scanner's Rust path classifies a shell whose script operand is configuration data as configured-binary, or land gates stop running through a shell"
+    },
+    {
+      "path": "apps/fgos/src/wiring/run.rs",
+      "siteId": "start:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
+      "class": "configured-binary",
+      "reason": "the admission peer: the legacy-node payload entry that legacy_exec::payload_module_command reads from the activated release manifest, started through the mapped spawn door with the program of the Command it built",
+      "retireWhen": "the scanner's Rust path follows Command::get_program of a Command built by a function into the argv of a mapped spawn request"
+    },
+    {
+      "path": "packages/run-supervisor/rust/src/controller/launch.rs",
+      "siteId": "spawn_supervisor:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
+      "class": "configured-binary",
+      "reason": "the supervisor: the hostBin the attempt envelope names (or the systemd-run scope command around it), built by build_supervisor_command and started through the mapped spawn door with the program of that Command",
+      "retireWhen": "the scanner's Rust path follows Command::get_program of a Command built by a function into the argv of a mapped spawn request"
     }
   ]
 }

@@ -163,9 +163,8 @@ impl LazyPeer {
         #[cfg(unix)]
         let mut child = {
             use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
-            let argv: Vec<OsString> = std::iter::once(command.get_program().to_os_string())
-                .chain(command.get_args().map(|a| a.to_os_string()))
-                .collect();
+            let mut argv: Vec<OsString> = vec![command.get_program().to_os_string()];
+            argv.extend(command.get_args().map(|a| a.to_os_string()));
             let mut env: Vec<(OsString, OsString)> = Vec::new();
             let mut clear_env = false;
             for (k, v) in command.get_envs() {
