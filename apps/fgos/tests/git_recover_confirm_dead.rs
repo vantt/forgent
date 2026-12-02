@@ -355,6 +355,28 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
             "id": "ambig",
             "verb": "release check",
             "state": "running",
+            "startedAt": "2026-12-01T00:00:00.000Z"
+        }),
+    );
+
+    // 7. A dead running ticket recorded under a linked worktree of the project -> settled by the same reaper.
+    let linked = f.main.parent().unwrap().join(format!("{name}-linked-wt"));
+    add_check_worktree(&f.main, &linked, &tip);
+    let linked_co = f
+        .main
+        .parent()
+        .unwrap()
+        .join(format!("{name}-linked-wt-worktrees"))
+        .join("release-check-chk-linked-dead");
+    add_check_worktree(&f.main, &linked_co, &tip);
+    let linked_ticket = write_release_ticket(
+        &linked,
+        "lead-linked",
+        "linked-dead",
+        &serde_json::json!({
+            "id": "linked-dead",
+            "verb": "release check",
+            "state": "running",
             "runner": dead_runner_json(),
             "startedAt": "2026-12-01T00:00:00.000Z"
         }),
@@ -365,6 +387,10 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
 
     assert!(!settled_co.exists(), "settled checkout must be removed");
     assert!(!dead_co.exists(), "dead runner checkout must be removed");
+    assert!(
+        !linked_co.exists(),
+        "the checkout next to the linked worktree must be removed"
+    );
     assert!(live_co.exists(), "live runner checkout must remain");
     assert!(
         unreadable_co.exists(),
@@ -378,7 +404,7 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
     assert!(listing.contains("release-check-chk-live1"), "{listing}");
     assert!(listing.contains("release-check-chk-ambig"), "{listing}");
 
-    for file in [&dead_ticket, &dead_no_co_ticket] {
+    for file in [&dead_ticket, &dead_no_co_ticket, &ambig_a, &linked_ticket] {
         let val: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
         assert_eq!(val["state"], "failed", "{val}");
         assert_eq!(val["code"], "runner-gone", "{val}");
@@ -386,13 +412,11 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
     }
     let live_val: Value = serde_json::from_str(&fs::read_to_string(&live_ticket).unwrap()).unwrap();
     assert_eq!(live_val["state"], "running", "{live_val}");
-    for file in [&ambig_a, &ambig_b] {
-        let val: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
-        assert_eq!(
-            val["state"], "running",
-            "ambiguous ticket must never settle: {val}"
-        );
-    }
+    let unjudged: Value = serde_json::from_str(&fs::read_to_string(&ambig_b).unwrap()).unwrap();
+    assert_eq!(
+        unjudged["state"], "running",
+        "a ticket with no runner field must never settle: {unjudged}"
+    );
 
     let reap = &recovered.json["data"]["releaseCheckouts"];
     let removed_arr = reap["removedCheckouts"].as_array().unwrap_or_else(|| {
@@ -401,14 +425,14 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
             recovered.text
         )
     });
-    assert_eq!(removed_arr.len(), 2, "{reap}\n{}", recovered.text);
+    assert_eq!(removed_arr.len(), 3, "{reap}\n{}", recovered.text);
     let settled_arr = reap["settledTickets"].as_array().unwrap_or_else(|| {
         panic!(
             "missing data.releaseCheckouts.settledTickets:\n{}",
             recovered.text
         )
     });
-    assert_eq!(settled_arr.len(), 2, "{reap}\n{}", recovered.text);
+    assert_eq!(settled_arr.len(), 4, "{reap}\n{}", recovered.text);
     let unreadable_arr = reap["unreadableTickets"].as_array().unwrap_or_else(|| {
         panic!(
             "missing data.releaseCheckouts.unreadableTickets:\n{}",
@@ -423,6 +447,17 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
         )
     });
     assert_eq!(ambiguous_arr.len(), 1, "{reap}\n{}", recovered.text);
+    let skipped_arr = reap["skippedTickets"].as_array().unwrap_or_else(|| {
+        panic!(
+            "missing data.releaseCheckouts.skippedTickets:\n{}",
+            recovered.text
+        )
+    });
+    assert_eq!(skipped_arr.len(), 1, "{reap}\n{}", recovered.text);
+    assert_eq!(
+        skipped_arr[0]["reason"], "the ticket has no runner field",
+        "{reap}"
+    );
     assert!(
         reap["errors"]
             .as_array()
@@ -440,7 +475,8 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
         message.contains("removed leftover release checkouts")
             && message.contains("settled dead release tickets")
             && message.contains("unreadable tickets")
-            && message.contains("ambiguous tickets"),
+            && message.contains("ambiguous tickets")
+            && message.contains("release tickets left alone"),
         "{message}\n{}",
         recovered.text
     );

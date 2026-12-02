@@ -2031,7 +2031,8 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
 }
 
 #[test]
-fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_tickets() {
+fn reaper_settles_the_dead_ticket_of_an_ambiguous_checkout_names_the_unjudged_one_and_leaves_wrong_verb_checkouts_alone(
+) {
     let recipe = json!({
         "reversible": false,
         "checks": [["true"]],
@@ -2069,8 +2070,9 @@ fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_ticke
         .unwrap()
         .join(format!("{name}-worktrees"));
 
-    // 1. Two matching `release check` tickets across role folders for `release-check-chk-dup` (both dead runners):
-    // ambiguous -> checkout is named ambiguous and left alone, and neither ticket is settled.
+    // 1. Two matching `release check` tickets across role folders for `release-check-chk-dup`: one dead runner, one
+    // with no runner field. The dead one is settled, the other is named skipped, and the checkout is named ambiguous
+    // and left alone.
     let dup_checkout = checkouts.join("release-check-chk-dup");
     add_detached_worktree(&served.dir, &dup_checkout, &main_tip);
     let dup_a = write_ticket_json(
@@ -2093,7 +2095,6 @@ fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_ticke
             "id": "dup",
             "verb": "release check",
             "state": "running",
-            "runner": dead_runner_record(),
             "startedAt": iso_hours_ago(1)
         }),
     );
@@ -2133,7 +2134,7 @@ fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_ticke
     );
 
     let report =
-        fgos_run_supervisor::head_request::reap_release_checkouts(&served.dir, &|path, _| {
+        fgos_run_supervisor::head_request::reap_release_checkouts(&served.dir, &[], &|path, _| {
             Err(format!("unexpected removal of {}", path.display()))
         });
     assert_eq!(report.ambiguous_tickets, vec![dup_checkout.clone()]);
@@ -2142,7 +2143,16 @@ fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_ticke
         vec![wrong_check_path.clone(), wrong_run_path.clone()]
     );
     assert!(report.removed_checkouts.is_empty(), "{report:?}");
-    assert!(report.settled_tickets.is_empty(), "{report:?}");
+    assert_eq!(report.settled_tickets, vec![dup_a.clone()], "{report:?}");
+    assert_eq!(
+        report
+            .skipped_tickets
+            .iter()
+            .map(|s| (s.ticket.clone(), s.reason.clone()))
+            .collect::<Vec<_>>(),
+        vec![(dup_b.clone(), "the ticket has no runner field".to_string())],
+        "{report:?}"
+    );
     assert!(report.errors.is_empty(), "{report:?}");
 
     // Also run through a live gate start so the supervisor logs the ambiguous checkout and leaves everything alone.
@@ -2162,14 +2172,15 @@ fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_ticke
     assert!(dup_checkout.exists(), "ambiguous checkout must stay");
     assert!(wrong_run_path.exists(), "wrong-verb checkout must stay");
     assert!(wrong_check_path.exists(), "wrong-verb checkout must stay");
-    for file in [&dup_a, &dup_b] {
-        let ticket: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
-        assert_eq!(
-            ticket["state"], "running",
-            "ambiguous ticket must never settle: {ticket}"
-        );
-        assert!(ticket.get("code").is_none(), "{ticket}");
-    }
+    let settled_dup: Value = serde_json::from_str(&fs::read_to_string(&dup_a).unwrap()).unwrap();
+    assert_eq!(settled_dup["state"], "failed", "{settled_dup}");
+    assert_eq!(settled_dup["code"], "runner-gone", "{settled_dup}");
+    let unjudged_dup: Value = serde_json::from_str(&fs::read_to_string(&dup_b).unwrap()).unwrap();
+    assert_eq!(
+        unjudged_dup["state"], "running",
+        "an unjudged ticket must never settle: {unjudged_dup}"
+    );
+    assert!(unjudged_dup.get("code").is_none(), "{unjudged_dup}");
     let log_lines = served.log.lock().unwrap().join("\n");
     assert!(
         log_lines.contains(&format!(
@@ -2181,6 +2192,285 @@ fn reaper_leaves_ambiguous_and_wrong_verb_checkouts_alone_without_settling_ticke
 
     let _ = fs::remove_dir_all(&checkouts);
     let _ = fs::remove_dir_all(&worktree);
+}
+
+fn reap_scratch_project(tag: &str) -> PathBuf {
+    let base = std::env::temp_dir().join(format!("fgos-reap-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let project = base.join("proj");
+    fs::create_dir_all(&project).unwrap();
+    project
+}
+
+#[test]
+fn reaper_settles_both_dead_tickets_of_one_checkout_and_removes_it() {
+    let project = reap_scratch_project("two-dead");
+    let checkout = project
+        .parent()
+        .unwrap()
+        .join("proj-worktrees/release-check-chk-two");
+    fs::create_dir_all(&checkout).unwrap();
+    let dead = |id: &str| {
+        json!({
+            "id": id, "verb": "release check", "state": "running",
+            "runner": dead_runner_record(), "startedAt": iso_hours_ago(1),
+            "result": {"tip": "abc"}
+        })
+    };
+    let in_main = write_ticket_json(&project, "lead-a", "two", &dead("two"));
+    let in_linked = write_ticket_json(&project, "lead-b", "two", &dead("two"));
+
+    let removed = std::sync::Mutex::new(Vec::new());
+    let report =
+        fgos_run_supervisor::head_request::reap_release_checkouts(&project, &[], &|path, tip| {
+            removed
+                .lock()
+                .unwrap()
+                .push((path.to_path_buf(), tip.to_string()));
+            Ok(())
+        });
+    assert_eq!(report.settled_tickets.len(), 2, "{report:?}");
+    assert!(report.settled_tickets.contains(&in_main), "{report:?}");
+    assert!(report.settled_tickets.contains(&in_linked), "{report:?}");
+    assert_eq!(
+        report.removed_checkouts,
+        vec![checkout.clone()],
+        "{report:?}"
+    );
+    assert!(report.ambiguous_tickets.is_empty(), "{report:?}");
+    assert!(report.errors.is_empty(), "{report:?}");
+    assert_eq!(
+        *removed.lock().unwrap(),
+        vec![(checkout, "abc".to_string())]
+    );
+    for file in [&in_main, &in_linked] {
+        let ticket: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(ticket["state"], "failed", "{ticket}");
+        assert_eq!(ticket["code"], "runner-gone", "{ticket}");
+    }
+    let _ = fs::remove_dir_all(project.parent().unwrap());
+}
+
+/// A git project `<base>/proj` with one commit and a linked worktree `<base>/linked`, both canonical.
+fn reap_git_project_with_linked(tag: &str) -> (PathBuf, PathBuf) {
+    let project = reap_scratch_project(tag);
+    commit_in(&project);
+    let linked = project.parent().unwrap().join("linked");
+    add_detached_worktree(&project, &linked, "HEAD");
+    (
+        fs::canonicalize(&project).unwrap(),
+        fs::canonicalize(&linked).unwrap(),
+    )
+}
+
+fn removing_checkout(
+    removed: &std::sync::Mutex<Vec<PathBuf>>,
+) -> impl Fn(&Path, &str) -> Result<(), String> + '_ {
+    move |path, _tip| {
+        removed.lock().unwrap().push(path.to_path_buf());
+        fs::remove_dir_all(path).map_err(|e| e.to_string())
+    }
+}
+
+fn dead_release_check_ticket(id: &str) -> Value {
+    json!({
+        "id": id, "verb": "release check", "state": "running",
+        "runner": dead_runner_record(), "startedAt": iso_hours_ago(1),
+        "result": {"tip": "abc"}
+    })
+}
+
+#[test]
+fn reaper_settles_a_dead_ticket_under_a_linked_worktree_and_removes_the_checkout_next_to_that_worktree(
+) {
+    let (project, linked) = reap_git_project_with_linked("linked-dead");
+    let checkout = linked
+        .parent()
+        .unwrap()
+        .join("linked-worktrees/release-check-chk-lk");
+    fs::create_dir_all(&checkout).unwrap();
+    let ticket = write_ticket_json(&linked, "lead-l", "lk", &dead_release_check_ticket("lk"));
+    let removed = std::sync::Mutex::new(Vec::new());
+    let report = fgos_run_supervisor::head_request::reap_release_checkouts(
+        &project,
+        &[linked.clone()],
+        &removing_checkout(&removed),
+    );
+    assert_eq!(report.settled_tickets, vec![ticket.clone()], "{report:?}");
+    assert_eq!(
+        report.removed_checkouts,
+        vec![checkout.clone()],
+        "{report:?}"
+    );
+    assert!(!checkout.exists());
+    assert!(report.errors.is_empty(), "{report:?}");
+    let value: Value = serde_json::from_str(&fs::read_to_string(&ticket).unwrap()).unwrap();
+    assert_eq!(value["state"], "failed", "{value}");
+    let _ = fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
+fn reaper_matches_a_checkout_only_with_tickets_stored_under_the_same_root() {
+    let (project, linked) = reap_git_project_with_linked("cross-root");
+    let main_checkout = project
+        .parent()
+        .unwrap()
+        .join("proj-worktrees/release-check-chk-x");
+    fs::create_dir_all(&main_checkout).unwrap();
+    write_ticket_json(&linked, "lead-l", "x", &dead_release_check_ticket("x"));
+    let removed = std::sync::Mutex::new(Vec::new());
+    let report = fgos_run_supervisor::head_request::reap_release_checkouts(
+        &project,
+        &[linked.clone()],
+        &removing_checkout(&removed),
+    );
+    assert!(main_checkout.exists(), "{report:?}");
+    assert!(report.removed_checkouts.is_empty(), "{report:?}");
+    assert_eq!(report.unreadable_tickets, vec![main_checkout], "{report:?}");
+    let _ = fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
+fn reaper_settles_a_dead_ticket_but_keeps_the_checkout_while_another_ticket_on_it_has_a_live_runner(
+) {
+    let project = reap_scratch_project("dead-and-live");
+    let checkout = project
+        .parent()
+        .unwrap()
+        .join("proj-worktrees/release-check-chk-mix");
+    fs::create_dir_all(&checkout).unwrap();
+    let (mut live_child, live_runner) = spawn_live_runner();
+    let dead_file = write_ticket_json(&project, "lead-a", "mix", &dead_release_check_ticket("mix"));
+    let live_file = write_ticket_json(
+        &project,
+        "lead-b",
+        "mix",
+        &json!({
+            "id": "mix", "verb": "release check", "state": "running",
+            "runner": live_runner, "startedAt": iso_hours_ago(1)
+        }),
+    );
+    let removed = std::sync::Mutex::new(Vec::new());
+    let report = fgos_run_supervisor::head_request::reap_release_checkouts(
+        &project,
+        &[],
+        &removing_checkout(&removed),
+    );
+    let _ = live_child.kill();
+    let _ = live_child.wait();
+    assert_eq!(
+        report.settled_tickets,
+        vec![dead_file.clone()],
+        "{report:?}"
+    );
+    assert!(report.removed_checkouts.is_empty(), "{report:?}");
+    assert!(checkout.exists(), "a live runner's checkout must stay");
+    assert!(report.errors.is_empty(), "{report:?}");
+    let dead: Value = serde_json::from_str(&fs::read_to_string(&dead_file).unwrap()).unwrap();
+    assert_eq!(dead["state"], "failed", "{dead}");
+    let live: Value = serde_json::from_str(&fs::read_to_string(&live_file).unwrap()).unwrap();
+    assert_eq!(live["state"], "running", "{live}");
+    let _ = fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
+fn two_reapers_started_from_the_main_root_and_a_linked_worktree_reap_one_checkout_once_without_error(
+) {
+    let (project, linked) = reap_git_project_with_linked("two-roots");
+    let checkout = project
+        .parent()
+        .unwrap()
+        .join("proj-worktrees/release-check-chk-race");
+    fs::create_dir_all(&checkout).unwrap();
+    let ticket = write_ticket_json(
+        &project,
+        "lead-a",
+        "race",
+        &dead_release_check_ticket("race"),
+    );
+    let removed = std::sync::Mutex::new(Vec::new());
+    let barrier = std::sync::Barrier::new(2);
+    let reports: Vec<_> = std::thread::scope(|scope| {
+        let from_main = scope.spawn(|| {
+            barrier.wait();
+            fgos_run_supervisor::head_request::reap_release_checkouts(
+                &project,
+                &[linked.clone()],
+                &removing_checkout(&removed),
+            )
+        });
+        let from_linked = scope.spawn(|| {
+            barrier.wait();
+            fgos_run_supervisor::head_request::reap_release_checkouts(
+                &linked,
+                &[project.clone()],
+                &removing_checkout(&removed),
+            )
+        });
+        vec![from_main.join().unwrap(), from_linked.join().unwrap()]
+    });
+    for report in &reports {
+        assert!(report.errors.is_empty(), "{reports:?}");
+    }
+    let settled: usize = reports.iter().map(|r| r.settled_tickets.len()).sum();
+    assert_eq!(settled, 1, "{reports:?}");
+    assert_eq!(
+        *removed.lock().unwrap(),
+        vec![checkout.clone()],
+        "{reports:?}"
+    );
+    assert!(!checkout.exists());
+    let value: Value = serde_json::from_str(&fs::read_to_string(&ticket).unwrap()).unwrap();
+    assert_eq!(value["state"], "failed", "{value}");
+    let _ = fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
+fn reaper_skips_a_checkout_another_reaper_guards_without_error_and_reaps_it_once_the_guard_is_free()
+{
+    use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+    let project = reap_scratch_project("guard");
+    let ticket_file = write_ticket_json(
+        &project,
+        "lead-a",
+        "busy",
+        &json!({
+            "id": "busy", "verb": "release check", "state": "running",
+            "runner": dead_runner_record(), "startedAt": iso_hours_ago(1)
+        }),
+    );
+    let guard_file = fgos_run_supervisor::head_request::checkout_reap_guard_path(
+        &project,
+        &project
+            .parent()
+            .unwrap()
+            .join("proj-worktrees/release-check-chk-busy"),
+    );
+    fs::create_dir_all(guard_file.parent().unwrap()).unwrap();
+    let resource = Resource::new("release-checkout-reap", guard_file);
+    let Acquire::Acquired(handle) = acquire(&resource, Mode::Ex, Wait::Try, DEFAULT_KILL_WAIT_MS)
+    else {
+        panic!("the test could not take the checkout guard");
+    };
+
+    let nothing = |_: &Path, _: &str| -> Result<(), String> { Ok(()) };
+    let busy = fgos_run_supervisor::head_request::reap_release_checkouts(&project, &[], &nothing);
+    assert!(busy.settled_tickets.is_empty(), "{busy:?}");
+    assert!(busy.errors.is_empty(), "{busy:?}");
+    assert_eq!(busy.skipped_tickets.len(), 1, "{busy:?}");
+    assert_eq!(
+        busy.skipped_tickets[0].reason,
+        "another reaper holds the checkout guard"
+    );
+
+    drop(handle);
+    let free = fgos_run_supervisor::head_request::reap_release_checkouts(&project, &[], &nothing);
+    assert_eq!(free.settled_tickets, vec![ticket_file.clone()], "{free:?}");
+    assert!(free.errors.is_empty(), "{free:?}");
+    let again = fgos_run_supervisor::head_request::reap_release_checkouts(&project, &[], &nothing);
+    assert!(again.settled_tickets.is_empty(), "{again:?}");
+    assert!(again.errors.is_empty(), "{again:?}");
+    let _ = fs::remove_dir_all(project.parent().unwrap());
 }
 
 #[test]
