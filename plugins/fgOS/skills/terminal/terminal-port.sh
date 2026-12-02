@@ -10,8 +10,8 @@ fgos_json_str() {
 }
 
 # fgos_terminal_key <project-root>: the allocation key of this session's own
-# pane -- the session's writer id. FGOS_SESSION_ID, else the id fgOS resolves
-# for the project, else the agent tool's session id, else the pane id. Only
+# pane -- the session's writer id: the id fgOS resolves for the project
+# (`fgos identity` owns the variable order), else the pane id. Only
 # [A-Za-z0-9._-] survive and the first character is alphanumeric, so the key
 # always satisfies the port's key pattern.
 # fgos_writer_id <root>: this caller's fgOS writer id as the activated host
@@ -26,9 +26,8 @@ fgos_writer_id() {
 }
 
 fgos_terminal_key() {
-  local root="${1:-}" id="${FGOS_SESSION_ID:-}"
-  [ -n "$id" ] || id=$(fgos_writer_id "$root")
-  [ -n "$id" ] || id="${CLAUDE_CODE_SESSION_ID:-}"
+  local root="${1:-}" id
+  id=$(fgos_writer_id "$root")
   [ -n "$id" ] || id="pane-${HERDR_PANE_ID:-}"
   id=$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-128)
   case "$id" in [A-Za-z0-9]*) printf '%s' "$id" ;; *) printf 'k%s' "$id" | cut -c1-128 ;; esac

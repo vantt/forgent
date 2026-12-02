@@ -2,6 +2,7 @@
 use crate::{check, error};
 use fgos_identity::{
     launcher_env, mint_attempt_writer_id, random, resolve_current, InvalidAttemptId, RandomKind,
+    ENV_ORDER,
 };
 use napi::Result;
 use napi_derive::napi;
@@ -13,6 +14,13 @@ use std::path::Path;
 pub fn resolve() -> Result<Value> {
     check()?;
     serde_json::to_value(resolve_current()).map_err(error)
+}
+
+/// The env variables the rule reads, in its order: the facade's cache key, so the order has one owner.
+#[napi(namespace = "sessionIdentity", js_name = "envOrder")]
+pub fn env_order() -> Result<Vec<String>> {
+    check()?;
+    Ok(ENV_ORDER.iter().map(|name| name.to_string()).collect())
 }
 
 /// The judgement of the shared directory of the main checkout at `main_root`, read from its cache:

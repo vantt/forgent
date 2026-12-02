@@ -9,7 +9,7 @@ export class WriterIdentityError extends Error {
   }
 }
 
-const ENV_ORDER = ['FGOS_SESSION_ID', 'CODEX_THREAD_ID', 'PI_SESSION_ID', 'CLAUDE_CODE_SESSION_ID']; // what the rule reads: the cache key
+let envNames = null; // the variables the rule reads, in its order, asked of the addon once: the cache key
 const kept = new Map(); // answers only; a failure is never kept
 
 /** The writer-identity namespace of the native door; a missing door is a `host-missing` WriterIdentityError. Shared with the mint facade. */
@@ -23,10 +23,12 @@ export function identityDoor() {
 
 /** `{ id, source }` for this process; the answer depends on the env alone, so the env is the cache key. */
 export function resolveWriterIdentity() {
-  const envKey = JSON.stringify(ENV_ORDER.map((key) => process.env[key] ?? null));
+  const door = identityDoor();
+  envNames ??= door.envOrder();
+  const envKey = JSON.stringify(envNames.map((key) => process.env[key] ?? null));
   const hit = kept.get(envKey);
   if (hit) return { ...hit };
-  const answer = identityDoor().resolve();
+  const answer = door.resolve();
   kept.set(envKey, answer);
   return { ...answer };
 }
