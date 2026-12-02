@@ -125,6 +125,9 @@ footprint:
   - packages/process/rust/src/platform/mod.rs
   - packages/process/rust/src/platform/macos.rs
   - src/util/spawn-detached-fgos.mjs
+  - packages/git/node-addon/src/lib.rs
+  - src/native/door.mjs
+  - test/git/native-load.test.mjs
 lead: head:lead-forgent-261202-0538-tier-0-40502
 host: fg-server2-jdp2bv
 ---
@@ -266,7 +269,7 @@ owner:
 | 4 | [One random-bytes door](phase-04-random-bytes-door.md) | - | packages/process/rust/src/random.rs, packages/process/rust/src/lib.rs, packages/process/rust/src/containment/windows.rs, packages/identity/rust/src/text.rs, packages/config/rust/src/machine.rs, packages/terminal-control/rust/src/core.rs, packages/mailbox/rust/store/src/record/os_ids.rs, packages/component-authority/model/doors/random-bytes.yaml, packages/process/rust/Cargo.toml, packages/identity/rust/Cargo.toml, packages/config/rust/Cargo.toml, packages/terminal-control/rust/Cargo.toml, packages/mailbox/rust/store/Cargo.toml, Cargo.lock | 1 | draft |
 | 5 | [Quiesce counts an unreadable argv as unreadable](phase-05-quiesce-unreadable-argv.md) | 3 | packages/holder-lock/rust/src/route.rs, docs/platform/process/spec.md, changelog.d/261202-0538-quiesce-unreadable-argv.md | 3 | draft |
 | 6 | [One temp-name rule for the WAL](phase-06-wal-temp-name-rule.md) | - | packages/durable-file/rust/src/lib.rs, packages/git/rust/src/wal.rs, changelog.d/261202-0538-wal-temp-names.md, `packages/git/rust/tests/publication.rs`, `packages/git/rust/tests/scoped_commit_sync.rs` | 1 | draft |
-| 7 | [One session-identity order; graph spec line](phase-07-session-identity-order.md) | - | src/util/session-identity.mjs, test/util/session-identity.test.mjs, packages/git/node-addon/src/session_identity.rs, plugins/fgOS/skills/terminal/terminal-port.sh, packages/component-authority/model/doors/writer-and-session-id-environment.yaml, docs/platform/graph/spec.md | 1 | draft |
+| 7 | [One session-identity order; graph spec line](phase-07-session-identity-order.md) | - | src/util/session-identity.mjs, test/util/session-identity.test.mjs, packages/git/node-addon/src/session_identity.rs, plugins/fgOS/skills/terminal/terminal-port.sh, packages/component-authority/model/doors/writer-and-session-id-environment.yaml, docs/platform/graph/spec.md, `packages/git/node-addon/src/lib.rs`, `src/native/door.mjs`, `test/git/native-load.test.mjs` | 1 | draft |
 | 8 | [Activation trusted by digest; host walk proven](phase-08-activation-by-digest.md) | - | src/util/host-bin-path.mjs, test/util/host-bin-path.test.mjs, packages/distribution/rust/src/shim.rs, changelog.d/261202-0538-activation-by-digest.md, `test/setup/bin-discovery.test.mjs`, `test/util/host-bin.test.mjs`, `test/seat-binding/client.test.mjs`, `test/runner/fanout-batch-runner-commit.test.mjs`, `test/session-rotation/rotate.test.mjs`, `packages/git/contracts/mutation-census.v1.json`, `src/util/spawn-detached-fgos.mjs` | 1 | draft |
 | 9 | [Integrate, gate, close the rows](phase-09-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8 | plans/261202-0538-tier-0-process-and-shared-leaves-one-door/reports/**, plans/backlog/p-3edh5bpeet-*.md, plans/backlog/p-5zazr53vd2-*.md, plans/backlog/p-fdw5nlu3ev-*.md, plans/backlog/p-yahseaukly-*.md, plans/backlog/p-de33q7h2ds-*.md, plans/backlog/p-mw7tpl7rky-*.md, plans/backlog/p-pjc36yau3r-*.md, plans/backlog/p-vhjsoaicy5-*.md, plans/backlog/p-3ha3yzzsdl-*.md, plans/backlog/p-o2wgf5g52o-*.md, plans/backlog/p-ijbjnmrr4v-*.md, plans/backlog/p-edapguuh6j-*.md, plans/backlog/p-xqkchdr6iy-*.md, plans/backlog/p-wo7rsefi7n-*.md, plans/backlog/p-yaq4izm2x5-*.md, plans/backlog/p-wn7ss4iyab-*.md, plans/backlog/p-ga5w77rudy-*.md | 4 | draft |
 
