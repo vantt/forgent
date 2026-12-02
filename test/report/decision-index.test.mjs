@@ -234,7 +234,7 @@ test('buildDecisionIndexMarkdown: a retired docs/specs pointer carried by an eve
   assert.doesNotMatch(md, /docs\/specs\/runner\.md/);
 });
 
-test('narrativeHolderResolver: reads decision-kinds.yaml through the host by id, canonical or alias, falls back to the platform file carrying the scope name, and returns null otherwise', () => {
+test('narrativeHolderResolver: reads components through the host by id, canonical or alias, mapping each to its decisions home or else its spec, falls back to the platform file carrying the scope name, and returns null otherwise', () => {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-decision-holder-'));
   fs.mkdirSync(path.join(repoRoot, 'docs', 'platform', 'system-overview'), { recursive: true });
   fs.mkdirSync(path.join(repoRoot, 'docs', 'platform', 'questions'), { recursive: true });
@@ -253,28 +253,32 @@ test('narrativeHolderResolver: reads decision-kinds.yaml through the host by id,
   fs.writeFileSync(path.join(modelDir, 'components.yaml'), [
     '- id: packaging-distribution',
     '  canonical: packaging-distribution',
-    '  aliases: []',
+    '  aliases:',
+    '    - distribution',
+    '    - decision-kind:packaging-distribution',
     '  meaning: m',
     '  summary: Packages and distributes releases.',
     '  paths: []',
     '  owns: []',
     '  mustNotOwn: []',
     '  spec: docs/platform/packaging-distribution/spec.md',
+    '  decisions: docs/platform/packaging-distribution/decisions/',
+    '  status: live',
+    '- id: questions',
+    '  canonical: questions',
+    '  aliases:',
+    '    - câu hỏi quyết định',
+    '  meaning: m',
+    '  summary: Keeps owner questions.',
+    '  paths: []',
+    '  owns: []',
+    '  mustNotOwn: []',
+    '  spec: docs/platform/questions/spec.md',
     '  status: live',
     '',
   ].join('\n'));
   fs.writeFileSync(path.join(modelDir, 'contracts.yaml'), '[]\n');
   fs.writeFileSync(path.join(modelDir, 'doors', 'one.yaml'), 'job: j\nkind: door\nseverity: low\npatterns: []\nallowed: []\n');
-  fs.writeFileSync(path.join(modelDir, 'decision-kinds.yaml'), [
-    '- id: packaging-distribution',
-    '  canonical: decision-kind:packaging-distribution',
-    '  aliases:',
-    '    - distribution',
-    '  meaning: m',
-    '  owner: packaging-distribution',
-    '  narrative: docs/platform/packaging-distribution/decisions/',
-    '',
-  ].join('\n'));
   const holderFor = narrativeHolderResolver(repoRoot);
   assert.equal(holderFor('distribution'), 'docs/platform/packaging-distribution/decisions/');
   assert.equal(holderFor('packaging-distribution'), 'docs/platform/packaging-distribution/decisions/');
@@ -282,6 +286,8 @@ test('narrativeHolderResolver: reads decision-kinds.yaml through the host by id,
   // owner / area-name keys are not matched on their own; bare area names fall back.
   assert.equal(holderFor('system-overview'), 'docs/platform/system-overview/spec.md');
   assert.equal(holderFor('questions'), 'docs/platform/questions/spec.md');
+  // An old decision-kind alias resolves to its component's spec when the row names no other decisions home.
+  assert.equal(holderFor('câu hỏi quyết định'), 'docs/platform/questions/spec.md');
   assert.equal(holderFor('nowhere'), null);
 });
 

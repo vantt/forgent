@@ -367,8 +367,7 @@ test('a plan whose frontmatter is not valid YAML is legacy unless it claims the 
 // The Authority-map rule (plan-contract.md §3). The ranking of rows and the model's own validity are owned by the
 // Rust crate; these cases own the script's reading of a plan's map against the model the host answers.
 const MODEL = {
-  components: [{ id: 'durable-file' }],
-  decisionKinds: [{ id: 'component-authority' }],
+  components: [{ id: 'durable-file' }, { id: 'component-authority' }],
   contracts: [{ id: 'CTR001' }],
   doors: [{ slug: 'yaml-parser-loads' }],
 };
@@ -395,7 +394,7 @@ test('an Authority-map row must name a row of the model or a declare line', () =
   assert.ok(errors.some((e) => e.includes('"no-such-row"') && e.includes('not a row of the model')));
   assert.ok(errors.some((e) => e.includes('"declare: widget billing"')));
   assert.equal(errors.filter((e) => e.startsWith('authority map')).length, 2, 'the model row and the good declare pass');
-  // Every kind of row is a model row: component, decision kind, contract, door slug.
+  // Every kind of row is a model row: component, contract, door slug.
   assert.deepEqual(mapErrors(MODEL, withMap('draft', '| a | `component-authority` | |', '| b | `CTR001` | |', '| c | `yaml-parser-loads` | |')), []);
 });
 

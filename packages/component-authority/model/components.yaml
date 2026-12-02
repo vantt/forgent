@@ -5,7 +5,10 @@
     - authority-ledger
     - sổ quyền sở hữu
     - mô hình cấu trúc
-  meaning: "Defines the single structural model of layers, components, decision kinds, doors, contracts, and file-to-component mappings."
+    - decision-kind:component-authority
+    - quyết định mô hình cấu trúc
+    - architecture-map
+  meaning: "Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings."
   summary: "Maintains the single structural model of components, layerings, doors, contracts, and path ownership."
   hexagon: kernel
   stack: T1-identity
@@ -15,7 +18,7 @@
     - docs/platform/component-authority/
   exceptions: []
   owns:
-    - "who owns what: components, subcomponents, decision kinds, doors, contract index, file-to-component mappings"
+    - "who owns what: components, subcomponents, doors, contract index, file-to-component mappings"
     - single structural model at packages/component-authority/model/
     - locate and declare doors for structural registration
   mustNotOwn:
@@ -30,6 +33,8 @@
   canonical: packaging-distribution
   aliases:
     - cài đặt và phân phối
+    - decision-kind:packaging-distribution
+    - distribution
     - setup-doctor-distribution
     - release-distribution
     - "Setup, Doctor, And Distribution Health"
@@ -76,6 +81,7 @@
     - lifecycle mutation
     - dispatch or evidence truth
   spec: docs/platform/packaging-distribution/spec.md
+  decisions: docs/platform/packaging-distribution/decisions/
   status: live
 - id: host-surface
   canonical: host-surface
@@ -393,6 +399,8 @@
   canonical: observe
   aliases:
     - quan sát
+    - decision-kind:observe
+    - quan sát số liệu
     - observability-telemetry
     - friction-repository
     - scorecard-metrics
@@ -424,6 +432,7 @@
     - Agent Coordination session lifecycle
     - direct dispatch governance
   spec: docs/platform/observe/spec.md
+  decisions: docs/platform/observe/decisions/
   status: live
 - id: run-supervisor
   canonical: run-supervisor
@@ -619,6 +628,8 @@
   aliases:
     - vòng đời công việc
     - trạng thái công việc
+    - decision-kind:work-state
+    - quyết định trạng thái công việc
     - Work Lifecycle Engine
   meaning: "Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates."
   summary: "Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates."
@@ -716,6 +727,7 @@
     - evidence confidence
     - coding merge/worktree/technical approval
   spec: docs/platform/work-state/spec.md
+  decisions: docs/platform/work-state/decisions/
   status: live
 - id: supervision
   canonical: supervision
@@ -785,6 +797,16 @@
   canonical: learning-docs-registry
   aliases:
     - sổ đăng ký tri thức
+    - enduser-docs-authoring
+    - decision-kind:enduser-docs-authoring
+    - soạn thảo tài liệu người dùng cuối
+    - soạn tài liệu người dùng cuối
+    - enduser-docs-author
+    - enduser-docs-index
+    - decision-kind:enduser-docs-index
+    - đánh chỉ mục tài liệu người dùng cuối
+    - chỉ mục tài liệu người dùng cuối
+    - enduser-docs-tag-index
     - "Knowledge, Learning, And Documentation Registry"
     - "Learning, Knowledge, And Documentation Registry"
   meaning: "Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals."
@@ -994,6 +1016,8 @@
   canonical: runner
   aliases:
     - bộ chạy
+    - decision-kind:runner
+    - vận hành runner
     - runner-orchestration-paths
     - execution-runner-top
     - work-driver
@@ -1093,11 +1117,14 @@
     - work lifecycle
     - state store truth
   spec: docs/platform/runner/spec.md
+  decisions: docs/platform/runner/decisions/
   status: live
 - id: agent-confinement
   canonical: agent-confinement
   aliases:
     - bảo vệ cách ly agent
+    - decision-kind:agent-confinement
+    - confinement-authority
     - agent-isolation-sandboxing
     - bwrap-confinement-driver
   meaning: "Single authority for agent isolation, container boundaries, and sandboxing."
@@ -1116,11 +1143,14 @@
     - unit execution loop
     - work lifecycle
   spec: docs/platform/agent-confinement/spec.md
+  decisions: docs/platform/agent-confinement/decisions/
   status: live
 - id: questions
   canonical: questions
   aliases:
     - câu hỏi
+    - decision-kind:questions
+    - câu hỏi quyết định
     - owner-question-lifecycle
     - decision-question-store
   meaning: "One authority for questions a session sends to owner: asked, stored, answered, received."
@@ -1658,42 +1688,6 @@
     - specialist authorization
     - Work/git mutation
   spec: docs/platform/component-boundary.md
-  status: live
-- id: enduser-docs-authoring
-  canonical: enduser-docs-authoring
-  aliases:
-    - soạn thảo tài liệu người dùng cuối
-    - enduser-docs-author
-  meaning: Authority for authoring and maintaining end-user documentation.
-  summary: "Governs authoring and maintaining end-user Diataxis documentation from retrospective learning."
-  hexagon: domain
-  stack: T8-delivery
-  orchestration-ring: none
-  paths: []
-  exceptions: []
-  owns:
-    - end-user documentation authoring and maintenance
-  mustNotOwn:
-    - platform specification authority
-  spec: docs/platform/work-state/spec.md
-  status: live
-- id: enduser-docs-index
-  canonical: enduser-docs-index
-  aliases:
-    - đánh chỉ mục tài liệu người dùng cuối
-    - enduser-docs-tag-index
-  meaning: Authority for tag-based indexing of end-user documentation.
-  summary: "Governs tag-based indexing of end-user documentation for audience and purpose lookup."
-  hexagon: domain
-  stack: T8-delivery
-  orchestration-ring: none
-  paths: []
-  exceptions: []
-  owns:
-    - end-user documentation tag-based indexing
-  mustNotOwn:
-    - document authoring decisions
-  spec: docs/platform/work-state/spec.md
   status: live
 - id: agent-context-engine
   canonical: agent-context-engine

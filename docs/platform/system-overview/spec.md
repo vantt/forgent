@@ -49,7 +49,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `agent-mailbox` | `agent-mailbox` | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` |
 | `agent-protocol` | `agent-protocol` | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` |
 | `agent-start-context` | `agent-start-context` | The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. | `docs/platform/agent-start-context/spec.md` |
-| `component-authority` | `component-authority` | Defines the single structural model of layers, components, decision kinds, doors, contracts, and file-to-component mappings. | `docs/platform/component-authority/spec.md` |
+| `component-authority` | `component-authority` | Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings. | `docs/platform/component-authority/spec.md` |
 | `config` | `config` | Configuration authority: project and global config, schema and facade. | `docs/platform/config/spec.md` |
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
@@ -72,7 +72,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `session-host` | `session-host` | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` |
 | `supervision` | `supervision` | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` |
 | `terminal-control` | `terminal-control` | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` |
-| `work-state` | `enduser-docs-authoring`, `enduser-docs-index`, `learning-docs-registry`, `work-state` | Authority for authoring and maintaining end-user documentation.; Authority for tag-based indexing of end-user documentation.; Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals.; Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/spec.md`, `docs/platform/work-state/contracts/knowledge-registry.md` |
+| `work-state` | `learning-docs-registry`, `work-state` | Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals.; Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/contracts/knowledge-registry.md`, `docs/platform/work-state/spec.md` |
 | `workflow` | `workflow` | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` |
 | `write-scope` | `write-scope` | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` |
 | `yaml-document` | `yaml-document` | Lossless reading, editing, and merging of YAML documents with positions. | `docs/platform/yaml-document/spec.md` |
@@ -124,7 +124,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | repo scope, footprint, worktree/branch/isolation | `coding-domain` | `docs/platform/component-boundary.md` |
 | merge/catchup, technical approval | `coding-domain` | `docs/platform/component-boundary.md` |
 | coding evidence adapters | `coding-domain` | `docs/platform/component-boundary.md` |
-| who owns what: components, subcomponents, decision kinds, doors, contract index, file-to-component mappings | `component-authority` | `docs/platform/component-authority/spec.md` |
+| who owns what: components, subcomponents, doors, contract index, file-to-component mappings | `component-authority` | `docs/platform/component-authority/spec.md` |
 | single structural model at packages/component-authority/model/ | `component-authority` | `docs/platform/component-authority/spec.md` |
 | locate and declare doors for structural registration | `component-authority` | `docs/platform/component-authority/spec.md` |
 | configuration files, schemas, and effective config snapshot | `config` | `docs/platform/config/spec.md` |
@@ -152,8 +152,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | workflow/stage/operation declarations, task-spec/skill references, roles | `domain-registry-loader` | `docs/platform/component-boundary.md` |
 | workflow definition validation/projection | `domain-registry-loader` | `docs/platform/component-boundary.md` |
 | atomic and durable file write primitives, fsync | `durable-file` | `docs/platform/component-boundary.md` |
-| end-user documentation authoring and maintenance | `enduser-docs-authoring` | `docs/platform/work-state/spec.md` |
-| end-user documentation tag-based indexing | `enduser-docs-index` | `docs/platform/work-state/spec.md` |
 | event sealing, refs/fgos/* publication | `event-store` | `docs/platform/event-store/spec.md` |
 | event streams and causal ordering | `event-store` | `docs/platform/event-store/spec.md` |
 | unit run execution loop | `execution-core` | `docs/platform/runner/spec.md` |

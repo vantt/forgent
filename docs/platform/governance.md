@@ -547,17 +547,59 @@ strings do not get renamed in historical decisions. The generated
 <!-- generated:component-authority:governance-holder-table -->
 <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
 
-| Scope (legacy alias retained) | Read first | Facts and RULs | Narrative home |
-| --- | --- | --- | --- |
-| confinement-authority → agent-confinement | `docs/platform/agent-confinement/README.md` | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/decisions/` |
-| distribution → packaging-distribution | `docs/platform/packaging-distribution/README.md` | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |
-| enduser-docs-authoring → work-state | `docs/platform/work-state/contracts/knowledge-registry.md#spec-soạn--nuôi-tài-liệu-người-dùng-cuối-enduser-docs-authoring` | `docs/platform/work-state/contracts/knowledge-registry.md#spec-soạn--nuôi-tài-liệu-người-dùng-cuối-enduser-docs-authoring` | `docs/platform/work-state/decisions/` |
-| enduser-docs-index → work-state | `docs/platform/work-state/contracts/knowledge-registry.md#spec-chỉ-mục-đọc-theo-tag-tài-liệu-người-dùng-cuối-enduser-docs-index` | `docs/platform/work-state/contracts/knowledge-registry.md#spec-chỉ-mục-đọc-theo-tag-tài-liệu-người-dùng-cuối-enduser-docs-index` | `docs/platform/work-state/decisions/` |
-| observe → observe | `docs/platform/observe/README.md` | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
-| questions → questions | `docs/platform/questions/spec.md` | `docs/platform/questions/spec.md` | `docs/platform/questions/spec.md` |
-| runner → runner | `docs/platform/runner/README.md` | `docs/platform/runner/spec.md`; `docs/platform/runner/subcomponents/h-02842f76ffd2/spec.md`; `docs/platform/runner/subcomponents/h-2e032393add1/spec.md`; `docs/platform/runner/subcomponents/h-37aced3896a8/spec.md`; `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md`; `docs/platform/runner/subcomponents/h-6df5686d0d54/spec.md`; `docs/platform/runner/subcomponents/h-ce5b9771a26a/spec.md`; `docs/platform/runner/subcomponents/h-d3b49ef7edf5/spec.md`; `docs/platform/runner/subcomponents/h-f34e0d170d89/spec.md` | `docs/platform/runner/decisions/` |
-| work-state → work-state | `docs/platform/work-state/README.md` | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
-| component-authority → component-authority | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
+| Scope (id and ASCII aliases) | Read first | Narrative home |
+| --- | --- | --- |
+| agent-confinement<br>decision-kind:agent-confinement<br>confinement-authority<br>agent-isolation-sandboxing<br>bwrap-confinement-driver | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/decisions/` |
+| agent-context-engine<br>agent-rule-store<br>rule-store | `docs/platform/agent-context-engine/spec.md` | `docs/platform/agent-context-engine/spec.md` |
+| agent-mailbox<br>peer-agent-mailbox<br>inter-agent-messaging | `docs/platform/agent-mailbox/spec.md` | `docs/platform/agent-mailbox/spec.md` |
+| agent-protocol<br>per-cli-protocol-adapter<br>agent-cli-protocol | `docs/platform/agent-protocol/spec.md` | `docs/platform/agent-protocol/spec.md` |
+| agent-start-context<br>start-context<br>start-text composer | `docs/platform/agent-start-context/spec.md` | `docs/platform/agent-start-context/spec.md` |
+| canonical-json<br>rfc-8785-bytes<br>canonical-json-encoding | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| coding-domain<br>Coding Domain Component | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| component-authority<br>ownership-registry<br>authority-ledger<br>decision-kind:component-authority<br>architecture-map | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
+| config<br>configuration-system<br>effective-config | `docs/platform/config/spec.md` | `docs/platform/config/spec.md` |
+| containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
+| convention<br>path-convention<br>artifact-convention | `docs/platform/convention/spec.md` | `docs/platform/convention/spec.md` |
+| dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>doc index<br>docLocate<br>locate port<br>locate crate<br>pkm adapter | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| documentation<br>platform-documentation-tree<br>maintained-docs-corpus | `docs/platform/documentation/spec.md` | `docs/platform/documentation/spec.md` |
+| domain-components<br>Domain Components And Extension Layer | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| domain-registry-loader<br>Domain Registry And Definition Loader | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| durable-file<br>atomic file write<br>durable-atomic-file<br>atomic-write-door | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| event-store<br>event-store-core<br>git-event-streams | `docs/platform/event-store/spec.md` | `docs/platform/event-store/spec.md` |
+| execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| executor-model<br>executor-registry-model<br>executor-derived-facts | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
+| fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
+| git<br>git-foundation<br>typed-git-operations | `docs/platform/git/spec.md` | `docs/platform/git/spec.md` |
+| graph<br>directed-graph-facts<br>dependency-graph-cycles | `docs/platform/graph/spec.md` | `docs/platform/graph/spec.md` |
+| group-thinking<br>Group-Thinking pack and skill<br>Group-Thinking Protocol Pack<br>fgos-group-thinking | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| herdr-transport<br>Herdr transport | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
+| holder-lock<br>holder-lock-authority<br>kernel-resource-locks | `docs/platform/holder-lock/spec.md` | `docs/platform/holder-lock/spec.md` |
+| host-runtime<br>host runtime<br>host-invocation-routing | `docs/platform/host-invocation-routing/spec.md` | `docs/platform/host-invocation-routing/spec.md` |
+| host-surface<br>Host And Surface Layer | `docs/platform/README.md` | `docs/platform/README.md` |
+| identity<br>writer-identity<br>machine-identity-mint | `docs/platform/identity/spec.md` | `docs/platform/identity/spec.md` |
+| launch-gate<br>agent-launch-gate<br>gate-process-root | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
+| learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry | `docs/platform/work-state/contracts/knowledge-registry.md` | `docs/platform/work-state/contracts/knowledge-registry.md` |
+| observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
+| packaging-distribution<br>decision-kind:packaging-distribution<br>distribution<br>setup-doctor-distribution<br>release-distribution<br>Setup, Doctor, And Distribution Health | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |
+| platform-foundations<br>platform-foundations-laws<br>core-platform-laws | `docs/platform/platform-foundations.md` | `docs/platform/platform-foundations.md` |
+| process<br>Process Facts & Control | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
+| questions<br>decision-kind:questions<br>owner-question-lifecycle<br>decision-question-store | `docs/platform/questions/spec.md` | `docs/platform/questions/spec.md` |
+| resource-referee<br>unit-resource-referee<br>resource-claim-referee | `docs/platform/resource-referee/spec.md` | `docs/platform/resource-referee/spec.md` |
+| run-result<br>Run Result Evaluator | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| run-supervisor<br>attempt-supervisor<br>supervisor-process | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
+| runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top<br>work-driver | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
+| seat-binding<br>agent-seat-ranking<br>seat-tier-ladder | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
+| secrets<br>credentials-secrets-vault<br>secret-token-store | `docs/platform/secrets/spec.md` | `docs/platform/secrets/spec.md` |
+| session-host<br>session-placement-host<br>session-front-start | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
+| session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| supervision<br>project-supervision<br>plan-lane-pool | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
+| terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
+| work-state<br>decision-kind:work-state<br>Work Lifecycle Engine | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
+| workflow<br>workflow-guide-ledger<br>admission-ledger-case<br>agent-coordination | `docs/platform/workflow/spec.md` | `docs/platform/workflow/spec.md` |
+| write-door<br>documentation-write-door-skill<br>doc-write-procedure | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/spec.md` |
+| write-scope<br>path-write-scope<br>scope-overlap-checker | `docs/platform/write-scope/spec.md` | `docs/platform/write-scope/spec.md` |
+| yaml-document<br>lossless-yaml-doc<br>yaml-document-parser | `docs/platform/yaml-document/spec.md` | `docs/platform/yaml-document/spec.md` |
 <!-- /generated:component-authority:governance-holder-table -->
 
 For split runner rules use

@@ -150,15 +150,13 @@ fn authority_model_prints_the_loaded_model_with_door_slugs_and_writes_nothing() 
     let after = listing(&project);
     let _ = fs::remove_dir_all(&project);
     assert_eq!(before, after, "authority model changed the project");
-    for key in [
-        "layers",
-        "components",
-        "decisionKinds",
-        "doors",
-        "contracts",
-    ] {
+    for key in ["layers", "components", "doors", "contracts"] {
         assert!(!data[key].is_null(), "missing {key}: {data}");
     }
+    assert!(
+        data["decisionKinds"].is_null(),
+        "the model carries no decision kinds: {data}"
+    );
     let slugs: Vec<&str> = data["doors"]
         .as_array()
         .unwrap()
@@ -614,9 +612,7 @@ mod project_without_a_model {
         let model = fgos_component_authority::Model::load_dir(&scene.model())
             .expect("the five created files load and validate");
         assert_eq!(model.components.len(), 1);
-        assert!(
-            model.decision_kinds.is_empty() && model.contracts.is_empty() && model.doors.is_empty()
-        );
+        assert!(model.contracts.is_empty() && model.doors.is_empty());
 
         let found = scene.data(&["locate", "invoicing"]);
         assert_eq!(found["matches"][0]["id"], "billing", "{found}");

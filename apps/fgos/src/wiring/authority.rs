@@ -1,6 +1,6 @@
 //! `fgos authority locate "<sentence>" [--limit N]`, `fgos authority model`,
 //! `fgos authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--plan <dir>] [--move] [--update]` and
-//! `fgos authority render [--check] [--preview-holder <path>]`: the components, decision kinds, contracts and doors
+//! `fgos authority render [--check] [--preview-holder <path>]`: the components, contracts and doors
 //! of the component authority model that match a description of the work, the whole loaded model, a new, moved or updated
 //! row written into it, and the generated ownership views of the platform docs. The model, the ranking, the
 //! write path and the renderer are `fgos_component_authority`; this module projects the call, picks the model
@@ -70,13 +70,11 @@ pub enum Action {
         limit: usize,
     },
     Model,
-    /// Adds a row, moves a decision kind's owner, or updates an existing component.
+    /// Adds a row, or updates an existing component.
     Declare {
         kind: Kind,
         row: serde_json::Value,
         approved_by: Option<String>,
-        plan: Option<PathBuf>,
-        move_owner: bool,
         update: bool,
     },
     /// `check` reports drift and writes nothing; `preview_holder` writes only the preview report at that path.
@@ -123,7 +121,7 @@ pub fn source_tree(root: &Path, cwd: &Path) -> PathBuf {
 }
 
 /// Projects `fgos authority locate "<sentence>" [--limit N]`, `fgos authority model`,
-/// `fgos authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--plan <dir>] [--move] [--update]` and
+/// `fgos authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--update]` and
 /// `fgos authority render [--check] [--preview-holder <path>]`.
 pub fn project_authority_request(
     args: &[OsString],
@@ -138,7 +136,7 @@ pub fn project_authority_request(
     let allowed: &[&str] = match sub {
         "locate" => &["limit"],
         "render" => &["check", "preview-holder"],
-        "declare" => &["kind", "row", "approved-by", "plan", "move", "update"],
+        "declare" => &["kind", "row", "approved-by", "update"],
         _ => &[],
     };
     if let Some(flag) = call.flag_outside(allowed) {
@@ -200,17 +198,16 @@ pub fn project_authority_request(
     })
 }
 
-/// `declare`: the kind, the row (inline JSON, or the path of a file holding it), the approving question and,
-/// for a move, the plan.
+/// `declare`: the kind, the row (inline JSON, or the path of a file holding it) and the approving question.
 fn project_declare(call: &Call, root: PathBuf, tree: PathBuf) -> Result<AuthorityRequest, String> {
     if !call.arguments().is_empty() {
         return Err("authority declare takes no arguments".to_owned());
     }
     let kind_word = call
         .value("kind")?
-        .ok_or("authority declare requires --kind component|decision-kind|door|contract")?;
+        .ok_or("authority declare requires --kind component|door|contract")?;
     let kind = Kind::parse(&kind_word).ok_or_else(|| {
-        format!("--kind takes component, decision-kind, door or contract, got '{kind_word}'")
+        format!("--kind takes component, door or contract, got '{kind_word}'")
     })?;
     let row_text = call
         .value("row")?
@@ -229,8 +226,6 @@ fn project_declare(call: &Call, root: PathBuf, tree: PathBuf) -> Result<Authorit
             kind,
             row,
             approved_by: call.value("approved-by")?,
-            plan: call.value("plan")?.map(PathBuf::from),
-            move_owner: call.switch("move")?,
             update: call.switch("update")?,
         },
     })
@@ -291,7 +286,7 @@ fn inactive(mut data: serde_json::Value) -> serde_json::Value {
 }
 
 /// The answer for one request. `locate`: the sentence, how many rows matched, and the best `limit` of them.
-/// `model`: the loaded, validated model itself (layers, components, decision kinds, doors, contracts).
+/// `model`: the loaded, validated model itself (layers, components, doors, contracts).
 /// `locate` and `model` answer `{"authority": "inactive"}` (plus an empty match list) where the project has no
 /// model. `declare`: the row it wrote, the files it wrote it to, the `root` it wrote into, and, in the fgOS
 /// repository, the views it re-rendered. `render`: the
@@ -307,8 +302,6 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
             kind,
             row,
             approved_by,
-            plan,
-            move_owner,
             update,
         } => {
             let dir = model_dir(&request.tree)?;
@@ -319,8 +312,6 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                     kind: *kind,
                     row,
                     approved_by: approved_by.as_deref(),
-                    plan: plan.as_deref(),
-                    move_owner: *move_owner,
                     update: *update,
                 },
                 &StoreApprovals {
@@ -524,19 +515,16 @@ mod tests {
     }
 
     #[test]
-    fn declare_projects_the_kind_the_row_the_approval_and_the_move_and_update_switches() {
+    fn declare_projects_the_kind_the_row_the_approval_and_the_update_switch() {
         let request = project(&[
             "authority",
             "declare",
             "--kind",
-            "decision-kind",
+            "component",
             "--row",
             r#"{"id":"d","owner":"o"}"#,
             "--approved-by",
             "q-1",
-            "--plan",
-            "plans/p",
-            "--move",
             "--update",
         ])
         .unwrap();
@@ -544,19 +532,29 @@ mod tests {
             kind,
             row,
             approved_by,
-            plan,
-            move_owner,
             update,
         } = request.action
         else {
             panic!("not a declare");
         };
-        assert_eq!(kind, Kind::DecisionKind);
+        assert_eq!(kind, Kind::Component);
         assert_eq!(row["owner"], "o");
         assert_eq!(approved_by.as_deref(), Some("q-1"));
-        assert_eq!(plan, Some(PathBuf::from("plans/p")));
-        assert!(move_owner);
         assert!(update);
+    }
+
+    #[test]
+    fn declare_refuses_the_retired_decision_kind_kind_naming_the_remaining_kinds() {
+        let error = project(&[
+            "authority",
+            "declare",
+            "--kind",
+            "decision-kind",
+            "--row",
+            r#"{"id":"d"}"#,
+        ])
+        .unwrap_err();
+        assert!(error.contains("component, door or contract"), "{error}");
     }
 
     #[test]

@@ -40,8 +40,8 @@ check exists it is named, otherwise the reviewer checks it.
    guard every boundary.
 6. **KISS and DRY.** Keep the algorithm small, remove duplicated code, and add
    no file or intermediate layer you do not need.
-7. **One authority, one source of truth.** Each component owns exactly one kind
-   of decision. Code and its documentation agree at one source; generated text
+7. **One authority, one source of truth.** Each component does one job, and no
+   second component does a similar job. Code and its documentation agree at one source; generated text
    is regenerated from its source, never copied by hand.
 8. **One proof.** A behaviour, not a line, is what a test preserves. Each
    behaviour has one owning proof at the lowest layer that can observe it, and
