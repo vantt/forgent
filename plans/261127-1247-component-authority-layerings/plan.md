@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Component authority declares four layerings as data, with fixed rule kinds in code"
 description: "Step A of CAS-D5 against CAS-D1..D26: the model declares hexagon, stack, orchestration-ring and domain-scope with their definitions; values sit on component rows; the checks run per fixed rule kind read from the model, measured before they block; ownerless and retired rows are cleaned; decision kinds give way to component rows; architecture-map renders the layerings and every row has a summary; no hardcoded layer or tier list remains."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 9a85e2ab0d858d455b328654c7451eef56863149
@@ -205,8 +205,8 @@ Numbers in brackets are the hand-off acceptance numbers of the discussion.
 | 5 | [Rule kinds in report mode, measured](phase-05-rule-kinds-measured.md) | 3 | test/architecture.test.mjs, plans/261127-1247-component-authority-layerings/reports/measure-layerings.md | 4 | done |
 | 6 | [Data to clean: ranks, exceptions, ports, owners](phase-06-data-to-clean.md) | 4, 5 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/component-authority/rust/tests/model_checks.rs, plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 5 | done |
 | 11 | [Every item names its component](phase-11-every-item-names-its-component.md) | 4 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/portfolio_check.rs, packages/portfolio/contracts/backlog-item.schema.v1.json, plans/backlog/*.md, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, plans/261127-1247-component-authority-layerings/reports/area-mapping.md | 5 | done |
-| 7 | [Rules block, hand guards folded](phase-07-rules-block.md) | 6 | test/architecture.test.mjs | 6 | ready |
-| 9 | [Integrate](phase-09-integrate.md) | 7, 11 | changelog.d/261127-1247-component-authority-layerings.md, plans/261127-1247-component-authority-layerings/reports/closing.md, `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md` | 7 | ready |
+| 7 | [Rules block, hand guards folded](phase-07-rules-block.md) | 6 | test/architecture.test.mjs | 6 | done |
+| 9 | [Integrate](phase-09-integrate.md) | 7, 11 | changelog.d/261127-1247-component-authority-layerings.md, plans/261127-1247-component-authority-layerings/reports/closing.md, `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md` | 7 | done |
 
 Every phase is `ready`: `q-o2r2zblera` is answered (A).
 
