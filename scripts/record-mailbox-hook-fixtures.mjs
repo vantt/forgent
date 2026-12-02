@@ -1277,7 +1277,7 @@ function ladderVerdict(runDir, cli) {
 /** The compact facts of one process entry, for the summary. */
 function compact(entry) {
   if (!entry) return null;
-  return { comm: entry.comm, exe: entry.exe, argv0: entry.cmdline?.[0] ?? null, ttyNr: entry.ttyNr, session: entry.session, pgrp: entry.pgrp, fds: entry.fds };
+  return { comm: entry.comm, exe: entry.exe, argv0: entry.cmdline?.[0] ?? null, session: entry.session, pgrp: entry.pgrp, fds: entry.fds };
 }
 
 /** `summarize <cli> <mode> [--dry]`: the run's facts as the report tables read them. */
