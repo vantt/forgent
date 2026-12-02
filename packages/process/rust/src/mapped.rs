@@ -631,41 +631,14 @@ mod posix {
     pub(super) fn spawn(
         request: &MappedSpawn,
         fd_map: &[(FdSlot, &File)],
+        control: MappedControl,
     ) -> io::Result<MappedChild> {
-        let mut slots: Vec<libc::c_int> = Vec::with_capacity(fd_map.len());
-        for (slot, _) in fd_map {
-            let slot = libc::c_int::try_from(slot.0)
-                .ok()
-                .filter(|s| *s >= 3)
-                .ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("slot {} is below 3 or not a descriptor number", slot.0),
-                    )
-                })?;
-            if slots.contains(&slot) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("slot {slot} is mapped twice"),
-                ));
-            }
-            slots.push(slot);
-        }
-        let above = slots.iter().max().map_or(3, |last| last + 1);
+        let (slots, above) = validate_slots(fd_map)?;
         // Close-on-exec duplicates numbered above every slot and stdio, so no
         // dup2 in the child overwrites a source it still needs.
-        let duplicate = |file: &File| -> io::Result<OwnedFd> {
-            // SAFETY: F_DUPFD_CLOEXEC duplicates a descriptor we borrow.
-            let dup = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, above) };
-            if dup < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: just created.
-            Ok(unsafe { OwnedFd::from_raw_fd(dup) })
-        };
         let sources: Vec<OwnedFd> = fd_map
             .iter()
-            .map(|(_, file)| duplicate(file))
+            .map(|(_, file)| duplicate_above(file, above))
             .collect::<io::Result<_>>()?;
         let program = program(request)?;
         let argv: Vec<CString> = request
@@ -711,7 +684,11 @@ mod posix {
         for (target, stdio) in request.stdio.iter().enumerate() {
             let target = target as libc::c_int;
             match stdio {
-                MappedStdio::Inherit => {}
+                MappedStdio::Inherit => {
+                    #[cfg(target_os = "macos")]
+                    // SAFETY: `POSIX_SPAWN_CLOEXEC_DEFAULT` closes inherited descriptors unless opted back in.
+                    check(unsafe { posix_spawn_file_actions_addinherit_np(&mut actions.0, target) })?;
+                }
                 MappedStdio::Null => {
                     let flags = if target == 0 {
                         libc::O_RDONLY
@@ -748,7 +725,7 @@ mod posix {
                     child_ends.push(child);
                 }
                 MappedStdio::File(file) => {
-                    let child = duplicate(file)?;
+                    let child = duplicate_above(file, above)?;
                     // SAFETY: the duplicate stays open until posix_spawn returns.
                     check(unsafe {
                         libc::posix_spawn_file_actions_adddup2(
@@ -768,37 +745,60 @@ mod posix {
                 libc::posix_spawn_file_actions_adddup2(&mut actions.0, source.as_raw_fd(), *slot)
             })?;
         }
-        // Everything but stdio and the slots is closed by the child itself,
-        // after the dup2 actions above: the gaps below the highest slot one
-        // by one, every number above it in one `closefrom`. The set is fixed
-        // by the child's own descriptor table at that moment, not by a list
-        // read here, so a descriptor another thread of this process opens
-        // without close-on-exec while the spawn is under way cannot reach the
-        // program. The duplicated sources sit above every slot and go too.
-        for gap in (3..above).filter(|fd| !slots.contains(fd)) {
-            // SAFETY: closing a number in the child only; glibc ignores a
-            // number that is not open.
-            check(unsafe { libc::posix_spawn_file_actions_addclose(&mut actions.0, gap) })?;
+        #[cfg(target_os = "linux")]
+        {
+            // Everything but stdio and the slots is closed by the child itself,
+            // after the dup2 actions above: the gaps below the highest slot one
+            // by one, every number above it in one `closefrom`.
+            for gap in (3..above).filter(|fd| !slots.contains(fd)) {
+                // SAFETY: closing a number in the child only; glibc ignores a
+                // number that is not open.
+                check(unsafe { libc::posix_spawn_file_actions_addclose(&mut actions.0, gap) })?;
+            }
+            // SAFETY: the actions object is initialised; glibc 2.34 and later.
+            check(unsafe { libc::posix_spawn_file_actions_addclosefrom_np(&mut actions.0, above) })?;
         }
-        // SAFETY: the actions object is initialised; glibc 2.34 and later.
-        check(unsafe { libc::posix_spawn_file_actions_addclosefrom_np(&mut actions.0, above) })?;
         if let Some(cwd) = &request.cwd {
             let cwd = cstring(cwd.clone().into_os_string().into_vec())?;
+            #[cfg(target_os = "linux")]
             // SAFETY: NUL-terminated path; glibc copies it.
             check(unsafe {
                 libc::posix_spawn_file_actions_addchdir_np(&mut actions.0, cwd.as_ptr())
             })?;
+            #[cfg(target_os = "macos")]
+            // SAFETY: NUL-terminated path; libSystem copies it.
+            check(unsafe { posix_spawn_file_actions_addchdir_np(&mut actions.0, cwd.as_ptr()) })?;
         }
+
         let mut flags = libc::POSIX_SPAWN_SETSIGMASK | libc::POSIX_SPAWN_SETSIGDEF;
+        #[cfg(target_os = "macos")]
+        {
+            flags |= libc::POSIX_SPAWN_CLOEXEC_DEFAULT;
+        }
+        #[cfg(target_os = "macos")]
+        let need_fork = request.lead == MappedLead::Session || control.foreground_tty;
+        #[cfg(not(target_os = "macos"))]
+        let _ = control;
         match request.lead {
             MappedLead::Caller => {}
             MappedLead::Group => {
-                flags |= libc::POSIX_SPAWN_SETPGROUP;
-                // SAFETY: attr is initialised.
-                check(unsafe { libc::posix_spawnattr_setpgroup(&mut attr.0, 0) })?;
+                #[cfg(target_os = "macos")]
+                let skip_pgroup = control.foreground_tty;
+                #[cfg(not(target_os = "macos"))]
+                let skip_pgroup = false;
+                if !skip_pgroup {
+                    flags |= libc::POSIX_SPAWN_SETPGROUP;
+                    // SAFETY: attr is initialised.
+                    check(unsafe { libc::posix_spawnattr_setpgroup(&mut attr.0, 0) })?;
+                }
             }
-            // glibc 2.26 and later; setsid also makes the child its group's leader.
-            MappedLead::Session => flags |= libc::c_int::from(libc::POSIX_SPAWN_SETSID),
+            MappedLead::Session => {
+                #[cfg(target_os = "linux")]
+                {
+                    // glibc 2.26 and later; setsid also makes the child its group's leader.
+                    flags |= libc::c_int::from(libc::POSIX_SPAWN_SETSID);
+                }
+            }
         }
         // SAFETY: signal sets are plain values filled by libc.
         unsafe {
@@ -809,19 +809,67 @@ mod posix {
             libc::sigemptyset(&mut default);
             libc::sigaddset(&mut default, libc::SIGPIPE);
             check(libc::posix_spawnattr_setsigdefault(&mut attr.0, &default))?;
-            check(libc::posix_spawnattr_setflags(
-                &mut attr.0,
-                flags as libc::c_short,
-            ))?;
         }
+
+        let pid = spawn_exec(
+            #[cfg(target_os = "macos")]
+            above,
+            #[cfg(target_os = "macos")]
+            need_fork,
+            #[cfg(target_os = "macos")]
+            request.lead,
+            #[cfg(target_os = "macos")]
+            control,
+            &program,
+            &actions.0,
+            &mut attr.0,
+            flags,
+            &argv_ptrs,
+            &envp_ptrs,
+        )?;
+        drop(child_ends);
+        drop(sources);
+        let [stdin, stdout, stderr] = parent_ends;
+        Ok(MappedChild {
+            inner: Inner::Spawned {
+                pid: pid as u32,
+                status: None,
+            },
+            stdin: stdin.map(File::from),
+            stdout: stdout.map(File::from),
+            stderr: stderr.map(File::from),
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_exec(
+        #[cfg(target_os = "macos")] above: libc::c_int,
+        #[cfg(target_os = "macos")] need_fork: bool,
+        #[cfg(target_os = "macos")] lead: MappedLead,
+        #[cfg(target_os = "macos")] control: MappedControl,
+        program: &CString,
+        actions: &libc::posix_spawn_file_actions_t,
+        attr: &mut libc::posix_spawnattr_t,
+        flags: libc::c_int,
+        argv_ptrs: &[*mut libc::c_char],
+        envp_ptrs: &[*mut libc::c_char],
+    ) -> io::Result<libc::pid_t> {
+        #[cfg(target_os = "macos")]
+        if need_fork {
+            return spawn_via_setexec(
+                above, lead, control, program, actions, attr, flags, argv_ptrs, envp_ptrs,
+            );
+        }
+        // SAFETY: attr is initialised.
+        check(unsafe { libc::posix_spawnattr_setflags(attr, flags as libc::c_short) })?;
         let mut pid: libc::pid_t = 0;
         // SAFETY: every pointer stays valid until posix_spawn returns.
         let rc = unsafe {
             libc::posix_spawn(
                 &mut pid,
                 program.as_ptr(),
-                &actions.0,
-                &attr.0,
+                actions,
+                attr,
                 argv_ptrs.as_ptr(),
                 envp_ptrs.as_ptr(),
             )
@@ -835,8 +883,8 @@ mod posix {
                 libc::posix_spawn(
                     &mut pid,
                     shell.as_ptr(),
-                    &actions.0,
-                    &attr.0,
+                    actions,
+                    attr,
                     shell_argv.as_ptr(),
                     envp_ptrs.as_ptr(),
                 )
@@ -844,17 +892,198 @@ mod posix {
         } else {
             check(rc)?;
         }
-        drop(child_ends);
-        drop(sources);
-        let [stdin, stdout, stderr] = parent_ends;
-        Ok(MappedChild {
-            inner: Inner::Spawned {
-                pid: pid as u32,
-                status: None,
-            },
-            stdin: stdin.map(File::from),
-            stdout: stdout.map(File::from),
-            stderr: stderr.map(File::from),
-        })
+        Ok(pid)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_via_setexec(
+        above: libc::c_int,
+        lead: MappedLead,
+        control: MappedControl,
+        program: &CString,
+        actions: &libc::posix_spawn_file_actions_t,
+        attr: &mut libc::posix_spawnattr_t,
+        flags: libc::c_int,
+        argv_ptrs: &[*mut libc::c_char],
+        envp_ptrs: &[*mut libc::c_char],
+    ) -> io::Result<libc::pid_t> {
+        use std::io::Read;
+        let shell = cstring(b"/bin/sh".to_vec())?;
+        let mut shell_argv = vec![shell.as_ptr() as *mut _, program.as_ptr() as *mut _];
+        shell_argv.extend_from_slice(&argv_ptrs[1..]);
+        check(unsafe {
+            libc::posix_spawnattr_setflags(
+                attr,
+                (flags | libc::POSIX_SPAWN_SETEXEC) as libc::c_short,
+            )
+        })?;
+        let (err_read, err_write) = pipe()?;
+        // Keep the error pipe write end above every slot so file actions never clobber it before exec fails.
+        let err_write = duplicate_above(&File::from(err_write), above)?;
+        // SAFETY: fork; the child runs only async-signal-safe calls before SETEXEC or _exit.
+        let pid = unsafe { libc::fork() };
+        if pid < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if pid == 0 {
+            let write_fd = err_write.as_raw_fd();
+            std::mem::forget(err_write);
+            drop(err_read);
+            let fail = |code: i32| -> ! {
+                let bytes = code.to_ne_bytes();
+                // SAFETY: write raw errno bytes to the cloexec pipe.
+                unsafe {
+                    libc::write(write_fd, bytes.as_ptr() as *const libc::c_void, bytes.len());
+                    libc::_exit(127);
+                }
+            };
+            if lead == MappedLead::Session && unsafe { libc::setsid() } < 0 {
+                fail(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
+            }
+            if control.foreground_tty {
+                if lead != MappedLead::Session && unsafe { libc::setpgid(0, 0) } < 0 {
+                    fail(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
+                }
+                // SAFETY: block SIGTTOU while moving the tty foreground group, then restore.
+                unsafe {
+                    let mut blocked: libc::sigset_t = std::mem::zeroed();
+                    let mut previous: libc::sigset_t = std::mem::zeroed();
+                    libc::sigemptyset(&mut blocked);
+                    libc::sigaddset(&mut blocked, libc::SIGTTOU);
+                    libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, &mut previous);
+                    let rc = libc::tcsetpgrp(0, libc::getpgrp());
+                    let code = io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO);
+                    libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut());
+                    if rc < 0 {
+                        fail(code);
+                    }
+                }
+            }
+            let mut ignored: libc::pid_t = 0;
+            // SAFETY: SETEXEC replaces this process image via posix_spawn.
+            let mut rc = unsafe {
+                libc::posix_spawn(
+                    &mut ignored,
+                    program.as_ptr(),
+                    actions,
+                    attr,
+                    argv_ptrs.as_ptr(),
+                    envp_ptrs.as_ptr(),
+                )
+            };
+            if rc == libc::ENOEXEC {
+                rc = unsafe {
+                    libc::posix_spawn(
+                        &mut ignored,
+                        shell.as_ptr(),
+                        actions,
+                        attr,
+                        shell_argv.as_ptr(),
+                        envp_ptrs.as_ptr(),
+                    )
+                };
+            }
+            fail(rc);
+        }
+        drop(err_write);
+        let mut reader = File::from(err_read);
+        let mut buf = [0u8; 4];
+        let mut got = 0;
+        while got < buf.len() {
+            match reader.read(&mut buf[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    let _ = unsafe { libc::waitpid(pid, &mut 0, 0) };
+                    return Err(e);
+                }
+            }
+        }
+        if got == 4 {
+            let code = i32::from_ne_bytes(buf);
+            // SAFETY: reap our failed forked child.
+            while unsafe { libc::waitpid(pid, &mut 0, 0) } < 0 {
+                if io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                    break;
+                }
+            }
+            return Err(io::Error::from_raw_os_error(code));
+        }
+        Ok(pid)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn with_command_closes_leaks_and_gaps_without_a_close_loop_and_reports_exec_errors() {
+        let dir = std::env::temp_dir().join(format!("fgos-with-cmd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mapped = File::create(dir.join("mapped")).unwrap();
+        let leaky = File::create(dir.join("leaky")).unwrap();
+        // SAFETY: clears close-on-exec on a descriptor this test owns.
+        assert_eq!(
+            unsafe { libc::fcntl(leaky.as_raw_fd(), libc::F_SETFD, 0) },
+            0
+        );
+
+        // Map slot 4 so slot 3 is a gap and `above` is 5.
+        let req = MappedSpawn {
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                "stat -L -c %i /proc/self/fd/4; if [ -e /proc/self/fd/3 ]; then echo open3; else echo closed3; fi; ls /proc/self/fd | sort -n | tr '\\n' ' '"
+                    .into(),
+            ],
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            clear_env: true,
+            cwd: None,
+            lead: MappedLead::Caller,
+            stdio: [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Null],
+        };
+        let mut child = with_command(&req, &[(FdSlot(4), &mapped)], MappedControl::default())
+            .expect("with_command spawn");
+        let mut out = String::new();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(0), "{out}");
+        let mut lines = out.lines();
+        assert_eq!(
+            lines.next().unwrap().trim(),
+            mapped.metadata().unwrap().ino().to_string()
+        );
+        assert_eq!(lines.next().unwrap().trim(), "closed3");
+        let fds: Vec<u32> = lines
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .map(|n| n.parse().unwrap())
+            .collect();
+        assert!(fds.contains(&4), "slot 4 open: {fds:?}");
+        assert!(
+            fds.iter().filter(|fd| **fd >= 3).count() <= 2,
+            "no leaky fd survived: {fds:?}"
+        );
+
+        let missing = MappedSpawn {
+            argv: vec!["/nonexistent/fgos-with-command-missing".into()],
+            ..req
+        };
+        let err = with_command(&missing, &[(FdSlot(4), &mapped)], MappedControl::default())
+            .expect_err("missing program must error via Command's exec pipe");
+        assert_eq!(err.kind(), io::ErrorKind::NotFound, "{err}");
+
+        std::fs::remove_dir_all(dir).ok();
     }
 }
