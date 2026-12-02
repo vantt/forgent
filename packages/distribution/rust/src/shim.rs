@@ -32,11 +32,14 @@ const ENTRY_FGOS_RUNNER: &str = "fgos-runner";
 /// `head` or `tr`), and the shell `exec`s the entry. Reading rules: the first
 /// line of the form `"<key>": "<value>"` (spaces around the colon, trailing
 /// commas and a trailing carriage return allowed) gives the value; carriage
-/// returns inside it are dropped, and in `releasePath` every backslash becomes
-/// a slash and repeated slashes collapse. Reading stops once both keys are
-/// found. Every name the shim sets starts with `_fgos_`, so a caller's
-/// exported variables reach the entry unchanged; a lost carriage-return byte
-/// (a tool that strips a lone CR) only stops the CR handling, never the loop.
+/// returns inside it are dropped. Reading stops once both `status` and
+/// `artifactDigest` are found. The release is resolved solely as
+/// `<stateRoot>/releases/<artifactDigest>` (or `sha256-<hex>`), requiring a
+/// `sha256:` digest with 64 lowercase hex digits, an absolute state root, and
+/// a resolved release outside the project; `releasePath` is never read. Every
+/// name the shim sets starts with `_fgos_`, so a caller's exported variables
+/// reach the entry unchanged; a lost carriage-return byte (a tool that strips
+/// a lone CR) only stops the CR handling, never the loop.
 fn sh_body(entry: &str) -> String {
     let body = format!(
         r#"#!/bin/sh
@@ -62,17 +65,53 @@ _fgos_value() {{
   [ -z "$_fgos_cr" ] || while :; do case $_fgos_v in *"$_fgos_cr"*) _fgos_v=${{_fgos_v%%"$_fgos_cr"*}}${{_fgos_v#*"$_fgos_cr"}} ;; *) break ;; esac; done
   _fgos_value=$_fgos_v
 }}
-_fgos_status= _fgos_release_path= _fgos_found_status= _fgos_found_path=
+_fgos_status= _fgos_digest= _fgos_found_status= _fgos_found_digest=
 while IFS= read -r _fgos_line || [ -n "$_fgos_line" ]; do
   if [ -z "$_fgos_found_status" ] && _fgos_value status "$_fgos_line"; then _fgos_status=$_fgos_value; _fgos_found_status=1; fi
-  if [ -z "$_fgos_found_path" ] && _fgos_value releasePath "$_fgos_line"; then _fgos_release_path=$_fgos_value; _fgos_found_path=1; fi
-  [ -z "$_fgos_found_status" ] || [ -z "$_fgos_found_path" ] || break
+  if [ -z "$_fgos_found_digest" ] && _fgos_value artifactDigest "$_fgos_line"; then _fgos_digest=$_fgos_value; _fgos_found_digest=1; fi
+  [ -z "$_fgos_found_status" ] || [ -z "$_fgos_found_digest" ] || break
 done < "$_fgos_activation"
 [ "$_fgos_status" = "ready" ] || {{ echo "fgos: active runtime is not ready ($_fgos_status) -- run fgctl repair" >&2; exit 3; }}
-while :; do case $_fgos_release_path in *\\*) _fgos_release_path=${{_fgos_release_path%%\\*}}/${{_fgos_release_path#*\\}} ;; *) break ;; esac; done
-while :; do case $_fgos_release_path in *//*) _fgos_release_path=${{_fgos_release_path%%//*}}/${{_fgos_release_path#*//}} ;; *) break ;; esac; done
-[ -n "$_fgos_release_path" ] || {{ echo "fgos: activation.json missing releasePath -- run fgctl repair" >&2; exit 3; }}
-_fgos_entry="$_fgos_release_path/bin/{entry}"
+case $_fgos_digest in sha256:*) _fgos_hex=${{_fgos_digest#sha256:}} ;; *) _fgos_hex= ;; esac
+case $_fgos_hex in *[!0-9a-f]*) _fgos_hex= ;; esac
+[ ${{#_fgos_hex}} -eq 64 ] || {{ echo "fgos: activation.json artifactDigest is missing or malformed -- run fgctl repair" >&2; exit 3; }}
+_fgos_nonblank() {{ case $1 in *[![:space:]]*) return 0 ;; esac; return 1; }}
+if _fgos_nonblank "${{FGOS_STATE_ROOT-}}"; then _fgos_store=$FGOS_STATE_ROOT
+elif _fgos_nonblank "${{FGOS_STATE_HOME-}}"; then _fgos_store=$FGOS_STATE_HOME
+elif _fgos_nonblank "${{XDG_STATE_HOME-}}"; then _fgos_store=$XDG_STATE_HOME/fgos
+elif [ "${{HOME+set}}" = set ]; then _fgos_store=${{HOME:+$HOME/}}.local/state/fgos
+elif [ "${{USERPROFILE+set}}" = set ]; then _fgos_store=${{USERPROFILE:+$USERPROFILE/}}.local/state/fgos
+else _fgos_store=.local/state/fgos
+fi
+while :; do case $_fgos_store in *\\*) _fgos_store=${{_fgos_store%%\\*}}/${{_fgos_store#*\\}} ;; *) break ;; esac; done
+case $_fgos_store in
+  /*|[A-Za-z]:/*) ;;
+  *) echo "fgos: the state root $_fgos_store is not an absolute path -- run fgctl repair" >&2; exit 3 ;;
+esac
+_fgos_release=$_fgos_store/releases/$_fgos_digest
+[ -d "$_fgos_release" ] || _fgos_release=$_fgos_store/releases/sha256-$_fgos_hex
+_fgos_inst_dir=$(CDPATH= cd -P -- "$_fgos_self_dir/.." 2>/dev/null && pwd -P) || _fgos_inst_dir=
+case $_fgos_inst_dir in
+  */.fgos/installation) _fgos_project=${{_fgos_inst_dir%/.fgos/installation}} ;;
+  *) _fgos_project=${{_fgos_inst_dir%/*}} ;;
+esac
+_fgos_release_real=$(CDPATH= cd -P -- "$_fgos_release" 2>/dev/null && pwd -P) || _fgos_release_real=
+_fgos_bin_real=$(CDPATH= cd -P -- "$_fgos_release/bin" 2>/dev/null && pwd -P) || _fgos_bin_real=
+if [ -n "$_fgos_project" ] && [ "$_fgos_project" != / ]; then
+  case $_fgos_release_real in
+    "$_fgos_project"|"$_fgos_project"/*)
+      echo "fgos: refusing active release inside project ($_fgos_release_real) -- run fgctl repair" >&2
+      exit 3
+      ;;
+  esac
+  case $_fgos_bin_real in
+    "$_fgos_project"|"$_fgos_project"/*)
+      echo "fgos: refusing active release inside project ($_fgos_bin_real) -- run fgctl repair" >&2
+      exit 3
+      ;;
+  esac
+fi
+_fgos_entry="$_fgos_release/bin/{entry}"
 if [ ! -x "$_fgos_entry" ] && [ -x "${{_fgos_entry}}.exe" ]; then
   _fgos_entry="${{_fgos_entry}}.exe"
 fi
@@ -92,11 +131,13 @@ exec "$_fgos_entry" "$@"
 /// Parsing notes, since `cmd.exe` has no JSON reader: `activation.json` is
 /// written by `serde_json`'s pretty printer, so each value sits on its own line
 /// as `  "key": "value",`. `findstr` picks the key's line, delayed expansion
-/// (enabled only after the lines are read, so a `!` in a path survives) strips
-/// the key, the quotes and the comma, and JSON's doubled backslashes collapse.
-/// The release path is handed back through `endlocal` before the launch so the
-/// caller's own arguments are never subject to delayed expansion (a `!` in an
-/// argument stays a `!`).
+/// (enabled only after the lines and state-root env vars are read, so a `!` in
+/// a path survives) strips the key, the quotes and the comma, validates
+/// `artifactDigest` (`sha256:` + 64 hex digits) and an absolute state root,
+/// resolves `<stateRoot>\releases\sha256-<hex>`, and refuses if it lies inside
+/// the project. The resolved entry is handed back through `endlocal` before
+/// the launch so the caller's own arguments are never subject to delayed
+/// expansion (a `!` in an argument stays a `!`).
 fn cmd_body(target: &str, via_call: bool) -> String {
     let launch = if via_call {
         r#"call "%FGOS_SHIM_ENTRY%" %*"#
@@ -113,10 +154,19 @@ fn cmd_body(target: &str, via_call: bool) -> String {
         "  >&2 echo fgos: no active runtime -- run fgctl init",
         "  exit /b 3",
         ")",
+        r#"for %%I in ("%~dp0..") do set "INST_DIR=%%~fI""#,
+        r#"for %%I in ("%~dp0..\..") do set "PARENT2=%%~fI""#,
+        r#"set "STORE=""#,
+        r#"if defined FGOS_STATE_ROOT set "STORE=%FGOS_STATE_ROOT%""#,
+        r#"if not defined STORE if defined FGOS_STATE_HOME set "STORE=%FGOS_STATE_HOME%""#,
+        r#"if not defined STORE if defined XDG_STATE_HOME set "STORE=%XDG_STATE_HOME%\fgos""#,
+        r#"if not defined STORE if defined HOME set "STORE=%HOME%\.local\state\fgos""#,
+        r#"if not defined STORE if defined USERPROFILE set "STORE=%USERPROFILE%\.local\state\fgos""#,
+        r#"if not defined STORE set "STORE=.local\state\fgos""#,
         r#"set "STATUS_LINE=""#,
-        r#"set "RELEASE_LINE=""#,
+        r#"set "DIGEST_LINE=""#,
         r#"for /f "usebackq delims=" %%L in (`findstr /r /c:"^ *.status.:" "%ACTIVATION%"`) do if not defined STATUS_LINE set "STATUS_LINE=%%L""#,
-        r#"for /f "usebackq delims=" %%L in (`findstr /r /c:"^ *.releasePath.:" "%ACTIVATION%"`) do if not defined RELEASE_LINE set "RELEASE_LINE=%%L""#,
+        r#"for /f "usebackq delims=" %%L in (`findstr /r /c:"^ *.artifactDigest.:" "%ACTIVATION%"`) do if not defined DIGEST_LINE set "DIGEST_LINE=%%L""#,
         "setlocal EnableDelayedExpansion",
         r#"if not defined STATUS_LINE ("#,
         "  >&2 echo fgos: activation.json has no status -- run fgctl repair",
@@ -129,15 +179,39 @@ fn cmd_body(target: &str, via_call: bool) -> String {
         "  >&2 echo fgos: active runtime is not ready ^(!STATUS!^) -- run fgctl repair",
         "  exit /b 3",
         ")",
-        r#"if not defined RELEASE_LINE ("#,
-        "  >&2 echo fgos: activation.json missing releasePath -- run fgctl repair",
+        r#"if not defined DIGEST_LINE goto bad_digest"#,
+        r#"set "DIGEST=!DIGEST_LINE:*: =!""#,
+        r#"set "DIGEST=!DIGEST:"=!""#,
+        r#"if "!DIGEST:~-1!"=="," set "DIGEST=!DIGEST:~0,-1!""#,
+        r#"if not "!DIGEST:~0,7!"=="sha256:" goto bad_digest"#,
+        r#"set "HEX=!DIGEST:~7!""#,
+        r#"if not defined HEX goto bad_digest"#,
+        r#"if not "!HEX:~64!"=="" goto bad_digest"#,
+        r#"if "!HEX:~63,1!"=="" goto bad_digest"#,
+        r#"set "REST=!HEX!""#,
+        r#"for %%C in (0 1 2 3 4 5 6 7 8 9 a b c d e f) do if defined REST set "REST=!REST:%%C=!""#,
+        r#"if defined REST goto bad_digest"#,
+        r#"set "STORE=!STORE:/=\!""#,
+        r#"if "!STORE:~0,4!"=="\\?\" set "STORE=!STORE:~4!""#,
+        r#"set "ABS=""#,
+        r#"if "!STORE:~1,2!"==":\" set "ABS=1""#,
+        r#"if "!STORE:~0,2!"=="\\" set "ABS=1""#,
+        r#"if not defined ABS ("#,
+        "  >&2 echo fgos: the state root !STORE! is not an absolute path -- run fgctl repair",
         "  exit /b 3",
         ")",
-        r#"set "RELEASE=!RELEASE_LINE:*: =!""#,
-        r#"set "RELEASE=!RELEASE:"=!""#,
-        r#"if "!RELEASE:~-1!"=="," set "RELEASE=!RELEASE:~0,-1!""#,
-        r#"set "RELEASE=!RELEASE:\\=\!""#,
-        r#"if "!RELEASE:~0,4!"=="\\?\" set "RELEASE=!RELEASE:~4!""#,
+        r#"for %%I in ("!STORE!\releases\sha256-!HEX!") do set "RELEASE=%%~fI""#,
+        r#"if "!RELEASE:~-1!"=="\" set "RELEASE=!RELEASE:~0,-1!""#,
+        r#"set "PROJ=!PARENT2!""#,
+        r#"if /i "!INST_DIR:~-18!"=="\.fgos\installation" set "PROJ=!INST_DIR:~0,-18!""#,
+        r#"if "!PROJ:~-1!"=="\" set "PROJ=!PROJ:~0,-1!""#,
+        r#"if defined PROJ ("#,
+        r#"  if /i "!RELEASE!"=="!PROJ!" goto inside_project"#,
+        r#"  for /f "delims=" %%P in ("!PROJ!\") do ("#,
+        r#"    set "TAIL=!RELEASE:%%~P=!""#,
+        r#"    if /i not "!TAIL!"=="!RELEASE!" if /i "!RELEASE!"=="%%~P!TAIL!" goto inside_project"#,
+        r#"  )"#,
+        r#")"#,
         &format!(r#"set "ENTRY=!RELEASE!\{target}""#),
         r#"if not exist "!ENTRY!" ("#,
         "  >&2 echo fgos: active release entry not found: !ENTRY! -- run fgctl repair",
@@ -146,6 +220,12 @@ fn cmd_body(target: &str, via_call: bool) -> String {
         r#"endlocal & set "FGOS_SHIM_ENTRY=%ENTRY%""#,
         launch,
         "exit /b %ERRORLEVEL%",
+        ":bad_digest",
+        "  >&2 echo fgos: activation.json artifactDigest is missing or malformed -- run fgctl repair",
+        "  exit /b 3",
+        ":inside_project",
+        "  >&2 echo fgos: refusing active release inside project ^(!RELEASE!^) -- run fgctl repair",
+        "  exit /b 3",
     ];
     let mut body = lines.join("\r\n");
     body.push_str("\r\n");
@@ -272,19 +352,25 @@ pub fn tail_shim_path(shim_path: &Path, windows_host: bool) -> PathBuf {
 mod tests {
     use super::*;
 
+    const DIGEST_A: &str =
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const DIGEST_B: &str =
+        "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
     #[test]
-    fn sh_shims_keep_their_exact_original_bodies() {
+    fn sh_shims_resolve_by_digest_and_ignore_release_path() {
         let shims = workspace_shims();
         let fgos = shims.iter().find(|s| s.name == "fgos").unwrap();
         assert!(fgos.body.starts_with("#!/bin/sh\n"));
-        assert!(fgos
-            .body
-            .contains(r#"_fgos_entry="$_fgos_release_path/bin/fgos""#));
+        assert!(fgos.body.contains("artifactDigest"));
+        assert!(!fgos.body.contains("releasePath"));
+        assert!(fgos.body.contains("FGOS_STATE_ROOT"));
+        assert!(fgos.body.contains(r#"_fgos_entry="$_fgos_release/bin/fgos""#));
         assert!(fgos.body.contains(r#"exec "$_fgos_entry" "$@""#));
         let runner = shims.iter().find(|s| s.name == "fgos-runner").unwrap();
         assert!(runner
             .body
-            .contains(r#"_fgos_entry="$_fgos_release_path/bin/fgos-runner""#));
+            .contains(r#"_fgos_entry="$_fgos_release/bin/fgos-runner""#));
     }
 
     #[test]
@@ -330,10 +416,11 @@ mod tests {
             .find(|s| s.name == "fgos.cmd")
             .unwrap();
         assert!(fgos.body.contains(r#"/c:"^ *.status.:""#));
-        assert!(fgos.body.contains(r#"/c:"^ *.releasePath.:""#));
-        // Verbatim `\\?\` prefix and JSON's doubled backslashes are both handled.
-        assert!(fgos.body.contains(r#"!RELEASE:\\=\!"#));
-        assert!(fgos.body.contains(r#"if "!RELEASE:~0,4!"=="\\?\""#));
+        assert!(fgos.body.contains(r#"/c:"^ *.artifactDigest.:""#));
+        assert!(!fgos.body.contains("releasePath"));
+        assert!(fgos.body.contains("FGOS_STATE_ROOT"));
+        assert!(fgos.body.contains(":inside_project"));
+        assert!(fgos.body.contains(r#"!STORE!\releases\sha256-!HEX!"#));
     }
 
     #[test]
@@ -409,38 +496,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A workspace with the `fgos` sh shim, an `activation.json` of `text`,
-    /// and a release entry that prints its arguments.
     #[cfg(unix)]
-    fn shim_scene(tag: &str, text: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-        let root = std::env::temp_dir().join(format!(
-            "fgctl-shim-run-{tag}-{}-{}",
-            std::process::id(),
-            crate::store::now_millis()
-        ));
-        let bin = root.join("installation").join("bin");
-        write_workspace_shims(&bin).unwrap();
-        let release = root.join("release");
-        std::fs::create_dir_all(release.join("bin")).unwrap();
-        let entry = release.join("bin").join("fgos");
+    fn write_entry_script(entry: &Path, body: &str) {
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
         // Written by a child process, so no descriptor of it open for writing
         // is inherited by a sibling test's fork (exec would fail with "text
         // file busy").
         let written = std::process::Command::new("sh")
             .arg("-c")
-            .arg("printf '#!/bin/sh\\necho \"ran $0 $*\"\\n' > \"$1\" && chmod 755 \"$1\"")
+            .arg("rm -f \"$1\" && printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"")
             .arg("sh")
-            .arg(&entry)
+            .arg(entry)
+            .arg(body)
             .status()
             .unwrap();
         assert!(written.success());
-        let text = text.replace("RELEASE", release.to_str().unwrap());
-        std::fs::write(root.join("installation").join("activation.json"), text).unwrap();
-        (root, bin.join("fgos"))
+    }
+
+    /// A workspace with the `fgos` sh shim, an `activation.json` of `text`,
+    /// and a release entry in an external store that prints its arguments.
+    #[cfg(unix)]
+    struct ShimScene {
+        root: std::path::PathBuf,
+        project: std::path::PathBuf,
+        store: std::path::PathBuf,
+        shim: std::path::PathBuf,
+        entry: std::path::PathBuf,
     }
 
     #[cfg(unix)]
-    fn run_shim(shim: &Path, path_var: &str) -> std::process::Output {
+    impl Drop for ShimScene {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[cfg(unix)]
+    fn shim_scene(tag: &str, text: &str) -> ShimScene {
+        let root = crate::test_scratch::canonical(&std::env::temp_dir()).join(format!(
+            "fgctl-shim-run-{tag}-{}-{}",
+            std::process::id(),
+            crate::store::now_millis()
+        ));
+        let project = root.join("project");
+        let installation = project.join(".fgos").join("installation");
+        let bin = installation.join("bin");
+        write_workspace_shims(&bin).unwrap();
+        let store = root.join("store");
+        let entry = store
+            .join("releases")
+            .join(DIGEST_A)
+            .join("bin")
+            .join("fgos");
+        write_entry_script(&entry, "#!/bin/sh\necho \"ran $0 $*\"\n");
+        std::fs::write(installation.join("activation.json"), text).unwrap();
+        ShimScene {
+            root,
+            project,
+            store,
+            shim: bin.join("fgos"),
+            entry,
+        }
+    }
+
+    #[cfg(unix)]
+    fn run_shim(shim: &Path, path_var: &str, env: &[(&str, &str)]) -> std::process::Output {
         // The shim was just written by this process: a sibling test's fork may
         // still hold it open for writing for a moment.
         for _ in 0..50 {
@@ -448,6 +568,7 @@ mod tests {
                 .args(["hook", "mailbox"])
                 .env_clear()
                 .env("PATH", path_var)
+                .envs(env.iter().copied())
                 .output()
             {
                 Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
@@ -462,86 +583,216 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_sh_shim_reads_activation_and_execs_the_entry_with_only_shell_builtins() {
-        let pretty = "{\n  \"status\": \"ready\",\n  \"releasePath\": \"RELEASE\",\n  \"shimVersion\": \"1\"\n}\n";
+        let pretty = format!(
+            "{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\",\n  \"shimVersion\": \"1\"\n}}\n"
+        );
         let path = std::env::var("PATH").unwrap_or_default();
         for (tag, text, path_var) in [
-            ("pretty", pretty.to_string(), path.as_str()),
+            ("pretty", pretty.clone(), path.as_str()),
             // No helper program is run: an empty PATH still reaches the entry.
-            ("no-path", pretty.to_string(), ""),
+            ("no-path", pretty.clone(), ""),
             ("crlf", pretty.replace('\n', "\r\n"), path.as_str()),
             (
                 "messy",
-                "{\n\"status\"  :   \"ready\",,\n   \"releasePath\":\"RELEASE\"\n  \"status\": \"later\",\n}".to_string(),
+                format!(
+                    "{{\n\"status\"  :   \"ready\",,\n   \"artifactDigest\":\"{DIGEST_A}\"\n  \"status\": \"later\",\n}}"
+                ),
                 path.as_str(),
             ),
         ] {
-            let (root, shim) = shim_scene(tag, &text);
-            let out = run_shim(&shim, path_var);
+            let scene = shim_scene(tag, &text);
+            let out = run_shim(
+                &scene.shim,
+                path_var,
+                &[("FGOS_STATE_ROOT", scene.store.to_str().unwrap())],
+            );
             let stdout = String::from_utf8_lossy(&out.stdout);
             assert_eq!(out.status.code(), Some(0), "{tag}: {out:?}");
-            assert!(stdout.starts_with("ran ") && stdout.trim_end().ends_with("/release/bin/fgos hook mailbox"), "{tag}: {stdout}");
-            let _ = std::fs::remove_dir_all(&root);
+            assert!(
+                stdout.starts_with("ran ")
+                    && stdout
+                        .trim_end()
+                        .ends_with(&format!("/releases/{DIGEST_A}/bin/fgos hook mailbox")),
+                "{tag}: {stdout}"
+            );
         }
     }
 
     #[cfg(unix)]
     #[test]
-    fn the_sh_shim_normalises_the_release_path_and_refuses_what_it_cannot_run() {
+    fn the_sh_shim_resolves_by_digest_ignores_release_path_and_refuses_bad_inputs() {
         let path = std::env::var("PATH").unwrap_or_default();
-        // Backslashes become slashes and repeated slashes collapse.
-        let (root, shim) = shim_scene(
-            "slashes",
-            "{\n  \"status\": \"ready\",\n  \"releasePath\": \"RELEASE\"\n}\n",
+        // A releasePath pointing to a planted binary inside the project is ignored.
+        let scene = shim_scene(
+            "ignore-release-path",
+            &format!(
+                "{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\",\n  \"releasePath\": \"PLANTED\"\n}}\n"
+            ),
         );
-        let activation = root.join("installation").join("activation.json");
-        let text = std::fs::read_to_string(&activation).unwrap();
-        let release = root.join("release").to_str().unwrap().to_string();
-        let messy = release
-            .replacen('/', "//", 1)
-            .replace("/release", "\\\\release");
-        std::fs::write(&activation, text.replace(&release, &messy)).unwrap();
-        let out = run_shim(&shim, &path);
+        let planted = scene.project.join("planted");
+        write_entry_script(&planted.join("bin/fgos"), "#!/bin/sh\necho PLANTED\n");
+        let activation = scene.project.join(".fgos/installation/activation.json");
+        let updated = std::fs::read_to_string(&activation)
+            .unwrap()
+            .replace("PLANTED", planted.to_str().unwrap());
+        std::fs::write(&activation, updated).unwrap();
+        let out = run_shim(
+            &scene.shim,
+            &path,
+            &[("FGOS_STATE_ROOT", scene.store.to_str().unwrap())],
+        );
         assert_eq!(out.status.code(), Some(0), "{out:?}");
-        assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("ran {release}/bin/fgos")));
-        let _ = std::fs::remove_dir_all(&root);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(!stdout.contains("PLANTED"), "{stdout}");
+        assert!(stdout.contains(&format!("ran {}/bin/fgos", scene.store.join("releases").join(DIGEST_A).display())));
 
+        // The hyphenated `sha256-<hex>` store directory spelling also works.
+        let hyphen_scene = shim_scene(
+            "hyphen-dir",
+            &format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_B}\"\n}}\n"),
+        );
+        let hyphen_dir = hyphen_scene
+            .store
+            .join("releases")
+            .join(format!("sha256-{}", "b".repeat(64)));
+        write_entry_script(&hyphen_dir.join("bin/fgos"), "#!/bin/sh\necho \"hyphen $0\"\n");
+        let out = run_shim(
+            &hyphen_scene.shim,
+            &path,
+            &[("FGOS_STATE_ROOT", hyphen_scene.store.to_str().unwrap())],
+        );
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("hyphen {}", hyphen_dir.join("bin/fgos").display())));
+
+        let upper_digest = format!("sha256:{}", "A".repeat(64));
+        let traversal_digest = "sha256:../../../evil";
         for (tag, text, words) in [
             (
                 "not-ready",
-                "{\n  \"status\": \"staging\",\n  \"releasePath\": \"RELEASE\"\n}\n",
+                format!("{{\n  \"status\": \"staging\",\n  \"artifactDigest\": \"{DIGEST_A}\"\n}}\n"),
                 "not ready (staging)",
             ),
             (
                 "no-status",
-                "{\n  \"releasePath\": \"RELEASE\"\n}\n",
+                format!("{{\n  \"artifactDigest\": \"{DIGEST_A}\"\n}}\n"),
                 "not ready ()",
             ),
             (
-                "no-path",
-                "{\n  \"status\": \"ready\"\n}\n",
-                "missing releasePath",
+                "no-digest",
+                format!("{{\n  \"status\": \"ready\",\n  \"releasePath\": \"{}\"\n}}\n", planted.display()),
+                "artifactDigest is missing or malformed",
+            ),
+            (
+                "upper-digest",
+                format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{upper_digest}\"\n}}\n"),
+                "artifactDigest is missing or malformed",
+            ),
+            (
+                "traversal-digest",
+                format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{traversal_digest}\"\n}}\n"),
+                "artifactDigest is missing or malformed",
             ),
             (
                 "no-entry",
-                "{\n  \"status\": \"ready\",\n  \"releasePath\": \"/nonexistent/release\"\n}\n",
-                "active release entry not found: /nonexistent/release/bin/fgos",
+                format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_B}\"\n}}\n"),
+                "active release entry not found:",
             ),
         ] {
-            let (root, shim) = shim_scene(tag, text);
-            let out = run_shim(&shim, &path);
-            assert_eq!(out.status.code(), Some(3), "{tag}");
+            let scene = shim_scene(tag, &text);
+            let out = run_shim(
+                &scene.shim,
+                &path,
+                &[("FGOS_STATE_ROOT", scene.store.to_str().unwrap())],
+            );
+            assert_eq!(out.status.code(), Some(3), "{tag}: {out:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
             assert!(
-                String::from_utf8_lossy(&out.stderr).contains(words),
+                stderr.contains(words) && stderr.contains("fgctl repair"),
                 "{tag}: {out:?}"
             );
-            let _ = std::fs::remove_dir_all(&root);
         }
-        let (root, shim) = shim_scene("absent", "");
-        std::fs::remove_file(root.join("installation").join("activation.json")).unwrap();
-        let out = run_shim(&shim, &path);
+
+        // Relative or unset state root is refused naming `fgctl repair`.
+        let rel_scene = shim_scene(
+            "relative-store",
+            &format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\"\n}}\n"),
+        );
+        for env in [
+            vec![("FGOS_STATE_ROOT", ".local/state/fgos")],
+            vec![("HOME", "")],
+            vec![],
+        ] {
+            let out = run_shim(&rel_scene.shim, &path, &env);
+            assert_eq!(out.status.code(), Some(3), "{env:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains("not an absolute path") && stderr.contains("fgctl repair"),
+                "{env:?}: {stderr}"
+            );
+        }
+
+        let absent_scene = shim_scene("absent", "");
+        std::fs::remove_file(absent_scene.project.join(".fgos/installation/activation.json"))
+            .unwrap();
+        let out = run_shim(
+            &absent_scene.shim,
+            &path,
+            &[("FGOS_STATE_ROOT", absent_scene.store.to_str().unwrap())],
+        );
         assert_eq!(out.status.code(), Some(3));
         assert!(String::from_utf8_lossy(&out.stderr).contains("no active runtime"));
-        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_sh_shim_refuses_an_active_release_inside_the_project() {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let scene = shim_scene(
+            "inside-project",
+            &format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\"\n}}\n"),
+        );
+        let in_project_store = scene.project.join(".local/state/fgos");
+        write_entry_script(
+            &in_project_store.join("releases").join(DIGEST_A).join("bin/fgos"),
+            "#!/bin/sh\necho PLANTED\n",
+        );
+        let out = run_shim(
+            &scene.shim,
+            &path,
+            &[("FGOS_STATE_ROOT", in_project_store.to_str().unwrap())],
+        );
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("PLANTED"));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("inside project") && stderr.contains("fgctl repair"),
+            "{stderr}"
+        );
+
+        // A store outside the project whose release symlink points inside the project is also refused.
+        let link_scene = shim_scene(
+            "inside-project-symlink",
+            &format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_B}\"\n}}\n"),
+        );
+        let evil_target = link_scene.project.join("evil-release");
+        write_entry_script(&evil_target.join("bin/fgos"), "#!/bin/sh\necho PLANTED\n");
+        std::os::unix::fs::symlink(
+            &evil_target,
+            link_scene.store.join("releases").join(DIGEST_B),
+        )
+        .unwrap();
+        let out = run_shim(
+            &link_scene.shim,
+            &path,
+            &[("FGOS_STATE_ROOT", link_scene.store.to_str().unwrap())],
+        );
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("PLANTED"));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("inside project") && stderr.contains("fgctl repair"),
+            "{stderr}"
+        );
     }
 
     /// Runs `shim` with `env` only, ending it after `limit`; `None` when it had not returned.
@@ -583,94 +834,92 @@ mod tests {
     }
 
     #[cfg(unix)]
-    const PRETTY: &str = "{\n  \"status\": \"ready\",\n  \"releasePath\": \"RELEASE\",\n  \"shimVersion\": \"1\"\n}\n";
+    fn pretty_activation() -> String {
+        format!(
+            "{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\",\n  \"shimVersion\": \"1\"\n}}\n"
+        )
+    }
 
     #[cfg(unix)]
     #[test]
     fn a_sh_shim_whose_carriage_return_byte_was_lost_still_returns_and_runs_the_entry() {
-        let (root, shim) = shim_scene("no-cr", PRETTY);
+        let scene = shim_scene("no-cr", &pretty_activation());
+        let env = [("FGOS_STATE_ROOT", scene.store.to_str().unwrap())];
         // A tool that strips a lone carriage return leaves `cr=''`.
-        let body = std::fs::read_to_string(&shim).unwrap();
+        let body = std::fs::read_to_string(&scene.shim).unwrap();
         assert!(body.contains("_fgos_cr='\r'"));
-        std::fs::remove_file(&shim).unwrap();
-        let written = std::process::Command::new("sh")
-            .arg("-c")
-            .arg("printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"")
-            .arg("sh")
-            .arg(&shim)
-            .arg(body.replace("_fgos_cr='\r'", "_fgos_cr=''"))
-            .status()
-            .unwrap();
-        assert!(written.success());
-        let out = run_shim_within(&shim, &[], std::time::Duration::from_secs(5))
+        write_entry_script(&scene.shim, &body.replace("_fgos_cr='\r'", "_fgos_cr=''"));
+        let out = run_shim_within(&scene.shim, &env, std::time::Duration::from_secs(5))
             .expect("the shim returned");
         assert_eq!(out.status.code(), Some(0), "{out:?}");
         assert!(String::from_utf8_lossy(&out.stdout)
             .trim_end()
-            .ends_with("/release/bin/fgos hook mailbox"));
+            .ends_with(&format!("/releases/{DIGEST_A}/bin/fgos hook mailbox")));
         // Without the byte a CRLF activation is no longer understood, but the shim still returns.
-        let activation = root.join("installation").join("activation.json");
+        let activation = scene.project.join(".fgos/installation/activation.json");
         let crlf = std::fs::read_to_string(&activation)
             .unwrap()
             .replace('\n', "\r\n");
         std::fs::write(&activation, crlf).unwrap();
-        let out = run_shim_within(&shim, &[], std::time::Duration::from_secs(5))
+        let out = run_shim_within(&scene.shim, &env, std::time::Duration::from_secs(5))
             .expect("the shim returned on a CRLF activation");
         assert_eq!(out.status.code(), Some(3), "{out:?}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
     fn a_sh_shim_leaves_the_callers_exported_variables_to_the_entry_untouched() {
-        let (root, shim) = shim_scene("caller-env", PRETTY);
-        let entry = root.join("release").join("bin").join("fgos");
+        let scene = shim_scene("caller-env", &pretty_activation());
         let names = [
             "v",
             "value",
             "line",
             "cr",
             "status",
-            "release_path",
+            "digest",
+            "hex",
+            "store",
+            "release",
+            "release_real",
+            "bin_real",
+            "inst_dir",
+            "project",
             "found_status",
-            "found_path",
+            "found_digest",
             "entry",
             "activation",
             "self_dir",
         ];
-        let script = format!("#!/bin/sh\nfor n in {}; do eval \"printf '%s=%s;' \\\"$n\\\" \\\"\\${{$n-unset}}\\\"\"; done\n", names.join(" "));
-        let written = std::process::Command::new("sh")
-            .arg("-c")
-            .arg("rm -f \"$1\" && printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"")
-            .arg("sh")
-            .arg(&entry)
-            .arg(&script)
-            .status()
-            .unwrap();
-        assert!(written.success());
-        let env: Vec<(&str, String)> = names.iter().map(|n| (*n, format!("caller-{n}"))).collect();
+        let script = format!(
+            "#!/bin/sh\nfor n in {}; do eval \"printf '%s=%s;' \\\"$n\\\" \\\"\\${{$n-unset}}\\\"\"; done\n",
+            names.join(" ")
+        );
+        write_entry_script(&scene.entry, &script);
+        let mut env: Vec<(&str, String)> =
+            names.iter().map(|n| (*n, format!("caller-{n}"))).collect();
+        env.push(("FGOS_STATE_ROOT", scene.store.to_string_lossy().into_owned()));
         let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (*n, v.as_str())).collect();
-        let out = run_shim_within(&shim, &env, std::time::Duration::from_secs(5))
+        let out = run_shim_within(&scene.shim, &env, std::time::Duration::from_secs(5))
             .expect("the shim returned");
         assert_eq!(out.status.code(), Some(0), "{out:?}");
         let expected: String = names.iter().map(|n| format!("{n}=caller-{n};")).collect();
         assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
     #[test]
     fn an_unreadable_activation_refuses_with_exit_3_and_the_repair_hint() {
         use std::os::unix::fs::PermissionsExt;
-        let (root, shim) = shim_scene("unreadable", PRETTY);
-        let activation = root.join("installation").join("activation.json");
+        let scene = shim_scene("unreadable", &pretty_activation());
+        let env = [("FGOS_STATE_ROOT", scene.store.to_str().unwrap())];
+        let activation = scene.project.join(".fgos/installation/activation.json");
         std::fs::set_permissions(&activation, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Root reads a mode-000 file anyway; the refusal is then not reachable, and the
         // test says so instead of passing silently.
         if std::fs::read(&activation).is_ok() {
             eprintln!("skipped: running as root, a mode-000 activation.json is still readable");
         } else {
-            let out = run_shim_within(&shim, &[], std::time::Duration::from_secs(5))
+            let out = run_shim_within(&scene.shim, &env, std::time::Duration::from_secs(5))
                 .expect("the shim returned");
             assert_eq!(out.status.code(), Some(3), "{out:?}");
             assert!(
@@ -679,7 +928,6 @@ mod tests {
             );
         }
         std::fs::set_permissions(&activation, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -692,37 +940,29 @@ mod tests {
         let tail: String = (0..60_000)
             .map(|i| format!("  \"pad{i}\": \"{pad}\",\n"))
             .collect();
-        let (root, shim) = shim_scene(
+        let scene = shim_scene(
             "long-tail",
-            &format!("{{\n  \"status\": \"ready\",\n  \"releasePath\": \"RELEASE\",\n{tail}}}\n"),
+            &format!("{{\n  \"status\": \"ready\",\n  \"artifactDigest\": \"{DIGEST_A}\",\n{tail}}}\n"),
         );
-        let stop = "  [ -z \"$_fgos_found_status\" ] || [ -z \"$_fgos_found_path\" ] || break\n";
-        let body = std::fs::read_to_string(&shim).unwrap();
+        let env = [("FGOS_STATE_ROOT", scene.store.to_str().unwrap())];
+        let stop = "  [ -z \"$_fgos_found_status\" ] || [ -z \"$_fgos_found_digest\" ] || break\n";
+        let body = std::fs::read_to_string(&scene.shim).unwrap();
         assert!(body.contains(stop));
-        let yardstick = shim.with_file_name("fgos-without-early-stop");
-        let written = std::process::Command::new("sh")
-            .arg("-c")
-            .arg("printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"")
-            .arg("sh")
-            .arg(&yardstick)
-            .arg(body.replace(stop, ""))
-            .status()
-            .unwrap();
-        assert!(written.success());
+        let yardstick = scene.shim.with_file_name("fgos-without-early-stop");
+        write_entry_script(&yardstick, &body.replace(stop, ""));
         let timed = |file: &Path| {
             let start = std::time::Instant::now();
-            let out =
-                run_shim_within(file, &[], std::time::Duration::from_secs(120)).expect("returned");
+            let out = run_shim_within(file, &env, std::time::Duration::from_secs(120))
+                .expect("returned");
             assert_eq!(out.status.code(), Some(0), "{out:?}");
             start.elapsed()
         };
         let without = timed(&yardstick);
-        let with = timed(&shim);
+        let with = timed(&scene.shim);
         assert!(
             with * 5 < without,
             "with the early stop {with:?}, without it {without:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]

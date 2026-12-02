@@ -9,6 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { PROJECT_SHIM_RELATIVE, hostBinFromActivation, projectShimPath, readActivationFile, resolveActiveHostBin, routeEnv } from '../../src/util/host-bin-path.mjs';
+import { resolveHostBin } from '../../src/util/host-bin.mjs';
+
+const DIGEST_A = `sha256:${'a'.repeat(64)}`;
+const DIGEST_B = `sha256:${'b'.repeat(64)}`;
 
 function tmp(prefix) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -20,17 +24,38 @@ function exe(file) {
   return file;
 }
 
-/** A workspace root with a ready activation of a fresh release. */
-function workspace(prefix, activation = {}) {
+function withStateEnv(overrides, fn) {
+  const keys = ['FGOS_STATE_ROOT', 'FGOS_STATE_HOME', 'XDG_STATE_HOME', 'HOME', 'USERPROFILE'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  for (const key of keys) {
+    if (Object.hasOwn(overrides, key)) {
+      if (overrides[key] === undefined) delete process.env[key];
+      else process.env[key] = overrides[key];
+    } else if (key !== 'HOME' && key !== 'USERPROFILE') {
+      delete process.env[key];
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+}
+
+/** A workspace root with a ready activation whose release lives in an external machine store. */
+function workspace(prefix, activation = {}, { storeRoot = tmp('fgos-hbp-store-'), digest = DIGEST_A, hyphenDir = false } = {}) {
   const root = tmp(prefix);
-  const release = path.join(root, 'release');
-  const bin = exe(path.join(release, 'bin', 'fgos'));
+  const dirName = hyphenDir ? digest.replace(':', '-') : digest;
+  const bin = exe(path.join(storeRoot, 'releases', dirName, 'bin', 'fgos'));
   fs.mkdirSync(path.join(root, '.fgos', 'installation'), { recursive: true });
   fs.writeFileSync(
     path.join(root, '.fgos', 'installation', 'activation.json'),
-    JSON.stringify({ status: 'ready', releasePath: release, ...activation }),
+    JSON.stringify({ status: 'ready', artifactDigest: digest, ...activation }),
   );
-  return { root, bin };
+  return { root, storeRoot, bin };
 }
 
 function withoutHostEnv(fn) {
@@ -43,48 +68,139 @@ function withoutHostEnv(fn) {
   }
 }
 
-test('hostBinFromActivation follows the shim: ready status, releasePath, bin/fgos', () => {
-  const { root, bin } = workspace('fgos-hbp-ready-');
-  assert.equal(hostBinFromActivation(path.join(root, '.fgos', 'installation')), bin);
-  assert.equal(hostBinFromActivation(path.join(tmp('fgos-hbp-none-'), '.fgos', 'installation')), null);
-  const staging = workspace('fgos-hbp-staging-', { status: 'staging' });
-  assert.equal(hostBinFromActivation(path.join(staging.root, '.fgos', 'installation')), null);
-  const noRelease = workspace('fgos-hbp-norelease-', { releasePath: '' });
-  assert.equal(hostBinFromActivation(path.join(noRelease.root, '.fgos', 'installation')), null);
+test('hostBinFromActivation follows the launcher rule: ready status, strict artifactDigest, absolute stateRoot', () => {
+  const storeRoot = tmp('fgos-hbp-store-');
+  const { root, bin } = workspace('fgos-hbp-ready-', {}, { storeRoot });
+  withStateEnv({ FGOS_STATE_ROOT: storeRoot }, () => {
+    assert.equal(hostBinFromActivation(path.join(root, '.fgos', 'installation')), bin);
+    assert.equal(hostBinFromActivation(path.join(tmp('fgos-hbp-none-'), '.fgos', 'installation')), null);
+
+    // releasePath pointing elsewhere is ignored when artifactDigest is valid.
+    const plantedRoot = tmp('fgos-hbp-planted-');
+    const plantedBin = exe(path.join(plantedRoot, 'evil', 'bin', 'fgos'));
+    fs.mkdirSync(path.join(plantedRoot, '.fgos', 'installation'), { recursive: true });
+    fs.writeFileSync(
+      path.join(plantedRoot, '.fgos', 'installation', 'activation.json'),
+      JSON.stringify({ status: 'ready', artifactDigest: DIGEST_A, releasePath: path.dirname(path.dirname(plantedBin)) }),
+    );
+    assert.equal(hostBinFromActivation(path.join(plantedRoot, '.fgos', 'installation')), bin);
+
+    // Hyphenated `sha256-<hex>` store directory spelling also resolves.
+    const hyphen = workspace('fgos-hbp-hyphen-', {}, { storeRoot, digest: DIGEST_B, hyphenDir: true });
+    assert.equal(hostBinFromActivation(path.join(hyphen.root, '.fgos', 'installation')), hyphen.bin);
+
+    const staging = workspace('fgos-hbp-staging-', { status: 'staging' }, { storeRoot });
+    assert.equal(hostBinFromActivation(path.join(staging.root, '.fgos', 'installation')), null);
+    const noDigest = workspace('fgos-hbp-nodigest-', { artifactDigest: '', releasePath: path.dirname(path.dirname(plantedBin)) }, { storeRoot });
+    assert.equal(hostBinFromActivation(path.join(noDigest.root, '.fgos', 'installation')), null);
+    const upperDigest = workspace('fgos-hbp-upper-', { artifactDigest: `sha256:${'A'.repeat(64)}` }, { storeRoot });
+    assert.equal(hostBinFromActivation(path.join(upperDigest.root, '.fgos', 'installation')), null);
+    const traversal = workspace('fgos-hbp-traversal-', { artifactDigest: 'sha256:../../../evil' }, { storeRoot });
+    assert.equal(hostBinFromActivation(path.join(traversal.root, '.fgos', 'installation')), null);
+  });
+
+  // Relative or unset state root is refused.
+  withStateEnv({ FGOS_STATE_ROOT: '.local/state/fgos' }, () => {
+    assert.equal(hostBinFromActivation(path.join(root, '.fgos', 'installation')), null);
+  });
+  withStateEnv({ FGOS_STATE_ROOT: '   ', FGOS_STATE_HOME: '', XDG_STATE_HOME: '', HOME: '', USERPROFILE: undefined }, () => {
+    assert.equal(hostBinFromActivation(path.join(root, '.fgos', 'installation')), null);
+  });
 });
 
-test('hostBinFromActivation refuses a binary that escapes the release or is not executable', (t) => {
+test('hostBinFromActivation refuses a release inside the project, a symlink escaping the release, or a non-executable binary', (t) => {
   if (process.platform === 'win32') return t.skip('symlinks and execute bits are POSIX');
+  const project = tmp('fgos-hbp-inside-');
+  const inProjectStore = path.join(project, '.local', 'state', 'fgos');
+  exe(path.join(inProjectStore, 'releases', DIGEST_A, 'bin', 'fgos'));
+  fs.mkdirSync(path.join(project, '.fgos', 'installation'), { recursive: true });
+  fs.writeFileSync(
+    path.join(project, '.fgos', 'installation', 'activation.json'),
+    JSON.stringify({ status: 'ready', artifactDigest: DIGEST_A }),
+  );
+  withStateEnv({ FGOS_STATE_ROOT: inProjectStore }, () => {
+    assert.equal(hostBinFromActivation(path.join(project, '.fgos', 'installation')), null);
+  });
+
+  // Store outside the project whose release symlink points inside the project is also refused.
+  const storeRoot = tmp('fgos-hbp-symlink-store-');
+  const insideTarget = path.join(project, 'evil-release');
+  exe(path.join(insideTarget, 'bin', 'fgos'));
+  fs.mkdirSync(path.join(storeRoot, 'releases'), { recursive: true });
+  fs.symlinkSync(insideTarget, path.join(storeRoot, 'releases', DIGEST_A));
+  withStateEnv({ FGOS_STATE_ROOT: storeRoot }, () => {
+    assert.equal(hostBinFromActivation(path.join(project, '.fgos', 'installation')), null);
+  });
+
   const escaped = workspace('fgos-hbp-escape-');
   fs.rmSync(escaped.bin);
   fs.symlinkSync(exe(path.join(tmp('fgos-hbp-outside-'), 'sh')), escaped.bin);
-  assert.equal(hostBinFromActivation(path.join(escaped.root, '.fgos', 'installation')), null);
+  withStateEnv({ FGOS_STATE_ROOT: escaped.storeRoot }, () => {
+    assert.equal(hostBinFromActivation(path.join(escaped.root, '.fgos', 'installation')), null);
+  });
 
   const plain = workspace('fgos-hbp-noexec-');
   fs.chmodSync(plain.bin, 0o644);
-  assert.equal(hostBinFromActivation(path.join(plain.root, '.fgos', 'installation')), null);
+  withStateEnv({ FGOS_STATE_ROOT: plain.storeRoot }, () => {
+    assert.equal(hostBinFromActivation(path.join(plain.root, '.fgos', 'installation')), null);
+  });
 });
 
 test('resolveActiveHostBin order: FGOS_HOST_BIN, then the activation next to fgosDir, then the nearest above cwd', () => {
-  const near = workspace('fgos-hbp-near-');
-  const byDir = workspace('fgos-hbp-bydir-');
+  const storeRoot = tmp('fgos-hbp-order-store-');
+  const near = workspace('fgos-hbp-near-', {}, { storeRoot, digest: DIGEST_A });
+  const byDir = workspace('fgos-hbp-bydir-', {}, { storeRoot, digest: DIGEST_B });
   const override = exe(path.join(tmp('fgos-hbp-env-'), 'fgos'));
   const cwd = path.join(near.root, 'deep', 'er');
   fs.mkdirSync(cwd, { recursive: true });
   const fgosDir = path.join(byDir.root, '.fgos');
 
-  const saved = process.env.FGOS_HOST_BIN;
-  process.env.FGOS_HOST_BIN = override;
-  try {
-    assert.equal(resolveActiveHostBin({ fgosDir, cwd }).bin, override);
-    assert.equal(resolveActiveHostBin({ fgosDir, cwd, ignoreEnv: true }).bin, byDir.bin);
-  } finally {
-    if (saved === undefined) delete process.env.FGOS_HOST_BIN;
-    else process.env.FGOS_HOST_BIN = saved;
-  }
-  withoutHostEnv(() => {
-    assert.equal(resolveActiveHostBin({ fgosDir, cwd }).bin, byDir.bin);
-    assert.equal(resolveActiveHostBin({ cwd }).bin, near.bin);
+  withStateEnv({ FGOS_STATE_ROOT: storeRoot }, () => {
+    const saved = process.env.FGOS_HOST_BIN;
+    process.env.FGOS_HOST_BIN = override;
+    try {
+      assert.equal(resolveActiveHostBin({ fgosDir, cwd }).bin, override);
+      assert.equal(resolveActiveHostBin({ fgosDir, cwd, ignoreEnv: true }).bin, byDir.bin);
+    } finally {
+      if (saved === undefined) delete process.env.FGOS_HOST_BIN;
+      else process.env.FGOS_HOST_BIN = saved;
+    }
+    withoutHostEnv(() => {
+      assert.equal(resolveActiveHostBin({ fgosDir, cwd }).bin, byDir.bin);
+      assert.equal(resolveActiveHostBin({ cwd }).bin, near.bin);
+    });
+  });
+});
+
+test('host .fgos ancestor walk from a nested cwd resolves through the one resolver (H17)', () => {
+  const storeRoot = tmp('fgos-hbp-walk-store-');
+  const outer = workspace('fgos-hbp-walk-outer-', {}, { storeRoot, digest: DIGEST_A });
+  const nestedCwd = path.join(outer.root, 'packages', 'sub', 'deep');
+  fs.mkdirSync(nestedCwd, { recursive: true });
+
+  withStateEnv({ FGOS_STATE_ROOT: storeRoot }, () => {
+    withoutHostEnv(() => {
+      const resolved = resolveActiveHostBin({ cwd: nestedCwd });
+      assert.equal(resolved.bin, outer.bin);
+      assert.deepEqual(resolved.tried, [path.join(outer.root, '.fgos', 'installation', 'activation.json')]);
+      // The host-bin entry delegates through the exact same resolver.
+      assert.equal(resolveHostBin(nestedCwd), outer.bin);
+      assert.equal(resolveHostBin(path.join(outer.root, '.fgos')), outer.bin);
+
+      // A nearer refused activation stops the walk instead of falling back to an outer project.
+      const inner = path.join(outer.root, 'inner');
+      const innerDeep = path.join(inner, 'src');
+      fs.mkdirSync(path.join(inner, '.fgos', 'installation'), { recursive: true });
+      fs.mkdirSync(innerDeep, { recursive: true });
+      fs.writeFileSync(
+        path.join(inner, '.fgos', 'installation', 'activation.json'),
+        JSON.stringify({ status: 'ready', releasePath: '/tmp/not-trusted' }),
+      );
+      const stopped = resolveActiveHostBin({ cwd: innerDeep });
+      assert.equal(stopped.bin, null);
+      assert.deepEqual(stopped.tried, [path.join(inner, '.fgos', 'installation', 'activation.json')]);
+      assert.equal(resolveHostBin(innerDeep), null);
+    });
   });
 });
 
@@ -93,9 +209,11 @@ test('a FGOS_HOST_BIN that is not an executable file is the answer, never a reas
   const saved = process.env.FGOS_HOST_BIN;
   process.env.FGOS_HOST_BIN = path.join(tmp('fgos-hbp-missing-'), 'no-such-host');
   try {
-    const { bin, tried } = resolveActiveHostBin({ fgosDir: path.join(byDir.root, '.fgos'), cwd: byDir.root });
-    assert.equal(bin, null);
-    assert.equal(tried.length, 1);
+    withStateEnv({ FGOS_STATE_ROOT: byDir.storeRoot }, () => {
+      const { bin, tried } = resolveActiveHostBin({ fgosDir: path.join(byDir.root, '.fgos'), cwd: byDir.root });
+      assert.equal(bin, null);
+      assert.equal(tried.length, 1);
+    });
   } finally {
     if (saved === undefined) delete process.env.FGOS_HOST_BIN;
     else process.env.FGOS_HOST_BIN = saved;
@@ -122,8 +240,8 @@ test('the activation reader answers the record, null for no file, and throws for
   const root = tmp('activation-reader-');
   const file = path.join(root, 'activation.json');
   assert.equal(readActivationFile(file), null);
-  fs.writeFileSync(file, JSON.stringify({ status: 'ready', releasePath: '/r' }));
-  assert.deepEqual(readActivationFile(file), { status: 'ready', releasePath: '/r' });
+  fs.writeFileSync(file, JSON.stringify({ status: 'ready', artifactDigest: DIGEST_A }));
+  assert.deepEqual(readActivationFile(file), { status: 'ready', artifactDigest: DIGEST_A });
   fs.writeFileSync(file, '{not json');
   assert.throws(() => readActivationFile(file), SyntaxError);
   assert.equal(hostBinFromActivation(root), null, 'the host lookup treats an unreadable record as no activation');

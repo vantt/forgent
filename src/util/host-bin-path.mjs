@@ -1,10 +1,23 @@
 // host-bin-path.mjs -- the one Node rule for "which Rust host binary does an
 // activated workspace run", identical to the fgctl shim
-// (packages/distribution/rust/src/shim.rs): `.fgos/installation/activation.json`
-// with `status: "ready"` and a `releasePath`, binary at
-// `<releasePath>/bin/fgos` (`.exe` on Windows), executable, and really inside
-// the release (a symlink escaping the release root is refused, like
-// e36fcc861 did for the manifest path).
+// (packages/distribution/rust/src/shim.rs) and the launcher
+// (packages/distribution/rust/src/launcher.rs):
+//
+// Trust: everything under a project's `.fgos/installation/` can arrive with a
+// `git clone` (Git keeps the exec bit), so the launcher executes nothing from
+// the project. It reads only `status` and `artifactDigest` from the
+// activation and runs `<stateRoot>/releases/<artifactDigest>/bin/fgos`, the
+// same release directory `fgctl verify` checks: a release only `fgctl` puts
+// into this machine's store, after verifying its digest. A digest that is not
+// `sha256:` and 64 lowercase hex digits, a status other than `ready`, or a
+// release missing from the store is refused. The state root follows the one
+// formula (`fgos_holder_lock::state_root`): `FGOS_STATE_ROOT`,
+// `FGOS_STATE_HOME` (a blank value counts as unset), then
+// `XDG_STATE_HOME/fgos`, `HOME/.local/state/fgos`,
+// `USERPROFILE/.local/state/fgos`, then the relative `.local/state/fgos`. A
+// root that is not absolute is refused: it would resolve inside the project,
+// which can ship its own `releases/`. A resolved release inside the project
+// (including via symlink) is likewise refused.
 //
 // Leaf module: node:fs and node:path only, so the session-identity facade
 // can import it without the 18 ms import graph of host-bin.mjs and without
@@ -14,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const INSTALLATION = path.join('.fgos', 'installation');
+const DIGEST_RE = /^sha256:([0-9a-f]{64})$/;
 
 /** The installation directory of the project at `root`. */
 export function installationDir(root) {
@@ -53,10 +67,32 @@ function insideRoot(file, root) {
   try {
     const realFile = fs.realpathSync(file);
     const realRoot = fs.realpathSync(root);
-    return realFile === realRoot || realFile.startsWith(realRoot + path.sep);
+    if (realFile === realRoot) return true;
+    const prefix = realRoot.endsWith(path.sep) ? realRoot : realRoot + path.sep;
+    return realFile.startsWith(prefix);
   } catch {
     return false;
   }
+}
+
+function stateRootFromEnv(env = process.env) {
+  const nonBlank = (key) => {
+    const value = env[key];
+    return typeof value === 'string' && value.trim() !== '' ? value : null;
+  };
+  if (nonBlank('FGOS_STATE_ROOT')) return nonBlank('FGOS_STATE_ROOT');
+  if (nonBlank('FGOS_STATE_HOME')) return nonBlank('FGOS_STATE_HOME');
+  if (nonBlank('XDG_STATE_HOME')) return path.join(nonBlank('XDG_STATE_HOME'), 'fgos');
+  if (typeof env.HOME === 'string') return path.join(env.HOME, '.local', 'state', 'fgos');
+  if (typeof env.USERPROFILE === 'string') return path.join(env.USERPROFILE, '.local', 'state', 'fgos');
+  return path.join('.local', 'state', 'fgos');
+}
+
+function projectRootFromInstallationDir(instDir) {
+  const resolved = path.resolve(instDir);
+  if (path.basename(resolved) !== 'installation') return resolved;
+  const parent = path.dirname(resolved);
+  return path.basename(parent) === '.fgos' ? path.dirname(parent) : parent;
 }
 
 /** The activation record in `activationPath` (`<installationDir>/activation.json`): the parsed object, or
@@ -74,7 +110,8 @@ export function readActivationFile(activationPath) {
 }
 
 /** Binary of the release `<installationDir>/activation.json` activates, or
- * null when there is no ready activation or its entry is not a usable file
+ * null when there is no ready activation, its digest or state root is invalid,
+ * or the resolved release lies inside the project or is not a usable file
  * inside the release. */
 export function hostBinFromActivation(installationDir) {
   let activation;
@@ -84,12 +121,39 @@ export function hostBinFromActivation(installationDir) {
     return null;
   }
   if (activation?.status !== 'ready') return null;
-  const releasePath = activation.releasePath;
-  if (typeof releasePath !== 'string' || !releasePath) return null;
-  const base = path.resolve(releasePath);
-  const candidates = [path.join(base, 'bin', 'fgos'), path.join(base, 'bin', 'fgos.exe')];
+  const digest = activation.artifactDigest;
+  const match = typeof digest === 'string' && DIGEST_RE.exec(digest);
+  if (!match) return null;
+  const storeRoot = stateRootFromEnv();
+  if (!path.isAbsolute(storeRoot)) return null;
+  const projectRoot = projectRootFromInstallationDir(installationDir);
+  const checkInsideProject = projectRoot !== path.parse(projectRoot).root;
+  const releaseNames = process.platform === 'win32'
+    ? [`sha256-${match[1]}`]
+    : [digest, `sha256-${match[1]}`];
+  let releaseDir = null;
+  for (const releaseName of releaseNames) {
+    const candidateDir = path.join(storeRoot, 'releases', releaseName);
+    try {
+      if (fs.statSync(candidateDir).isDirectory()) {
+        releaseDir = candidateDir;
+        break;
+      }
+    } catch {
+      // try next directory spelling
+    }
+  }
+  if (!releaseDir) return null;
+  if (checkInsideProject && insideRoot(releaseDir, projectRoot)) return null;
+  const candidates = [path.join(releaseDir, 'bin', 'fgos'), path.join(releaseDir, 'bin', 'fgos.exe')];
   for (const candidate of candidates) {
-    if (isExecutableFile(candidate) && insideRoot(candidate, base)) return candidate;
+    if (
+      isExecutableFile(candidate)
+      && insideRoot(candidate, releaseDir)
+      && (!checkInsideProject || !insideRoot(candidate, projectRoot))
+    ) {
+      return candidate;
+    }
   }
   return null;
 }
