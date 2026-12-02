@@ -67,8 +67,8 @@ fn sweep_stale_probes(dir: &Path) {
 #[cfg(unix)]
 fn probe_at(path: &Path, _helper: &HelperExe) -> Result<(), String> {
     use std::fs::OpenOptions;
-    use std::process::{Command, Stdio};
 
+    use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
     use fgos_process::FdSlot;
 
     use crate::driver::TryLock;
@@ -96,12 +96,15 @@ fn probe_at(path: &Path, _helper: &HelperExe) -> Result<(), String> {
     }
     // The child gets the locked description and the parent closes its own
     // copy, so from here the child is the only holder.
-    let mut cmd = Command::new("sleep");
-    cmd.arg("60")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = fgos_process::control::spawn_with_fds(cmd, &[(FdSlot(3), &file)])
+    let request = MappedSpawn {
+        argv: vec!["sleep".into(), "60".into()],
+        env: Vec::new(),
+        clear_env: false,
+        cwd: None,
+        lead: MappedLead::Caller,
+        stdio: [MappedStdio::Null, MappedStdio::Null, MappedStdio::Null],
+    };
+    let mut child = spawn_mapped(&request, &[(FdSlot(3), &file)])
         .map_err(|e| format!("holder child program `sleep` could not be started: {e}"))?;
     drop(file);
     let while_alive = port::probe(&resource);
