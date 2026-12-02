@@ -21,6 +21,7 @@ import {
   credentialRowsDigest,
   endConfinedRun,
   layOutRunProject,
+  runStateRoot,
   maskPlan,
   maskPlanSha256,
   materializeAccountLogin,
@@ -234,8 +235,8 @@ async function waitFor(fn, ms = 20_000) {
 }
 
 /** The harness's own send, from outside every sandbox, through the run's shim. */
-function harnessSend(ws, to, body) {
-  const out = cp.spawnSync(path.join(ws, '.fgos', 'installation', 'bin', 'fgos'), ['mailbox', 'send', '--to', to, '--', body], { cwd: ws, env: { PATH: process.env.PATH, HOME: os.homedir(), FGOS_SESSION_ID: 'mailbox-behaviour-harness' }, encoding: 'utf8' });
+function harnessSend(ws, to, body, stateRoot) {
+  const out = cp.spawnSync(path.join(ws, '.fgos', 'installation', 'bin', 'fgos'), ['mailbox', 'send', '--to', to, '--', body], { cwd: ws, env: { PATH: process.env.PATH, HOME: os.homedir(), FGOS_STATE_ROOT: stateRoot, FGOS_SESSION_ID: 'mailbox-behaviour-harness' }, encoding: 'utf8' });
   return { status: out.status, text: `${out.stdout}${out.stderr}` };
 }
 
@@ -250,9 +251,9 @@ test('a send from outside reaches a head registered inside the sandbox; a send b
   const runId = 'run-send';
   const settings = path.join(w.base, 'settings', `${runId}.json`);
   const prompt = '1. Run: ls\n2. Run: until [ -f go1.txt ]; do sleep 0.2; done\n';
-  const prepared = prepareConfinedRun({ base: w.base, runId, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt], env: baseEnv(), masks: w.masks, readOnly: [path.join(w.base, runId, 'ws', '.fgos', 'installation')] });
+  const prepared = prepareConfinedRun({ base: w.base, runId, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt], env: baseEnv({ FGOS_STATE_ROOT: path.join(w.base, 'state') }), masks: w.masks, readOnly: [path.join(w.base, runId, 'ws', '.fgos', 'installation')] });
   layOutRunProject(prepared.paths, { cli: 'claude', release: w.release, shim: shim() });
-  const early = harnessSend(prepared.paths.ws, 'ws-claude', 'too early');
+  const early = harnessSend(prepared.paths.ws, 'ws-claude', 'too early', runStateRoot(prepared.paths));
   assert.notEqual(early.status, 0);
   assert.match(early.text, /unknown-name/);
 
@@ -263,7 +264,7 @@ test('a send from outside reaches a head registered inside the sandbox; a send b
   assert.ok(binding, 'the head registered at its first hook');
   assert.equal(JSON.parse(binding.head).pid, 1, 'the head is the sandbox pid 1, seen from its own namespace');
   assert.equal(snapshotOf(prepared.paths.ws).messages?.length ?? 0, 0, 'the registering hook claimed nothing');
-  const sent = harnessSend(prepared.paths.ws, binding.name, 'MBX-CONFINED-HELLO');
+  const sent = harnessSend(prepared.paths.ws, binding.name, 'MBX-CONFINED-HELLO', runStateRoot(prepared.paths));
   assert.equal(sent.status, 0, sent.text);
   fs.writeFileSync(path.join(prepared.paths.ws, 'go1.txt'), '');
   assert.equal((await run.exited).code, 0);
@@ -410,7 +411,7 @@ test('two heads in two sandboxes share one record, and each receives the other\'
   const startHead = (me, peer) => {
     const runId = `run-pair-${me}`;
     const settings = path.join(w.base, 'settings', `${runId}.json`);
-    const prepared = prepareConfinedRun({ base: w.base, runId, workspace, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt(me, peer)], env: baseEnv({ PATH: `${path.join(installation, 'bin')}:${process.env.PATH}` }), masks: w.masks, readOnly: [installation] });
+    const prepared = prepareConfinedRun({ base: w.base, runId, workspace, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt(me, peer)], env: baseEnv({ PATH: `${path.join(installation, 'bin')}:${process.env.PATH}`, FGOS_STATE_ROOT: path.join(w.base, 'state') }), masks: w.masks, readOnly: [installation] });
     if (me === 'A') layOutRunProject(prepared.paths, { cli: 'claude', release: w.release, shim: shim(), config: PAIR_CONFIG });
     else fs.copyFileSync(path.join(w.base, 'settings', 'run-pair-A.json'), settings);
     runs[me] = startConfinedRun(prepared);

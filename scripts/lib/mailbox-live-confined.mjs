@@ -127,10 +127,18 @@ export function runPaths(base, runId, workspace = null) {
   };
 }
 
+/** The state root a run's activation resolves its release under: inside `base` (bound read-only into every run), outside the project. */
+export const runStateRoot = (paths) => path.join(paths.base, 'state');
+
 /**
  * The run's project, laid out the way an installed project is: the workspace shim (`shim`,
- * the bytes `fgctl` writes) and an activation naming `release` (a directory whose
- * `bin/fgos` is the host under test, never an activated release), the project's `config`
+ * the bytes `fgctl` writes) and an activation that names the release by digest
+ * (`artifactDigest`, `sha256:<hex>` of the host bytes), the way an installed machine does.
+ * `release` is a directory whose `bin/fgos` is the host under test, never an activated
+ * release; its host is copied to `<runStateRoot>/releases/<artifactDigest>/bin/fgos`, where
+ * the resolver looks, outside the project. Every process that resolves the activation (the
+ * confined head and its hooks, and the harness's own calls) must run with
+ * `FGOS_STATE_ROOT` set to `runStateRoot(paths)`. Also laid out: the project's `config`
  * (the mailbox opt-in by default), an empty git repository, and the product installer's
  * hook rows for `cli` (see `installRunRows`). Call it after `prepareConfinedRun` (which
  * creates the run directory), before the start; a second head over the same shared
@@ -140,7 +148,13 @@ export function layOutRunProject(paths, { cli, release, shim, config = { mailbox
   const bin = path.join(paths.installation, 'bin', 'fgos');
   fs.mkdirSync(path.dirname(bin), { recursive: true });
   fs.writeFileSync(bin, shim, { mode: 0o555 });
-  writeJson(path.join(paths.installation, 'activation.json'), { status: 'ready', releasePath: release });
+  const host = path.join(release, 'bin', 'fgos');
+  const hex = crypto.createHash('sha256').update(fs.readFileSync(host)).digest('hex');
+  const stored = path.join(runStateRoot(paths), 'releases', `sha256:${hex}`, 'bin', 'fgos');
+  fs.mkdirSync(path.dirname(stored), { recursive: true });
+  fs.copyFileSync(host, stored);
+  fs.chmodSync(stored, 0o755);
+  writeJson(path.join(paths.installation, 'activation.json'), { status: 'ready', artifactDigest: `sha256:${hex}` });
   writeProjectConfig(paths.ws, config);
   sandboxGit(paths.workspace)(['init', '-q', paths.ws]);
   return installRunRows(paths, cli);
