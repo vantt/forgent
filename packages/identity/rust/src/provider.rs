@@ -376,7 +376,7 @@ fn publish(
         let machine = machine_info(root)?;
         let live = directory::list(root, None, false, &judge_here, None)?.sessions;
         if shared::publish_changes(root, log.as_ref(), &machine, own, &live)? > 0 {
-            refresh(root, &main_root, log.as_ref())?;
+            refresh_cache(root, &main_root, log.as_ref())?;
         }
         Ok(())
     };
@@ -388,23 +388,16 @@ fn publish(
     }
 }
 
-/// Reads the clone's log, folds it with what the cache already verified, and
-/// keeps the result in the cache. The unfiltered view: other projects' entries
-/// stay in the cache for the doctor to name.
-fn refresh(
+/// The one named cache write path: reads the view like a read does
+/// ([`shared::read_view`]), then keeps the result in the cache. Only a publish
+/// after a write calls it.
+fn refresh_cache(
     root: &Path,
     main_root: &Path,
     log: &dyn shared::EntryLog,
 ) -> Result<SharedView, Refusal> {
-    let (events, fetched_at) = log.read()?;
-    let path = shared::cache_path(main_root);
-    let view = shared::fold(
-        root,
-        &events,
-        fetched_at,
-        shared::read_cache(&path).as_ref(),
-    );
-    if let Err(refusal) = shared::write_cache(&path, &view.cache()) {
+    let view = shared::read_view(root, main_root, log)?;
+    if let Err(refusal) = shared::write_cache(&shared::cache_path(main_root), &view.cache()) {
         eprintln!(
             "identity-cache-failed: {}: {}",
             refusal.reason, refusal.detail
@@ -430,7 +423,7 @@ fn remote_view(
         let Some(log) = door.open(&cwd, &resolve_identity(request).id.to_string())? else {
             return Ok(None);
         };
-        let mut view = refresh(root, &main_root, log.as_ref())?;
+        let mut view = shared::read_view(root, &main_root, log.as_ref())?;
         view.retain_project(&project.id);
         Ok(Some(view))
     };

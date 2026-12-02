@@ -916,6 +916,27 @@ mod tests {
         }
     }
 
+    /// The errno name and wording of reading a directory as a file: Unix names the directory,
+    /// Windows refuses access.
+    fn directory_read() -> (&'static str, &'static str) {
+        if cfg!(unix) {
+            ("EISDIR", "illegal operation on a directory")
+        } else {
+            ("EACCES", "permission denied")
+        }
+    }
+
+    /// A parametric row's status for a file nobody holds: "unknown" exactly when that
+    /// instance's holders cannot be listed (holders is null), otherwise "free".
+    fn assert_free_or_unlistable(status: &Value, instance: &Value) {
+        let want = if instance["holders"].is_null() {
+            "unknown"
+        } else {
+            "free"
+        };
+        assert_eq!(status, want, "{instance}");
+    }
+
     fn keys(value: &Value) -> Vec<&str> {
         value
             .as_object()
@@ -967,20 +988,13 @@ mod tests {
             keys(&report["mainCheckout"]),
             ["outcome", "holders", "path", "guarantee"]
         );
-        assert_eq!(
-            keys(&report["locks"][0]),
-            [
-                "name",
-                "kind",
-                "scope",
-                "rank",
-                "path",
-                "status",
-                "holders",
-                "via",
-                "guarantee"
-            ]
-        );
+        // A fixed row prints "holdersNote" right after "holders" exactly when holders cannot be listed.
+        let mut fixed_keys = vec!["name", "kind", "scope", "rank", "path", "status", "holders"];
+        if report["locks"][0]["holders"].is_null() {
+            fixed_keys.push("holdersNote");
+        }
+        fixed_keys.extend(["via", "guarantee"]);
+        assert_eq!(keys(&report["locks"][0]), fixed_keys);
         assert_eq!(
             keys(&report["locks"][1]),
             [
@@ -1044,7 +1058,10 @@ mod tests {
             "an empty placeholder and other names match nothing: {paths:?}"
         );
         assert!(paths[0].ends_with("merge-slot--main.lock"));
-        assert_eq!(report["locks"][0]["status"], "free");
+        assert_free_or_unlistable(
+            &report["locks"][0]["status"],
+            &report["locks"][0]["instances"][0],
+        );
         #[cfg(target_os = "linux")]
         {
             let _held = hold(&fx.locks().join("merge-slot--main.lock"));
@@ -1089,7 +1106,7 @@ mod tests {
         assert!(report["locks"][0]["path"]
             .as_str()
             .unwrap()
-            .ends_with("machine/install.lock"));
+            .ends_with(Path::new("machine").join("install.lock").to_str().unwrap()));
         assert_eq!(report["locks"][1]["instances"].as_array().unwrap().len(), 1);
     }
 
@@ -1218,7 +1235,7 @@ mod tests {
         fs::create_dir(&record).unwrap();
         assert!(predecessor_problem(&file)
             .unwrap()
-            .ends_with("unreadable (EISDIR)"));
+            .ends_with(&format!("unreadable ({})", directory_read().0)));
         fs::remove_dir(&record).unwrap();
 
         let long = "x".repeat(200);
@@ -1452,9 +1469,9 @@ mod tests {
             },
         )
         .unwrap_err();
+        let (errno, text) = directory_read();
         assert!(
-            err.to_string()
-                .starts_with("EISDIR: illegal operation on a directory"),
+            err.to_string().starts_with(&format!("{errno}: {text}")),
             "{err}"
         );
     }

@@ -5,8 +5,6 @@ patterns:
   - "['\"`]config\\.ya?ml['\"`]"
   - "['\"`]config\\.json['\"`]"
 allowed:
-  - path: src/config/facade.mjs
-    count: 2
   - path: packages/execution/rust/src/runner_config/mod.rs
     count: 1
     reason: "the Rust twin of the retired Node config module: names the global file a refusal shows when its origin carries none; reads nothing (the pure crate cannot depend on fgos-config)"

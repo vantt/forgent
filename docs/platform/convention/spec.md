@@ -185,7 +185,8 @@ Timestamp fields are calendar-validated, including month/day/leap-year and hour/
 |---|---|
 | `invalid-kind` | Requested kind is absent or unsupported. |
 | `invalid-type` | Report type cannot be normalized or violates the type shape. |
-| `invalid-slug` | Slug normalizes to empty or violates the accepted input contract. |
+| `invalid-slug` | Slug is empty after normalization (including a slug that is only an id); the refusal names `--slug`. |
+| `missing-id` | A discussion or backlog slug carries no id, neither as `--type` nor as a leading id in the slug; the refusal says to pass the id. |
 | `invalid-at` | `--at` is not valid RFC3339 with an offset. |
 | `invalid-plan-dir` | `--plan` is not a valid plan-directory name. |
 | `invalid-rule-shape` | Rule data uses a shape outside the schema-v1 enum. |

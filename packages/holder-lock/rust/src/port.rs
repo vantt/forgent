@@ -580,8 +580,8 @@ pub enum BorrowStdio {
     Inherit,
     /// `/dev/null` for all three.
     Null,
-    /// stdin from null; stdout and stderr appended to these files (Windows
-    /// only: the `lock-hold` helper hands a Node caller the output this way).
+    /// stdin from null; stdout and stderr appended to these files (the
+    /// `lock-hold` helper hands a Node caller the output this way).
     Files {
         /// Receives the child's stdout.
         out: PathBuf,
@@ -1147,7 +1147,8 @@ pub fn run_borrowed(
 #[cfg(unix)]
 fn run_borrowed_posix(handle: &Handle, spec: &BorrowSpec) -> Result<BorrowOutcome, BorrowError> {
     let drv = driver::current();
-    let mut request = borrowed_request(handle, spec)?;
+    let files = open_stdio_files(&spec.stdio)?;
+    let mut request = borrowed_request(handle, spec, files.as_ref())?;
     drv.prepare_borrow(&mut request);
     let mut child = spawn_mapped(&request, &[(FdSlot(BORROW_SLOT), handle.file())])
         .map_err(BorrowError::Spawn)?;
@@ -1197,13 +1198,33 @@ fn finish_borrowed(handle: &Handle, child: &mut MappedChild) -> Result<BorrowOut
     Ok(outcome)
 }
 
+/// The stdout and stderr files of [`BorrowStdio::Files`], opened for append (created when
+/// absent); the caller keeps them open until the child is spawned. `None` for any other stdio.
+#[cfg(unix)]
+fn open_stdio_files(
+    stdio: &BorrowStdio,
+) -> Result<Option<(std::fs::File, std::fs::File)>, BorrowError> {
+    let BorrowStdio::Files { out, err } = stdio else {
+        return Ok(None);
+    };
+    let open = |path: &Path| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map_err(BorrowError::Spawn)
+    };
+    Ok(Some((open(out)?, open(err)?)))
+}
+
 /// The borrowing child's request: the argv `borrowed_argv` shapes, the
 /// spec's environment plus the slot annotation, its stdio.
 #[cfg(unix)]
-fn borrowed_request(
+fn borrowed_request<'a>(
     handle: &Handle,
     spec: &BorrowSpec,
-) -> Result<MappedSpawn<'static>, BorrowError> {
+    files: Option<&'a (std::fs::File, std::fs::File)>,
+) -> Result<MappedSpawn<'a>, BorrowError> {
     validate(handle)?;
     let drv = driver::current();
     if !drv.supported() {
@@ -1228,9 +1249,14 @@ fn borrowed_request(
         BorrowStdio::Inherit => [MappedStdio::Inherit; 3],
         BorrowStdio::Null => [MappedStdio::Null; 3],
         BorrowStdio::Files { .. } => {
-            return Err(BorrowError::InvalidSpec(
-                "file stdio is only available on Windows".into(),
-            ))
+            let (out, err) = files.ok_or_else(|| {
+                BorrowError::InvalidSpec("file stdio needs its files opened".into())
+            })?;
+            [
+                MappedStdio::Null,
+                MappedStdio::File(out),
+                MappedStdio::File(err),
+            ]
         }
     };
     Ok(MappedSpawn {
@@ -1317,7 +1343,7 @@ fn run_borrowed_io_posix(
             .env
             .insert(WATCH_ENV.to_string(), watch_token.clone());
     }
-    let mut request = borrowed_request(handle, &explicit)?;
+    let mut request = borrowed_request(handle, &explicit, None)?;
     request.stdio = [MappedStdio::Piped; 3];
     drv.prepare_borrow(&mut request);
     let mut child = spawn_mapped(&request, &[(FdSlot(BORROW_SLOT), handle.file())])
@@ -2038,6 +2064,7 @@ mod proof_tests {
                 argv: vec!["sleep".into(), "30".into()],
                 ..Default::default()
             },
+            None,
         )
         .unwrap();
         let mut child = spawn_mapped(&request, &[(FdSlot(BORROW_SLOT), owner.file())]).unwrap();
@@ -2160,6 +2187,7 @@ mod proof_tests {
                     argv: vec!["sh".into(), "-c".into(), "sleep 30 &".into()],
                     ..Default::default()
                 },
+                None,
             )
             .unwrap();
             let mut child =

@@ -459,6 +459,11 @@ pub fn directory(state_root: &Path) -> PathBuf {
     state_root.join("identity").join("sessions")
 }
 
+/// The file that holds the entry of `handle` under `state_root`.
+pub fn entry_path(state_root: &Path, handle: &str) -> PathBuf {
+    directory(state_root).join(file_name(handle))
+}
+
 fn file_name(handle: &str) -> String {
     let digest = Sha256::digest(handle.as_bytes());
     format!("{}{FILE_SUFFIX}", base32_prefix(&digest, FILE_HASH_LENGTH))

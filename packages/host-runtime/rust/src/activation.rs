@@ -1,12 +1,22 @@
 //! Pure reads of a project's activation; no install, repair, PATH lookup or mutation.
 use std::path::{Path, PathBuf};
 
+/// The project's installation root `<root>/.fgos/installation` (it need not exist).
+pub fn installation_root(project_root: &Path) -> PathBuf {
+    project_root.join(".fgos").join("installation")
+}
+
 /// Where the project's activation record lives (it need not exist).
 pub fn activation_record_path(project_root: &Path) -> PathBuf {
-    project_root
-        .join(".fgos")
-        .join("installation")
-        .join("activation.json")
+    installation_root(project_root).join("activation.json")
+}
+
+/// The workspace shim relative to the project root, with forward slashes.
+pub const WORKSPACE_SHIM_RELATIVE: &str = ".fgos/installation/bin/fgos";
+
+/// The workspace shim `<root>/.fgos/installation/bin/fgos`: the one stable path every caller resolves.
+pub fn workspace_shim_path(project_root: &Path) -> PathBuf {
+    installation_root(project_root).join("bin").join("fgos")
 }
 
 /// The ready activation, if the record exists and parses.

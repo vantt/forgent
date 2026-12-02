@@ -37,5 +37,5 @@ allowed:
     count: 1
     reason: mailbox fixture recorder; boots a worker session through the Node closure until the mailbox lane re-measures it
 debt: []
-retiredBy: "the mailbox lane re-measures its frozen experiment sets; facades and twins with the session-host tail of plan 261122-0118, S6b and S7"
+retiredBy: "261124-1026-harden-next-round#T7: the Node payload goes, so every importer named above goes with it (the Workflow callers move earlier, in phase T6; the session-host tail of plan 261122-0118 is done); the frozen mailbox scripts re-measure before then"
 reason: src/native/execution-door.mjs is Execution's one Node seam; a Node file outside the old Execution directories that imports into them reaches past it, into facades or twins. Every such importer is named with the step that removes it, so a new one is a decision, not an accident

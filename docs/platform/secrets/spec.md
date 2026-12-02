@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define where an fgOS secret lives, who may resolve it, and how it reaches the one process that needs it, so that it does not leak through git and a confined agent cannot read it by trying, within what is physically possible. Config loading is a separate, later component that depends on this one.
 Design status: Draft proposal. Not signed. Open questions for the owner stand in section 15.
-Implementation: Not started
+Implementation: Partly built. The core crate `fgos-secrets` (`packages/secrets/rust/`, about 670 lines of source and 560 of tests, plus `contracts/declaration.v1.schema.json`) has the declaration registry, the resolver, `${NAME}` expansion, redaction, the `SecretSource` port and a Unix file source. `packages/execution/engine/Cargo.toml` depends on it, but no `src` file of that crate calls it yet. No `fgos secrets` verb and no `fgos doctor` check exist.
 Canonical: No (becomes canonical when signed)
 
 Owner: Secrets component (proposed)
@@ -14,7 +14,7 @@ Provenance: First committed in 675dd41a8 (2026-10-19)
 Writer type: Agent draft writer
 Canonical for: Nothing yet; it is the draft proposal for where an fgOS secret lives and who may resolve it, and becomes canonical only when signed
 Use this when: Reviewing the SecretSource port proposal and the owner questions in section 15
-Do not use this for: Current secret handling: the spec is unsigned and not started, so the practice recorded in section 2 still applies
+Do not use this for: Current secret handling: the spec is unsigned and only partly built, so the practice recorded in section 2 still applies
 Last reviewed: 2026-10-19
 Supersedes: nothing. It replaces the hand-made practice recorded in section 2.
 Related:

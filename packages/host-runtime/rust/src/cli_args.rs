@@ -8,6 +8,25 @@
 
 use std::ffi::OsString;
 
+/// Levenshtein edit distance between two names, counted in characters. The one copy in the Rust tree: command-line
+/// and config-key did-you-mean and friction signature matching all call it. Callers that ignore case lower both sides.
+pub fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (diagonal + usize::from(ca != *cb))
+                .min(above + 1)
+                .min(row[j] + 1);
+            diagonal = above;
+        }
+    }
+    row[b.len()]
+}
+
 /// Flags given more than once collect every use into a list (`REPEATABLE_FLAGS` in `parse-args.mjs`).
 pub const REPEATABLE_FLAGS: [&str; 2] = ["context-ref", "param"];
 
