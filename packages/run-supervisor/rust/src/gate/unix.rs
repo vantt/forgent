@@ -676,6 +676,8 @@ fn spawn_agent(
             }
         }
     }
+    // A stale anchor from config or secrets must not reach an agent with no host tuple.
+    env.retain(|(name, _)| name != "FGOS_PIDNS_ANCHOR");
     if let Some(anchor) = go_frame.get("gateHostTuple").filter(|t| !t.is_null()) {
         env.push((
             OsString::from("FGOS_PIDNS_ANCHOR"),

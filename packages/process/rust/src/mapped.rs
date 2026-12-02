@@ -350,6 +350,33 @@ fn with_command(
     fd_map: &[(FdSlot, &File)],
     control: MappedControl,
 ) -> io::Result<MappedChild> {
+    with_command_using(request, fd_map, control, true)
+}
+
+/// Descriptors at or above `above` that are open in this process, read in the
+/// parent so the child never allocates. Used when `close_range` cannot mark
+/// the range close-on-exec (kernels before 5.11).
+#[cfg(target_os = "linux")]
+fn open_fds_from(above: libc::c_int) -> Vec<libc::c_int> {
+    let Ok(dir) = std::fs::read_dir("/proc/self/fd") else {
+        return Vec::new();
+    };
+    dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<libc::c_int>().ok())
+        .filter(|fd| *fd >= above)
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(
+    not(any(target_os = "linux", not(all(target_os = "linux", target_env = "gnu")))),
+    allow(dead_code)
+)]
+fn with_command_using(
+    request: &MappedSpawn,
+    fd_map: &[(FdSlot, &File)],
+    control: MappedControl,
+    use_close_range: bool,
+) -> io::Result<MappedChild> {
     use std::os::fd::{AsRawFd, OwnedFd};
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -411,6 +438,10 @@ fn with_command(
         .stderr(stdio(request.stdio[2])?);
 
     let gaps: Vec<libc::c_int> = (3..above).filter(|fd| !slots.contains(fd)).collect();
+    // Snapshot for the pre-5.11 fallback, taken after the sources and
+    // placeholders exist so they are covered too.
+    #[cfg(target_os = "linux")]
+    let high_fds = open_fds_from(above);
     let need_setsid = request.lead == MappedLead::Session;
     // Capture the parent pid before fork so `die_with_parent` catches a parent
     // that exited before `prctl` ran in the child.
@@ -464,14 +495,36 @@ fn with_command(
                 }
             }
             #[cfg(target_os = "linux")]
-            if libc::syscall(
-                libc::SYS_close_range,
-                above as libc::c_uint,
-                u32::MAX,
-                libc::CLOSE_RANGE_CLOEXEC,
-            ) < 0
             {
-                return Err(io::Error::last_os_error());
+                let rc = if use_close_range {
+                    libc::syscall(
+                        libc::SYS_close_range,
+                        above as libc::c_uint,
+                        u32::MAX,
+                        libc::CLOSE_RANGE_CLOEXEC,
+                    )
+                } else {
+                    -1
+                };
+                if rc < 0 {
+                    // Kernels before 5.9 answer ENOSYS and 5.9-5.10 answer
+                    // EINVAL for the CLOEXEC flag; mark the descriptors the
+                    // parent listed instead.
+                    let errno = if use_close_range {
+                        io::Error::last_os_error().raw_os_error()
+                    } else {
+                        Some(libc::ENOSYS)
+                    };
+                    if errno != Some(libc::ENOSYS) && errno != Some(libc::EINVAL) {
+                        return Err(io::Error::last_os_error());
+                    }
+                    for &fd in &high_fds {
+                        let flags = libc::fcntl(fd, libc::F_GETFD);
+                        if flags >= 0 && (flags & libc::FD_CLOEXEC) == 0 {
+                            libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+                        }
+                    }
+                }
             }
             Ok(())
         });
@@ -1098,6 +1151,52 @@ mod tests {
             .expect_err("missing program must error via Command's exec pipe");
         assert_eq!(err.kind(), io::ErrorKind::NotFound, "{err}");
 
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn with_command_fallback_marks_leaked_descriptors_close_on_exec_without_close_range() {
+        let dir = std::env::temp_dir().join(format!("fgos-with-cmd-fb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mapped = File::create(dir.join("mapped")).unwrap();
+        let leaky = File::create(dir.join("leaky")).unwrap();
+        // A non-close-on-exec descriptor well above every mapped slot, so only
+        // the fallback (not the gap loop) can mark it.
+        // SAFETY: F_DUPFD duplicates a descriptor this test owns, without close-on-exec.
+        let leak_fd = unsafe { libc::fcntl(leaky.as_raw_fd(), libc::F_DUPFD, 200) };
+        assert!(leak_fd >= 200, "dup failed");
+        // SAFETY: the test owns the duplicate and closes it once.
+        let _leak =
+            unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(leak_fd) };
+        let req = MappedSpawn {
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                format!("if [ -e /proc/self/fd/{leak_fd} ]; then echo open; else echo closed; fi")
+                    .into(),
+            ],
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            clear_env: true,
+            cwd: None,
+            lead: MappedLead::Caller,
+            stdio: [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Null],
+        };
+        let mut child = with_command_using(
+            &req,
+            &[(FdSlot(4), &mapped)],
+            MappedControl::default(),
+            false,
+        )
+        .expect("fallback spawn");
+        let mut out = String::new();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(0), "{out}");
+        assert_eq!(out.trim(), "closed", "leaked fd {leak_fd} survived exec");
         std::fs::remove_dir_all(dir).ok();
     }
 }

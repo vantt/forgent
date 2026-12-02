@@ -367,6 +367,16 @@ fn no_process_of_the_attempt_but_the_gate_holds_the_lock() {
 /// A gate run without a namespace (`linux-pgroup`), as a head's sandbox runs it, with `script` as its agent: started,
 /// given GO, and handed back with its attempt.
 fn start_pgroup_gate(name: &str, script: &str) -> (fgos_process::mapped::MappedChild, Attempt) {
+    let mut options = Options::new("/bin/sh", &["-c", script]);
+    options.preferred = "linux-pgroup".into();
+    options.grace_ms = 200;
+    start_pgroup_gate_with(name, options)
+}
+
+fn start_pgroup_gate_with(
+    name: &str,
+    options: Options,
+) -> (fgos_process::mapped::MappedChild, Attempt) {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
 
@@ -374,9 +384,6 @@ fn start_pgroup_gate(name: &str, script: &str) -> (fgos_process::mapped::MappedC
     use fgos_process::FdSlot;
     use fgos_run_supervisor::go_channel::{read_frame, write_frame};
 
-    let mut options = Options::new("/bin/sh", &["-c", script]);
-    options.preferred = "linux-pgroup".into();
-    options.grace_ms = 200;
     let attempt = Attempt::new(name, &options);
     let (mine, theirs) = UnixStream::pair().unwrap();
     let request = MappedSpawn {
@@ -458,6 +465,29 @@ fn wait_running(token: &str, at_least: usize) -> Vec<u32> {
 /// Without a namespace (`linux-pgroup`, a head's sandbox) the gate is an ordinary process: it adopts orphans as a
 /// subreaper, and its tree being empty is what says the agent's tree is gone. It must end every orphan when the agent
 /// exits and when the attempt is cancelled, and never signal anything outside its own tree.
+#[test]
+fn a_stale_anchor_in_the_side_file_is_removed_when_the_go_frame_has_no_host_tuple() {
+    let env_file = std::env::temp_dir().join(format!("fgos-gate-anchor-{}", std::process::id()));
+    let _ = fs::remove_file(&env_file);
+    let mut options = Options::new("/bin/sh", &["-c", &format!("env > {}", env_file.display())]);
+    options.preferred = "linux-pgroup".into();
+    options.grace_ms = 200;
+    options
+        .side_env
+        .insert("FGOS_PIDNS_ANCHOR".into(), "stale".into());
+    options
+        .side_env
+        .insert("FGOS_TEST_SECRET".into(), "hunter2".into());
+    let (mut gate, _attempt) = start_pgroup_gate_with("stale-anchor", options);
+    assert!(wait_gate(&mut gate).success());
+    let env = fs::read_to_string(&env_file).unwrap();
+    assert!(env.contains("FGOS_TEST_SECRET=hunter2"), "{env}");
+    assert!(
+        !env.contains("FGOS_PIDNS_ANCHOR"),
+        "stale anchor leaked: {env}"
+    );
+}
+
 #[test]
 fn a_gate_that_is_not_pid_1_ends_the_orphans_it_adopted() {
     let exited = format!("298.{}", std::process::id());
