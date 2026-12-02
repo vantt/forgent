@@ -1,7 +1,7 @@
 // Giữ bản đồ kiến trúc thật thà bằng máy (architecture-map §9.3, record 0010).
 // Các phép kiểm trên mô hình cấu trúc packages/component-authority/model/:
-//   (a) đủ sổ — mọi file .mjs trong src/ + bin/ có row trong manifest, một-một
-//       (file thiếu row VÀ row chỉ file đã xóa đều đỏ);
+//   (a) đủ sổ — mọi file dưới coverage.roots (trừ coverage.ignore) có đúng một component
+//       (test 'model coverage' ở cuối file; chặn thật);
 //   (b) một chiều xuống — mọi import tương đối chỉ trỏ cùng tầng hoặc tầng sâu
 //       hơn theo thứ tự layers của manifest; import ngược lên là bug kiến trúc.
 //       Chỉ áp dụng cho đích nằm trong src/+bin/ (vùng manifest quản lý) —
@@ -9,8 +9,8 @@
 //       giờ được quét vào manifest) không phải câu hỏi về tầng.
 //   (c) domain-siloing (D12) — core (src/, bin/, core/) không import domain cụ thể
 //       (domains/<name>/); domain A không import domain B (cross-domain siloing).
-//   (d) tier-downward — mỗi file có một tier T0-T9 (manifest.tiers, khớp tiền tố dài nhất);
-//       file tier N chỉ import tier <= N, trừ các ngoại lệ stack khai trong exceptions của component.
+//   (d) stack order-downward — layering `stack` (T0-T9) của model: file tầng N chỉ import tầng <= N, trừ các
+//       ngoại lệ stack khai trong exceptions của component; chặn thật (phần layering rules ở cuối file).
 //   (f) doors — mỗi job một cửa: tên/mẫu của job chỉ xuất hiện ở file `allowed` hoặc `debt` của row (xem checkDoors).
 //   (e) src/workflow không gọi tên cơ chế giữ worktree (cwd-lock, scope unit-custody / workflow-worktree).
 //   (g) node-files — mọi file .mjs đang được git track trong src/ + scripts/ có đúng một dòng trong
@@ -78,28 +78,6 @@ function loadModel() {
     layers.layerings.map((layering) => [layering.id, layering.rules]),
   );
 
-  const stacks = {};
-  const baseStacks = {};
-  const stackExceptions = [];
-  for (const comp of components) {
-    if (Array.isArray(comp.paths)) {
-      for (const p of comp.paths) {
-        if (p.startsWith('src/') || p.startsWith('bin/')) {
-          stacks[p] = comp.stack;
-          baseStacks[p] = comp.stack;
-        }
-      }
-    }
-    if (Array.isArray(comp.exceptions)) {
-      for (const exc of comp.exceptions) {
-        if (exc.stack !== undefined && (exc.path.startsWith('src/') || exc.path.startsWith('bin/'))) {
-          stacks[exc.path] = exc.stack;
-          stackExceptions.push(exc);
-        }
-      }
-    }
-  }
-
   const allMjs = [...mjsFilesUnder('src'), ...mjsFilesUnder('bin')].sort();
   const files = {};
   for (const file of allMjs) {
@@ -126,9 +104,6 @@ function loadModel() {
     layeringRules,
     domains: layers.domains,
     coverage: layers.coverage,
-    stacks,
-    baseStacks,
-    stackExceptions,
     doors,
     contracts: contracts ?? [],
     files,
@@ -233,22 +208,6 @@ function relativeSpecifiers(source) {
   ];
 }
 
-test('every .mjs under src/ and bin/ resolves to exactly one component', () => {
-  for (const file of onDisk) {
-    const comp = resolveComponentForFile(file, manifest.components);
-    assert.ok(comp, `${file} không resolve về component nào`);
-  }
-  // Two components claiming the same longest prefix is red:
-  const duplicate = [
-    { id: 'comp-a', paths: ['src/dup/'], hexagon: 'infra', stack: 'T1-identity' },
-    { id: 'comp-b', paths: ['src/dup/'], hexagon: 'kernel', stack: 'T2-workspace' },
-  ];
-  assert.throws(
-    () => resolveComponentForFile('src/dup/file.mjs', duplicate),
-    /Multiple components claiming same longest prefix/,
-  );
-});
-
 test('import một chiều xuống: không file nào import ngược lên tầng trên', () => {
   const violations = [];
   for (const file of inManifest) {
@@ -290,99 +249,6 @@ test('import một chiều xuống: không file nào import ngược lên tầng
     }
   }
   assert.deepEqual(violations, []);
-});
-
-test('tầng thấp không import Dispatch: native, state, holder-lock, run-supervisor không chạm src/runner/dispatch', () => {
-  const lower = ['src/native/', 'src/state/', 'src/holder-lock/', 'src/run-supervisor/'];
-  // A step is Dispatch code the supervisor runs after the agent, so it may import its own Dispatch modules.
-  const steps = 'src/run-supervisor/steps/';
-  const violations = [];
-  for (const file of inManifest.filter((f) => lower.some((dir) => f.startsWith(dir)) && !f.startsWith(steps))) {
-    for (const specifier of relativeSpecifiers(fs.readFileSync(path.join(root, file), 'utf8'))) {
-      const target = path.relative(root, path.resolve(root, path.dirname(file), specifier)).split(path.sep).join('/');
-      if (target.startsWith('src/runner/dispatch/')) violations.push(`${file} → ${target}`);
-    }
-  }
-  assert.deepEqual(violations, []);
-});
-
-// ─── Stack rule: a file of stack tier T imports only <= T, except the named ports ──────────────────
-// `manifest.stacks` maps a directory (a key ending in "/") or one file to its stack value;
-// the longest matching key wins, so a directory row holds a tier and a file row moves one leaf
-// to the tier its real imports put it in.
-
-/** The stack value of `file`: its longest matching key in `tiers`, or null when no key names it. */
-export function tierOf(file, tiers) {
-  let best = null;
-  for (const key of Object.keys(tiers)) {
-    const hit = key.endsWith('/') ? file.startsWith(key) : file === key;
-    if (hit && (best === null || key.length > best.length)) best = key;
-  }
-  return best === null ? null : tiers[best];
-}
-
-/**
- * Edges that import a higher stack tier, as `from -> to` text. `edges` are `[from, to]` pairs of manifest files.
- * `stackOrder` is ordered top-to-bottom from `layers.yaml` `stack.values`.
- */
-export function findTierViolations(edges, tiers, stackOrder = manifest.layerings.stack) {
-  const stackRank = new Map(stackOrder.map((value, i) => [value, i]));
-  const rankOf = (file) => {
-    const tier = tierOf(file, tiers);
-    if (!stackRank.has(tier)) throw new Error(`${file}: stack tier ${JSON.stringify(tier)} is not in the model's stack order`);
-    return stackRank.get(tier);
-  };
-  return edges
-    .filter(([from, to]) => rankOf(from) > rankOf(to))
-    .map(([from, to]) => `${from} (${tierOf(from, tiers)}) -> ${to} (${tierOf(to, tiers)})`);
-}
-
-function manifestEdges() {
-  const edges = [];
-  for (const file of inManifest) {
-    const source = fs.readFileSync(path.join(root, file), 'utf8');
-    for (const target of resolvedRelativeImports(file, extractImports(source))) {
-      if (target in manifest.files) edges.push([file, target]);
-    }
-  }
-  return edges;
-}
-
-test('tier: every file has one tier, every tier row names a file, every exception names two files', () => {
-  for (const [key] of Object.entries(manifest.stacks)) {
-    const named = key.endsWith('/') ? inManifest.some((f) => f.startsWith(key)) : inManifest.includes(key);
-    assert.ok(named, `${key}: row stack không khớp file nào`);
-  }
-  const untiered = inManifest.filter((file) => tierOf(file, manifest.stacks) === null);
-  assert.deepEqual(untiered, [], 'file không có stack');
-  for (const { path: file, stack, reason } of manifest.stackExceptions) {
-    assert.ok(file in manifest.files, `${file}: ngoại lệ trỏ file không có trong manifest`);
-    assert.ok(manifest.layerings.stack.includes(stack), `${file}: ngoại lệ phải ghi stack hợp lệ (${stack})`);
-    assert.ok(typeof reason === 'string' && reason.length > 20, `${file}: ngoại lệ phải ghi lý do`);
-  }
-});
-
-test('tier: no file imports a higher tier, and every named exception still changes its file tier', () => {
-  assert.deepEqual(findTierViolations(manifestEdges(), manifest.stacks, manifest.layerings.stack), []);
-  for (const { path: file, stack } of manifest.stackExceptions) {
-    assert.notEqual(tierOf(file, manifest.baseStacks), stack, `${file}: its component already gives stack ${stack}, drop it from exceptions`);
-  }
-});
-
-test('tier rule catches an upward import, takes a same-tier or downward one, and honours only the exact named pair', () => {
-  const tiers = { 'src/a/': 'T1-identity', 'src/b/': 'T3-event', 'src/b/low.mjs': 'T0-native' };
-  assert.deepEqual(
-    findTierViolations([['src/a/x.mjs', 'src/b/y.mjs']], tiers),
-    ['src/a/x.mjs (T1-identity) -> src/b/y.mjs (T3-event)'],
-  );
-  assert.deepEqual(findTierViolations([['src/b/y.mjs', 'src/a/x.mjs'], ['src/a/x.mjs', 'src/a/z.mjs']], tiers), []);
-  // A file row beats its directory row: low.mjs is T0-native, so a T1-identity file may import it.
-  assert.deepEqual(findTierViolations([['src/a/x.mjs', 'src/b/low.mjs']], tiers), []);
-  // A named exception gives one file its own tier, so only that file's imports change.
-  const withPort = { ...tiers, 'src/a/x.mjs': 'T3-event' };
-  assert.deepEqual(findTierViolations([['src/a/x.mjs', 'src/b/y.mjs']], withPort), []);
-  assert.equal(findTierViolations([['src/a/z.mjs', 'src/b/y.mjs']], withPort).length, 1);
-  assert.equal(tierOf('src/c/none.mjs', tiers), null);
 });
 
 // ─── Workflow never takes worktree custody: that mechanism is Execution's door ─────────────────────
@@ -947,20 +813,6 @@ function a4GuardedFiles() {
   ];
 }
 
-const WORK_LAYER_MODULES = [
-  /(^|\/)work-compat\.mjs$/,
-  /(^|\/)work-dispatch\.mjs$/,
-  /(^|\/)operation-choice\.mjs$/,
-  /(^|\/)loop\.mjs$/,
-  /(^|\/)fanout-batch\.mjs$/,
-  /(^|\/)claim-port\.mjs$/,
-  /(^|\/)prompt-templates\.mjs$/,
-  /\/intake\//,
-  /\/verbs\//,
-  // The Work store and the domain registry: the state a Work item lives in.
-  /(^|\/)state\//,
-];
-
 /**
  * The `specifiers` of `file` that name a file in the repo, as repo paths: relative specifiers,
  * absolute paths and file: URLs, with any `?query` or `#hash` dropped (bare and node: dropped).
@@ -976,28 +828,6 @@ function resolvedRelativeImports(file, specifiers) {
     if (path.isAbsolute(spec)) return [toRepo(spec)];
     return [];
   });
-}
-
-/**
- * Work-layer modules `file` reaches through relative imports, followed transitively
- * through any module that re-exports or imports one, so a re-export one hop away is
- * caught the same as a direct import. `readSource` lets the fixture test feed sources.
- */
-export function findWorkLayerReach(file, readSource) {
-  const seen = new Set();
-  const hits = [];
-  const walk = (current, trail) => {
-    if (seen.has(current)) return;
-    seen.add(current);
-    const source = readSource(current);
-    if (source === null) return;
-    for (const dep of resolvedRelativeImports(current, extractImports(source))) {
-      if (WORK_LAYER_MODULES.some((re) => re.test(dep))) hits.push([...trail, dep].join(' -> '));
-      else walk(dep, [...trail, dep]);
-    }
-  };
-  walk(file, [file]);
-  return hits;
 }
 
 /** The text of tracked file `rel` under the repo root, or null when it is not a readable file. */
@@ -1029,53 +859,6 @@ test('A4 boundary guard: dispatch, execution, the dispatch barrel and src/workfl
   }
 
   assert.deepEqual(violations, [], `Expected 0 state/workflow imports in dispatch/execution, found:\n${violations.join('\n')}`);
-});
-
-test('A4 boundary guard: dispatch, execution, the dispatch barrel and src/workflow/** reach nothing in the Work layer, directly or through a re-export', () => {
-  // The Work layer is everything that knows what a Work item, a domain or a Workflow
-  // step is. Dispatch is handed what it needs (operations, executor identity, capability
-  // hints, agent type) and never looks any of it up.
-  const violations = [];
-  for (const file of a4GuardedFiles()) {
-    violations.push(...findWorkLayerReach(file, readRepoSource));
-  }
-  assert.deepEqual(violations, [], `Expected 0 Work-layer reach from the A4-guarded files, found:\n${violations.join('\n')}`);
-});
-
-test('A4 Work-layer guard catches a dynamic import(), a require() and a re-export one hop away', () => {
-  const sources = {
-    'src/runner/dispatch/a.mjs': "const m = await import('../work-dispatch.mjs');",
-    'src/runner/dispatch/b.mjs': "const m = require(`../work-compat.mjs`);",
-    'src/runner/dispatch/c.mjs': "import { x } from './relay.mjs';",
-    'src/runner/dispatch/relay.mjs': "export { spawnWorker as x } from '../work-dispatch.mjs';",
-    'src/runner/dispatch/clean.mjs': "import { y } from './config.mjs';",
-    'src/runner/dispatch/config.mjs': 'export const y = 1;',
-  };
-  const read = (rel) => sources[rel] ?? null;
-  assert.equal(findWorkLayerReach('src/runner/dispatch/a.mjs', read).length, 1);
-  assert.equal(findWorkLayerReach('src/runner/dispatch/b.mjs', read).length, 1);
-  assert.deepEqual(findWorkLayerReach('src/runner/dispatch/c.mjs', read), [
-    'src/runner/dispatch/c.mjs -> src/runner/dispatch/relay.mjs -> src/runner/work-dispatch.mjs',
-  ]);
-  assert.deepEqual(findWorkLayerReach('src/runner/dispatch/clean.mjs', read), []);
-  // Import syntax with no spaces, a semicolon inside a comment, a query string, an absolute path
-  // and a file: URL all still name the module they load.
-  const more = {
-    'src/runner/dispatch/d.mjs': "import{spawnWorker}from'../work-dispatch.mjs';",
-    'src/runner/dispatch/e.mjs': "export*from'../work-dispatch.mjs';",
-    'src/runner/dispatch/f.mjs': "import { x } /* ; */ from '../work-dispatch.mjs';",
-    'src/runner/dispatch/g.mjs': "import { a, // ;\n b } from '../work-dispatch.mjs';",
-    'src/runner/dispatch/h.mjs': "import { x } from '../work-dispatch.mjs?v=1';",
-    'src/runner/dispatch/i.mjs': `import { x } from '${path.join(root, 'src/runner/work-dispatch.mjs')}';`,
-    'src/runner/dispatch/j.mjs': `await import('${pathToFileURL(path.join(root, 'src/runner/work-dispatch.mjs')).href}');`,
-    // The Work store is Work layer too, reached here through a relay outside the guarded set.
-    'src/runner/dispatch/k.mjs': "import { moveWork } from '../relay-out.mjs';",
-    'src/runner/relay-out.mjs': "export { moveWork } from './../state/store.mjs';",
-  };
-  const readMore = (rel) => more[rel] ?? null;
-  for (const file of Object.keys(more).filter((f) => f.startsWith('src/runner/dispatch/'))) {
-    assert.equal(findWorkLayerReach(file, readMore).length, 1, file);
-  }
 });
 
 test('A4 boundary guard: dispatch, execution, the dispatch barrel and src/workflow/** name no domain or Workflow step literal', () => {
@@ -3366,6 +3149,104 @@ test('layering edge readers catch dynamic import(), require(), one-hop re-export
   assert.ok(hexPort.some((v) => v.from.endsWith('core.rs') && v.to.endsWith('adapter.rs')));
 });
 
+/**
+ * Exceptions on a `src/` or `bin/` path that give `layering` the value the owning component already
+ * gives, as text. Such a line changes nothing and must be dropped.
+ */
+export function exceptionsChangingNothing(layering, components) {
+  const useless = [];
+  for (const comp of components) {
+    for (const exc of comp.exceptions ?? []) {
+      if (exc[layering.id] === undefined) continue;
+      if (!(exc.path.startsWith('src/') || exc.path.startsWith('bin/'))) continue;
+      const base = resolveComponentForFile(exc.path, components)?.[layering.id];
+      if (base === exc[layering.id]) {
+        useless.push(`[${layering.id}] ${exc.path}: its component already gives ${exc[layering.id]}, drop it from exceptions`);
+      }
+    }
+  }
+  return useless;
+}
+
+test('stack order-downward catches a lower tier importing Dispatch and Dispatch or Workflow reaching delivery, by every import form', () => {
+  const stackLayering = {
+    id: 'stack',
+    values: ['T8-delivery', 'T6-workflow', 'T5-execution', 'T4-agent-runtime', 'T1-identity'].map((name) => ({ name })),
+  };
+  const comps = [
+    { id: 'delivery', paths: ['src/runner/', 'src/state/', 'src/verbs/'], stack: 'T8-delivery' },
+    { id: 'dispatch', paths: ['src/runner/dispatch/'], stack: 'T5-execution' },
+    { id: 'workflow', paths: ['src/workflow/'], stack: 'T6-workflow' },
+    { id: 'supervisor', paths: ['src/run-supervisor/'], stack: 'T4-agent-runtime' },
+    { id: 'lock', paths: ['src/holder-lock/', 'src/native/'], stack: 'T1-identity' },
+  ];
+  const valueOf = (f) => layeringValueForFile(f, stackLayering, comps);
+  const workDispatch = path.join(root, 'src/runner/work-dispatch.mjs');
+  const sources = {
+    'src/runner/work-dispatch.mjs': 'export function spawnWorker() {}',
+    'src/runner/work-compat.mjs': 'export const compat = 1;',
+    'src/state/store.mjs': 'export function moveWork() {}',
+    'src/runner/dispatch/ok.mjs': "import { y } from './config.mjs';",
+    'src/runner/dispatch/config.mjs': 'export const y = 1;',
+    // Dispatch (T5) reaching delivery (T8) by a dynamic import(), a require(), a re-export one hop away,
+    // no-space syntax, a comment holding a semicolon, a query string, an absolute path and a file: URL.
+    'src/runner/dispatch/dyn.mjs': "const m = await import('../work-dispatch.mjs');",
+    'src/runner/dispatch/req.mjs': 'const m = require(`../work-compat.mjs`);',
+    'src/runner/dispatch/hop.mjs': "import { x } from './relay.mjs';",
+    'src/runner/dispatch/relay.mjs': "export { spawnWorker as x } from '../work-dispatch.mjs';",
+    'src/runner/dispatch/tight.mjs': "import{spawnWorker}from'../work-dispatch.mjs';",
+    'src/runner/dispatch/star.mjs': "export*from'../work-dispatch.mjs';",
+    'src/runner/dispatch/note.mjs': "import { x } /* ; */ from '../work-dispatch.mjs';",
+    'src/runner/dispatch/multi.mjs': "import { a, // ;\n b } from '../work-dispatch.mjs';",
+    'src/runner/dispatch/query.mjs': "import { x } from '../work-dispatch.mjs?v=1';",
+    'src/runner/dispatch/abs.mjs': `import { x } from '${workDispatch}';`,
+    'src/runner/dispatch/url.mjs': `await import('${pathToFileURL(workDispatch).href}');`,
+    'src/runner/dispatch/store-hop.mjs': "import { moveWork } from '../relay-out.mjs';",
+    'src/runner/relay-out.mjs': "export { moveWork } from './../state/store.mjs';",
+    // Workflow (T6) reaching delivery, and a lower tier (T1, T4) importing Dispatch (T5).
+    'src/workflow/to-state.mjs': "import { moveWork } from '../state/store.mjs';",
+    'src/workflow/clean.mjs': "import { y } from '../runner/dispatch/config.mjs';",
+    'src/holder-lock/dispatch.mjs': "import { y } from '../runner/dispatch/config.mjs';",
+    'src/run-supervisor/dispatch.mjs': "import { y } from '../runner/dispatch/config.mjs';",
+  };
+  const edges = extractNodeEdges(Object.keys(sources), (rel) => sources[rel] ?? null);
+  const violators = [...new Set(orderDownward(stackLayering, edges, valueOf).map((v) => v.from))].sort();
+  assert.deepEqual(violators, [
+    'src/holder-lock/dispatch.mjs',
+    'src/run-supervisor/dispatch.mjs',
+    'src/runner/dispatch/abs.mjs',
+    'src/runner/dispatch/dyn.mjs',
+    'src/runner/dispatch/hop.mjs',
+    'src/runner/dispatch/multi.mjs',
+    'src/runner/dispatch/note.mjs',
+    'src/runner/dispatch/query.mjs',
+    'src/runner/dispatch/req.mjs',
+    'src/runner/dispatch/star.mjs',
+    'src/runner/dispatch/store-hop.mjs',
+    'src/runner/dispatch/tight.mjs',
+    'src/runner/dispatch/url.mjs',
+    'src/runner/dispatch/relay.mjs',
+    'src/workflow/to-state.mjs',
+  ].sort());
+  // A downward or same-tier import is accepted, and a file row (exception) beats its directory's value.
+  assert.deepEqual(
+    orderDownward(stackLayering, [['src/runner/dispatch/ok.mjs', 'src/runner/dispatch/config.mjs'], ['src/workflow/clean.mjs', 'src/runner/dispatch/config.mjs']], valueOf),
+    [],
+  );
+  const withException = [
+    ...comps.slice(0, 2),
+    { ...comps[2], exceptions: [{ path: 'src/workflow/to-state.mjs', stack: 'T8-delivery', reason: 'a named port that reads the Work store' }] },
+    ...comps.slice(3),
+  ];
+  const valueWithException = (f) => layeringValueForFile(f, stackLayering, withException);
+  assert.deepEqual(orderDownward(stackLayering, [['src/workflow/to-state.mjs', 'src/state/store.mjs']], valueWithException), []);
+  assert.equal(orderDownward(stackLayering, [['src/workflow/clean.mjs', 'src/state/store.mjs']], valueWithException).length, 1);
+  // An exception that gives the value its component already gives is reported; one that changes it is not.
+  assert.deepEqual(exceptionsChangingNothing(stackLayering, withException), []);
+  const noChange = [{ ...comps[2], exceptions: [{ path: 'src/workflow/x.mjs', stack: 'T6-workflow', reason: 'same as its component' }] }];
+  assert.equal(exceptionsChangingNothing(stackLayering, noChange).length, 1);
+});
+
 test('model coverage check catches unowned files and duplicate longest prefixes, and respects ignored paths', () => {
   const comps = [
     { id: 'a', paths: ['src/a/'] },
@@ -3572,9 +3453,16 @@ function buildLayeringMeasurementReport(state, components) {
   return `${lines.join('\n')}\n`;
 }
 
+// A rule blocks once its measured count on the real tree is zero. Every other rule is measured and
+// reported only, and the hand-written guard it would replace keeps blocking:
+//   `hexagon` order-downward and port-wiring, `orchestration-ring` order-downward, `domain-scope` isolation.
+// `sameAs` agreement blocks in Rust (`packages/component-authority/rust/tests/model_checks.rs`).
+const BLOCKING_LAYERING_RULES = new Set(['stack/order-downward']);
+
 for (const layering of manifest.layeringDefs) {
   for (const rule of layering.rules) {
-    test(`layering report: ${layering.id} ${rule} measures the real tree`, () => {
+    const blocking = BLOCKING_LAYERING_RULES.has(`${layering.id}/${rule}`);
+    test(`layering ${blocking ? 'rule' : 'report'}: ${layering.id} ${rule} ${blocking ? 'has no violation on the real tree' : 'measures the real tree'}`, () => {
       const checkFn = RULE_KIND_CHECKS[rule];
       assert.ok(checkFn, `Unknown rule kind: ${rule}`);
       const inputs = getRealInputs();
@@ -3589,9 +3477,19 @@ for (const layering of manifest.layeringDefs) {
         const violations = checkFn(layering, edges, valueOf, { ports: manifest.contracts, componentOf });
         assert.ok(Array.isArray(violations));
         reportState.layeringResults.push({ layering: layering.id, rule, variant, violations });
+        return violations;
       };
 
-      runVariant(manifest.components, 'as declared');
+      const declared = runVariant(manifest.components, 'as declared');
+      if (blocking) {
+        assert.deepEqual(
+          declared.map((v) => v.message),
+          [],
+          `${declared.length} violation(s) of ${layering.id}/${rule}: a file imports a value above its own`,
+        );
+        // Every named exception must still change its file's value, or it is a dead line.
+        assert.deepEqual(exceptionsChangingNothing(layering, manifest.components), []);
+      }
       if (layering.id === 'hexagon') {
         runVariant(applyHexagonRerank(manifest.components), 'after re-rank');
       }
@@ -3599,11 +3497,18 @@ for (const layering of manifest.layeringDefs) {
   }
 }
 
-test('layering report: model coverage measures all files under coverage roots', () => {
+test('model coverage: every file under coverage.roots minus coverage.ignore has exactly one owner', () => {
   const inputs = getRealInputs();
   const { unowned, ambiguous } = checkModelCoverage(inputs.coveredFiles, manifest.components);
-  assert.ok(Array.isArray(unowned) && Array.isArray(ambiguous));
   reportState.coverageResult = { total: inputs.coveredFiles.length, unowned, ambiguous };
+  assert.deepEqual(
+    unowned.map((file) => `[model-coverage/every-file-has-one-owner] ${file} (unowned)`),
+    [],
+  );
+  assert.deepEqual(
+    ambiguous.map((message) => `[model-coverage/every-file-has-one-owner] ${message}`),
+    [],
+  );
 });
 
 // The report is written only on request: FGOS_LAYERING_REPORT names the output path.
