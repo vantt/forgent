@@ -31,22 +31,6 @@ fn key_names(path: &[Segment]) -> Option<Vec<&str>> {
         .collect()
 }
 
-/// Edit distance between two names, ignoring case; small inputs only.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.to_lowercase().chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.to_lowercase().chars().enumerate() {
-        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
-        for (j, y) in b.iter().enumerate() {
-            let above = row[j + 1];
-            row[j + 1] = (diagonal + usize::from(x != *y))
-                .min(above + 1)
-                .min(row[j] + 1);
-            diagonal = above;
-        }
-    }
-    row[b.len()]
-}
 
 /// The most suggestions an unknown key gets.
 const SUGGESTIONS: usize = 3;
@@ -412,7 +396,14 @@ impl Schemas {
         let mut close: Vec<(usize, String)> = self
             .names_under(&path[..depth])
             .into_iter()
-            .map(|name| (distance(wrong, &name), name))
+            .map(|name| (
+                    // Names are compared ignoring case.
+                    fgos_host_runtime::cli_args::edit_distance(
+                        &wrong.to_lowercase(),
+                        &name.to_lowercase(),
+                    ),
+                    name,
+                ))
             .filter(|(d, _)| *d <= near.max(2))
             .collect();
         close.sort();
