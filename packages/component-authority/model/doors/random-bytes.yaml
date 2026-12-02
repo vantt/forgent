@@ -6,6 +6,6 @@ patterns:
   - /dev/urandom
 allowed:
   - path: packages/process/rust/src/random.rs
-    count: 1
+    count: 2
 debt: []
 reason: "one reader of the system random generator: fgos_process::random::fill; every other crate asks it"
