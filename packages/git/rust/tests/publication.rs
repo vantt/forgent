@@ -1293,7 +1293,7 @@ fn pre_attempt_crashes_close_without_blocking_a_new_id() {
             .create(root.join("fgos/git/operations/empty"))
             .unwrap();
         fs::write(
-            root.join("fgos/git/operations/empty/.durable-file-orphan.tmp"),
+            root.join("fgos/git/operations/empty/.durable-file-4242-7.tmp"),
             b"partial",
         )
         .unwrap();
