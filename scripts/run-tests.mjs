@@ -28,7 +28,7 @@ import { pruneGoneCheckouts } from './lib/git-ports.mjs';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
 import { loadNativeAddon, nativeDoor } from '../src/native/door.mjs';
-import { scan, selfRecord } from '../src/native/process-identity.mjs';
+import { judge, scan, selfRecord } from '../src/native/process-identity.mjs';
 import { processesInside, stopProcessesInside } from '../src/native/stop-processes-inside.mjs';
 
 export { REPO_ROOT };
@@ -484,6 +484,62 @@ function fgosDirOf(cwd) {
   try { return path.join(fs.realpathSync(cwd), '.fgos'); } catch { return dir; }
 }
 
+export const RUN_TEMP_PREFIX = 'fgos-test-run-';
+export const RUN_OWNER_MARKER = '.fgos-run-owner.json';
+
+/**
+ * A fresh per-run temp dir under `root` that records its owner (this process's identity through the process door)
+ * in a marker file, so a later run can tell a live run's dir from a dead one's. An owner that cannot be read leaves
+ * the marker without one, and such a dir is never swept.
+ */
+export function runOwnerRecord(env = process.env) {
+  const record = selfRecord();
+  // Inside another PID namespace the run's own pid means nothing to a sweeper outside it. The gate that made the
+  // namespace puts its host tuple in FGOS_PIDNS_ANCHOR, and the door judges a record carrying that anchor dead once
+  // the anchor is dead (docs/platform/process/spec.md). Without an anchor the door cannot judge it, and the dir stays.
+  let anchor = null;
+  try { anchor = JSON.parse(env.FGOS_PIDNS_ANCHOR ?? 'null'); } catch { /* not a record */ }
+  return anchor && typeof anchor === 'object' && !Array.isArray(anchor) ? { ...record, anchor } : record;
+}
+
+export function makeRunTemp(root, { owner = runOwnerRecord } = {}) {
+  const dir = fs.mkdtempSync(path.join(root, RUN_TEMP_PREFIX));
+  let record = null;
+  try { record = owner(); } catch { /* the door is unavailable: the dir stays unsweepable, never wrongly swept */ }
+  try { fs.writeFileSync(path.join(dir, RUN_OWNER_MARKER), JSON.stringify({ owner: record })); } catch { /* best effort */ }
+  return dir;
+}
+
+/**
+ * Removes the `fgos-test-run-*` dirs under `root` whose owning run is dead by the process door's judgement. A dir
+ * whose owner is alive or unknown, or that has no readable marker, is left alone. Returns the removed and the
+ * left-alone dirs (each with its reason).
+ */
+export function sweepDeadRunTemps(root, { judge: judgeOwner = judge, log = () => {} } = {}) {
+  const removed = [];
+  const kept = [];
+  let names = [];
+  try { names = fs.readdirSync(root); } catch { return { removed, kept }; }
+  for (const name of names) {
+    if (!name.startsWith(RUN_TEMP_PREFIX)) continue;
+    const dir = path.join(root, name);
+    let owner = null;
+    try { owner = JSON.parse(fs.readFileSync(path.join(dir, RUN_OWNER_MARKER), 'utf8')).owner; } catch { /* no marker */ }
+    if (!owner || typeof owner !== 'object') { kept.push({ dir, reason: 'no owner recorded' }); continue; }
+    let verdict = 'unknown';
+    try { verdict = judgeOwner(owner); } catch { /* the door is unavailable */ }
+    if (verdict !== 'dead') { kept.push({ dir, reason: `owner is ${verdict}` }); continue; }
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+      removed.push(dir);
+    } catch (err) {
+      kept.push({ dir, reason: `not removed: ${err.message}` });
+    }
+  }
+  if (removed.length) log(`run-tests: removed ${removed.length} temp dir(s) of dead runs under ${root}`);
+  return { removed, kept };
+}
+
 export function runSelectedTests(files, {
   cwd = REPO_ROOT,
   forwardedArgs = [],
@@ -516,7 +572,10 @@ export function runSelectedTests(files, {
   const childEnv = buildTestEnv(env);
   let runTemp = null;
   try {
-    runTemp = fs.mkdtempSync(path.join(childEnv.TMPDIR || os.tmpdir(), 'fgos-test-run-'));
+    const tempRoot = childEnv.TMPDIR || os.tmpdir();
+    // A run killed before its cleanup left its dir behind; the owner marker tells a dead run's dir from a live one's.
+    if (env[KEEP_TMP_ENV] !== '1') sweepDeadRunTemps(tempRoot, { log });
+    runTemp = makeRunTemp(tempRoot);
     childEnv.TMPDIR = runTemp;
     childEnv.TMP = runTemp;
     childEnv.TEMP = runTemp;
@@ -524,6 +583,12 @@ export function runSelectedTests(files, {
     // If the temp root is unusable, let Node's normal temp logic fail naturally.
     runTemp = null;
   }
+
+  // An exit that skips the cleanup below (process.exit from a handler, an uncaught throw) still removes the dir.
+  const removeRunTempAtExit = () => {
+    if (runTemp && env[KEEP_TMP_ENV] !== '1') { try { fs.rmSync(runTemp, { recursive: true, force: true }); } catch { /* best effort */ } }
+  };
+  if (runTemp) process.once('exit', removeRunTempAtExit);
 
   // Fixtures that confined workers must reach live outside /tmp. A per-run root removed here also
   // covers a test file the watchdog killed, which never runs its own exit cleanup.
@@ -608,6 +673,7 @@ export function runSelectedTests(files, {
           // A file still held open (Windows) must not turn a finished run into a failure.
         }
       }
+      process.removeListener('exit', removeRunTempAtExit);
     }
     // A registration whose checkout went with the run's dirs blocks every later worktree add on this
     // machine; take it back now, as the stray processes above are stopped. The run still fails.

@@ -2183,7 +2183,8 @@ impl HostRelease {
 
     fn reap_leftovers(&self) {
         use fgos_session_host::release::CheckoutPorts;
-        let report = reap_release_checkouts(&self.cfg.cwd, &|path, tip| {
+        let linked = linked_worktree_roots(&self.cfg.cwd);
+        let report = reap_release_checkouts(&self.cfg.cwd, &linked, &|path, tip| {
             self.remove_check_checkout(path, tip)
         });
         self.log_reap_report(&report);
@@ -2209,6 +2210,13 @@ impl HostRelease {
                 path.display()
             ));
         }
+        for skipped in &report.skipped_tickets {
+            self.log(&format!(
+                "release ticket {} left alone: {}",
+                skipped.ticket.display(),
+                skipped.reason
+            ));
+        }
         for err in &report.errors {
             self.log(&format!("reaper error: {err}"));
         }
@@ -2230,8 +2238,19 @@ pub struct ReapReport {
     pub unreadable_tickets: Vec<PathBuf>,
     /// `release-check-*` directories left alone because more than one release ticket matched them.
     pub ambiguous_tickets: Vec<PathBuf>,
+    /// Running release tickets the pass could not judge or could not take the checkout guard for, each with the
+    /// reason; a live runner is not listed.
+    pub skipped_tickets: Vec<SkippedTicket>,
     /// Removal or ticket-write errors encountered during the pass.
     pub errors: Vec<String>,
+}
+
+/// A running release ticket a reap pass left alone, and why.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedTicket {
+    pub ticket: PathBuf,
+    pub reason: String,
 }
 
 struct ReleaseTicketEntry {
@@ -2340,37 +2359,71 @@ fn scan_release_tickets(project_root: &Path, report: &mut ReapReport) -> Vec<Rel
             if !file_entry.file_type().is_ok_and(|ft| ft.is_file()) {
                 continue;
             }
-            let file = file_entry.path();
-            let Ok(text) = std::fs::read_to_string(&file) else {
-                continue;
-            };
-            let Ok(ticket) = serde_json::from_str::<Value>(&text) else {
-                continue;
-            };
-            if !ticket.is_object() || !is_release_ticket(&ticket) {
-                continue;
+            if let Some(entry) = read_release_ticket(&file_entry.path()) {
+                out.push(entry);
             }
-            let verb = ticket["verb"].as_str().unwrap_or_default().to_string();
-            let id = ticket
-                .get("id")
-                .and_then(Value::as_str)
-                .map(String::from)
-                .unwrap_or_else(|| name_str.trim_end_matches(".json").to_string());
-            if id.is_empty() {
-                continue;
-            }
-            let dead_runner = ticket.get("state").and_then(Value::as_str) == Some("running")
-                && ticket_runner_verdict(&ticket) == fgos_process::facts::Verdict::Dead;
-            out.push(ReleaseTicketEntry {
-                file,
-                id,
-                verb,
-                value: ticket,
-                dead_runner,
-            });
         }
     }
     out
+}
+
+/// One release ticket file, or `None` when it is unreadable, not an object or not a release ticket.
+fn read_release_ticket(file: &Path) -> Option<ReleaseTicketEntry> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let ticket = serde_json::from_str::<Value>(&text).ok()?;
+    if !ticket.is_object() || !is_release_ticket(&ticket) {
+        return None;
+    }
+    let verb = ticket["verb"].as_str().unwrap_or_default().to_string();
+    let id = ticket
+        .get("id")
+        .and_then(Value::as_str)
+        .map(String::from)
+        .unwrap_or_else(|| {
+            file.file_stem()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
+    if id.is_empty() {
+        return None;
+    }
+    let dead_runner = ticket.get("state").and_then(Value::as_str) == Some("running")
+        && ticket_runner_verdict(&ticket) == fgos_process::facts::Verdict::Dead;
+    Some(ReleaseTicketEntry {
+        file: file.to_path_buf(),
+        id,
+        verb,
+        value: ticket,
+        dead_runner,
+    })
+}
+
+/// The roots of every linked worktree of the project's repository other than the project root itself. A listing
+/// that fails names nothing: the reap then covers the project root alone.
+pub fn linked_worktree_roots(project_root: &Path) -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let Ok(Some((driver, repo))) = fgos_git::GitDriver::open_at(project_root) else {
+        return Vec::new();
+    };
+    let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let own = canonical(project_root);
+    let mut roots = Vec::new();
+    let mut cursor = None;
+    loop {
+        let Ok(page) = driver.list_worktrees(&repo, cursor, 4096) else {
+            return roots;
+        };
+        for row in page.entries.into_iter().filter(|row| !row.bare) {
+            let path = PathBuf::from(std::ffi::OsString::from_vec(row.path));
+            if canonical(&path) != own {
+                roots.push(path);
+            }
+        }
+        if page.complete {
+            return roots;
+        }
+        cursor = page.next_cursor;
+    }
 }
 
 /// The checkout directory name under `<project>-worktrees/` that a release ticket of `verb` and `id` makes.
@@ -2383,36 +2436,107 @@ fn checkout_dir_name(verb: &str, id: &str) -> Option<String> {
     Some(format!("release-check-{tag}{id}"))
 }
 
-fn matching_tickets_for_checkout(tickets: &[ReleaseTicketEntry], dir_name: &str) -> Vec<usize> {
-    tickets
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, ticket)| {
-            (checkout_dir_name(&ticket.verb, &ticket.id).as_deref() == Some(dir_name))
-                .then_some(idx)
-        })
-        .collect()
+/// The one lock file that guards `checkout`, whichever root a reaper starts from: under the main checkout's
+/// `.fgos/runtime/release/reap/` (resolved from `project_root` the same way for the main checkout and every linked
+/// worktree), named by the checkout's canonical path.
+pub fn checkout_reap_guard_path(project_root: &Path, checkout: &Path) -> PathBuf {
+    let main = fgos_git::main_checkout_root(project_root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project_root.to_path_buf());
+    let canonical = std::fs::canonicalize(checkout).unwrap_or_else(|_| {
+        match (
+            checkout.parent().map(std::fs::canonicalize),
+            checkout.file_name(),
+        ) {
+            (Some(Ok(parent)), Some(name)) => parent.join(name),
+            _ => checkout.to_path_buf(),
+        }
+    });
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in canonical.to_string_lossy().bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+    let name = canonical
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    main.join(".fgos/runtime/release/reap")
+        .join(format!("{name}-{hash:016x}.lock"))
 }
 
-/// Reaps leftover `release-check-*` checkouts under `<project>-worktrees/` and settles any
-/// `running` release tickets whose runner is judged dead as `failed` (`runner-gone`).
+/// The guard one reaper holds on one release checkout while it settles that checkout's tickets and removes it, so
+/// recover and a gate-start reaper started from any root never work the same checkout at once. The kernel drops it
+/// with its holder.
+struct CheckoutReapGuard {
+    _handle: fgos_holder_lock::Handle,
+}
+
+impl CheckoutReapGuard {
+    fn take(project_root: &Path, checkout: &Path) -> io::Result<Option<CheckoutReapGuard>> {
+        use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+        let file = checkout_reap_guard_path(project_root, checkout);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let resource = Resource::new("release-checkout-reap", file);
+        match acquire(&resource, Mode::Ex, Wait::Try, DEFAULT_KILL_WAIT_MS) {
+            Acquire::Acquired(handle) => Ok(Some(CheckoutReapGuard { _handle: handle })),
+            Acquire::Held { .. } | Acquire::Timeout { .. } => Ok(None),
+            Acquire::Unavailable { detail, .. } => Err(io::Error::other(detail)),
+        }
+    }
+}
+
+/// Why a running ticket's runner could not be judged, or `None` when it is judged alive or dead.
+fn unjudged_reason(ticket: &Value) -> Option<&'static str> {
+    if ticket.get("state").and_then(Value::as_str) != Some("running") {
+        return None;
+    }
+    if !ticket.get("runner").is_some_and(Value::is_object) {
+        return Some("the ticket has no runner field");
+    }
+    (ticket_runner_verdict(ticket) == fgos_process::facts::Verdict::Unknown)
+        .then_some("the runner's liveness is unknown")
+}
+
+/// Reaps leftover `release-check-*` checkouts under `<project>-worktrees/` and settles every `running` release
+/// ticket whose runner is judged dead as `failed` (`runner-gone`), reading the tickets of `project_root` and of
+/// each of `linked_roots` (the project's linked worktrees).
 ///
-/// A checkout is removed only through `remove` (the [`remove_check_checkout`] door) when its ticket's
-/// runner was judged dead or its ticket is settled (and, for a kept checkout, at least 24 hours after
-/// `endedAt`). A checkout with no matching ticket is named in [`ReapReport::unreadable_tickets`] and left
-/// alone; a checkout matched by more than one ticket is named in [`ReapReport::ambiguous_tickets`] and left
-/// alone (never removed, and none of its matching tickets is settled); a checkout whose runner is alive
-/// (or whose liveness is unknown) is never touched.
+/// Each checkout is worked under its own guard ([`CheckoutReapGuard`]); the dead tickets of a checkout whose guard
+/// another reaper holds are skipped and named in [`ReapReport::skipped_tickets`]. Under the guard the checkout's
+/// tickets are read again, so a ticket another reaper already settled is not settled twice. A dead ticket is settled
+/// even when two tickets match one checkout. The checkout is removed through `remove` (the
+/// [`remove_check_checkout`] door) when every ticket matching it has a dead runner or is settled (a kept checkout
+/// also waits 24 hours after `endedAt`). A checkout with no matching ticket is named in
+/// [`ReapReport::unreadable_tickets`]; a checkout matched by several tickets of which one is not removable is named
+/// in [`ReapReport::ambiguous_tickets`]; both are left alone, as is a checkout whose runner is alive. A running
+/// ticket with no runner field or an unknown verdict is named in [`ReapReport::skipped_tickets`] with the reason.
 pub fn reap_release_checkouts(
     project_root: &Path,
+    linked_roots: &[PathBuf],
     remove: &dyn Fn(&Path, &str) -> Result<(), String>,
 ) -> ReapReport {
     let mut report = ReapReport::default();
-    let mut tickets = scan_release_tickets(project_root, &mut report);
-    let mut ambiguous = vec![false; tickets.len()];
-    let mut pending_checkouts: Vec<(PathBuf, usize)> = Vec::new();
+    for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
+        reap_root(project_root, root, remove, &mut report);
+    }
+    report
+}
 
-    if let Some(worktrees_dir) = check_worktrees_dir(project_root) {
+/// One root's pass: the release tickets stored under `root` and the `release-check-*` checkouts next to `root`
+/// (where `make_check_checkout` makes them for a head running in `root`), matched only against each other.
+fn reap_root(
+    project_root: &Path,
+    root: &Path,
+    remove: &dyn Fn(&Path, &str) -> Result<(), String>,
+    report: &mut ReapReport,
+) {
+    let tickets = scan_release_tickets(root, report);
+    let mut names: std::collections::BTreeMap<String, Option<PathBuf>> = Default::default();
+
+    if let Some(worktrees_dir) = check_worktrees_dir(root) {
         match sorted_dir_entries(&worktrees_dir) {
             Ok(entries) => {
                 for entry in entries {
@@ -2422,20 +2546,8 @@ pub fn reap_release_checkouts(
                     let Some(name) = entry.file_name().to_str().map(String::from) else {
                         continue;
                     };
-                    if !name.starts_with("release-check-") {
-                        continue;
-                    }
-                    let path = entry.path();
-                    let matches = matching_tickets_for_checkout(&tickets, &name);
-                    match matches.as_slice() {
-                        [] => report.unreadable_tickets.push(path),
-                        [idx] => pending_checkouts.push((path, *idx)),
-                        many => {
-                            for &idx in many {
-                                ambiguous[idx] = true;
-                            }
-                            report.ambiguous_tickets.push(path);
-                        }
+                    if name.starts_with("release-check-") {
+                        names.insert(name, Some(entry.path()));
                     }
                 }
             }
@@ -2447,19 +2559,16 @@ pub fn reap_release_checkouts(
             }
         }
     }
-
-    for (idx, ticket) in tickets.iter_mut().enumerate() {
-        if ambiguous[idx] || !ticket.dead_runner {
-            continue;
-        }
-        ticket.value["state"] = json!("failed");
-        ticket.value["code"] = json!("runner-gone");
-        ticket.value["endedAt"] = json!(utc_now_iso());
-        match write_ticket(&ticket.file, &ticket.value, false) {
-            Ok(()) => report.settled_tickets.push(ticket.file.clone()),
-            Err(e) => report
-                .errors
-                .push(format!("{}: {e}", ticket.file.display())),
+    for ticket in &tickets {
+        if ticket.dead_runner {
+            if let Some(name) = checkout_dir_name(&ticket.verb, &ticket.id) {
+                names.entry(name).or_insert(None);
+            }
+        } else if let Some(reason) = unjudged_reason(&ticket.value) {
+            report.skipped_tickets.push(SkippedTicket {
+                ticket: ticket.file.clone(),
+                reason: reason.to_string(),
+            });
         }
     }
 
@@ -2467,29 +2576,76 @@ pub fn reap_release_checkouts(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
-    for (path, idx) in pending_checkouts {
-        let ticket = &tickets[idx];
-        let should_remove = if ticket.dead_runner {
-            true
-        } else {
-            match ticket.value.get("state").and_then(Value::as_str) {
-                Some("done" | "failed") => {
-                    !is_kept_checkout(&ticket.value) || kept_checkout_expired(&ticket.value, now_ms)
+    for (name, checkout) in names {
+        let guard_target = check_worktrees_dir(root)
+            .map(|dir| dir.join(&name))
+            .unwrap_or_else(|| PathBuf::from(&name));
+        let _guard = match CheckoutReapGuard::take(project_root, &guard_target) {
+            Ok(Some(guard)) => guard,
+            Ok(None) => {
+                for ticket in tickets.iter().filter(|t| {
+                    t.dead_runner
+                        && checkout_dir_name(&t.verb, &t.id).as_deref() == Some(name.as_str())
+                }) {
+                    report.skipped_tickets.push(SkippedTicket {
+                        ticket: ticket.file.clone(),
+                        reason: "another reaper holds the checkout guard".to_string(),
+                    });
                 }
-                _ => false,
+                continue;
+            }
+            Err(e) => {
+                report.errors.push(format!("{name}: {e}"));
+                continue;
             }
         };
-        if !should_remove {
+        let mut matches: Vec<ReleaseTicketEntry> = tickets
+            .iter()
+            .filter(|t| checkout_dir_name(&t.verb, &t.id).as_deref() == Some(name.as_str()))
+            .filter_map(|t| read_release_ticket(&t.file))
+            .collect();
+        for ticket in matches.iter_mut().filter(|t| t.dead_runner) {
+            ticket.value["state"] = json!("failed");
+            ticket.value["code"] = json!("runner-gone");
+            ticket.value["endedAt"] = json!(utc_now_iso());
+            match write_ticket(&ticket.file, &ticket.value, false) {
+                Ok(()) => report.settled_tickets.push(ticket.file.clone()),
+                Err(e) => report
+                    .errors
+                    .push(format!("{}: {e}", ticket.file.display())),
+            }
+        }
+        let Some(path) = checkout.filter(|p| p.exists()) else {
+            continue;
+        };
+        if matches.is_empty() {
+            report.unreadable_tickets.push(path);
             continue;
         }
-        let tip = match ticket
-            .value
-            .get("result")
-            .and_then(|r| r.get("tip"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-        {
+        let removable = |t: &ReleaseTicketEntry| {
+            t.dead_runner
+                || match t.value.get("state").and_then(Value::as_str) {
+                    Some("done" | "failed") => {
+                        !is_kept_checkout(&t.value) || kept_checkout_expired(&t.value, now_ms)
+                    }
+                    _ => false,
+                }
+        };
+        if !matches.iter().all(removable) {
+            if matches.len() > 1 {
+                report.ambiguous_tickets.push(path);
+            }
+            continue;
+        }
+        let recorded_tip = matches.iter().find_map(|t| {
+            t.value
+                .get("result")
+                .and_then(|r| r.get("tip"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        });
+        let tip = match recorded_tip {
             Some(tip) => tip,
             None => match checkout_head_tip(&path) {
                 Ok(tip) => tip,
@@ -2504,7 +2660,6 @@ pub fn reap_release_checkouts(
             Err(why) => report.errors.push(format!("{}: {why}", path.display())),
         }
     }
-    report
 }
 
 /// Removes one release check checkout through the `fgos worktree remove --delivered-to <tip> --discard-ignored --json`

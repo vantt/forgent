@@ -1,6 +1,6 @@
 # Phase 12: Integrate
 
-Parked: release check on main b049745eb0 is red with no log, the confined lead cannot reproduce it; see reports/lead-261202-1810-phase-12-parked-on-red-gate.md; lifts: supervisor
+Parked: npm test red on main b049745eb0 (gate c-510487-1796211638524, cargo green): 3 failures from tier-0 commits (scoped-commit compaction git-wal-corrupt; mailbox-live-confined fixture artifactDigest), fixed by its phase 9 fix unit; the 4th is known backlog p-3rynn6ad5a. None in this plan's files. Rerun the gate after that fix lands; lifts: plans/261202-0538-tier-0-process-and-shared-leaves-one-door
 
 Capability: `code:test`. Wave 3, after phases 10 and 8.
 

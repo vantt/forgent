@@ -232,23 +232,25 @@ fn recover_with_release_reap(
     root: &std::path::Path,
     recovered: &fgos_git::incidents::GitRecovered,
 ) -> Result<serde_json::Value, serde_json::Error> {
-    let reaped = fgos_run_supervisor::head_request::reap_release_checkouts(root, &|path, tip| {
-        fgos_run_supervisor::head_request::remove_check_checkout(
-            &|words| {
-                let os_words: Vec<OsString> = words.iter().map(OsString::from).collect();
-                let mut req = crate::wiring::worktree::project_worktree_request(&os_words)
-                    .map_err(|refusal| refusal.message)?;
-                if let crate::wiring::worktree::WorktreeRequest::Remove { cwd, .. } = &mut req {
-                    *cwd = root.to_path_buf();
-                }
-                crate::wiring::worktree::run(&req)
-                    .map(|_| ())
-                    .map_err(|refusal| refusal.message)
-            },
-            path,
-            tip,
-        )
-    });
+    let linked = fgos_run_supervisor::head_request::linked_worktree_roots(root);
+    let reaped =
+        fgos_run_supervisor::head_request::reap_release_checkouts(root, &linked, &|path, tip| {
+            fgos_run_supervisor::head_request::remove_check_checkout(
+                &|words| {
+                    let os_words: Vec<OsString> = words.iter().map(OsString::from).collect();
+                    let mut req = crate::wiring::worktree::project_worktree_request(&os_words)
+                        .map_err(|refusal| refusal.message)?;
+                    if let crate::wiring::worktree::WorktreeRequest::Remove { cwd, .. } = &mut req {
+                        *cwd = root.to_path_buf();
+                    }
+                    crate::wiring::worktree::run(&req)
+                        .map(|_| ())
+                        .map_err(|refusal| refusal.message)
+                },
+                path,
+                tip,
+            )
+        });
     let mut value = serde_json::to_value(recovered)?;
     if let Some(obj) = value.as_object_mut() {
         let mut extras = Vec::new();
@@ -292,6 +294,17 @@ fn recover_with_release_reap(
                     .ambiguous_tickets
                     .iter()
                     .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !reaped.skipped_tickets.is_empty() {
+            extras.push(format!(
+                "release tickets left alone: {}",
+                reaped
+                    .skipped_tickets
+                    .iter()
+                    .map(|s| format!("{} ({})", s.ticket.display(), s.reason))
                     .collect::<Vec<_>>()
                     .join(", ")
             ));

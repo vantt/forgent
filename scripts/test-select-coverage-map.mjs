@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { buildTestEnv, discoverTestFiles } from './run-tests.mjs';
+import { buildTestEnv, discoverTestFiles, makeRunTemp, sweepDeadRunTemps } from './run-tests.mjs';
 
 // Per-file ceiling for one `node --test <file>` coverage run. The slowest
 // real test files take tens of seconds on a loaded runner; anything past this
@@ -248,6 +248,8 @@ export async function collectPerFileCoverage(testFiles, {
   const startedAt = Date.now();
   const results = [];
   let next = 0;
+  // Once per temp root: a sweep per file would race the sibling workers' fresh dirs for nothing.
+  const sweptTempRoots = new Set();
 
   const runOne = (absFile) => new Promise((resolve) => {
     const file = path.relative(repoRoot, absFile).replace(/\\/g, '/');
@@ -258,7 +260,12 @@ export async function collectPerFileCoverage(testFiles, {
     // leaves behind are removed with it instead of piling up in the shared
     // temp dir across the nightly's hundreds of per-file runs.
     const baseEnv = buildTestEnv(env);
-    const tmpRoot = fs.mkdtempSync(path.join(baseEnv.TMPDIR || os.tmpdir(), 'fgos-test-run-'));
+    const tempBase = baseEnv.TMPDIR || os.tmpdir();
+    if (!sweptTempRoots.has(tempBase)) {
+      sweptTempRoots.add(tempBase);
+      sweepDeadRunTemps(tempBase);
+    }
+    const tmpRoot = makeRunTemp(tempBase);
     const child = spawn(execPath, ['--test', absFile], {
       cwd: repoRoot,
       env: { ...baseEnv, TMPDIR: tmpRoot, TMP: tmpRoot, TEMP: tmpRoot, NODE_V8_COVERAGE: covDir },
