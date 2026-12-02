@@ -2,6 +2,22 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-02 17:45: "narrow B", one small ops-blockers plan before tier 1
+
+Owner order, given to lead:SUPERVISOR in its session (his words: "làm B hẹp", after A, B and narrow B were laid out) and recorded here by the secretary at the supervisor's relay. It replaces that afternoon's A order for the five rows below only.
+
+**Order.** One small stabilization plan holds only the five faults that stall the machine. It runs in the slot plan `261201-1206` frees, ahead of tier-1 plan `261202-1059`. The plan is `261202-1740-ops-blockers-the-five-faults-that-stall-the-machine`, written by the planner of `ds-mqxkeqf44j`.
+
+1. `p-5bcerxiz6e`: a head's request socket dies when its scope is stopped for memory.
+2. `p-7ug5z2ekpr`: a stale supervisor head blocks the wake.
+3. `p-4gmuyocd76`: admission enforces the two-plan cap.
+4. `p-2pv5c5o25g` and `p-copmhjykio`: the gate reaper misses leftovers, and `fgos-test-run-*` directories fill `/tmp`.
+5. `p-sflqb47hog` (with `p-764oahrzmy`): a lead cannot commit in its own unit worktree.
+
+**Stays on the earlier order.** `p-x27xexadzk` and `p-rx55njw5fq` still join their component's tier.
+
+**Why.** Supervisor help tally for 2026-12-01 and 12-02 (`.fgos/runtime/tmp/supervisor-help-tally.tsv`): sockets died with their scope, a stale head blocked a wake for 30 minutes, three plans ran against a cap of two, `/tmp` filled, and tier 0 lost about two hours re-applying unit work by patch.
+
 ## 2026-12-01 12:50: at most two plans run at once in total
 
 Owner order, answered A to lead:SUPERVISOR, recorded by the secretary at its request. It tightens item 6 of the evening order below: "at most two lanes" now means **at most two plans in total**, whatever lane they belong to.
