@@ -67,6 +67,7 @@ fn evaluate(vector: &Value) -> Value {
             args["capability"].as_str().unwrap_or_default(),
             args["rigor"].as_str(),
             &session_of(args),
+            None,
             &machine,
             now_of(args),
         )),

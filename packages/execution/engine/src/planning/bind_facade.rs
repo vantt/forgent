@@ -10,8 +10,7 @@ use fgos_execution::bind::{self, AccountPin, BindRequest, BindSession, Preflight
 use fgos_execution::decide::{BindFailure, BoundSeat, SeatBinder, WorkSeatAsk};
 use fgos_execution::executor_model::ModelError;
 use fgos_execution::explain::{
-    explain_capability_with_accounts as crate_explain_capability_with_accounts,
-    explain_seat as crate_explain_seat,
+    explain_capability as crate_explain_capability, explain_seat as crate_explain_seat,
 };
 use fgos_execution::loops::{Command, LoopInput, LoopRun, Step};
 use fgos_execution::ports::Machine;
@@ -352,7 +351,7 @@ pub fn explain_capability(
     now: u64,
 ) -> Result<Value, BindError> {
     let account_state = overlay_of(ctx, now);
-    Ok(crate_explain_capability_with_accounts(
+    Ok(crate_explain_capability(
         ctx.runner_config,
         capability,
         rigor,

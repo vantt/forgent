@@ -10,6 +10,8 @@ use crate::executor_model::{
     ModelError, NULL,
 };
 use crate::ports::Machine;
+use fgos_seat_binding::rank::{account_unready, Unready};
+use fgos_seat_binding::AccountFacts;
 use serde_json::{json, Map, Value};
 
 /// A seat explained: its binding (or `{ refused }`), the crate's answer, the launch view, and the walk.
@@ -104,25 +106,17 @@ fn pool_accounts(
         .flatten()
         .map(|account| {
             let id = str_of(account, "id").unwrap_or_default();
-            let reason = if account.get("disabled") == Some(&json!(true)) {
-                Some("disabled".to_string())
-            } else if let Some(missing) = cli.filter(|cli| {
-                !array_of(account, "clis")
-                    .iter()
-                    .any(|known| known.as_str() == Some(*cli))
-            }) {
-                Some(format!("no \"{missing}\" login store"))
-            } else if account
-                .get("quarantinedUntil")
-                .and_then(Value::as_u64)
-                .is_some_and(|until| until > now)
-            {
-                Some("quarantined".to_string())
-            } else if account.get("probe") == Some(&json!("failed")) {
-                Some("probe failed".to_string())
-            } else {
-                None
-            };
+            let reason = serde_json::from_value::<AccountFacts>(account.clone())
+                .ok()
+                .and_then(|facts| account_unready(&facts, cli, now))
+                .map(|why| match why {
+                    Unready::Disabled => "disabled".to_string(),
+                    Unready::NoLoginStore => {
+                        format!("no \"{}\" login store", cli.unwrap_or_default())
+                    }
+                    Unready::Quarantined => "quarantined".to_string(),
+                    Unready::ProbeFailed => "probe failed".to_string(),
+                });
             let mut out = json!({ "id": id, "usable": reason.is_none() });
             if let Some(reason) = reason {
                 out["reason"] = json!(reason);
@@ -152,23 +146,11 @@ fn entry_family(runner: &Value, executor: Option<&str>) -> Value {
         })
 }
 
-/// `fgos dispatch explain` from the config alone (no lease overlay): used by the golden contract vectors.
-pub fn explain_capability(
-    runner: &Value,
-    capability: &str,
-    rigor: Option<&str>,
-    session: &BindSession,
-    machine: &dyn Machine,
-    now: u64,
-) -> Result<Value, ModelError> {
-    explain_capability_with_accounts(runner, capability, rigor, session, None, machine, now)
-}
-
 /// `fgos dispatch explain`: why a capability lands where it does. It binds the capability's producer seat exactly
 /// as a run would (over `account_state` when provided) and lays the pieces out: the candidates with the reason one
 /// is out, the cell entries of the bound executor, the walk, the crate's explanation, and the accounts of every
 /// pool on the walk in lease order.
-pub fn explain_capability_with_accounts(
+pub fn explain_capability(
     runner: &Value,
     capability: &str,
     rigor: Option<&str>,

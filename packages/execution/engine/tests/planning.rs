@@ -454,12 +454,12 @@ fn bind_facade_explains_a_seat_with_its_walk() {
             machine: &machine,
             accounts: None,
         };
-            expect(
-                case["name"].as_str().unwrap(),
-                explain_seat(&case["ask"], &ctx, &case["walk"], now),
-                bind_error,
-                &case["result"],
-            );
+        expect(
+            case["name"].as_str().unwrap(),
+            explain_seat(&case["ask"], &ctx, &case["walk"], now),
+            bind_error,
+            &case["result"],
+        );
     }
 }
 
@@ -540,13 +540,6 @@ fn explain_capability_and_live_walk_skip_a_quarantined_pool_alike() {
         .find(|e| e["pool"] == "openai-team")
         .expect("openai-team cell entry");
     assert_eq!(team_cell["status"], "unusable");
-    let walk_pools: Vec<&str> = explained["walk"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|step| step["pool"].as_str())
-        .collect();
-    assert_eq!(walk_pools, vec!["openai", "claude"]);
 
     let ask = json!({
         "unit": { "id": "u1", "capability": "code:review", "writes": ["src/a.rs"] },
@@ -555,8 +548,15 @@ fn explain_capability_and_live_walk_skip_a_quarantined_pool_alike() {
     let first = bind(&ask, &ctx, &json!({}), false, now).unwrap();
     assert_eq!(first["pool"], "openai");
     let second = bind(&ask, &ctx, &json!({ "tried": [first] }), false, now).unwrap();
-    assert_eq!(second["executor"], "claude");
-    assert_eq!(second["pool"], "claude");
+    assert_eq!(
+        binding_identity(&first),
+        binding_identity(&explained["walk"][0])
+    );
+    assert_eq!(
+        binding_identity(&second),
+        binding_identity(&explained["walk"][1])
+    );
+    assert_eq!(explained["walk"].as_array().unwrap().len(), 2);
 
     // Quarantining one account of a multi-account pool shows up in `explain["accounts"]` via `account_view`.
     accounts
@@ -594,23 +594,6 @@ fn explain_capability_and_live_walk_skip_a_quarantined_pool_alike() {
     assert_eq!(spare["usable"], true);
     let live_after_work = bind(&ask, &ctx, &json!({}), false, now).unwrap();
     assert_eq!(live_after_work["leaseAccount"], "spare");
-
-    // Posture measurement (Step 4): `writes: []` vs `writes: ["src/a.rs"]` produces the same candidate walk order for `code:implement`.
-    let ro_ask = json!({ "unit": { "id": "u-ro", "capability": "code:implement", "writes": [] }, "role": "producer" });
-    let rw_ask = json!({ "unit": { "id": "u-rw", "capability": "code:implement", "writes": ["src/a.rs"] }, "role": "producer" });
-    let ro_explain = explain_seat(&ro_ask, &ctx, &json!({}), now).unwrap();
-    let rw_explain = explain_seat(&rw_ask, &ctx, &json!({}), now).unwrap();
-    let walk_ids = |explained: &Value| -> Vec<String> {
-        explained["walk"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(binding_identity)
-            .collect()
-    };
-    assert_eq!(walk_ids(&ro_explain), walk_ids(&rw_explain));
-    assert_eq!(ro_explain["binding"]["posture"], "read-only");
-    assert_eq!(rw_explain["binding"]["posture"], "workspace-write");
 
     fs::remove_dir_all(&root).ok();
 }

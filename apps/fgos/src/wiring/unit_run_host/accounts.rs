@@ -107,20 +107,21 @@ pub fn bind(
     walk: &Value,
 ) -> Result<BoundSeat, RunUnitError> {
     let (session, machine) = session_and_machine(session);
-    let bind_with = |overlay: Option<&RecordingOverlay<'_, '_>>| -> Result<BoundSeat, RunUnitError> {
-        let ctx = BindContext {
-            runner_config: runner,
-            session,
-            machine: &machine,
-            accounts: overlay.map(|o| o as &dyn AccountStateSource),
+    let bind_with =
+        |overlay: Option<&RecordingOverlay<'_, '_>>| -> Result<BoundSeat, RunUnitError> {
+            let ctx = BindContext {
+                runner_config: runner,
+                session,
+                machine: &machine,
+                accounts: overlay.map(|o| o as &dyn AccountStateSource),
+            };
+            let binding = facade_bind(ask, &ctx, walk, false, now_ms())
+                .map_err(|e| bind_refusal(&e.name, e.code.as_deref(), &e.message))?;
+            Ok(BoundSeat {
+                binding,
+                account_read: overlay.and_then(|o| o.read.borrow_mut().take()),
+            })
         };
-        let binding = facade_bind(ask, &ctx, walk, false, now_ms())
-            .map_err(|e| bind_refusal(&e.name, e.code.as_deref(), &e.message))?;
-        Ok(BoundSeat {
-            binding,
-            account_read: overlay.and_then(|o| o.read.borrow_mut().take()),
-        })
-    };
     if !accounts.is_object() {
         return bind_with(None);
     }
