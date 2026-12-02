@@ -251,7 +251,7 @@ test('a send from outside reaches a head registered inside the sandbox; a send b
   const runId = 'run-send';
   const settings = path.join(w.base, 'settings', `${runId}.json`);
   const prompt = '1. Run: ls\n2. Run: until [ -f go1.txt ]; do sleep 0.2; done\n';
-  const prepared = prepareConfinedRun({ base: w.base, runId, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt], env: baseEnv({ FGOS_STATE_ROOT: path.join(w.base, 'state') }), masks: w.masks, readOnly: [path.join(w.base, runId, 'ws', '.fgos', 'installation')] });
+  const prepared = prepareConfinedRun({ base: w.base, runId, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt], env: baseEnv(), masks: w.masks, readOnly: [path.join(w.base, runId, 'ws', '.fgos', 'installation')] });
   layOutRunProject(prepared.paths, { cli: 'claude', release: w.release, shim: shim() });
   const early = harnessSend(prepared.paths.ws, 'ws-claude', 'too early', runStateRoot(prepared.paths));
   assert.notEqual(early.status, 0);
@@ -411,7 +411,7 @@ test('two heads in two sandboxes share one record, and each receives the other\'
   const startHead = (me, peer) => {
     const runId = `run-pair-${me}`;
     const settings = path.join(w.base, 'settings', `${runId}.json`);
-    const prepared = prepareConfinedRun({ base: w.base, runId, workspace, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt(me, peer)], env: baseEnv({ PATH: `${path.join(installation, 'bin')}:${process.env.PATH}`, FGOS_STATE_ROOT: path.join(w.base, 'state') }), masks: w.masks, readOnly: [installation] });
+    const prepared = prepareConfinedRun({ base: w.base, runId, workspace, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt(me, peer)], env: baseEnv({ PATH: `${path.join(installation, 'bin')}:${process.env.PATH}` }), masks: w.masks, readOnly: [installation] });
     if (me === 'A') layOutRunProject(prepared.paths, { cli: 'claude', release: w.release, shim: shim(), config: PAIR_CONFIG });
     else fs.copyFileSync(path.join(w.base, 'settings', 'run-pair-A.json'), settings);
     runs[me] = startConfinedRun(prepared);

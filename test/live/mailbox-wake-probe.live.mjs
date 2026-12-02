@@ -131,7 +131,7 @@ function layOut(probe, { dry, base, release, shim }) {
   const run = path.join(paths.dir, 'run');
   fs.mkdirSync(run, { recursive: true, mode: 0o700 });
   const hooks = confined.layOutRunProject(paths, { cli: probe.cli, release, shim });
-  const env = { HOME: paths.home, XDG_RUNTIME_DIR: run, ...runs.cliRunEnv(probe.cli) };
+  const env = { HOME: paths.home, XDG_RUNTIME_DIR: run, FGOS_STATE_ROOT: confined.runStateRoot(paths), ...runs.cliRunEnv(probe.cli) };
   let bin = dry && ['claude', 'codex'].includes(probe.cli) ? null : cliBin(probe.cli);
   let pathPrefix = path.join(paths.installation, 'bin');
   let args;
@@ -343,7 +343,7 @@ async function cmdRun(id, { dry, watched, keep, attempt = null }) {
     })();
   if (ready) {
     note('registered', { name: binding.name });
-    const sent = runs.harnessSend(paths.ws, binding.name, wake.HELLO, { sender: SENDER });
+    const sent = runs.harnessSend(paths.ws, binding.name, wake.HELLO, { sender: SENDER, stateRoot: confined.runStateRoot(paths) });
     result.sent = { status: sent.status, id: sent.id, text: sent.text.split('\n')[0] };
     result.focusBefore = wake.focusedPanes(herdr(['pane', 'list'], herdrEnv));
     if (probe.settingAt === 'user-late') {

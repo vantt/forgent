@@ -127,7 +127,11 @@ export function runPaths(base, runId, workspace = null) {
   };
 }
 
-/** The state root a run's activation resolves its release under: inside `base` (bound read-only into every run), outside the project. */
+/**
+ * The state root a run's activation resolves its release under: inside `base` (bound read-only into every run), outside the project.
+ * `prepareConfinedRun` puts it into the run's environment as `FGOS_STATE_ROOT`; a process outside the sandbox that runs the
+ * run's shim must set it itself.
+ */
 export const runStateRoot = (paths) => path.join(paths.base, 'state');
 
 /**
@@ -336,7 +340,9 @@ export function materializeAccountLogin({ cli, home, credential, provider = ACCO
  * shared `workspace`) as a writable workspace grant, a private home inside it (the driver copies `login`'s file
  * there when given: `{cli, home, account}`), the masks after the driver's base flags, the
  * base read-only, and `readOnly` paths bound read-only last. Returns the argv and env to
- * spawn, the paths, and the copied login's path and snapshot digest. Starts nothing.
+ * spawn, the paths, and the copied login's path and snapshot digest. The run's environment carries
+ * `FGOS_STATE_ROOT` = `runStateRoot(paths)` (unless `env` sets it), so every confined head and its hooks resolve the
+ * release `layOutRunProject` stored. Starts nothing.
  */
 export function prepareConfinedRun({ base, runId, command, args = [], env = {}, login = null, accountLogin = null, masks, readOnly = [], workspace = null }) {
   const paths = runPaths(base, runId, workspace);
@@ -361,7 +367,7 @@ export function prepareConfinedRun({ base, runId, command, args = [], env = {}, 
     invocation: {
       command,
       args,
-      env: { ...env, HOME: paths.home },
+      env: { FGOS_STATE_ROOT: runStateRoot(paths), ...env, HOME: paths.home },
       ...(spec ? { credentialStore: { use: login.cli, homeEnv: spec.homeEnv, files: [spec.file] } } : {}),
     },
     ...(spec ? { providerCapacity: { provider: login.cli, accountId: login.account ?? login.cli, credentialSource: spec.source(login.home) } } : {}),
