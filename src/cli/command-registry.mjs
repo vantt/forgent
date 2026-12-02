@@ -542,8 +542,8 @@ export const COMMAND_REGISTRY = [
   }),
   withSubcommands({
     name: 'authority',
-    invoke: "fgos authority <locate \"<sentence>\" [--limit N]|model|declare --kind component|decision-kind|door|contract --row <json|file> [--approved-by <q-id>] [--plan <dir>] [--move] [--update]|render [--check] [--preview-holder <path>]>",
-    description: "Find the components, decision kinds, doors and contracts of the component authority model that match a description of the work, print the model, add, move or update a model row, or render its ownership views into the platform docs. Run locate before writing a function, module or decision, so new code lands under the row that owns it; run declare when no row owns it.",
+    invoke: "fgos authority <locate \"<sentence>\" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]>",
+    description: "Find the components, doors and contracts of the component authority model that match a description of the work, print the model, add or update a model row, or render its ownership views into the platform docs. Each component row is a decision scope and may carry a decisions field naming where its decision narrative lives (default: its spec). Run locate before writing a function, module or decision, so new code lands under the row that owns it; run declare when no row owns it.",
     subcommands: {
       locate: {
         description: "Rank the model rows that match a sentence: an exact canonical name first, then an alias, then overlap with the row's meaning. Vietnamese diacritics are folded.",
@@ -562,7 +562,7 @@ export const COMMAND_REGISTRY = [
         ],
       },
       model: {
-        description: 'Print the loaded, validated component authority model: layers, components, decision kinds, doors with their slugs, and contracts. Read-only; the way Node code reads the model. Answers {"authority": "inactive"} where the project has no model.',
+        description: 'Print the loaded, validated component authority model: layers, components, doors with their slugs, and contracts. Read-only; the way Node code reads the model. Answers {"authority": "inactive"} where the project has no model.',
         parameters: {
           type: 'object',
           properties: {},
@@ -571,15 +571,13 @@ export const COMMAND_REGISTRY = [
         examples: ['fgos authority model --json'],
       },
       declare: {
-        description: "Add a row to the model of the project, or move the owner of a decision kind. The row is checked against the model schema, against every row already there (canonical names and aliases, parents, owners, providers, consumers, one provider per contract path) and against the files it names. A new component or decision kind needs --approved-by naming an answered owner question; --move needs --plan naming a plan whose Authority map names the survivor. The first declare in a project without a model creates it. Nothing is written when any check refuses.",
+        description: "Add a row to the model of the project, or update a component row. The row is checked against the model schema, against every row already there (canonical names and aliases, parents, owners, providers, consumers, one provider per contract path) and against the files it names. A new component needs --approved-by naming an answered owner question; a component row may carry decisions, where its decision narrative lives. The first declare in a project without a model creates it. Nothing is written when any check refuses.",
         parameters: {
           type: 'object',
           properties: {
-            kind: { type: "string", description: "Which row: component, decision-kind, door or contract.", enum: ["component", "decision-kind", "door", "contract"] },
+            kind: { type: "string", description: "Which row: component, door or contract.", enum: ["component", "door", "contract"] },
             row: { type: "string", description: "The row as JSON, or the path of a file holding it. A door row also carries slug, the name of its file." },
-            "approved-by": { type: "string", description: "The id of the answered owner question that approves a new component or decision kind." },
-            plan: { type: "string", description: "The plan directory whose plan.md Authority map names the survivor of a --move." },
-            move: { type: "boolean", description: "Move the owner of an existing decision kind: the row carries only id and the new owner." },
+            "approved-by": { type: "string", description: "The id of the answered owner question that approves a new component." },
             update: { type: "boolean", description: "Update an existing component row: the row carries its id and the fields to change; id and parent cannot change. Needs no --approved-by." },
           },
           required: ['kind', 'row'],
@@ -587,7 +585,6 @@ export const COMMAND_REGISTRY = [
         examples: [
           "fgos authority declare --kind component --row component.json --approved-by q-abc123",
           "fgos authority declare --kind component --update --row <file>",
-          "fgos authority declare --kind decision-kind --move --row '{\"id\":\"observe\",\"owner\":\"observe\"}' --plan plans/261121-2110-component-authority-doors",
         ],
       },
       render: {
