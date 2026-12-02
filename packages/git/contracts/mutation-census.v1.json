@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "9d4804a42e7f53552c29704dbb22f9f48d0a5662f518c10bd848f8a722668e25",
+  "payloadDigest": "53ef30ec087ac2c3da68bb2608eb6e733734956c8db2e91a43d227619f5be1e6",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1215,7 +1215,7 @@
     "packages/run-supervisor/rust/src/controller/mod.rs": "54ed3e523223d33396fe950f729b8dfe75ba98630fb0f9c60c0fb965d5676739",
     "packages/run-supervisor/rust/src/controller/proof.rs": "5f0c14241226da7aa63f3ae9029c504c1941511b934809908880d0faf89791b6",
     "packages/run-supervisor/rust/src/controller/runtime_dir.rs": "4b98623e29a97fc31c6f6889f4a26bec3be48de994fb614dcfb2d48c09d7413b",
-    "packages/run-supervisor/rust/src/controller/scope.rs": "62d68474082842affe38b00e8bc20c49a388fe6a4f62f8a81710b8bf60c689cb",
+    "packages/run-supervisor/rust/src/controller/scope.rs": "db0a0f0c1693b6bf2c39f4be62e1f9d640a9ba4e3ce95d2e1cfc70a67fe029a4",
     "packages/run-supervisor/rust/src/controller/sweep.rs": "0c4d8be6041e89191226b04db9a1d62256efc78ab25ca74eda114ec364e45c54",
     "packages/run-supervisor/rust/src/controller/trust_store.rs": "826ed9fdc33d366ee93727f82fface44b6a05b183a3a8efa7df20ade24abb9f9",
     "packages/run-supervisor/rust/src/envelope.rs": "f068c9cbf016d098bce8bb4460bfc40a9ba0cd80e418e62939da883fcd8f7b61",
@@ -1326,7 +1326,7 @@
     "packages/supervision/rust/src/sources.rs": "5c47128d89d2ef6fa5c1caae548629728baa71838e6b7db6951f3025864759f0",
     "packages/supervision/rust/src/supervisor.rs": "eeeefad89d8795550fe32c6e7711a939698d9619bf206aeccc48dd7f0ab008b4",
     "packages/supervision/rust/src/wake.rs": "7c67764959bfc4f3dd35060f5e70d03d48da1713baedda3d43cf392d4d9c2720",
-    "packages/supervision/rust/src/watcher.rs": "ade94794b1515ad4f40acd30d4f71b65f18aab75c68a23820f652634107ffbd5",
+    "packages/supervision/rust/src/watcher.rs": "80758af1d18e0c0862022dc584afcf2a6ad09401f25f05d3c7786b704815fb44",
     "packages/supervision/rust/tests/definitions.rs": "ba2413d05a98f33081de86984f535b4a8541cc26406829f1f41bcc13025290fc",
     "packages/supervision/rust/tests/discussion_source.rs": "1f198be4b562846985bc059d2ab1d053af7adbeceba41148d2f2ccadc72c9c73",
     "packages/supervision/rust/tests/keeper.rs": "231e55dddc2a287ee4d3b31c42293446a8aad16c5e807b1a4d91717a5e9c9ec5",
@@ -1335,7 +1335,7 @@
     "packages/supervision/rust/tests/queue.rs": "61f0b6d05d7093ef9a8faf3a85fdf07c824566a1a05b24612787c2c58401e6bd",
     "packages/supervision/rust/tests/sources.rs": "c307f8bad404f5aa4e0429ceeb055f8338b5109e4275cd3d7afe4f7f8c2704c8",
     "packages/supervision/rust/tests/wake.rs": "667881894bd0edd05e400daf048d218c5c43b01232e570628746bd736184672b",
-    "packages/supervision/rust/tests/watcher.rs": "8ce5a4a08505d42bbb4d3f139ac1104b35b314c1fdf3940592973902a407f5b4",
+    "packages/supervision/rust/tests/watcher.rs": "b35e5d826389cabfa985d60a3c7f8dc64c18ded4b5b4f0b10004af843d45441a",
     "packages/terminal-control/rust/src/core.rs": "17253b8e262098c960c117a120440644378b7f27315f23bc54eeb421fb50bd0b",
     "packages/terminal-control/rust/src/driver/herdr.rs": "73d5dd3a104929665fc1c6bd2f3267f30fab8f507d1ceb6b2dab87d4a85c8264",
     "packages/terminal-control/rust/src/driver/mod.rs": "72f4bbc3f4d1c55704fbe1e0cedd1d6ed1e526d5f06838c97ac32bbeab8c175c",
@@ -4131,7 +4131,7 @@
       "spawn": "Command::new",
       "binary": "systemctl",
       "class": "argv-runner",
-      "resolvedAt": "packages/run-supervisor/rust/src/controller/scope.rs:253"
+      "resolvedAt": "packages/run-supervisor/rust/src/controller/scope.rs:257"
     },
     {
       "path": "packages/process/rust/src/spawn.rs",
@@ -4178,6 +4178,13 @@
       "class": "configured-binary",
       "reason": "the supervisor: the hostBin the attempt envelope names (or the systemd-run scope command around it), built by build_supervisor_command and started through the mapped spawn door with the program of that Command",
       "retireWhen": "the scanner's Rust path follows Command::get_program of a Command built by a function into the argv of a mapped spawn request"
+    },
+    {
+      "path": "packages/run-supervisor/rust/src/controller/scope.rs",
+      "line": 1350,
+      "spawn": "Command::new",
+      "binary": "? systemd_run",
+      "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/src/gate.rs",

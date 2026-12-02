@@ -3,9 +3,9 @@ use fgos_supervision::{
     notify::{MailboxNotifier, Notifier, NotifyOutcome},
     queue::{QueueError, Raised, RaisedEvent},
     watcher::{
-        event_id, tick, Action, Clock, Definitions, EventSink, Fetch, Mode, Outcome, Portfolio,
-        Ports, QuestionsView, ReviewSettlement, Row, Settings, Span, State, StopOutcome, Telemetry,
-        TickLock, TickState, Wake, WakeOutcome,
+        event_id, tick, Action, Clock, DeadHeadSocket, Definitions, EventSink, Fetch, Mode,
+        Outcome, Portfolio, Ports, QuestionsView, ReviewSettlement, Row, Settings, Span, State,
+        StopOutcome, Telemetry, TickLock, TickState, Wake, WakeOutcome,
     },
 };
 use std::{any::Any, cell::RefCell, collections::BTreeMap};
@@ -47,6 +47,8 @@ struct World {
     review_failed: RefCell<bool>,
     /// How many `done` calls fail before one succeeds.
     review_done_failures: RefCell<u32>,
+    /// The live heads whose request socket the fake kernel table does not hold.
+    dead_sockets: RefCell<Vec<DeadHeadSocket>>,
 }
 
 /// The in-flight bound the fake review port reports, in seconds.
@@ -110,6 +112,9 @@ impl Definitions for World {
             return Err("runner failed".into());
         }
         Ok(self.rows.borrow().clone())
+    }
+    fn dead_head_sockets(&self) -> Result<Vec<DeadHeadSocket>, String> {
+        Ok(self.dead_sockets.borrow().clone())
     }
 }
 impl Wake for World {
@@ -259,6 +264,36 @@ fn run(
 
 fn at(w: &World, now: i64) {
     *w.now.borrow_mut() = now;
+}
+
+#[test]
+fn a_live_head_whose_socket_is_unbound_raises_one_head_socket_dead_event_per_episode() {
+    let w = World::default();
+    at(&w, 1000);
+    w.dead_sockets.borrow_mut().push(DeadHeadSocket {
+        head: "head:lead-x".into(),
+        socket: "/run/x.sock".into(),
+        since: "2026-12-02T10:00:00Z".into(),
+    });
+    let s = settings(Action::None);
+    let first = run(&w, None, &s);
+    assert_eq!(first.raised, 1);
+    {
+        let raised = w.raised.borrow();
+        let event = raised.values().next().unwrap();
+        assert_eq!(event.kind, "head-socket-dead");
+        assert_eq!(event.subject, "head:lead-x");
+    }
+    at(&w, 1700);
+    let second = run(&w, None, &s);
+    assert_eq!((second.raised, second.duplicate), (0, 1));
+    assert_eq!(w.raised.borrow().len(), 1);
+
+    // A new episode (the head lost its socket again after a restart) is a new event.
+    w.dead_sockets.borrow_mut()[0].since = "2026-12-02T11:00:00Z".into();
+    at(&w, 2400);
+    assert_eq!(run(&w, None, &s).raised, 1);
+    assert_eq!(w.raised.borrow().len(), 2);
 }
 
 #[test]
