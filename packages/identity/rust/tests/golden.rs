@@ -121,6 +121,7 @@ fn contract_names_the_same_env_order_and_limits() {
     );
 }
 
+#[cfg(feature = "provider")]
 #[test]
 fn contract_outcome_version_is_the_one_the_provider_declares() {
     let contract: Value = serde_json::from_str(CONTRACT).unwrap();

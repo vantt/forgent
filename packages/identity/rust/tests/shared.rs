@@ -593,3 +593,20 @@ fn an_entry_that_names_no_project_is_not_counted_as_another_projects() {
     assert_eq!(judged.foreign_entries, 0);
     assert!(judged.foreign_project_ids.is_empty());
 }
+
+#[test]
+fn dropping_the_cache_removes_only_that_file_refuses_an_empty_fgos_dir_and_tolerates_an_absent_cache(
+) {
+    let fgos = machine("drop-host");
+    let cache = fgos.join("cache").join("identity-directory.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(&cache, "x").unwrap();
+    fs::write(fgos.join("cache").join("other.json"), "x").unwrap();
+    fgos_identity::shared::drop_cache(&fgos).unwrap();
+    assert!(!cache.exists());
+    assert!(fgos.join("cache").join("other.json").exists());
+    fgos_identity::shared::drop_cache(&fgos).expect("an absent cache is fine");
+    let refusal = fgos_identity::shared::drop_cache(Path::new("")).unwrap_err();
+    assert_eq!(refusal.reason, "empty-fgos-dir");
+    let _ = fs::remove_dir_all(fgos);
+}

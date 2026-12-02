@@ -59,7 +59,6 @@ pub use provider::{
     IDENTITY_READ_DESCRIPTOR, IDENTITY_READ_OPERATION_ID, IDENTITY_WRITE_DESCRIPTOR,
     IDENTITY_WRITE_OPERATION_ID,
 };
-#[cfg(feature = "provider")]
 #[cfg(feature = "directory")]
 pub use refusal::{Candidate, Liveness, Refusal};
 pub use resolve::{
