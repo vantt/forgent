@@ -8,7 +8,7 @@ mod common;
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -191,15 +191,31 @@ fn control_without_the_gc_switch_leaks_the_lock_to_background_gc() {
         fgos_holder_lock::port::lock_description(&shared, Mode::Ex, Wait::Try).unwrap(),
         fgos_holder_lock::port::DescriptionLock::Locked
     ));
-    let mut cmd = Command::new("git");
-    cmd.arg("-C")
-        .arg(&repo)
-        .args(["commit", "-q", "--allow-empty", "-m", "control"])
-        .envs(git_env());
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = fgos_process::control::spawn_with_fds(cmd, &[(FdSlot(3), &shared)]).unwrap();
+    let request = fgos_process::mapped::MappedSpawn {
+        argv: vec![
+            "git".into(),
+            "-C".into(),
+            repo.as_os_str().to_os_string(),
+            "commit".into(),
+            "-q".into(),
+            "--allow-empty".into(),
+            "-m".into(),
+            "control".into(),
+        ],
+        env: git_env()
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect(),
+        clear_env: false,
+        cwd: None,
+        lead: fgos_process::mapped::MappedLead::Caller,
+        stdio: [
+            fgos_process::mapped::MappedStdio::Null,
+            fgos_process::mapped::MappedStdio::Null,
+            fgos_process::mapped::MappedStdio::Null,
+        ],
+    };
+    let mut child = fgos_process::mapped::spawn_mapped(&request, &[(FdSlot(3), &shared)]).unwrap();
     child.wait().unwrap();
     drop(shared);
     let leaked = probe(&res).unwrap();

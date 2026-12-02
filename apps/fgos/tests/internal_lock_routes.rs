@@ -74,10 +74,37 @@ fn base(args: &[&str]) -> Command {
     cmd
 }
 
+/// Run a route with `fd3` mapped at slot 3 and `FGOS_LOCK_FD` cleared or set.
+fn route_fd_with_env(args: &[&str], lock_env: Option<&str>, fd3: &File) -> Output {
+    let mut argv: Vec<std::ffi::OsString> = vec![fgos().into_os_string(), "internal".into()];
+    argv.extend(args.iter().map(std::ffi::OsString::from));
+    let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os()
+        .filter(|(k, _)| k != "FGOS_LOCK_FD")
+        .collect();
+    if let Some(val) = lock_env {
+        env.push(("FGOS_LOCK_FD".into(), val.into()));
+    }
+    let request = fgos_process::mapped::MappedSpawn {
+        argv,
+        env,
+        clear_env: true,
+        cwd: None,
+        lead: fgos_process::mapped::MappedLead::Caller,
+        stdio: [
+            fgos_process::mapped::MappedStdio::Null,
+            fgos_process::mapped::MappedStdio::Piped,
+            fgos_process::mapped::MappedStdio::Piped,
+        ],
+    };
+    fgos_process::mapped::spawn_mapped(&request, &[(FdSlot(3), fd3)])
+        .unwrap()
+        .wait_with_output()
+        .unwrap()
+}
+
 /// Run a route with `fd3` mapped at slot 3.
 fn route_fd(args: &[&str], fd3: &File) -> Output {
-    let child = fgos_process::control::spawn_with_fds(base(args), &[(FdSlot(3), fd3)]).unwrap();
-    child.wait_with_output().unwrap()
+    route_fd_with_env(args, None, fd3)
 }
 
 fn route(args: &[&str]) -> Output {
@@ -231,12 +258,11 @@ fn borrowed_check_accepts_the_borrowed_description_and_refuses_a_sibling() {
     );
     // A sibling with the same env that opened the file itself.
     let sibling = open_rw(&res.path);
-    let mut cmd = base(&["lock-fd", "--protocol", "2", "--borrowed-check", &lock]);
-    cmd.env("FGOS_LOCK_FD", "main:3");
-    let out = fgos_process::control::spawn_with_fds(cmd, &[(FdSlot(3), &sibling)])
-        .unwrap()
-        .wait_with_output()
-        .unwrap();
+    let out = route_fd_with_env(
+        &["lock-fd", "--protocol", "2", "--borrowed-check", &lock],
+        Some("main:3"),
+        &sibling,
+    );
     assert_eq!(out.status.code(), Some(10));
     let v = json_line(&out);
     assert_eq!(
@@ -251,12 +277,11 @@ fn borrowed_check_accepts_the_borrowed_description_and_refuses_a_sibling() {
     assert_eq!(json_line(&out)["reason"], "fd-missing");
     // Another file at the slot.
     let stranger = open_rw(&dir.join("other.lock"));
-    let mut cmd = base(&["lock-fd", "--protocol", "2", "--borrowed-check", &lock]);
-    cmd.env("FGOS_LOCK_FD", "main:3");
-    let out = fgos_process::control::spawn_with_fds(cmd, &[(FdSlot(3), &stranger)])
-        .unwrap()
-        .wait_with_output()
-        .unwrap();
+    let out = route_fd_with_env(
+        &["lock-fd", "--protocol", "2", "--borrowed-check", &lock],
+        Some("main:3"),
+        &stranger,
+    );
     assert_eq!(json_line(&out)["reason"], "inode-mismatch");
     assert!(matches!(release(owner), Release::Released { .. }));
     let _ = fs::remove_dir_all(&dir);

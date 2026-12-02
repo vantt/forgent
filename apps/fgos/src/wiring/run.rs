@@ -17,6 +17,7 @@ use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+#[cfg(not(unix))]
 use std::process::{Child, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -111,9 +112,14 @@ pub fn project_run_request(args: &[OsString]) -> RunCall {
 // ---- the admission peer -------------------------------------------------------------------------------------
 
 /// A started peer: the channel to it and the process, which ends once the channel is closed.
+#[cfg(unix)]
+type PeerChild = fgos_process::mapped::MappedChild;
+#[cfg(not(unix))]
+type PeerChild = Child;
+
 struct StartedPeer {
     port: Option<PeerAdmission>,
-    child: Child,
+    child: PeerChild,
 }
 
 impl Drop for StartedPeer {
@@ -154,25 +160,64 @@ impl LazyPeer {
         if let Some(root) = &self.repo_root {
             command.arg("--repo-root").arg(root);
         }
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        // Its own process group: a Ctrl-C at the terminal cancels the run, and the run still settles through the
-        // peer; the peer ends when the run closes its channel.
         #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        let mut child = fgos_process::control::spawn_with_fds(command, &[])
-            .map_err(|e| refused(e.to_string()))?;
-        match PeerChannel::over_child(&mut child, DEFAULT_DEADLINE) {
-            Some(channel) => Ok(StartedPeer {
-                port: Some(PeerAdmission::new(channel)),
+        let mut child = {
+            use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
+            let mut argv: Vec<OsString> = vec![command.get_program().to_os_string()];
+            argv.extend(command.get_args().map(|a| a.to_os_string()));
+            let mut env: Vec<(OsString, OsString)> = Vec::new();
+            let mut clear_env = false;
+            for (k, v) in command.get_envs() {
+                if let Some(v) = v {
+                    env.push((k.to_os_string(), v.to_os_string()));
+                } else {
+                    clear_env = true;
+                }
+            }
+            if clear_env {
+                let removed: Vec<&std::ffi::OsStr> = command
+                    .get_envs()
+                    .filter_map(|(k, v)| v.is_none().then_some(k))
+                    .collect();
+                let mut merged: Vec<(OsString, OsString)> = std::env::vars_os()
+                    .filter(|(k, _)| {
+                        !removed.iter().any(|r| r == &k.as_os_str())
+                            && !env.iter().any(|(ek, _)| ek == k)
+                    })
+                    .collect();
+                merged.extend(env);
+                env = merged;
+            }
+            let request = MappedSpawn {
+                argv,
+                env,
+                clear_env,
+                cwd: command.get_current_dir().map(Path::to_path_buf),
+                // Its own process group: a Ctrl-C at the terminal cancels the run, and the run still settles through
+                // the peer; the peer ends when the run closes its channel.
+                lead: MappedLead::Group,
+                stdio: [MappedStdio::Piped, MappedStdio::Piped, MappedStdio::Inherit],
+            };
+            spawn_mapped(&request, &[]).map_err(|e| refused(e.to_string()))?
+        };
+        #[cfg(not(unix))]
+        let mut child = {
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit());
+            command.spawn().map_err(|e| refused(e.to_string()))?
+        };
+        match (child.stdout.take(), child.stdin.take()) {
+            (Some(out), Some(input)) => Ok(StartedPeer {
+                port: Some(PeerAdmission::new(PeerChannel::with_deadline(
+                    std::io::BufReader::new(out),
+                    input,
+                    DEFAULT_DEADLINE,
+                ))),
                 child,
             }),
-            None => {
+            _ => {
                 let _ = child.kill();
                 let _ = child.wait();
                 Err(refused("its pipes were not captured".into()))

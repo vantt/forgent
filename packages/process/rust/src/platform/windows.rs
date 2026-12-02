@@ -5,10 +5,8 @@
 //! its own handle (command line, working directory, user).
 
 use std::ffi::c_void;
-use std::fs::File;
 use std::io;
 use std::path::PathBuf;
-use std::process::{Child, Command};
 use std::time::Duration;
 
 use super::ProcessPlatform;
@@ -17,7 +15,7 @@ use crate::facts::{
     split_command_line, Holders, Observed, PidNs, ProcTuple, ProcView, Scan, ScanFilter, StartTime,
     UnreadableCause,
 };
-use crate::{FdSlot, ProcId};
+use crate::ProcId;
 
 type Handle = *mut c_void;
 type Bool = i32;
@@ -694,10 +692,6 @@ impl ProcessPlatform for Windows {
         self.view_with(pid, name, filter, &self.host())
     }
 
-    fn spawn_with_fds(&self, _cmd: Command, _fd_map: &[(FdSlot, &File)]) -> io::Result<Child> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "descriptor slots are not a Windows notion; the holder-lock driver for Windows hands handles over itself"))
-    }
-
     fn signal_by_identity(&self, tuple: &ProcTuple, sig: Signal) -> SignalOutcome {
         if sig != Signal::Kill {
             return SignalOutcome::Unsupported;
@@ -741,6 +735,8 @@ impl ProcessPlatform for Windows {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
 
     fn me() -> ProcTuple {

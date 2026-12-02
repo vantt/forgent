@@ -307,23 +307,6 @@ fn live_record(pid: u32, start_time: String) -> Value {
     .to_json()
 }
 
-/// The tuple a record names, by the judge's own rules for the fields it lacks.
-fn tuple_of(record: &Record) -> Option<ProcTuple> {
-    let observer = facts::observer();
-    let pid_ns = match &record.pid_ns {
-        Some(namespace) => namespace.clone(),
-        None if observer.in_init_pid_ns => observer.pid_ns.clone(),
-        None => return None,
-    };
-    Some(ProcTuple {
-        host: record.host.clone().unwrap_or(observer.host),
-        boot_id: record.boot_id.clone(),
-        pid_ns,
-        pid: record.pid?,
-        start_time: record.start_time.clone()?,
-    })
-}
-
 /// What a signal to the recorded gateway came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sent {
@@ -336,7 +319,7 @@ enum Sent {
 
 /// Sends `signal` to the recorded gateway only while it is still that process.
 fn signal_gateway(entry: &Value, signal: Signal) -> Result<Sent, GatewayRefusal> {
-    let outcome = match tuple_of(&record_of(entry)) {
+    let outcome = match fgos_process::control::tuple_of(&record_of(entry)) {
         Some(tuple) => signal_by_identity(&tuple, signal),
         None => SignalOutcome::IdentityUnknown,
     };

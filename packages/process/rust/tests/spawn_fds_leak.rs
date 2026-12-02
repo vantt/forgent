@@ -7,10 +7,11 @@ use std::fs::{self, File};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use fgos_process::control::{self, spawn_with_fds};
+use fgos_process::control;
+use fgos_process::mapped::{spawn_mapped, MappedChild, MappedLead, MappedSpawn, MappedStdio};
 use fgos_process::FdSlot;
 
 const ROLE: &str = "FGOS_PROCESS_TEST_ROLE";
@@ -52,7 +53,7 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-fn wait_for(path: &Path, child: &mut Child) -> String {
+fn wait_for(path: &Path, child: &mut MappedChild) -> String {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !path.exists() {
         if let Some(status) = child.try_wait().expect("try_wait") {
@@ -77,13 +78,37 @@ fn open_inodes(pid: u32) -> Vec<(String, u64)> {
         .collect()
 }
 
-fn self_exec() -> Command {
-    let mut cmd = Command::new(std::env::current_exe().expect("test binary"));
-    cmd.args(["--exact", "child_entry", "--nocapture", "--test-threads=1"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit());
-    cmd
+fn self_exec(out: &Path) -> MappedSpawn<'static> {
+    MappedSpawn {
+        argv: vec![
+            std::env::current_exe()
+                .expect("test binary")
+                .into_os_string(),
+            "--exact".into(),
+            "child_entry".into(),
+            "--nocapture".into(),
+            "--test-threads=1".into(),
+        ],
+        env: vec![
+            (ROLE.into(), "fd-receiver".into()),
+            (OUT_FILE.into(), out.as_os_str().to_os_string()),
+        ],
+        clear_env: false,
+        cwd: None,
+        lead: MappedLead::Caller,
+        stdio: [MappedStdio::Null, MappedStdio::Null, MappedStdio::Inherit],
+    }
+}
+
+fn sleep_request() -> MappedSpawn<'static> {
+    MappedSpawn {
+        argv: vec!["sleep".into(), "300".into()],
+        env: Vec::new(),
+        clear_env: false,
+        cwd: None,
+        lead: MappedLead::Caller,
+        stdio: [MappedStdio::Null, MappedStdio::Null, MappedStdio::Null],
+    }
 }
 
 fn kill(pid: u32) {
@@ -101,9 +126,8 @@ fn a_mapped_file_reaches_the_child_at_its_slot_and_never_the_grandchild() {
     let ino = file.metadata().unwrap().ino();
     let out = dir.join("grandchild-pid");
 
-    let mut cmd = self_exec();
-    cmd.env(ROLE, "fd-receiver").env(OUT_FILE, &out);
-    let mut child = spawn_with_fds(cmd, &[(FdSlot(3), &file)]).expect("spawn with slot 3");
+    let mut child =
+        spawn_mapped(&self_exec(&out), &[(FdSlot(3), &file)]).expect("spawn with slot 3");
     let grandchild: u32 = wait_for(&out, &mut child)
         .trim()
         .parse()
@@ -140,9 +164,7 @@ fn an_empty_map_closes_an_inherited_descriptor_that_lacks_close_on_exec() {
         0
     );
 
-    let mut cmd = Command::new("sleep");
-    cmd.arg("300").stdin(Stdio::null()).stdout(Stdio::null());
-    let mut child = spawn_with_fds(cmd, &[]).expect("spawn with empty map");
+    let mut child = spawn_mapped(&sleep_request(), &[]).expect("spawn with empty map");
     std::thread::sleep(Duration::from_millis(50));
     let child_fds = open_inodes(child.id());
     assert!(
@@ -163,19 +185,16 @@ fn an_empty_map_closes_an_inherited_descriptor_that_lacks_close_on_exec() {
 
 #[test]
 fn a_program_that_cannot_be_executed_is_an_error_not_a_dead_child() {
-    // `Command` reports an exec failure through a close-on-exec pipe of its
-    // own; closing it along with the leaked descriptors would turn this
-    // into a child that aborted after the fork, with a success from spawn.
     let dir = temp_dir("fds-noexec");
     let file = File::create(dir.join("lock")).expect("create");
-    let mut cmd = Command::new(dir.join("no-such-program"));
-    cmd.stdin(Stdio::null()).stdout(Stdio::null());
-    let err =
-        spawn_with_fds(cmd, &[(FdSlot(3), &file)]).expect_err("a missing program is a spawn error");
+    let missing = MappedSpawn {
+        argv: vec![dir.join("no-such-program").into_os_string()],
+        ..sleep_request()
+    };
+    let err = spawn_mapped(&missing, &[(FdSlot(3), &file)])
+        .expect_err("a missing program is a spawn error");
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
-    let mut cmd = Command::new(dir.join("no-such-program"));
-    cmd.stdin(Stdio::null()).stdout(Stdio::null());
-    let err = spawn_with_fds(cmd, &[])
+    let err = spawn_mapped(&missing, &[])
         .expect_err("a missing program is a spawn error with an empty map too");
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
     fs::remove_dir_all(&dir).ok();
@@ -184,14 +203,14 @@ fn a_program_that_cannot_be_executed_is_an_error_not_a_dead_child() {
 #[test]
 fn a_slot_below_three_or_a_duplicate_slot_is_refused() {
     let file = File::open("/proc/self/stat").unwrap();
-    let mut cmd = Command::new("sleep");
-    cmd.arg("1");
-    let err = spawn_with_fds(cmd, &[(FdSlot(2), &file)]).expect_err("slot 2 is stdio");
+    let short = MappedSpawn {
+        argv: vec!["sleep".into(), "1".into()],
+        ..sleep_request()
+    };
+    let err = spawn_mapped(&short, &[(FdSlot(2), &file)]).expect_err("slot 2 is stdio");
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
-    let mut cmd = Command::new("sleep");
-    cmd.arg("1");
     let err =
-        spawn_with_fds(cmd, &[(FdSlot(4), &file), (FdSlot(4), &file)]).expect_err("slot 4 twice");
+        spawn_mapped(&short, &[(FdSlot(4), &file), (FdSlot(4), &file)]).expect_err("slot 4 twice");
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
 }
 
@@ -206,9 +225,7 @@ fn a_file_can_be_mapped_to_two_slots_and_sources_are_never_clobbered() {
     let (slot_a, slot_b) = (FdSlot(b.as_raw_fd() as u32), FdSlot(a.as_raw_fd() as u32));
     assert!(slot_a.0 >= 3 && slot_b.0 >= 3 && slot_a != slot_b);
 
-    let mut cmd = Command::new("sleep");
-    cmd.arg("300").stdin(Stdio::null()).stdout(Stdio::null());
-    let mut child = spawn_with_fds(cmd, &[(slot_a, &a), (slot_b, &b)]).expect("spawn");
+    let mut child = spawn_mapped(&sleep_request(), &[(slot_a, &a), (slot_b, &b)]).expect("spawn");
     std::thread::sleep(Duration::from_millis(50));
     let fds = open_inodes(child.id());
     assert!(

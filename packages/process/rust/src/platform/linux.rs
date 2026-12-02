@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -314,10 +313,6 @@ impl ProcessPlatform for Linux {
         self.scan_pids(&[pid], filter).into_iter().next()
     }
 
-    fn spawn_with_fds(&self, cmd: Command, fd_map: &[(FdSlot, &File)]) -> io::Result<Child> {
-        control::unix_spawn_with_fds(cmd, fd_map)
-    }
-
     fn signal_by_identity(&self, tuple: &ProcTuple, sig: Signal) -> SignalOutcome {
         let observer = self.observer();
         if let Some(outcome) = control::out_of_scope(tuple, &observer) {
@@ -500,6 +495,18 @@ fn fdinfo_locks(info: &str) -> impl Iterator<Item = LockEntry> + '_ {
 
 /// This process as named by this proc mount. Reject a mount from an ancestor
 /// PID namespace: its numbers cannot safely be passed to pidfd/kcmp syscalls.
+/// Descriptors at or above `above` that are open in this process, read in the
+/// parent so a spawned child never allocates. Used when `close_range` cannot
+/// mark the range close-on-exec (kernels before 5.11).
+pub(crate) fn open_fds_from(above: libc::c_int) -> Vec<libc::c_int> {
+    let Ok(dir) = fs::read_dir("/proc/self/fd") else {
+        return Vec::new();
+    };
+    dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<libc::c_int>().ok())
+        .filter(|fd| *fd >= above)
+        .collect()
+}
+
 pub fn proc_self_pid() -> io::Result<ProcId> {
     let pid = fs::read_link("/proc/self")?
         .to_string_lossy()
@@ -797,6 +804,8 @@ fn split_nul(bytes: &[u8]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::process::{Child, Command};
+
     use super::*;
 
     #[test]

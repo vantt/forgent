@@ -417,6 +417,43 @@ fn wait_for_exit(#[cfg(unix)] exit_fd: Option<&std::os::fd::OwnedFd>, left: Dura
     std::thread::sleep(left.min(Duration::from_millis(1)));
 }
 
+/// Start `cmd` (null stdin, piped stdout and stderr) holding no descriptor of ours but those three.
+#[cfg(unix)]
+fn start(cmd: &Command) -> std::io::Result<fgos_process::mapped::MappedChild> {
+    use fgos_process::mapped::{MappedLead, MappedSpawn, MappedStdio};
+    let mut argv: Vec<std::ffi::OsString> = vec![cmd.get_program().to_owned()];
+    argv.extend(cmd.get_args().map(ToOwned::to_owned));
+    let request = MappedSpawn {
+        argv,
+        env: cmd
+            .get_envs()
+            .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+            .collect(),
+        clear_env: false,
+        cwd: None,
+        lead: MappedLead::Caller,
+        stdio: [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Piped],
+    };
+    fgos_process::mapped::spawn_mapped(&request, &[])
+}
+
+#[cfg(not(unix))]
+fn start(cmd: &Command) -> std::io::Result<std::process::Child> {
+    let mut plain = Command::new(cmd.get_program());
+    plain
+        .args(cmd.get_args())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (name, value) in cmd.get_envs() {
+        match value {
+            Some(value) => plain.env(name, value),
+            None => plain.env_remove(name),
+        };
+    }
+    plain.spawn()
+}
+
 fn exec(config: &HerdrConfig, args: &[&str], timeout: Duration) -> DriverResult<Output> {
     let mut cmd = Command::new(config.bin());
     cmd.args(args)
@@ -431,14 +468,13 @@ fn exec(config: &HerdrConfig, args: &[&str], timeout: Duration) -> DriverResult<
     }
     cmd.envs(config.env.iter().map(|(k, v)| (k, v)));
     let label = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
-    let mut child =
-        fgos_process::control::spawn_with_fds(cmd, &[]).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => unsupported(
-                "herdr",
-                format!("herdr binary \"{}\" not found", config.bin()),
-            ),
-            _ => unknown(format!("herdr {label} could not start: {e}")),
-        })?;
+    let mut child = start(&cmd).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => unsupported(
+            "herdr",
+            format!("herdr binary \"{}\" not found", config.bin()),
+        ),
+        _ => unknown(format!("herdr {label} could not start: {e}")),
+    })?;
     let out = child.stdout.take().map(drain);
     let err = child.stderr.take().map(drain);
     let deadline = Instant::now() + timeout;

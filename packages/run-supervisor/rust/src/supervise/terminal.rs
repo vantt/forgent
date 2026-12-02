@@ -535,17 +535,6 @@ fn foreground_facts(gate: u32) -> String {
     )
 }
 
-/// The process a `{host, bootId, pidNs, pid, startTime}` record names.
-fn tuple_of(record: &Value) -> Option<ProcTuple> {
-    Some(ProcTuple {
-        host: record["host"].as_str()?.to_string(),
-        boot_id: record["bootId"].as_str().map(String::from),
-        pid_ns: record["pidNs"].as_str()?.to_string(),
-        pid: ProcId(record["pid"].as_u64()? as u32),
-        start_time: record["startTime"].as_str()?.to_string(),
-    })
-}
-
 fn domain_of(kind: &str, gate: ProcTuple) -> Result<Domain, String> {
     match kind {
         "linux-gate" => Ok(Domain::LinuxGate(gate)),
@@ -950,9 +939,13 @@ pub(super) fn run(
         let _ = domain_kill_all(&sup.domain);
     }
     // A process group does not hold the agent (it leads a group of its own): end it by identity.
-    if let (Domain::LinuxPgroup(_), Some(agent)) =
-        (&sup.domain, sup.link.agent.as_ref().and_then(tuple_of))
-    {
+    if let (Domain::LinuxPgroup(_), Some(agent)) = (
+        &sup.domain,
+        sup.link
+            .agent
+            .as_ref()
+            .and_then(|v| fgos_process::control::tuple_of(&facts::Record::from_json(v))),
+    ) {
         let _ =
             fgos_process::control::signal_by_identity(&agent, fgos_process::control::Signal::Kill);
     }

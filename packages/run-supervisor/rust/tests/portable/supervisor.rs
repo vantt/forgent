@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,12 @@ use super::{agent_exe, boot_id, driver_name, example};
 
 #[allow(unused_imports)] // each test binary uses a subset of the shared helpers
 pub use super::wait::wait_until;
+
+/// The handle of a started supervisor: a mapped child where descriptors are mapped, a plain child elsewhere.
+#[cfg(unix)]
+pub type SupervisorChild = fgos_process::mapped::MappedChild;
+#[cfg(not(unix))]
+pub type SupervisorChild = std::process::Child;
 
 pub fn internal_harness() -> PathBuf {
     example("internal_harness")
@@ -202,46 +208,55 @@ impl Run {
 
     /// Start the supervisor. Unix: the lock description at slot 3, then the
     /// controller lets go of its copy. Windows: the supervisor takes the lock itself.
-    pub fn start(&mut self) -> Child {
+    pub fn start(&mut self) -> SupervisorChild {
         let log = fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(self.dir.join("supervisor.log"))
             .unwrap();
-        let mut cmd = Command::new(internal_harness());
-        cmd.args(["internal", "supervise", "--protocol", "1", "--envelope"])
-            .arg(&self.envelope)
-            .env_clear()
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::from(log));
         #[cfg(unix)]
         {
-            use std::os::unix::process::CommandExt;
-
-            use fgos_process::control::spawn_with_fds;
+            use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
             use fgos_process::FdSlot;
-            // SAFETY: setsid is async-signal-safe; the supervisor leads its own session like a detached one.
-            unsafe {
-                cmd.pre_exec(|| {
-                    if libc::setsid() < 0 {
-                        Err(std::io::Error::last_os_error())
-                    } else {
-                        Ok(())
-                    }
-                });
-            }
+            // The supervisor leads its own session like a detached one.
+            let request = MappedSpawn {
+                argv: vec![
+                    internal_harness().into_os_string(),
+                    "internal".into(),
+                    "supervise".into(),
+                    "--protocol".into(),
+                    "1".into(),
+                    "--envelope".into(),
+                    self.envelope.clone().into_os_string(),
+                ],
+                env: Vec::new(),
+                clear_env: true,
+                cwd: None,
+                lead: MappedLead::Session,
+                stdio: [
+                    MappedStdio::Null,
+                    MappedStdio::Piped,
+                    MappedStdio::File(&log),
+                ],
+            };
             let mut map = vec![(FdSlot(3), self.lock.as_ref().unwrap())];
             if let Some(lease) = &self.lease {
                 map.push((FdSlot(4), lease));
             }
-            let child = spawn_with_fds(cmd, &map).expect("supervisor starts");
+            let child = spawn_mapped(&request, &map).expect("supervisor starts");
             self.lock = None;
             self.lease = None;
             child
         }
         #[cfg(windows)]
         {
+            let mut cmd = Command::new(internal_harness());
+            cmd.args(["internal", "supervise", "--protocol", "1", "--envelope"])
+                .arg(&self.envelope)
+                .env_clear()
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::from(log));
             if let Ok(root) = std::env::var("SystemRoot") {
                 cmd.env("SystemRoot", root);
             }
@@ -299,7 +314,7 @@ impl Run {
 }
 
 /// Wait for the supervisor to exit; its stdout JSON line and exit code.
-pub fn finish(mut child: Child, limit: Duration) -> (i32, Value) {
+pub fn finish(mut child: SupervisorChild, limit: Duration) -> (i32, Value) {
     let start = Instant::now();
     loop {
         if child.try_wait().unwrap().is_some() {

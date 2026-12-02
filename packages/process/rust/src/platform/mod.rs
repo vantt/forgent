@@ -1,16 +1,12 @@
 //! The OS-neutral port every fact and control call goes through, and the
 //! driver for the platform this binary runs on.
 
-use std::fs::File;
-use std::io;
-use std::process::{Child, Command};
-
 use crate::control::{Signal, SignalOutcome};
 use crate::facts::{
     CreationMark, Holders, Observed, Observer, PidNs, ProcTuple, ProcView, Relation, Scan,
     ScanFilter, StartTime,
 };
-use crate::{FdSlot, ProcId};
+use crate::ProcId;
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -83,8 +79,6 @@ pub trait ProcessPlatform: Send + Sync {
     fn view_of(&self, _pid: ProcId, _filter: &ScanFilter) -> Option<ProcView> {
         None
     }
-    /// Spawn with an explicit descriptor map; see [`crate::control::spawn_with_fds`].
-    fn spawn_with_fds(&self, cmd: Command, fd_map: &[(FdSlot, &File)]) -> io::Result<Child>;
     /// Signal by identity; see [`crate::control::signal_by_identity`].
     fn signal_by_identity(&self, tuple: &ProcTuple, sig: Signal) -> SignalOutcome;
 

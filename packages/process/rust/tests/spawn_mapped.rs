@@ -10,7 +10,10 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
-use fgos_process::mapped::{spawn_detached, spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
+use fgos_process::mapped::{
+    spawn_detached, spawn_mapped, spawn_mapped_with, MappedControl, MappedLead, MappedSpawn,
+    MappedStdio,
+};
 use fgos_process::FdSlot;
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -323,4 +326,25 @@ fn a_detached_child_gets_the_callers_environment_without_the_named_variables() {
     };
     assert_eq!(text, "drop=unset keep=kept set=yes\n");
     fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn wait_with_output_drains_both_pipes_and_die_with_parent_arms_pdeathsig() {
+    let mut req = request("echo out-line; echo err-line >&2; grep '^SigIgn:' /proc/self/status");
+    req.stdio = [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Piped];
+    let output = spawn_mapped_with(
+        &req,
+        &[],
+        MappedControl {
+            die_with_parent: true,
+            foreground_tty: false,
+        },
+    )
+    .expect("spawn")
+    .wait_with_output()
+    .expect("wait_with_output");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("out-line\n"), "{stdout}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "err-line\n");
 }

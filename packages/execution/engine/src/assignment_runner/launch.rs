@@ -273,7 +273,7 @@ pub fn await_settled(
     run_dir: &Path,
     run_id: &str,
     bound: Binding,
-    child: &mut Child,
+    child: &mut fgos_run_supervisor::controller::launch::SupervisorChild,
     input: AwaitInput<'_>,
 ) -> Result<InterpretedRunResult, RunnerConfigError> {
     if bound != Binding::Bound {
