@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { ROTATION_REASONS, checkStopFacts, markSuccessorAnswered, requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
+import { ROTATION_REASONS, checkStopFacts, markSuccessorAnswered, paneShowsDeadLogin, requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
 import { lineageDirOf, readHeadPlacement, writeHeadPlacement } from '../../src/session-host/head-start.mjs';
 import { taskOfHead } from '../../src/session-host/head-plan.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
@@ -56,6 +56,7 @@ function fakes(root, { onSleep = () => {}, holder = { live: true, session: 'old-
       return { role: 'head:planner-x', gen: request.gen, key: NEW.key, placement: NEW, runDir: '/run/new', cli: null, persona: 'planner' };
     },
     closed: () => true,
+    loggedOut: () => false,
     restoreRole: (ask) => { calls.restore.push(ask); },
     config: () => ({ keep: 10, answerWaitMs: 5000 }),
     clock: { now: () => now, sleep: async (ms) => { now += ms; sleeps += 1; await onSleep(sleeps); } },
@@ -125,6 +126,28 @@ test('the old session is ended only after the successor answered and Identity na
   assert.match(handoffText, /backlog rows/, 'a rotation hands the question over in the handoff');
   assert.match(rotationIdOf(handoffText) ?? '', /^[a-f0-9]{16}$/, 'the handoff carries the id the successor must echo');
   assert.equal(calls.released, 1, 'the lineage lock is given back');
+});
+
+test('a head whose login expired is stopped first and never waited on for a final turn', async (t) => {
+  const { root, dir } = project(t);
+  let moved = false;
+  const { calls, ports, request } = fakes(root, {
+    holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+    onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+  });
+  ports.loggedOut = () => true;
+  // A manual rotation would wait for the old head's turn to end; a logged-out head never ends it.
+  ports.lastMessage = () => { throw new Error('the logged-out head must not be read for a final turn'); };
+  const result = await rotateHeadSession({ ...request, reason: 'manual' }, ports);
+  assert.equal(result.rotated, true);
+  assert.deepEqual(calls.order.slice(0, 2), ['end /run/old', 'place'], 'the logged-out head is stopped before its successor starts');
+  const events = fs.readFileSync(path.join(dir, 'incidents.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).event);
+  assert.ok(events.includes('old-logged-out'));
+});
+
+test('a pane that cannot be read is not logged out', () => {
+  assert.equal(paneShowsDeadLogin({ placement: { key: '' } }), false);
+  assert.equal(paneShowsDeadLogin(null), false);
 });
 
 test('a manual rotation is recorded as manual and hands off the old session\'s final message and the persona\'s existing portfolio', async (t) => {

@@ -73,6 +73,42 @@ fn waits_on_owner(p: &Plan, open: &dyn OpenQuestions) -> bool {
 
 /// Count distinct lead roles, including Identity roles with no running plan. Only a known live
 /// lead whose every running plan waits on the owner releases its slot; unknown never means free.
+/// Plans `running` on this machine, with or without a live lead: what `supervisor.maxLeads` caps.
+pub fn running_plans(plans: &[Plan], machine: &str) -> usize {
+    plans
+        .iter()
+        .filter(|p| p.status == "running")
+        .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
+        .count()
+}
+
+/// What admission compares with `supervisor.maxLeads`: the running plans, plus each Identity lead that no running plan
+/// names and that is live here or unknown (a hand-started lead holds a slot too; unknown never means free).
+pub fn admission_load(
+    plans: &[Plan],
+    roles: &[String],
+    project_id: &str,
+    holder: &dyn Fn(&str) -> Holder,
+    machine: &str,
+) -> usize {
+    let named: Vec<&String> = plans
+        .iter()
+        .filter(|p| p.status == "running")
+        .filter_map(|p| p.lead.as_ref())
+        .collect();
+    let unnamed = roles
+        .iter()
+        .filter(|role| !named.contains(role))
+        .filter(|role| match holder(role) {
+            Holder::Live { project_id: id } => id == project_id,
+            Holder::Unknown => true,
+            Holder::NotLive => false,
+        })
+        .count();
+    running_plans(plans, machine) + unnamed
+}
+
+/// How many leads are live and how many wait outside, for the plans read view.
 pub fn lead_counts(
     plans: &[Plan],
     roles: &[String],

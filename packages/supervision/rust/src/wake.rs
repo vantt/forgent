@@ -5,7 +5,7 @@ use crate::{
     keeper::{self, Action, Decision, Raise},
     portfolio::{admission_hold, collisions, head_name, order, supervisor_name, Plan},
     queue::{Queue, QueueError, RaisedEvent},
-    supervisor::{lead_counts, OpenQuestions},
+    supervisor::{admission_load, OpenQuestions},
 };
 
 /// The event kinds that only mean "capacity changed": they matter only when a plan can start.
@@ -62,6 +62,9 @@ pub enum Activity {
     Idle,
     /// Mid-turn, or waiting on a running request ticket.
     Busy,
+    /// The head's login is expired: the agent CLI's pane shows its dead-login wording. Such a head
+    /// can neither work nor write a handoff, so it is not live for a wake.
+    LoggedOut,
     Unknown,
 }
 
@@ -477,7 +480,6 @@ fn admit_ready(
         return false;
     };
     order(&mut plans);
-    let mut reserved_roles = Vec::new();
     let mut reserved_lanes = 0;
     for i in 0..plans.len() {
         if plans[i].status != "ready" {
@@ -489,12 +491,11 @@ fn admit_ready(
         // retaining this wake's reservations until the newly started heads acquire Identity roles.
         let facts = ports.admission.capacity().and_then(|capacity| {
             let machine = ports.admission.machine()?;
-            ports
-                .identity
-                .lead_roles(&project.id)
-                .map(|roles| (capacity, roles, machine))
+            // Identity must be readable: an unreadable directory never means free.
+            let roles = ports.identity.lead_roles(&project.id)?;
+            Ok((capacity, machine, roles))
         });
-        let (capacity, roles, machine) = match facts {
+        let (capacity, machine, roles) = match facts {
             Ok(facts) => facts,
             Err(code) => {
                 ports.telemetry.emit(&WakeSpan {
@@ -508,20 +509,6 @@ fn admit_ready(
                 break;
             }
         };
-        let (leads, _) = lead_counts(
-            &plans,
-            &roles,
-            &project.id,
-            &|role| {
-                if reserved_roles.iter().any(|r| r == role) {
-                    Holder::Unknown
-                } else {
-                    ports.identity.holder(role)
-                }
-            },
-            ports.questions,
-            &machine,
-        );
         let mut outcome = "nothing-admissible";
         let mut publication_failed = false;
         let reason = if let Some(reason) = admission_hold(&plans[i], done, &machine) {
@@ -529,7 +516,14 @@ fn admit_ready(
                 judgement = true;
             }
             reason
-        } else if leads >= capacity.max_leads {
+        } else if admission_load(
+            &plans,
+            &roles,
+            &project.id,
+            &|role| ports.identity.holder(role),
+            &machine,
+        ) >= capacity.max_leads
+        {
             "held-max-leads".to_owned()
         } else if capacity.free_lanes <= reserved_lanes {
             "held-no-lane".to_owned()
@@ -551,7 +545,6 @@ fn admit_ready(
                     // Reserve the footprint and both budgets even if the host refuses the start.
                     plans[i].status = "running".to_owned();
                     plans[i].lead = Some(role.clone());
-                    reserved_roles.push(role);
                     reserved_lanes += 1;
                     match ports.start.start("lead", &name) {
                         Ok(()) => {
@@ -608,14 +601,31 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
             }
         }
     }
+    let now = ports.clock.now();
+    let state = ports.log.load();
     match ports.identity.holder(&supervisor_role(&project.handle)) {
-        Holder::Live { project_id } if project_id == project.id => return WakeOutcome::AlreadyLive,
+        Holder::Live { project_id } if project_id == project.id => {
+            // A supervisor between turns, or one whose login is gone, will never read the events that
+            // arrived after its drain: replace it. A just-started head gets the start grace first.
+            let name = supervisor_name(&project.handle);
+            let finished = matches!(
+                ports.stop.activity("supervisor", &name),
+                Activity::Idle | Activity::LoggedOut
+            );
+            let starting = state
+                .last_attempt
+                .is_some_and(|last| now - last < s.active_interval_sec * s.overdue_factor);
+            if !finished || starting {
+                return WakeOutcome::AlreadyLive;
+            }
+            if let Err(code) = ports.stop.stop("supervisor", &name) {
+                return WakeOutcome::StartFailed(code);
+            }
+        }
         Holder::Live { .. } => return WakeOutcome::RoleHeldOtherProject,
         Holder::Unknown => return WakeOutcome::IdentityUnknown,
         Holder::NotLive => {}
     }
-    let now = ports.clock.now();
-    let state = ports.log.load();
     if let Some(last) = state.last_attempt {
         if now - last < s.active_interval_sec * s.overdue_factor {
             return WakeOutcome::Starting;

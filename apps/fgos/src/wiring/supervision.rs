@@ -1142,7 +1142,29 @@ fn host_pane_activity(placement: &fgos_session_host::Placement, run_dir: &Path) 
         },
     );
     let live = seen.pane == fgos_terminal_control::port::PaneState::Live;
+    // A live pane that shows the agent CLI's dead-login wording is logged out, whatever its status says.
+    if live
+        && core
+            .read(&placement.key, Some(LOGIN_SCREEN_LINES), None)
+            .is_ok_and(|screen| screen_shows_dead_login(&screen))
+    {
+        return wake::Activity::LoggedOut;
+    }
     pane_activity(live, seen.activity.as_ref().map(|a| a.state.as_str()))
+}
+
+/// How many lines of a pane are read for the dead-login wording.
+const LOGIN_SCREEN_LINES: u32 = 30;
+
+/// Whether a pane screen shows an agent CLI's dead-login wording (`Not logged in · Please run /login`). The one
+/// reader is the agent protocol's own classifier, tried for every CLI it knows; silence is never read as logged out.
+fn screen_shows_dead_login(screen: &str) -> bool {
+    fgos_agent_protocol::direct::CLIS
+        .iter()
+        .filter_map(|cli| fgos_agent_protocol::terminal::adapter_for(cli))
+        .any(|adapter| {
+            adapter.classify_blocked(screen) == Some(fgos_agent_protocol::BlockedReason::Login)
+        })
 }
 
 /// A lead started by hand holds a short role (`lead:<LANE>`) and has no head lineage; the wake door names it by that
@@ -4745,6 +4767,15 @@ mod tests {
             head_activity(&root, "supervisor-x", idle_pane),
             wake::Activity::Busy
         );
+    }
+
+    #[test]
+    fn a_pane_showing_the_dead_login_wording_is_logged_out_and_a_quiet_pane_is_not() {
+        assert!(screen_shows_dead_login(
+            "working...\nNot logged in \u{b7} Please run /login\n"
+        ));
+        assert!(!screen_shows_dead_login("> \n  esc to interrupt\n"));
+        assert!(!screen_shows_dead_login(""));
     }
 
     #[test]

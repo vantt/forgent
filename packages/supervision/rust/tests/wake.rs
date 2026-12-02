@@ -871,6 +871,55 @@ fn a_ready_plan_over_the_live_lead_cap_is_held_with_a_reason() {
 }
 
 #[test]
+fn two_running_plans_one_without_a_live_lead_hold_a_third_ready_plan_and_edit_no_plan() {
+    let mut f = admission_fixture(2, 4);
+    f.plans = vec![
+        running("working", Some("head:lead-working")),
+        running("leadless", None),
+        plan("third", "ready"),
+    ];
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert!(f.admitted.borrow().is_empty() && f.started.borrow().is_empty());
+    assert_eq!(
+        decisions(&f),
+        vec![("plan:third".into(), "held-max-leads".into())]
+    );
+}
+
+#[test]
+fn a_supervisor_between_turns_is_stopped_and_replaced_by_the_next_wake() {
+    let f = live_with(Activity::Idle).with_event("plan-done");
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert_eq!(
+        *f.stopped.borrow(),
+        vec![("supervisor".to_owned(), supervisor_name(HANDLE))]
+    );
+    assert_eq!(f.started.borrow().len(), 1);
+}
+
+#[test]
+fn a_logged_out_supervisor_is_not_live_for_the_wake() {
+    let f = live_with(Activity::LoggedOut).with_event("plan-done");
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert_eq!(f.stopped.borrow().len(), 1);
+    assert_eq!(f.started.borrow().len(), 1);
+}
+
+#[test]
+fn a_working_or_just_started_supervisor_is_never_replaced() {
+    let f = live_with(Activity::Busy).with_event("plan-done");
+    assert_eq!(f.wake(), WakeOutcome::AlreadyLive);
+    let g = live_with(Activity::Idle).with_event("plan-done");
+    g.state.set(WakeState {
+        last_attempt: Some(g.now.get() - 10),
+        failures: 0,
+    });
+    assert_eq!(g.wake(), WakeOutcome::AlreadyLive);
+    assert!(f.stopped.borrow().is_empty() && g.stopped.borrow().is_empty());
+}
+
+#[test]
 fn no_free_lane_holds_ready_plans_without_starting_the_supervisor() {
     let f = admission_fixture(2, 0);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
@@ -941,15 +990,14 @@ fn an_unreadable_identity_directory_refuses_admission_without_consuming_the_even
 }
 
 #[test]
-fn admission_preserves_the_live_waiting_leads_slot_exemption() {
+fn a_running_plan_waiting_on_an_owner_question_still_holds_its_slot() {
     let mut f = admission_fixture(1, 1);
     f.plans.push(running("working", Some("lead:WAITING")));
     f.live_roles.borrow_mut().push("lead:WAITING".into());
     f.questions.push("plan:working#phase-01".into());
     f.wake();
-    assert_eq!(f.admitted.borrow().len(), 1);
-    assert_eq!(decisions(&f)[0].1, "admitted");
-    assert_eq!(f.started.borrow().len(), 1);
+    assert!(f.admitted.borrow().is_empty());
+    assert_eq!(decisions(&f)[0].1, "held-max-leads");
 }
 
 #[test]

@@ -37,6 +37,7 @@ import { seatSessionDir } from '../runner/dispatch/confinement/authority.mjs';
 import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
 import { HANDOFF_REASONS, redactText, writeHandoff } from './handoff-store.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
+import { createTerminalControl } from '../terminal-control/client.mjs';
 import { providerCapacityStatePaths, quarantineProviderAccount } from '../runner/dispatch/provider-capacity.mjs';
 
 // Sleep writes a handoff but stops the head; it must never launch a rotation successor.
@@ -340,6 +341,22 @@ async function lastMessageOfOld(old, ports, clock) {
   }
 }
 
+// The agent CLI's own dead-login wordings (the line starts with one), the same list the agent protocol reads on a
+// terminal screen (`LOGIN_PHRASES`). Only a wording on the pane is a fact; silence is never read as logged out.
+const DEAD_LOGIN_LINE = /^(?:(?:error|warning|fatal):?\s*)?(?:oauth (?:token )?refresh failed|authentication (?:failed|required)|login required|not logged in|invalid api key)/i;
+
+/** Whether the old head's pane shows a dead-login wording; a pane that cannot be read is not logged out. */
+export function paneShowsDeadLogin(old) {
+  const key = old?.placement?.key;
+  if (typeof key !== 'string' || key === '') return false;
+  try {
+    const { screen } = createTerminalControl().read({ key, lines: 30 });
+    return String(screen ?? '').split('\n').some((line) => DEAD_LOGIN_LINE.test(line.trim()));
+  } catch {
+    return false;
+  }
+}
+
 /** The portfolio a successor of `persona` rereads: `sessionRotation.personas.<persona>.reload`, bounded as stop facts are. */
 const reloadOf = (config, persona) => (config.personas?.[persona]?.reload ?? [])
   .filter((p) => typeof p === 'string' && p !== '' && p.length <= 300).slice(0, MAX_LIST);
@@ -529,9 +546,18 @@ export async function rotateHeadSession(request, ports = {}) {
       return await abandon('old-not-live', `${role}: the old run was asked to stop or had closed, there is nothing to rotate`);
     }
 
+    // A head whose login is gone cannot finish a turn or write a handoff: it is not live, so it is stopped here and
+    // its successor starts, instead of waiting on a turn that never ends.
+    const oldLoggedOut = await (ports.loggedOut ?? paneShowsDeadLogin)(old, projectRoot);
+    if (oldLoggedOut) {
+      incident(dir, { event: 'old-logged-out', role, detail: `${role}'s pane shows an expired login; it is stopped without waiting for its final turn` });
+      if (!end(old.runDir)) incident(dir, { event: 'old-not-ended', role, code: 'cancel-unwritable', detail: `no stop request could be written for ${old.runDir}` });
+    }
+
     const id = crypto.randomBytes(8).toString('hex');
     const lastAssistantMessage = stopFacts.lastAssistantMessage
-      ?? (reason === 'manual' ? await lastMessageOfOld(old, ports, clock) : null);
+      ?? (oldLoggedOut ? '(not found: the old session\'s login had expired)'
+        : reason === 'manual' ? await lastMessageOfOld(old, ports, clock) : null);
     let task = null;
     try {
       task = await (ports.taskOfHead ?? taskOfHead)(projectRoot, persona, name, ports);
