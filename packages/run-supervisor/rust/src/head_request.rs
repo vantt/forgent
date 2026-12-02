@@ -2002,8 +2002,6 @@ fn utc_now_iso() -> String {
     fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now())
 }
 
-/// The real ports of a release run: the host for config and lock reads, git for the trunk tip, a plain process for
-/// each recipe argv, the owner question store for the question and the report.
 /// Makes each gate step's scope unit name unique within this supervisor.
 static GATE_STEP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -2072,6 +2070,9 @@ fn gate_step_argv(
     )
 }
 
+/// The real ports of a release run: the host for config and lock reads, git for the trunk tip, a process for each
+/// recipe argv, in its own systemd scope where a user manager is reachable, the owner question store for the question
+/// and the report.
 struct HostRelease {
     cfg: Arc<Config>,
     request: Request,
