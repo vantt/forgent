@@ -411,7 +411,7 @@ fn start_pgroup_gate(name: &str, script: &str) -> (fgos_process::mapped::MappedC
     (child, attempt)
 }
 
-fn wait_gate(child: &mut fgos_process::mapped::MappedChild) ->std::process::ExitStatus {
+fn wait_gate(child: &mut fgos_process::mapped::MappedChild) -> std::process::ExitStatus {
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait().unwrap() {

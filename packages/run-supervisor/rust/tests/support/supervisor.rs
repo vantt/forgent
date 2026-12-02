@@ -284,7 +284,7 @@ impl SupRun {
 }
 
 /// Wait for the supervisor to exit; its stdout JSON line and exit code.
-pub fn finish(child: MappedChild,limit: Duration) -> (i32, Value) {
+pub fn finish(child: MappedChild, limit: Duration) -> (i32, Value) {
     let start = Instant::now();
     let mut child = child;
     loop {

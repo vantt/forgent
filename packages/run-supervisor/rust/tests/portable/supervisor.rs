@@ -314,7 +314,7 @@ impl Run {
 }
 
 /// Wait for the supervisor to exit; its stdout JSON line and exit code.
-pub fn finish(mut child: SupervisorChild,limit: Duration) -> (i32, Value) {
+pub fn finish(mut child: SupervisorChild, limit: Duration) -> (i32, Value) {
     let start = Instant::now();
     loop {
         if child.try_wait().unwrap().is_some() {
