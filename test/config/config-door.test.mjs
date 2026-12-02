@@ -37,7 +37,7 @@ test('the addon marker names the config namespace at the version this payload ca
   assert.equal(combinedAbiMatches(v, v.napi), true);
   assert.equal(combinedAbiMatches({ ...v, yaml: 1 }, v.napi), false, 'an addon before emit');
   assert.equal(combinedAbiMatches({ ...v, runResult: 1 }, v.napi), false, 'an addon before parseUsage');
-  assert.equal(combinedAbiMatches({ ...v, config: 3 }, v.napi), false, 'an addon before eventStore and globalDir');
+  assert.equal(combinedAbiMatches({ ...v, config: 4 }, v.napi), false, 'an addon from before source');
   assert.equal(combinedAbiMatches({ ...v, config: undefined }, v.napi), false, 'an addon with no config namespace');
   for (const field of ['graph', 'writeScope', 'execution']) {
     assert.equal(combinedAbiMatches({ ...v, [field]: undefined }, v.napi), false, `an addon with no ${field} field`);

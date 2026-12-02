@@ -52,3 +52,12 @@ Commands:
 - test/config/config-door.test.mjs:36: v.config now asserted as 5.
 - locate-and-read-a-project-config-file.yaml: dropped the src/config/facade.mjs allowed entry (count 2); other entries unchanged; row had debt [] and its job is not in NAMED_DOOR_DEBT (grep empty).
 - node scripts/run-tests.mjs config-door, facade, architecture tests: 123 pass, 0 fail.
+
+## Fix round 4
+
+- src/config/facade.mjs: readProjectConfigSource calls `door('source', { projectRoot })` directly, so it no longer needs HOME (the `call` wrapper added globalDir and class, which `source` ignores). Docstring notes the crate's refusal for a non-directory root, an unreadable .fgos or a non-UTF-8 file. config.rs unchanged: it reads only projectRoot.
+- test/config/config-door.test.mjs: the ABI rejection case is `{ ...v, config: 4 }`, labelled "an addon from before source".
+- docs/platform/config/spec.md section 12: namespace entries now list `source`, with the config-legacy-shadowed and tombstone-only clause.
+- packages/git/contracts/mutation-census.v1.json regenerated with `node scripts/git-one-door-scan.mjs --write-census` (0 undeclared sites). Diff: payloadDigest plus hashes of this branch's files (src/config/facade.mjs, packages/git/node-addon/src/config.rs, src/native/door.mjs, packages/git/node-addon/src/lib.rs) and files changed by the merged main (config schema.rs, distribution suggest.rs, host-runtime cli_args.rs, observe friction.rs).
+- cargo test --locked -p fgos-node-addon: pass. cargo fmt --all -- --check: clean.
+- node scripts/run-tests.mjs on the listed existing files: 204 pass, 1 fail. Failing: test/config/facade.test.mjs "the global directory is .fgos under the home of the environment now..." (blank HOME `''` did not throw at line 74). This code path (`globalFgosDir` -> door 'globalDir') is not touched by this round; not diagnosed further (likely the loaded addon build predates the merged crate). Not confirmed on a clean baseline.

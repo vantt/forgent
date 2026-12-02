@@ -91,10 +91,11 @@ export const projectConfigPresent = (projectRoot, options = {}) => readConfig({ 
  * The raw project config file of `dir`, unvalidated: `{ path, format: 'yaml'|'json', text }`, or `null` when `.fgos` holds
  * no source (a migration tombstone alone is none). The crate chooses the source: both files present, a symlink or an
  * oversized file throws a ConfigDoorError. This is the one read that goes around the validating door, for the conversion
- * of keys the door refuses on purpose; everything else asks the door.
+ * of keys the door refuses on purpose; everything else asks the door. A root that is not a directory, an unreadable `.fgos`
+ * or a non-UTF-8 file now throws the crate's refusal instead of returning null or lossy text. It needs no HOME.
  */
 export function readProjectConfigSource(dir) {
-  const source = call('source', { projectRoot: path.resolve(dir) });
+  const source = door('source', { projectRoot: path.resolve(dir) });
   return source === null ? null : { path: source.path, format: source.format, text: source.text };
 }
 
