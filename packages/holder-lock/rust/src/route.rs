@@ -685,6 +685,10 @@ mod quiesce {
     /// neither is known does it still count.
     fn could_be_fgos(argv: Option<&[String]>, exe: Option<&Path>) -> bool {
         let first = match argv {
+            // An empty argv of a process whose image is readable is a live
+            // process still inside `exec` after the settle window: it may be
+            // fgOS. Without a readable image it is a zombie or kernel thread.
+            Some([]) => return exe.is_some(),
             Some(argv) => argv.first().map(String::as_str),
             None => match exe {
                 Some(exe) => Some(exe.to_str().unwrap_or("")),
@@ -764,8 +768,14 @@ mod quiesce {
             view.cwd.is_none()
         } else {
             !view.unreadable.is_empty()
-        };
+        } || empty_argv_of_live_process(view);
         hidden && same_user && could_be_fgos(view.cmdline.as_deref(), view.exe.as_deref())
+    }
+
+    /// A process whose image is readable but whose argv is still empty: its
+    /// identity cannot be judged, so it is never taken for "not fgOS".
+    fn empty_argv_of_live_process(view: &ProcView) -> bool {
+        view.exe.is_some() && view.cmdline.as_ref().is_some_and(|argv| argv.is_empty())
     }
 
     /// Why a process counts as unreadable, in words a person can act on.
@@ -773,6 +783,8 @@ mod quiesce {
         let mut reasons = Vec::new();
         if view.cmdline.is_none() {
             reasons.push("argv unreadable".to_string());
+        } else if empty_argv_of_live_process(view) {
+            reasons.push("argv empty (still starting?)".to_string());
         }
         if view.cwd.is_none() {
             reasons.push("cwd unreadable".to_string());
@@ -901,7 +913,7 @@ mod quiesce {
     mod tests {
         #[cfg(unix)]
         use super::workspace_argument;
-        use super::{could_be_fgos, counts_as_unreadable};
+        use super::{could_be_fgos, counts_as_unreadable, unreadable_reason};
         #[cfg(any(unix, windows))]
         use super::{workspace_dirs, workspace_hit};
         use fgos_process::{facts::ProcView, ProcId};
@@ -1224,6 +1236,31 @@ mod quiesce {
                 !could_be_fgos(Some(&argv(&[])), None),
                 "a zombie or kernel thread has an empty argv"
             );
+        }
+
+        #[test]
+        fn a_live_same_user_process_with_an_empty_argv_counts_as_unreadable() {
+            let live = |image: Option<&str>| {
+                let mut v = view(Some("/elsewhere"), Some(&[]), &[]);
+                v.exe = image.map(std::path::PathBuf::from);
+                v
+            };
+            for only in [true, false] {
+                let started = live(Some("/usr/bin/sleep"));
+                assert!(
+                    counts_as_unreadable(&started, only, true),
+                    "empty argv with a readable image is not 'not fgOS', only={only}"
+                );
+                assert!(
+                    !counts_as_unreadable(&started, only, false),
+                    "another user's process is not counted, only={only}"
+                );
+                assert!(
+                    !counts_as_unreadable(&live(None), only, true),
+                    "a zombie has no image and an empty argv, only={only}"
+                );
+            }
+            assert!(unreadable_reason(&live(Some("/x")), false).contains("argv empty"));
         }
 
         #[test]
