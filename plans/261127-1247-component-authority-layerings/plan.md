@@ -41,6 +41,7 @@ footprint:
   - apps/fgos/tests/portfolio_check.rs
   - packages/portfolio/contracts/backlog-item.schema.v1.json
   - plans/backlog/*.md
+  - docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
 lead: head:lead-forgent-261127-1247-compon-477ba
 host: fg-server2-jdp2bv
 ---
@@ -205,7 +206,7 @@ Numbers in brackets are the hand-off acceptance numbers of the discussion.
 | 6 | [Data to clean: ranks, exceptions, ports, owners](phase-06-data-to-clean.md) | 4, 5 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/component-authority/rust/tests/model_checks.rs, plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 5 | done |
 | 11 | [Every item names its component](phase-11-every-item-names-its-component.md) | 4 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/portfolio_check.rs, packages/portfolio/contracts/backlog-item.schema.v1.json, plans/backlog/*.md, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, plans/261127-1247-component-authority-layerings/reports/area-mapping.md | 5 | done |
 | 7 | [Rules block, hand guards folded](phase-07-rules-block.md) | 6 | test/architecture.test.mjs | 6 | ready |
-| 9 | [Integrate](phase-09-integrate.md) | 7, 11 | changelog.d/261127-1247-component-authority-layerings.md, plans/261127-1247-component-authority-layerings/reports/closing.md | 7 | ready |
+| 9 | [Integrate](phase-09-integrate.md) | 7, 11 | changelog.d/261127-1247-component-authority-layerings.md, plans/261127-1247-component-authority-layerings/reports/closing.md, `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md` | 7 | ready |
 
 Every phase is `ready`: `q-o2r2zblera` is answered (A).
 
