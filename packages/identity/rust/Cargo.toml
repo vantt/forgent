@@ -33,3 +33,33 @@ libc = { workspace = true }
 
 [dev-dependencies]
 fgos-convention = { path = "../../convention/rust" }
+
+# These test targets exercise the directory feature, so each builds only with it; every shipped feature set
+# builds the rest.
+[[test]]
+name = "directory"
+required-features = ["directory"]
+
+[[test]]
+name = "mint"
+required-features = ["directory"]
+
+[[test]]
+name = "project"
+required-features = ["directory"]
+
+[[test]]
+name = "register_current"
+required-features = ["directory"]
+
+[[test]]
+name = "session"
+required-features = ["directory"]
+
+[[test]]
+name = "shared"
+required-features = ["directory"]
+
+[[test]]
+name = "signing"
+required-features = ["directory"]

@@ -1207,6 +1207,7 @@ name = "herdr-fgos-common"
 version = "0.2.0"
 dependencies = [
  "fgos-config",
+ "fgos-host-runtime",
  "serde",
  "serde_json",
 ]

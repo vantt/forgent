@@ -417,6 +417,12 @@ jobs:
       - name: cargo test
         run: cargo test --locked --workspace
 
+      # The identity crate ships with no features, with only the directory, and whole.
+      - name: cargo check identity feature sets
+        run: |
+          cargo check --locked -p fgos-identity --no-default-features --tests
+          cargo check --locked -p fgos-identity --no-default-features --features directory --tests
+
       - name: Install dependency auditor
         run: cargo install cargo-deny --locked --version 0.20.2
 

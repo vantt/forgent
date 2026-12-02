@@ -281,7 +281,12 @@
     },
     {"name":"invalid kind","operation":"name","input":{"kind":"missing","slug":"x","at":"2026-10-06T14:15:00Z"},"expectedError":"invalid-kind: unsupported convention kind 'missing'"},
     {"name":"invalid type","operation":"name","input":{"kind":"report","type":"---","slug":"x","at":"2026-10-06T14:15:00Z"},"expectedError":"invalid-type: report type is empty or malformed"},
-    {"name":"invalid slug","operation":"name","input":{"kind":"journal","slug":"---","at":"2026-10-06T14:15:00Z"},"expectedError":"invalid-slug: slug is empty after normalization"},
+    {"name":"invalid slug","operation":"name","input":{"kind":"journal","slug":"---","at":"2026-10-06T14:15:00Z"},"expectedError":"invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)"},
+    {"name":"invalid slug for a discussion path","operation":"name","input":{"kind":"discussion","slug":"***","at":"2026-10-06T14:15:00Z"},"expectedError":"invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)"},
+    {"name":"discussion with an empty slug names --slug","operation":"path","input":{"kind":"discussion","slug":"","at":"2026-10-06T14:15:00Z"},"expectedError":"invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)"},
+    {"name":"discussion slug without an id names the missing id","operation":"path","input":{"kind":"discussion","slug":"workflow-engine"},"expectedError":"missing-id: a discussion slug needs its id; pass the id as --type (for example ds-xxxxxxxxxx) or start the slug with it (for example ds-xxxxxxxxxx-my-topic)"},
+    {"name":"backlog slug without an id names the missing id","operation":"path","input":{"kind":"backlog-item","slug":"workflow-engine"},"expectedError":"missing-id: a backlog slug needs its id; pass the id as --type (for example p-xxxxxxxxxx) or start the slug with it (for example p-xxxxxxxxxx-my-topic)"},
+    {"name":"discussion slug that is only an id is an empty slug","operation":"path","input":{"kind":"discussion","slug":"ds-4f2a7qzb3x"},"expectedError":"invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)"},
     {"name":"invalid at","operation":"name","input":{"kind":"journal","slug":"x","at":"yesterday"},"expectedError":"invalid-at: expected an RFC3339 timestamp with an offset"},
     {"name":"invalid plan dir","operation":"path","input":{"kind":"report","type":"report","slug":"x","at":"2026-10-06T14:15:00Z","plan":"bad"},"expectedError":"invalid-plan-dir: expected YYMMDD-HHMM-slug"}
   ],

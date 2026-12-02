@@ -16,10 +16,10 @@ allowed:
   - path: packages/distribution/rust/src/lib.rs
     count: 2
   - path: packages/host-runtime/rust/src/activation.rs
-    count: 2
-    reason: the shared pure activation-to-host read, used by distribution and live head requests
+    count: 3
+    reason: the one place the installation root, the shim and the record are named; distribution and live head requests read through it
   - path: packages/distribution/rust/src/shim.rs
-    count: 8
+    count: 6
   - path: packages/distribution/rust/src/uninstall.rs
     count: 2
   - path: packages/distribution/rust/src/fgctl_refresh.rs
@@ -56,8 +56,5 @@ allowed:
   - path: scripts/record-mailbox-hook-fixtures.mjs
     count: 8
     reason: the fixture recorder spawns the shim of the workspace it builds
-debt:
-  - path: packages/herdr-fgos-common/rust/src/fgos.rs
-    reason: builds the shim path itself; no step owns the move yet, see backlog row p-rypvkc3kai (a move onto the distribution crate would add a crate edge)
-retiredBy: "p-rypvkc3kai: the herdr driver resolves the shim through one door (the Node reader retires separately with the Node payload, S7)"
+retiredBy: "261124-1026-harden-next-round#T7: the Node reader (src/util/host-bin-path.mjs) retires with the Node payload; no herdr or other Rust debt is left"
 reason: distribution writes the record and the shim, the host reads them; in Node only host-bin-path knows where they are; core/skills/_shared/fgos-cli-fallback.md names the shim path in prose as a known markdown copy

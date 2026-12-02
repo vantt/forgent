@@ -4,8 +4,10 @@
 //! this adapter words them as the report's `{ passed, message }`. Levels follow the doctor convention: `passed:
 //! false` fails, a message starting with `warning:` warns, anything else passes.
 
+use crate::wiring::identity_log::StoreLogDoor;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
 use fgos_identity::refusal::Refusal;
+use fgos_identity::shared::LogDoor;
 use fgos_identity::{current, machine, project, shared, signing};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -115,13 +117,30 @@ pub fn project_id_row(state_root: &Path, root: &Path, host: &Path) -> RowOutcome
     }
 }
 
-/// The crate's judgement of the shared directory, read from its cache only. Passes with the counts; warns on
+/// The crate's judgement of the shared directory, folded fresh from the clone's log (`shared::read_view`
+/// writes no cache, so the warnings stay current whatever the cache holds). Passes with the counts; warns on
 /// dropped events, on entries of another project than this clone's and on a machine shown by its id because
-/// another machine has its handle. A clone with no project id or no readable cache passes: no shared directory yet.
+/// another machine has its handle. A clone with no project id or no store passes: no shared directory yet.
 pub fn shared_directory_row(root: &Path) -> RowOutcome {
-    let Some(judged) = shared::judge_directory(root) else {
+    let Ok((project, main_root)) = project::project_at(root, root) else {
         return row(true, "no shared directory yet");
     };
+    let unreadable = |refusal: Refusal| {
+        warn(format!(
+            "shared directory unreadable: {}: {}",
+            refusal.reason, refusal.detail
+        ))
+    };
+    let log = match StoreLogDoor.open(root, "doctor") {
+        Ok(Some(log)) => log,
+        Ok(None) => return row(true, "no shared directory yet"),
+        Err(refusal) => return unreadable(refusal),
+    };
+    let view = match shared::read_view(root, &main_root, log.as_ref()) {
+        Ok(view) => view,
+        Err(refusal) => return unreadable(refusal),
+    };
+    let judged = view.cache().judge(&project.id);
     let summary = format!(
         "{} machine(s), {} entries, fetched {}",
         judged.machines,
