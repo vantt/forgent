@@ -1128,10 +1128,15 @@ coverage:
             "{block}"
         );
         assert!(
-            block.contains("| plain | `docs/platform/plain/spec.md` | `docs/platform/plain/spec.md` |"),
+            block.contains(
+                "| plain | `docs/platform/plain/spec.md` | `docs/platform/plain/spec.md` |"
+            ),
             "{block}"
         );
-        assert!(!block.contains("gone"), "a retired component has no row: {block}");
+        assert!(
+            !block.contains("gone"),
+            "a retired component has no row: {block}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -206,9 +206,8 @@ fn project_declare(call: &Call, root: PathBuf, tree: PathBuf) -> Result<Authorit
     let kind_word = call
         .value("kind")?
         .ok_or("authority declare requires --kind component|door|contract")?;
-    let kind = Kind::parse(&kind_word).ok_or_else(|| {
-        format!("--kind takes component, door or contract, got '{kind_word}'")
-    })?;
+    let kind = Kind::parse(&kind_word)
+        .ok_or_else(|| format!("--kind takes component, door or contract, got '{kind_word}'"))?;
     let row_text = call
         .value("row")?
         .ok_or("authority declare requires --row <json|file>")?;

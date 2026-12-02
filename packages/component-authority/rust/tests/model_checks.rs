@@ -12,8 +12,7 @@ use fgos_component_authority::model::{
     Severity, LAYERING_RULE_KINDS, LAYERING_SOURCES,
 };
 use fgos_component_authority::{
-    Component, Contract, Coverage, Door, DoorPath, Layering, LayeringValue, Layers,
-    Model, Port,
+    Component, Contract, Coverage, Door, DoorPath, Layering, LayeringValue, Layers, Model, Port,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;

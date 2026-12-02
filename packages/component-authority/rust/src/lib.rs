@@ -12,6 +12,6 @@ pub mod render;
 pub use declare::{declare, Approvals, DeclareRequest, Declared, Kind, QuestionState, Refusal};
 pub use locate::{fold, locate, Match, MatchKind, MatchedOn};
 pub use model::{
-    Component, Contract, Coverage, Door, DoorPath, Layering, LayeringValue, Layers,
-    Model, ModelError, Port, MODEL_DIR,
+    Component, Contract, Coverage, Door, DoorPath, Layering, LayeringValue, Layers, Model,
+    ModelError, Port, MODEL_DIR,
 };
