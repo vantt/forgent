@@ -1360,7 +1360,7 @@ fn shared_value_words_across_layerings_declare_same_as_or_distinct_from_and_targ
         .iter()
         .find(|v| v.name == "domain")
         .unwrap();
-    assert_eq!(scope_domain.same_as, ["stack.T7-domain"]);
+    assert_eq!(scope_domain.distinct_from, ["stack.T7-domain"]);
 
     let hex_domain = model
         .layers
