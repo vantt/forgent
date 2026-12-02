@@ -18,4 +18,4 @@ Both modules call shared::read_view; no read_cache followed by fold remains outs
 
 # Notes
 
-RUL11: one shape for the read of the shared directory.
+RUL11 (mess, not weight: gather what is scattered in scope): one shape for the read of the shared directory.
