@@ -3,9 +3,9 @@ use fgos_supervision::{
     notify::{MailboxNotifier, Notifier, NotifyOutcome},
     queue::{QueueError, Raised, RaisedEvent},
     watcher::{
-        event_id, tick, Action, Clock, DeadHeadSocket, Definitions, EventSink, Fetch, Mode, Outcome, Portfolio,
-        Ports, QuestionsView, ReviewSettlement, Row, Settings, Span, State, StopOutcome, Telemetry,
-        TickLock, TickState, Wake, WakeOutcome,
+        event_id, tick, Action, Clock, DeadHeadSocket, Definitions, EventSink, Fetch, Mode,
+        Outcome, Portfolio, Ports, QuestionsView, ReviewSettlement, Row, Settings, Span, State,
+        StopOutcome, Telemetry, TickLock, TickState, Wake, WakeOutcome,
     },
 };
 use std::{any::Any, cell::RefCell, collections::BTreeMap};

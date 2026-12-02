@@ -1319,7 +1319,8 @@ mod tests {
     #[test]
     fn a_child_breaching_the_memory_cap_ends_while_the_scope_sibling_lives() {
         use std::io::{BufRead, BufReader, Read, Write};
-        let (Some(_), Some(systemd_run)) = (probe_user_manager(), resolve_systemd_run_path()) else {
+        let (Some(_), Some(systemd_run)) = (probe_user_manager(), resolve_systemd_run_path())
+        else {
             eprintln!("skipped: no reachable systemd user manager");
             return;
         };
@@ -1342,7 +1343,10 @@ mod tests {
             &["sh".to_string(), "-c".to_string(), script],
         );
         let dashes = argv.iter().position(|a| a == "--").unwrap();
-        argv.splice(dashes..dashes, ["-p".to_string(), "MemorySwapMax=0".to_string()]);
+        argv.splice(
+            dashes..dashes,
+            ["-p".to_string(), "MemorySwapMax=0".to_string()],
+        );
         let child = std::process::Command::new(&argv[0])
             .args(&argv[1..])
             .stdin(std::process::Stdio::piped())
