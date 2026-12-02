@@ -64,7 +64,7 @@ fn hand_over(
     let outcome = (|| {
         #[cfg(unix)]
         let (started, bound) = {
-            // Node's `spawnWithLocks([attempt, cwdLease])`: the supervisor gets a copy of the attempt lock as descriptor
+            // Lent locks: the supervisor gets a copy of the attempt lock as descriptor
             // 3 and, for an attempt that writes, of the cwd lease as descriptor 4. Both handles stay here, lent: the
             // attempt copy closes once the binding is known, the cwd lease stays until the attempt is closed (its
             // custody record), and closing a lent copy never waits on the supervisor or ends it.

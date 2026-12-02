@@ -1,22 +1,29 @@
 // Shared critical-section depth and process guard; no consumer dependencies.
 import childProcess from 'node:child_process';
 import nodeModule from 'node:module';
+import { nativeDoor } from '../native/door.mjs';
 
 /** Error raised by hot-lock operations. `code` is the contract name; `category` feeds
- * the CLI's exit-code table (a timeout is `lock-timeout`, the rest are
- * caller-correctable `precondition`s). */
+ * the CLI's exit-code table and is decided by the holder-lock crate from
+ * packages/holder-lock/contracts/hot-lock.v1.json, not here. */
 export class HotLockError extends Error {
   constructor(code, message, details = {}) {
     super(message);
     this.name = 'HotLockError';
     this.code = code;
-    this.category = code === 'hot-lock-timeout' ? 'lock-timeout' : 'precondition';
     Object.assign(this, details);
+  }
+
+  /** Read from the crate when asked, so building the error never touches the native door. */
+  get category() {
+    return nativeDoor().holderLock.hotErrorCategory(this.code);
   }
 }
 
 // --- critical-section depth and the child-process guard ------------------
 
+// The depth counter is adapter state: the crate owns the refusal (code and message), this module
+// only knows when a call is inside a critical section and throws what the crate returns.
 let depth = 0;
 export function enterHotLock() {
   depth += 1;
@@ -35,7 +42,8 @@ export function hotLockDepth() {
 
 function failIfInside(what) {
   if (depth > 0) {
-    throw new HotLockError('exec-under-hot-lock', `${what} was called inside a hot-lock critical section; resolve it before taking the lock and pass it in`);
+    const { code, message } = nativeDoor().holderLock.hotExecRefusal(what);
+    throw new HotLockError(code, message);
   }
 }
 

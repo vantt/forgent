@@ -87,7 +87,7 @@ export class LockHandle {
     this.scope = scope;
     this.projectRoot = projectRoot;
     this.killWaitMs = killWaitMs;
-    descriptions.set(this, { fd: claim.fd ?? null, lock: claim.lock ?? null, hold: claim.hold ?? null, handedOver: false, borrows: 0, borrowRoots: new Set(), sweeps: 0, released: false });
+    descriptions.set(this, { fd: claim.fd ?? null, lock: claim.lock ?? null, hold: claim.hold ?? null, borrows: 0, borrowRoots: new Set(), sweeps: 0, released: false });
     Object.freeze(this);
   }
 
@@ -134,16 +134,11 @@ export class LockHandle {
     }
     fs.closeSync(entry.fd);
     // The handle's state is committed before the settle: whatever it reports, this handle is released.
-    const { lock, handedOver } = entry;
+    const { lock } = entry;
     entry.fd = null;
     entry.lock = null;
     entry.released = true;
     this.scope.untrack(this);
-    if (handedOver) {
-      // The description lives on in the supervisor and gate it was handed to: only the duplicate goes.
-      doorCloseHandedOver(lock);
-      return { settled: 'closed', killed: 0, pids: [] };
-    }
     // Node's own descriptor is closed first: a live copy of it would make the settle report released early.
     return doorReleaseFd(lock);
   }
@@ -585,39 +580,6 @@ export function runBorrowed(handle, spec, { sync = true } = {}) {
   // A caller that only reads the child's exit must still not crash the
   // process on a sweep failure; awaiting `borrowed` still sees it.
   child.borrowed.catch(() => {});
-  return child;
-}
-
-/**
- * spawnWithLocks(handles, spec) -- start one detached child that keeps the locks alive on its own.
- * `spec = { command, args, cwd, env, stdout, stderr }` (`stdout`/`stderr` are open file descriptors
- * or omitted for the null device). The child leads its own session, has no IPC channel, and receives
- * the description of `handles[i]` at descriptor `3 + i`; every other descriptor of this process stays
- * closed in it. Returns the ChildProcess, already unreferenced; the caller still owns every handle and
- * releases them (closing its own copies) once the child has taken over.
- *
- * Only the descriptor transport can hand a lock over: where a lock lives in a helper process (Windows)
- * the call throws `lock-transport-hold` and the child takes the lock itself.
- */
-export function spawnWithLocks(handles, spec) {
-  if (!Array.isArray(handles) || handles.length === 0 || !spec || typeof spec.command !== 'string' || !spec.command) {
-    throw new HolderLockError('spawn-spec-invalid', 'spawnWithLocks needs handles and spec.command', {});
-  }
-  const fds = handles.map((handle) => {
-    const entry = descriptionOf(handle);
-    if (entry.released) throw new HolderLockError('lock-handle-released', `${handle.name}: cannot hand over a released lock`, { lock: handle.name });
-    if (entry.sweeps > 0) throw new HolderLockError('borrow-drain-in-progress', `${handle.name}: borrow drain in progress`, { lock: handle.name, retryable: true });
-    if (entry.fd === null) throw new HolderLockError('lock-transport-hold', `${handle.name}: this platform keeps the lock in a helper; the child must take it itself`, { lock: handle.name });
-    return entry.fd;
-  });
-  const stdio = ['ignore', spec.stdout ?? 'ignore', spec.stderr ?? 'ignore', ...fds];
-  const child = spawn(spec.command, spec.args ?? [], { cwd: spec.cwd, env: spec.env ?? process.env, stdio, detached: true, windowsHide: true });
-  // A program that cannot start is reported asynchronously: keep it on the child for the caller to read
-  // instead of letting an unhandled 'error' event end this process.
-  child.once('error', (err) => { child.spawnError = err; });
-  child.unref();
-  // The description now lives on in the child (and its supervisor and gate): this handle releases by closing its own copy only.
-  for (const handle of handles) descriptionOf(handle).handedOver = true;
   return child;
 }
 
