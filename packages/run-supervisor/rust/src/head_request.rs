@@ -2004,6 +2004,74 @@ fn utc_now_iso() -> String {
 
 /// The real ports of a release run: the host for config and lock reads, git for the trunk tip, a plain process for
 /// each recipe argv, the owner question store for the question and the report.
+/// Makes each gate step's scope unit name unique within this supervisor.
+static GATE_STEP_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+/// The absolute `systemd-run` path and the runtime directory when a systemd user manager is reachable, else
+/// `None` (no guessing: the step then runs unwrapped).
+fn gate_step_scope() -> Option<(PathBuf, PathBuf)> {
+    #[cfg(target_os = "linux")]
+    {
+        static SCOPE: std::sync::OnceLock<Option<(PathBuf, PathBuf)>> = std::sync::OnceLock::new();
+        SCOPE
+            .get_or_init(|| {
+                let runtime_dir = crate::controller::scope::probe_user_manager()?;
+                let systemd_run = crate::controller::scope::resolve_systemd_run_path()?;
+                // A reachable socket does not prove a scope can be made (a sandbox may let the connect through and
+                // refuse the call), and a failed `systemd-run` is indistinguishable from a failed step: make one
+                // trivial scope once, so a step is wrapped only where wrapping works.
+                let mut probe = Command::new(&systemd_run);
+                probe
+                    .args(["--user", "--scope", "--collect", "--quiet"])
+                    .arg(format!("--unit=fgos-gate-probe-{}", std::process::id()))
+                    .args(["--", "true"])
+                    .env_clear()
+                    .env("XDG_RUNTIME_DIR", &runtime_dir)
+                    .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                if let Some(bus) = std::env::var_os("DBUS_SESSION_BUS_ADDRESS") {
+                    probe.env("DBUS_SESSION_BUS_ADDRESS", bus);
+                }
+                match run_bounded_command(probe, None, Duration::from_secs(10), |_| ()) {
+                    Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
+                        Some((systemd_run, runtime_dir))
+                    }
+                    _ => None,
+                }
+            })
+            .clone()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// A gate step's argv: wrapped in its own transient scope `fgos-gate-<request id>-<step>` (through the one scope
+/// command builder, no memory cap) when `systemd_run` is given, else unchanged.
+fn gate_step_argv(
+    systemd_run: Option<&Path>,
+    request_id: &str,
+    step: usize,
+    command: Vec<String>,
+) -> Vec<String> {
+    let Some(systemd_run) = systemd_run else {
+        return command;
+    };
+    let unit = format!(
+        "fgos-gate-{}-{step}",
+        crate::controller::scope::sanitize_unit_name(request_id)
+    );
+    crate::controller::scope::build_scope_command(
+        &systemd_run.to_string_lossy(),
+        &unit,
+        None,
+        &command,
+    )
+}
+
 struct HostRelease {
     cfg: Arc<Config>,
     request: Request,
@@ -2081,8 +2149,35 @@ impl HostRelease {
             .mode_0600()
             .open(&self.log_file)?;
         let fd = log.as_raw_fd();
-        let mut cmd = Command::new(program);
-        cmd.args(args).env_clear();
+        // One scope per gate step: systemd-oomd kills a whole cgroup, so a step in the head's own cgroup would
+        // take the head and its request socket with it. Without a reachable user manager the step runs as before.
+        let scope = gate_step_scope();
+        // systemd-run looks a bare program up in its own environment, which is cleared here, so name it by the
+        // path the unwrapped spawn would have found.
+        let program = match (&scope, program.contains('/')) {
+            (Some(_), false) => {
+                let path_env = self
+                    .cfg
+                    .env
+                    .get("PATH")
+                    .cloned()
+                    .or_else(|| std::env::var("PATH").ok())
+                    .unwrap_or_default();
+                fgos_process::spawn::resolve_program(program, &path_env, "", false)
+                    .map_or_else(|| program.to_string(), |p| p.to_string_lossy().into_owned())
+            }
+            _ => program.to_string(),
+        };
+        let mut argv = vec![program];
+        argv.extend(args.iter().cloned());
+        let argv = gate_step_argv(
+            scope.as_ref().map(|(systemd_run, _)| systemd_run.as_path()),
+            &self.request.id,
+            GATE_STEP_COUNTER.fetch_add(1, Ordering::Relaxed),
+            argv,
+        );
+        let mut cmd = Command::new(&argv[0]);
+        cmd.args(&argv[1..]).env_clear();
         if let Some(tmp) = &tmp {
             let main = fgos_git::main_checkout_root(&self.cfg.cwd)
                 .ok()
@@ -2099,6 +2194,19 @@ impl HostRelease {
             .env("CARGO_TARGET_DIR", cargo_target);
         } else {
             cmd.envs(self.cfg.env.iter());
+        }
+        if let Some((_, runtime_dir)) = &scope {
+            // `systemd-run --user` finds the manager through these two.
+            cmd.env("XDG_RUNTIME_DIR", runtime_dir);
+            if let Some(bus) = self
+                .cfg
+                .env
+                .get("DBUS_SESSION_BUS_ADDRESS")
+                .map(OsString::from)
+                .or_else(|| std::env::var_os("DBUS_SESSION_BUS_ADDRESS"))
+            {
+                cmd.env("DBUS_SESSION_BUS_ADDRESS", bus);
+            }
         }
         cmd.current_dir(dir.unwrap_or(&self.cfg.cwd));
         // SAFETY: prctl and dup2 are async-signal-safe; dup2 runs after the pipes are set up, so the log replaces
@@ -3667,6 +3775,24 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gate_step_gets_its_own_uncapped_scope_only_when_a_user_manager_is_reachable() {
+        let step = vec!["cargo".to_string(), "test".to_string()];
+        let argv = gate_step_argv(
+            Some(Path::new("/usr/bin/systemd-run")),
+            "cmd_1/x",
+            3,
+            step.clone(),
+        );
+        assert_eq!(argv[0], "/usr/bin/systemd-run");
+        assert!(argv.contains(&"--unit=fgos-gate-cmd_1_x-3".to_string()));
+        assert!(argv.contains(&"--scope".to_string()));
+        assert!(!argv.iter().any(|a| a.starts_with("MemoryMax")));
+        let sep = argv.iter().position(|a| a == "--").unwrap();
+        assert_eq!(argv[sep + 1..], step[..]);
+        assert_eq!(gate_step_argv(None, "cmd_1", 0, step.clone()), step);
+    }
 
     #[test]
     fn only_the_supervisors_own_uid_may_use_the_socket() {
