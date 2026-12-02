@@ -18,7 +18,7 @@ Capability: `code:implement`. Wave 1, no dependencies. Row: `p-5bcerxiz6e`.
 
 ## Files it may write
 
-`packages/run-supervisor/rust/src/controller/scope.rs`, `packages/run-supervisor/rust/tests/controller_launch.rs`,
+`packages/run-supervisor/rust/src/controller/scope.rs`,
 `packages/supervision/rust/src/watcher.rs`, `packages/supervision/rust/tests/watcher.rs`,
 `docs/platform/run-supervisor/spec.md`, and its report under `reports/`.
 
@@ -34,9 +34,12 @@ Capability: `code:implement`. Wave 1, no dependencies. Row: `p-5bcerxiz6e`.
    and episode on the supervision queue.
 4. Update the spec: line 114 and a new entry under its decision history.
 
+Both proofs live in `scope.rs`'s test module. `tests/controller_launch.rs` belongs to tier-0 phase 3 and stays
+untouched; widen to it through `fgos supervisor widen` only after that phase lands.
+
 ## Verify
 
-`cargo test -p fgos-run-supervisor` (scope unit tests, `--test controller_launch`); `cargo test -p fgos-supervision
+`cargo test -p fgos-run-supervisor` (scope unit tests, including the live breach); `cargo test -p fgos-supervision
 --test watcher`. Pass condition: criterion 1.
 
 ## Rollback

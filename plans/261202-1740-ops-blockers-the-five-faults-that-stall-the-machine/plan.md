@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Ops blockers: a head's request socket outlives an OOM, a finished or logged-out supervisor never blocks a wake, admission holds the two-plan cap, leftovers are reaped, and a lead's dirty unit work can be committed"
 description: "Owner order narrow B (2026-12-02 ~17:45, relayed by lead:SUPERVISOR): one small stabilization plan with only the five faults that stall the machine, run in the slot 261201-1206 frees, ahead of tier 1 (261202-1059). Footprints stay off the running tier-0 plan's files."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: b049745eb041e8e4cd60f1f02511de3e15cc6fb9
@@ -14,11 +14,12 @@ source:
   - p-4gmuyocd76
   - p-2pv5c5o25g
   - p-764oahrzmy
+  - p-copmhjykio
+  - p-sflqb47hog
 created: 2026-12-02
 footprint:
   - plans/261202-1740-ops-blockers-the-five-faults-that-stall-the-machine/**
   - packages/run-supervisor/rust/src/controller/scope.rs
-  - packages/run-supervisor/rust/tests/controller_launch.rs
   - packages/supervision/rust/src/watcher.rs
   - packages/supervision/rust/tests/watcher.rs
   - docs/platform/run-supervisor/spec.md
@@ -49,6 +50,8 @@ footprint:
   - plans/backlog/p-4gmuyocd76-*.md
   - plans/backlog/p-2pv5c5o25g-*.md
   - plans/backlog/p-764oahrzmy-*.md
+  - plans/backlog/p-copmhjykio-*.md
+  - plans/backlog/p-sflqb47hog-*.md
 ---
 
 # Ops blockers: the five faults that stall the machine
@@ -69,10 +72,10 @@ The evidence is the supervisor's tally for 2026-12-01 and 12-02 (`.fgos/runtime/
   "Pre-existing dirt").
 
 **Rows.** Fault 1 is `p-5bcerxiz6e`, fault 2 is `p-7ug5z2ekpr` and fault 3 is `p-4gmuyocd76`. Fault 4 is `p-2pv5c5o25g`
-plus the secretary's new row for `fgos-test-run-*` directories filling `/tmp`. Fault 5 is the secretary's new row
-"a lead cannot git commit in its own unit worktree", which is the same failure as `p-764oahrzmy` (`fgos run` never
-commits a file that was dirty before the run). The two new rows were not on main when this plan was written. Phase 5
-adds their ids to `source` and closes them with the rest.
+plus `p-copmhjykio` (`fgos-test-run-*` directories filling `/tmp`). Fault 5 is `p-sflqb47hog` ("a lead cannot git
+commit in its own unit worktree"), which is the same failure as `p-764oahrzmy` (`fgos run` never commits a file that
+was dirty before the run). Its Done-when accepts a named door or a refusal by name, so it needs no new Git grant.
+Phase 5 closes both rows with the rest.
 
 ## Outcome
 
@@ -103,8 +106,8 @@ adds their ids to `source` and closes them with the rest.
 ## Acceptance criteria
 
 1. [core] A scope fixture in which a child breaches the memory cap ends that child while the request-socket server
-   keeps answering, proven in `controller/scope.rs`'s tests (argument shape) and `packages/run-supervisor/rust/tests/controller_launch.rs`
-   (live, where systemd is reachable; skipped by name where it is not). `docs/platform/run-supervisor/spec.md` names the cause and the fix. A watcher
+   keeps answering, proven in `controller/scope.rs`'s own tests: argument shape always, and a live breach where systemd is
+   reachable (skipped by name where it is not). `docs/platform/run-supervisor/spec.md` names the cause and the fix. A watcher
    tick that finds a live head whose socket is not in the kernel's bound-socket table raises one
    `head-socket-dead` event naming the head (`cargo test -p fgos-supervision --test watcher`).
 2. [core] A supervisor head whose wake drain is done is stopped by the next wake, which starts a fresh one, and a
@@ -152,11 +155,11 @@ adds their ids to `source` and closes them with the rest.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The request socket outlives an OOM](phase-01-socket-outlives-oom.md) | - | packages/run-supervisor/rust/src/controller/scope.rs, packages/run-supervisor/rust/tests/controller_launch.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, docs/platform/run-supervisor/spec.md | 1 | draft |
+| 1 | [The request socket outlives an OOM](phase-01-socket-outlives-oom.md) | - | packages/run-supervisor/rust/src/controller/scope.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, docs/platform/run-supervisor/spec.md | 1 | draft |
 | 2 | [Wake: supervisor ends, expired login not live, plan cap](phase-02-wake-door.md) | - | packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, src/session-rotation/rotate.mjs, test/session-rotation/rotate.test.mjs, core/config-standard/supervisor.yaml, docs/platform/supervision/spec.md | 1 | draft |
 | 3 | [Leftovers reaped](phase-03-leftovers-reaped.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, apps/fgos/src/wiring/git_incidents.rs, apps/fgos/tests/git_recover_confirm_dead.rs, scripts/run-tests.mjs, scripts/test-select-coverage-map.mjs, test/scripts/run-tests.test.mjs | 1 | draft |
 | 4 | [Dirty unit work can be committed](phase-04-dirty-unit-work-committed.md) | - | packages/execution/engine/src/settlement/**, packages/execution/engine/src/assignment_runner/execute.rs, packages/execution/engine/tests/settlement.rs, packages/execution/rust/src/run_result/attribution.rs, packages/execution/rust/tests/run_result.rs, docs/platform/runner/contracts/unit-run-result.md | 1 | draft |
-| 5 | [Integrate, set the cap, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261202-1740-ops-blockers-the-five-faults-that-stall-the-machine/reports/**, changelog.d/261202-1740-ops-blockers.md, plans/backlog/p-5bcerxiz6e-*.md, plans/backlog/p-7ug5z2ekpr-*.md, plans/backlog/p-4gmuyocd76-*.md, plans/backlog/p-2pv5c5o25g-*.md, plans/backlog/p-764oahrzmy-*.md | 2 | draft |
+| 5 | [Integrate, set the cap, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261202-1740-ops-blockers-the-five-faults-that-stall-the-machine/reports/**, changelog.d/261202-1740-ops-blockers.md, plans/backlog/p-5bcerxiz6e-*.md, plans/backlog/p-7ug5z2ekpr-*.md, plans/backlog/p-4gmuyocd76-*.md, plans/backlog/p-2pv5c5o25g-*.md, plans/backlog/p-764oahrzmy-*.md, plans/backlog/p-copmhjykio-*.md, plans/backlog/p-sflqb47hog-*.md | 2 | draft |
 
 The four fault phases share no file and may run at once. Phase 2 owns `apps/fgos/src/wiring/supervision.rs`, and
 phase 1's watcher change stays inside the supervision crate. None of them touches a file of the running tier-0 plan

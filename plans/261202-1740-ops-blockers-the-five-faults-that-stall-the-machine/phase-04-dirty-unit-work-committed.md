@@ -1,13 +1,13 @@
 # Phase 4: Dirty unit work can be committed
 
-Capability: `code:implement`. Wave 1, no dependencies. Row: the secretary's new row "a lead cannot git commit in its
-own unit worktree", and `p-764oahrzmy`.
+Capability: `code:implement`. Wave 1, no dependencies. Rows: `p-sflqb47hog` ("a lead cannot git commit in its own unit
+worktree") and `p-764oahrzmy`.
 
 ## Inputs
 
 - `plan.md` Outcome 5, criterion 5, the Non-goal on confinement, and Beyond the rule.
-- `p-764oahrzmy` and the new row once landed. If the new row's Done-when asks for a Git write grant for the lead,
-  not a way to commit, do this phase as written and tell the lead, who asks the owner once about the rest.
+- `p-764oahrzmy` and `p-sflqb47hog`. Its Done-when accepts a named door or a refusal by name; it asks for no Git
+  write grant, so none is added.
 - The cost: `plans/261202-0538-tier-0-process-and-shared-leaves-one-door/reports/lead-261202-1340-tier-0-phase-9-handoff.md`
   section "What this run learned" (patches, fresh worktrees, `request-too-large` above about 25 KB).
 - `packages/execution/rust/src/run_result/attribution.rs` (`dirty_before_hashes`, `pre-existing-dirt-mutated`, about
