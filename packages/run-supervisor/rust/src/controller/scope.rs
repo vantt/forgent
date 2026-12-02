@@ -669,6 +669,20 @@ pub fn build_scope_command(
     memory_max: Option<&str>,
     command: &[String],
 ) -> Vec<String> {
+    build_scope_command_expanding(systemd_run_bin, unit, memory_max, true, command)
+}
+
+/// The one scope command builder. With `expand_environment` false the command also carries
+/// `--expand-environment=no` before `--`: `systemd-run --scope` otherwise expands `${VARIABLE}` in the command
+/// arguments itself, rewriting a shell script before the shell sees it. The flag needs systemd 254 or newer, so
+/// the run-supervisor launch scope (`build_scope_command`, no probe) leaves it off.
+pub fn build_scope_command_expanding(
+    systemd_run_bin: &str,
+    unit: &str,
+    memory_max: Option<&str>,
+    expand_environment: bool,
+    command: &[String],
+) -> Vec<String> {
     let mut out = vec![
         systemd_run_bin.to_string(),
         "--user".to_string(),
@@ -683,6 +697,9 @@ pub fn build_scope_command(
             out.push("-p".to_string());
             out.push(format!("MemoryMax={cap}"));
         }
+    }
+    if !expand_environment {
+        out.push("--expand-environment=no".to_string());
     }
     out.push("--".to_string());
     out.extend(command.iter().cloned());
@@ -805,6 +822,13 @@ mod tests {
 
         let with_empty = build_scope_command("systemd-run", "fgos-run-att-1", Some(""), &base_cmd);
         assert_eq!(with_empty, plain);
+        assert!(!plain.iter().any(|a| a.starts_with("--expand-environment")));
+
+        let unexpanded =
+            build_scope_command_expanding("systemd-run", "fgos-run-att-1", None, false, &base_cmd);
+        let dashes = unexpanded.iter().position(|a| a == "--").unwrap();
+        assert_eq!(unexpanded[dashes - 1], "--expand-environment=no");
+        assert_eq!(unexpanded[dashes + 1..], base_cmd[..]);
     }
 
     /// A run dir under the temp directory holding one `supervisor-binding.json`.

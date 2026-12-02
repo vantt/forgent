@@ -2021,6 +2021,7 @@ fn gate_step_scope() -> Option<(PathBuf, PathBuf)> {
                 let mut probe = Command::new(&systemd_run);
                 probe
                     .args(["--user", "--scope", "--collect", "--quiet"])
+                    .arg("--expand-environment=no")
                     .arg(format!("--unit=fgos-gate-probe-{}", std::process::id()))
                     .args(["--", "true"])
                     .env_clear()
@@ -2062,10 +2063,11 @@ fn gate_step_argv(
         "fgos-gate-{}-{step}",
         crate::controller::scope::sanitize_unit_name(request_id)
     );
-    crate::controller::scope::build_scope_command(
+    crate::controller::scope::build_scope_command_expanding(
         &systemd_run.to_string_lossy(),
         &unit,
         None,
+        false,
         &command,
     )
 }
@@ -3791,6 +3793,7 @@ mod tests {
         assert!(argv.contains(&"--scope".to_string()));
         assert!(!argv.iter().any(|a| a.starts_with("MemoryMax")));
         let sep = argv.iter().position(|a| a == "--").unwrap();
+        assert_eq!(argv[sep - 1], "--expand-environment=no");
         assert_eq!(argv[sep + 1..], step[..]);
         assert_eq!(gate_step_argv(None, "cmd_1", 0, step.clone()), step);
     }
