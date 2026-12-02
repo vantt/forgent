@@ -117,7 +117,11 @@ fn refused_with(run: &SupRun, code: &str) -> Value {
     note
 }
 
-fn ends_when_pane_goes(herdr: &FakeHerdr, supervisor: Child, run: &SupRun) {
+fn ends_when_pane_goes(
+    herdr: &FakeHerdr,
+    supervisor: fgos_process::mapped::MappedChild,
+    run: &SupRun,
+) {
     herdr.set_flag("gone", true);
     let (code, _) = finish(supervisor, LIMIT);
     assert_eq!(code, 0, "{}", run.log());

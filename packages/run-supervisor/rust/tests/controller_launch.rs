@@ -641,11 +641,23 @@ fn a_supervisor_that_binds_is_seen_bound_one_that_exits_is_seen_exited_and_a_fai
 #[test]
 fn a_result_that_never_comes_is_judged_by_the_adopt_door_and_read_once_more() {
     let dir = scratch("await");
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .arg("--list")
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
+    use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
+    let request = MappedSpawn {
+        argv: vec![
+            std::env::current_exe().unwrap().into_os_string(),
+            "--list".into(),
+        ],
+        env: Vec::new(),
+        clear_env: false,
+        cwd: None,
+        lead: MappedLead::Caller,
+        stdio: [
+            MappedStdio::Inherit,
+            MappedStdio::Null,
+            MappedStdio::Inherit,
+        ],
+    };
+    let mut child = spawn_mapped(&request, &[]).unwrap();
     child.wait().unwrap();
     let judged = std::cell::Cell::new(0);
     let mut chunks = |_: &str, _: &str| {};
