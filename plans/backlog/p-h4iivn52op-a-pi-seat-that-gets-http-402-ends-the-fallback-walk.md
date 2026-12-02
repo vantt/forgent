@@ -1,7 +1,7 @@
 ---
 id: p-h4iivn52op
 title: "A pi seat that gets HTTP 402 (OpenRouter out of credits) exits 0 with no report, so the fallback walk stops there instead of trying the next executor (runner, priority P1; source: supervisor wake, 2026-11-28)"
-status: done
+status: proposed
 priority: P1
 area: run-result
 created: 2026-11-28
@@ -15,8 +15,10 @@ Two defects show together: a 402 credit refusal is not read as a provider limit 
 
 # Done when
 
-A pi seat whose provider answers 402 settles as a provider limit (or credit-exhausted) with the account quarantined, and the fallback walk goes on to the next candidate; proven by one test at the layer that classifies a seat's outcome, using a recorded 402 pi stream. The pi seat's `max_tokens` request is bounded by the seat's output budget, not the model's context size.
+The pi seat's `max_tokens` request is bounded by the seat's output budget, not the model's context size: either through a pi launch flag that `transport/provider_adapter.rs` passes, or, while pi has none, through a documented `models.json` setting per account.
 
 # Notes
 
 Topping up the OpenRouter balance is the owner's call and does not fix the walk. Check p-3jtwwzchjl (pi stream events counted as output) first: same seat path, different cause.
+
+Narrowed 2026-12-02 by the supervisor on the closing report of plan 261201-1536-provider-stop-moves-the-walk-on: the first defect (a 402 ends the walk) is fixed and proven there. Only the `max_tokens` bound remains (that plan's criterion 5, named debt). pi v1.3.0 has no launch flag for it; the bound lives in the account's own `models.json`, which is the owner's file. The backlog door refused a separate row as a near-duplicate of this one.
