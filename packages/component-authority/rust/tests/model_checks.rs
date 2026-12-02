@@ -941,6 +941,7 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "owns",
             "mustNotOwn",
             "spec",
+            "decisions",
             "status",
             "reason",
         ],
@@ -961,7 +962,7 @@ fn the_enum_constants_and_the_typed_row_fields_equal_the_schema() {
             "id": "a", "canonical": "a", "aliases": [], "meaning": "m", "summary": "s",
             "parent": "p", "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
             "paths": [], "exceptions": [], "owns": [], "mustNotOwn": [], "spec": "s",
-            "status": "live", "reason": "r"
+            "decisions": "d/", "status": "live", "reason": "r"
         }),
     );
     assert_row_matches_schema::<Exception>(

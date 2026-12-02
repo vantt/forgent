@@ -143,6 +143,11 @@
           "items": { "type": "string" }
         },
         "spec": { "type": "string" },
+        "decisions": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional repo path of the component's decision narrative when it is not its spec."
+        },
         "status": {
           "type": "string",
           "enum": ["live", "designed", "planned", "draft", "retired"]
