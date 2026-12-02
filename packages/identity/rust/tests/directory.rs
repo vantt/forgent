@@ -1675,7 +1675,6 @@ fn a_session_reached_only_through_a_cli_session_whose_process_ended_is_refused_s
 #[test]
 fn an_entry_written_before_identifiers_existed_reads_resolves_and_takes_them_on_refresh() {
     let root = machine_root();
-    let dir = directory::directory(&root);
     // Register, then put back the exact bytes an older build wrote (no `ids` key).
     directory::register(
         &root,
@@ -1684,7 +1683,7 @@ fn an_entry_written_before_identifiers_existed_reads_resolves_and_takes_them_on_
         &judge(&[]),
     )
     .unwrap();
-    let file = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+    let file = directory::entry_path(&root, "claude-aaaa@fg");
     let old = r#"{"v":1,"id":"fg-abc234/aaaa","handle":"claude-aaaa@fg","cli":"claude","projectId":null,"clone":"/work/app","registeredAt":"2026-11-01T00:00:00.000Z","roles":["lead:MAIL"],"liveness":{"pid":10,"startTime":"100"}}"#;
     fs::write(&file, format!("{old}\n")).unwrap();
     let found = directory::resolve(
@@ -1811,19 +1810,30 @@ fn a_dead_holder_is_judged_and_replaced_only_under_the_directory_lock_so_a_rewri
             fgos_holder_lock::Wait::Ms(1_000),
         )
         .unwrap();
+    let (started, entered) = std::sync::mpsc::channel();
     let newcomer = {
         let root = root.clone();
         std::thread::spawn(move || {
+            started.send(()).unwrap();
             directory::register(&root, session("new", 40, &[]), false, &judge(&[30]))
         })
     };
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let dir = directory::directory(&root);
-    let file = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
-    assert!(
-        fs::read_to_string(&file).unwrap().contains("fg-abc234/old"),
-        "the dead holder was removed without the lock"
-    );
+    // Wait until the newcomer runs, then watch the holder's own file (picked by its handle)
+    // for a bounded window: the newcomer must stay queued behind the lock and leave it alone.
+    entered.recv().unwrap();
+    let file = directory::entry_path(&root, "claude-x@fg");
+    let window = std::time::Instant::now();
+    while window.elapsed() < std::time::Duration::from_millis(300) {
+        assert!(
+            !newcomer.is_finished(),
+            "the newcomer got past the held lock"
+        );
+        assert!(
+            fs::read_to_string(&file).is_ok_and(|text| text.contains("fg-abc234/old")),
+            "the dead holder was removed without the lock"
+        );
+        std::thread::yield_now();
+    }
     // Under the lock the old session comes back alive and takes a role.
     let mut revived = serde_json::to_vec(&session("old", 31, &["lead:MAIL"])).unwrap();
     revived.push(b'\n');

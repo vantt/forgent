@@ -593,3 +593,25 @@ fn an_entry_that_names_no_project_is_not_counted_as_another_projects() {
     assert_eq!(judged.foreign_entries, 0);
     assert!(judged.foreign_project_ids.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn reading_the_shared_view_under_a_read_only_clone_succeeds_and_writes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let viewer = machine("viewer-vvvvvv");
+    let main_root = viewer.join("clone");
+    fs::create_dir_all(&main_root).unwrap();
+    fs::set_permissions(&main_root, fs::Permissions::from_mode(0o555)).unwrap();
+    let alpha = machine(ALPHA);
+    let one = session(ALPHA, "one", &[], "2026-10-24T01:00:00.000Z");
+    let log = MemoryLog(RefCell::new(vec![published(&alpha, &one, "alpha")]));
+
+    let view = shared::read_view(&viewer, &main_root, &log).unwrap();
+
+    assert_eq!(view.len(), 1, "the read folds the log");
+    let left = fs::read_dir(&main_root).unwrap().count();
+    assert_eq!(left, 0, "a read leaves the clone as it was");
+    fs::set_permissions(&main_root, fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = fs::remove_dir_all(viewer);
+    let _ = fs::remove_dir_all(alpha);
+}

@@ -277,6 +277,16 @@ pub fn read_cache(path: &Path) -> Option<Cache> {
     (cache.v == CACHE_VERSION).then_some(cache)
 }
 
+/// The clone's log folded with what the cache already verified: the unfiltered
+/// view (other projects' entries stay for the doctor to name). A read: it
+/// writes nothing, so it works under a read-only tree; [`write_cache`] is the
+/// only door that keeps a view.
+pub fn read_view(root: &Path, main_root: &Path, log: &dyn EntryLog) -> Result<SharedView, Refusal> {
+    let (events, fetched_at) = log.read()?;
+    let cache = read_cache(&cache_path(main_root));
+    Ok(fold(root, &events, fetched_at, cache.as_ref()))
+}
+
 /// Writes `cache` durably and atomically; a file that already says the same is left alone.
 pub fn write_cache(path: &Path, cache: &Cache) -> Result<(), Refusal> {
     let mut bytes = serde_json::to_vec(cache).expect("Cache always serializes");
