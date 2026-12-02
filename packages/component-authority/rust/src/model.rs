@@ -102,6 +102,9 @@ pub struct Component {
     #[serde(rename = "mustNotOwn")]
     pub must_not_own: Vec<String>,
     pub spec: String,
+    /// Repo path of the component's decision narrative when it is not its spec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decisions: Option<String>,
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -960,6 +963,19 @@ allowed:
             DoorPath::Reasoned(other) => panic!("unexpected reasoned path {other:?}"),
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_component_may_name_its_decisions_home() {
+        let row = serde_json::json!({
+            "id": "c", "canonical": "c", "aliases": [], "meaning": "m", "summary": "s",
+            "hexagon": "kernel", "stack": "T0-native", "orchestration-ring": "none",
+            "paths": [], "owns": [], "mustNotOwn": [], "spec": "s", "status": "live",
+            "decisions": "docs/x/decisions/"
+        });
+        let component: Component = serde_json::from_value(row).unwrap();
+        assert_eq!(component.decisions.as_deref(), Some("docs/x/decisions/"));
+        assert!(!component.layerings.contains_key("decisions"));
     }
 
     #[test]

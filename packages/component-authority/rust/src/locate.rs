@@ -249,6 +249,7 @@ mod tests {
             owns: vec![],
             must_not_own: vec![],
             spec: "s".into(),
+            decisions: None,
             status: "live".into(),
             reason: None,
             layerings,
