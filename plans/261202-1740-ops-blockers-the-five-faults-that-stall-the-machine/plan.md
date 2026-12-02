@@ -61,6 +61,7 @@ footprint:
   - packages/supervision/rust/tests/keeper.rs
   - packages/execution/engine/tests/unit_run.rs
   - test/scripts/test-select-mutate.test.mjs
+  - packages/run-supervisor/rust/src/controller/launch.rs
 lead: head:lead-forgent-261202-1740-ops-bl-26ed6
 host: fg-server2-jdp2bv
 ---
@@ -170,7 +171,7 @@ Phase 5 closes both rows with the rest.
 | 2 | [Wake: supervisor ends, expired login not live, plan cap](phase-02-wake-door.md) | - | packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, src/session-rotation/rotate.mjs, test/session-rotation/rotate.test.mjs, core/config-standard/supervisor.yaml, docs/platform/supervision/spec.md, `core/config-schema/supervisor.schema.yaml`, `apps/fgos/tests/supervision_verbs.rs`, `packages/supervision/rust/tests/portfolio.rs`, `packages/supervision/rust/tests/keeper.rs` | 1 | done |
 | 3 | [Leftovers reaped](phase-03-leftovers-reaped.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, apps/fgos/src/wiring/git_incidents.rs, apps/fgos/tests/git_recover_confirm_dead.rs, scripts/run-tests.mjs, scripts/test-select-coverage-map.mjs, test/scripts/run-tests.test.mjs | 1 | done |
 | 4 | [Dirty unit work can be committed](phase-04-dirty-unit-work-committed.md) | - | packages/execution/engine/src/settlement/**, packages/execution/engine/src/assignment_runner/execute.rs, packages/execution/engine/tests/settlement.rs, packages/execution/rust/src/run_result/attribution.rs, packages/execution/rust/tests/run_result.rs, docs/platform/runner/contracts/unit-run-result.md, `packages/execution/engine/src/unit_run/run.rs`, `packages/execution/engine/src/unit_run/git_port.rs`, `packages/git/rust/src/scoped_commit.rs`, `packages/execution/engine/tests/unit_run.rs` | 1 | done |
-| 5 | [Integrate, set the cap, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261202-1740-ops-blockers-the-five-faults-that-stall-the-machine/reports/**, changelog.d/261202-1740-ops-blockers.md, plans/backlog/p-5bcerxiz6e-*.md, plans/backlog/p-7ug5z2ekpr-*.md, plans/backlog/p-4gmuyocd76-*.md, plans/backlog/p-2pv5c5o25g-*.md, plans/backlog/p-764oahrzmy-*.md, plans/backlog/p-copmhjykio-*.md, plans/backlog/p-sflqb47hog-*.md, `test/scripts/test-select-mutate.test.mjs` | 2 | parked |
+| 5 | [Integrate, set the cap, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261202-1740-ops-blockers-the-five-faults-that-stall-the-machine/reports/**, changelog.d/261202-1740-ops-blockers.md, plans/backlog/p-5bcerxiz6e-*.md, plans/backlog/p-7ug5z2ekpr-*.md, plans/backlog/p-4gmuyocd76-*.md, plans/backlog/p-2pv5c5o25g-*.md, plans/backlog/p-764oahrzmy-*.md, plans/backlog/p-copmhjykio-*.md, plans/backlog/p-sflqb47hog-*.md, `test/scripts/test-select-mutate.test.mjs`, `packages/run-supervisor/rust/src/controller/launch.rs` | 2 | parked |
 
 The four fault phases share no file and may run at once. Phase 2 owns `apps/fgos/src/wiring/supervision.rs`, and
 phase 1's watcher change stays inside the supervision crate. None of them touches a file of the running tier-0 plan
