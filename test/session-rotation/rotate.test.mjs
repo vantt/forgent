@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { ROTATION_REASONS, checkStopFacts, markSuccessorAnswered,requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
+import { ROTATION_REASONS, checkStopFacts, hostSaysLoggedOut, markSuccessorAnswered,requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
 import { lineageDirOf, readHeadPlacement, writeHeadPlacement } from '../../src/session-host/head-start.mjs';
 import { taskOfHead } from '../../src/session-host/head-plan.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
@@ -156,6 +156,63 @@ test('a refused start after the logged-out stop reports the start refusal, not o
   assert.equal(result.reason, 'start-refused');
 });
 
+const hostAnswer = (answer, extra = {}) => ({
+  resolveBin: () => ({ bin: '/host/fgos' }),
+  run: () => ({ status: 0, stdout: JSON.stringify({ data: answer }), ...extra }),
+});
+
+test('the host answering activity logged-out is the only answer that makes a head logged out', () => {
+  assert.equal(hostSaysLoggedOut('head:planner-x', '/p', hostAnswer({ activity: 'logged-out' })), true);
+  for (const activity of ['busy', 'idle', 'unknown', undefined]) {
+    assert.equal(hostSaysLoggedOut('head:planner-x', '/p', hostAnswer({ activity })), false, String(activity));
+  }
+});
+
+test('a host that is missing, refuses, errors or answers garbage never makes a head logged out', () => {
+  const run = (over) => hostSaysLoggedOut('head:planner-x', '/p', { resolveBin: () => ({ bin: '/host/fgos' }), ...over });
+  assert.equal(run({ resolveBin: () => ({ bin: null }) }), false);
+  assert.equal(run({ run: () => ({ status: 4, stdout: '{"data":{"activity":"logged-out"}}' }) }), false);
+  assert.equal(run({ run: () => ({ error: new Error('timeout'), status: null, stdout: '' }) }), false);
+  assert.equal(run({ run: () => ({ status: 0, stdout: 'not json' }) }), false);
+  assert.equal(run({ run: () => { throw new Error('spawn failed'); } }), false);
+});
+
+test('the host is asked through session read for the head role', () => {
+  let argv = null;
+  hostSaysLoggedOut('head:planner-x', '/p', { resolveBin: () => ({ bin: '/host/fgos' }), run: (bin, args) => { argv = [bin, ...args]; return { status: 0, stdout: '{}' }; } });
+  assert.deepEqual(argv.slice(0, 4), ['/host/fgos', 'session', 'read', 'head:planner-x']);
+  assert.ok(argv.includes('--json'));
+});
+
+test('a head the host calls logged out is stopped, then its successor starts, with no handoff wait', async (t) => {
+  const { root } = project(t);
+  let moved = false;
+  const { calls, ports, request } = fakes(root, {
+    holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+    onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+  });
+  ports.loggedOut = () => hostSaysLoggedOut('head:planner-x', root, hostAnswer({ activity: 'logged-out' }));
+  ports.lastMessage = () => { throw new Error('the logged-out head must not be read for a final turn'); };
+  const result = await rotateHeadSession({ ...request, reason: 'manual' }, ports);
+  assert.equal(result.rotated, true);
+  assert.deepEqual(calls.order.slice(0, 2), ['end /run/old', 'place']);
+});
+
+test('a head the host calls busy, or whose host answer fails, is not stopped before its successor starts', async (t) => {
+  for (const host of [hostAnswer({ activity: 'busy' }), { resolveBin: () => ({ bin: '/host/fgos' }), run: () => ({ status: 4, stdout: '' }) }]) {
+    const { root } = project(t);
+    let moved = false;
+    const { calls, ports, request } = fakes(root, {
+      holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+      onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+    });
+    ports.loggedOut = () => hostSaysLoggedOut('head:planner-x', root, host);
+    const result = await rotateHeadSession(request, ports);
+    assert.equal(result.rotated, true);
+    assert.equal(calls.order[0], 'place');
+  }
+});
+
 test('with no logged-out fact from the host, a working pane showing a git auth error is never stopped for it', async (t) => {
   const { root, dir } = project(t);
   let moved = false;
@@ -163,7 +220,7 @@ test('with no logged-out fact from the host, a working pane showing a git auth e
     holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
     onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
   });
-  delete ports.loggedOut;
+  ports.loggedOut = () => hostSaysLoggedOut('head:planner-x', root, { resolveBin: () => ({ bin: null }) });
   const result = await rotateHeadSession(request, ports);
   assert.equal(result.rotated, true);
   assert.equal(calls.order[0], 'place', 'the old head is not stopped before its successor starts');

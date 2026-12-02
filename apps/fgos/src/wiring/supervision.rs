@@ -3903,7 +3903,32 @@ fn read_session(root: &Path, target: &str, lines: u32) -> Result<Value, Categori
         .read_recent(&pane, lines)
         .map_err(terminal_refusal)?;
     let (text, truncated) = tail_of(screen, MAX_READ_BYTES);
-    Ok(json!({"session": session.handle, "lines": lines, "truncated": truncated, "text": text}))
+    // The head's activity comes from the wake's own classifier, so a caller outside the host (the rotation executor)
+    // reads the same fact the wake does; a session that holds no head role has none to classify.
+    let activity = session
+        .roles
+        .iter()
+        .find_map(|role| head_target(role))
+        .map_or(wake::Activity::Unknown, |(persona, name)| {
+            head_activity(root, &format!("{persona}-{name}"), host_pane_activity)
+        });
+    Ok(json!({
+        "session": session.handle,
+        "lines": lines,
+        "truncated": truncated,
+        "text": text,
+        "activity": activity_word(&activity),
+    }))
+}
+
+/// The word `session read` answers for a head's activity.
+fn activity_word(activity: &wake::Activity) -> &'static str {
+    match activity {
+        wake::Activity::Idle => "idle",
+        wake::Activity::Busy => "busy",
+        wake::Activity::LoggedOut => "logged-out",
+        wake::Activity::Unknown => "unknown",
+    }
 }
 
 /// Whether an open event names `session`: by its id (whole, or the agent CLI's own id after the machine part, which is
@@ -4889,6 +4914,14 @@ mod tests {
         assert!(!screen_shows_dead_login(GIT_AUTH_SCREEN));
         assert!(!screen_shows_dead_login(QUOTED_LOGIN_SCREEN));
         assert!(screen_shows_dead_login(REAL_LOGIN_SCREEN));
+    }
+
+    #[test]
+    fn session_read_names_each_activity_the_wake_classifier_can_answer() {
+        assert_eq!(activity_word(&wake::Activity::Idle), "idle");
+        assert_eq!(activity_word(&wake::Activity::Busy), "busy");
+        assert_eq!(activity_word(&wake::Activity::LoggedOut), "logged-out");
+        assert_eq!(activity_word(&wake::Activity::Unknown), "unknown");
     }
 
     #[test]

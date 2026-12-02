@@ -30,3 +30,10 @@ Not done, outside scope (needsWrites): `apps/fgos/tests/supervision_verbs.rs` li
 - Count: `supervisor::plans` and `WakeInput` no longer take a question store; `OpenQuestions`, `StoreOpenQuestions` and the test impls are removed. `supervision_verbs.rs` asserts the one running-plan count (no `leadsWaiting`); question-only wake cases were removed (the cap never read questions) and two cases were renamed to what they prove.
 - Found and fixed: `core/config-schema/supervisor.schema.yaml` failed to parse (`: ` inside an unquoted description), which broke every verb that reads config; the description is now quoted.
 - Run: `cargo test -p fgos-supervision` green, `cargo test -p fgos --test supervision_verbs` (35 pass), `cargo test -p fgos --bin fgos wiring::supervision` (22 pass), `node --test test/session-rotation/rotate.test.mjs` (46 pass); `cargo fmt` on both crates.
+
+## Review fixes 3
+
+- `fgos session read` now answers an `activity` field (`idle|busy|logged-out|unknown`) from `head_activity` with `host_pane_activity`, the wake's own classifier; a session holding no head role answers `unknown`. Owning proof of the word mapping: `session_read_names_each_activity_the_wake_classifier_can_answer`; the classification itself stays owned by the existing `classify_pane` tests.
+- `src/session-rotation/rotate.mjs`: the default `loggedOut` port is `hostSaysLoggedOut`, which runs `session read <role> --json` through `resolveActiveHostBin`/`routeEnv` (the shared helpers `head-list.mjs` uses; its own `identitySessions` is private and outside this unit's write scope, so it was not reused directly). Only `activity: logged-out` is true; errors and unknown are false.
+- Tests in `test/session-rotation/rotate.test.mjs`: logged-out is stopped then started with no handoff wait; busy or a failed host answer is not stopped.
+- Spec updated to name the `session read` field.
