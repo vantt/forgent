@@ -55,7 +55,8 @@ export function readyActivation(projectRoot) {
 
 /**
  * The payload root, legacy-node entry and host binary of the release the project's activation names, read through
- * the activation, host-binary and manifest readers (`components.legacyNode.root` / `.entry`). Never falls back to the
+ * the activation (only its `artifactDigest`, resolved by the host-binary reader; `releasePath` is never trusted),
+ * host-binary and manifest readers (`components.legacyNode.root` / `.entry`). Never falls back to the
  * running payload or to an inherited `FGOS_HOST_BIN` / `FGOS_ACTIVE_*`: an unreadable activation throws
  * `ActiveReleaseError` (`activation-unreadable`).
  * @returns {{ activationId: string | null, releasePath: string, hostBin: string, payloadRoot: string, cliPath: string }}
@@ -75,7 +76,7 @@ export function activeReleaseEntry(projectRoot) {
   for (const needed of [cliPath, path.join(payloadRoot, 'src', 'session-rotation', 'rotate.mjs')]) {
     if (!fs.existsSync(needed)) throw refuse(`entry ${needed} is missing`);
   }
-  return { activationId: typeof activation.activationId === 'string' ? activation.activationId : null, releasePath: path.resolve(activation.releasePath), hostBin, payloadRoot, cliPath };
+  return { activationId: typeof activation.activationId === 'string' ? activation.activationId : null, releasePath: path.dirname(path.dirname(hostBin)), hostBin, payloadRoot, cliPath };
 }
 
 /** `env` for a child that must run on `release`: its host binary named, every inherited active-release variable dropped. */
