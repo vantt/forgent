@@ -1143,7 +1143,7 @@ fn legacy_chains_from_a_dead_checkout_are_abandoned_without_replay() {
         let residue_path = f
             .repo
             .common_dir()
-            .join("fgos/git/operations/dead/.durable-file-stray.tmp");
+            .join("fgos/git/operations/dead/.durable-file-4242-7.tmp");
         if residue {
             fs::write(&residue_path, "interrupted append").unwrap();
         }
@@ -1512,7 +1512,7 @@ fn sync_terminal_replay_ignores_live_branch_and_detached_head() {
             fs::write(
                 f.repo
                     .common_dir()
-                    .join("fgos/git/operations/replay/.durable-file-stray.tmp"),
+                    .join("fgos/git/operations/replay/.durable-file-4242-7.tmp"),
                 "evidence",
             )
             .unwrap();

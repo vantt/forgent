@@ -424,7 +424,7 @@ pub fn sync_directory(dir: &Path) -> io::Result<()> {
 
 /// True for the exact temporary name a write in this crate creates:
 /// `.durable-file-<pid>-<seq>.tmp` with decimal pid and seq.
-fn is_own_temporary(name: &str) -> bool {
+pub fn is_own_temporary(name: &str) -> bool {
     name.strip_prefix(".durable-file-")
         .and_then(|n| n.strip_suffix(".tmp"))
         .and_then(|n| n.split_once('-'))
@@ -548,5 +548,30 @@ impl Dir {
             return Err(fail(source, step, None));
         }
         fsync(&self.0).map_err(|e| fail(e.into(), "parent-fsync", Some(Installed::Created)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_own_temporary, next_temp_name};
+
+    // The exported predicate is its own contract now: callers outside this crate judge names they did
+    // not create, so it must accept exactly the shape `next_temp_name` emits and nothing near it.
+    // `sweep_stale_temps` proves which names it deletes from a directory, not how a lone name judges.
+    #[test]
+    fn temp_name_predicate_accepts_its_own_shape_and_nothing_near_it() {
+        assert!(is_own_temporary(&next_temp_name()));
+        assert!(is_own_temporary(".durable-file-123-0.tmp"));
+        for rejected in [
+            ".durable-file-not-ours.tmp",
+            ".durable-file--5.tmp",
+            ".durable-file-1-.tmp",
+            ".durable-file-1-2-3.tmp",
+            ".durable-file-1-2.txt",
+            "durable-file-1-2.tmp",
+            "",
+        ] {
+            assert!(!is_own_temporary(rejected), "matched {rejected}");
+        }
     }
 }

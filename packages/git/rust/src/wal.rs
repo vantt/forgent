@@ -2,7 +2,7 @@
 //! hold the stream's event-seal and borrow it into every effecting Git child.
 //! No method here executes, retries, rolls back or deletes a Git ref.
 use crate::{ObjectFormat, Oid, RefName, RepoHandle};
-use fgos_durable_file::{install_ordered, Installed};
+use fgos_durable_file::{install_ordered, is_own_temporary, Installed};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -2045,7 +2045,7 @@ impl<F: FileSystem> Wal<F> {
                 self.read_restore_snapshot::<serde_json::Value>(&name)
                     .is_ok()
             } else {
-                is_durable_temporary(&name)
+                is_own_temporary(&name)
             };
             if removable {
                 fs::remove_file(entry.path())?;
@@ -2391,7 +2391,7 @@ impl<F: FileSystem> Wal<F> {
                 .file_name()
                 .into_string()
                 .map_err(|_| corrupt("non UTF-8 record name"))?;
-            if is_durable_temporary(&name) {
+            if is_own_temporary(&name) {
                 continue;
             }
             scanned += 1;
@@ -3341,7 +3341,7 @@ impl<F: FileSystem> Wal<F> {
         }
         for entry in fs::read_dir(dir.path())? {
             let name = entry?.file_name().to_string_lossy().into_owned();
-            if !is_durable_temporary(&name) {
+            if !is_own_temporary(&name) {
                 return Err(corrupt("unknown pre-intent artifact"));
             }
         }
@@ -3408,7 +3408,7 @@ impl<F: FileSystem> Wal<F> {
             for entry in fs::read_dir(dir.path())? {
                 let entry = entry?;
                 let id = entry.file_name().to_string_lossy().into_owned();
-                if is_durable_temporary(&id) {
+                if is_own_temporary(&id) {
                     continue;
                 }
                 // A directory whose record zero was never installed bound no
@@ -3442,7 +3442,7 @@ impl<F: FileSystem> Wal<F> {
                         let mut counted = 0;
                         for file in fs::read_dir(operation.path())? {
                             let file = file?;
-                            if is_durable_temporary(&file.file_name().to_string_lossy()) {
+                            if is_own_temporary(&file.file_name().to_string_lossy()) {
                                 continue;
                             }
                             counted += 1;
@@ -3559,10 +3559,6 @@ fn writer_process_verdict(common: &Path, id: &str) -> Option<fgos_process::facts
     let record = fgos_process::facts::Record::from_json(&value);
     record.pid?;
     Some(fgos_process::facts::judge_here(&record))
-}
-
-fn is_durable_temporary(name: &str) -> bool {
-    name.starts_with(".durable-file-") && name.ends_with(".tmp")
 }
 
 #[cfg(all(test, any(target_os = "linux", windows)))]
@@ -4064,6 +4060,57 @@ mod tests {
             other => refused.push(format!("a scan over both directories: {other:?}")),
         }
         assert!(refused.is_empty(), "{refused:#?}");
+    }
+
+    #[test]
+    fn a_durable_temp_name_is_a_temporary_only_in_the_crates_pid_and_seq_shape() {
+        // The WAL used to judge by prefix and suffix alone, so it counted both names below as its
+        // crate's temporaries. The crate's own predicate tells them apart: the stray one is a name
+        // of no known shape and therefore evidence, never a temporary to sweep or skip.
+        let t = Temp::new();
+        let wal = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        let own_temp = ".durable-file-123-0.tmp";
+        let stray = ".durable-file-not-ours.tmp";
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(8 * 24 * 60 * 60);
+        let snapshots = wal
+            .common
+            .child("fgos", false, &wal.fs)
+            .unwrap()
+            .child("git", false, &wal.fs)
+            .unwrap()
+            .child("restore-snapshots", true, &wal.fs)
+            .unwrap();
+        for name in [own_temp, stray] {
+            let path = snapshots.path().join(name);
+            fs::write(&path, b"partial").unwrap();
+            fs::File::open(&path)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(old))
+                .unwrap();
+        }
+        wal.prune_restore_orphans(&snapshots).unwrap();
+        assert!(!snapshots.path().join(own_temp).exists());
+        assert!(snapshots.path().join(stray).exists());
+
+        let pre = wal.operation("not-begun", true).unwrap();
+        fs::write(pre.path().join(own_temp), b"partial").unwrap();
+        assert!(!wal.known_id("not-begun").unwrap());
+        fs::write(pre.path().join(stray), b"stray").unwrap();
+        assert!(matches!(
+            wal.known_id("not-begun"),
+            Err(WalError::Corrupt(msg)) if msg == "unknown pre-intent artifact"
+        ));
+
+        // The operations root judges the same two names the same way, so a stray name there is a
+        // reported corruption instead of an entry the scan skips before counting its bound.
+        fs::remove_file(pre.path().join(stray)).unwrap();
+        fs::write(wal.root.path().join(stray), b"stray").unwrap();
+        let scan = wal.scan(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(scan.unresolved, 1);
+        assert!(scan.entries.iter().any(|e| e.operation_id == stray
+            && e.error
+                .as_deref()
+                .is_some_and(|m| m.starts_with("git-wal-corrupt"))));
     }
 
     #[test]
