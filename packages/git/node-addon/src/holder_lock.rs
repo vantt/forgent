@@ -344,3 +344,22 @@ pub fn hot_record_reclaim(fgos_dir: String, resource: String, token: Buffer) -> 
     }
     .to_owned())
 }
+
+/// The refusal for the child-process call `what` made inside a hot critical section:
+/// `{ code, message }` (`hot_record::exec_refusal`).
+#[napi(namespace = "holderLock", js_name = "hotExecRefusal")]
+pub fn hot_exec_refusal(env: Env, what: String) -> Result<JsObject> {
+    door()?;
+    let refusal = hot_record::exec_refusal(&what);
+    let mut out = env.create_object()?;
+    out.set("code", refusal.code)?;
+    out.set("message", refusal.message)?;
+    Ok(out)
+}
+
+/// The CLI exit-code category of a hot-lock error code (`hot_record::error_category`).
+#[napi(namespace = "holderLock", js_name = "hotErrorCategory")]
+pub fn hot_error_category(code: String) -> Result<String> {
+    door()?;
+    Ok(hot_record::error_category(&code).to_owned())
+}

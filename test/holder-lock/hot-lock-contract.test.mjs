@@ -55,6 +55,7 @@ test('HotLockError maps a timeout to the lock-timeout exit category and every ot
     if (code === 'lock-record-unreadable') continue;
     assert.equal(new HotLockError(code, 'x').category, entry.category, code);
   }
+  assert.equal(new HotLockError('validation', 'x').category, 'precondition');
 });
 
 test('the vector rows name their bytes, and a record that is not valid UTF-8 is among them', () => {

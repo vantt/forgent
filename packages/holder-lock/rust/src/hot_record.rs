@@ -21,8 +21,10 @@ use crate::{acquire, release, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_M
 use fgos_process::facts::{judge_here, Record, Verdict};
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     fmt, fs, io,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 /// The hot resources the contract names.
@@ -252,6 +254,53 @@ pub fn clear(fgos_dir: &Path, resource: &str, token: &[u8]) -> Result<bool, HotR
     Ok(outcome.unwrap_or(false))
 }
 
+/// The error code of a child-process call made inside a hot critical section.
+pub const EXEC_UNDER_HOT_LOCK: &str = "exec-under-hot-lock";
+
+/// A refused child-process call: the contract's error code and the message the caller throws.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecRefusal {
+    /// The contract error code (`exec-under-hot-lock`).
+    pub code: &'static str,
+    /// What to tell the caller.
+    pub message: String,
+}
+
+/// The refusal for the child-process call `what`, made inside a hot critical section. The Node
+/// adapter counts the depth and wraps the child-process entries; the rule and its wording are here.
+pub fn exec_refusal(what: &str) -> ExecRefusal {
+    ExecRefusal {
+        code: EXEC_UNDER_HOT_LOCK,
+        message: format!(
+            "{what} was called inside a hot-lock critical section; resolve it before taking the lock and pass it in"
+        ),
+    }
+}
+
+/// The CLI exit-code category of a hot-lock error code, as the contract's `errors` table names it;
+/// a code the table does not name is a caller-correctable `precondition`.
+pub fn error_category(code: &str) -> &'static str {
+    static CATEGORIES: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
+    let table = CATEGORIES.get_or_init(|| {
+        let contract: Value =
+            serde_json::from_str(include_str!("../../contracts/hot-lock.v1.json"))
+                .expect("hot-lock.v1.json is valid JSON");
+        contract["errors"]
+            .as_object()
+            .expect("hot-lock.v1.json names its errors")
+            .iter()
+            .map(|(name, row)| {
+                let category = match row["category"].as_str() {
+                    Some("lock-timeout") => "lock-timeout",
+                    _ => "precondition",
+                };
+                (name.clone(), category)
+            })
+            .collect()
+    });
+    table.get(code).copied().unwrap_or("precondition")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,6 +524,15 @@ mod tests {
             Reclaim::Changed
         );
         assert!(fixture.record().exists());
+    }
+
+    #[test]
+    fn the_exec_refusal_names_the_call_and_carries_the_contract_code() {
+        let refusal = exec_refusal("child_process.spawn");
+        assert_eq!(refusal.code, "exec-under-hot-lock");
+        assert!(refusal
+            .message
+            .starts_with("child_process.spawn was called inside a hot-lock critical section"));
     }
 
     #[test]
