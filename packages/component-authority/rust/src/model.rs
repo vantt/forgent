@@ -764,7 +764,11 @@ impl Model {
         }
 
         let retired_kinds_path = dir.join("decision-kinds.yaml");
-        if retired_kinds_path.exists() {
+        let leftover_is_empty = retired_kinds_path.exists()
+            && read_json_value(&retired_kinds_path)?
+                .as_array()
+                .is_some_and(Vec::is_empty);
+        if retired_kinds_path.exists() && !leftover_is_empty {
             return Err(ModelError::Invalid {
                 path: retired_kinds_path,
                 reason: "decision-kinds.yaml is retired: each component is its own decision scope; move aliases onto the component's `aliases` and a narrative home that is not its spec into the component's `decisions` field".to_string(),
@@ -897,10 +901,18 @@ allowed:
     fn a_model_directory_with_a_decision_kinds_file_is_refused_by_name() {
         let dir = scratch("retired-decision-kinds");
         valid_model(&dir);
-        write(&dir, "decision-kinds.yaml", "[]\n");
+        write(&dir, "decision-kinds.yaml", "- slug: old\n");
         let error = Model::load_dir(&dir).unwrap_err().to_string();
         assert!(error.contains("decision-kinds.yaml"), "{error}");
         assert!(error.contains("decisions"), "{error}");
+    }
+
+    #[test]
+    fn an_empty_leftover_decision_kinds_file_is_ignored() {
+        let dir = scratch("empty-decision-kinds");
+        valid_model(&dir);
+        write(&dir, "decision-kinds.yaml", "[]\n");
+        Model::load_dir(&dir).unwrap();
     }
 
     #[test]
