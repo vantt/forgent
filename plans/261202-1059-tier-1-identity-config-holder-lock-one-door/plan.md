@@ -126,6 +126,7 @@ footprint:
   - apps/fgos/tests/cli_tests.rs
   - apps/fgos/src/wiring/doctor/identity.rs
   - src/util/fgos-file-registry.mjs
+  - test/config/facade.test.mjs
 lead: head:lead-forgent-261202-1059-tier-1-8fac4
 host: fg-server2-jdp2bv
 ---
@@ -258,7 +259,7 @@ each with its reason:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Config root without Git; one edit distance](phase-01-config-root-and-edit-distance.md) | - | packages/config/rust/src/lib.rs, packages/config/rust/src/provider.rs, packages/config/rust/src/provider/**, packages/config/rust/src/schema.rs, packages/config/rust/tests/**, packages/config/rust/Cargo.toml, src/config/facade.mjs, packages/git/node-addon/src/config.rs, packages/host-runtime/rust/src/cli_args.rs, packages/distribution/rust/src/suggest.rs, packages/observe/rust/src/friction.rs | 1 | running |
+| 1 | [Config root without Git; one edit distance](phase-01-config-root-and-edit-distance.md) | - | packages/config/rust/src/lib.rs, packages/config/rust/src/provider.rs, packages/config/rust/src/provider/**, packages/config/rust/src/schema.rs, packages/config/rust/tests/**, packages/config/rust/Cargo.toml, src/config/facade.mjs, packages/git/node-addon/src/config.rs, packages/host-runtime/rust/src/cli_args.rs, packages/distribution/rust/src/suggest.rs, packages/observe/rust/src/friction.rs, `packages/git/node-addon/src/lib.rs`, `src/native/door.mjs`, `test/git/native-load.test.mjs`, `test/config/facade.test.mjs` | 1 | running |
 | 2 | [Identity root without Git; reads never write](phase-02-identity-root-and-reads.md) | - | packages/identity/rust/src/**, packages/identity/rust/tests/**, packages/identity/rust/Cargo.toml, src/identity/directory-store.mjs, packages/git/node-addon/src/session_identity.rs, .github/workflows/ci.yml, `packages/git/node-addon/src/lib.rs`, `src/native/door.mjs`, `test/git/native-load.test.mjs`, `packages/git/contracts/mutation-census.v1.json`, `apps/fgos/tests/cli_tests.rs`, `apps/fgos/src/wiring/doctor/identity.rs`, `docs/platform/identity/spec.md`, `src/util/fgos-file-registry.mjs` | 1 | done |
 | 3 | [Holder-lock Rust: stdio files, bounded scan, Windows status, one home rule](phase-03-holder-lock-rust.md) | - | packages/holder-lock/rust/src/port.rs, packages/holder-lock/rust/src/route.rs, packages/holder-lock/rust/src/status.rs, packages/holder-lock/rust/src/state_root.rs, packages/holder-lock/rust/tests/borrow_io.rs, packages/holder-lock/rust/tests/state_root_vectors.rs, packages/config/rust/src/machine.rs, .github/workflows/holder-lock-cross-platform.yml, .github/workflows/release-assets-check.yml, changelog.d/261202-1059-one-home-rule.md, `packages/holder-lock/contracts/state-root.vectors.v1.json`, `src/util/host-bin-path.mjs`, `test/util/host-bin-path.test.mjs`, `packages/git/contracts/mutation-census.v1.json` | 1 | running |
 | 4 | [Holder-lock Node: hot guard rule to Rust, spawnWithLocks gone](phase-04-holder-lock-node.md) | - | src/holder-lock/hot-guard.mjs, src/holder-lock/index.mjs, test/holder-lock/facade-multiprocess.test.mjs, packages/holder-lock/rust/src/hot_record.rs, packages/holder-lock/rust/src/lib.rs, packages/git/node-addon/src/holder_lock.rs | 1 | running |
