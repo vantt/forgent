@@ -43,3 +43,26 @@
 
 - Step 2 (needs out-of-scope files above).
 - Windows check blocked by `fgos-git`'s `libc` use; architecture test not run here.
+
+## Fix round
+
+Step 2 done: the directory store rule lives in the crate.
+
+- `packages/identity/rust/src/shared.rs`: new `shared::drop_cache(fgos_dir)` owns the cache path
+  (`cache/identity-directory.json`), refuses an empty `fgos_dir` with `empty-fgos-dir`, and treats an absent cache as fine.
+  Test `dropping_the_cache_removes_only_that_file_refuses_an_empty_fgos_dir_and_tolerates_an_absent_cache` in `tests/shared.rs`.
+- `packages/git/node-addon/src/session_identity.rs`: `sessionIdentity.dropDirectoryCache(fgosDir)`.
+- `packages/git/node-addon/src/lib.rs`: `sessionIdentity` 3 -> 4 (no other namespace touched).
+- `src/native/door.mjs`: abiClauses `sessionIdentity` `x >= 4`; doc comment says 4 adds `dropDirectoryCache`.
+- `src/identity/directory-store.mjs`: only calls the door and returns `{ entries: [], dropped: [] }`; same export and result.
+  A missing `fgosDir` now fails with the crate's `empty-fgos-dir` message instead of the old `identity-directory: ...` text.
+
+| command | result |
+|---|---|
+| `cargo test -p fgos-identity` | pass (all targets, incl. the new test) |
+| `cargo test --locked -p fgos-node-addon` | pass |
+| `cargo fmt --all -- --check` | pass |
+| `cargo check -p fgos-identity --no-default-features --tests` | pass |
+| Node test covering directory-store | **not run**: the sandbox refused setting `FGOS_HOST_BIN`. No Node test names `directory-store` directly (`test/event-store/verbs.test.mjs` uses a stub rebuild module) |
+
+Needs a write outside scope: `test/git/native-load.test.mjs:25` asserts `versions()` with `sessionIdentity: 3`; it must become 4.

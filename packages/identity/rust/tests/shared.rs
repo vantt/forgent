@@ -615,3 +615,20 @@ fn reading_the_shared_view_under_a_read_only_clone_succeeds_and_writes_nothing()
     let _ = fs::remove_dir_all(viewer);
     let _ = fs::remove_dir_all(alpha);
 }
+
+#[test]
+fn dropping_the_cache_removes_only_that_file_refuses_an_empty_fgos_dir_and_tolerates_an_absent_cache(
+) {
+    let fgos = machine("drop-host");
+    let cache = fgos.join("cache").join("identity-directory.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(&cache, "x").unwrap();
+    fs::write(fgos.join("cache").join("other.json"), "x").unwrap();
+    fgos_identity::shared::drop_cache(&fgos).unwrap();
+    assert!(!cache.exists());
+    assert!(fgos.join("cache").join("other.json").exists());
+    fgos_identity::shared::drop_cache(&fgos).expect("an absent cache is fine");
+    let refusal = fgos_identity::shared::drop_cache(Path::new("")).unwrap_err();
+    assert_eq!(refusal.reason, "empty-fgos-dir");
+    let _ = fs::remove_dir_all(fgos);
+}

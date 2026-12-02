@@ -271,6 +271,27 @@ pub fn cache_path(main_root: &Path) -> PathBuf {
     main_root.join(".fgos").join("cache").join(CACHE_FILE)
 }
 
+/// Drops the cache under `fgos_dir` (the main checkout's `.fgos`) so the next read folds the log again. An empty
+/// `fgos_dir` is refused with `empty-fgos-dir`: a missing one must never guess a tree to delete from. A cache that is
+/// already absent is not an error.
+pub fn drop_cache(fgos_dir: &Path) -> Result<(), Refusal> {
+    if fgos_dir.as_os_str().is_empty() {
+        return Err(refuse(
+            "empty-fgos-dir",
+            "dropping the identity directory cache needs the main checkout's .fgos",
+        ));
+    }
+    let path = fgos_dir.join("cache").join(CACHE_FILE);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(refuse(
+            "cache-drop-failed",
+            format!("{}: {e}", path.display()),
+        )),
+    }
+}
+
 /// The cache at `path`, or `None` when it is missing, unreadable or of another version.
 pub fn read_cache(path: &Path) -> Option<Cache> {
     let cache: Cache = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
