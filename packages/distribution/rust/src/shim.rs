@@ -11,15 +11,12 @@ use std::path::{Path, PathBuf};
 
 /// The project shim relative to the project root, with forward slashes: the form shell commands, hook
 /// tables and generated extension text carry.
-pub const PROJECT_SHIM_RELATIVE: &str = ".fgos/installation/bin/fgos";
+pub const PROJECT_SHIM_RELATIVE: &str = fgos_host_runtime::activation::WORKSPACE_SHIM_RELATIVE;
 
 /// The project's own `fgos` shim under `root`: the stable path that outlives an upgrade, which every agent
 /// hook and the launcher run.
 pub fn project_shim_path(root: &Path) -> PathBuf {
-    root.join(".fgos")
-        .join("installation")
-        .join("bin")
-        .join("fgos")
+    fgos_host_runtime::activation::workspace_shim_path(root)
 }
 
 /// Names of the launchers the release tree exposes under `bin/`.

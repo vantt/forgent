@@ -87,7 +87,7 @@ pub enum ConventionError {
     InvalidKind(String),
     #[error("invalid-type: report type is empty or malformed")]
     InvalidType,
-    #[error("invalid-slug: slug is empty after normalization")]
+    #[error("invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)")]
     InvalidSlug,
     #[error("invalid-at: expected an RFC3339 timestamp with an offset")]
     InvalidAt,

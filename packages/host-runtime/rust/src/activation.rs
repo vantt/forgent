@@ -9,6 +9,16 @@ pub fn activation_record_path(project_root: &Path) -> PathBuf {
         .join("activation.json")
 }
 
+/// The workspace shim relative to the project root, with forward slashes.
+pub const WORKSPACE_SHIM_RELATIVE: &str = ".fgos/installation/bin/fgos";
+
+/// The workspace shim `<root>/.fgos/installation/bin/fgos`: the one stable path every caller resolves.
+pub fn workspace_shim_path(project_root: &Path) -> PathBuf {
+    WORKSPACE_SHIM_RELATIVE
+        .split('/')
+        .fold(project_root.to_path_buf(), |path, part| path.join(part))
+}
+
 /// The ready activation, if the record exists and parses.
 pub fn ready_activation(project_root: &Path) -> Option<serde_json::Value> {
     let text = std::fs::read_to_string(activation_record_path(project_root)).ok()?;
