@@ -2626,10 +2626,35 @@ export function orderDownward(layering, edges, valueOf, { ports = [], componentO
   const values = layering.values.map((v) => (typeof v === 'string' ? v : v.name));
   const valueRank = new Map(values.map((name, i) => [name, i]));
   const violations = [];
+  // A file with no value is transparent: an edge into it counts as an edge to every valued file it reaches through such files.
+  const outgoing = new Map();
   for (const [from, to] of edges) {
+    if (!outgoing.has(from)) outgoing.set(from, []);
+    outgoing.get(from).push(to);
+  }
+  const valuedTargets = (start) => {
+    const found = [];
+    const visited = new Set([start]);
+    const stack = [start];
+    while (stack.length) {
+      for (const next of outgoing.get(stack.pop()) ?? []) {
+        if (visited.has(next)) continue;
+        visited.add(next);
+        if (valueOf(next) === null) stack.push(next);
+        else found.push(next);
+      }
+    }
+    return found;
+  };
+  const expanded = [];
+  for (const [from, to] of edges) {
+    if (valueOf(from) === null) continue;
+    if (valueOf(to) !== null) expanded.push([from, to]);
+    else for (const target of valuedTargets(to)) expanded.push([from, target]);
+  }
+  for (const [from, to] of expanded) {
     const fromVal = valueOf(from);
     const toVal = valueOf(to);
-    if (fromVal === null || toVal === null) continue;
     if (!valueRank.has(fromVal)) throw new Error(`${from}: ${layering.id} value ${JSON.stringify(fromVal)} is not in the model`);
     if (!valueRank.has(toVal)) throw new Error(`${to}: ${layering.id} value ${JSON.stringify(toVal)} is not in the model`);
     if (valueRank.get(toVal) < valueRank.get(fromVal)) {
@@ -2764,6 +2789,27 @@ export function extractNodeEdges(files, readSource = readRepoSource) {
       for (const reexported of getReexports(target)) {
         add(file, reexported);
       }
+    }
+  }
+  return edges;
+}
+
+/**
+ * Node edges over `coveredFiles` plus the JS files outside them that covered files import,
+ * transitively, so a relay outside the coverage roots keeps its edges.
+ */
+export function extractNodeEdgesThroughUncovered(coveredFiles, readSource = readRepoSource) {
+  const known = new Set(coveredFiles);
+  const edges = [];
+  let frontier = [...coveredFiles];
+  while (frontier.length) {
+    const found = extractNodeEdges(frontier, readSource);
+    edges.push(...found);
+    frontier = [];
+    for (const [, to] of found) {
+      if (known.has(to) || !/\.(?:mjs|js|cjs)$/.test(to)) continue;
+      known.add(to);
+      frontier.push(to);
     }
   }
   return edges;
@@ -2935,21 +2981,16 @@ export function extractDomainScopeEdges(files, domainNames, readSource = readRep
   return edges;
 }
 
-/** Collect every file under `coverage.roots` excluding `coverage.ignore`. */
+/** Collect every file git tracks under `coverage.roots` excluding `coverage.ignore`: the index, never the disk, so an untracked or ignored file never counts. */
 export function collectCoveredFiles(coverage, dir = root) {
   const ignore = coverage?.ignore ?? [];
-  const files = [];
-  for (const rootPrefix of coverage?.roots ?? []) {
-    const cleanRoot = rootPrefix.replace(/\/$/, '');
-    const full = path.join(dir, cleanRoot);
-    if (!fs.existsSync(full)) continue;
-    for (const entry of fs.readdirSync(full, { withFileTypes: true, recursive: true })) {
-      if (!entry.isFile()) continue;
-      const rel = path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
-      if (ignore.some((ig) => (ig.endsWith('/') ? rel.startsWith(ig) : rel === ig))) continue;
-      files.push(rel);
-    }
-  }
+  const roots = (coverage?.roots ?? []).map((r) => (r.endsWith('/') ? r : `${r}/`));
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+    .split('\0')
+    .filter(Boolean);
+  const files = tracked.filter((rel) =>
+    roots.some((r) => rel.startsWith(r))
+    && !ignore.some((ig) => (ig.endsWith('/') ? rel.startsWith(ig) : rel === ig)));
   return [...new Set(files)].sort();
 }
 
@@ -3150,7 +3191,7 @@ test('layering edge readers catch dynamic import(), require(), one-hop re-export
 });
 
 /**
- * Exceptions on a `src/` or `bin/` path that give `layering` the value the owning component already
+ * Exceptions, on any path, that give `layering` the value the owning component already
  * gives, as text. Such a line changes nothing and must be dropped.
  */
 export function exceptionsChangingNothing(layering, components) {
@@ -3158,7 +3199,6 @@ export function exceptionsChangingNothing(layering, components) {
   for (const comp of components) {
     for (const exc of comp.exceptions ?? []) {
       if (exc[layering.id] === undefined) continue;
-      if (!(exc.path.startsWith('src/') || exc.path.startsWith('bin/'))) continue;
       const base = resolveComponentForFile(exc.path, components)?.[layering.id];
       if (base === exc[layering.id]) {
         useless.push(`[${layering.id}] ${exc.path}: its component already gives ${exc[layering.id]}, drop it from exceptions`);
@@ -3201,6 +3241,9 @@ test('stack order-downward catches a lower tier importing Dispatch and Dispatch 
     'src/runner/dispatch/query.mjs': "import { x } from '../work-dispatch.mjs?v=1';",
     'src/runner/dispatch/abs.mjs': `import { x } from '${workDispatch}';`,
     'src/runner/dispatch/url.mjs': `await import('${pathToFileURL(workDispatch).href}');`,
+    // A relay outside the coverage roots (no component) plainly imports and wraps a T8 file: the edge goes through it.
+    'src/runner/dispatch/via-script.mjs': "import { wrapped } from '../../../scripts/lib/helper.mjs';",
+    'scripts/lib/helper.mjs': "import { spawnWorker } from '../../src/runner/work-dispatch.mjs';\nexport const wrapped = () => spawnWorker();",
     'src/runner/dispatch/store-hop.mjs': "import { moveWork } from '../relay-out.mjs';",
     'src/runner/relay-out.mjs': "export { moveWork } from './../state/store.mjs';",
     // Workflow (T6) reaching delivery, and a lower tier (T1, T4) importing Dispatch (T5).
@@ -3209,7 +3252,8 @@ test('stack order-downward catches a lower tier importing Dispatch and Dispatch 
     'src/holder-lock/dispatch.mjs': "import { y } from '../runner/dispatch/config.mjs';",
     'src/run-supervisor/dispatch.mjs': "import { y } from '../runner/dispatch/config.mjs';",
   };
-  const edges = extractNodeEdges(Object.keys(sources), (rel) => sources[rel] ?? null);
+  const edges = extractNodeEdgesThroughUncovered(Object.keys(sources).filter((f) => f.startsWith('src/')), (rel) => sources[rel] ?? null);
+  assert.ok(edges.some(([from]) => from === 'scripts/lib/helper.mjs'), 'the relay outside the roots keeps its edge');
   const violators = [...new Set(orderDownward(stackLayering, edges, valueOf).map((v) => v.from))].sort();
   assert.deepEqual(violators, [
     'src/holder-lock/dispatch.mjs',
@@ -3226,6 +3270,7 @@ test('stack order-downward catches a lower tier importing Dispatch and Dispatch 
     'src/runner/dispatch/tight.mjs',
     'src/runner/dispatch/url.mjs',
     'src/runner/dispatch/relay.mjs',
+    'src/runner/dispatch/via-script.mjs',
     'src/workflow/to-state.mjs',
   ].sort());
   // A downward or same-tier import is accepted, and a file row (exception) beats its directory's value.
@@ -3264,6 +3309,10 @@ test('model coverage check catches unowned files and duplicate longest prefixes,
     fs.mkdirSync(path.join(tmp, 'packages/pkg/fixtures'), { recursive: true });
     fs.writeFileSync(path.join(tmp, 'packages/pkg/src/lib.rs'), '');
     fs.writeFileSync(path.join(tmp, 'packages/pkg/fixtures/sample.json'), '{}');
+    fs.writeFileSync(path.join(tmp, 'packages/pkg/src/untracked.rs'), '');
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: tmp });
+    execFileSync('git', ['add', 'packages/pkg/src/lib.rs', 'packages/pkg/fixtures/sample.json'], { cwd: tmp });
+    // An untracked file never counts, so the check gives the same answer in every checkout.
     assert.deepEqual(
       collectCoveredFiles({ roots: ['packages/'], ignore: ['packages/pkg/fixtures/'] }, tmp),
       ['packages/pkg/src/lib.rs'],
@@ -3289,7 +3338,7 @@ function realTreeInputs() {
   const coreJsFiles = mjsFilesUnder('core');
   const domainScopeJsFiles = [...new Set([...jsFiles, ...coreJsFiles])].sort();
 
-  const nodeEdges = extractNodeEdges(jsFiles, readRepoSource);
+  const nodeEdges = extractNodeEdgesThroughUncovered(jsFiles, readRepoSource);
   const rustEdges = extractRustEdges(rsFiles, readRepoSource, crateDirs);
   const cargoEdges = extractCargoEdges(cargoFiles, readRepoSource);
   const domainScopeEdges = extractDomainScopeEdges(domainScopeJsFiles, manifest.domains, readRepoSource);
@@ -3487,6 +3536,9 @@ for (const layering of manifest.layeringDefs) {
           [],
           `${declared.length} violation(s) of ${layering.id}/${rule}: a file imports a value above its own`,
         );
+        // Every covered file must carry a value for this layering: a null would be skipped silently.
+        const valueless = inputs.coveredFiles.filter((file) => layeringValueForFile(file, layering, manifest.components) === null);
+        assert.deepEqual(valueless, [], `files with no ${layering.id} value: give their component one`);
         // Every named exception must still change its file's value, or it is a dead line.
         assert.deepEqual(exceptionsChangingNothing(layering, manifest.components), []);
       }
