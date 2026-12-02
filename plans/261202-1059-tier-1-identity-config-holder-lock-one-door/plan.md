@@ -2,11 +2,11 @@
 contract: plan-v1
 title: "Tier 1 closes: the config and identity crate roots stop calling Git, the held Node files hand their rule to Rust, one home rule, and reads never write"
 description: "Step 4, tier 1, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T1-identity components (identity, config, holder-lock, convention, herdr-transport, secrets, component-authority) that no other plan owns, re-checked on main 2026-12-02 after 261127-1247 closed. The upward Git edges become ordinary T1 code, the three held Node files hand their rule to the crate, duplicate rules get one door, and the model's tier-1 rows say what the code is."
-status: ready
+status: running
 priority: P2
 blockedBy:
   - 261202-0538-tier-0-process-and-shared-leaves-one-door
-base: 8bca531818c1de72f5653a81dbb454bd3c918a60
+base: 0731e0c5a1fa49e6a2be961bf60e8a5a0505dc15
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-1.md
@@ -108,6 +108,8 @@ footprint:
   - plans/backlog/p-gikx34d7bh-*.md
   - plans/backlog/p-5qpb7pas5b-*.md
   - plans/backlog/p-5tpnkvzorq-*.md
+lead: head:lead-forgent-261202-1059-tier-1-8fac4
+host: fg-server2-jdp2bv
 ---
 
 # Tier 1 closes: crate roots without Git, held Node files without their rule, one home rule
