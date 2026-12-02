@@ -697,13 +697,12 @@ fn read_view_from_dir(
             Err(err) => note("environ", err),
         }
     }
-    let pending = (pending_cmdline.is_some() || pending_environ.is_some()).then_some(
-        PendingSettle {
+    let pending =
+        (pending_cmdline.is_some() || pending_environ.is_some()).then_some(PendingSettle {
             view_index: 0,
             cmdline: pending_cmdline,
             environ: pending_environ,
-        },
-    );
+        });
     let view = ProcView {
         effective_uid,
         pid,
@@ -866,7 +865,10 @@ mod tests {
             Some(&["fgos".to_string(), "run".to_string()][..])
         );
         assert_eq!(
-            views[0].env_subset.get("XDG_RUNTIME_DIR").map(String::as_str),
+            views[0]
+                .env_subset
+                .get("XDG_RUNTIME_DIR")
+                .map(String::as_str),
             Some("/run/user/1")
         );
 
@@ -925,13 +927,7 @@ mod tests {
         );
 
         let mut children: Vec<Child> = (0..6)
-            .map(|_| {
-                Command::new("sleep")
-                    .arg("5")
-                    .env_clear()
-                    .spawn()
-                    .unwrap()
-            })
+            .map(|_| Command::new("sleep").arg("5").env_clear().spawn().unwrap())
             .collect();
         let pids: Vec<ProcId> = children.iter().map(|c| ProcId(c.id())).collect();
         let scan_started = Instant::now();
