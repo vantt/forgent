@@ -5,7 +5,7 @@ description: "The project supervisor head and its lead pool."
 type: object
 properties:
   maxLeads:
-    description: Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans.
+    description: "Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans."
     type: integer
     minimum: 1
     x-fgos-scope: both

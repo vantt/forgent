@@ -5,7 +5,7 @@ use crate::{
     keeper::{self, Action, Decision, Raise},
     portfolio::{admission_hold, collisions, head_name, order, supervisor_name, Plan},
     queue::{Queue, QueueError, RaisedEvent},
-    supervisor::{lead_load, OpenQuestions},
+    supervisor::lead_load,
 };
 
 /// The event kinds that only mean "capacity changed": they matter only when a plan can start.
@@ -137,7 +137,6 @@ pub struct Ports<'a> {
     pub stop: &'a dyn StopSession,
     pub portfolio: &'a dyn Portfolio,
     pub admission: &'a dyn Admission,
-    pub questions: &'a dyn OpenQuestions,
     pub queue: &'a dyn Drain,
     pub log: &'a dyn WakeLog,
     pub clock: &'a dyn Clock,

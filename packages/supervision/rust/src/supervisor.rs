@@ -48,11 +48,6 @@ pub struct PlansView {
     pub max_leads: usize,
 }
 
-/// Retained for callers that still pass a question store; the lead cap no longer reads it.
-pub trait OpenQuestions {
-    fn has_open(&self, reference: &str) -> bool;
-}
-
 /// The one count `supervisor.maxLeads` caps, for admission, the keeper's lead-slot check and the plans view: each
 /// `running` plan on this machine counts once, with or without a live lead and whether or not it waits on the owner.
 /// A live (or unknown: never free) lead of this project adds one more only when no running plan accounts for it:
@@ -100,7 +95,6 @@ pub fn plans(
     project_id: &str,
     holder: &dyn Fn(&str) -> Holder,
     max_leads: usize,
-    _questions: &dyn OpenQuestions,
     machine: &str,
 ) -> PlansView {
     let open = admissible(plans, done_dirs, machine);

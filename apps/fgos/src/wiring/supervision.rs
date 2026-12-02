@@ -1403,26 +1403,6 @@ impl supervisor::Askers for StoreAskers {
     }
 }
 
-/// Open owner questions, read from the owner-question store; an unreadable store has none.
-struct StoreOpenQuestions {
-    root: PathBuf,
-}
-
-impl supervisor::OpenQuestions for StoreOpenQuestions {
-    fn has_open(&self, reference: &str) -> bool {
-        use fgos_questions::store::{fold, LogOpener, State};
-        let Ok(Some(log)) = super::questions::HostLogOpener::reader().open(&self.root) else {
-            return false;
-        };
-        let Ok(events) = log.read() else {
-            return false;
-        };
-        fold(&events)
-            .questions()
-            .any(|q| q.state == State::Open && q.asked.origin.value == reference)
-    }
-}
-
 /// The secretary's head role: the one conversation head whose owner input the keeper watches.
 const SECRETARY_ROLE: &str = "head:secretary-miu";
 
@@ -2087,6 +2067,40 @@ impl watcher::Definitions for QueryDefinitions {
             rows_of(&answer)
         }
     }
+
+    fn dead_head_sockets(&self) -> Result<Vec<watcher::DeadHeadSocket>, String> {
+        let heads = running_heads(&self.root, &[]);
+        Ok(dead_sockets_of(
+            &self.root,
+            &heads,
+            &fgos_run_supervisor::controller::scope::SystemEndDead::new(),
+        ))
+    }
+}
+
+/// The live heads whose recorded request socket has no listener, each judged by the run supervisor's own
+/// `request_socket_unbound` on the head's run dir. `since` is the attempt id the envelope fixed at start, so
+/// one dead socket names one episode however many ticks see it; a head whose envelope has no attempt id is left out.
+fn dead_sockets_of(
+    root: &Path,
+    heads: &BTreeSet<String>,
+    ports: &dyn fgos_run_supervisor::controller::scope::EndDeadPorts,
+) -> Vec<watcher::DeadHeadSocket> {
+    heads
+        .iter()
+        .filter_map(|role| {
+            let run_dir = PathBuf::from(head_placement(root, role)?["runDir"].as_str()?);
+            fgos_run_supervisor::controller::scope::request_socket_unbound(&run_dir, ports).ok()?;
+            let envelope = read_json(&run_dir.join("envelope.json"))?;
+            Some(watcher::DeadHeadSocket {
+                head: role.clone(),
+                socket: envelope["session"]["requestSocketPath"]
+                    .as_str()?
+                    .to_owned(),
+                since: envelope["attemptId"].as_str()?.to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// The pace definitions the doctor reads: they carry no `row` template and are never raised, so each one that
@@ -2389,9 +2403,6 @@ fn with_wake_ports<T>(
         stop: &stop,
         portfolio: &portfolio,
         admission: &HostAdmission {
-            root: root.to_path_buf(),
-        },
-        questions: &StoreOpenQuestions {
             root: root.to_path_buf(),
         },
         queue: &queue,
@@ -4175,9 +4186,6 @@ pub fn answer(
                     )
                 },
                 max_leads,
-                &StoreOpenQuestions {
-                    root: root.to_path_buf(),
-                },
                 &machine,
             );
             let unreadable_count = unreadable.len();
@@ -4600,6 +4608,72 @@ mod tests {
         let placement = json!({"host": "terminal", "key": "k1"});
         let file = json!({"placement": placement, "runDir": "/x"});
         std::fs::write(dir.join("placement.json"), file.to_string()).unwrap();
+    }
+
+    struct SocketTable {
+        bound: BTreeSet<String>,
+    }
+
+    impl fgos_run_supervisor::controller::scope::EndDeadPorts for SocketTable {
+        fn dead(&self, _: &Value) -> bool {
+            false
+        }
+        fn stop_unit(&mut self, _: &str, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn signal_record(&mut self, _: &Value, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn sleep(&mut self, _: u64) {}
+        fn adopt(&mut self, _: &Path) -> Value {
+            Value::Null
+        }
+        fn bound_sockets(&self) -> Option<BTreeSet<String>> {
+            Some(self.bound.clone())
+        }
+        fn file_age_ms(&self, _: &Path) -> Option<u64> {
+            Some(u64::MAX)
+        }
+    }
+
+    #[test]
+    fn a_live_head_whose_request_socket_is_not_bound_is_reported_dead_with_a_stable_since() {
+        let scratch = scratch_root("dead-sockets");
+        let root = scratch.as_path();
+        let mut heads = BTreeSet::new();
+        for (role, socket) in [("head:lead-a", "/s/a.sock"), ("head:lead-b", "/s/b.sock")] {
+            let lineage = role.strip_prefix("head:").unwrap();
+            let run_dir = root.join("runs").join(lineage);
+            std::fs::create_dir_all(&run_dir).unwrap();
+            std::fs::write(
+                run_dir.join("envelope.json"),
+                json!({"attemptId": format!("att-{lineage}"), "session": {"requestSocketPath": socket}})
+                    .to_string(),
+            )
+            .unwrap();
+            let rotation = root.join(".fgos/runtime/session-rotation").join(lineage);
+            std::fs::create_dir_all(&rotation).unwrap();
+            std::fs::write(
+                rotation.join("placement.json"),
+                json!({"placement": {"host": "terminal", "key": "k"}, "runDir": run_dir})
+                    .to_string(),
+            )
+            .unwrap();
+            heads.insert(role.to_owned());
+        }
+        let ports = SocketTable {
+            bound: BTreeSet::from(["/s/b.sock".to_owned()]),
+        };
+        let first = dead_sockets_of(root, &heads, &ports);
+        assert_eq!(
+            first,
+            vec![watcher::DeadHeadSocket {
+                head: "head:lead-a".into(),
+                socket: "/s/a.sock".into(),
+                since: "att-lead-a".into(),
+            }]
+        );
+        assert_eq!(dead_sockets_of(root, &heads, &ports), first);
     }
 
     fn idle_pane(_: &fgos_session_host::Placement, _: &Path) -> wake::Activity {

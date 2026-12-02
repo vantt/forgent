@@ -6,7 +6,6 @@ use fgos_supervision::{
     },
     portfolio::Plan,
     queue::{QueueError, RaisedEvent},
-    supervisor::OpenQuestions,
     wake::{
         self, Activity, Admission, Capacity, Clock, Drain, Holder, Identity, Portfolio, Project,
         ProjectInfo, Settings, StartSession, StopSession, Telemetry, Trigger, WakeLog, WakeSpan,
@@ -789,11 +788,6 @@ impl Admission for Fake {
         self.call("admit")
     }
 }
-impl OpenQuestions for Fake {
-    fn has_open(&self, _: &str) -> bool {
-        false
-    }
-}
 impl Drain for Fake {
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Ok(self.events.borrow().clone())
@@ -908,7 +902,6 @@ fn the_wake_door_admits_then_runs_keeper_ports_and_only_then_considers_superviso
         stop: &f,
         portfolio: &f,
         admission: &f,
-        questions: &f,
         queue: &f,
         log: &f,
         clock: &f,
