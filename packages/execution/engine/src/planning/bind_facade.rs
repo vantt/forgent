@@ -9,7 +9,9 @@
 use fgos_execution::bind::{self, AccountPin, BindRequest, BindSession, Preflight};
 use fgos_execution::decide::{BindFailure, BoundSeat, SeatBinder, WorkSeatAsk};
 use fgos_execution::executor_model::ModelError;
-use fgos_execution::explain::explain_seat as crate_explain_seat;
+use fgos_execution::explain::{
+    explain_capability as crate_explain_capability, explain_seat as crate_explain_seat,
+};
 use fgos_execution::loops::{Command, LoopInput, LoopRun, Step};
 use fgos_execution::ports::Machine;
 use fgos_execution::seat_resolver::{workflow_tier_of, SeatLedger};
@@ -72,7 +74,7 @@ pub struct BindContext<'a> {
     pub runner_config: &'a Value,
     pub session: BindSession,
     pub machine: &'a dyn Machine,
-    /// `None` binds from the config alone, as replay and explain read it.
+    /// `None` binds from the config alone, as config-only replay reads it.
     pub accounts: Option<&'a dyn AccountStateSource>,
 }
 
@@ -339,6 +341,25 @@ pub fn explain_seat(
         Value::Array(explained.walk.into_iter().map(with_host_version).collect()),
     );
     Ok(Value::Object(out))
+}
+
+/// Why a capability lands where it does, over the live account overlay when `ctx.accounts` is given.
+pub fn explain_capability(
+    capability: &str,
+    rigor: Option<&str>,
+    ctx: &BindContext<'_>,
+    now: u64,
+) -> Result<Value, BindError> {
+    let account_state = overlay_of(ctx, now);
+    Ok(crate_explain_capability(
+        ctx.runner_config,
+        capability,
+        rigor,
+        &ctx.session,
+        account_state.as_ref(),
+        ctx.machine,
+        now,
+    )?)
 }
 
 /// What a run start asks before any bind.

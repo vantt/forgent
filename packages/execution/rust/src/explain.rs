@@ -3,16 +3,16 @@
 //! which lays those pieces out beside the config that produced them. The answers are those of
 //! `packages/execution/contracts/bind.v1.json`.
 
-use crate::accounts::{
-    has_store_for, legacy_state_key, provider_account_inventory, read_llm_accounts,
-};
+use crate::accounts::{account_view, legacy_state_key, read_llm_accounts, Problem};
 use crate::bind::{bind_step, binding_identity, BindRequest, BindSession};
 use crate::executor_model::{
     array_of, credential_store_of, executors_of, family_of, present, str_of, FamilySource,
     ModelError, NULL,
 };
 use crate::ports::Machine;
-use serde_json::{json, Value};
+use fgos_seat_binding::rank::{account_unready, Unready};
+use fgos_seat_binding::AccountFacts;
+use serde_json::{json, Map, Value};
 
 /// A seat explained: its binding (or `{ refused }`), the crate's answer, the launch view, and the walk.
 pub struct SeatExplanation {
@@ -79,37 +79,44 @@ fn store_of_binding(entry: &Value, invocation: Option<&str>) -> Value {
     }
 }
 
-/// The accounts of `pool` in the order the lease takes them, each with whether the CLI `cli` can run on it, and
-/// what is wrong with the pool's declaration.
-fn accounts_of(runner: &Value, pool: &str, cli: Option<&str>, machine: &dyn Machine) -> Value {
+/// The accounts of `pool` judged from Seat Binding's `account_view` (disabled, missing login store for `cli`,
+/// active quarantine, failed probe), alongside the pool's inventory source and declaration problems.
+fn pool_accounts(
+    runner: &Value,
+    view: &Value,
+    pool: &str,
+    cli: Option<&str>,
+    all_problems: &[Problem],
+    now: u64,
+) -> Value {
     let key = legacy_state_key(pool);
-    let mut problems: Vec<Value> = Vec::new();
-    let accounts = provider_account_inventory(runner, machine)
-        .get(&key)
-        .and_then(|provider| provider.get("accounts"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
     let declared = runner
         .get("llmAccounts")
         .is_some_and(|accounts| accounts.get(pool).is_some());
     let own = format!("runner.llmAccounts.{pool}");
-    problems.extend(
-        read_llm_accounts(runner, machine)
-            .problems
-            .into_iter()
-            .filter(|problem| problem.at.starts_with(&own) || problem.at == "runner.llmAccounts")
-            .map(|problem| json!(problem)),
-    );
-    let accounts: Vec<Value> = accounts
+    let problems: Vec<Value> = all_problems
         .iter()
-        .map(|(id, account)| {
-            let reason = if account.get("disabled") == Some(&json!(true)) {
-                Some("disabled".to_string())
-            } else {
-                cli.filter(|cli| !has_store_for(account, Some(cli)))
-                    .map(|cli| format!("no \"{cli}\" login store"))
-            };
+        .filter(|problem| problem.at.starts_with(&own) || problem.at == "runner.llmAccounts")
+        .map(|problem| json!(problem))
+        .collect();
+    let accounts: Vec<Value> = view["pools"]
+        .get(pool)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|account| {
+            let id = str_of(account, "id").unwrap_or_default();
+            let reason = serde_json::from_value::<AccountFacts>(account.clone())
+                .ok()
+                .and_then(|facts| account_unready(&facts, cli, now))
+                .map(|why| match why {
+                    Unready::Disabled => "disabled".to_string(),
+                    Unready::NoLoginStore => {
+                        format!("no \"{}\" login store", cli.unwrap_or_default())
+                    }
+                    Unready::Quarantined => "quarantined".to_string(),
+                    Unready::ProbeFailed => "probe failed".to_string(),
+                });
             let mut out = json!({ "id": id, "usable": reason.is_none() });
             if let Some(reason) = reason {
                 out["reason"] = json!(reason);
@@ -140,13 +147,15 @@ fn entry_family(runner: &Value, executor: Option<&str>) -> Value {
 }
 
 /// `fgos dispatch explain`: why a capability lands where it does. It binds the capability's producer seat exactly
-/// as a run would and lays the pieces out: the candidates with the reason one is out, the cell entries of the bound
-/// executor, the walk, the crate's explanation, and the accounts of every pool on the walk in lease order.
+/// as a run would (over `account_state` when provided) and lays the pieces out: the candidates with the reason one
+/// is out, the cell entries of the bound executor, the walk, the crate's explanation, and the accounts of every
+/// pool on the walk in lease order.
 pub fn explain_capability(
     runner: &Value,
     capability: &str,
     rigor: Option<&str>,
     session: &BindSession,
+    account_state: Option<&Value>,
     machine: &dyn Machine,
     now: u64,
 ) -> Result<Value, ModelError> {
@@ -168,7 +177,7 @@ pub fn explain_capability(
             runner,
             session: *session,
             walk: &NULL,
-            account_state: None,
+            account_state,
         },
         machine,
         now,
@@ -290,9 +299,18 @@ pub fn explain_capability(
             })
         })
         .collect();
+    let empty_map = Map::new();
+    let launch_executors = seat
+        .launch_view
+        .as_ref()
+        .and_then(|view| view.get("executors"))
+        .and_then(Value::as_object)
+        .unwrap_or(&empty_map);
+    let view = account_view(runner, launch_executors, account_state, now, machine);
+    let problems = read_llm_accounts(runner, machine).problems;
     let accounts: Vec<Value> = pools
         .iter()
-        .map(|(pool, cli)| accounts_of(runner, pool, cli.as_deref(), machine))
+        .map(|(pool, cli)| pool_accounts(runner, &view, pool, cli.as_deref(), &problems, now))
         .collect();
 
     Ok(json!({

@@ -4633,7 +4633,9 @@ fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_
 #[cfg(unix)]
 #[test]
 fn dispatch_explain_lays_out_the_binding_of_a_capability_and_starts_no_node() {
-    let world = ExecutionWorld::new("fgos_explain");
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut world = ExecutionWorld::new("fgos_explain");
     let explained = ExecutionWorld::data(&world.run(&[
         "dispatch",
         "explain",
@@ -4653,6 +4655,112 @@ fn dispatch_explain_lays_out_the_binding_of_a_capability_and_starts_no_node() {
         String::from_utf8_lossy(&missing.stderr),
         "fgos: dispatch explain requires --for <capability>\n"
     );
+
+    // With a live lease overlay, explain marks a quarantined pool unusable and names the same next candidate as the live walk.
+    let bin_dir = fresh_dir("fgos_explain_bins");
+    for prog in ["claude", "codex", "bwrap"] {
+        let p = bin_dir.join(prog);
+        fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    world.path = format!("{}:{}", world.path, bin_dir.display());
+    fs::write(
+        world.home.join(".fgos/confinement-backends.json"),
+        serde_json::to_string(&serde_json::json!({
+            "contract": "confinement-backend-registry.v1",
+            "confinementBackends": {
+                "bwrap": { "type": "bwrap", "enabled": true }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::create_dir_all(world.home.join(".fgos/private")).unwrap();
+    fs::write(
+        world.home.join(".fgos/private/accounts.yaml"),
+        r#"runner:
+  llmAccounts:
+    openai:
+      work:
+        credentialStore:
+          codex: "~/.codex-work"
+      spare:
+        credentialStore:
+          codex: "~/.codex-spare"
+    openai-team:
+      team:
+        credentialStore:
+          codex: "~/.codex-team"
+    claude:
+      main:
+        credentialStore:
+          claude: "~/.claude-main"
+"#,
+    )
+    .unwrap();
+    world.project_config(
+        r#"runner:
+  modelPolicies:
+    claude:
+      flagship: opus
+    openai:
+      flagship: ["gpt-6.1-sol", "gpt-6.1-sol@openai-team"]
+  tierFallback:
+    flagship: ["openai", "claude"]
+  capabilities:
+    code:review:
+      tier: flagship
+      prefer: ["openai", "claude"]
+"#,
+    );
+    let capacity_dir = world.home.join(".fgos/runtime/provider-capacity");
+    fs::create_dir_all(&capacity_dir).unwrap();
+    fs::write(
+        capacity_dir.join("state.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "contract": "provider-capacity-state.v1",
+            "providers": {
+                "openai-team": {
+                    "accounts": {
+                        "team": {
+                            "quarantine": {
+                                "kind": "timed",
+                                "until": "2099-01-01T00:00:00.000Z",
+                                "reasonCode": "quota-limit",
+                                "resetKnown": true
+                            }
+                        }
+                    }
+                },
+                "openai-codex": {
+                    "accounts": {
+                        "work": {
+                            "quarantine": {
+                                "kind": "timed",
+                                "until": "2099-01-01T00:00:00.000Z",
+                                "reasonCode": "quota-limit",
+                                "resetKnown": true
+                            }
+                        }
+                    }
+                }
+            },
+            "assignments": {}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let live = ExecutionWorld::data(&world.run(&["dispatch", "explain", "--for", "code:review"]));
+    let team_cand = live["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["pool"] == "openai-team")
+        .expect("openai-team candidate");
+    assert_eq!(team_cand["state"], "out");
+    assert_eq!(team_cand["reason"], "no-account-available");
+    assert_eq!(live["walk"][1]["pool"], "claude");
     assert!(!world.node_started());
 }
 

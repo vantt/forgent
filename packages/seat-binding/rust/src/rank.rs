@@ -871,6 +871,38 @@ fn judge(ctx: &Ctx, cand: &Cand, ignore_independence: bool) -> Result<Candidate,
     })
 }
 
+/// Why an account cannot take a launch through `cli` right now, in the order the rule checks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unready {
+    Disabled,
+    NoLoginStore,
+    Quarantined,
+    ProbeFailed,
+}
+
+impl Unready {
+    /// Whether the account is enabled and holds the login store (it may still be quarantined or failed).
+    pub fn holds_login(self) -> bool {
+        matches!(self, Unready::Quarantined | Unready::ProbeFailed)
+    }
+}
+
+/// The one readiness rule of an account: disabled, no login store for `cli`, quarantined at `now`, failed probe.
+/// `None` means ready. The walk's own failed accounts are judged by the caller.
+pub fn account_unready(account: &AccountFacts, cli: Option<&str>, now: u64) -> Option<Unready> {
+    if account.disabled {
+        Some(Unready::Disabled)
+    } else if cli.is_some_and(|c| !account.clis.iter().any(|x| x == c)) {
+        Some(Unready::NoLoginStore)
+    } else if account.quarantined_until.is_some_and(|until| until > now) {
+        Some(Unready::Quarantined)
+    } else if account.probe == Probe::Failed {
+        Some(Unready::ProbeFailed)
+    } else {
+        None
+    }
+}
+
 /// Accounts of `pool` in lease order for a launch through `cli`. A pool with no account runs on the
 /// executor's own login, which only the implicit pool named after the family may do: `own_login_family`
 /// is that family, and `None` when a persona named the pool, which must then be paid by its own accounts.
@@ -895,9 +927,10 @@ fn order_accounts(
             Err(rejection("pool-unusable", format!("executor \"{executor}\" with model \"{}\" is not served: pool \"{pool}\" has no account, so nothing can pay for the call", model.unwrap_or(""))))
         };
     }
-    let holds_login =
-        |a: &&AccountFacts| !a.disabled && cli.is_none_or(|c| a.clis.iter().any(|x| x == c));
-    let usable: Vec<&AccountFacts> = all.iter().filter(holds_login).collect();
+    let usable: Vec<&AccountFacts> = all
+        .iter()
+        .filter(|a| account_unready(a, cli, ctx.now).is_none_or(Unready::holds_login))
+        .collect();
     if usable.is_empty() {
         return Err(rejection(
             "pool-unusable",
@@ -908,8 +941,7 @@ fn order_accounts(
         .iter()
         .copied()
         .filter(|a| {
-            a.quarantined_until.is_none_or(|until| until <= ctx.now)
-                && a.probe != Probe::Failed
+            account_unready(a, cli, ctx.now).is_none()
                 && !ctx
                     .walk
                     .failed_accounts

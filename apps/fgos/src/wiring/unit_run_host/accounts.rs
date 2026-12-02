@@ -55,6 +55,21 @@ impl AccountStateSource for LeaseOverlay<'_, '_> {
     }
 }
 
+/// Opens the account store at `runtime_dir` (else the global directory's) and hands its live [`LeaseOverlay`]
+/// to `use_overlay`. Both the unit-run host and `dispatch explain` read the lease overlay through this builder.
+pub fn with_lease_overlay<T>(
+    runtime_dir: Option<&Path>,
+    assignment_id: Option<&str>,
+    use_overlay: impl FnOnce(LeaseOverlay<'_, '_>) -> T,
+) -> Result<T, String> {
+    let host = SystemHost::new();
+    let store = accounts_at(runtime_dir, &host)?;
+    Ok(use_overlay(LeaseOverlay {
+        accounts: &store,
+        assignment_id: assignment_id.map(str::to_string),
+    }))
+}
+
 /// The session a bind runs in and the machine it reads, from the `{ headless, hasNativeAgent, postureAtLaunch,
 /// pathEnv, herdrPresent }` the run states (the seat-binding route reads the same fields).
 fn session_and_machine(session: &Value) -> (BindSession, HostMachine) {
@@ -92,39 +107,37 @@ pub fn bind(
     walk: &Value,
 ) -> Result<BoundSeat, RunUnitError> {
     let (session, machine) = session_and_machine(session);
-    let host = SystemHost::new();
-    let store = if accounts.is_object() {
-        let dir = accounts
-            .get("runtimeDir")
-            .and_then(Value::as_str)
-            .map(PathBuf::from);
-        Some(accounts_at(dir.as_deref(), &host).map_err(|e| RunUnitError::config(e, None, None))?)
-    } else {
-        None
-    };
-    let overlay = store.as_ref().map(|accounts_store| RecordingOverlay {
-        lease: LeaseOverlay {
-            accounts: accounts_store,
-            assignment_id: accounts
-                .get("assignmentId")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-        },
-        read: RefCell::new(None),
-    });
-    let ctx = BindContext {
-        runner_config: runner,
-        session,
-        machine: &machine,
-        accounts: overlay.as_ref().map(|o| o as &dyn AccountStateSource),
-    };
-    let binding = facade_bind(ask, &ctx, walk, false, now_ms())
-        .map_err(|e| bind_refusal(&e.name, e.code.as_deref(), &e.message))?;
-    let account_read = overlay.and_then(|o| o.read.into_inner());
-    Ok(BoundSeat {
-        binding,
-        account_read,
+    let bind_with =
+        |overlay: Option<&RecordingOverlay<'_, '_>>| -> Result<BoundSeat, RunUnitError> {
+            let ctx = BindContext {
+                runner_config: runner,
+                session,
+                machine: &machine,
+                accounts: overlay.map(|o| o as &dyn AccountStateSource),
+            };
+            let binding = facade_bind(ask, &ctx, walk, false, now_ms())
+                .map_err(|e| bind_refusal(&e.name, e.code.as_deref(), &e.message))?;
+            Ok(BoundSeat {
+                binding,
+                account_read: overlay.and_then(|o| o.read.borrow_mut().take()),
+            })
+        };
+    if !accounts.is_object() {
+        return bind_with(None);
+    }
+    let dir = accounts
+        .get("runtimeDir")
+        .and_then(Value::as_str)
+        .map(PathBuf::from);
+    let assignment_id = accounts.get("assignmentId").and_then(Value::as_str);
+    with_lease_overlay(dir.as_deref(), assignment_id, |lease| {
+        let overlay = RecordingOverlay {
+            lease,
+            read: RefCell::new(None),
+        };
+        bind_with(Some(&overlay))
     })
+    .map_err(|e| RunUnitError::config(e, None, None))?
 }
 
 /// The lease overlay of one bind, keeping what it read and when, so the run can record the bind's account input
@@ -174,33 +187,30 @@ pub fn pinned_accounts_usable(
     if pins.is_empty() {
         return Ok(());
     }
-    let host = SystemHost::new();
-    let store = accounts_at(runtime_dir, &host).map_err(|e| RunUnitError::config(e, None, None))?;
-    let overlay = LeaseOverlay {
-        accounts: &store,
-        assignment_id: None,
-    };
-    let machine = HostMachine::new(None, None);
-    let now = now_ms();
-    let quarantined_until = |pin: &AccountPin| {
-        preflight_of(
-            &PreflightRequest {
-                runner_config: runner,
-                session: BindSession::default(),
-                pin: Some(fgos_execution::bind::AccountPin {
-                    pool: pin.pool.clone(),
-                    id: pin.id.clone(),
-                }),
-                accounts: Some(&overlay),
-            },
-            &machine,
-            now,
-        )
-        .pin_quarantined_until
-        .map(|until| until.min(i64::MAX as u64) as i64)
-    };
-    assert_pinned_accounts_usable(&pins, what, &quarantined_until)
-        .map_err(|message| RunUnitError::config(message, None, None))
+    with_lease_overlay(runtime_dir, None, |overlay| {
+        let machine = HostMachine::new(None, None);
+        let now = now_ms();
+        let quarantined_until = |pin: &AccountPin| {
+            preflight_of(
+                &PreflightRequest {
+                    runner_config: runner,
+                    session: BindSession::default(),
+                    pin: Some(fgos_execution::bind::AccountPin {
+                        pool: pin.pool.clone(),
+                        id: pin.id.clone(),
+                    }),
+                    accounts: Some(&overlay),
+                },
+                &machine,
+                now,
+            )
+            .pin_quarantined_until
+            .map(|until| until.min(i64::MAX as u64) as i64)
+        };
+        assert_pinned_accounts_usable(&pins, what, &quarantined_until)
+            .map_err(|message| RunUnitError::config(message, None, None))
+    })
+    .map_err(|e| RunUnitError::config(e, None, None))?
 }
 
 /// `inspectAccountRotation` (retired Node module `src/runner/execution/account-rotation.mjs`; last at `85760c6f2`): what rotation in `pool` has to work
