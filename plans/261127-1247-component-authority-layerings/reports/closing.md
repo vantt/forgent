@@ -129,3 +129,12 @@ files carry their true values and the report shows no violation in its paths, af
 
 Rows the discussion asked for, already open: p-glsrogszi7 (`MODEL_DIR`), p-3kjg52xfaa (`src/util/`), p-c6au2dlxpt
 (runner split), p-kconyfduxm (step B), p-xtgvunuvxy (CAS-D26 cleanup). No further row is needed from the secretary.
+
+## Cleanup
+
+Delivered to main, handed to the supervisor for `fgos worktree remove --delivered-to main`: worktree
+`261127-1247-component-authority-layerings-p09` (branch `component-authority-layerings/p09-gate`, the gate-rerun tree at
+`10721a9372`) and worktree `261127-1247-component-authority-layerings-p11` (`2c4590232a`); every other plan branch except
+`p01` is merged. Kept, not deleted: branch `component-authority-layerings/p01` (`123eaf5f07`, not on main; phase 1 landed
+through `a9f8e28263` and `e1e4fc1a99` instead) and its worktree `261127-1247-component-authority-layerings-p01`, which
+holds uncommitted staged edits under `.agents/skills/_shared/`.
