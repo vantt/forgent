@@ -5,7 +5,6 @@
 //! a first "empty" while a member's process object is still unsignaled.
 #![cfg(windows)]
 
-use std::ffi::c_void;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -230,7 +229,7 @@ impl Drop for Watched {
     fn drop(&mut self) {
         // SAFETY: closing the handle this struct owns.
         unsafe {
-            CloseHandle(self.0 as *mut c_void);
+            CloseHandle(self.0);
         }
     }
 }

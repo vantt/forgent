@@ -37,6 +37,7 @@ import { prepareBwrapSync } from '../../src/runner/dispatch/confinement/drivers/
 import { resolveConfinementResources } from '../../src/runner/dispatch/confinement/resources.mjs';
 import { DEFAULT_REFRESH_AHEAD_MIN_THRESHOLD_MS, readCredentialExpiry } from '../../src/runner/dispatch/provider-credential-renewal.mjs';
 import { invokeHost } from '../../src/util/host-bin.mjs';
+import { observe } from '../../src/native/process-identity.mjs';
 import { writeProjectConfig } from '../../test/helpers/config-fixture.mjs';
 import { loginDigest, setAsideChangedCopy } from './codex-auth-guard.mjs';
 import { sandboxGit } from './sandbox-git.mjs';
@@ -372,13 +373,10 @@ export function prepareConfinedRun({ base, runId, command, args = [], env = {}, 
 
 // ---------------------------------------------------------------- processes
 
-/** `/proc/<pid>/stat` start time, or null when the pid is gone. */
+/** Start time from the process door, or null when the pid is gone or not readable. */
 export function startTime(pid) {
-  try {
-    return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[19];
-  } catch {
-    return null;
-  }
+  const seen = observe(pid);
+  return seen.kind === 'live' ? seen.startTime : null;
 }
 
 const readLink = (p) => {
@@ -389,20 +387,14 @@ const readLink = (p) => {
   }
 };
 
-/** The state letter of `/proc/<pid>/stat` (`Z` for a zombie), or null when the pid is gone. */
-const stateOf = (pid) => {
-  try {
-    return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[0];
-  } catch {
-    return null;
-  }
-};
+/** Whether the process door still sees `pid` as a running process (not gone, not a zombie). */
+const running = (pid) => ['live', 'unreadable'].includes(observe(pid).kind);
 
 /** The host pid of the sandbox's pid 1: the child of bwrap. Polls up to `waitMs`; null once bwrap has exited. */
 export function sandboxInit(bwrapPid, waitMs = 5000) {
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {
-    if ([null, 'Z', 'X'].includes(stateOf(bwrapPid))) return null;
+    if (!running(bwrapPid)) return null;
     let tasks = [];
     try {
       tasks = fs.readdirSync(`/proc/${bwrapPid}/task`);

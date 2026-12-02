@@ -6,14 +6,15 @@ patterns:
   - \bOpenProcess\(
   - ns_last_pid
   - pbi_start
+  - /proc/(?!self/)[^/\s]*/stat\b
 allowed:
   - path: packages/process/rust/src/platform/linux.rs
-    count: 1
+    count: 4
   - path: packages/process/rust/src/platform/macos.rs
     count: 4
   - path: packages/process/rust/src/platform/windows.rs
     count: 4
   - path: packages/process/rust/src/platform/windows_job.rs
-    count: 5
+    count: 1
 debt: []
 reason: "one reader of a process start time per platform: the fgos-process drivers; every other crate asks them"

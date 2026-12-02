@@ -115,6 +115,7 @@ import { fileURLToPath } from 'node:url';
 import { authRefusalAfterRun, removeRunDir } from './lib/codex-auth-guard.mjs';
 import * as live from './lib/mailbox-live-cli.mjs';
 import { repositoryDirs } from './lib/git-dir-layout.mjs';
+import { observe } from '../src/native/process-identity.mjs';
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT), '..');
@@ -387,10 +388,18 @@ function cmdHook(cli, event, runDir) {
   }
 }
 
-/** `/proc/<pid>/stat` fields after the command name, which may hold spaces. */
-function statFields(pid) {
-  const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-  return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+/** Parent, process group and session of `pid` from `/proc/<pid>/status`; throws when the pid is gone. The start
+ *  time is the process door's (`observe`), never read here. */
+function statusFields(pid) {
+  const text = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
+  const first = (key) => Number(new RegExp(`^${key}:\\s*(\\d+)`, 'm').exec(text)?.[1]);
+  return { ppid: first('PPid'), pgrp: first('NSpgid'), session: first('NSsid') };
+}
+
+/** The start time of `pid` from the process door, or null when it is not a live readable process. */
+function startOf(pid) {
+  const seen = observe(pid);
+  return seen.kind === 'live' ? seen.startTime : null;
 }
 
 /**
@@ -414,14 +423,13 @@ function processFacts(input) {
   for (let level = 0; level < 8 && pid > 0; level += 1) {
     let fields;
     try {
-      fields = statFields(pid);
+      fields = statusFields(pid);
     } catch {
       break;
     }
-    // Field 4 is ppid, 7 tty_nr, 22 starttime; fields[0] is field 3.
     const entry = {
       pid,
-      ppid: Number(fields[1]),
+      ppid: fields.ppid,
       comm: fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim(),
       exe: (() => {
         try {
@@ -430,11 +438,11 @@ function processFacts(input) {
           return null;
         }
       })(),
-      tty: Number(fields[4]) !== 0,
+      tty: [0, 1, 2].some((fd) => fdKind(pid, fd) === 'tty'),
     };
     const file = path.join(sessions, `${pid}.json`);
     if (fs.existsSync(file)) {
-      const starttime = statFields(pid)[19];
+      const starttime = startOf(pid);
       const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
       entry.claudeSession = {
         keys: Object.keys(doc).sort(),
@@ -879,8 +887,7 @@ function fdKind(pid, fd) {
 
 /** One process's facts: what fgos_process::facts reads, plus fds and cwd. */
 function procEntry(pid) {
-  // fields[0] is field 3 (state): 4 ppid, 5 pgrp, 6 session, 7 tty_nr, 22 starttime.
-  const fields = statFields(pid);
+  const fields = statusFields(pid);
   const read = (fn) => {
     try {
       return fn();
@@ -890,11 +897,10 @@ function procEntry(pid) {
   };
   return {
     pid,
-    ppid: Number(fields[1]),
-    pgrp: Number(fields[2]),
-    session: Number(fields[3]),
-    ttyNr: Number(fields[4]),
-    starttime: fields[19],
+    ppid: fields.ppid,
+    pgrp: fields.pgrp,
+    session: fields.session,
+    starttime: startOf(pid),
     comm: read(() => fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim()),
     exe: read(() => fs.readlinkSync(`/proc/${pid}/exe`)),
     cmdline: read(() => fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).slice(0, 12).map((a) => (a.length > 160 ? `${a.slice(0, 160)}…` : a))),
