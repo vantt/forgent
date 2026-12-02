@@ -4,10 +4,12 @@
 //! `golden.rs`.
 
 use fgos_identity::session::{self, Local, PidFacts};
+#[cfg(feature = "provider")]
+use fgos_identity::writer_answer;
 use fgos_identity::{
     env_identity, machine, machine_info, pi_family_cli, resolve, session_for, session_info,
-    tree_identity, writer_answer, HeadRef, ProcStat, ProcessTree, Source, WriterId, WriterIdentity,
-    WriterKey, ENV_ORDER, MAX_ID_LENGTH,
+    tree_identity, HeadRef, ProcStat, ProcessTree, Source, WriterId, WriterIdentity, WriterKey,
+    ENV_ORDER, MAX_ID_LENGTH,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -137,6 +139,7 @@ fn a_pid_session_is_a_shell_and_an_unreadable_or_unresolved_caller_has_no_handle
     assert_eq!(unresolved.id, WriterId::Pid(99));
 }
 
+#[cfg(feature = "provider")]
 #[test]
 fn bare_answer_keeps_id_and_source_and_never_fails_or_writes_without_a_machine_id() {
     let root = state_root();

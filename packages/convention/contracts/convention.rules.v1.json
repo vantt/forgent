@@ -4,6 +4,7 @@
     "invalid-kind",
     "invalid-type",
     "invalid-slug",
+    "missing-id",
     "invalid-at",
     "invalid-plan-dir",
     "invalid-rule-shape",

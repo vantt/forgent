@@ -35,6 +35,15 @@ pub fn shared_directory(main_root: String) -> Result<Value> {
     .map_err(error)
 }
 
+/// Drops the shared directory's cache under `fgos_dir` (the main checkout's `.fgos`); an empty `fgos_dir` fails with a
+/// message that starts with `empty-fgos-dir`, a cache already absent is fine.
+#[napi(namespace = "sessionIdentity", js_name = "dropDirectoryCache")]
+pub fn drop_directory_cache(fgos_dir: String) -> Result<()> {
+    check()?;
+    fgos_identity::shared::drop_cache(Path::new(&fgos_dir))
+        .map_err(|r| error(format!("{}: {}", r.reason, r.detail)))
+}
+
 /// `att-<attemptId>`; an unusable id fails with a message that starts with `invalid-attempt-id`.
 #[napi(namespace = "sessionIdentity", js_name = "mintAttempt")]
 pub fn mint_attempt(attempt: String) -> Result<String> {

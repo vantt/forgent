@@ -1998,6 +1998,8 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
     sync_clone(&bravo_repo, &bravo_layout, "bravo-bbbbbb");
     sync_clone(&alpha_repo, &alpha_layout, "alpha-aaaaaa");
 
+    let cache_file = alpha_root.join(".fgos/cache/identity-directory.json");
+    let cache_before = fs::read(&cache_file).ok();
     let remote_session = identity_data(&run(&["resolve", "lead:MAIL", "--json"]));
     assert_eq!(remote_session["id"], "bravo-bbbbbb/sess");
     assert_eq!(remote_session["liveness"], "remote");
@@ -2016,15 +2018,12 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
         "alpha-aaaaaa/alpha-session",
         "the local session is asked first"
     );
-    let cache: serde_json::Value = serde_json::from_slice(
-        &fs::read(alpha_root.join(".fgos/cache/identity-directory.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        cache["entries"][0]["machine"]["id"], "bravo-bbbbbb",
-        "a read keeps the verified view in the cache"
-    );
     let by_machine = identity_data(&run(&["list", "--machine", "bravo", "--json"]));
+    assert_eq!(
+        fs::read(&cache_file).ok(),
+        cache_before,
+        "resolve and list answer another machine's session without writing the cache"
+    );
     let ids: Vec<&str> = by_machine["sessions"]
         .as_array()
         .unwrap()

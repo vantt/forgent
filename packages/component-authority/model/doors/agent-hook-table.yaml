@@ -45,5 +45,5 @@ allowed:
     count: 2
     reason: a standalone skill script that audits instruction files, Claude Code's settings among them; it reads only
 debt: []
-retiredBy: "the Node readers of the hook table are gone; remaining exceptions are the Rust twins, harness-owned scripts, and the distribution owner"
+retiredBy: "261124-1026-harden-next-round#T9: the Node readers of the hook table are gone; remaining exceptions are the Rust twins, harness-owned scripts (they move or go with the frozen mailbox measurement modules in that phase), and the distribution owner"
 reason: the hook files of the five agent CLIs and the omp/pi extension are rendered, checked and removed from one table (fgos-distribution agent_hooks.rs); the patterns match the file names whole and built in parts. A reader that only reads or hashes a hook file, or writes a worker's own settings, is allowed with its reason
