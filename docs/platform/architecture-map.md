@@ -32,9 +32,9 @@ This is the platform architecture entry; the registry sections below hold the fu
 
 The legacy architecture map organizes fgOS through:
 
-- a structural layer: where code lives and how import direction works;
-- a data/physics layer: store, event, state, signal, run;
-- an authority layer: who may decide or write which truth;
+- a structural view: where code lives and how import direction works;
+- a data/physics view: store, event, state, signal, run;
+- an authority view: who may decide or write which truth;
 - component and contract registries.
 
 The target documentation system separates these concerns into clearer anchors:
@@ -51,18 +51,199 @@ The target documentation system separates these concerns into clearer anchors:
 
 ## 3. Current Shape
 
-fgOS should be read as a platform with:
+This section answers one question: from which angles can the same system be looked at? fgOS is ranked four ways, called layerings, and each layering applies to a different unit. The `stack` layering ranks components: its values are capability tiers, declared on the component row and overridden by path exceptions. The `hexagon` and `domain-scope` layerings classify code paths inside or across components: `hexagon` gives a path its ports-and-adapters role, defaulted from the owning component and overridden by path exceptions, and `domain-scope` separates paths under `domains/<name>/` from the shared core. The `orchestration-ring` layering ranks the scope at which a decision is made: it gives each component the orchestration role that scope belongs to, declared rather than derived from its tier. A layering is one point of view with its own language; the views can overlap, and reading one component through all four shows its role and whether it is organized sensibly (a component that needs many exceptions, or spans many values of one layering, is doing several jobs).
 
-```txt
-entry / surface
-  -> use-case orchestration
-  -> side-effect ports and host adapters
-  -> domain-neutral engines
-  -> durable state/log substrate
-  -> domain and extension layers
+Read each section below in order: the heading is the question the layering answers, then its meaning, a diagram of the value order, each value with a few example components, how it differs from the others, and its rules. Detailed component authority is in `component-boundary.md`, and the component specs hold the detail behind each row.
+
+To change anything in the block, edit the model (`packages/component-authority/model/layers.yaml` for the layerings, `components.yaml` for the example components) and run `fgos authority render`. Never edit between the markers; `fgos authority render --check` reports any drift.
+
+<!-- generated:component-authority:architecture-map-layerings -->
+Layerings rendered from `layers.yaml`, one per layering. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+
+### Where does a piece of code stand against the world outside fgOS?
+
+Layering `hexagon`. Classifies code inside each component by its role in ports-and-adapters (from outside entry down to domain core, kernel, and external adapters).
+
+```mermaid
+flowchart TD
+  n0["entry"]
+  n1["use-case"]
+  n2["domain"]
+  n3["kernel"]
+  n4["infra"]
+  n0 --> n1
+  n1 --> n2
+  n2 --> n3
+  n3 --> n4
 ```
 
-This target anchor intentionally stays compact. Detailed component authority now belongs in `component-boundary.md`.
+- `entry`: Thin boundary adapters and CLI/HTTP entry points that accept external input and wire ports to adapters.
+  - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
+  - `fgos-gateway`: Runs the detached HTTP/REST and MCP gateway daemon serving the embedded web dashboard.
+- `use-case`: Application sequences that coordinate domain rules and drive capabilities through declared ports.
+  - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
+  - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
+  - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
+- `domain`: Business rules, invariants, and domain logic inside a component.
+  - Distinct from `stack.T7-domain`, `domain-scope.domain`.
+  - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
+  - `work-state`: Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates.
+  - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
+- `kernel`: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
+  - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
+  - `event-store`: Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order.
+- `infra`: External infrastructure adapters (OS, filesystem, git, process, network) implementing ports declared by inner layers.
+  - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
+  - `git`: Provides typed Git operations, worktree allocation, ref updates, and write-ahead-log recovery.
+  - `holder-lock`: Arbitrates resource lock ownership, main-checkout mutexes, and state root resolution.
+
+Distinct from: stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components.
+
+Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port, unless another rule of the same layering forbids the dependency.
+
+Rule `port-wiring`: Code that is not infra does not import infra and calls it through a port declared on its own side; infra imports only the port it implements; entry is the only place that wires a port to an adapter.
+
+### Which capability is built on which?
+
+Layering `stack`. Ranks capabilities from foundational native leaves (T0-native) up to delivery and user-facing surfaces (T9-surface).
+
+```mermaid
+flowchart TD
+  n0["T9-surface"]
+  n1["T8-delivery"]
+  n2["T7-domain"]
+  n3["T6-workflow"]
+  n4["T5-execution"]
+  n5["T4-agent-runtime"]
+  n6["T3-event"]
+  n7["T2-workspace"]
+  n8["T1-identity"]
+  n9["T0-native"]
+  n0 --> n1
+  n1 --> n2
+  n2 --> n3
+  n3 --> n4
+  n4 --> n5
+  n5 --> n6
+  n6 --> n7
+  n7 --> n8
+  n8 --> n9
+```
+
+- `T9-surface`: host and surface: entry, CLI, verbs, setup, reports
+  - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
+  - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
+  - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
+- `T8-delivery`: Work delivery lifecycle: choosing work, driving it to completion, and keeping it durable on main
+  - `work-state`: Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates.
+  - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
+  - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
+- `T7-domain`: Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities
+  - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
+  - `domain-registry-loader`: Loads and validates domain declarations, workflow definitions, stage operations, and role mappings at runtime.
+  - `coding-domain`: Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules.
+- `T6-workflow`: Workflow
+  - `workflow`: Manages workflow guide schemas, case ledgers, reservations, and unit admission.
+- `T5-execution`: Execution: Dispatch, Execution Core, Seat Binding
+  - `seat-binding`: Selects and ranks the executor, model, tier, and account assigned to each agent seat.
+  - `execution-core`: Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door.
+  - `dispatch-transport`: Builds dispatch plans, requests agent confinement, and launches supervised executor attempts.
+- `T4-agent-runtime`: Agent runtime environment: run-supervisor, launch-gate, agent-mailbox
+  - `run-supervisor`: Supervises single-attempt worker processes, enforces deadlines, and provides attempt adoption and cleanup.
+  - `launch-gate`: Holds the confined agent process root, applies environment scrubbing, and awaits the GO signal before exec.
+  - `agent-mailbox`: Routes and delivers inter-agent messages and wake notices to registered live agent heads.
+- `T3-event`: agent protocol, Observe, Event Store
+  - `event-store`: Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order.
+  - `observe`: Collects telemetry, friction entries, and case lifecycle journals to compute entity scorecards.
+  - `agent-protocol`: Translates raw output streams from supported agent CLIs into normalized terminal status and activity signals.
+- `T2-workspace`: Git, terminal control, worktree and project-root paths
+  - `git`: Provides typed Git operations, worktree allocation, ref updates, and write-ahead-log recovery.
+  - `terminal-control`: Allocates, addresses, and manages terminal multiplexer panes across multiplexer drivers.
+  - `session-rotation`: Rotates active agent sessions across context-window boundaries and writes continuation handoffs.
+- `T1-identity`: holder-lock, identity, convention, config facade
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
+  - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
+  - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
+- `T0-native`: process facts, native door and shared leaves
+  - `process`: Determines OS process liveness by identity and delivers controlled termination signals.
+  - `platform-foundations`: Holds platform foundation laws L1-L10 and shared low-level path, formatting, and helper utilities.
+  - `containment-port`: Defines the OS-neutral process domain port and containment guarantees for each worker attempt.
+
+Distinct from: hexagon ranks inner core vs outer adapter role; stack ranks bottom-up capability dependency tiers between components. orchestration-ring ranks orchestration decision scope.
+
+Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port, unless another rule of the same layering forbids the dependency.
+
+### At what scope is an orchestration decision made?
+
+Layering `orchestration-ring`. Ranks components by the scope of their orchestration decisions from external surface down to single-run dispatcher or non-orchestrating foundations.
+
+```mermaid
+flowchart TD
+  n0["surface"]
+  n1["orchestrator"]
+  n2["launcher"]
+  n3["router"]
+  n4["driver"]
+  n5["dispatcher"]
+  n6["none"]
+  n0 --> n1
+  n1 --> n2
+  n2 --> n3
+  n3 --> n4
+  n4 --> n5
+  n5 --> n6
+```
+
+- `surface`: The only ring that talks directly to the outside world.
+  - Same meaning as `stack.T9-surface`.
+  - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
+  - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
+  - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
+- `orchestrator`: Selects which work runs next and babysits work already running until it ends (watching, spotting a stall, recovering, telling a person).
+  - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
+- `launcher`: Starts one work item that was already chosen; called by orchestrator or surface.
+  - `work-state`: Maintains work item identity, event-sourced lifecycle transitions, claims, and human approval gates.
+  - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
+- `router`: Chooses the domain or workflow based on the work item and its stage or status.
+- `driver`: Drives one work item step by step through a workflow to execute it.
+  - `workflow`: Manages workflow guide schemas, case ledgers, reservations, and unit admission.
+- `dispatcher`: Brokers a single execution run.
+  - `seat-binding`: Selects and ranks the executor, model, tier, and account assigned to each agent seat.
+  - `execution-core`: Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door.
+  - `dispatch-transport`: Builds dispatch plans, requests agent confinement, and launches supervised executor attempts.
+- `none`: Plays no orchestration role (foundations, domain doctrine, documents, or single-attempt rule enforcement).
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
+  - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
+  - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
+
+Distinct from: stack ranks capability build dependencies; orchestration-ring ranks orchestration decision scope and cannot be derived from stack.
+
+Rule `order-downward`: A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port, unless another rule of the same layering forbids the dependency.
+
+### Is the code shared across fgOS, or private to one business domain?
+
+Layering `domain-scope`. Separates shared platform core code from domain-private implementations under domains/<name>/.
+
+```mermaid
+flowchart TD
+  n0["core"]
+  n1["domain"]
+```
+
+- `core`: Shared fgOS platform code outside domains/<name>/ that never couples to a specific business domain.
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
+  - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
+  - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
+- `domain`: Code private to one business domain under domains/<name>/ that never imports another domain.
+  - Distinct from `stack.T7-domain`.
+  - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
+  - `coding-domain`: Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules.
+
+Distinct from: hexagon.domain is the rule core inside a component; domain-scope separates shared core from isolated business domains.
+
+Rule `isolation`: Code of the first value is shared and never depends on code of another value; code of two different other values never touches; code of any other value may depend on the shared first value.
+<!-- /generated:component-authority:architecture-map-layerings -->
 
 ## 4. Change Rule
 

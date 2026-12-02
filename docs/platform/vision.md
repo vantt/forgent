@@ -142,18 +142,20 @@ Where this direction is already stated or applied:
 | Hard outside, soft inside: the skeleton and the soul | [System Vision: Trong Mem Ngoai Cung](system-architecture/architecture/system-vision-trong-mem-ngoai-cung.md) |
 | Workflow vocabulary: workflow, case, unit, loop, pattern, seat | [Workflow spec](workflow/spec.md) |
 | Domain doctrine placement | [Domainization](domainization/architecture/domainization.md) |
-| Code tiers and the import rule that enforces them | `packages/component-authority/model/` (`tierNames`, `tiers`), checked by `test/architecture.test.mjs` |
+| The four layerings (`hexagon`, `stack`, `orchestration-ring`, `domain-scope`) and the import rules that enforce them | [Architecture map](architecture-map.md); the data is `packages/component-authority/model/layers.yaml`, checked by `test/architecture.test.mjs` |
 
 Known gaps against this direction:
 
-- The code tiers in `packages/component-authority/model/` put Work lifecycle at
-  tier 7 and Skill and Domain at tier 8, so Domain sits above Work. Point 5
-  places Work above Domain. The tier change goes with the coding cutover,
-  because until then Work's step machine drives coding's progress. This is an
-  open gap, not a decision.
-- The same model also has a `layers` list (`entry`, `use-case`, `infra`,
-  `domain`, `kernel`), the per-file ranks of its one-directional import rule.
-  Its `domain` rank does not mean the Domain layer above.
+- Closed: in the `stack` layering of `packages/component-authority/model/`,
+  Work delivery (`work-state`, `runner` and its subcomponents) stands at
+  `T8-delivery` and Skill and Domain at `T7-domain`, so Work sits above Domain,
+  as point 5 says. The order is data in the model and no code hardcodes a
+  tier number.
+- The same model has a second layering, `hexagon` (`entry`, `use-case`,
+  `domain`, `kernel`, `infra`), which ranks the role of code inside a
+  component. Its `domain` value is the rule core of a component and does not
+  mean the Domain layer above; the model records it as distinct from
+  `stack.T7-domain` and `domain-scope.domain`.
 - Business names have leaked into generic code and must move to Domain: the
   hardcoded research-fan-out branch in `src/runner/execution/seat-resolver.mjs`, (retired; last at `85760c6f2`)
   the code-change and rfc recipes in the generic catalog, and council names in
