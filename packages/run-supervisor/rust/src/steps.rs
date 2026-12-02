@@ -279,15 +279,18 @@ use windows as os;
 
 #[cfg(unix)]
 mod unix {
+    use std::ffi::OsString;
     use std::fs::OpenOptions;
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
-    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    use std::os::unix::process::ExitStatusExt;
     use std::path::Path;
-    use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    use fgos_process::control::{signal_by_identity, spawn_with_fds, Signal};
+    use fgos_process::control::{signal_by_identity, Signal};
+    use fgos_process::mapped::{
+        spawn_mapped_with, MappedControl, MappedLead, MappedSpawn, MappedStdio,
+    };
     use fgos_process::{facts, ProcId};
     use serde_json::Value;
 
@@ -309,29 +312,37 @@ mod unix {
             .custom_flags(libc::O_CLOEXEC)
             .open(run_dir.join("supervisor.log"))
             .map_err(|e| fail(format!("supervisor.log: {e}")))?;
-        let mut cmd = Command::new(&spec.host_bin);
-        cmd.args(&spec.argv)
-            .env_clear()
-            .envs(&spec.env)
-            .current_dir(&spec.cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::from(log));
-        // SAFETY: setsid and prctl are async-signal-safe; the step leads its own group so a timeout ends its
-        // descendants too, and on Linux it dies with the supervisor that started it.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc::setsid() < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                #[cfg(target_os = "linux")]
-                fgos_process::control::arm_parent_death_signal()?;
-                Ok(())
-            });
-        }
-        // The step receives no lock description: the map is empty.
-        let mut child =
-            spawn_with_fds(cmd, &[]).map_err(|e| fail(format!("step did not start: {e}")))?;
+        let argv: Vec<OsString> = std::iter::once(OsString::from(&spec.host_bin))
+            .chain(spec.argv.iter().map(OsString::from))
+            .collect();
+        let env: Vec<(OsString, OsString)> = spec
+            .env
+            .iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+            .collect();
+        // The step leads its own session/group so a timeout ends its descendants
+        // too, dies with the supervisor on Linux, and receives no lock description.
+        let request = MappedSpawn {
+            argv,
+            env,
+            clear_env: true,
+            cwd: Some(std::path::PathBuf::from(&spec.cwd)),
+            lead: MappedLead::Session,
+            stdio: [
+                MappedStdio::Null,
+                MappedStdio::Piped,
+                MappedStdio::File(&log),
+            ],
+        };
+        let mut child = spawn_mapped_with(
+            &request,
+            &[],
+            MappedControl {
+                die_with_parent: cfg!(target_os = "linux"),
+                foreground_tty: false,
+            },
+        )
+        .map_err(|e| fail(format!("step did not start: {e}")))?;
         let identity = facts::identity_of_child(ProcId(child.id()));
         let pid = child.id() as libc::pid_t;
         let mut stdout = child.stdout.take().map(|s| s.take(STDOUT_LIMIT));

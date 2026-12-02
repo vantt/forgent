@@ -1,19 +1,22 @@
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use fgos_agent_protocol::port::{AgentIo, IoError, SendInput};
 use fgos_agent_protocol::terminal::{FsOutbox, Outbox};
-use fgos_process::control::spawn_with_fds;
 use fgos_process::facts;
+use fgos_process::mapped::{
+    spawn_mapped_with, MappedChild, MappedControl, MappedLead, MappedSpawn, MappedStdio,
+};
 use fgos_process::ProcId;
 use serde_json::{json, Value};
 
@@ -636,18 +639,13 @@ fn spawn_agent(
     go_frame: &Value,
     secrets: BTreeMap<String, String>,
     pid1: bool,
-) -> Result<std::process::Child, StartError> {
-    let mut cmd = Command::new(&config.command);
-    #[cfg(target_os = "linux")]
-    if !pid1 {
-        arm_agent_death_with_gate(&mut cmd);
-    }
+) -> Result<MappedChild, StartError> {
     #[cfg(not(target_os = "linux"))]
     let _ = pid1;
     // A sandbox hides some directories (a worktree under /tmp behind its private tmpfs): the agent then
     // starts at the root, as a process started by bwrap itself would.
-    if config.cwd.is_dir() {
-        cmd.current_dir(&config.cwd);
+    let cwd = if config.cwd.is_dir() {
+        config.cwd.clone()
     } else {
         crate::gate::note_in_capture(
             config,
@@ -656,12 +654,17 @@ fn spawn_agent(
                 config.cwd.display()
             ),
         );
-        cmd.current_dir("/");
-    }
-    cmd.args(&config.args)
-        .env_clear()
-        .envs(&config.env)
-        .envs(&secrets);
+        PathBuf::from("/")
+    };
+    let argv: Vec<OsString> = std::iter::once(OsString::from(&config.command))
+        .chain(config.args.iter().map(OsString::from))
+        .collect();
+    let mut env: Vec<(OsString, OsString)> = config
+        .env
+        .iter()
+        .chain(secrets.iter())
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect();
     if config.terminal {
         // The gate runs in the pane, so these are the pane's own values: its terminal type and which
         // pane, tab and server it belongs to. What the controller had (another pane, or none) must never
@@ -669,43 +672,44 @@ fn spawn_agent(
         // terminal type draws nothing usable.
         for (name, value) in std::env::vars() {
             if PANE_TERMINAL_ENV.contains(&name.as_str()) || name.starts_with("HERDR_") {
-                cmd.env(name, value);
+                env.push((OsString::from(name), OsString::from(value)));
             }
         }
     }
-    match go_frame.get("gateHostTuple").filter(|t| !t.is_null()) {
-        Some(anchor) => cmd.env("FGOS_PIDNS_ANCHOR", anchor.to_string()),
-        None => cmd.env_remove("FGOS_PIDNS_ANCHOR"),
+    if let Some(anchor) = go_frame.get("gateHostTuple").filter(|t| !t.is_null()) {
+        env.push((
+            OsString::from("FGOS_PIDNS_ANCHOR"),
+            OsString::from(anchor.to_string()),
+        ));
+    }
+
+    // Without a namespace a SIGKILL of the gate cannot end its domain: arm PDEATHSIG in the child
+    // (checked against the gate's pid before exec) so an unarmed agent never starts.
+    let control = MappedControl {
+        die_with_parent: cfg!(target_os = "linux") && !pid1,
+        foreground_tty: config.terminal,
     };
+
     if config.terminal {
         // The agent is the pane's REPL: it keeps the pane's tty on all three descriptors and, with no
         // session of its own (a pane's tty belongs to the shell's session), leads a process group that is
         // made the tty's foreground group before it starts.
-        cmd.stdin(Stdio::inherit())
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit());
-        // SAFETY: only async-signal-safe calls between fork and exec.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc::setpgid(0, 0) < 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                // A background group may call tcsetpgrp only with SIGTTOU blocked or ignored; the mask is
-                // restored before exec so the agent starts with it open.
-                let mut blocked: libc::sigset_t = std::mem::zeroed();
-                let mut previous: libc::sigset_t = std::mem::zeroed();
-                libc::sigemptyset(&mut blocked);
-                libc::sigaddset(&mut blocked, libc::SIGTTOU);
-                libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, &mut previous);
-                let rc = libc::tcsetpgrp(0, libc::getpid());
-                let why = io::Error::last_os_error();
-                libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut());
-                if rc < 0 {
-                    return Err(why);
-                }
-                Ok(())
-            });
-        }
+        let request = MappedSpawn {
+            argv,
+            env,
+            clear_env: true,
+            cwd: Some(cwd),
+            lead: MappedLead::Group,
+            stdio: [
+                MappedStdio::Inherit,
+                MappedStdio::Inherit,
+                MappedStdio::Inherit,
+            ],
+        };
+        spawn_mapped_with(&request, &[], control).map_err(|source| StartError::Spawn {
+            program: config.command.clone(),
+            source,
+        })
     } else {
         let append = |path: &Path| {
             OpenOptions::new()
@@ -718,49 +722,27 @@ fn spawn_agent(
         };
         let stdout = append(&config.stdout)?;
         let stderr = append(&config.stderr)?;
-        let stdin: Stdio = match &config.brief {
-            Some(path) => File::open(path)
-                .map_err(|e| StartError::Setup(format!("brief {}: {e}", path.display())))?
-                .into(),
-            None => Stdio::null(),
+        let brief = match &config.brief {
+            Some(path) => Some(
+                File::open(path)
+                    .map_err(|e| StartError::Setup(format!("brief {}: {e}", path.display())))?,
+            ),
+            None => None,
         };
-        cmd.stdin(stdin).stdout(stdout).stderr(stderr);
-        // SAFETY: setsid is async-signal-safe; the agent leads its own session and group.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc::setsid() < 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
-    // The agent receives no lock description: the map is empty.
-    spawn_with_fds(cmd, &[]).map_err(|source| StartError::Spawn {
-        program: config.command.clone(),
-        source,
-    })
-}
-
-/// Without a namespace a SIGKILL of the gate cannot end its domain: nothing runs the sweep. The agent at least dies
-/// with the gate (PR_SET_PDEATHSIG, held across exec); an orphan the agent had already left goes to the gate's own
-/// subreaper, the named limit of a gate that is not pid 1. A gate that died before the agent armed it is caught by
-/// the parent check, so the agent never starts unarmed.
-#[cfg(target_os = "linux")]
-fn arm_agent_death_with_gate(cmd: &mut Command) {
-    // SAFETY: getpid has no preconditions.
-    let gate = unsafe { libc::getpid() };
-    // SAFETY: prctl and getppid are async-signal-safe and allocate nothing; the error is a raw OS code.
-    unsafe {
-        cmd.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            if libc::getppid() != gate {
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            Ok(())
-        });
+        let stdin = brief.as_ref().map_or(MappedStdio::Null, MappedStdio::File);
+        let request = MappedSpawn {
+            argv,
+            env,
+            clear_env: true,
+            cwd: Some(cwd),
+            lead: MappedLead::Session,
+            stdio: [stdin, MappedStdio::File(&stdout), MappedStdio::File(&stderr)],
+        };
+        // The agent receives no lock description: the map is empty.
+        spawn_mapped_with(&request, &[], control).map_err(|source| StartError::Spawn {
+            program: config.command.clone(),
+            source,
+        })
     }
 }
 
