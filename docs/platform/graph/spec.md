@@ -5,10 +5,9 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority for deterministic facts about a directed graph with typed edges and exclusion pairs: cycles with their paths, layers, layering under exclusions, the critical path and independent groups
 Design status: Settled by the owner in the discussion of plans/261119-0030-resource-referee-graph-write-scope-stack (decisions 1, 3, 7, 9, 16, 18, 26, 27); the numeric limits were measured in phase 1
-Implementation: Spec and contract only (plan phase 1). The crate packages/graph/rust is a skeleton from phase 2 and is filled in phase 4; the addon binding is phase 7
+Implementation: Landed. The crate packages/graph/rust (fgos-graph, `analyze_str`) is filled; the addon binding is packages/git/node-addon/src/graph.rs (`graph.analyze`, JSON text in and out); the Work side calls it through src/state/graph-adapter.mjs
 Canonical: Yes for the scope below, from the day the plan lands
 Owner: Graph component (proposed)
-Source (planned): packages/graph/rust (crate fgos-graph)
 Contracts: packages/graph/contracts/graph.v1.json
 Provenance: plans/261119-0030-resource-referee-graph-write-scope-stack/plan.md, reports/facts.md and plans/reports/research-261118-1704-pkm-graph-algorithms-for-shared-overlap-core.md at base 40949614f077844005a986ca1f0f75c0c5e8f508 (2026-11-19)
 Writer type: Agent draft writer
