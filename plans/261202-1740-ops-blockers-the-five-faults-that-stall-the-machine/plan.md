@@ -52,6 +52,7 @@ footprint:
   - plans/backlog/p-764oahrzmy-*.md
   - plans/backlog/p-copmhjykio-*.md
   - plans/backlog/p-sflqb47hog-*.md
+  - core/config-schema/supervisor.schema.yaml
 lead: head:lead-forgent-261202-1740-ops-bl-26ed6
 host: fg-server2-jdp2bv
 ---
@@ -158,7 +159,7 @@ Phase 5 closes both rows with the rest.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [The request socket outlives an OOM](phase-01-socket-outlives-oom.md) | - | packages/run-supervisor/rust/src/controller/scope.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, docs/platform/run-supervisor/spec.md | 1 | draft |
-| 2 | [Wake: supervisor ends, expired login not live, plan cap](phase-02-wake-door.md) | - | packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, src/session-rotation/rotate.mjs, test/session-rotation/rotate.test.mjs, core/config-standard/supervisor.yaml, docs/platform/supervision/spec.md | 1 | draft |
+| 2 | [Wake: supervisor ends, expired login not live, plan cap](phase-02-wake-door.md) | - | packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, src/session-rotation/rotate.mjs, test/session-rotation/rotate.test.mjs, core/config-standard/supervisor.yaml, docs/platform/supervision/spec.md, `core/config-schema/supervisor.schema.yaml` | 1 | draft |
 | 3 | [Leftovers reaped](phase-03-leftovers-reaped.md) | - | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, apps/fgos/src/wiring/git_incidents.rs, apps/fgos/tests/git_recover_confirm_dead.rs, scripts/run-tests.mjs, scripts/test-select-coverage-map.mjs, test/scripts/run-tests.test.mjs | 1 | draft |
 | 4 | [Dirty unit work can be committed](phase-04-dirty-unit-work-committed.md) | - | packages/execution/engine/src/settlement/**, packages/execution/engine/src/assignment_runner/execute.rs, packages/execution/engine/tests/settlement.rs, packages/execution/rust/src/run_result/attribution.rs, packages/execution/rust/tests/run_result.rs, docs/platform/runner/contracts/unit-run-result.md | 1 | draft |
 | 5 | [Integrate, set the cap, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261202-1740-ops-blockers-the-five-faults-that-stall-the-machine/reports/**, changelog.d/261202-1740-ops-blockers.md, plans/backlog/p-5bcerxiz6e-*.md, plans/backlog/p-7ug5z2ekpr-*.md, plans/backlog/p-4gmuyocd76-*.md, plans/backlog/p-2pv5c5o25g-*.md, plans/backlog/p-764oahrzmy-*.md, plans/backlog/p-copmhjykio-*.md, plans/backlog/p-sflqb47hog-*.md | 2 | draft |
