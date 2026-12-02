@@ -1,6 +1,6 @@
 # Phase 12: Integrate
 
-Parked: npm test red again on main 85a14521ca after the tier-0 fixes landed (gate c-4439-1796238517425: npm test exit 1, cargo green); the result names no failing tests and a confined lead cannot reproduce it (reports/lead-261203-0245-phase-12-red-gate-again.md). Needs the failing test names from an unconfined run; if one is in this plan's footprint the lead runs a fix unit, otherwise the owning plan fixes it and the lead reruns the gate; lifts: supervisor
+Unparked 2026-12-03 by the supervisor: the failing test names for gate c-4439 are in `/var/tmp/r/gate-c-4439-failures.txt`. Only 1 of 6660 npm tests failed, `test/scripts/mailbox-live-confined.test.mjs:295` (orphan sweep, `run-orphan-b`: a leftover pid not reaped in time). It is outside this plan's footprint and looks timing-flaky, so rerun the gate from the `-p12b` worktree; if the same test fails again, raise `coordination-help` naming it. The stale `-p12` worktree was removed.
 
 Capability: `code:test`. Wave 3, after phases 10 and 8.
 
