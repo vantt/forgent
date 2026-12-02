@@ -788,7 +788,7 @@ pub fn self_effective_uid() -> Option<u32> {
 /// time the twentieth.
 pub fn parse_proc_stat(line: &str) -> Option<(char, String)> {
     let stat = parse_stat(line)?;
-    Some((stat.state, stat.start_ticks.to_string()))
+    Some((stat.state, StartTime::Ticks(stat.start_ticks).to_string()))
 }
 
 // Linux kernel lock facts belong to process, not a lock policy adapter.

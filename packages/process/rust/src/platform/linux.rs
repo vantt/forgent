@@ -31,6 +31,7 @@ impl Linux {
         host: &str,
         boot_id: &Option<String>,
         pid_ns: &str,
+        settle_deadline: std::time::Instant,
     ) -> Option<ProcView> {
         let mut unreadable = Vec::new();
         let tuple = match self.observe(pid) {
@@ -50,7 +51,17 @@ impl Linux {
                 None
             }
         };
-        Some(view_of(pid, tuple, filter, unreadable))
+        Some(view_of(pid, tuple, filter, unreadable, settle_deadline))
+    }
+
+    fn scan_pids(&self, pids: &[ProcId], filter: &ScanFilter) -> Vec<ProcView> {
+        let (host, boot_id, pid_ns) = (self.host(), self.boot_id(), self.pid_ns().id);
+        let settle_deadline = std::time::Instant::now() + EXEC_SETTLE;
+        pids.iter()
+            .filter_map(|pid| {
+                self.view_with(*pid, filter, &host, &boot_id, &pid_ns, settle_deadline)
+            })
+            .collect()
     }
 }
 
@@ -98,7 +109,7 @@ impl ProcessPlatform for Linux {
             boot_id: self.boot_id(),
             pid_ns: self.pid_ns().id,
             pid,
-            start_time: stat.start_ticks.to_string(),
+            start_time: StartTime::Ticks(stat.start_ticks).to_string(),
         })
     }
 
@@ -109,7 +120,7 @@ impl ProcessPlatform for Linux {
         match read_stat(pid.0) {
             Ok(stat) if stat.is_gone() => Observed::Zombie,
             Ok(stat) => Observed::Live {
-                start_time: stat.start_ticks.to_string(),
+                start_time: StartTime::Ticks(stat.start_ticks).to_string(),
             },
             Err(err) => match err.kind() {
                 // A pid hidden by `hidepid` reads as missing too; signal 0
@@ -279,14 +290,11 @@ impl ProcessPlatform for Linux {
 
     fn scan(&self, filter: &ScanFilter) -> Scan {
         let own = ProcId(std::process::id());
-        let (host, boot_id, pid_ns) = (self.host(), self.boot_id(), self.pid_ns().id);
-        Scan::Views(
-            proc_pids()
-                .into_iter()
-                .filter(|pid| *pid != own || filter.include_self)
-                .filter_map(|pid| self.view_with(pid, filter, &host, &boot_id, &pid_ns))
-                .collect(),
-        )
+        let pids: Vec<ProcId> = proc_pids()
+            .into_iter()
+            .filter(|pid| *pid != own || filter.include_self)
+            .collect();
+        Scan::Views(self.scan_pids(&pids, filter))
     }
 
     fn view_of(&self, pid: ProcId, filter: &ScanFilter) -> Option<ProcView> {
@@ -296,6 +304,7 @@ impl ProcessPlatform for Linux {
             &self.host(),
             &self.boot_id(),
             &self.pid_ns().id,
+            std::time::Instant::now() + EXEC_SETTLE,
         )
     }
 
@@ -627,6 +636,7 @@ fn view_of(
     tuple: Option<ProcTuple>,
     filter: &ScanFilter,
     mut unreadable: Vec<String>,
+    settle_deadline: std::time::Instant,
 ) -> ProcView {
     let base = PathBuf::from(format!("/proc/{}", pid.0));
     let mut note = |field: &str, err: io::Error| unreadable.push(format!("{field}: {err}"));
@@ -647,12 +657,12 @@ fn view_of(
     let cwd = fs::read_link(base.join("cwd"))
         .map_err(|err| note("cwd", err))
         .ok();
-    let cmdline = read_settled(&base.join("cmdline"), exe.is_some())
+    let cmdline = read_settled(&base.join("cmdline"), exe.is_some(), settle_deadline)
         .map_err(|err| note("cmdline", err))
         .ok();
     let mut env_subset = BTreeMap::new();
     if !filter.env_keys.is_empty() {
-        match read_settled(&base.join("environ"), exe.is_some()) {
+        match read_settled(&base.join("environ"), exe.is_some(), settle_deadline) {
             Ok(entries) => {
                 for entry in entries {
                     if let Some((key, value)) = entry.split_once('=') {
@@ -689,13 +699,16 @@ const EXEC_SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 /// read empty for a live process, and the environment is published just after
 /// the arguments. A process whose executable is readable yet whose area is
 /// empty is in that window (a kernel thread has no readable executable), so
-/// the read is repeated until the area appears; one that never gets any (it
-/// cleared its own, or runs with an empty environment) is returned empty
-/// after `EXEC_SETTLE`.
-fn read_settled(path: &std::path::Path, exe_readable: bool) -> io::Result<Vec<String>> {
+/// the read is repeated until the area appears or `deadline` passes; one
+/// that never gets any (it cleared its own, or runs with an empty
+/// environment) is returned empty once the shared deadline expires.
+fn read_settled(
+    path: &std::path::Path,
+    exe_readable: bool,
+    deadline: std::time::Instant,
+) -> io::Result<Vec<String>> {
     let mut parts = split_nul(&fs::read(path)?);
     if parts.is_empty() && exe_readable {
-        let deadline = std::time::Instant::now() + EXEC_SETTLE;
         while parts.is_empty() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_micros(200));
             // A process that exited meanwhile has nothing left to read.
@@ -770,25 +783,88 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(30));
             fs::write(late_env, b"XDG_RUNTIME_DIR=/run/user/1\0").unwrap();
         });
+        let deadline = std::time::Instant::now() + EXEC_SETTLE * 2;
         assert_eq!(
-            read_settled(&dir.join("cmdline"), true).unwrap(),
+            read_settled(&dir.join("cmdline"), true, deadline).unwrap(),
             ["fgos", "run"]
         );
         assert_eq!(
-            read_settled(&dir.join("environ"), true).unwrap(),
+            read_settled(&dir.join("environ"), true, deadline).unwrap(),
             ["XDG_RUNTIME_DIR=/run/user/1"]
         );
         writer.join().unwrap();
         // No readable executable (a kernel thread): empty is its real argv, read once.
         fs::write(dir.join("cmdline"), b"").unwrap();
         let started = std::time::Instant::now();
-        assert!(read_settled(&dir.join("cmdline"), false)
-            .unwrap()
-            .is_empty());
+        assert!(
+            read_settled(&dir.join("cmdline"), false, std::time::Instant::now() + EXEC_SETTLE)
+                .unwrap()
+                .is_empty()
+        );
         assert!(started.elapsed() < EXEC_SETTLE);
         // An unreadable argv stays an error.
-        assert!(read_settled(&dir.join("gone").join("cmdline"), true).is_err());
+        assert!(
+            read_settled(&dir.join("gone").join("cmdline"), true, std::time::Instant::now() + EXEC_SETTLE)
+                .is_err()
+        );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn many_empty_argv_entries_in_one_scan_cost_at_most_one_settle_window() {
+        let dir = std::env::temp_dir().join(format!("fgos-settle-many-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let paths: Vec<_> = (0..10)
+            .map(|i| {
+                let p = dir.join(format!("cmdline-{i}"));
+                fs::write(&p, b"").unwrap();
+                p
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let deadline = started + EXEC_SETTLE;
+        for path in &paths {
+            assert!(read_settled(path, true, deadline).unwrap().is_empty());
+        }
+        let elapsed = started.elapsed();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            elapsed < EXEC_SETTLE * 2,
+            "10 empty entries shared one deadline: took {elapsed:?} (limit {:?})",
+            EXEC_SETTLE * 2
+        );
+
+        let mut children: Vec<Child> = (0..6)
+            .map(|_| {
+                Command::new("sleep")
+                    .arg("5")
+                    .env_clear()
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        let pids: Vec<ProcId> = children.iter().map(|c| ProcId(c.id())).collect();
+        let scan_started = std::time::Instant::now();
+        let views = Linux.scan_pids(
+            &pids,
+            &ScanFilter {
+                env_keys: vec!["ANY".into()],
+                include_self: false,
+            },
+        );
+        let scan_elapsed = scan_started.elapsed();
+        for child in &mut children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(views.len(), pids.len());
+        assert!(views.iter().all(|v| v.env_subset.is_empty()));
+        assert!(
+            scan_elapsed < EXEC_SETTLE * 2,
+            "scan of 6 empty-env processes cost {scan_elapsed:?} (limit {:?})",
+            EXEC_SETTLE * 2
+        );
     }
 
     #[test]

@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
-use fgos_process::facts::{judge, Observed, Observer, ProcTable, Record, UnreadableCause, Verdict};
+use fgos_process::facts::{
+    judge, Observed, Observer, ProcTable, Record, StartTime, UnreadableCause, Verdict,
+};
 use fgos_process::ProcId;
 
 const VECTORS: &str = include_str!("../../contracts/process-facts.judge.v1.json");
@@ -120,4 +122,65 @@ fn every_rule_in_the_table_is_pinned_by_at_least_one_vector() {
         let id = rule["id"].as_str().unwrap();
         assert!(rows.contains(&id), "rule {id} has no vector");
     }
+}
+
+#[test]
+fn start_time_string_form_is_owned_by_start_time_display() {
+    let observer = Observer {
+        host: "h1".into(),
+        boot_id: Some("b1".into()),
+        pid_ns: "pidns:[1]".into(),
+        in_init_pid_ns: true,
+    };
+    let cases = [
+        (StartTime::Ticks(12345), "12345"),
+        (
+            StartTime::FileTime(133_000_000_000_000_000),
+            "133000000000000000",
+        ),
+        (
+            StartTime::Timeval {
+                sec: 1_700_000_000,
+                usec: 42,
+            },
+            "1700000000.000042",
+        ),
+    ];
+    for (start, expected_text) in cases {
+        let formatted = start.to_string();
+        assert_eq!(formatted, expected_text);
+        let record = Record::from_json(&serde_json::json!({
+            "host": "h1",
+            "bootId": "b1",
+            "pidNs": "pidns:[1]",
+            "pid": 4242,
+            "startTime": expected_text,
+        }));
+        let world = World(HashMap::from([(
+            4242,
+            Observed::Live {
+                start_time: formatted,
+            },
+        )]));
+        assert_eq!(judge(&record, &observer, &world), Verdict::Alive);
+    }
+
+    let unpadded = Record::from_json(&serde_json::json!({
+        "host": "h1",
+        "bootId": "b1",
+        "pidNs": "pidns:[1]",
+        "pid": 4242,
+        "startTime": "1700000000.42",
+    }));
+    let padded_world = World(HashMap::from([(
+        4242,
+        Observed::Live {
+            start_time: StartTime::Timeval {
+                sec: 1_700_000_000,
+                usec: 42,
+            }
+            .to_string(),
+        },
+    )]));
+    assert_eq!(judge(&unpadded, &observer, &padded_world), Verdict::Dead);
 }
