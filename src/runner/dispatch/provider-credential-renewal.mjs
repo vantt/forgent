@@ -279,12 +279,15 @@ const piLayout = {
     if (!parsed.ok) return parsed;
     if (!isObject(parsed.doc)) return fail('unexpected-shape');
     const entries = [];
+    let hasOauth = false;
     for (const [key, value] of Object.entries(parsed.doc)) {
+      if (isObject(value) && value.type === 'oauth') hasOauth = true;
       if (isObject(value) && value.type === 'oauth' && Number.isFinite(value.expires)) {
         const expiresMs = toMs(value.expires);
         entries.push({ key, owner: key, expiresMs, dueMs: expiresMs, refresh: refreshOf(value), value });
       }
     }
+    if (!hasOauth) return fail('unsupported-layout');
     return entries.length > 0 ? { ok: true, entries, doc: parsed.doc, raw: parsed.raw } : fail('unexpected-shape');
   },
   markDue(home, keys) {

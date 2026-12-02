@@ -150,15 +150,8 @@ fn expiry_vectors_name_each_layouts_entries_and_failure_codes() {
                 }
             }
             Err(code) => {
-                // Phase 4 moved Rust's `PiAuthJson` to `unsupported-layout` when `auth.json` has no `oauth`
-                // entry (API-key logins only); `expiry.v1.json` stays frozen on the retired Node twin.
-                let expected_code = if id == "pi-no-oauth-entry" {
-                    Some("unsupported-layout")
-                } else {
-                    expected["code"].as_str()
-                };
                 assert_eq!(
-                    (expected["ok"].as_bool(), expected_code),
+                    (expected["ok"].as_bool(), expected["code"].as_str()),
                     (Some(false), Some(code)),
                     "{id}"
                 );
@@ -166,6 +159,15 @@ fn expiry_vectors_name_each_layouts_entries_and_failure_codes() {
         }
         fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[test]
+fn pi_auth_json_without_any_oauth_entry_is_unsupported_layout() {
+    let dir = scratch("pi-empty");
+    fs::write(dir.join("auth.json"), "{}").unwrap();
+    let got = read_credential_expiry("pi-auth-json", &dir, &NoSqlite);
+    assert_eq!(got.err(), Some("unsupported-layout"));
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -795,7 +797,10 @@ fn refresh_ahead_leaves_an_api_key_pi_login_alone_and_still_flags_a_broken_oauth
         &RefreshOptions::new(&Free, &probe, &NoSqlite, &now),
     );
     assert_eq!(
-        (non_numeric_outcome.status, non_numeric_outcome.reason.as_str()),
+        (
+            non_numeric_outcome.status,
+            non_numeric_outcome.reason.as_str()
+        ),
         ("skipped", "unexpected-shape")
     );
 

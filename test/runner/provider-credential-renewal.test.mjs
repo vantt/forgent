@@ -197,6 +197,10 @@ test('pi expiry: oauth entries only, seconds are read as seconds, an API key alo
     assert.equal(read.entries.some((e) => 'value' in e), false, 'no entry value leaves the reader');
 
     writePi(w.home, { openrouter: { type: 'api_key', key: FAKE.other } });
+    assert.deepEqual(readCredentialExpiry('pi-auth-json', w.home), { ok: false, code: 'unsupported-layout' });
+    writePi(w.home, {});
+    assert.deepEqual(readCredentialExpiry('pi-auth-json', w.home), { ok: false, code: 'unsupported-layout' });
+    writePi(w.home, { xai: { type: 'oauth', access: 'x', refresh: 'y' } });
     assert.deepEqual(readCredentialExpiry('pi-auth-json', w.home), { ok: false, code: 'unexpected-shape' });
   } finally { w.cleanup(); }
 });
