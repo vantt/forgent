@@ -6,11 +6,10 @@ mod support;
 
 use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use fgos_process::control::{signal_by_identity, spawn_with_fds, Signal};
+use fgos_process::control::{signal_by_identity, Signal};
+use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
 use fgos_process::{facts, FdSlot, ProcId};
 use support::supervisor::*;
 use support::*;
@@ -43,24 +42,23 @@ fn a_second_supervisor_refuses_a_bound_attempt_and_leaves_the_live_agent_alone()
         .mode(0o600)
         .open(run.path("attempt.lock"))
         .unwrap();
-    let mut cmd = Command::new(internal_harness());
-    cmd.args(["internal", "supervise", "--protocol", "1", "--envelope"])
-        .arg(&run.envelope)
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    // SAFETY: setsid is async-signal-safe.
-    unsafe {
-        cmd.pre_exec(|| {
-            if libc::setsid() < 0 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
-        });
-    }
-    let second = spawn_with_fds(cmd, &[(FdSlot(3), &lock)]).expect("second supervisor starts");
+    let request = MappedSpawn {
+        argv: vec![
+            internal_harness().into_os_string(),
+            "internal".into(),
+            "supervise".into(),
+            "--protocol".into(),
+            "1".into(),
+            "--envelope".into(),
+            run.envelope.clone().into_os_string(),
+        ],
+        env: Vec::new(),
+        clear_env: true,
+        cwd: None,
+        lead: MappedLead::Session,
+        stdio: [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Null],
+    };
+    let second = spawn_mapped(&request, &[(FdSlot(3), &lock)]).expect("second supervisor starts");
     let (code, line) = finish(second, Duration::from_secs(20));
     assert_eq!(code, 71, "{line}");
     assert_eq!(line["code"], "attempt-already-bound");

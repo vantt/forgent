@@ -23,7 +23,11 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+#[cfg(not(unix))]
+use std::process::Child;
+use std::process::Command;
+#[cfg(not(unix))]
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 /// The route protocol of the supervisor, gate, adopt and attempt-step routes.
@@ -799,10 +803,17 @@ fn lend_custody(custody: &Handle) -> Result<Option<fs::File>, DispatchError> {
         .map_err(|e| DispatchError::holder_lock("lock-handle-invalid", format!("custody: {e}")))
 }
 
+/// The handle of a started supervisor: reaped only by `wait`, so its pid stays reserved.
+#[cfg(unix)]
+pub type SupervisorChild = fgos_process::mapped::MappedChild;
+/// The handle of a started supervisor: reaped only by `wait`, so its pid stays reserved.
+#[cfg(not(unix))]
+pub type SupervisorChild = Child;
+
 /// The supervisor started for an envelope.
 #[derive(Debug)]
 pub struct StartedSupervisor {
-    pub child: Child,
+    pub child: SupervisorChild,
     pub hands_over_locks: bool,
 }
 
@@ -936,9 +947,9 @@ fn spawn_supervisor(
 
     let mut command = build_supervisor_command(envelope, run_dir, failure_domain, memory_max);
 
+    command.current_dir(run_dir).env_clear();
+    #[cfg(not(unix))]
     command
-        .current_dir(run_dir)
-        .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log));
@@ -973,23 +984,33 @@ fn spawn_supervisor(
     }
     #[cfg(unix)]
     {
-        use std::os::unix::process::CommandExt;
-        // SAFETY: setsid is async-signal-safe; the supervisor leads its own session, detached from this one.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() < 0 {
-                    Err(io::Error::last_os_error())
-                } else {
-                    Ok(())
-                }
-            });
-        }
+        use fgos_process::mapped::{MappedLead, MappedSpawn, MappedStdio};
+        let argv = std::iter::once(command.get_program().to_owned())
+            .chain(command.get_args().map(ToOwned::to_owned))
+            .collect();
+        let env = command
+            .get_envs()
+            .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+            .collect();
         let map: Vec<(fgos_process::FdSlot, &fs::File)> = handover
             .iter()
             .enumerate()
             .map(|(i, file)| (fgos_process::FdSlot(3 + i as u32), *file))
             .collect();
-        let child = fgos_process::control::spawn_with_fds(command, &map)?;
+        // The supervisor leads its own session, detached from this one.
+        let request = MappedSpawn {
+            argv,
+            env,
+            clear_env: true,
+            cwd: Some(run_dir.to_path_buf()),
+            lead: MappedLead::Session,
+            stdio: [
+                MappedStdio::Null,
+                MappedStdio::File(&log),
+                MappedStdio::File(&log),
+            ],
+        };
+        let child = fgos_process::mapped::spawn_mapped(&request, &map)?;
         Ok(StartedSupervisor {
             child,
             hands_over_locks: true,
@@ -1099,7 +1120,7 @@ pub enum Binding {
 }
 
 /// Wait for the supervisor's binding.
-pub fn wait_for_binding(run_dir: &Path, child: &mut Child, timeout_ms: u64) -> Binding {
+pub fn wait_for_binding(run_dir: &Path, child: &mut SupervisorChild, timeout_ms: u64) -> Binding {
     let binding = run_dir.join("supervisor-binding.json");
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     while Instant::now() < deadline {
@@ -1139,7 +1160,7 @@ fn signal_of(_status: &std::process::ExitStatus) -> Option<i32> {
 /// The result is written by the first step; the supervisor still runs the steps after it and holds the attempt
 /// lock until it wrote `closed.json`. The next dispatch over the same cwd or attempt must not meet that tail, so
 /// the controller waits for it (bounded: a stuck step never holds the caller).
-fn wait_for_closed(run_dir: &Path, child: &mut Child, timeout_ms: u64) -> bool {
+fn wait_for_closed(run_dir: &Path, child: &mut SupervisorChild, timeout_ms: u64) -> bool {
     let closed = run_dir.join("closed.json");
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     while Instant::now() < deadline {
@@ -1157,7 +1178,7 @@ fn wait_for_closed(run_dir: &Path, child: &mut Child, timeout_ms: u64) -> bool {
 pub fn await_settled_result(
     run_dir: &Path,
     attempt_id: &str,
-    child: &mut Child,
+    child: &mut SupervisorChild,
     ceiling_ms: u64,
     on_chunk: &mut dyn FnMut(&str, &str),
     read_settled_result: &dyn Fn(&Path) -> Option<Value>,

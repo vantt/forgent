@@ -366,12 +366,11 @@ fn no_process_of_the_attempt_but_the_gate_holds_the_lock() {
 
 /// A gate run without a namespace (`linux-pgroup`), as a head's sandbox runs it, with `script` as its agent: started,
 /// given GO, and handed back with its attempt.
-fn start_pgroup_gate(name: &str, script: &str) -> (std::process::Child, Attempt) {
+fn start_pgroup_gate(name: &str, script: &str) -> (fgos_process::mapped::MappedChild, Attempt) {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
-    use std::process::{Command, Stdio};
 
-    use fgos_process::control::spawn_with_fds;
+    use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
     use fgos_process::FdSlot;
     use fgos_run_supervisor::go_channel::{read_frame, write_frame};
 
@@ -380,18 +379,28 @@ fn start_pgroup_gate(name: &str, script: &str) -> (std::process::Child, Attempt)
     options.grace_ms = 200;
     let attempt = Attempt::new(name, &options);
     let (mine, theirs) = UnixStream::pair().unwrap();
-    let mut cmd = Command::new(harness());
-    cmd.args([
-        "--protocol",
-        "1",
-        "--envelope",
-        &attempt.envelope.to_string_lossy(),
-        "--go-fd",
-        "5",
-    ])
-    .stdin(Stdio::null());
+    let request = MappedSpawn {
+        argv: vec![
+            harness().into_os_string(),
+            "--protocol".into(),
+            "1".into(),
+            "--envelope".into(),
+            attempt.envelope.clone().into_os_string(),
+            "--go-fd".into(),
+            "5".into(),
+        ],
+        env: Vec::new(),
+        clear_env: false,
+        cwd: None,
+        lead: MappedLead::Caller,
+        stdio: [
+            MappedStdio::Null,
+            MappedStdio::Inherit,
+            MappedStdio::Inherit,
+        ],
+    };
     let theirs = std::fs::File::from(OwnedFd::from(theirs));
-    let child = spawn_with_fds(cmd, &[(FdSlot(5), &theirs)]).unwrap();
+    let child = spawn_mapped(&request, &[(FdSlot(5), &theirs)]).unwrap();
     drop(theirs);
     let mut go = mine;
     let hello = read_frame(&mut go).unwrap();
@@ -402,7 +411,7 @@ fn start_pgroup_gate(name: &str, script: &str) -> (std::process::Child, Attempt)
     (child, attempt)
 }
 
-fn wait_gate(child: &mut std::process::Child) -> std::process::ExitStatus {
+fn wait_gate(child: &mut fgos_process::mapped::MappedChild) ->std::process::ExitStatus {
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait().unwrap() {

@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -174,7 +173,7 @@ impl Attempt {
 }
 
 pub struct Gate {
-    pub child: Child,
+    pub child: supervisor::SupervisorChild,
     pub go: Box<dyn Channel>,
     /// Keeps the attempt's job (Windows) open for the life of the gate.
     _domain: Option<Box<dyn std::any::Any>>,
@@ -184,22 +183,35 @@ pub struct Gate {
 pub fn start_gate(attempt: &Attempt) -> Gate {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
-    use std::process::{Command, Stdio};
 
-    use fgos_process::control::spawn_with_fds;
+    use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
     use fgos_process::FdSlot;
 
     let (mine, theirs) = UnixStream::pair().unwrap();
     let theirs = File::from(OwnedFd::from(theirs));
-    let mut cmd = Command::new(harness());
-    cmd.args(["--protocol", "1", "--envelope"])
-        .arg(&attempt.envelope)
-        .args(["--go-fd", "5"])
-        .current_dir(&attempt.dir);
-    cmd.stdin(Stdio::null())
-        .stdout(File::create(attempt.dir.join("gate-stdout.log")).unwrap())
-        .stderr(File::create(attempt.dir.join("gate-stderr.log")).unwrap());
-    let child = spawn_with_fds(cmd, &[(FdSlot(5), &theirs)]).expect("spawn gate");
+    let stdout = File::create(attempt.dir.join("gate-stdout.log")).unwrap();
+    let stderr = File::create(attempt.dir.join("gate-stderr.log")).unwrap();
+    let request = MappedSpawn {
+        argv: vec![
+            harness().into_os_string(),
+            "--protocol".into(),
+            "1".into(),
+            "--envelope".into(),
+            attempt.envelope.clone().into_os_string(),
+            "--go-fd".into(),
+            "5".into(),
+        ],
+        env: Vec::new(),
+        clear_env: false,
+        cwd: Some(attempt.dir.clone()),
+        lead: MappedLead::Caller,
+        stdio: [
+            MappedStdio::Null,
+            MappedStdio::File(&stdout),
+            MappedStdio::File(&stderr),
+        ],
+    };
+    let child = spawn_mapped(&request, &[(FdSlot(5), &theirs)]).expect("spawn gate");
     Gate {
         child,
         go: Box::new(mine),

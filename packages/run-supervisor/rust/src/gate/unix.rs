@@ -736,7 +736,11 @@ fn spawn_agent(
             clear_env: true,
             cwd: Some(cwd),
             lead: MappedLead::Session,
-            stdio: [stdin, MappedStdio::File(&stdout), MappedStdio::File(&stderr)],
+            stdio: [
+                stdin,
+                MappedStdio::File(&stdout),
+                MappedStdio::File(&stderr),
+            ],
         };
         // The agent receives no lock description: the map is empty.
         spawn_mapped_with(&request, &[], control).map_err(|source| StartError::Spawn {
