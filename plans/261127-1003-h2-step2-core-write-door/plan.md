@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "H2 build step 2: the core write door (locate, grow with evidence, or hand off to admission), the retrospective writer as its first caller"
 description: "Lift the retrospective writer's locate-grow-handoff steps into one core write-door procedure on fgos doc locate, make locate return exact mentions next to ranked candidates so a writer gets search and literal matching in one call, record the writer's locate, mentions and decision on grow, add the always-loaded pointer seed through the context engine, correct the documentation specs after the context engine landed, record what the door still cannot catch, and measure topics per retrospective item."
-status: running
+status: draft
 priority: P2
 blockedBy: []
 base: b64b2712624ca49a10d468ee4a27b37dec23fdc1
