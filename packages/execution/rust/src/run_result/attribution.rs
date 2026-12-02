@@ -260,6 +260,8 @@ pub struct PreExistingDirt {
     pub path: String,
     /// The hash recorded before launch; `None` when the file was absent then (a recorded deletion).
     pub before_hash: Option<String>,
+    /// The hash at settle, the content a commit of this file is pinned to; `None` when the file is absent then.
+    pub after_hash: Option<String>,
     pub disposition: DirtDisposition,
 }
 
@@ -297,6 +299,7 @@ pub fn classify_pre_existing_dirt(
         out.push(PreExistingDirt {
             path: path.clone(),
             before_hash,
+            after_hash: at_settle.get(path).filter(|h| !h.is_empty()).cloned(),
             disposition,
         });
     }

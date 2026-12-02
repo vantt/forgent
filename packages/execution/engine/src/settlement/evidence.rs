@@ -42,6 +42,17 @@ pub fn bound_frictions(claim: Value) -> Value {
 // What counts as a substantive report is the claim contract's rule, in `fgos-execution`.
 pub use crate::run_result::claim::is_substantive_report_text;
 
+/// The sha256 of the regular file at `cwd/rel`; `None` when it is absent, unreadable or not a regular file (a pipe
+/// would block a read, so it counts as absent).
+pub fn current_content_hash(cwd: &Path, rel: &str) -> Option<String> {
+    let full = cwd.join(rel);
+    std::fs::metadata(&full)
+        .ok()
+        .filter(|m| m.is_file())
+        .and_then(|_| std::fs::read(&full).ok())
+        .map(|bytes| sha256_hex(&bytes))
+}
+
 /// Re-hash every pre-launch dirty file under `cwd` and return the relative paths whose existence or sha256 differs
 /// from its snapshot. A file that cannot be read counts as absent.
 pub fn find_mutated_dirty_before_files(
@@ -50,13 +61,7 @@ pub fn find_mutated_dirty_before_files(
 ) -> Vec<String> {
     let mut mutated = Vec::new();
     for (rel, (exists, hash)) in snapshots {
-        let full = cwd.join(rel);
-        // A path that is not a regular file (a pipe would block a read) counts as absent.
-        let current = std::fs::metadata(&full)
-            .ok()
-            .filter(|m| m.is_file())
-            .and_then(|_| std::fs::read(&full).ok())
-            .map(|bytes| sha256_hex(&bytes));
+        let current = current_content_hash(cwd, rel);
         let current_exists = current.is_some();
         if current_exists != *exists || current != *hash {
             mutated.push(rel.clone());

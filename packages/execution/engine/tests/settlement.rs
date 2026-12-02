@@ -1082,7 +1082,11 @@ fn settle_over_pre_existing_dirt(
         serde_json::to_string_pretty(&run_meta).unwrap(),
     )
     .unwrap();
-    std::fs::write(run_dir.join("outbox/report-1.md"), "# Report\n\nDid the work and verified it.\n").unwrap();
+    std::fs::write(
+        run_dir.join("outbox/report-1.md"),
+        "# Report\n\nDid the work and verified it.\n",
+    )
+    .unwrap();
     let claim = json!({"contract": {"id": "agent-result-claim", "version": 2}, "status": "done",
         "summary": "did it", "evidenceRefs": ["report-1.md"]});
     std::fs::write(
@@ -1167,10 +1171,17 @@ fn a_passing_run_marks_pre_existing_dirt_inside_writes_for_commit_and_names_the_
         by_path("src/a.rs")["beforeHash"],
         fgos_execution::handoff::sha256_hex(b"inherited")
     );
-    assert_eq!(by_path("docs/b.md")["disposition"]["kind"], "outside-writes");
+    assert_eq!(
+        by_path("docs/b.md")["disposition"]["kind"],
+        "outside-writes"
+    );
     let policy = &result["classification"]["policy"];
     assert_eq!(policy["disposition"], "allow");
-    assert_ne!(result["classification"]["outcome"]["reason"], "verdict-inconclusive");
+    assert_eq!(
+        by_path("src/a.rs")["afterHash"],
+        fgos_execution::handoff::sha256_hex(b"inherited and finished")
+    );
+    assert_eq!(result["classification"]["outcome"]["category"], "ok");
 }
 
 #[test]
@@ -1184,7 +1195,10 @@ fn a_failing_run_holds_pre_existing_dirt_and_commits_nothing() {
 #[test]
 fn pre_existing_dirt_that_cannot_be_judged_is_refused_by_name_not_inconclusive() {
     let (_, unrecorded) = settle_over_pre_existing_dirt(true, false, false);
-    assert_eq!(unrecorded["classification"]["policy"]["disposition"], "refuse");
+    assert_eq!(
+        unrecorded["classification"]["policy"]["disposition"],
+        "refuse"
+    );
     assert_eq!(
         unrecorded["classification"]["policy"]["code"],
         "pre-existing-dirt-unrecorded"

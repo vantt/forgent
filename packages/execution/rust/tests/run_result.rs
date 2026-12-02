@@ -1,6 +1,9 @@
 //! Run result: the writer, the readers and the attribution replay the vectors the Node modules recorded
 //! (`test/golden-recorders/run-result.recorder.mjs`), and the readers replay the phase-00 corpus.
 
+use fgos_execution::run_result::attribution::{
+    classify_pre_existing_dirt, DirtDisposition, PreExistingDirt,
+};
 use fgos_execution::run_result::vocabulary as vocab;
 use fgos_execution::run_result::{
     attribute_claim_evidence_refs, attribute_workspace_changes, claim_report_path,
@@ -9,9 +12,6 @@ use fgos_execution::run_result::{
     render_agent_result_claim_instructions, run_outcome, validate_agent_result_claim_contract,
     validate_run_result_v2, validate_run_result_v3, Attribution, ClaimContext, PolicyInput,
     RunOutcome, WorkspaceObservation,
-};
-use fgos_execution::run_result::attribution::{
-    classify_pre_existing_dirt, DirtDisposition, PreExistingDirt,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -556,14 +556,24 @@ fn a_file_dirty_before_a_passing_run_is_committed_inside_writes_and_named_and_le
 
 #[test]
 fn a_failing_run_commits_no_pre_existing_dirt() {
-    let got = classify_dirt(&["src/a.rs"], &[("src/a.rs", "h1")], &[("src/a.rs", "h1")], false);
+    let got = classify_dirt(
+        &["src/a.rs"],
+        &[("src/a.rs", "h1")],
+        &[("src/a.rs", "h1")],
+        false,
+    );
     assert_eq!(got[0].disposition, DirtDisposition::Held);
 }
 
 #[test]
 fn pre_existing_dirt_the_run_cannot_judge_is_refused_by_name_never_inconclusive() {
     let unrecorded = classify_dirt(&["src/a.rs"], &[], &[("src/a.rs", "h1")], true);
-    let vanished = classify_dirt(&["src/a.rs"], &[("src/a.rs", "h1")], &[("src/a.rs", "")], true);
+    let vanished = classify_dirt(
+        &["src/a.rs"],
+        &[("src/a.rs", "h1")],
+        &[("src/a.rs", "")],
+        true,
+    );
     assert_eq!(
         unrecorded[0].disposition,
         DirtDisposition::Refused("pre-existing-dirt-unrecorded".into())
