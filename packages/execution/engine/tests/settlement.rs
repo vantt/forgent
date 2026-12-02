@@ -322,10 +322,62 @@ fn a_failed_claim_with_a_report_from_a_reviewer_is_findings_not_a_failure() {
         attribution_refusal_code: None,
         role: Some("reviewer"),
         assignment: &assignment,
+        adapter_outcome: None,
     });
     assert_eq!(
         (facts.exec_status, facts.verdict),
         ("completed", "findings")
+    );
+}
+
+#[test]
+fn an_unclaimed_provider_stop_beats_an_inferred_pass_on_exit_zero() {
+    let assignment = json!({"role": "producer", "mutation": "mutates-repo", "writes": ["src/**"]});
+    let changed = vec!["src/a.rs".to_string()];
+    let classify = |agent_claim| {
+        classify_evidence_to_outcome_facts(&EvidenceInput {
+            exit_code: Some(0),
+            signal: None,
+            is_timeout: false,
+            agent_claim,
+            claim_invalid: false,
+            worker_artifacts: &[],
+            changed_files: &changed,
+            edited_sync_conflicts: &[],
+            is_read_only: false,
+            attribution_refusal_code: None,
+            role: Some("producer"),
+            assignment: &assignment,
+            adapter_outcome: Some("provider-limit"),
+        })
+    };
+
+    let facts = classify(None);
+    assert_eq!(
+        (facts.exec_status, facts.confidence_level, facts.verdict),
+        ("failed", "failed", "not-applicable")
+    );
+    assert_eq!(
+        facts.failure,
+        Some(json!({"family": "provider", "code": "provider-limit"}))
+    );
+    assert_eq!(facts.policy, None);
+
+    // Same provider-stopped input with a `done` claim keeps the pass.
+    let claim = json!({"status": "done"});
+    let claimed = classify(Some(&claim));
+    assert_eq!(
+        (
+            claimed.exec_status,
+            claimed.confidence_level,
+            claimed.verdict
+        ),
+        ("completed", "verified", "pass")
+    );
+    assert_eq!(claimed.failure, None);
+    assert_eq!(
+        claimed.policy,
+        Some(json!({"disposition": "allow", "code": Value::Null}))
     );
 }
 

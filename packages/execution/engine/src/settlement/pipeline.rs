@@ -695,6 +695,7 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         attribution_refusal_code: refusal_code.as_deref(),
         role: input.assignment.get("role").and_then(Value::as_str),
         assignment: input.assignment,
+        adapter_outcome: input.adapter_outcome,
     });
 
     let run_meta = input.run_meta;

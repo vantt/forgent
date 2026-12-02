@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "2b465d4e1c1c8c42353d1daad7f75025c177de0b258dc34ffdfa06dbd668c9ad",
+  "payloadDigest": "a128e6417ffcce68a80b0b32d7ce3cd86c18f322638ec481df8706db53251eac",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -664,9 +664,9 @@
     "packages/execution/engine/src/planning/policy.rs": "7b8ef2e25b5eab03d3b6d8f23a5f18c3380e7bc76965d04b5179c3f177e00562",
     "packages/execution/engine/src/planning/reconciliation.rs": "1790356f2b0e038a6f121659e6cb74d8d9561d6d3c34272477460287f964a512",
     "packages/execution/engine/src/planning/recovery.rs": "06170eb23b1ec24ad85b4611e56ca5ef6c78153026fff21c76f6c4a5f7850a8b",
-    "packages/execution/engine/src/settlement/evidence.rs": "aa8961e90cf0cacee70aa95317dab2637222ea611c7418ab9562bb55eb7c211c",
+    "packages/execution/engine/src/settlement/evidence.rs": "3b7a98ffd794845882df4675a70818a97b5c072f1e531eda1fef96f89783e261",
     "packages/execution/engine/src/settlement/mod.rs": "7bf58aa096181be0a6acf5ff8c5c18e5cd01f96796a578eb31876e328dd786ad",
-    "packages/execution/engine/src/settlement/pipeline.rs": "28da88050b32e61fb94be7990761f5ac010787d87664838febe2a2c7a620da18",
+    "packages/execution/engine/src/settlement/pipeline.rs": "7e6a402b6ea766ab9ffedee85026e18b65e99955b7b3065914ce12dc559f7bf8",
     "packages/execution/engine/src/settlement/ports.rs": "4e9406d1057f673a6597c05d48fe57a62e98c36c58bf24401a98bc4e24e2f818",
     "packages/execution/engine/src/steps/cleanup_trust.rs": "31e1c9d60116176d30736ed90b161bb12dd183479cdafa811c6f0673537fa66e",
     "packages/execution/engine/src/steps/finalize_home.rs": "a3561972018c9c3e0c6ecd5cf1751d6f3b0351e4f3a770d9908af25ffc05c6ac",
@@ -716,10 +716,10 @@
     "packages/execution/engine/tests/credentials_sqlite.rs": "1d3a17e00b64a2f9efcfb1b6c676e97b5dc1237d9a36b91be009e26002805c43",
     "packages/execution/engine/tests/handoff.rs": "d5d7f887187b6d50808e345deceed88196d57d9e9001899629830dc78efae131",
     "packages/execution/engine/tests/planning.rs": "0b84b9245c9419352ed5c02c648102902ae4cb5a51fa707e5c8082155fa15c42",
-    "packages/execution/engine/tests/settlement.rs": "79434725a3e99e137a2367d97fd3168109bdae86a3481384b0682e2063e19a10",
+    "packages/execution/engine/tests/settlement.rs": "2ef0371378ab656db197ca23659f4596400d859729677be4ad52201144fe209b",
     "packages/execution/engine/tests/transport.rs": "df814ba577505861a1e3251497398fe9466d8d15068382a68f7384f59c02c2ae",
     "packages/execution/engine/tests/transport_round.rs": "dbdd7edb8774fad17bf302c45ae60806b364f36f65f5e6264c72d472a84b04b0",
-    "packages/execution/engine/tests/unit_run.rs": "51b626deee3387f1f2259664c1979a5600c3aa6116e6fb0e64cbde22643baff8",
+    "packages/execution/engine/tests/unit_run.rs": "e8a56924d1e695d9293b6a1c0d47f5f956c3609934a87912e1322852d66cdce2",
     "packages/execution/rust/src/account_pin.rs": "1faed5122af54f5c216747199b6ba24d0827023c5950bcdd923cc285a6440c1b",
     "packages/execution/rust/src/accounts.rs": "3dc7fb83b8e2a863057fe9a90909c43d73eef5adf256c84fdd79a1bd5687ef31",
     "packages/execution/rust/src/admission/mod.rs": "0a65d79f839be7194811b92eb57c82853202ad6e2e39636af7e221ea73123fb2",
@@ -3297,7 +3297,7 @@
     },
     {
       "path": "packages/execution/engine/tests/settlement.rs",
-      "line": 1015,
+      "line": 1067,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

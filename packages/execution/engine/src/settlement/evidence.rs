@@ -151,6 +151,7 @@ pub struct EvidenceInput<'a> {
     pub attribution_refusal_code: Option<&'a str>,
     pub role: Option<&'a str>,
     pub assignment: &'a Value,
+    pub adapter_outcome: Option<&'a str>,
 }
 
 fn failure(family: &str, code: &str) -> Option<Value> {
@@ -272,6 +273,16 @@ pub fn classify_evidence_to_outcome_facts(input: &EvidenceInput<'_>) -> Evidence
             return facts("completed", "verified", verdict, None, allow());
         }
         return facts("completed", "no-evidence", "inconclusive", None, None);
+    }
+    // A provider stop on an unclaimed exit-0 run beats any inferred pass or no-report fallback.
+    if input.agent_claim.is_none() && input.adapter_outcome == Some("provider-limit") {
+        return facts(
+            "failed",
+            "failed",
+            "not-applicable",
+            failure("provider", "provider-limit"),
+            None,
+        );
     }
     if !input.is_read_only && has_external {
         return facts("completed", "inferred", "pass", None, allow());
