@@ -1,7 +1,7 @@
 ---
 id: p-5bcerxiz6e
 title: A lead's request socket can die mid-run and the lead has no door left to report it
-status: done
+status: proposed
 priority: P1
 area: run-supervisor
 created: 2026-12-01
@@ -19,4 +19,4 @@ A dead request socket of a live head is detected and either restored or raised o
 # Notes
 
 Evidence: plans/261201-1203-git-settles-a-dead-writers-operation-itself/reports/lead-261201-1900-handoff.md. Related rows: p-nyhaakrsvz (session stop with a gone socket).
-2026-12-02: done by plan 261202-1740, commits d52baa0a34, 348bbcd298; a head socket with no listener is raised as head-socket-dead and an OOM in a gate child no longer takes the head socket down.
+2026-12-02: fixed by plan 261202-1740, commits d52baa0a34, 348bbcd298; a head socket with no listener is raised as head-socket-dead and an OOM in a gate child no longer takes the head socket down. Set done when the plan closes.
