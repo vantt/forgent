@@ -338,22 +338,9 @@ pub fn spawn_detached(
     spawn_mapped(&request, &[]).map(|child| child.id())
 }
 
-/// Descriptors at or above `above` that are open in this process, read in the
-/// parent so the child never allocates. Used when `close_range` cannot mark
-/// the range close-on-exec (kernels before 5.11).
-#[cfg(target_os = "linux")]
-fn open_fds_from(above: libc::c_int) -> Vec<libc::c_int> {
-    let Ok(dir) = std::fs::read_dir("/proc/self/fd") else {
-        return Vec::new();
-    };
-    dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<libc::c_int>().ok())
-        .filter(|fd| *fd >= above)
-        .collect()
-}
-
 /// The `Command` path: non-glibc Linux, and requests needing pre-exec setup
 /// (`die_with_parent` or `foreground_tty`) that `posix_spawn` cannot express.
-/// `use_close_range` false forces the `/proc/self/fd` fallback.
+/// `use_close_range` false forces the open-descriptor-listing fallback.
 #[cfg(not(target_os = "macos"))]
 #[cfg_attr(
     not(any(target_os = "linux", not(all(target_os = "linux", target_env = "gnu")))),
@@ -429,7 +416,7 @@ fn with_command(
     // Snapshot for the pre-5.11 fallback, taken after the sources and
     // placeholders exist so they are covered too.
     #[cfg(target_os = "linux")]
-    let high_fds = open_fds_from(above);
+    let high_fds = crate::platform::linux::open_fds_from(above);
     let need_setsid = request.lead == MappedLead::Session;
     // Capture the parent pid before fork so `die_with_parent` catches a parent
     // that exited before `prctl` ran in the child.
