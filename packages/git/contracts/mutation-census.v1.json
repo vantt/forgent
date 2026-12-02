@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "9deab94fdbf441efa73148d9f6b177e59f0fdc712961cd7dacc81881ee2f4cb8",
+  "payloadDigest": "d9c90d4e4f40a8e93a72098213cb20ccf41a8781139ae4ec6556cd42d6fd8ca5",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1215,7 +1215,7 @@
     "packages/run-supervisor/rust/src/controller/mod.rs": "54ed3e523223d33396fe950f729b8dfe75ba98630fb0f9c60c0fb965d5676739",
     "packages/run-supervisor/rust/src/controller/proof.rs": "5f0c14241226da7aa63f3ae9029c504c1941511b934809908880d0faf89791b6",
     "packages/run-supervisor/rust/src/controller/runtime_dir.rs": "4b98623e29a97fc31c6f6889f4a26bec3be48de994fb614dcfb2d48c09d7413b",
-    "packages/run-supervisor/rust/src/controller/scope.rs": "db0a0f0c1693b6bf2c39f4be62e1f9d640a9ba4e3ce95d2e1cfc70a67fe029a4",
+    "packages/run-supervisor/rust/src/controller/scope.rs": "8c07307be734999ba9941efe1b500781433e5412c0dc19a7b42e81f2f92f911d",
     "packages/run-supervisor/rust/src/controller/sweep.rs": "0c4d8be6041e89191226b04db9a1d62256efc78ab25ca74eda114ec364e45c54",
     "packages/run-supervisor/rust/src/controller/trust_store.rs": "826ed9fdc33d366ee93727f82fface44b6a05b183a3a8efa7df20ade24abb9f9",
     "packages/run-supervisor/rust/src/envelope.rs": "f068c9cbf016d098bce8bb4460bfc40a9ba0cd80e418e62939da883fcd8f7b61",
@@ -1225,7 +1225,7 @@
     "packages/run-supervisor/rust/src/go_channel.rs": "fdd459ac110097c4e8774499be3ffb859e5a486e2a6bb422dc65b0a6146595d4",
     "packages/run-supervisor/rust/src/go_pipe.rs": "0994684b54f1765799e4198c6e39ea2c8d83660ae1336cdac447ea1acd3681b0",
     "packages/run-supervisor/rust/src/head_client.rs": "ee0ceac9b2af86e221fc8a692bfa9e5a48a20f54e4142dd2ef74b5d53c3da74b",
-    "packages/run-supervisor/rust/src/head_request.rs": "8d0147cddceb6bb352d4b4931518bc21e65712a80cd7baed258d6e229dcf0440",
+    "packages/run-supervisor/rust/src/head_request.rs": "26ba4335eaa338473ec95954999408b27f79882486cf66b15624a2abf07ae3ab",
     "packages/run-supervisor/rust/src/lanes.rs": "7d27ad3fb4b07c66d094bcb32503192479af23e24d05f1fdfd07108b67f2d5e2",
     "packages/run-supervisor/rust/src/lib.rs": "44257e02d2e99620aecb25b1b45824106f481b267b9a328e82d08adab62de269",
     "packages/run-supervisor/rust/src/publish.rs": "008072f32aa305e4f2feabe554455d9f7c680a4cd4aa912514e55ac922257a62",
@@ -4181,9 +4181,9 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/controller/scope.rs",
-      "line": 1350,
+      "line": 1374,
       "spawn": "Command::new",
-      "binary": "? systemd_run",
+      "binary": "? first element of build_scope_command_expanding(systemd_run_bin, unit, memory_max",
       "class": "rust-test"
     },
     {
@@ -4195,14 +4195,14 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 2810,
-      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2082",
+      "line": 2923,
+      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2182",
       "binary": "(uncalled run)",
       "class": "uncalled-wrapper"
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 3555,
+      "line": 3668,
       "spawn": "Command::new",
       "binary": "? match cfg.request_host_bin.as_ref().map(|read| read()) { Some(Ok(host)) => host,",
       "siteId": "run_verb:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
