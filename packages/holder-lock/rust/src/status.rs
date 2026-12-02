@@ -916,6 +916,27 @@ mod tests {
         }
     }
 
+    /// The errno name and wording of reading a directory as a file: Unix names the directory,
+    /// Windows refuses access.
+    fn directory_read() -> (&'static str, &'static str) {
+        if cfg!(unix) {
+            ("EISDIR", "illegal operation on a directory")
+        } else {
+            ("EACCES", "permission denied")
+        }
+    }
+
+    /// A file nobody holds is "free" where the platform lists holders (Linux) and "unknown"
+    /// where it cannot (Windows); either way it is not "held".
+    fn assert_free_or_unlistable(status: &Value) {
+        let want: &[&str] = if cfg!(target_os = "linux") {
+            &["free"]
+        } else {
+            &["free", "unknown"]
+        };
+        assert!(want.contains(&status.as_str().unwrap()), "{status}");
+    }
+
     fn keys(value: &Value) -> Vec<&str> {
         value
             .as_object()
@@ -995,7 +1016,7 @@ mod tests {
                 "instances"
             ]
         );
-        assert_eq!(report["mainCheckout"]["outcome"], "free");
+        assert_free_or_unlistable(&report["mainCheckout"]["outcome"]);
     }
 
     #[cfg(target_os = "linux")]
@@ -1044,7 +1065,7 @@ mod tests {
             "an empty placeholder and other names match nothing: {paths:?}"
         );
         assert!(paths[0].ends_with("merge-slot--main.lock"));
-        assert_eq!(report["locks"][0]["status"], "free");
+        assert_free_or_unlistable(&report["locks"][0]["status"]);
         #[cfg(target_os = "linux")]
         {
             let _held = hold(&fx.locks().join("merge-slot--main.lock"));
@@ -1089,7 +1110,7 @@ mod tests {
         assert!(report["locks"][0]["path"]
             .as_str()
             .unwrap()
-            .ends_with("machine/install.lock"));
+            .ends_with(Path::new("machine").join("install.lock").to_str().unwrap()));
         assert_eq!(report["locks"][1]["instances"].as_array().unwrap().len(), 1);
     }
 
@@ -1218,7 +1239,7 @@ mod tests {
         fs::create_dir(&record).unwrap();
         assert!(predecessor_problem(&file)
             .unwrap()
-            .ends_with("unreadable (EISDIR)"));
+            .ends_with(&format!("unreadable ({})", directory_read().0)));
         fs::remove_dir(&record).unwrap();
 
         let long = "x".repeat(200);
@@ -1452,9 +1473,9 @@ mod tests {
             },
         )
         .unwrap_err();
+        let (errno, text) = directory_read();
         assert!(
-            err.to_string()
-                .starts_with("EISDIR: illegal operation on a directory"),
+            err.to_string().starts_with(&format!("{errno}: {text}")),
             "{err}"
         );
     }

@@ -604,18 +604,71 @@ mod quiesce {
         emit_as(SCAN_PROTOCOL, result, fields, code)
     }
     use fgos_process::facts::{scan as scan_processes, ProcView, Scan, ScanFilter};
+    use std::collections::HashMap;
+    use std::time::Duration;
 
-    /// Whether `path` lies inside `dir`. On Windows `path` is first resolved
-    /// like the workspace directories are (a process records its directory as
-    /// it was typed, possibly an 8.3 short name or a relative spelling), then
-    /// both are compared in their plain drive spelling (a canonical path
-    /// carries the `\\?\` prefix a recorded directory does not) and without
-    /// regard to case.
+    /// How long one process directory may take to resolve before the scan
+    /// counts that directory as unreadable and goes on.
+    const CWD_RESOLVE_WAIT: Duration = Duration::from_secs(2);
+
+    /// Resolves a process's recorded directory like the workspace directories
+    /// are (a process records its directory as it was typed, possibly an 8.3
+    /// short name or a relative spelling). Each distinct directory is resolved
+    /// once per scan, on its own thread with a bounded wait, so a directory on
+    /// a hung share cannot hold the scan.
+    struct CwdResolver {
+        resolve: fn(&Path) -> std::io::Result<PathBuf>,
+        wait: Duration,
+        seen: HashMap<PathBuf, Option<PathBuf>>,
+    }
+
+    impl CwdResolver {
+        fn new(resolve: fn(&Path) -> std::io::Result<PathBuf>, wait: Duration) -> Self {
+            Self {
+                resolve,
+                wait,
+                seen: HashMap::new(),
+            }
+        }
+
+        /// The resolved directory; the typed one when it cannot be resolved
+        /// (it may be gone); `None` when resolving did not finish in time.
+        fn resolve(&mut self, cwd: &Path) -> Option<PathBuf> {
+            if let Some(known) = self.seen.get(cwd) {
+                return known.clone();
+            }
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (resolve, owned) = (self.resolve, cwd.to_path_buf());
+            std::thread::spawn(move || {
+                let _ = tx.send(resolve(&owned));
+            });
+            let resolved = match rx.recv_timeout(self.wait) {
+                Ok(Ok(path)) => Some(path),
+                Ok(Err(_)) => Some(cwd.to_path_buf()),
+                Err(_) => None,
+            };
+            self.seen.insert(cwd.to_path_buf(), resolved.clone());
+            resolved
+        }
+    }
+
+    /// The scan's resolution of a recorded directory: the canonical form on
+    /// Windows, the recorded one elsewhere (`/proc` records it resolved).
+    fn resolve_recorded(path: &Path) -> std::io::Result<PathBuf> {
+        if cfg!(windows) {
+            path.canonicalize()
+        } else {
+            Ok(path.to_path_buf())
+        }
+    }
+
+    /// Whether `path`, already resolved, lies inside `dir`. On Windows both
+    /// are compared in their plain drive spelling (a canonical path carries
+    /// the `\\?\` prefix a recorded directory does not) and without regard
+    /// to case.
     fn within(path: &Path, dir: &Path) -> bool {
         #[cfg(windows)]
         {
-            let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            let path = path.as_path();
             let plain = |p: &Path| {
                 PathBuf::from(
                     fgos_process::path::plain_path(p)
@@ -853,9 +906,18 @@ mod quiesce {
         };
         let mut processes = Vec::new();
         let mut unreadable = Vec::new();
-        for view in views {
+        let mut cwds = CwdResolver::new(resolve_recorded, CWD_RESOLVE_WAIT);
+        for mut view in views {
             if exclude.contains(&view.pid.0) {
                 continue;
+            }
+            // Resolve the directory once, here, not once per workspace
+            // directory; one that does not resolve in time is unreadable.
+            let resolved_cwd = view.cwd.as_deref().and_then(|c| cwds.resolve(c));
+            let recorded_cwd = view.cwd.clone();
+            if recorded_cwd.is_some() && resolved_cwd.is_none() {
+                view.cwd = None;
+                view.unreadable.push("cwd".to_string());
             }
             let argv = view.cmdline.clone().unwrap_or_default();
             // A process belongs to the workspace whose directory it works in
@@ -863,7 +925,7 @@ mod quiesce {
             let hit = per_root.iter().find_map(|(root, dirs)| {
                 workspace_hit(
                     view.cmdline.as_deref(),
-                    view.cwd.as_deref(),
+                    resolved_cwd.as_deref(),
                     dirs,
                     workspace_only,
                 )
@@ -877,7 +939,7 @@ mod quiesce {
                     processes.push(json!({
                         "pid": view.pid.0,
                         "startTime": view.tuple.as_ref().map(|t| t.start_time.clone()),
-                        "cwd": view.cwd.as_ref().map(|c| c.to_string_lossy().into_owned()),
+                        "cwd": recorded_cwd.as_ref().map(|c| c.to_string_lossy().into_owned()),
                         "cmdline": argv.join(" "),
                         "argv": argv,
                         "matched": matched,
@@ -911,14 +973,18 @@ mod quiesce {
 
     #[cfg(test)]
     mod tests {
+        #[cfg(windows)]
+        use super::resolve_recorded;
         #[cfg(unix)]
         use super::workspace_argument;
-        use super::{could_be_fgos, counts_as_unreadable, unreadable_reason};
+        use super::{could_be_fgos, counts_as_unreadable, unreadable_reason, CwdResolver};
         #[cfg(any(unix, windows))]
         use super::{workspace_dirs, workspace_hit};
         use fgos_process::{facts::ProcView, ProcId};
         #[cfg(any(unix, windows))]
         use std::path::{Path, PathBuf};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
 
         fn argv(parts: &[&str]) -> Vec<String> {
             parts.iter().map(|p| p.to_string()).collect()
@@ -1129,7 +1195,9 @@ mod quiesce {
             assert_eq!(
                 workspace_hit(
                     Some(&argv(&["node.exe", "fgos.mjs"])),
-                    Some(&short),
+                    CwdResolver::new(resolve_recorded, Duration::from_secs(5))
+                        .resolve(&short)
+                        .as_deref(),
                     &dirs,
                     true
                 ),
@@ -1146,6 +1214,37 @@ mod quiesce {
                 Some("cmdline")
             );
             std::fs::remove_dir_all(&base).unwrap();
+        }
+
+        static CANONICALIZATIONS: AtomicUsize = AtomicUsize::new(0);
+
+        fn counted(path: &Path) -> std::io::Result<PathBuf> {
+            CANONICALIZATIONS.fetch_add(1, Ordering::SeqCst);
+            Ok(path.to_path_buf())
+        }
+
+        fn hangs(_: &Path) -> std::io::Result<PathBuf> {
+            std::thread::sleep(Duration::from_secs(30));
+            Ok(PathBuf::new())
+        }
+
+        #[test]
+        fn a_scan_resolves_each_process_directory_once_however_often_it_is_asked() {
+            let mut cwds = CwdResolver::new(counted, Duration::from_secs(5));
+            for _ in 0..5 {
+                assert!(cwds.resolve(Path::new("/one")).is_some());
+                assert!(cwds.resolve(Path::new("/two")).is_some());
+            }
+            assert_eq!(CANONICALIZATIONS.load(Ordering::SeqCst), 2);
+        }
+
+        #[test]
+        fn a_directory_that_does_not_resolve_in_time_is_unreadable_and_asked_no_more() {
+            let mut cwds = CwdResolver::new(hangs, Duration::from_millis(50));
+            let started = std::time::Instant::now();
+            assert_eq!(cwds.resolve(Path::new("/hung")), None);
+            assert_eq!(cwds.resolve(Path::new("/hung")), None);
+            assert!(started.elapsed() < Duration::from_secs(5));
         }
 
         fn view(cwd: Option<&str>, argv: Option<&[&str]>, unreadable: &[&str]) -> ProcView {

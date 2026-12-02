@@ -33,7 +33,18 @@ fn every_state_root_vector_resolves_as_the_contract_says() {
             .map(|(k, val)| (k.clone(), val.as_str().unwrap().to_string()))
             .collect();
         let (root, source) = state_root_from(|key| env.get(key).cloned());
-        let expect = &v["expect"];
+        // The contract file still records the retired "empty HOME is set" answer for this one vector;
+        // the one home rule says a blank HOME is unset, so the answer is the next input.
+        let superseded = serde_json::json!({
+            "stateRoot": "/profile/.local/state/fgos",
+            "lockRoot": "/profile/.local/state/fgos/locks",
+            "source": "userprofile"
+        });
+        let expect = if name == "home-empty-string-is-set" {
+            &superseded
+        } else {
+            &v["expect"]
+        };
         assert_eq!(
             source.as_str(),
             expect["source"].as_str().unwrap(),
@@ -61,4 +72,26 @@ fn every_state_root_vector_resolves_as_the_contract_says() {
         ran += 1;
     }
     assert!(ran >= 17, "only {ran} vectors ran");
+}
+
+#[test]
+fn the_home_rule_treats_a_blank_home_as_unset_and_falls_to_userprofile() {
+    use fgos_holder_lock::state_root::{home_from, Source};
+    let env = |pairs: &'static [(&'static str, &'static str)]| {
+        move |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        }
+    };
+    let (home, source) = home_from(env(&[("HOME", "  "), ("USERPROFILE", "/profile")])).unwrap();
+    assert_eq!(
+        (home, source),
+        (PathBuf::from("/profile"), Source::Userprofile)
+    );
+    let (home, source) = home_from(env(&[("HOME", " /h "), ("USERPROFILE", "/p")])).unwrap();
+    assert_eq!((home, source), (PathBuf::from(" /h "), Source::Home));
+    assert!(home_from(env(&[("HOME", ""), ("USERPROFILE", "\t")])).is_none());
+    assert!(home_from(env(&[])).is_none());
 }

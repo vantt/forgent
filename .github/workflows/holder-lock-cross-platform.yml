@@ -54,6 +54,11 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # The whole holder-lock lib (lock status included) runs on both runners, so a Unix-only
+      # assumption in a unit test fails here. The line below covers it with the other crates.
+      - name: holder-lock unit tests (lib)
+        run: cargo test -p fgos-holder-lock --lib
+
       - name: Rust tests
         run: cargo test -p fgos-process -p fgos-holder-lock -p fgos-distribution -p fgos-identity -p fgos -p fgctl --no-fail-fast
 

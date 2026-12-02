@@ -19,7 +19,7 @@ pub enum Source {
     XdgStateHome,
     /// `<HOME>/.local/state/fgos`.
     Home,
-    /// `<USERPROFILE>/.local/state/fgos`, only when `HOME` is unset.
+    /// `<USERPROFILE>/.local/state/fgos`, only when `HOME` is unset or blank.
     Userprofile,
     /// `.local/state/fgos`, relative.
     RelativeFallback,
@@ -44,19 +44,33 @@ pub fn state_root() -> (PathBuf, Source) {
     state_root_from(|key| std::env::var(key).ok())
 }
 
-/// The home directory the state root falls back to: `HOME`, then `USERPROFILE`, on every
-/// platform, with the input that supplied it. `HOME` set to the empty string is set.
-/// Anything that must protect or sit beside the state root uses this rule, not its own.
-pub fn home_from(get: impl Fn(&str) -> Option<String>) -> Option<(PathBuf, Source)> {
-    if let Some(home) = get("HOME") {
+/// The one home rule: `HOME`, then `USERPROFILE`, on every platform, with the input that supplied
+/// it. A blank value (empty or only whitespace) counts as unset; a non-blank one is used untrimmed.
+/// Values are `OsString`, so a home that is not UTF-8 still resolves. Anything that must protect or
+/// sit beside the state root, and config's global directory, uses this rule, not its own.
+pub fn home_from_os(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<(PathBuf, Source)> {
+    let non_blank = |key: &str| {
+        get(key).filter(|value| value.to_str().is_none_or(|text| !text.trim().is_empty()))
+    };
+    if let Some(home) = non_blank("HOME") {
         return Some((PathBuf::from(home), Source::Home));
     }
-    get("USERPROFILE").map(|profile| (PathBuf::from(profile), Source::Userprofile))
+    non_blank("USERPROFILE").map(|profile| (PathBuf::from(profile), Source::Userprofile))
 }
 
-/// [`home_from`] over this process's environment, without the source.
+/// [`home_from_os`] over a text lookup (a variable `get` returns `None` for is unset).
+pub fn home_from(get: impl Fn(&str) -> Option<String>) -> Option<(PathBuf, Source)> {
+    home_from_os(|key| get(key).map(std::ffi::OsString::from))
+}
+
+/// The home directory of this process's environment under the one home rule.
+pub fn home_dir() -> Option<PathBuf> {
+    home_from_os(|key| std::env::var_os(key)).map(|(home, _)| home)
+}
+
+/// Same answer as [`home_dir`]; kept for the callers that name it so.
 pub fn home_for_state_root() -> Option<PathBuf> {
-    home_from(|key| std::env::var(key).ok()).map(|(home, _)| home)
+    home_dir()
 }
 
 /// Creates the state root (and any missing parent) when absent, owner-only on
@@ -81,7 +95,7 @@ pub fn lock_root() -> PathBuf {
 /// [`state_root`] over any environment lookup (a variable `get` returns
 /// `None` for is unset). A blank value (empty or only whitespace) of the
 /// override variables counts as unset; a non-blank one is used untrimmed.
-/// `HOME` set to the empty string is set.
+/// `HOME` follows the home rule: blank counts as unset.
 pub fn state_root_from(get: impl Fn(&str) -> Option<String>) -> (PathBuf, Source) {
     let non_blank = |key: &str| get(key).filter(|value| !value.trim().is_empty());
     if let Some(pinned) = non_blank(PINNED_ROOT_ENV) {
