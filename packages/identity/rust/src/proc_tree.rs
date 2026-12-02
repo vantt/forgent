@@ -80,3 +80,22 @@ pub fn os_process_tree() -> Box<dyn ProcessTree> {
     #[cfg(not(unix))]
     return Box::new(UnreadableTree);
 }
+
+/// Whether this process runs confined, read from the operating system: a process in a PID namespace other than
+/// the machine's initial one is confined (the confined launch gives every worker a fresh one, with the gate as its
+/// pid 1). A worker cannot change its own PID namespace or leave it; unsetting an environment variable or editing
+/// its own files does not move it. `None` when this platform has no such fact (non-Linux) or the kernel refused the
+/// read; the caller then keeps its named fallback. Any other namespaced caller (a container) also reads as
+/// confined: the answer is "not on the machine's own process table", which is what hides the machine-private
+/// accounts.
+pub fn confined_by_os() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        let ns = fgos_process::facts::pid_ns();
+        (ns.id != "unknown").then_some(!ns.is_initial)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}

@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { fromDoorJson, nativeDoor } from '../native/door.mjs';
 
-/** The variable a confined launch sets to `1` in every worker; the crate's `CONFINED_MARKER` and the launch driver name the same one. */
+/** The variable a confined launch sets to `1` in every worker; the crate's `CONFINED_MARKER` and the launch driver name the same one. Read only where the OS gives no confinement fact (non-Linux). */
 export const CONFINED_MARKER_ENV = 'FGOS_CONFINED';
 
 /** Ids the door itself reports: a request that breaks the entry's contract, an operating-system error, a main checkout that could not be established, a caught panic. None says anything about a config file. */
@@ -29,7 +29,22 @@ export const isConfigRefusal = (err) => err instanceof ConfigDoorError && !DOOR_
 const PLATFORM_UNSUPPORTED = 'config-platform-unsupported';
 let platformWarned = false;
 
-const sessionClass = () => (process.env[CONFINED_MARKER_ENV] === '1' ? 'confined' : 'unconfined');
+/** The machine's own (initial) PID namespace on Linux; the same constant `fgos-process` compares (`INIT_PID_NS`). */
+const INIT_PID_NS = 'pid:[4026531836]';
+
+/**
+ * The session class. On Linux it is the operating system's fact, the PID namespace the process-facts door reports for
+ * this process: any namespace but the machine's own is confined, and a worker cannot unset that. The marker is the named
+ * fallback where no such fact exists (another platform, or a namespace the door could not read).
+ */
+function sessionClass() {
+  if (process.platform === 'linux') {
+    let pidNs;
+    try { pidNs = nativeDoor().process.selfRecord()?.pidNs; } catch { pidNs = undefined; }
+    if (typeof pidNs === 'string' && /^pid:\[\d+\]$/.test(pidNs)) return pidNs === INIT_PID_NS ? 'unconfined' : 'confined';
+  }
+  return process.env[CONFINED_MARKER_ENV] === '1' ? 'confined' : 'unconfined';
+}
 
 /** The variables the home directory comes from; the crate decides which one counts on this platform. */
 const HOME_KEYS = ['HOME', 'USERPROFILE'];
