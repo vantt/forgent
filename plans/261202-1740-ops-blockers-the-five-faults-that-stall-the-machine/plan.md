@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Ops blockers: a head's request socket outlives an OOM, a finished or logged-out supervisor never blocks a wake, admission holds the two-plan cap, leftovers are reaped, and a lead's dirty unit work can be committed"
 description: "Owner order narrow B (2026-12-02 ~17:45, relayed by lead:SUPERVISOR): one small stabilization plan with only the five faults that stall the machine, run in the slot 261201-1206 frees, ahead of tier 1 (261202-1059). Footprints stay off the running tier-0 plan's files."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: b049745eb041e8e4cd60f1f02511de3e15cc6fb9
+base: b4a196f1caf7f1b370b59e3cda6a5f49e6fc5b1e
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -52,6 +52,8 @@ footprint:
   - plans/backlog/p-764oahrzmy-*.md
   - plans/backlog/p-copmhjykio-*.md
   - plans/backlog/p-sflqb47hog-*.md
+lead: head:lead-forgent-261202-1740-ops-bl-26ed6
+host: fg-server2-jdp2bv
 ---
 
 # Ops blockers: the five faults that stall the machine
