@@ -1,24 +1,24 @@
 # Layering Measurement After Phase 6
 
-Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`. Phase 5 counts come from `measure-layerings.md`. Counts below are from the final data (components.yaml and contracts.yaml at the tip of this change). `hexagon` `port-wiring` is report-only and held until owner question q-rvwbfgqkyh decides how a file that does infra work but is imported by upper levels is recorded.
+Refresh: `FGOS_LAYERING_REPORT=<path> node --test test/architecture.test.mjs`. Phase 5 counts come from `measure-layerings.md`. Counts below are from the final data (components.yaml and contracts.yaml at the tip of this change). Owner answer q-rvwbfgqkyh (A, 2026-12-02): every file keeps its true value; a rule that is still violated stays report-only and the old hand guard it replaces keeps blocking; each remaining violation is code work on the backlog row of its component (section Code fixes by component). Owner answer q-knmmbjvnve (A): `domain-scope.domain` is declared `distinctFrom` `stack.T7-domain`, and the two Domain rows are back at `T7-domain`.
 
 ## Counts by layering and rule
 
 | Layering | Rule kind | Variant | Phase-5 count | Count after |
 |---|---|---|---:|---:|
-| `hexagon` | `order-downward` | as declared | 238 | 225 |
-| `hexagon` | `port-wiring` | as declared | 483 | 478 (report-only, held pending q-rvwbfgqkyh) |
+| `hexagon` | `order-downward` | as declared | 238 | 225 (report-only by q-rvwbfgqkyh A) |
+| `hexagon` | `port-wiring` | as declared | 483 | 478 (report-only by q-rvwbfgqkyh A) |
 | `stack` | `order-downward` | as declared | 13 | 0 |
-| `orchestration-ring` | `order-downward` | as declared | 48 | 4 (`src/runner/operation-choice.mjs`, a router, calls the launcher) |
-| `domain-scope` | `isolation` | as declared | 1 | 1 (`src/workflow/propose-classify.mjs`) |
+| `orchestration-ring` | `order-downward` | as declared | 48 | 4 (`src/runner/operation-choice.mjs`, a router, calls the launcher; report-only by q-rvwbfgqkyh A) |
+| `domain-scope` | `isolation` | as declared | 1 | 1 (`src/workflow/propose-classify.mjs`; report-only by q-rvwbfgqkyh A) |
 | model coverage | unowned files | as declared | 480 | 0 |
 | `sameAs` | disagreeing pairs | as declared | 9 | 0 |
 
 Hexagon exception lines: 119 `hexagon:` lines on exception entries at the final tip (91 before phase 6).
 
-## Held files (q-rvwbfgqkyh)
+## Held files
 
-The blocking one-way import guard in `test/architecture.test.mjs` reads the `hexagon` value of each file. A file that does infra work (file, process or native work) but is imported by lower or equal levels cannot stand at `infra` without breaking that guard, so its value is held at the level its importers need. Each exception reason names what the file does and says the value is held until owner question q-rvwbfgqkyh decides. No value changes when the question is decided one way or the other except through the model.
+The blocking one-way import guard in `test/architecture.test.mjs` reads the `hexagon` value of each file. A file that does infra work (file, process or native work) but is imported by lower or equal levels cannot stand at `infra` without breaking that guard, so its value is held at the level its importers need. Each exception reason names what the file does, says the value is held because the guard stays under owner answer q-rvwbfgqkyh (A), and points at its component's row below. The hold ends when that row splits the file in code.
 
 Held at `use-case` (host-surface and runner, and `workflow`):
 
@@ -36,7 +36,7 @@ Held at `kernel`:
 - `src/holder-lock/hot-guard.mjs`, `src/session-host/head-grants.mjs`, `src/native/door.mjs`
 - `src/util/capped-jsonl-log.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `yaml.mjs`
 
-That is 34 files in the data at the final tip (18 held at `use-case`, 16 held at `kernel`); every one carries its own exception line with the q-rvwbfgqkyh reason. `src/runner/goal-check.mjs`, `repo-locks.mjs` and `stray-writes.mjs` also lost their `hexagon:` lines but keep an exception line for their stack value, and their reasons no longer claim infra.
+That is 34 files in the data at the final tip (18 held at `use-case`, 16 held at `kernel`); every one carries its own exception line with that reason. `src/runner/goal-check.mjs`, `repo-locks.mjs` and `stray-writes.mjs` also lost their `hexagon:` lines but keep an exception line for their stack value, and their reasons no longer claim infra.
 
 ## How resolved: `hexagon`
 
@@ -48,7 +48,7 @@ That is 34 files in the data at the final tip (18 held at `use-case`, 16 held at
 | `domain-components`, `coding-domain`, `group-thinking` | component default `domain` to `use-case`: the rows hold workflows and doctrine that call kernel and infra, not pure rules |
 | `git`, `holder-lock`, `process`, `herdr-transport` | already `infra` as declared |
 
-`group-thinking` and `domain-registry-loader` stay as they are (owner question pending).
+`group-thinking` and `domain-registry-loader` stand at stack `T7-domain` (acceptance 7) after owner answer q-knmmbjvnve (A). `src/runner/rigor.mjs` stays `kernel` because the blocking guard reads it; acceptance 4's `domain` for it is narrowed by q-rvwbfgqkyh (A) to its runner row.
 
 ### Named exceptions
 
@@ -126,14 +126,29 @@ Count after: 0.
 |---|---|---|
 | `packaging-distribution`, `learning-docs-registry` | stack T9-surface, ring none | ring `surface` |
 | `documentation`, `document-identity`, `write-door` | stack T9-surface, ring none | stack `T8-delivery` |
-| `domain-registry-loader`, `group-thinking` | stack T7-domain, domain-scope core | stack `T6-workflow` (owner question pending) |
+| `domain-registry-loader`, `group-thinking` | stack T7-domain, domain-scope core | stack `T7-domain` kept; the pair is `distinctFrom`, not `sameAs` (q-knmmbjvnve A) |
 | `enduser-docs-authoring`, `enduser-docs-index` | stack T7-domain, domain-scope core | stack `T8-delivery` |
 
 `every_component_agrees_on_every_same_as_pair` in `packages/component-authority/rust/tests/model_checks.rs` fails on any disagreement.
 
-## For the backlog rows
+## Code fixes by component
 
-- Decide q-rvwbfgqkyh (how a file that does infra work but is imported from upper levels is recorded); it covers the 34 held files and the report-only `port-wiring` count.
-- Split `src/util/` by role: the files under `platform-foundations` with exception lines (the eight held files above plus `domain-compile.mjs`, `host-bin.mjs`, `start-context.mjs`).
-- One row per component whose reasons name mixed roles (`config`, `git`, `herdr-transport`, `host-surface`, `identity`, `session-host`, `session-rotation`, `workflow`), and one to move `packages/git/node-addon/` out of the git package.
-- Hexagon ports: only the five contracts above declare a port; the remaining `port-wiring` edges stay open.
+Owner answer q-rvwbfgqkyh (A): one backlog row per component whose files mix roles. Each row ends when its files carry their true values with no held exception and the report shows no violation in its paths; then the matching rule can block.
+
+| Component | Files | What mixes | Backlog row |
+|---|---|---|---|
+| `host-surface` | `src/cli/verb-exit.mjs`, `src/verbs/events/context.mjs`, `src/verbs/merge/{approve,catchup,iron-law-level,merge,promote-to-component,reject,review,sync-root}.mjs`, `src/verbs/state/{edit,move,read,step}.mjs` | verb logic with file and process work, imported by lower levels | p-eoxnl7prii |
+| `runner` | `src/runner/main-checkout-activity.mjs`, `promote-preflight.mjs`, `worker-log.mjs`; `operation-choice.mjs` (4 ring edges); `rigor.mjs` (kernel, acceptance 4 asks domain) | run logic with file work; a router calling the launcher | p-c6au2dlxpt |
+| `workflow` | `src/workflow/admission-peer.mjs`; `src/workflow/propose-classify.mjs` (domain-scope 1) | admission logic with file work; core reading a coding-domain file | p-5w4uk2axh5 |
+| `config` | `src/config/facade.mjs`, `packages/config/rust/src/lib.rs` | facade logic with file work; crate root calling `git` | p-fzuhplcgan |
+| `identity` | `src/identity/directory-store.mjs`, `packages/identity/rust/src/lib.rs` | store logic with file work; crate root calling `git` | p-4vrkzdsrop |
+| `event-store` | `src/event-store/config.mjs`, `consumers.mjs`, `seal-coalescing.mjs` | event rules with file work | p-mt5ckaxxjk |
+| `holder-lock` | `src/holder-lock/hot-guard.mjs` | guard rule with file work | p-mlfz6seyx3 |
+| `session-host` | `src/session-host/head-grants.mjs`; `head-start.mjs`, `head-list.mjs`, `head-request.mjs`, `head-stop.mjs` (ring launcher) | grant table with file work; launch steps below the launcher ring | p-lbjm77jek7 |
+| `session-rotation` | `src/session-rotation/rotate.mjs` (ring launcher) | rotation logic with session launch | p-3xq25pxnbk |
+| `herdr-transport` | `packages/herdr-fgos-common/rust/src/lib.rs` | crate root calling `config` | p-5tpnkvzorq |
+| `git` | `packages/git/node-addon/` (stack T5-execution, ring dispatcher) | the addon serves execution from inside the git package | p-siokth5z3p |
+| `process` | `src/native/door.mjs` | addon loading with the port callers use | p-ppwz4ticiu |
+| `platform-foundations` | `src/util/capped-jsonl-log.mjs`, `host-bin-path.mjs`, `identity-mint.mjs`, `payload-root.mjs`, `refuse-symlink.mjs`, `session-identity.mjs`, `spawn-detached-fgos.mjs`, `yaml.mjs`, `domain-compile.mjs`, `host-bin.mjs`, `start-context.mjs` | shared helpers with their own ranks | p-3kjg52xfaa |
+
+The remaining `port-wiring` edges outside these files stay report-only until their contracts declare a port; only the five contracts above do.

@@ -1,6 +1,6 @@
 # Phase 6: Data to clean: ranks, exceptions, ports, owners
 
-Parked: branch landed as 984f3f3bea; the remaining hexagon, ring and domain-scope counts and the two Domain rows wait on owner questions; lifts: q-rvwbfgqkyh, q-knmmbjvnve (both default to A at 2026-12-02 09:00). Report: reports/lead-261201-2250-phase-06-data-to-clean.md.
+Done 2026-12-02: data landed in 984f3f3bea and 766bc8f608. Owner answers: q-rvwbfgqkyh A (true values; a rule still violated stays report-only, its old hand guard keeps blocking, one backlog row per mixed component) and q-knmmbjvnve A (`domain-scope.domain` distinctFrom `stack.T7-domain`; the two Domain rows at `T7-domain`). Counts and rows: reports/measure-layerings-after.md.
 
 Every violation counted in phase 5 is resolved in the model: a data error is fixed, a real
 violation becomes a named exception with its reason (CAS-D23, CAS-D9, CAS-D10). No code is

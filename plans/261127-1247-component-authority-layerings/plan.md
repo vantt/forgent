@@ -202,7 +202,7 @@ Numbers in brackets are the hand-off acceptance numbers of the discussion.
 | 3 | [Row cleanup: owners, retired rows, merges, summaries](phase-03-row-cleanup.md) | 2 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/component-authority/contracts/model.v1.json, packages/component-authority/rust/src/model.rs, packages/component-authority/rust/src/render.rs, packages/component-authority/rust/tests/, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 3 | done |
 | 4 | [Declare and locate see every layering](phase-04-declare-and-locate.md) | 3 | packages/component-authority/model/layers.yaml, packages/component-authority/rust/src/declare.rs, packages/component-authority/rust/src/locate.rs, packages/component-authority/rust/src/model.rs, packages/component-authority/rust/tests/, apps/fgos/tests/authority.rs | 4 | done |
 | 5 | [Rule kinds in report mode, measured](phase-05-rule-kinds-measured.md) | 3 | test/architecture.test.mjs, plans/261127-1247-component-authority-layerings/reports/measure-layerings.md | 4 | done |
-| 6 | [Data to clean: ranks, exceptions, ports, owners](phase-06-data-to-clean.md) | 4, 5 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/component-authority/rust/tests/model_checks.rs, plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 5 | parked |
+| 6 | [Data to clean: ranks, exceptions, ports, owners](phase-06-data-to-clean.md) | 4, 5 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/component-authority/rust/tests/model_checks.rs, plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/README.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/platform/observe/spec.md, docs/platform/workflow/spec.md | 5 | done |
 | 11 | [Every item names its component](phase-11-every-item-names-its-component.md) | 4 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/portfolio_check.rs, packages/portfolio/contracts/backlog-item.schema.v1.json, plans/backlog/*.md, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, plans/261127-1247-component-authority-layerings/reports/area-mapping.md | 5 | done |
 | 7 | [Rules block, hand guards folded](phase-07-rules-block.md) | 6 | test/architecture.test.mjs | 6 | ready |
 | 9 | [Integrate](phase-09-integrate.md) | 7, 11 | changelog.d/261127-1247-component-authority-layerings.md, plans/261127-1247-component-authority-layerings/reports/closing.md | 7 | ready |
@@ -260,6 +260,12 @@ compatibility, since CAS-D23 already makes each new rule land report-only and th
 a per-phase merge revert with no state outside the worktree.
 
 ## Owner questions
+
+- `q-rvwbfgqkyh` (answered A, 2026-12-02): true values; a layering rule still violated stays report-only and the old
+  hand guard keeps blocking; one backlog row per mixed component. This narrows acceptance 4 ("every remaining real
+  violation is a named exceptions line") and the hexagon part of acceptance 3 to "listed with its component's backlog
+  row" (reports/measure-layerings-after.md, Code fixes by component); `rigor.mjs` stays `kernel` under its runner row.
+- `q-knmmbjvnve` (answered A, 2026-12-02): `domain-scope.domain` is `distinctFrom` `stack.T7-domain`; acceptance 7 holds.
 
 - `q-o2r2zblera` (answered A): Approve declaring the new component host-runtime (CAS-D21) so the layerings
   plan can go ready?
