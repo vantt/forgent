@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Component authority, later part: decision kinds retired and the layerings rendered into the architecture prose"
 description: "Phases 10 and 8 of plan 261127-1247, moved out unchanged on 2026-12-01 because the order of all work (D4 of ds-mqxkeqf44j) runs them after lane 2A: the model stops carrying decision kinds (CAS-D25), and architecture-map renders the four layerings with the prose corrected (CAS-D8, CAS-D26)."
-status: draft
+status: ready
 priority: P3
 blockedBy: []
 base: a5070c19aaaac345dc49f5f0813d32f22b5cc52c
