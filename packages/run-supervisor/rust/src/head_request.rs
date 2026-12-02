@@ -1581,6 +1581,8 @@ fn decide(
     if request.verb == WRITE_VERB {
         let mut expected_base = None;
         let outcome = write_and_publish(cfg, &request.args, &mut expected_base);
+        // The retry thread never contends with its own caller's slot.
+        drop(_busy);
         return wait_busy(cfg, busy, request, outcome, expected_base);
     }
     if request.verb == SAVE_VERB {
