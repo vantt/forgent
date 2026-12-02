@@ -155,7 +155,16 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
     assert_eq!(dirs, ["hit", "free"]);
 
     use fgos_supervision::{supervisor, wake::Holder};
-    let view = supervisor::plans(&plans, &[], "project", "p1", &|_| Holder::NotLive, 2, "m1");
+    let view = supervisor::plans(
+        &plans,
+        &[],
+        &[],
+        "project",
+        "p1",
+        &|_| Holder::NotLive,
+        2,
+        "m1",
+    );
     let json = view.to_json();
     assert_eq!(json["plans"][1]["admissible"], true);
     assert_eq!(
@@ -793,7 +802,16 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
 ) {
     use fgos_supervision::{supervisor, wake::Holder};
     let view = |plan: Plan| {
-        supervisor::plans(&[plan], &[], "project", "p1", &|_| Holder::NotLive, 2, "m1")
+        supervisor::plans(
+            &[plan],
+            &[],
+            &[],
+            "project",
+            "p1",
+            &|_| Holder::NotLive,
+            2,
+            "m1",
+        )
     };
     let all = view(parked_plan("parked"));
     assert_eq!(
@@ -805,6 +823,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     assert_eq!(all.to_json()["plans"][0]["leadLive"], false);
     let live = supervisor::plans(
         &[parked_plan("parked")],
+        &[],
         &[],
         "project",
         "p1",

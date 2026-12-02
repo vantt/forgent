@@ -40,6 +40,6 @@ Not done, outside scope (needsWrites): `apps/fgos/tests/supervision_verbs.rs` li
 
 ## Review fixes 4
 
-- `supervisor plans` now shows the count admission holds on: `supervisor::plans_with_roles` (`packages/supervision/rust/src/supervisor.rs`) passes the project's lead roles to `lead_load`, and `apps/fgos/src/wiring/supervision.rs` supplies `lead_roles` for the verb. `plans` stays as the roles-free entry because `tests/portfolio.rs` (outside this unit's scope) calls it; fold it into one signature when that file is writable. Proof: `the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does`.
+- `supervisor plans` now shows the count admission holds on: `supervisor::plans` (`packages/supervision/rust/src/supervisor.rs`) now takes the project's lead roles and passes them to `lead_load`, and `apps/fgos/src/wiring/supervision.rs` supplies `lead_roles` for the verb. The roles-free `plans` wrapper and `plans_with_roles` are folded into this one entry; every caller moved. Proof: `the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does`.
 - `hostSaysLoggedOut` resolves the host binary with `cwd: projectRoot` and runs it there; test `the host binary is resolved and run from the project root`.
 - `maxLeads` doc in the schema and the standard now both say it caps running plans plus live leads no running plan accounts for (identical text).

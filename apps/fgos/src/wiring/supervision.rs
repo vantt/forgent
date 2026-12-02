@@ -4202,7 +4202,7 @@ pub fn answer(
             };
             let roles = wake::Identity::lead_roles(&identity, &project.id)
                 .map_err(|e| refused("identity-unreadable", e))?;
-            let view = supervisor::plans_with_roles(
+            let view = supervisor::plans(
                 &plans,
                 &HostPortfolio::done(&plans),
                 &roles,

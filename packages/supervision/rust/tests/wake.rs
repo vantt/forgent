@@ -448,7 +448,7 @@ fn a_running_plan_reads_its_named_leads_liveness_in_this_project() {
         hosted(running("gamma", Some("lead:OTHER")), Some(M)),
         plan("delta", "ready"),
     ];
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
     assert_eq!((view.leads_live, view.max_leads), (3, 4));
     let live: Vec<_> = view.rows.iter().map(|r| r.lead_live).collect();
     assert_eq!(live, [Some(true), Some(false), Some(false), None]);
@@ -474,7 +474,7 @@ fn two_running_plans_with_live_leads_count_two_and_the_view_has_no_waiting_count
         two_phase_running("alpha", "lead:A", "todo"),
         two_phase_running("beta", "lead:B", "todo"),
     ];
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &live_here, 1, M);
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &live_here, 1, M);
     assert_eq!(view.leads_live, 2);
     assert!(view.to_json().get("leadsWaiting").is_none());
 }
@@ -507,7 +507,7 @@ fn a_live_lead_of_a_done_or_absent_plan_counts_once_never_twice() {
 fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
     let plans = vec![running("alpha", Some("lead:A"))];
     let roles = vec!["lead:A".to_owned(), "head:lead-gone".to_owned()];
-    let view = supervisor::plans_with_roles(&plans, &[], &roles, HANDLE, "p1", &live_here, 4, M);
+    let view = supervisor::plans(&plans, &[], &roles, HANDLE, "p1", &live_here, 4, M);
     let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
     assert_eq!(view.leads_live, 2);
     assert_eq!(view.leads_live, load);
@@ -516,7 +516,7 @@ fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
 #[test]
 fn a_running_plan_naming_no_lead_is_held_and_never_a_restart_candidate() {
     let plans = vec![running("alpha", None)];
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
     assert_eq!(view.rows[0].lead_live, None);
     assert!(view.rows[0].lead_unnamed && !view.rows[0].admissible);
     let json = view.to_json();
@@ -537,7 +537,7 @@ fn running_plans_split_by_host_into_watched_elsewhere_and_unnamed() {
         hosted(running("alive", Some("lead:S1")), None),
         hosted(running("dead", Some("lead:GONE")), None),
     ];
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
     // The plan on another machine holds no slot even though its role reads live here.
     assert_eq!(view.leads_live, 3);
     let rows = &view.rows;

@@ -86,33 +86,11 @@ pub fn lead_load(
 }
 
 /// The portfolio rows in the order given (the caller orders them), with `holder` answering who
-/// holds a role now and `project_id` this project's id. Lane freedom is not read here; `fgos
-/// slots` owns it.
-pub fn plans(
-    plans: &[Plan],
-    done_dirs: &[String],
-    project_handle: &str,
-    project_id: &str,
-    holder: &dyn Fn(&str) -> Holder,
-    max_leads: usize,
-    machine: &str,
-) -> PlansView {
-    plans_with_roles(
-        plans,
-        done_dirs,
-        &[],
-        project_handle,
-        project_id,
-        holder,
-        max_leads,
-        machine,
-    )
-}
-
-/// [`plans`] with the project's lead roles, so `leads_live` is the count admission holds on: running plans plus
-/// live leads no running plan accounts for.
+/// holds a role now and `project_id` this project's id. `roles` are the project's lead roles, so
+/// `leads_live` is the count admission holds on: running plans plus live leads no running plan
+/// accounts for. Lane freedom is not read here; `fgos slots` owns it.
 #[allow(clippy::too_many_arguments)]
-pub fn plans_with_roles(
+pub fn plans(
     plans: &[Plan],
     done_dirs: &[String],
     roles: &[String],
