@@ -92,16 +92,14 @@ pub fn snapshot(
     build(ctx, &req, &machine_sources(&req)?)
 }
 
-/// The variable the home directory comes from: `HOME`, and `USERPROFILE` where there is no `HOME`
-/// convention (Windows).
+/// The variable a message names as the home, and that a caller reading one variable reads: `HOME`, and
+/// `USERPROFILE` where there is no `HOME` convention (Windows). Resolution is `home_dir`, not this.
 pub const HOME_VAR: &str = if cfg!(unix) { "HOME" } else { "USERPROFILE" };
 
 /// The home directory the process environment names (`lookup`, like `session_class`); `None` when it
-/// is unset or blank. The one home rule every snapshot builder shares.
+/// is unset or blank. Holder-lock's home rule is the one rule; this only adapts it to a lookup.
 pub fn home_dir(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    lookup(HOME_VAR)
-        .filter(|home| !home.trim().is_empty())
-        .map(PathBuf::from)
+    fgos_holder_lock::state_root::home_from(lookup).map(|(home, _)| home)
 }
 
 /// The one refusal for a missing home: the id every reader reports, the keyword under it, and the message that

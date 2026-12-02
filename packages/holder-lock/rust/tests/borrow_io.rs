@@ -301,6 +301,33 @@ fn successful_root_exit_drains_leftovers_and_captures_tail() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+// Why no existing test proves it: every other borrow here pipes or inherits stdio; only this one
+// routes a borrowed child's stdout and stderr into files, the form the `lock-hold` helper uses.
+#[cfg(unix)]
+#[test]
+fn borrowed_child_writes_its_stdout_and_stderr_into_the_named_files_on_unix() {
+    let _serial = serial();
+    let dir = temp_dir("borrow-files");
+    let handle = held(&resource(&dir, "files"));
+    let (out, err) = (dir.join("out.txt"), dir.join("err.txt"));
+    fs::write(&out, "before\n").unwrap();
+    let mut spec = shell("echo to-out; echo to-err >&2; cat > stdin-seen", &dir);
+    spec.stdio = BorrowStdio::Files {
+        out: out.clone(),
+        err: err.clone(),
+    };
+    let outcome = run_borrowed(&handle, &spec, &HelperExe::current().unwrap()).unwrap();
+    assert_eq!(outcome.exit, Some(0));
+    assert_eq!(fs::read_to_string(&out).unwrap(), "before\nto-out\n");
+    assert_eq!(fs::read_to_string(&err).unwrap(), "to-err\n");
+    assert_eq!(fs::read_to_string(dir.join("stdin-seen")).unwrap(), "");
+    assert!(matches!(
+        release(handle),
+        fgos_holder_lock::Release::Released { .. }
+    ));
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn replaced_lock_inode_refuses_old_handle_before_any_child() {
     let _serial = serial();
