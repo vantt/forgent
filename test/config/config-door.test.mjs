@@ -33,7 +33,7 @@ const mode = (file) => (fs.statSync(file).mode & 0o777).toString(8);
 
 test('the addon marker names the config namespace at the version this payload calls', () => {
   const v = nativeDoor().versions();
-  assert.equal(v.config, 4);
+  assert.equal(v.config, 5);
   assert.equal(combinedAbiMatches(v, v.napi), true);
   assert.equal(combinedAbiMatches({ ...v, yaml: 1 }, v.napi), false, 'an addon before emit');
   assert.equal(combinedAbiMatches({ ...v, runResult: 1 }, v.napi), false, 'an addon before parseUsage');

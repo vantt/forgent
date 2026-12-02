@@ -46,3 +46,9 @@ Commands:
   1. `test/config/config-door.test.mjs:36` asserts `v.config === 4`; needs 5.
   2. `test/architecture.test.mjs` door row: `packages/component-authority/model/doors/locate-and-read-a-project-config-file.yaml` lists `src/config/facade.mjs`, which no longer matches the row's patterns (stale); drop it from the row.
 - The mutation census test was not run separately; it fails until the lead regenerates the census, as expected.
+
+## Fix round 3
+
+- test/config/config-door.test.mjs:36: v.config now asserted as 5.
+- locate-and-read-a-project-config-file.yaml: dropped the src/config/facade.mjs allowed entry (count 2); other entries unchanged; row had debt [] and its job is not in NAMED_DOOR_DEBT (grep empty).
+- node scripts/run-tests.mjs config-door, facade, architecture tests: 123 pass, 0 fail.
