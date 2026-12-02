@@ -2436,21 +2436,50 @@ fn checkout_dir_name(verb: &str, id: &str) -> Option<String> {
     Some(format!("release-check-{tag}{id}"))
 }
 
+/// The one lock file that guards `checkout`, whichever root a reaper starts from: under the main checkout's
+/// `.fgos/runtime/release/reap/` (resolved from `project_root` the same way for the main checkout and every linked
+/// worktree), named by the checkout's canonical path.
+pub fn checkout_reap_guard_path(project_root: &Path, checkout: &Path) -> PathBuf {
+    let main = fgos_git::main_checkout_root(project_root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project_root.to_path_buf());
+    let canonical = std::fs::canonicalize(checkout).unwrap_or_else(|_| {
+        match (
+            checkout.parent().map(std::fs::canonicalize),
+            checkout.file_name(),
+        ) {
+            (Some(Ok(parent)), Some(name)) => parent.join(name),
+            _ => checkout.to_path_buf(),
+        }
+    });
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in canonical.to_string_lossy().bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+    let name = canonical
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    main.join(".fgos/runtime/release/reap")
+        .join(format!("{name}-{hash:016x}.lock"))
+}
+
 /// The guard one reaper holds on one release checkout while it settles that checkout's tickets and removes it, so
-/// recover and a gate-start reaper never work the same checkout at once. The kernel drops it with its holder.
+/// recover and a gate-start reaper started from any root never work the same checkout at once. The kernel drops it
+/// with its holder.
 struct CheckoutReapGuard {
     _handle: fgos_holder_lock::Handle,
 }
 
 impl CheckoutReapGuard {
-    fn take(project_root: &Path, checkout_name: &str) -> io::Result<Option<CheckoutReapGuard>> {
+    fn take(project_root: &Path, checkout: &Path) -> io::Result<Option<CheckoutReapGuard>> {
         use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
-        let dir = project_root.join(".fgos/runtime/release/reap");
-        std::fs::create_dir_all(&dir)?;
-        let resource = Resource::new(
-            "release-checkout-reap",
-            dir.join(format!("{checkout_name}.lock")),
-        );
+        let file = checkout_reap_guard_path(project_root, checkout);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let resource = Resource::new("release-checkout-reap", file);
         match acquire(&resource, Mode::Ex, Wait::Try, DEFAULT_KILL_WAIT_MS) {
             Acquire::Acquired(handle) => Ok(Some(CheckoutReapGuard { _handle: handle })),
             Acquire::Held { .. } | Acquire::Timeout { .. } => Ok(None),
@@ -2490,13 +2519,24 @@ pub fn reap_release_checkouts(
     remove: &dyn Fn(&Path, &str) -> Result<(), String>,
 ) -> ReapReport {
     let mut report = ReapReport::default();
-    let mut tickets = scan_release_tickets(project_root, &mut report);
-    for root in linked_roots {
-        tickets.extend(scan_release_tickets(root, &mut report));
+    for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
+        reap_root(project_root, root, remove, &mut report);
     }
+    report
+}
+
+/// One root's pass: the release tickets stored under `root` and the `release-check-*` checkouts next to `root`
+/// (where `make_check_checkout` makes them for a head running in `root`), matched only against each other.
+fn reap_root(
+    project_root: &Path,
+    root: &Path,
+    remove: &dyn Fn(&Path, &str) -> Result<(), String>,
+    report: &mut ReapReport,
+) {
+    let tickets = scan_release_tickets(root, report);
     let mut names: std::collections::BTreeMap<String, Option<PathBuf>> = Default::default();
 
-    if let Some(worktrees_dir) = check_worktrees_dir(project_root) {
+    if let Some(worktrees_dir) = check_worktrees_dir(root) {
         match sorted_dir_entries(&worktrees_dir) {
             Ok(entries) => {
                 for entry in entries {
@@ -2537,7 +2577,10 @@ pub fn reap_release_checkouts(
         .unwrap_or_default()
         .as_millis() as i64;
     for (name, checkout) in names {
-        let _guard = match CheckoutReapGuard::take(project_root, &name) {
+        let guard_target = check_worktrees_dir(root)
+            .map(|dir| dir.join(&name))
+            .unwrap_or_else(|| PathBuf::from(&name));
+        let _guard = match CheckoutReapGuard::take(project_root, &guard_target) {
             Ok(Some(guard)) => guard,
             Ok(None) => {
                 for ticket in tickets.iter().filter(|t| {
@@ -2617,7 +2660,6 @@ pub fn reap_release_checkouts(
             Err(why) => report.errors.push(format!("{}: {why}", path.display())),
         }
     }
-    report
 }
 
 /// Removes one release check checkout through the `fgos worktree remove --delivered-to <tip> --discard-ignored --json`

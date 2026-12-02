@@ -362,6 +362,13 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
     // 7. A dead running ticket recorded under a linked worktree of the project -> settled by the same reaper.
     let linked = f.main.parent().unwrap().join(format!("{name}-linked-wt"));
     add_check_worktree(&f.main, &linked, &tip);
+    let linked_co = f
+        .main
+        .parent()
+        .unwrap()
+        .join(format!("{name}-linked-wt-worktrees"))
+        .join("release-check-chk-linked-dead");
+    add_check_worktree(&f.main, &linked_co, &tip);
     let linked_ticket = write_release_ticket(
         &linked,
         "lead-linked",
@@ -380,6 +387,10 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
 
     assert!(!settled_co.exists(), "settled checkout must be removed");
     assert!(!dead_co.exists(), "dead runner checkout must be removed");
+    assert!(
+        !linked_co.exists(),
+        "the checkout next to the linked worktree must be removed"
+    );
     assert!(live_co.exists(), "live runner checkout must remain");
     assert!(
         unreadable_co.exists(),
@@ -414,7 +425,7 @@ fn git_recover_reaps_leftover_checkouts_and_settles_dead_tickets_leaving_live_un
             recovered.text
         )
     });
-    assert_eq!(removed_arr.len(), 2, "{reap}\n{}", recovered.text);
+    assert_eq!(removed_arr.len(), 3, "{reap}\n{}", recovered.text);
     let settled_arr = reap["settledTickets"].as_array().unwrap_or_else(|| {
         panic!(
             "missing data.releaseCheckouts.settledTickets:\n{}",

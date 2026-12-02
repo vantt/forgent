@@ -29,3 +29,17 @@ Commit subject: `fix(run-supervisor): reap every dead release ticket, under link
 
 - A pre-existing `fgos-test-run-*` dir with no marker is never swept (no owner to judge); only dirs made after this change are.
 - Pass condition of criterion 4 is met for the reaper, recover and the killed-run sweep; the signal-kill gate tests could not run here.
+
+## Review fixes
+
+- `head_request.rs`: `reap_release_checkouts` now runs one pass per root (the main checkout and each linked worktree). A pass reads the tickets stored under that root and the `release-check-*` checkouts next to that root (`<root parent>/<root name>-worktrees`, where `make_check_checkout` makes them for a head running there), and matches them only against each other; no cross-root matching by id.
+- Guard key: new `checkout_reap_guard_path(project_root, checkout)` puts the lock under the main checkout's `.fgos/runtime/release/reap/` (via `fgos_git::main_checkout_root`, the same from any worktree) and names it by the checkout's canonical path (name plus FNV-1a hash). Recover and a gate-start reaper started from any root now exclude each other.
+- Tests (`tests/head_request.rs`): dead ticket plus checkout under a linked worktree is settled and removed; a dead ticket and a live-runner ticket on one checkout leaves the checkout and settles the dead one; two reapers started from the main root and a linked worktree reap one checkout once with no error; a checkout is not matched with a same-id ticket stored under another root; the two-dead-tickets fixture keeps both tickets under one root; the guard test uses the shared guard path. `tests/git_recover_confirm_dead.rs`: the linked-worktree case also asserts the checkout next to the linked worktree is removed.
+- `scripts/run-tests.mjs`: the owner marker is now `runOwnerRecord()`: `selfRecord()` plus the `anchor` read from `FGOS_PIDNS_ANCHOR` (the gate's host tuple, `docs/platform/process/spec.md` section on PID namespaces). A sweeper outside the namespace then judges the record dead once the anchor is dead. Owned by `test/scripts/run-tests.test.mjs` (anchor recorded; alive anchor keeps the dir; dead anchor sweeps it).
+- Remaining gap: a run in a PID namespace made without the gate (a bare `bwrap --unshare-pid`) has no `FGOS_PIDNS_ANCHOR`, so the door cannot judge it and its dir stays; nothing guesses death from age.
+
+### Verify (review fixes)
+
+- `cargo test -p fgos --test git_recover_confirm_dead`: 4 passed.
+- `cargo test -p fgos-run-supervisor --test head_request`: 93 passed, 1 failed: `only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the_envelope` (outside this change, as before; `a_busy_write_...` passed this time). All 9 reaper tests pass.
+- `node --test test/scripts/run-tests.test.mjs` fails in this sandbox (process door not shipped for a bare checkout). Through `node scripts/run-tests.mjs test/scripts/run-tests.test.mjs`: 66 passed, 4 failed; the 4 are the SIGTERM/SIGINT/SIGHUP gate tests and the fixture-root test, all `EROFS` on `/var/tmp` (sandbox-only).

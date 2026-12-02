@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps } from '../../scripts/run-tests.mjs';
+import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -485,6 +485,30 @@ test('a run that was killed leaves no fgos-test-run dir once the next run starts
   assert.equal(fs.existsSync(liveRun), true, 'a live run\'s dir stays');
   assert.equal(fs.existsSync(unmarkedRun), true, 'a dir with no owner recorded stays');
   assert.equal(fs.existsSync(seenTmp), false, 'this run\'s own dir is removed when it ends');
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a run inside another pid namespace records the gate\'s anchor, so a sweeper outside the namespace judges its dir dead once the anchor is dead', async () => {
+  const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+  await delay(100);
+  const seen = observe(child.pid);
+  assert.equal(seen.kind, 'live');
+  const { kind: _kind, ...anchor } = seen;
+  const own = selfRecord();
+  assert.equal(runOwnerRecord({}).anchor, undefined, 'no anchor in the env, none recorded');
+  assert.equal(runOwnerRecord({ FGOS_PIDNS_ANCHOR: 'stale' }).anchor, undefined, 'an unreadable anchor is not recorded');
+  const inside = runOwnerRecord({ FGOS_PIDNS_ANCHOR: JSON.stringify(anchor) });
+  assert.deepEqual(inside, { ...own, anchor });
+
+  const base = tempBase();
+  const dir = path.join(base, 'fgos-test-run-inns001');
+  fs.mkdirSync(dir);
+  const otherNamespace = { ...inside, pidNs: `${own.pidNs}-inner`, pid: 1 };
+  fs.writeFileSync(path.join(dir, RUN_OWNER_MARKER), JSON.stringify({ owner: otherNamespace }));
+  assert.deepEqual(sweepDeadRunTemps(base).removed, [], 'the anchor is alive: the dir stays');
+  child.kill('SIGKILL');
+  await new Promise((resolve) => child.once('exit', resolve));
+  assert.deepEqual(sweepDeadRunTemps(base).removed, [dir], 'the anchor is dead: the namespace died with it');
   fs.rmSync(base, { recursive: true, force: true });
 });
 

@@ -492,7 +492,17 @@ export const RUN_OWNER_MARKER = '.fgos-run-owner.json';
  * in a marker file, so a later run can tell a live run's dir from a dead one's. An owner that cannot be read leaves
  * the marker without one, and such a dir is never swept.
  */
-export function makeRunTemp(root, { owner = selfRecord } = {}) {
+export function runOwnerRecord(env = process.env) {
+  const record = selfRecord();
+  // Inside another PID namespace the run's own pid means nothing to a sweeper outside it. The gate that made the
+  // namespace puts its host tuple in FGOS_PIDNS_ANCHOR, and the door judges a record carrying that anchor dead once
+  // the anchor is dead (docs/platform/process/spec.md). Without an anchor the door cannot judge it, and the dir stays.
+  let anchor = null;
+  try { anchor = JSON.parse(env.FGOS_PIDNS_ANCHOR ?? 'null'); } catch { /* not a record */ }
+  return anchor && typeof anchor === 'object' && !Array.isArray(anchor) ? { ...record, anchor } : record;
+}
+
+export function makeRunTemp(root, { owner = runOwnerRecord } = {}) {
   const dir = fs.mkdtempSync(path.join(root, RUN_TEMP_PREFIX));
   let record = null;
   try { record = owner(); } catch { /* the door is unavailable: the dir stays unsweepable, never wrongly swept */ }
