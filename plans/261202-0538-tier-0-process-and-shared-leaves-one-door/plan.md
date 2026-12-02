@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 0 closes: one door each for process facts, spawn, Windows snapshots, random bytes, temp names and session order, and the activation path is trusted only by digest"
 description: "Step 4, tier 0, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of scan-tier-0.md that no other plan owns, re-checked on main 2026-12-02. Every duplicate of a tier-0 primitive moves onto its one door and the copy is deleted in the same change (L10); the quiesce gate counts an unreadable argv as unreadable; the shim and the Node host resolver stop trusting activation.releasePath."
-status: running
+status: ready
 priority: P2
 blockedBy: []
 base: e9ca06edb1dd94b14243b4b10e361ab69b5b425f
@@ -119,6 +119,8 @@ host: fg-server2-jdp2bv
 ---
 
 # Tier 0 closes: one door per primitive, and the activation path trusted only by digest
+
+Parked: at most two plans; resumes when 2A or 1536 frees a slot. State and next steps: [reports/lead-261202-0736-tier-0-park.md](reports/lead-261202-0736-tier-0-park.md).
 
 This is step 4 of the order of all work (D4 of `ds-mqxkeqf44j`), starting at the bottom tier. The supervisor asked
 for the plan when lane 2B finished (`261201-1203-git-settles-a-dead-writers-operation-itself`, done 2026-12-02 00:09).
