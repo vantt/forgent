@@ -20,5 +20,5 @@ allowed:
     count: 1
     reason: doctor row blind-steps-use-proven-pools, bridge:S6b
 debt: []
-retiredBy: "S6b for the two doctor rows, S7 for the Work loop and the session head start: each caller moves with its step and asks the Rust bind directly; the facade goes with the last one"
+retiredBy: "261124-1026-harden-next-round#T6-T7: T6 for the two doctor rows, T7 for the Work loop and the session head start: each caller moves with its step and asks the Rust bind directly; the facade goes with the last one"
 reason: src/runner/execution/bind.mjs is the Node client of the Rust bind (host route protocol 2). Its callers are exactly these files, each named with the step that retires it; a new importer fails here, so a new Node caller of Seat Binding is a decision, not an accident

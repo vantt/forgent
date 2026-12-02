@@ -45,3 +45,13 @@ Its phase 0 step 0 ("door-row owners", the twelve `retiredBy` lines) is met here
 None asked. No module-calls-Git question is in this phase.
 
 Concerns/Blockers: the architecture test was not executed (see Verify); the criterion 8 grep is only partly true across the model.
+
+## Fix round
+
+Owner chosen per row (one owner at the start, a colon, then prose):
+- list-run-directories: `p-uojivokdqy:`
+- execution-s-node-seam: `261124-1026-harden-next-round#T6-T7:` (closed plan 261122-0118 dropped as owner)
+- the-node-bind-facade-has-only-its-named-callers: `261124-1026-harden-next-round#T6-T7:`
+- resolve-invocation-root: `261124-1026-harden-next-round#T7:`
+
+Check: the retiredBy grep over doors/*.yaml, filtered by the owner pattern, printed nothing.
