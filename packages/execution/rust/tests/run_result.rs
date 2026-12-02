@@ -1,6 +1,9 @@
 //! Run result: the writer, the readers and the attribution replay the vectors the Node modules recorded
 //! (`test/golden-recorders/run-result.recorder.mjs`), and the readers replay the phase-00 corpus.
 
+use fgos_execution::run_result::attribution::{
+    classify_pre_existing_dirt, DirtDisposition, PreExistingDirt,
+};
 use fgos_execution::run_result::vocabulary as vocab;
 use fgos_execution::run_result::{
     attribute_claim_evidence_refs, attribute_workspace_changes, claim_report_path,
@@ -418,6 +421,7 @@ fn the_policy_refuses_only_proven_writes_and_reports_correlated_ones_as_warnings
             write_scope: scope.as_deref(),
             mutated_dirty_before_files: &mutated,
             contradictory_claim: input.get("contradictoryClaim") == Some(&json!(true)),
+            pre_existing_dirt: &[],
         })
         .unwrap();
         same_bytes(
@@ -510,4 +514,78 @@ fn a_claim_file_pairs_with_the_report_beside_it() {
             case["in"]
         );
     }
+}
+
+fn dirt_hashes(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(p, h)| ((*p).to_string(), (*h).to_string()))
+        .collect()
+}
+
+fn classify_dirt(
+    dirty: &[&str],
+    before: &[(&str, &str)],
+    now: &[(&str, &str)],
+    run_passed: bool,
+) -> Vec<PreExistingDirt> {
+    let dirty: Vec<String> = dirty.iter().map(|p| (*p).to_string()).collect();
+    let scope = vec!["src/**".to_string()];
+    classify_pre_existing_dirt(
+        &dirty,
+        &dirt_hashes(before),
+        &dirt_hashes(now),
+        Some(&scope),
+        run_passed,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_file_dirty_before_a_passing_run_is_committed_inside_writes_and_named_and_left_outside() {
+    let got = classify_dirt(
+        &["src/a.rs", "docs/b.md"],
+        &[("src/a.rs", "h1"), ("docs/b.md", "h2")],
+        &[("src/a.rs", "h1x"), ("docs/b.md", "h2")],
+        true,
+    );
+    assert_eq!(got[0].disposition, DirtDisposition::Commit);
+    assert_eq!(got[0].before_hash.as_deref(), Some("h1"));
+    assert_eq!(got[1].disposition, DirtDisposition::OutsideWrites);
+}
+
+#[test]
+fn a_failing_run_commits_no_pre_existing_dirt() {
+    let got = classify_dirt(
+        &["src/a.rs"],
+        &[("src/a.rs", "h1")],
+        &[("src/a.rs", "h1")],
+        false,
+    );
+    assert_eq!(got[0].disposition, DirtDisposition::Held);
+}
+
+#[test]
+fn pre_existing_dirt_the_run_cannot_judge_is_refused_by_name_never_inconclusive() {
+    let unrecorded = classify_dirt(&["src/a.rs"], &[], &[("src/a.rs", "h1")], true);
+    let vanished = classify_dirt(
+        &["src/a.rs"],
+        &[("src/a.rs", "h1")],
+        &[("src/a.rs", "")],
+        true,
+    );
+    assert_eq!(
+        unrecorded[0].disposition,
+        DirtDisposition::Refused("pre-existing-dirt-unrecorded".into())
+    );
+    assert_eq!(
+        vanished[0].disposition,
+        DirtDisposition::Refused("pre-existing-dirt-vanished".into())
+    );
+    let verdict = evaluate_attribution_policy(&PolicyInput {
+        pre_existing_dirt: &vanished,
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(verdict.code.as_deref(), Some("pre-existing-dirt-vanished"));
 }

@@ -75,7 +75,9 @@ pub fn refusal(error: &OperationError) -> Map<String, Value> {
     .any(|c| cause.contains(c))
     {
         "untrusted-worktree"
-    } else if cause == "unscopable-conflict-path" {
+    } else if cause == "unscopable-conflict-path"
+        || cause == "pre-existing-dirt-changed-after-settle"
+    {
         cause
     } else if cause == "sync-index-changed" {
         "staged-set-mismatch"
@@ -272,6 +274,37 @@ impl<'a> UnitGit<'a> {
         args: &CommitArgs<'_>,
         on_prepared: &mut dyn FnMut(&PreparedCommit) -> Result<(), String>,
     ) -> Value {
+        self.commit_unit_work_pinned(args, &[], on_prepared)
+    }
+
+    /// [`Self::commit_unit_work`] that also commits the inherited files settlement accepted as the run's work.
+    /// `pinned` is each such path with the sha256 of the bytes settlement judged; a file that is not those bytes
+    /// now refuses the commit by name (`pre-existing-dirt-changed-after-settle`) and nothing is committed.
+    pub fn commit_unit_work_pinned(
+        &self,
+        args: &CommitArgs<'_>,
+        pinned: &[(String, String)],
+        on_prepared: &mut dyn FnMut(&PreparedCommit) -> Result<(), String>,
+    ) -> Value {
+        let released = match (pinned.is_empty(), args.baseline) {
+            (false, Some(baseline)) => match baseline.releasing(self.repo, pinned) {
+                Ok(released) => Some(released),
+                Err(error) => {
+                    let mut out =
+                        json!({ "outOfScope": [], "preExistingInScope": args.exclude_paths })
+                            .as_object()
+                            .cloned()
+                            .unwrap_or_default();
+                    out.extend(refusal(&error));
+                    return Value::Object(out);
+                }
+            },
+            _ => None,
+        };
+        let args = &CommitArgs {
+            baseline: released.as_ref().or(args.baseline),
+            ..*args
+        };
         let mut base = json!({ "outOfScope": [], "preExistingInScope": args.exclude_paths });
         if let (Some(needs), Some(object)) = (
             args.needs_writes.filter(|v| v.is_array()),

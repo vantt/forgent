@@ -80,6 +80,31 @@ fn strs(value: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
+/// The inherited files the run's settlement marked for commit, each with the sha256 it judged (`""` for absent).
+/// Settlement's `preExistingDirt` is the only input: nothing here classifies a file.
+fn commit_pins(run_result: Option<&Value>) -> Vec<(String, String)> {
+    run_result
+        .and_then(|r| r.pointer("/evidence/preExistingDirt"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|d| d.pointer("/disposition/kind").and_then(Value::as_str) == Some("commit"))
+        .filter_map(|d| {
+            let path = d.get("path").and_then(Value::as_str)?;
+            let hash = d.get("afterHash").and_then(Value::as_str).unwrap_or("");
+            Some((path.to_string(), hash.to_string()))
+        })
+        .collect()
+}
+
+/// The pre-existing paths the commit still leaves out: the recorded ones minus the ones settlement accepted.
+fn without_pinned(exclude: &[Value], pinned: &[(String, String)]) -> Vec<String> {
+    strs(Some(&json!(exclude)))
+        .into_iter()
+        .filter(|p| !pinned.iter().any(|(q, _)| q == p))
+        .collect()
+}
+
 fn text(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str)
 }
@@ -1997,7 +2022,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         if commit["status"] == "no-changes" {
             // In-scope files the agent changed that are gone (not taken by this round's sync merge) are not a pass.
             let in_merge = strs(commit.pointer("/sync/files"));
-            let excluded = strs(Some(&json!(exclude)));
+            let excluded = without_pinned(&exclude, &commit_pins(run_result.as_ref()));
             let candidates: Vec<String> = changed
                 .into_iter()
                 .filter(|p| !excluded.contains(p) && !in_merge.contains(p))
@@ -2050,7 +2075,8 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         exclude: &[Value],
     ) -> Res<Value> {
         let operation_id = uuid()?;
-        let exclude_paths = strs(Some(&json!(exclude)));
+        let pinned = commit_pins(run_result);
+        let exclude_paths = without_pinned(exclude, &pinned);
         let mut merge: Option<Value> = None;
         if text(self.record.pointer("/sync/status")) == Some("conflicted") {
             let sync = self.record["sync"].clone();
@@ -2168,7 +2194,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             custody,
             writer: &writer,
         };
-        let commit = git.commit_unit_work(
+        let commit = git.commit_unit_work_pinned(
             &CommitArgs {
                 unit_id: &unit_id,
                 summary: summary.as_deref(),
@@ -2181,6 +2207,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 operation_id: &operation_id,
                 resume: resume.as_ref(),
             },
+            &pinned,
             &mut |prepared| {
                 // Recorded and persisted before the commit runs (Node's `onPrepared`): a controller that dies from
                 // here on leaves the operation pending, and the resume recovers this operation, never re-runs the seat.

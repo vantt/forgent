@@ -62,6 +62,24 @@ impl CommitBaseline {
     fn is_recorded_as(&self, stored: &str) -> Result<bool> {
         Ok(stored == self.record()? || stored == serde_json::to_string(self).map_err(failure)?)
     }
+    /// The baseline with the settled files let through to the commit. A baseline-dirty path is never committed;
+    /// `pinned` names the inherited files the caller's judgment accepted as the run's work, each with the sha256 of
+    /// the bytes it judged (`""` for a file judged absent). A file whose bytes are not those now has changed since
+    /// the judgment and refuses the commit by name; no other baseline-dirty path is released. The released baseline
+    /// is what the intent digest binds, so a replay must pin the same files.
+    pub fn releasing(&self, repo: &RepoHandle, pinned: &[(String, String)]) -> Result<Self> {
+        let root = root(repo)?;
+        for (path, sha256) in pinned {
+            if !is_pinned_content(root, path, sha256)? {
+                return Err(failure("pre-existing-dirt-changed-after-settle"));
+            }
+        }
+        let mut released = self.clone();
+        released
+            .dirty
+            .retain(|(p, _)| !pinned.iter().any(|(q, _)| q == p));
+        Ok(released)
+    }
 }
 impl CommitRequest {
     /// What the intent keeps of the request: the message recovery observes and
@@ -1846,6 +1864,15 @@ impl GitDriver {
         prepared
     }
 }
+/// Whether the file at `root/path` still holds the bytes with this sha256 (`""` for a file that must be absent).
+fn is_pinned_content(root: &Path, path: &str, sha256: &str) -> Result<bool> {
+    let now = content_digest(root, path)?;
+    Ok(if sha256.is_empty() {
+        now == "absent"
+    } else {
+        now.starts_with("file:") && now.ends_with(&format!(":{sha256}"))
+    })
+}
 fn content_digest(root: &Path, path: &str) -> Result<String> {
     use sha2::{Digest, Sha256};
     match fs::symlink_metadata(root.join(path)) {
@@ -2122,6 +2149,28 @@ mod observation_tests {
         ] {
             assert!(raw_entries(bad.as_bytes()).is_err(), "{bad:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pinned_content_tests {
+    use super::is_pinned_content;
+    use sha2::{Digest, Sha256};
+    use std::fs;
+
+    #[test]
+    fn a_file_is_pinned_only_while_it_holds_the_bytes_settlement_judged() {
+        let dir = std::env::temp_dir().join(format!("fgos-pinned-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.rs"), "judged").unwrap();
+        let judged = format!("{:x}", Sha256::digest(b"judged"));
+        assert!(is_pinned_content(&dir, "a.rs", &judged).unwrap());
+        fs::write(dir.join("a.rs"), "edited after settle").unwrap();
+        assert!(!is_pinned_content(&dir, "a.rs", &judged).unwrap());
+        fs::remove_file(dir.join("a.rs")).unwrap();
+        assert!(is_pinned_content(&dir, "a.rs", "").unwrap());
+        assert!(!is_pinned_content(&dir, "a.rs", &judged).unwrap());
+        fs::remove_dir(&dir).unwrap();
     }
 }
 

@@ -235,6 +235,75 @@ pub struct PolicyInput<'a> {
     pub mutated_dirty_before_files: &'a [String],
     /// Whether the worker's claim contradicts independent evidence.
     pub contradictory_claim: bool,
+    /// What [`classify_pre_existing_dirt`] decided for each file dirty before the run.
+    pub pre_existing_dirt: &'a [PreExistingDirt],
+}
+
+/// What settlement does with a file that was dirty before the run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", tag = "kind", content = "code")]
+pub enum DirtDisposition {
+    /// Inside the unit's `writes`, the run passed and the content is judgeable: commit what is on disk at settle.
+    Commit,
+    /// Inside the unit's `writes`, but the run did not pass: commit nothing.
+    Held,
+    /// Outside the unit's `writes`: stays uncommitted, and is named.
+    OutsideWrites,
+    /// Inside `writes` but not in a state the run can judge; the policy refuses with this code.
+    Refused(String),
+}
+
+/// One file dirty before the run, its before-hash as evidence, and its disposition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreExistingDirt {
+    pub path: String,
+    /// The hash recorded before launch; `None` when the file was absent then (a recorded deletion).
+    pub before_hash: Option<String>,
+    /// The hash at settle, the content a commit of this file is pinned to; `None` when the file is absent then.
+    pub after_hash: Option<String>,
+    pub disposition: DirtDisposition,
+}
+
+pub const PRE_EXISTING_DIRT_UNRECORDED: &str = "pre-existing-dirt-unrecorded";
+pub const PRE_EXISTING_DIRT_VANISHED: &str = "pre-existing-dirt-vanished";
+
+/// Decide each pre-launch dirty file.
+///
+/// `before` maps a dirty path to its pre-launch hash (`""` for a file absent then); a path with no entry was never
+/// recorded. `at_settle` maps a path to its hash now (`""` for absent). A file inside `write_scope` of a passing run
+/// is committed as it is at settle. One whose before state was never recorded, or that existed before and is gone
+/// now, cannot be judged and is refused by name rather than judged inconclusive. A file outside the scope is left
+/// and named.
+pub fn classify_pre_existing_dirt(
+    dirty_before: &[String],
+    before: &BTreeMap<String, String>,
+    at_settle: &BTreeMap<String, String>,
+    write_scope: Option<&[String]>,
+    run_passed: bool,
+) -> Result<Vec<PreExistingDirt>, ScopeError> {
+    let mut out = Vec::new();
+    for path in dirty_before {
+        let before_hash = before.get(path).filter(|h| !h.is_empty()).cloned();
+        let disposition = if !covered(path, write_scope)? {
+            DirtDisposition::OutsideWrites
+        } else if !run_passed {
+            DirtDisposition::Held
+        } else if !before.contains_key(path) {
+            DirtDisposition::Refused(PRE_EXISTING_DIRT_UNRECORDED.to_string())
+        } else if before_hash.is_some() && at_settle.get(path).is_none_or(|h| h.is_empty()) {
+            DirtDisposition::Refused(PRE_EXISTING_DIRT_VANISHED.to_string())
+        } else {
+            DirtDisposition::Commit
+        };
+        out.push(PreExistingDirt {
+            path: path.clone(),
+            before_hash,
+            after_hash: at_settle.get(path).filter(|h| !h.is_empty()).cloned(),
+            disposition,
+        });
+    }
+    Ok(out)
 }
 
 fn refuse(code: &str, reason: String) -> PolicyVerdict {
@@ -261,6 +330,25 @@ pub fn evaluate_attribution_policy(input: &PolicyInput<'_>) -> Result<PolicyVerd
         return Ok(refuse(
             "contradictory-worker-claim",
             "Worker claim contradicts independent evidence".to_string(),
+        ));
+    }
+    let refused = input
+        .pre_existing_dirt
+        .iter()
+        .find_map(|d| match &d.disposition {
+            DirtDisposition::Refused(code) => Some(code.as_str()),
+            _ => None,
+        });
+    if let Some(code) = refused {
+        let paths: Vec<&str> = input
+            .pre_existing_dirt
+            .iter()
+            .filter(|d| matches!(&d.disposition, DirtDisposition::Refused(c) if c == code))
+            .map(|d| d.path.as_str())
+            .collect();
+        return Ok(refuse(
+            code,
+            format!("Pre-existing dirt cannot be judged: {}", paths.join(", ")),
         ));
     }
     let post_run: Vec<&Attribution> = input
@@ -318,6 +406,20 @@ pub fn evaluate_attribution_policy(input: &PolicyInput<'_>) -> Result<PolicyVerd
             level: Level::Correlated,
             basis: vec!["dirty-before-hash-changed".to_string()],
             paths: input.mutated_dirty_before_files.to_vec(),
+        });
+    }
+    let left: Vec<String> = input
+        .pre_existing_dirt
+        .iter()
+        .filter(|d| d.disposition == DirtDisposition::OutsideWrites)
+        .map(|d| d.path.clone())
+        .collect();
+    if !left.is_empty() {
+        warnings.push(AttributionWarning {
+            code: "pre-existing-dirt-outside-writes".to_string(),
+            level: Level::Excluded,
+            basis: vec!["pre-launch-git-status".to_string()],
+            paths: left,
         });
     }
     if input.is_read_only && !correlated.is_empty() {
