@@ -98,3 +98,11 @@ No test asserts the host's own class: the `project_snapshot` assertions on accou
    It still sets the marker, but now skips by name unless the door reports `confined` (the OS fact outranks the marker on a plain Linux host), so on Linux it no longer proves the refusal.
    Needs a write to `src/runner/dispatch/provider-capacity.mjs` (an optional class forwarded to `readMachineAccounts`) to restore the proof.
 2. The two failures above (blank-HOME facade test, provider-capacity lock tests) are sandbox-environment failures I could not attribute to this change.
+
+## Fix round 2
+
+- `acquireNamedAccountLease` takes an optional `sessionClass` (default undefined, so the config door classes the process as before) and forwards it as `readMachineAccounts({ class: sessionClass })`. No production caller changed. Concern 1 above is resolved.
+- The confined-refusal test passes `sessionClass: 'confined'` and asserts `config-accounts-unavailable-confined` unconditionally; the skip, the `FGOS_CONFINED` marker and the now-unused `nativeDoor` helper/import are gone.
+- `packages/git/contracts/mutation-census.v1.json` regenerated with `node scripts/git-one-door-scan.mjs --write-census` (0 undeclared sites).
+- Results: the confined-refusal test run alone by `--test-name-pattern` passes (1 pass, 0 skipped); the whole provider-capacity file exceeds the 600s timeout in this sandbox (lock-holder tests, as before), so it was not run whole. `test/setup/git-mutation-census.test.mjs` + `test/architecture.test.mjs`: 103 pass, 0 fail.
+- `test/runner/provider-pool-lease.test.mjs`: 6 pass, 7 fail here with `config-accounts-unavailable-confined`. This sandbox is itself confined (the OS fact), and those tests call the lease with no class, so the default path refuses. The default behaviour is unchanged by this fix; I did not run them on an unconfined host, so that is unverified. If they must pass in confined sandboxes, they need to pass `sessionClass: 'unconfined'`; that file is outside my write scope.

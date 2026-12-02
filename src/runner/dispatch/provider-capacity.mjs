@@ -517,10 +517,12 @@ export function acquireNamedAccountLease({
   accountViewDigest = null,
   now = new Date(),
   lockWaitMs,
+  // The session class to read the accounts layer as; unset, the config door classes this process itself.
+  sessionClass = undefined,
 } = {}) {
   if (!provider || !runId) return null;
   // A confined worker has no accounts layer, so "no accounts" would read as "provider not managed": refuse by name instead.
-  if (readMachineAccounts().state === 'unavailable-confined') {
+  if (readMachineAccounts({ class: sessionClass }).state === 'unavailable-confined') {
     throw new ProviderCapacityConfigError(
       'config-accounts-unavailable-confined: a confined session cannot lease an account; the runner, which runs outside the sandbox, leases one and hands the worker its credential',
       { code: 'config-accounts-unavailable-confined' },

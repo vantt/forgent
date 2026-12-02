@@ -28,9 +28,6 @@ import {
   releaseProviderAccountLease,
 } from '../../src/runner/dispatch/provider-capacity.mjs';
 import { selfRecord } from '../../src/native/process-identity.mjs';
-import { nativeDoor } from '../../src/native/door.mjs';
-
-const readConfigSessionClass = () => JSON.parse(nativeDoor().config.sessionClass({}));
 import { lockHolders, resolveLockRoot } from '../../src/holder-lock/index.mjs';
 import { writeAccountsFile } from '../helpers/config-fixture.mjs';
 
@@ -65,23 +62,11 @@ function runnerConfig() {
   };
 }
 
-test('a confined session is refused the lease by name instead of reading as an unmanaged provider', (t) => {
-  const previous = process.env.FGOS_CONFINED;
-  process.env.FGOS_CONFINED = '1';
-  try {
-    // The lease reads the process's own class from the door, and the OS fact outranks the marker: this wiring proof
-    // can only put the process in the confined class where the OS gives no fact (not on a plain Linux host).
-    if (readConfigSessionClass() !== 'confined') {
-      t.skip('the OS fact decides this process\'s class, so the marker cannot make it confined');
-      return;
-    }
-    assert.throws(
-      () => acquireNamedAccountLease({ accountId: 'a', runnerConfig: {}, provider: 'openai-codex', runId: 'run_confined_01', runtimeDir: mkTempDir() }),
-      (err) => err.code === 'config-accounts-unavailable-confined',
-    );
-  } finally {
-    if (previous === undefined) delete process.env.FGOS_CONFINED; else process.env.FGOS_CONFINED = previous;
-  }
+test('a confined session is refused the lease by name instead of reading as an unmanaged provider', () => {
+  assert.throws(
+    () => acquireNamedAccountLease({ accountId: 'a', runnerConfig: {}, provider: 'openai-codex', runId: 'run_confined_01', runtimeDir: mkTempDir(), sessionClass: 'confined' }),
+    (err) => err.code === 'config-accounts-unavailable-confined',
+  );
 });
 
 test('lease acquire/release uses runId and does not reclaim by elapsed time alone', () => {

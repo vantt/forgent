@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "4d45d4948c188d9d1e9a902181dd721a7c4816571f94e97b6c603ce888e261ee",
+  "payloadDigest": "5797dfce2ff79b7b7efbb076e1f0fd2f5c13c9ca2b957505546e08d7ab49c5b7",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1604,7 +1604,7 @@
     "src/runner/dispatch/confinement/workspace-paths.mjs": "f3c30359bcf3d327a3d538de6b4f7ae0dcf460980a55ab679cbb9b9b098a29db",
     "src/runner/dispatch/llm-accounts.mjs": "cdece5d6e5a9301ddf2437c3e6bc54815a01e59855af2d4fa5d17d0cd0cd6392",
     "src/runner/dispatch/provider-adapter.mjs": "152397dc861d56dd0ed40d35d569401236979dd37eb989602a1dd472e57c3290",
-    "src/runner/dispatch/provider-capacity.mjs": "0d350bf4088697b1cc3910de790e19f1aa2bc2d7a9aaa5df1fa0e4979f17d19f",
+    "src/runner/dispatch/provider-capacity.mjs": "c60dc83f2c64cc2779a33dc168ffb2ad69774e0956f95d8ec82ece9b0110f315",
     "src/runner/dispatch/provider-credential-probe.mjs": "e8df7e4b480aca672a4b416a924004350460cb6341605cfd0a4b71a71cd7a60a",
     "src/runner/dispatch/provider-credential-renewal.mjs": "11d11876d4cabdff97d55ae81d723d86f89beb71dc4ddbbdc6d206c2e43320fe",
     "src/runner/dispatch/run-timeout.mjs": "9d0bb5adca999cf689b8a0c6dce0cfc28f122de1393785fcb620f6f669086d40",
