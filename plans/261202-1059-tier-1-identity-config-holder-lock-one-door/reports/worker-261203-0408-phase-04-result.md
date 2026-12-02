@@ -69,3 +69,10 @@ Results: `cargo fmt --all -- --check` ok; `cargo check -p fgos-execution-engine 
 - `test/holder-lock/hot-lock-contract.test.mjs`: added the assert that an unknown code (`validation`) falls back to `precondition`.
 - `src/holder-lock/hot-guard.mjs`: the category getter doc now says it is read from the crate when asked; the class doc points at `packages/holder-lock/contracts/hot-lock.v1.json` and the crate instead of hard-coding the rule.
 - Verify: `node scripts/run-tests.mjs test/holder-lock/hot-lock-contract.test.mjs test/state/hot-lock-guard.test.mjs`: 9 pass, 0 fail. The runner addon had the new functions (the category test passed through the door).
+
+## Fix round 4
+
+- holderLock bumped 3 -> 4 in lib.rs versions(), door.mjs abiClauses (x >= 4) and doc comment; no other namespace changed.
+- native-load test expects holderLock: 4.
+- Census regenerated with the scan script (0 undeclared sites); spawnWithLocks entry gone; diff moves only payloadDigest, hashes of changed files and shifted line numbers in src/holder-lock/index.mjs.
+- Results: cargo test --locked -p fgos-node-addon ok (11+3 passed); cargo fmt check clean; node tests (native-load, git-mutation-census, hot-lock-contract, hot-lock-guard, architecture): 128 tests, 127 pass, 0 fail, 1 skipped; rg spawnWithLocks src test docs packages apps prints nothing.
