@@ -14,7 +14,8 @@
 // formula (`fgos_holder_lock::state_root`): `FGOS_STATE_ROOT`,
 // `FGOS_STATE_HOME` (a blank value counts as unset), then
 // `XDG_STATE_HOME/fgos`, `HOME/.local/state/fgos`,
-// `USERPROFILE/.local/state/fgos`, then the relative `.local/state/fgos`. A
+// `USERPROFILE/.local/state/fgos` (a blank `HOME` or `USERPROFILE` counts as
+// unset, like the others), then the relative `.local/state/fgos`. A
 // root that is not absolute is refused: it would resolve inside the project,
 // which can ship its own `releases/`. A resolved release inside the project
 // (including via symlink) is likewise refused.
@@ -86,8 +87,8 @@ export function stateRootFromEnv(env = process.env) {
   if (nonBlank('FGOS_STATE_ROOT')) return nonBlank('FGOS_STATE_ROOT');
   if (nonBlank('FGOS_STATE_HOME')) return nonBlank('FGOS_STATE_HOME');
   if (nonBlank('XDG_STATE_HOME')) return path.join(nonBlank('XDG_STATE_HOME'), 'fgos');
-  if (typeof env.HOME === 'string') return path.join(env.HOME, '.local', 'state', 'fgos');
-  if (typeof env.USERPROFILE === 'string') return path.join(env.USERPROFILE, '.local', 'state', 'fgos');
+  if (nonBlank('HOME')) return path.join(nonBlank('HOME'), '.local', 'state', 'fgos');
+  if (nonBlank('USERPROFILE')) return path.join(nonBlank('USERPROFILE'), '.local', 'state', 'fgos');
   return path.join('.local', 'state', 'fgos');
 }
 

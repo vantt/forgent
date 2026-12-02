@@ -60,5 +60,5 @@ fn every_state_root_vector_resolves_as_the_contract_says() {
         }
         ran += 1;
     }
-    assert!(ran >= 17, "only {ran} vectors ran");
+    assert!(ran >= 20, "only {ran} vectors ran");
 }
