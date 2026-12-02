@@ -55,3 +55,9 @@ Results:
 - `cargo check ... --target x86_64-pc-windows-msvc`: Finished; two unused-import warnings in the status.rs test module (`Observed`, `ProcId`), not touched here.
 - `cargo fmt --all -- --check`: ok.
 - Node: 71 pass, 1 fail: `test/holder-lock/windows-facade.test.mjs` "stale work-directory sweep..." (sweepStaleWorkDirs returns 0, expected 1). That code is in src/holder-lock/hold-transport.mjs, untouched this round; probably the liveness probe in this sandbox, not diagnosed. The host-bin-path vector test passes.
+
+## Census
+
+Regenerated packages/git/contracts/mutation-census.v1.json with `node scripts/git-one-door-scan.mjs --write-census` (0 undeclared sites). Diff moved only payloadDigest and the hashes of files this branch changed (machine.rs, port.rs, route.rs, state_root.rs, status.rs, borrow_io.rs, state_root_vectors.rs, host-bin-path.mjs).
+
+Tests: run-tests (git-mutation-census, host-bin-path, architecture) 114 pass / 0 fail; cargo test -p fgos-holder-lock state_root_vectors + borrow_io: all ok (1, 27, 1 passed).
