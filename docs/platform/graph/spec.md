@@ -8,7 +8,6 @@ Design status: Settled by the owner in the discussion of plans/261119-0030-resou
 Implementation: Landed. The crate packages/graph/rust (fgos-graph, `analyze_str`) is filled; the addon binding is packages/git/node-addon/src/graph.rs (`graph.analyze`, JSON text in and out); the Work side calls it through src/state/graph-adapter.mjs
 Canonical: Yes for the scope below, from the day the plan lands
 Owner: Graph component (proposed)
-Source (planned): packages/graph/rust (crate fgos-graph)
 Contracts: packages/graph/contracts/graph.v1.json
 Provenance: plans/261119-0030-resource-referee-graph-write-scope-stack/plan.md, reports/facts.md and plans/reports/research-261118-1704-pkm-graph-algorithms-for-shared-overlap-core.md at base 40949614f077844005a986ca1f0f75c0c5e8f508 (2026-11-19)
 Writer type: Agent draft writer
