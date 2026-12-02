@@ -1,5 +1,7 @@
 # Phase 10: Decision kinds retired, four owners
 
+Parked: the commit hook and the land regenerate step check rule units with the activated host, whose model parser refuses the new component field `decisions` (unknown field), so the worker diff (reports/p10-uncommitted.patch, report reports/phase-10-worker-report.md) cannot commit until a release that accepts the field is active. Proposed path: land a parser-only change first, the supervisor activates a release from main, then rerun this phase from the patch; lifts: supervisor
+
 The model stops carrying decision kinds. Each live component row is its own decision scope, and
 its narrative sits in its `spec` unless the row names another place in `decisions` (CAS-D25).
 It keeps the number it had in `261127-1247`. Wave 1; re-read 2026-12-02 against the model 1247 left.
