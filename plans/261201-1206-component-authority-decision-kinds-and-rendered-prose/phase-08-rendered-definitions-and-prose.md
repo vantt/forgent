@@ -3,11 +3,12 @@
 The layering definitions are rendered from the model, and the prose that used the old words is
 corrected (CAS-D8, CAS-D26 (2)(4), design principle 7; hand-off acceptance (6), (7), (18)).
 
-Capability: `code:implement`.
+Capability: `code:implement`. Wave 2, after phase 10.
 
 ## Inputs
 
-- `packages/component-authority/rust/src/render.rs` (`view_definitions`, markers).
+- `packages/component-authority/rust/src/render.rs` (`view_definitions` about 566, the two
+  `architecture-map-*` views about 605-610, markers), as phase 10 left it.
 - `docs/platform/architecture-map.md` §3, `docs/platform/component-boundary.md` §4,
   `docs/platform/vision.md` §6 Known gaps.
 - DISCUSSION §4 CAS-D1, D8, D13, D15 (1), D26.
@@ -15,7 +16,7 @@ Capability: `code:implement`.
 
 ## Files this phase may write
 
-Its footprint row in plan.md.
+Its footprint row in plan.md, and its report under the plan's `reports/`.
 
 ## Steps
 
@@ -41,7 +42,7 @@ Its footprint row in plan.md.
 
 ## Verify
 
-`cargo test -p component-authority`, `npm run fgos:dev -- authority render --check`,
+`cargo test -p fgos-component-authority`, `npm run fgos:dev -- authority render --check`,
 `rg -n "\btier [0-9]|\blayer\b" docs/platform/component-boundary.md docs/platform/architecture-map.md`
 shows no bare "layer" outside history quotes. Pass: green, no drift.
 

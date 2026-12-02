@@ -2,32 +2,31 @@
 
 The model stops carrying decision kinds. Each live component row is its own decision scope, and
 its narrative sits in its `spec` unless the row names another place in `decisions` (CAS-D25).
-This phase runs between phases 2 and 3; it is numbered 10 so the earlier phase numbers stay
-stable.
+It keeps the number it had in `261127-1247`. Wave 1; re-read 2026-12-02 against the model 1247 left.
 
 Capability: `code:implement`.
 
 ## Inputs
 
 - DISCUSSION §4 CAS-D25, §3 row 26.
-- `packages/component-authority/model/decision-kinds.yaml` (9 rows) and `components.yaml` after
-  phase 2.
+- `packages/component-authority/model/decision-kinds.yaml` (9 rows) and `components.yaml` as
+  `261127-1247` left it (closing report `plans/261127-1247-component-authority-layerings/reports/closing.md`).
 - `packages/component-authority/rust/src/{model,declare,locate,render,lib}.rs` (the
-  `DecisionKind` type, `decision_kinds` rows in `locate.rs:155`, `governance_holder_body` in
-  `render.rs:283`), `rust/tests/model_checks.rs`, `contracts/model.v1.json`.
-- `apps/fgos/src/wiring/authority.rs` (`--kind decision-kind`, around lines 73, 211, 532),
+  `DecisionKind` type, `decision_kinds` rows in `locate.rs:179`, `governance_holder_body` in
+  `render.rs:348`), `rust/tests/model_checks.rs`, `contracts/model.v1.json`.
+- `apps/fgos/src/wiring/authority.rs` (`--kind decision-kind`, around lines 211-213 and 532),
   `apps/fgos/tests/authority.rs`.
-- `src/report/decision-index.mjs:25-60` (`narrativeHolderResolver`),
+- `src/report/decision-index.mjs:30-60` (`narrativeHolderResolver`),
   `test/report/decision-index.test.mjs`.
-- `scripts/plan-contract-check.mjs:345-352` (`DECLARE_KINDS`, `decisionKinds` ids),
+- `scripts/plan-contract-check.mjs:364-371` (`DECLARE_KINDS`, `decisionKinds` ids),
   `test/scripts/plan-contract-check.test.mjs`.
 - Prose that names decision kinds: `core/instructions/design-principles.md` (principle 7),
-  `core/instructions/ready-plan-runs-unattended.md`, `core/skills/_shared/plan-contract.md:71,176`,
+  `core/instructions/ready-plan-runs-unattended.md`, `core/skills/_shared/plan-contract.md` (§3 kinds list and §5, about line 183),
   `core/skills/fgos-shaping/SKILL.md`, `domains/coding/skills/fgos-coding-implement/SKILL.md`.
 
 ## Files this phase may write
 
-Its footprint row in plan.md.
+Its footprint row in plan.md, and its report under the plan's `reports/`.
 
 ## Steps
 
@@ -61,14 +60,14 @@ Its footprint row in plan.md.
    source of truth.** Each component does one job, and no second component does a similar
    job." followed by its existing second and third sentences; the other four files drop
    "decision kind" (plan-contract §3 kinds list, the beyond-the-rule list "a new component or a
-   change to a locked law"). Run `npm run build:skills` to regenerate `AGENTS.md`,
-   `.fgos/instructions/effective/rules.json`, `.agents/skills/` and `plugins/fgOS/skills/`. If it
-   touches a path outside this phase's footprint, the lead widens before landing.
+   change to a locked law"). Run `npm run build:skills` locally to check the projections build; the land regenerates and
+   commits them itself (`land.regenerate` in `.fgos/config.yaml`), so they are not in this
+   phase's footprint.
 7. Render with the worktree code (`npm run fgos:dev -- authority render`), then `--check`.
 
 ## Verify
 
-`cargo test -p component-authority`, `cargo test -p fgos --test authority`,
+`cargo test -p fgos-component-authority`, `cargo test -p fgos --test authority`,
 `node --test test/report/decision-index.test.mjs test/scripts/plan-contract-check.test.mjs test/architecture.test.mjs`,
 `npm run fgos:dev -- authority render --check`, and
 `rg -n -i "decision.?kind" packages/component-authority/rust/src scripts/plan-contract-check.mjs src/report/decision-index.mjs core/instructions core/skills/_shared/plan-contract.md`
