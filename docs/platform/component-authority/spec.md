@@ -64,7 +64,7 @@ Each job has one owner. No second component, and no document, does the same job.
 | Decision history: why, when, and which decision replaced which | D-ADR records | An ADR's scope is the id of the component that holds the topic. The narrative lives in the "Lịch sử quyết định" section of the row's `spec`, or in the place the row names in its `decisions` field. An old scope id resolves through `aliases`. |
 | Documentation: `architecture-map.md`, `component-boundary.md`, `system-overview`, the governance tables | Renders and reading paths | Generated from the model, with no hand-written authority. |
 
-Components are the decision scopes: the holder table of `governance.md` and the scope column of the decision index are read from component rows, and a component row carries the field `decisions` (section 2.2). An old decision kind id resolves through the `aliases` of the component that took it over (CAS-D25).
+Components are the decision scopes: the holder table of `governance.md` and the scope column of the decision index are read from component rows, and a component row carries the field `decisions` (section 2.2). An old decision kind id resolves through the `aliases` of the component that took it over; decision kinds were retired into component rows, so each component is its own decision scope.
 
 ## 2. Data model
 
@@ -306,7 +306,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 
 ## 7. Lịch sử quyết định
 
-### Decision kind được gộp vào hàng component (CAS-D25)
+### Decision kind được gộp vào hàng component
 
 - **Ngày**: 2026-12-02
 - **Nội dung**: decision kind bị retire: `decision-kinds.yaml`, `declare --kind decision-kind` và cờ `--plan`/`--move` đã bị xoá; mỗi hàng component là một decision scope, narrative nằm ở trường `decisions` (mặc định là spec), id kind cũ phân giải qua `aliases` của component.
