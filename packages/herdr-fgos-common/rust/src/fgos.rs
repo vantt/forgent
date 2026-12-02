@@ -377,7 +377,7 @@ fn is_confined(path: &Path, root: &Path) -> bool {
 /// verbs.
 fn resolve_fgos(root: &Path) -> Result<PathBuf, io::Error> {
     let tier_zero = fgos_host_runtime::activation::workspace_shim_path(root);
-    let install_root = root.join(".fgos").join("installation");
+    let install_root = fgos_host_runtime::activation::installation_root(root);
     if is_executable(&tier_zero) && is_confined(&tier_zero, &install_root) {
         return Ok(tier_zero);
     }
@@ -992,7 +992,7 @@ mod tests {
             line!()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let bin_dir = root.join(".fgos").join("installation").join("bin");
+        let bin_dir = fgos_host_runtime::activation::installation_root(&root).join("bin");
         std::fs::create_dir_all(&bin_dir).expect("create_dir_all");
         let shim = bin_dir.join("fgos");
         std::fs::write(&shim, "#!/bin/sh\nexit 0\n").expect("write shim");
@@ -1020,7 +1020,7 @@ mod tests {
     #[test]
     fn fgos_command_runs_the_shim_with_dir_and_project_cwd() {
         let root = temp_root("shim");
-        let bin_dir = root.join(".fgos").join("installation").join("bin");
+        let bin_dir = fgos_host_runtime::activation::installation_root(&root).join("bin");
         std::fs::create_dir_all(&bin_dir).expect("create_dir_all");
         let shim = bin_dir.join("fgos");
         std::fs::write(&shim, "#!/bin/sh\nexit 0\n").expect("write shim");
@@ -1062,7 +1062,7 @@ mod tests {
     fn fgos_command_refuses_a_shim_that_is_not_executable() {
         use std::os::unix::fs::PermissionsExt;
         let root = temp_root("noexec");
-        let bin_dir = root.join(".fgos").join("installation").join("bin");
+        let bin_dir = fgos_host_runtime::activation::installation_root(&root).join("bin");
         std::fs::create_dir_all(&bin_dir).expect("create_dir_all");
         let shim = bin_dir.join("fgos");
         std::fs::write(&shim, "#!/bin/sh\nexit 0\n").expect("write shim");
@@ -1080,7 +1080,7 @@ mod tests {
     fn fgos_command_refuses_a_shim_symlinked_outside_the_install_root() {
         use std::os::unix::fs::PermissionsExt;
         let root = temp_root("escape");
-        let bin_dir = root.join(".fgos").join("installation").join("bin");
+        let bin_dir = fgos_host_runtime::activation::installation_root(&root).join("bin");
         std::fs::create_dir_all(&bin_dir).expect("create_dir_all");
         let outside_dir = temp_root("escape-outside");
         std::fs::create_dir_all(&outside_dir).expect("create_dir_all outside");

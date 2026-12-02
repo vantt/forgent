@@ -89,6 +89,11 @@ pub enum ConventionError {
     InvalidType,
     #[error("invalid-slug: --slug is empty after normalization (it needs at least one letter or digit)")]
     InvalidSlug,
+    #[error("missing-id: a {kind} slug needs its id; pass the id as --type (for example {example}) or start the slug with it (for example {example}-my-topic)")]
+    MissingId {
+        kind: &'static str,
+        example: &'static str,
+    },
     #[error("invalid-at: expected an RFC3339 timestamp with an offset")]
     InvalidAt,
     #[error("invalid-plan-dir: expected YYMMDD-HHMM-slug")]
@@ -204,7 +209,14 @@ fn parse_id_and_slug<'a>(
             return Ok((&input.slug[..13], &input.slug[14..]));
         }
     }
-    Err(ConventionError::InvalidSlug)
+    if normalize_slug(input.slug).is_none() {
+        return Err(ConventionError::InvalidSlug);
+    }
+    let (kind, example) = match kind {
+        "discussion" => ("discussion", "ds-xxxxxxxxxx"),
+        _ => ("backlog", "p-xxxxxxxxxx"),
+    };
+    Err(ConventionError::MissingId { kind, example })
 }
 
 pub fn convention_path(

@@ -14,3 +14,16 @@
 ## Verify
 - `cargo test -p herdr-fgos-common -p fgos-convention -p fgos-distribution -p fgos-host-runtime`: all pass, 0 failed.
 - `cargo metadata --locked`: passes.
+
+## Fix round
+
+Changed:
+- `packages/host-runtime/rust/src/activation.rs`: new `installation_root(project_root)`; `activation_record_path` and `workspace_shim_path` build on it.
+- `packages/herdr-fgos-common/rust/src/fgos.rs`: `resolve_fgos` and the four tests call `fgos_host_runtime::activation::installation_root`; no `"installation"` literal remains.
+- `packages/convention/rust/src/operations.rs`: `parse_id_and_slug` keeps `invalid-slug` (names `--slug`) for a slug that is empty after normalization; a non-empty slug without an id now returns new `missing-id`, which names passing the id as `--type` (ds-xxxxxxxxxx / p-xxxxxxxxxx) or starting the slug with it.
+- `convention.golden.v1.json`: added "discussion with an empty slug names --slug" and "discussion slug without an id names the missing id". A discussion-with-id path case already existed (`discussion path`, `ds-4f2a7qzb3x-x` -> `plans/discussions/...`). `golden.rs` needed no change.
+
+Commands:
+- `rg '"installation"' packages/herdr-fgos-common`: no matches.
+- `cargo test -p herdr-fgos-common -p fgos-convention -p fgos-distribution -p fgos-host-runtime`: every `test result` line ok, 0 failed.
+- `cargo metadata --locked --no-deps`: succeeded.
