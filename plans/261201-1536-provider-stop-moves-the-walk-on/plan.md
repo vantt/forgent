@@ -47,6 +47,8 @@ footprint:
   - docs/platform/agent-confinement/spec.md
   - changelog.d/261201-1536-provider-stop-moves-the-walk-on.md
   - packages/execution/contracts/credentials/expiry.v1.json
+  - packages/seat-binding/rust/src/rank.rs
+  - packages/execution/rust/tests/golden_bind.rs
 lead: head:lead-forgent-261201-1536-provid-2b20f
 host: fg-server2-jdp2bv
 ---
@@ -162,7 +164,7 @@ signal of the second through item 4. Decided here and reported, not asked (produ
 |---|---|---|---|---|---|
 | 1 | [A provider stop is read on an exit-0 run](phase-01-provider-stop-read-on-exit-zero.md) | - | packages/run-supervisor/rust/src/supervise.rs, packages/run-supervisor/rust/tests/supervise_lifecycle.rs, packages/agent-protocol/rust/src/direct/mod.rs, packages/agent-protocol/rust/tests/direct_vectors.rs, packages/agent-protocol/contracts/fixtures/direct/pi/vectors.json | 1 | ready |
 | 2 | [A provider stop commits nothing and moves the walk on](phase-02-provider-stop-commits-nothing.md) | - | packages/execution/engine/src/steps/settle_attempt.rs, packages/execution/engine/src/settlement/evidence.rs, packages/execution/engine/src/settlement/pipeline.rs, packages/execution/engine/tests/settlement.rs, packages/execution/engine/tests/unit_run.rs | 1 | ready |
-| 3 | [explain binds like the live walk](phase-03-explain-binds-like-the-live-walk.md) | - | packages/execution/rust/src/explain.rs, packages/execution/rust/src/accounts.rs, packages/execution/engine/src/planning/bind_facade.rs, packages/execution/engine/tests/planning.rs, apps/fgos/src/wiring/dispatch_decide.rs, apps/fgos/src/wiring/unit_run_host/accounts.rs, apps/fgos/tests/cli_tests.rs | 1 | ready |
+| 3 | [explain binds like the live walk](phase-03-explain-binds-like-the-live-walk.md) | - | packages/execution/rust/src/explain.rs, packages/execution/rust/src/accounts.rs, packages/execution/engine/src/planning/bind_facade.rs, packages/execution/engine/tests/planning.rs, apps/fgos/src/wiring/dispatch_decide.rs, apps/fgos/src/wiring/unit_run_host/accounts.rs, apps/fgos/tests/cli_tests.rs, `packages/seat-binding/rust/src/rank.rs`, `packages/execution/rust/tests/golden_bind.rs` | 1 | ready |
 | 4 | [Refresh-ahead leaves an API-key login alone](phase-04-refresh-ahead-api-key-login.md) | - | packages/execution/engine/src/credentials/layout.rs, packages/execution/engine/src/credentials/renew.rs, packages/execution/engine/src/assignment_runner/lease.rs, packages/execution/engine/tests/credentials.rs, packages/execution/engine/src/transport/provider_adapter.rs, packages/execution/engine/tests/transport.rs, src/runner/dispatch/provider-credential-renewal.mjs, test/runner/provider-credential-renewal.test.mjs, `packages/execution/contracts/credentials/expiry.v1.json` | 1 | ready |
 | 5 | [Specs, changelog and the full gate](phase-05-specs-changelog-and-gate.md) | 1, 2, 3, 4 | docs/platform/agent-protocol/spec.md, docs/platform/runner/spec.md, docs/platform/runner/contracts/unit-run-result.md, docs/platform/agent-confinement/spec.md, changelog.d/261201-1536-provider-stop-moves-the-walk-on.md, plans/261201-1536-provider-stop-moves-the-walk-on/reports/** | 2 | ready |
 
