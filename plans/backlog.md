@@ -704,4 +704,5 @@
 | [p-fzuhplcgan](backlog/p-fzuhplcgan-split-the-config-facade-and-the-config-crate-root-so-config-ranks-without-exceptions.md) | Split the config facade and the config crate root so config ranks without exceptions | proposed | P3 | config | - |
 | [p-mlfz6seyx3](backlog/p-mlfz6seyx3-split-the-holder-lock-hot-guard-into-its-rule-and-its-file-adapter.md) | Split the holder-lock hot guard into its rule and its file adapter | proposed | P3 | holder-lock | - |
 | [p-mt5ckaxxjk](backlog/p-mt5ckaxxjk-event-store-config-consumers-and-seal-coalescing-move-file-i-o-to-an-adapter.md) | Event-store config, consumers and seal coalescing: move file I/O to an adapter | proposed | P3 | event-store | - |
+| [p-ppwz4ticiu](backlog/p-ppwz4ticiu-native-door-separate-the-addon-loading-from-the-port-callers-rely-on.md) | Native door: separate the addon loading from the port callers rely on | proposed | P3 | process | - |
 | [p-siokth5z3p](backlog/p-siokth5z3p-move-the-git-node-addon-out-of-the-git-package-to-the-tier-it-serves.md) | Move the git node-addon out of the git package to the tier it serves | proposed | P3 | git | - |
