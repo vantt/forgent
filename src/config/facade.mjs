@@ -3,10 +3,8 @@
 // comes from the fgos-config crate (project over global over standard, the accounts layer when unconfined, `command`
 // values from the main checkout), never from a JavaScript merge, a cache or a validator in this module. A process
 // that cannot load the addon fails every call with the door's own named error; there is no JavaScript fallback.
-import fs from 'node:fs';
 import path from 'node:path';
 import { fromDoorJson, nativeDoor } from '../native/door.mjs';
-import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 
 /** The variable a confined launch sets to `1` in every worker; the crate's `CONFINED_MARKER` and the launch driver name the same one. */
 export const CONFINED_MARKER_ENV = 'FGOS_CONFINED';
@@ -91,20 +89,14 @@ export const projectConfigPresent = (projectRoot, options = {}) => readConfig({ 
 
 /**
  * The raw project config file of `dir`, unvalidated: `{ path, format: 'yaml'|'json', text }`, or `null` when `.fgos` holds
- * none or the file cannot be read. A YAML file wins over a legacy JSON one. This is the one read that goes around the
- * validating door, for the conversion of keys the door refuses on purpose; everything else asks the door.
+ * no source (a migration tombstone alone is none). The crate chooses the source: both files present, a symlink or an
+ * oversized file throws a ConfigDoorError. This is the one read that goes around the validating door, for the conversion
+ * of keys the door refuses on purpose; everything else asks the door. A root that is not a directory, an unreadable `.fgos`
+ * or a non-UTF-8 file now throws the crate's refusal instead of returning null or lossy text. It needs no HOME.
  */
 export function readProjectConfigSource(dir) {
-  const fgosDir = fgosDirFromRoot(dir);
-  try {
-    const entries = fs.readdirSync(fgosDir);
-    const file = ['config.yaml', 'config.json'].find((name) => entries.includes(name));
-    if (!file) return null;
-    const filePath = path.join(fgosDir, file);
-    return { path: filePath, format: file.endsWith('.json') ? 'json' : 'yaml', text: fs.readFileSync(filePath, 'utf8') };
-  } catch {
-    return null;
-  }
+  const source = door('source', { projectRoot: path.resolve(dir) });
+  return source === null ? null : { path: source.path, format: source.format, text: source.text };
 }
 
 /** The bundled standard's value at a dotted path (`runner.modelPolicies.claude.advanced`), reading no file: `{ present, value }`. */

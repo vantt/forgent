@@ -13,12 +13,14 @@ use std::sync::{Mutex, PoisonError};
 use fgos_config::cache::{machine_cached, snapshot_cached, SnapshotCache};
 use fgos_config::detect::{Detectors, NoDetectors, PathDetectors};
 use fgos_config::event_store::{EventStoreConfig, Invalid, ReadError};
+use fgos_config::files::{select_source, FileError, Source, JSON_NAME, YAML_NAME};
 use fgos_config::machine::{self, accounts};
 use fgos_config::snapshot::{AccountsState, Context, SessionClass, Snapshot};
 use fgos_config::snapshot::{SnapshotError, SnapshotRequest};
 use fgos_config::ConfigRefusal;
 use fgos_git::GitDriver;
 use fgos_yaml_doc::path::{format_path, parse_path};
+use fgos_yaml_doc::Profile;
 use napi::Result;
 use napi_derive::napi;
 use serde::Deserialize;
@@ -277,6 +279,38 @@ pub fn snapshot_entry(args: Value) -> Result<String> {
         let ctx = context(&detectors)?;
         let roots = a.roots(true)?;
         cached(&roots, a.project_root.is_none(), &ctx, &a)
+    })
+}
+
+/// The raw project config file, unvalidated: `{ path, format: "yaml"|"json", text }`, or `null` when `.fgos` holds no
+/// source (a migration tombstone alone is none). The crate chooses the source, so both files present is
+/// `config-legacy-shadowed` and a symlink is refused. `{ projectRoot }`.
+#[napi(namespace = "config", js_name = "source")]
+pub fn source_entry(args: Value) -> Result<String> {
+    entry(args, |a| {
+        let named = absolute(
+            a.project_root
+                .as_deref()
+                .ok_or_else(|| invalid("projectRoot"))?,
+            "projectRoot",
+        )?;
+        let root = match std::fs::canonicalize(&named) {
+            Ok(root) => root,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Value::Null),
+            Err(_) => return Err(invalid("projectRoot")),
+        };
+        let max = Profile::StrictConfig.limits().input_bytes;
+        let dir = Path::new(".fgos");
+        let chosen = select_source(&root, dir, max)
+            .map_err(|e: FileError| Failure::from(SnapshotError::from(e)))?;
+        let (name, format, file) = match chosen {
+            Source::Absent => return Ok(Value::Null),
+            Source::Yaml(file) => (YAML_NAME, "yaml", file),
+            Source::LegacyJson(file) => (JSON_NAME, "json", file),
+        };
+        let text =
+            String::from_utf8(file.bytes).map_err(|_| failure("config-io", "InvalidData"))?;
+        Ok(json!({ "path": named.join(dir).join(name), "format": format, "text": text }))
     })
 }
 

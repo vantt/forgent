@@ -160,7 +160,7 @@ test('a platform that cannot read config files refuses by name and warns once th
   }
 });
 
-test('the raw project config source is the YAML file over a legacy JSON one, text unvalidated, or null', () => {
+test('the raw project config source is the one file present, text unvalidated, or null; both files refuse as legacy-shadowed', () => {
   const dir = fixture();
   assert.equal(readProjectConfigSource(dir.project), null);
   assert.equal(readProjectConfigSource(path.join(dir.root, 'missing')), null);
@@ -169,5 +169,7 @@ test('the raw project config source is the YAML file over a legacy JSON one, tex
   assert.deepEqual(readProjectConfigSource(dir.project), { path: json, format: 'json', text: '{"runner":{"patterns":{"retired":1}}}' });
   const yaml = path.join(dir.project, '.fgos/config.yaml');
   lay(yaml, 'runner:\n  patterns:\n    retired: 1\n');
+  assert.throws(() => readProjectConfigSource(dir.project), (err) => err instanceof ConfigDoorError && err.code === 'config-legacy-shadowed');
+  fs.rmSync(json);
   assert.deepEqual(readProjectConfigSource(dir.project), { path: yaml, format: 'yaml', text: 'runner:\n  patterns:\n    retired: 1\n' });
 });

@@ -2,23 +2,7 @@
 //! place that decides whether a mistyped verb or flag is close enough to a
 //! known name to be offered back.
 
-/// Edit distance, for did-you-mean only (names are a few characters long).
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut diagonal = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let above = row[j + 1];
-            row[j + 1] = (diagonal + usize::from(ca != *cb))
-                .min(row[j] + 1)
-                .min(above + 1);
-            diagonal = above;
-        }
-    }
-    row[b.len()]
-}
+use fgos_host_runtime::cli_args::edit_distance;
 
 /// The candidate closest to `input` (leading dashes ignored on both), when it
 /// is close enough to be a typo. Ties go to the first candidate, so callers
@@ -28,7 +12,7 @@ pub fn suggest<'a>(input: &str, candidates: impl Iterator<Item = &'a str>) -> Op
     candidates
         .map(|candidate| {
             (
-                distance(input, candidate.trim_start_matches('-')),
+                edit_distance(input, candidate.trim_start_matches('-')),
                 candidate,
             )
         })
