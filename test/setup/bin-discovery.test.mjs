@@ -164,18 +164,33 @@ function stageActivation(dir, activation) {
   fs.writeFileSync(path.join(installDir, 'activation.json'), JSON.stringify(activation));
 }
 
-test('resolveWorkspaceInstallationBin resolves the release binary a ready activation names', () => {
+// The activation names a release by artifactDigest; the release lives in the machine store pinned by
+// FGOS_STATE_ROOT, never inside the project.
+const DIGEST = `sha256:${'a'.repeat(64)}`;
+function pinStore(t) {
+  const store = mkTempDir('bin-discovery-store-');
+  const saved = process.env.FGOS_STATE_ROOT;
+  process.env.FGOS_STATE_ROOT = store;
+  t.after(() => {
+    if (saved === undefined) delete process.env.FGOS_STATE_ROOT;
+    else process.env.FGOS_STATE_ROOT = saved;
+  });
+  return path.join(store, 'releases', DIGEST);
+}
+
+test('resolveWorkspaceInstallationBin resolves the release binary a ready activation names', (t) => {
   const dir = mkTempDir('bin-discovery-tier0-rel-');
-  const releaseDir = mkTempDir('bin-discovery-release-');
+  const releaseDir = pinStore(t);
   const binPath = path.join(releaseDir, 'bin', 'fgos');
   writeStub(binPath);
-  stageActivation(dir, { schemaVersion: 1, status: 'ready', releasePath: releaseDir });
+  stageActivation(dir, { schemaVersion: 1, status: 'ready', artifactDigest: DIGEST });
 
   assert.equal(resolveWorkspaceInstallationBin(dir), binPath);
 });
 
-test('resolveWorkspaceInstallationBin returns null without a ready activation that names a release', () => {
+test('resolveWorkspaceInstallationBin returns null without a ready activation that names a release', (t) => {
   const dir = mkTempDir('bin-discovery-tier0-absent-');
+  const releaseDir = pinStore(t);
   assert.equal(resolveWorkspaceInstallationBin(dir), null);
 
   const installDir = path.join(dir, '.fgos', 'installation');
@@ -183,14 +198,13 @@ test('resolveWorkspaceInstallationBin returns null without a ready activation th
   fs.writeFileSync(path.join(installDir, 'activation.json'), '{ "invalid" json');
   assert.equal(resolveWorkspaceInstallationBin(dir), null);
 
-  const releaseDir = mkTempDir('bin-discovery-release-');
   writeStub(path.join(releaseDir, 'bin', 'fgos'));
-  stageActivation(dir, { status: 'staging', releasePath: releaseDir });
+  stageActivation(dir, { status: 'staging', artifactDigest: DIGEST });
   assert.equal(resolveWorkspaceInstallationBin(dir), null, 'not ready');
 
   writeStub(path.join(installDir, 'bin', 'fgos'));
   stageActivation(dir, { status: 'ready' });
-  assert.equal(resolveWorkspaceInstallationBin(dir), null, 'no releasePath');
+  assert.equal(resolveWorkspaceInstallationBin(dir), null, 'no artifactDigest');
 });
 
 // Regression: a non-executable entry was selected as tier 0 instead of
@@ -201,10 +215,10 @@ test('resolveWorkspaceInstallationBin returns null when the release binary is no
     return;
   }
   const dir = mkTempDir('bin-discovery-tier0-noexec-');
-  const releaseDir = mkTempDir('bin-discovery-release-');
+  const releaseDir = pinStore(t);
   fs.mkdirSync(path.join(releaseDir, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(releaseDir, 'bin', 'fgos'), '#!/bin/sh\n', { mode: 0o644 });
-  stageActivation(dir, { status: 'ready', releasePath: releaseDir });
+  stageActivation(dir, { status: 'ready', artifactDigest: DIGEST });
 
   assert.equal(resolveWorkspaceInstallationBin(dir), null);
 });
@@ -212,24 +226,24 @@ test('resolveWorkspaceInstallationBin returns null when the release binary is no
 // Regression: a release binary that is itself a symlink escaping the
 // release root (real target outside it) was selected as tier 0 instead of
 // falling through.
-test('resolveWorkspaceInstallationBin returns null when the release binary is a symlink escaping the release root', () => {
+test('resolveWorkspaceInstallationBin returns null when the release binary is a symlink escaping the release root', (t) => {
   const dir = mkTempDir('bin-discovery-tier0-symlink-escape-');
-  const releaseDir = mkTempDir('bin-discovery-release-');
+  const releaseDir = pinStore(t);
   fs.mkdirSync(path.join(releaseDir, 'bin'), { recursive: true });
   const outsideTarget = path.join(mkTempDir('bin-discovery-tier0-outside-'), 'sh-stub');
   fs.writeFileSync(outsideTarget, '#!/bin/sh\n', { mode: 0o755 });
   fs.symlinkSync(outsideTarget, path.join(releaseDir, 'bin', 'fgos'));
-  stageActivation(dir, { status: 'ready', releasePath: releaseDir });
+  stageActivation(dir, { status: 'ready', artifactDigest: DIGEST });
 
   assert.equal(resolveWorkspaceInstallationBin(dir), null);
 });
 
-test('resolveFgosBin prefers tier 0 (workspace installation) over tier 1, tier 2, and tier 3', () => {
+test('resolveFgosBin prefers tier 0 (workspace installation) over tier 1, tier 2, and tier 3', (t) => {
   const dir = mkTempDir('bin-discovery-priority-0-');
-  const releaseDir = mkTempDir('bin-discovery-release-');
+  const releaseDir = pinStore(t);
   const tier0Bin = path.join(releaseDir, 'bin', 'fgos');
   writeStub(tier0Bin);
-  stageActivation(dir, { status: 'ready', releasePath: releaseDir });
+  stageActivation(dir, { status: 'ready', artifactDigest: DIGEST });
 
   // Also stage tier 1 and tier 2
   writeStub(path.join(dir, 'bin', 'fgos.mjs'));

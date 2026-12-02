@@ -9,7 +9,8 @@ patterns:
   - \.join\("installation"\)
 allowed:
   - path: src/util/host-bin-path.mjs
-    count: 9
+    count: 11
+    reason: the one Node reader; two of the matches are refusal messages that name activation.json as text
   - path: packages/distribution/rust/src/init.rs
     count: 17
   - path: packages/distribution/rust/src/lib.rs

@@ -623,9 +623,19 @@ test('a stop whose host-side start throws leaves a best-effort incident before r
 
 function releaseFixture(t) {
   const { root, dir } = project(t);
+  // Releases live in an external machine store pinned by FGOS_STATE_ROOT; an activation names one by artifactDigest.
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-rotate-store-'));
+  const savedStateRoot = process.env.FGOS_STATE_ROOT;
+  process.env.FGOS_STATE_ROOT = store;
+  t.after(() => {
+    if (savedStateRoot === undefined) delete process.env.FGOS_STATE_ROOT;
+    else process.env.FGOS_STATE_ROOT = savedStateRoot;
+    fs.rmSync(store, { recursive: true, force: true });
+  });
   const releases = {};
+  const digests = { old: `sha256:${'1'.repeat(64)}`, new: `sha256:${'2'.repeat(64)}` };
   for (const id of ['old', 'new']) {
-    const releasePath = path.join(root, 'releases', id);
+    const releasePath = path.join(store, 'releases', digests[id]);
     fs.mkdirSync(path.join(releasePath, 'payload', 'bin'), { recursive: true });
     fs.mkdirSync(path.join(releasePath, 'payload', 'src', 'session-rotation'), { recursive: true });
     fs.mkdirSync(path.join(releasePath, 'bin'), { recursive: true });
@@ -637,7 +647,7 @@ function releaseFixture(t) {
   }
   const activate = (id) => {
     fs.mkdirSync(path.join(root, '.fgos', 'installation'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', activationId: `act-${id}`, releasePath: releases[id] }));
+    fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', activationId: `act-${id}`, artifactDigest: digests[id] }));
   };
   return { root, dir, releases, activate };
 }

@@ -273,17 +273,23 @@ test('fanout batch: the batch runs its candidates concurrently -- each worker se
 
 test('fanout batch resolves its fgos host for the root it is given, and refuses when that project has none', () => {
   const root = mkTempDir();
-  const release = path.join(root, 'release');
+  const store = mkTempDir();
+  const artifactDigest = `sha256:${'e'.repeat(64)}`;
+  const release = path.join(store, 'releases', artifactDigest);
   fs.mkdirSync(path.join(release, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(release, 'bin', 'fgos'), '#!/bin/sh\n', { mode: 0o755 });
   const original = process.env.FGOS_HOST_BIN;
+  const originalStore = process.env.FGOS_STATE_ROOT;
   try {
     delete process.env.FGOS_HOST_BIN;
+    process.env.FGOS_STATE_ROOT = store;
     assert.throws(() => resolveBinFgos(root), (err) => err.message.includes(`no fgos host for ${root}`));
     fs.mkdirSync(path.join(root, '.fgos', 'installation'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', releasePath: release }));
+    fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', artifactDigest }));
     assert.equal(resolveBinFgos(root), path.join(release, 'bin', 'fgos'));
   } finally {
     if (original !== undefined) process.env.FGOS_HOST_BIN = original;
+    if (originalStore === undefined) delete process.env.FGOS_STATE_ROOT;
+    else process.env.FGOS_STATE_ROOT = originalStore;
   }
 });

@@ -43,14 +43,18 @@ test('resolveHostBin returns the host of the project\'s own active release', {
   skip: process.platform === 'win32',
 }, () => {
   const original = process.env.FGOS_HOST_BIN;
+  const originalStore = process.env.FGOS_STATE_ROOT;
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-host-bin-active-'));
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-host-bin-store-'));
   try {
     delete process.env.FGOS_HOST_BIN;
-    const release = path.join(project, 'release');
+    process.env.FGOS_STATE_ROOT = store;
+    const artifactDigest = `sha256:${'c'.repeat(64)}`;
+    const release = path.join(store, 'releases', artifactDigest);
     fs.mkdirSync(path.join(release, 'bin'), { recursive: true });
     fs.writeFileSync(path.join(release, 'bin', 'fgos'), '#!/bin/sh\n', { mode: 0o755 });
     fs.mkdirSync(path.join(project, '.fgos', 'installation'), { recursive: true });
-    fs.writeFileSync(path.join(project, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', releasePath: release }));
+    fs.writeFileSync(path.join(project, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', artifactDigest }));
     assert.equal(resolveHostBin(project), path.join(release, 'bin', 'fgos'));
     assert.equal(resolveHostBin(path.join(project, '.fgos')), path.join(release, 'bin', 'fgos'), 'a .fgos path names its project');
     const below = path.join(project, 'a', 'b');
@@ -58,7 +62,10 @@ test('resolveHostBin returns the host of the project\'s own active release', {
     assert.equal(resolveHostBin(below), path.join(release, 'bin', 'fgos'), 'from below an activated project the walk finds it');
   } finally {
     if (original !== undefined) process.env.FGOS_HOST_BIN = original;
+    if (originalStore === undefined) delete process.env.FGOS_STATE_ROOT;
+    else process.env.FGOS_STATE_ROOT = originalStore;
     fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(store, { recursive: true, force: true });
   }
 });
 

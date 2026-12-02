@@ -187,15 +187,26 @@ test('every client call is exactly one host exec: a bind costs one, a refused bi
   assert.equal(execs(), 3);
 });
 
+// An activated project: its release sits in an external store (pinned by FGOS_STATE_ROOT, restored after
+// the file), named by artifactDigest; the project holds only the activation record.
+const savedStateRoot = process.env.FGOS_STATE_ROOT;
+after(() => {
+  if (savedStateRoot === undefined) delete process.env.FGOS_STATE_ROOT;
+  else process.env.FGOS_STATE_ROOT = savedStateRoot;
+});
+
 function activatedProject() {
   const project = fs.mkdtempSync(path.join(scratch, 'project-'));
-  const release = path.join(project, 'release');
+  const store = fs.mkdtempSync(path.join(scratch, 'store-'));
+  process.env.FGOS_STATE_ROOT = store;
+  const artifactDigest = `sha256:${'d'.repeat(64)}`;
+  const release = path.join(store, 'releases', artifactDigest);
   fs.mkdirSync(path.join(release, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(release, 'manifest.json'), JSON.stringify({ components: { legacyNode: { root: '.' } } }));
   const host = path.join(release, 'bin', 'fgos');
   fs.writeFileSync(host, `#!/bin/sh\ncat >/dev/null\necho '{"v":2,"protocol":2,"hostVersion":"activation-fixture","op":"ladder","result":"ok","ladder":{"vocabulary":["nano"]}}'\n`, { mode: 0o755 });
   fs.mkdirSync(path.join(project, '.fgos', 'installation'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', releasePath: release }));
+  fs.writeFileSync(path.join(project, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', artifactDigest }));
   return { project, release, host };
 }
 
