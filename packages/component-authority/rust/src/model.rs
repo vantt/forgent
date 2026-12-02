@@ -741,8 +741,9 @@ impl Model {
         Self::load_dir(dir).map(Some)
     }
 
-    /// Loads a model from its directory: `layers.yaml`, `components.yaml`, `decision-kinds.yaml`,
-    /// `contracts.yaml` and `doors/*.yaml`. Doors are ordered by file name.
+    /// Loads a model from its directory: `layers.yaml`, `components.yaml`, `decision-kinds.yaml`
+    /// (optional: a model without it has no decision kinds), `contracts.yaml` and `doors/*.yaml`. Doors are
+    /// ordered by file name.
     pub fn load_dir(dir: &Path) -> Result<Self, ModelError> {
         let layers_path = dir.join("layers.yaml");
         let layers_value = read_json_value(&layers_path)?;
@@ -782,7 +783,12 @@ impl Model {
             });
         }
 
-        let decision_kinds = read(&dir.join("decision-kinds.yaml"))?;
+        let decision_kinds_path = dir.join("decision-kinds.yaml");
+        let decision_kinds = if decision_kinds_path.exists() {
+            read(&decision_kinds_path)?
+        } else {
+            Vec::new()
+        };
         let contracts = read(&dir.join("contracts.yaml"))?;
         let doors_dir = dir.join("doors");
         let entries = fs::read_dir(&doors_dir).map_err(|error| io_error(&doors_dir, &error))?;
@@ -906,6 +912,15 @@ allowed:
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_model_without_decision_kinds_loads_with_none() {
+        let dir = scratch("no-decision-kinds");
+        valid_model(&dir);
+        fs::remove_file(dir.join("decision-kinds.yaml")).unwrap();
+        let model = Model::load_dir(&dir).unwrap();
+        assert!(model.decision_kinds.is_empty());
     }
 
     #[test]

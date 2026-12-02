@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "5066073208a686fb0766570d9b13b786c3236b132e1aa24ee6ce790ff0ea7279",
+  "payloadDigest": "c1a56b0b82543ceeb2e86c26ef038ca96a9675a820217a8bc8f926cbbec5256c",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -359,7 +359,7 @@
     "packages/component-authority/rust/src/declare.rs": "10c00a0d7638d7581cdccc1ad2559d585d1c6ae3ba6baa1548a927c8c72e9784",
     "packages/component-authority/rust/src/lib.rs": "1863126d84e5984ab0a7826f83c54ae2a5226f4af417dd08b0bf7092c6ffbae2",
     "packages/component-authority/rust/src/locate.rs": "265613b3d1f96315f9413c102fdcca1bf0a9be6db785de305f07674a813f2607",
-    "packages/component-authority/rust/src/model.rs": "bfc143cbbdb005941fba8beaea636bc0ba35ed15bc8df9826a8235a4ff9d613d",
+    "packages/component-authority/rust/src/model.rs": "ae97f6f8302a8c17779d0ca14202d9b4f6e9388b03202b0b1094d630c4b764c7",
     "packages/component-authority/rust/src/render.rs": "1f48c97113ad3b6653c93861ea0866fd8532251893238d7b3f4212a5e48dfa73",
     "packages/component-authority/rust/tests/model_checks.rs": "633a727593c8ab5726a5a4e490f7384c9fdc6f0bb0bd0692787177c72a0a4469",
     "packages/config/rust/src/bundle.rs": "27f302f273f7cc292d386d066eda021b8a32fdff6afc99d6fed2e7b4cc81bf4f",
