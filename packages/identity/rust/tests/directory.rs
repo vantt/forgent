@@ -1832,7 +1832,7 @@ fn a_dead_holder_is_judged_and_replaced_only_under_the_directory_lock_so_a_rewri
             fs::read_to_string(&file).is_ok_and(|text| text.contains("fg-abc234/old")),
             "the dead holder was removed without the lock"
         );
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
     // Under the lock the old session comes back alive and takes a role.
     let mut revived = serde_json::to_vec(&session("old", 31, &["lead:MAIL"])).unwrap();

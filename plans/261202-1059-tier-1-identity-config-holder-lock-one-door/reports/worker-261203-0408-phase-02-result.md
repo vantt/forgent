@@ -74,3 +74,15 @@ Needs a write outside scope: `test/git/native-load.test.mjs:25` asserts `version
 - `node scripts/run-tests.mjs test/git/native-load.test.mjs test/setup/git-mutation-census.test.mjs test/architecture.test.mjs`: 119 tests, 118 pass, 0 fail, 1 skipped (Windows-only).
 - `cargo test -p fgos-identity`: all suites ok, 0 failed.
 - `cargo test --locked -p fgos-node-addon`: ok (11 + 3 passed, 0 failed). The unit-test binary prints "Load Node-API ... undefined symbol" lines; they are noise, not failures.
+
+## Fix round 3
+
+- Owning proof of "reads never write": `identity_register_publishes_and_resolve_answers_a_session_of_another_machine` (apps/fgos/tests/cli_tests.rs) now notes the cache bytes (or absence) before `resolve`/`list` and asserts them identical after, while `resolve` still answers bravo's session. The crate test `reading_the_shared_view_under_a_read_only_clone_...` was deleted: it only proved the same thing at a lower layer (nothing written under the clone) and the cli test owns it.
+- Doctor row `identity-shared-directory` now folds through `shared::read_view` (project via `project::project_at`, log via `StoreLogDoor`), writes no cache; refusals warn "shared directory unreadable". `shared::judge_directory` remains (still exercised by crate tests) but the doctor no longer calls it.
+- `read_view` comment says "writes no cache" (signature checks still write scratch/pins).
+- Cargo.toml: `golden` entry removed, its provider-only test is `#[cfg(feature = "provider")]`. `session` stays `required-features = ["directory"]` (most tests need `machine_info`/`session_for`, which are directory-gated); only `writer_answer` and its one test are provider-gated.
+- `FGOS_FILE.IDENTITY_DIRECTORY` deleted (rg: no other source use); census regenerated with `--write-census`.
+- directory.rs spin: `yield_now` -> 5 ms sleep, same 300 ms bound.
+- Spec: cache paragraph and doctor line corrected; decision-history entry dated 2026-12-03 added. Note: backlog row p-2bs36vzzlc is the dead-holder test flake, so the entry cites it for the spin fix only.
+- Results: `cargo test -p fgos-identity` green; `cargo check -p fgos-identity --no-default-features --tests` ok; `cargo test -p fgos --test cli_tests identity` 12 passed; `cargo test -p fgos doctor::identity` 10 passed; `cargo fmt --all -- --check` ok; node verbs/census/native-load/architecture tests 130 pass, 0 fail, 1 skip.
+- Not green: `cargo test -p fgos doctor` also runs `doctor::confinement::*` tests (about 7), which fail; that file is untouched by this round (not run against a clean tree, so pre-existing is unverified).

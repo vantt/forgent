@@ -300,8 +300,8 @@ pub fn read_cache(path: &Path) -> Option<Cache> {
 
 /// The clone's log folded with what the cache already verified: the unfiltered
 /// view (other projects' entries stay for the doctor to name). A read: it
-/// writes nothing, so it works under a read-only tree; [`write_cache`] is the
-/// only door that keeps a view.
+/// writes no cache ([`write_cache`] is the only door that keeps a view); checking
+/// signatures still leaves scratch files and first-seen pins under the state root.
 pub fn read_view(root: &Path, main_root: &Path, log: &dyn EntryLog) -> Result<SharedView, Refusal> {
     let (events, fetched_at) = log.read()?;
     let cache = read_cache(&cache_path(main_root));
