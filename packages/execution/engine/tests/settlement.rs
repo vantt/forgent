@@ -1070,6 +1070,51 @@ fn settle_over_pre_existing_dirt(
     record_snapshots: bool,
     delete_in_scope: bool,
 ) -> (Value, Value) {
+    let state = if delete_in_scope {
+        InScope::Deleted
+    } else {
+        InScope::Edited
+    };
+    settle_dirt(passing, Snapshots::of(record_snapshots), state, "done")
+}
+
+/// What became of the inherited file inside `writes` by settle time.
+#[derive(Clone, Copy, PartialEq)]
+enum InScope {
+    Edited,
+    Deleted,
+    /// Replaced by a symbolic link.
+    Link,
+}
+
+/// What the baseline kept of the files dirty before launch.
+#[derive(Clone, Copy)]
+enum Snapshots {
+    Recorded,
+    /// A map with no entry for any dirty file.
+    Empty,
+    /// Only a second in-scope file, `src/c.rs`, is recorded (and dirty); `src/a.rs` was never recorded.
+    OnlySecondFile,
+    /// No `dirtyBeforeSnapshots` at all.
+    Missing,
+}
+
+impl Snapshots {
+    fn of(recorded: bool) -> Self {
+        if recorded {
+            Snapshots::Recorded
+        } else {
+            Snapshots::Empty
+        }
+    }
+}
+
+fn settle_dirt(
+    passing: bool,
+    snapshot_state: Snapshots,
+    in_scope: InScope,
+    claim_status: &str,
+) -> (Value, Value) {
     let root = scratch("pre-existing-dirt");
     let run_dir = root.join("run");
     std::fs::create_dir_all(run_dir.join("outbox")).unwrap();
@@ -1087,8 +1132,11 @@ fn settle_over_pre_existing_dirt(
         "# Report\n\nDid the work and verified it.\n",
     )
     .unwrap();
-    let claim = json!({"contract": {"id": "agent-result-claim", "version": 2}, "status": "done",
+    let mut claim = json!({"contract": {"id": "agent-result-claim", "version": 2}, "status": claim_status,
         "summary": "did it", "evidenceRefs": ["report-1.md"]});
+    if claim_status == "blocked" {
+        claim["blocker"] = json!("needs a decision");
+    }
     std::fs::write(
         run_dir.join("outbox/result-1.json"),
         serde_json::to_string(&claim).unwrap(),
@@ -1096,17 +1144,29 @@ fn settle_over_pre_existing_dirt(
     .unwrap();
     let before_hash = fgos_execution::handoff::sha256_hex(b"inherited");
     let mut snapshots: BTreeMap<String, (bool, Option<String>)> = BTreeMap::new();
-    if record_snapshots {
+    if matches!(snapshot_state, Snapshots::Recorded) {
         snapshots.insert("src/a.rs".into(), (true, Some(before_hash.clone())));
         snapshots.insert("docs/b.md".into(), (true, Some("b".into())));
     }
-    if !delete_in_scope {
-        std::fs::write(root.join("src/a.rs"), "inherited and finished").unwrap();
+    let mut dirty = vec!["src/a.rs".to_string(), "docs/b.md".to_string()];
+    if matches!(snapshot_state, Snapshots::OnlySecondFile) {
+        std::fs::write(root.join("src/c.rs"), "second inherited").unwrap();
+        snapshots.insert("src/c.rs".into(), (true, Some("c-before".into())));
+        dirty.push("src/c.rs".into());
+    }
+    match in_scope {
+        InScope::Edited => {
+            std::fs::write(root.join("src/a.rs"), "inherited and finished").unwrap();
+        }
+        InScope::Deleted => {}
+        #[cfg(unix)]
+        InScope::Link => std::os::unix::fs::symlink("../docs/b.md", root.join("src/a.rs")).unwrap(),
+        #[cfg(not(unix))]
+        InScope::Link => unreachable!("links are only made on unix"),
     }
     let (epoch, token) = acquire(&run_dir);
     let assignment = json!({"assignmentId": "asgn_a", "role": "producer", "operation": "edit",
         "mutation": "mutates-repo", "writes": ["src/**"]});
-    let dirty = vec!["src/a.rs".to_string(), "docs/b.md".to_string()];
     let result_path = run_dir.join("outbox/result-1.json");
     let ports = SettlementPorts {
         git: &NoGit,
@@ -1131,7 +1191,8 @@ fn settle_over_pre_existing_dirt(
         git_after: None,
         dirty_before: &dirty,
         dirty_after: Some(&dirty),
-        dirty_before_snapshots: Some(&snapshots),
+        dirty_before_snapshots: (!matches!(snapshot_state, Snapshots::Missing))
+            .then_some(&snapshots),
         input_digests: None,
         resolved_executor_id: None,
         effective_policy: None,
@@ -1159,6 +1220,68 @@ fn settle_over_pre_existing_dirt(
         serde_json::from_str(&std::fs::read_to_string(run_dir.join(name)).unwrap()).unwrap()
     };
     (read("evidence.json"), read("result.json"))
+}
+
+fn disposition_of(evidence: &Value, path: &str) -> Value {
+    evidence["preExistingDirt"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["path"] == path)
+        .unwrap()["disposition"]
+        .clone()
+}
+
+#[test]
+fn a_blocked_claim_settles_blocked_even_when_in_scope_dirt_cannot_be_judged() {
+    let (evidence, result) = settle_dirt(true, Snapshots::Empty, InScope::Edited, "blocked");
+    let outcome = &result["classification"]["outcome"];
+    assert_eq!(outcome["category"], "blocked", "{outcome}");
+    assert_ne!(result["classification"]["policy"]["disposition"], "refuse");
+    assert_eq!(disposition_of(&evidence, "src/a.rs")["kind"], "held");
+}
+
+#[test]
+fn a_round_refused_by_name_leaves_no_inherited_file_marked_for_commit() {
+    // `src/a.rs` cannot be judged; `src/c.rs` is judgeable but must be held, not left as `commit`.
+    let (evidence, result) = settle_dirt(true, Snapshots::OnlySecondFile, InScope::Edited, "done");
+    assert_eq!(
+        result["classification"]["policy"]["code"],
+        "pre-existing-dirt-unrecorded"
+    );
+    assert_eq!(disposition_of(&evidence, "src/c.rs")["kind"], "held");
+    for d in evidence["preExistingDirt"].as_array().unwrap() {
+        assert_ne!(d["disposition"]["kind"], "commit", "{d}");
+    }
+}
+
+#[test]
+fn a_baseline_with_no_dirty_snapshots_refuses_inherited_work_unrecorded_even_for_a_deleted_file() {
+    for state in [InScope::Edited, InScope::Deleted] {
+        let (evidence, result) = settle_dirt(true, Snapshots::Missing, state, "done");
+        assert_eq!(
+            result["classification"]["policy"]["code"],
+            "pre-existing-dirt-unrecorded",
+        );
+        assert_eq!(
+            disposition_of(&evidence, "src/a.rs")["code"],
+            "pre-existing-dirt-unrecorded"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_inherited_symbolic_link_inside_writes_is_refused_by_name_not_committed() {
+    let (evidence, result) = settle_dirt(true, Snapshots::Recorded, InScope::Link, "done");
+    assert_eq!(
+        result["classification"]["policy"]["code"],
+        "pre-existing-dirt-symlink"
+    );
+    assert_eq!(
+        disposition_of(&evidence, "src/a.rs")["code"],
+        "pre-existing-dirt-symlink"
+    );
 }
 
 #[test]
