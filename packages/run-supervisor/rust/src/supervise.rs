@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use fgos_agent_protocol::direct::{adapter_for, Direct};
-use fgos_agent_protocol::ExitInfo;
+use fgos_agent_protocol::{ExitInfo, Outcome};
 use fgos_process::containment::{ContainmentDomain, ContainmentDriver, GuaranteeLevel, Spawned};
 use fgos_process::{facts, DomainState, KillOutcome};
 
@@ -154,20 +154,23 @@ fn capture_tail(path: &Path) -> String {
 }
 
 /// The provider stop a direct agent's last words name, as the receipt's `reason`: a login or quota wording on
-/// stderr, or a provider's API error in its last JSON event on stdout. Only an agent that exited non-zero
-/// with no result in the outbox is read; a result in the outbox always wins. The provider's own signal is read
-/// from the same two tails.
+/// stderr, or a provider's error event among its trailing JSON events on stdout. Read whenever the run
+/// `exited` with no result in the outbox, exit 0 included; a result in the outbox always wins. An agent that
+/// exited 0 chose its own end, so there only its own error event on stdout is read: a log line naming a key or
+/// a quota is not a stop. The provider's own signal comes from the same tail that gave the reason.
 fn direct_reason(
     envelope: &Value,
     gate_exit: Option<&Value>,
     outbox_result: Option<&str>,
     outcome: &str,
 ) -> Option<(String, Option<Value>)> {
-    let code = gate_exit?["exitCode"]
-        .as_i64()
-        .filter(|code| *code != 0 && outcome == "exited" && outbox_result.is_none())?;
+    if outcome != "exited" || outbox_result.is_some() {
+        return None;
+    }
+    let code = gate_exit
+        .and_then(|exit| exit["exitCode"].as_i64())
+        .and_then(|c| i32::try_from(c).ok());
     let capture = &envelope["launch"]["capture"];
-    let stderr = capture_tail(Path::new(capture["stderr"].as_str()?));
     // A FIFO or absent stdout capture reads as empty: only a file holds the CLI's last JSON event.
     let stdout = capture["stdout"]
         .as_str()
@@ -177,19 +180,20 @@ fn direct_reason(
             .as_str()
             .unwrap_or_default(),
     );
-    let reason = adapter
-        .classify(
-            ExitInfo {
-                code: i32::try_from(code).ok(),
-            },
-            &stderr,
-            &stdout,
-            None,
-        )
-        .receipt_reason()?;
-    let signal = adapter
-        .provider_signal(&stderr, &stdout)
-        .map(|signal| signal.to_json());
+    let (blocked, signal) = if code == Some(0) {
+        let blocked = adapter.stdout_stop(&stdout);
+        (blocked, adapter.provider_signal("", &stdout))
+    } else {
+        let stderr = capture_tail(Path::new(capture["stderr"].as_str()?));
+        let blocked = match adapter.classify(ExitInfo { code }, &stderr, &stdout, None) {
+            Outcome::Blocked(reason) => Some(reason),
+            _ => None,
+        };
+        (blocked, adapter.provider_signal(&stderr, &stdout))
+    };
+    let blocked = blocked?;
+    let signal = signal.map(|signal| signal.to_json());
+    let reason = Outcome::Blocked(blocked).receipt_reason()?;
     Some((reason, signal))
 }
 
@@ -1119,5 +1123,100 @@ mod tests {
             read_supervise_args(&argv(&["--protocol", "1", "--envelope", "/e", "--x", "1"])),
             Err(crate::route::ArgsError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn exit_zero_direct_run_reads_provider_stop_unless_outbox_has_result() {
+        let dir = std::env::temp_dir().join(format!("direct-exit0-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("outbox")).unwrap();
+        let out = dir.join("stdout.log");
+        let err = dir.join("stderr.log");
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../../agent-protocol/contracts/fixtures/direct/pi/vectors.json"
+        ))
+        .unwrap();
+        let tail_402 = vectors["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "blocked-usage-limit-openrouter-402-before-agent-settled")
+            .unwrap()["stdoutTail"]
+            .as_str()
+            .unwrap();
+        fs::write(&out, tail_402).unwrap();
+        fs::write(&err, "").unwrap();
+        fs::write(
+            dir.join("gate-exit.json"),
+            json!({"v": 1, "attemptId": "a1", "stoppedBy": "agent", "exitCode": 0}).to_string(),
+        )
+        .unwrap();
+        let envelope = json!({
+            "attemptId": "a1", "digest": "d", "runDir": dir, "host": "direct",
+            "deadlines": {"gateKillGraceMs": 1000},
+            "launch": {"capture": {"stdout": out, "stderr": err}, "outboxDir": dir.join("outbox")},
+            "agentProtocol": {"cli": "pi"},
+        });
+
+        assert_eq!(
+            publish_receipt_as(&envelope, &dir, "supervisor", false).unwrap(),
+            "exited"
+        );
+        let receipt: Value =
+            serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
+        assert_eq!(receipt["reason"], "direct:blocked:usage-limit");
+        assert_eq!(receipt["outboxResult"], Value::Null);
+
+        // With an outbox result, the outbox wins even on the same exit-0 402 stream.
+        fs::remove_file(dir.join("receipt.json")).unwrap();
+        fs::write(dir.join("outbox/result-1.json"), "{}").unwrap();
+        assert_eq!(
+            publish_receipt_as(&envelope, &dir, "supervisor", false).unwrap(),
+            "exited"
+        );
+        let with_outbox: Value =
+            serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
+        assert!(with_outbox.get("reason").is_none(), "{with_outbox}");
+        assert_eq!(with_outbox["outboxResult"], "result-1.json");
+
+        // A clean exit-0 stream with no outbox result yields no reason.
+        fs::remove_file(dir.join("receipt.json")).unwrap();
+        fs::remove_file(dir.join("outbox/result-1.json")).unwrap();
+        fs::write(
+            &out,
+            concat!(
+                r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}"#,
+                "\n",
+                r#"{"type":"agent_settled","aborted":false}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            publish_receipt_as(&envelope, &dir, "supervisor", false).unwrap(),
+            "exited"
+        );
+        let clean: Value =
+            serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
+        assert!(clean.get("reason").is_none(), "{clean}");
+
+        // An exit-0 run is judged by its own error event alone: a quota wording on stderr is an ordinary
+        // log line there, so it names no reason and no signal.
+        fs::remove_file(dir.join("receipt.json")).unwrap();
+        fs::write(
+            &err,
+            "ERROR: You've hit your usage limit. try again at 7:18 PM.\n",
+        )
+        .unwrap();
+        assert_eq!(
+            publish_receipt_as(&envelope, &dir, "supervisor", false).unwrap(),
+            "exited"
+        );
+        let log_line: Value =
+            serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
+        assert!(log_line.get("reason").is_none(), "{log_line}");
+        assert!(log_line.get("providerSignal").is_none(), "{log_line}");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

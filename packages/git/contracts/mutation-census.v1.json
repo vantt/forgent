@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "b5b7c7ec03d64311c1371551d43cf846682d4afcb79f27032cd7864e228e98a7",
+  "payloadDigest": "3646a0a92d629c284dc0f4072173adaf0f0b0fb4169d7d8577454a6dfd8708d4",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -332,7 +332,7 @@
     "packages/agent-context-engine/rust/tests/set.rs": "fd11e03186938a9c6aa43e8ca43de17e5e84566811b82af6b7193ae35510fa66",
     "packages/agent-context-engine/rust/tests/store.rs": "bf931c724fa68d9f5bf57d3dd8cae6e0a48fa0870a089b659b8a412bf174f8b6",
     "packages/agent-context-engine/rust/tests/vectors.rs": "c856a53466411e6f767eead9d77d602d269791041e61c9fb3fb356ac136289bc",
-    "packages/agent-protocol/rust/src/direct/mod.rs": "ffaa9f5d0ddbd0d48c308fb7b40c07a646a628fb2526fcddf3c5b457ff4103d9",
+    "packages/agent-protocol/rust/src/direct/mod.rs": "00ab1d1bd3e8a0f08f9d82ba7a5cd44f5793703087b37324aca214f1f27a5cb5",
     "packages/agent-protocol/rust/src/lib.rs": "dd9d8764d9af4b9a503c2f1c5768b5b32829062d060767a64d19fff9faa21077",
     "packages/agent-protocol/rust/src/outcome.rs": "65ce7057bb4e1670a1db4891a8d1a5a131424b3bbbcafe2f595f04069853ec93",
     "packages/agent-protocol/rust/src/port.rs": "e7114a49dc37bffd9e5cbaae36b4a8a7f22be5892d8062d4c63f96d09d402e43",
@@ -343,7 +343,7 @@
     "packages/agent-protocol/rust/src/terminal/mod.rs": "30e54dfa3336bd4691d8d340277689f34ae0c0a4430b53d1628beda6a4912dce",
     "packages/agent-protocol/rust/src/terminal/omp.rs": "f71effa342a3c6da8d11f2e300047ca6f67278bd059dd9df471ba5d0b1b0299b",
     "packages/agent-protocol/rust/src/terminal/pi.rs": "c630472839fda59ddb0b6c3484aee32071855d79f923870ad630ebd5e6036ecd",
-    "packages/agent-protocol/rust/tests/direct_vectors.rs": "46795640958ad1107609cc05c9c19fe6d26721dd45b11891000d51b0f6ab5e9d",
+    "packages/agent-protocol/rust/tests/direct_vectors.rs": "13e9be0a29f1016b769b0fda3219300566423093e8c634eb9328b5b8c6776f6a",
     "packages/agent-protocol/rust/tests/terminal_vectors.rs": "cfd23940dc06f3ff924b96d680a131e1d90dc980c504848f7d9ecbfe37bf0645",
     "packages/agent-start-context/rust/src/ace.rs": "a47de3a11269e8e7c9514df06ae61dc8d2295e621534e21e214a3efb73d13fa8",
     "packages/agent-start-context/rust/src/agent_file.rs": "4c29ed3b52b1d8cf11671332c9910f51dc123feba7e16eed556173b7726a5f55",
@@ -1230,7 +1230,7 @@
     "packages/run-supervisor/rust/src/publish.rs": "008072f32aa305e4f2feabe554455d9f7c680a4cd4aa912514e55ac922257a62",
     "packages/run-supervisor/rust/src/route.rs": "71b338c4f4b5cb1a6e244bb9c754733b76e7172950d894254a6336405386bf4c",
     "packages/run-supervisor/rust/src/steps.rs": "444b8f91a8bc04ee0a0baefedf9a7a61069d2864ebc33cbb32e84f185d725cd9",
-    "packages/run-supervisor/rust/src/supervise.rs": "9e1fae99f30bd6f49d38d5f469cb3dc7815a0fd792c69804cf45c260d5991a31",
+    "packages/run-supervisor/rust/src/supervise.rs": "4a0cf43aa9b2e74f4d8b1b42f2c80eeb6d786412c6bfdd21f921f71b7f03beda",
     "packages/run-supervisor/rust/src/supervise/terminal.rs": "6fc76350371ed334fa572c651690145ea63f07877b804311f52be319f339096d",
     "packages/run-supervisor/rust/src/supervise/unix.rs": "d9510693da158bf18e139257b3672c6641247b76cf5ac68a9dd892792e7509ad",
     "packages/run-supervisor/rust/src/supervise/windows.rs": "6b7de2b3ee80cb63ea33e77a6837e3838eb558223f34a8b83e79c7861ab4e4a4",
@@ -1265,7 +1265,7 @@
     "packages/run-supervisor/rust/tests/steps_runner.rs": "a5772de17c33584c1adc23823798e631b996e757261c564f9b000f5e829da100",
     "packages/run-supervisor/rust/tests/supervise_crash.rs": "41d0a0e75d6129e32cf5430ff046c6b113ccaf05097824831645b85fe5186882",
     "packages/run-supervisor/rust/tests/supervise_guard.rs": "d79b6760183e60ae29306ad0bf0a80918be8767fc03a7ae267ca80536e225839",
-    "packages/run-supervisor/rust/tests/supervise_lifecycle.rs": "624821dfded995054e91894c9c0eaf3adbc52855635729ac6242fa833fcaf5e2",
+    "packages/run-supervisor/rust/tests/supervise_lifecycle.rs": "29157f64698abdc6802a3cd5c29d285b7ec236e129572dda94f3bd10c6a8870c",
     "packages/run-supervisor/rust/tests/supervise_portable.rs": "0f667d7d6e87a540194a2619710f88981bdf4e43a8b65ca0bd8b98d7f7341cc3",
     "packages/run-supervisor/rust/tests/supervise_terminal_fake_herdr.rs": "febe6f9621296173ce6d9ad6eafd4accd4c2ac4e258585beebdf5579fe9c2369",
     "packages/run-supervisor/rust/tests/support/adopt_fixture.rs": "1c680b49f224e22909d8eaf342a7de8678a141a21bc3de1375a339bb12c1deb9",
@@ -4210,7 +4210,7 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/supervise.rs",
-      "line": 788,
+      "line": 792,
       "spawn": "Command::new <- packages/process/rust/src/mapped.rs:239",
       "binary": "(parsed configuration (envelope[\"containment\"][\"bwrapPrefix\"] .as_array() .and_then))",
       "class": "configured-binary"
