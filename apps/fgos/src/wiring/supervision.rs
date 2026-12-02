@@ -4197,9 +4197,15 @@ pub fn answer(
                 .map_err(|e| refused("supervisor-config-invalid", e))?;
             let machine = machine_id()
                 .map_err(|code| refused(&code, "this machine has no readable Identity id"))?;
-            let view = supervisor::plans(
+            let identity = HostIdentity {
+                root: root.to_path_buf(),
+            };
+            let roles = wake::Identity::lead_roles(&identity, &project.id)
+                .map_err(|e| refused("identity-unreadable", e))?;
+            let view = supervisor::plans_with_roles(
                 &plans,
                 &HostPortfolio::done(&plans),
+                &roles,
                 &project.handle,
                 &project.id,
                 &|role| {

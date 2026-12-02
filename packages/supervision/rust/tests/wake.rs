@@ -504,6 +504,16 @@ fn a_live_lead_of_a_done_or_absent_plan_counts_once_never_twice() {
 }
 
 #[test]
+fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
+    let plans = vec![running("alpha", Some("lead:A"))];
+    let roles = vec!["lead:A".to_owned(), "head:lead-gone".to_owned()];
+    let view = supervisor::plans_with_roles(&plans, &[], &roles, HANDLE, "p1", &live_here, 4, M);
+    let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
+    assert_eq!(view.leads_live, 2);
+    assert_eq!(view.leads_live, load);
+}
+
+#[test]
 fn a_running_plan_naming_no_lead_is_held_and_never_a_restart_candidate() {
     let plans = vec![running("alpha", None)];
     let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, M);

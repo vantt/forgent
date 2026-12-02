@@ -184,6 +184,17 @@ test('the host is asked through session read for the head role', () => {
   assert.ok(argv.includes('--json'));
 });
 
+test('the host binary is resolved and run from the project root', () => {
+  let resolvedWith = null;
+  let ranWith = null;
+  hostSaysLoggedOut('head:planner-x', '/the/project', {
+    resolveBin: (opts) => { resolvedWith = opts; return { bin: '/host/fgos' }; },
+    run: (bin, args, opts) => { ranWith = opts; return { status: 0, stdout: '{}' }; },
+  });
+  assert.equal(resolvedWith?.cwd, '/the/project');
+  assert.equal(ranWith?.cwd, '/the/project');
+});
+
 test('a head the host calls logged out is stopped, then its successor starts, with no handoff wait', async (t) => {
   const { root } = project(t);
   let moved = false;

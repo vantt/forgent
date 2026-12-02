@@ -297,7 +297,7 @@ async function askRestoreRole({ runDir, persona, name }) {
  */
 export function hostSaysLoggedOut(role, projectRoot, { run = spawnSync, resolveBin = resolveActiveHostBin } = {}) {
   try {
-    const { bin } = resolveBin();
+    const { bin } = resolveBin({ cwd: projectRoot });
     if (!bin) return false;
     const out = run(bin, ['session', 'read', role, '--lines', '1', '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 20_000 });
     if (out.error || out.status !== 0) return false;

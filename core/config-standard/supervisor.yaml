@@ -2,5 +2,5 @@
 # see: fgos config standard
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
-  # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
+  # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
   maxLeads: 4

@@ -97,8 +97,33 @@ pub fn plans(
     max_leads: usize,
     machine: &str,
 ) -> PlansView {
+    plans_with_roles(
+        plans,
+        done_dirs,
+        &[],
+        project_handle,
+        project_id,
+        holder,
+        max_leads,
+        machine,
+    )
+}
+
+/// [`plans`] with the project's lead roles, so `leads_live` is the count admission holds on: running plans plus
+/// live leads no running plan accounts for.
+#[allow(clippy::too_many_arguments)]
+pub fn plans_with_roles(
+    plans: &[Plan],
+    done_dirs: &[String],
+    roles: &[String],
+    project_handle: &str,
+    project_id: &str,
+    holder: &dyn Fn(&str) -> Holder,
+    max_leads: usize,
+    machine: &str,
+) -> PlansView {
     let open = admissible(plans, done_dirs, machine);
-    let leads_live = lead_load(plans, &[], project_handle, project_id, holder, machine);
+    let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
     let rows = plans
         .iter()
         .map(|p| {

@@ -37,3 +37,9 @@ Not done, outside scope (needsWrites): `apps/fgos/tests/supervision_verbs.rs` li
 - `src/session-rotation/rotate.mjs`: the default `loggedOut` port is `hostSaysLoggedOut`, which runs `session read <role> --json` through `resolveActiveHostBin`/`routeEnv` (the shared helpers `head-list.mjs` uses; its own `identitySessions` is private and outside this unit's write scope, so it was not reused directly). Only `activity: logged-out` is true; errors and unknown are false.
 - Tests in `test/session-rotation/rotate.test.mjs`: logged-out is stopped then started with no handoff wait; busy or a failed host answer is not stopped.
 - Spec updated to name the `session read` field.
+
+## Review fixes 4
+
+- `supervisor plans` now shows the count admission holds on: `supervisor::plans_with_roles` (`packages/supervision/rust/src/supervisor.rs`) passes the project's lead roles to `lead_load`, and `apps/fgos/src/wiring/supervision.rs` supplies `lead_roles` for the verb. `plans` stays as the roles-free entry because `tests/portfolio.rs` (outside this unit's scope) calls it; fold it into one signature when that file is writable. Proof: `the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does`.
+- `hostSaysLoggedOut` resolves the host binary with `cwd: projectRoot` and runs it there; test `the host binary is resolved and run from the project root`.
+- `maxLeads` doc in the schema and the standard now both say it caps running plans plus live leads no running plan accounts for (identical text).
