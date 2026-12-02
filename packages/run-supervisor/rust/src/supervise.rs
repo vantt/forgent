@@ -193,7 +193,8 @@ fn direct_reason(
     };
     let blocked = blocked?;
     let signal = signal.map(|signal| signal.to_json());
-    Some((format!("direct:blocked:{}", blocked.as_str()), signal))
+    let reason = Outcome::Blocked(blocked).receipt_reason()?;
+    Some((reason, signal))
 }
 
 /// The most a `gate-exit.json` may hold; a larger file reads as absent.
