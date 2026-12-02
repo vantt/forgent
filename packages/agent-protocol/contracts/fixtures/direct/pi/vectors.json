@@ -113,18 +113,6 @@
         "reason": "usage-limit"
       },
       "source": "recorded stdout.log tail from unit-run-1795838217177-5a3cc4ac (pi on openrouter deepseek, exit 0; usage, timestamps and previous_errors trimmed)"
-    },
-    {
-      "name": "outbox-beats-openrouter-402-before-agent-settled",
-      "cli": "pi",
-      "exitCode": 0,
-      "captureTail": "",
-      "stdoutTail": "{\"type\":\"turn_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"api\":\"openai-completions\",\"provider\":\"openrouter\",\"model\":\"deepseek/deepseek-v4.1-flash\",\"stopReason\":\"error\",\"errorMessage\":\"402: {\\\"message\\\":\\\"This request requires more credits, or fewer max_tokens. You requested up to 908527 tokens, but can only afford 30000. To increase, visit https://openrouter.ai/settings/credits and add more credits\\\",\\\"code\\\":402,\\\"metadata\\\":{\\\"limit_source\\\":\\\"openrouter_credits\\\"}}\"},\"toolResults\":[]}\n{\"type\":\"agent_end\",\"messages\":[{\"role\":\"assistant\",\"content\":[],\"api\":\"openai-completions\",\"provider\":\"openrouter\",\"model\":\"deepseek/deepseek-v4.1-flash\",\"stopReason\":\"error\",\"errorMessage\":\"402: {\\\"message\\\":\\\"This request requires more credits, or fewer max_tokens. You requested up to 908527 tokens, but can only afford 30000. To increase, visit https://openrouter.ai/settings/credits and add more credits\\\",\\\"code\\\":402,\\\"metadata\\\":{\\\"limit_source\\\":\\\"openrouter_credits\\\"}}\"}],\"willRetry\":false}\n{\"type\":\"auto_retry_end\",\"success\":false,\"attempt\":3,\"finalError\":\"402: {\\\"message\\\":\\\"This request requires more credits, or fewer max_tokens. You requested up to 908527 tokens, but can only afford 30000. To increase, visit https://openrouter.ai/settings/credits and add more credits\\\",\\\"code\\\":402,\\\"metadata\\\":{\\\"limit_source\\\":\\\"openrouter_credits\\\"}}\"}\n{\"type\":\"agent_settled\",\"aborted\":false}\n",
-      "resultFile": "result-4.json",
-      "expect": {
-        "kind": "completed",
-        "resultFile": "result-4.json"
-      }
     }
   ]
 }

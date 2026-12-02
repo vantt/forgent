@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use fgos_agent_protocol::direct::{adapter_for, Direct};
-use fgos_agent_protocol::ExitInfo;
+use fgos_agent_protocol::{ExitInfo, Outcome};
 use fgos_process::containment::{ContainmentDomain, ContainmentDriver, GuaranteeLevel, Spawned};
 use fgos_process::{facts, DomainState, KillOutcome};
 
@@ -155,8 +155,9 @@ fn capture_tail(path: &Path) -> String {
 
 /// The provider stop a direct agent's last words name, as the receipt's `reason`: a login or quota wording on
 /// stderr, or a provider's error event among its trailing JSON events on stdout. Read whenever the run
-/// `exited` with no result in the outbox, exit 0 included; a result in the outbox always wins. The provider's
-/// own signal is read from the same two tails.
+/// `exited` with no result in the outbox, exit 0 included; a result in the outbox always wins. An agent that
+/// exited 0 chose its own end, so there only its own error event on stdout is read: a log line naming a key or
+/// a quota is not a stop. The provider's own signal comes from the same tail that gave the reason.
 fn direct_reason(
     envelope: &Value,
     gate_exit: Option<&Value>,
@@ -170,7 +171,6 @@ fn direct_reason(
         .and_then(|exit| exit["exitCode"].as_i64())
         .and_then(|c| i32::try_from(c).ok());
     let capture = &envelope["launch"]["capture"];
-    let stderr = capture_tail(Path::new(capture["stderr"].as_str()?));
     // A FIFO or absent stdout capture reads as empty: only a file holds the CLI's last JSON event.
     let stdout = capture["stdout"]
         .as_str()
@@ -180,13 +180,20 @@ fn direct_reason(
             .as_str()
             .unwrap_or_default(),
     );
-    let reason = adapter
-        .classify(ExitInfo { code }, &stderr, &stdout, None)
-        .receipt_reason()?;
-    let signal = adapter
-        .provider_signal(&stderr, &stdout)
-        .map(|signal| signal.to_json());
-    Some((reason, signal))
+    let (blocked, signal) = if code == Some(0) {
+        let blocked = adapter.stdout_stop(&stdout);
+        (blocked, adapter.provider_signal("", &stdout))
+    } else {
+        let stderr = capture_tail(Path::new(capture["stderr"].as_str()?));
+        let blocked = match adapter.classify(ExitInfo { code }, &stderr, &stdout, None) {
+            Outcome::Blocked(reason) => Some(reason),
+            _ => None,
+        };
+        (blocked, adapter.provider_signal(&stderr, &stdout))
+    };
+    let blocked = blocked?;
+    let signal = signal.map(|signal| signal.to_json());
+    Some((format!("direct:blocked:{}", blocked.as_str()), signal))
 }
 
 /// The most a `gate-exit.json` may hold; a larger file reads as absent.
@@ -1191,6 +1198,23 @@ mod tests {
         let clean: Value =
             serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
         assert!(clean.get("reason").is_none(), "{clean}");
+
+        // An exit-0 run is judged by its own error event alone: a quota wording on stderr is an ordinary
+        // log line there, so it names no reason and no signal.
+        fs::remove_file(dir.join("receipt.json")).unwrap();
+        fs::write(
+            &err,
+            "ERROR: You've hit your usage limit. try again at 7:18 PM.\n",
+        )
+        .unwrap();
+        assert_eq!(
+            publish_receipt_as(&envelope, &dir, "supervisor", false).unwrap(),
+            "exited"
+        );
+        let log_line: Value =
+            serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
+        assert!(log_line.get("reason").is_none(), "{log_line}");
+        assert!(log_line.get("providerSignal").is_none(), "{log_line}");
 
         let _ = fs::remove_dir_all(&dir);
     }

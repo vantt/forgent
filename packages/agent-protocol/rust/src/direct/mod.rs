@@ -46,7 +46,7 @@ impl Direct {
     }
 
     /// `result_path` is the newest `outbox/result-<N>.json`, when one exists. `stderr_tail` is read
-    /// for a login or quota wording; `stdout_tail` only for the CLI's last JSON event.
+    /// for a login or quota wording; `stdout_tail` only for the CLI's last error event.
     pub fn classify(
         &self,
         exit: ExitInfo,
@@ -66,6 +66,13 @@ impl Direct {
             return Outcome::Blocked(reason);
         }
         Outcome::Exited { code: exit.code }
+    }
+
+    /// The provider stop in the CLI's own error event alone, exactly as `classify` reads stdout: for an agent
+    /// that exited 0, where a log line naming a key or a quota is an ordinary line and not a stop. `None` when
+    /// its last error event names no stop, or there is none.
+    pub fn stdout_stop(&self, stdout_tail: &str) -> Option<BlockedReason> {
+        last_event_stop(stdout_tail)
     }
 
     /// The provider's own signal in the same words `classify` reads: the stderr tail's lines and the
@@ -228,7 +235,9 @@ fn last_error_message(stdout_tail: &str) -> Option<serde_json::Value> {
             continue;
         };
         let message = match &event["messages"] {
-            serde_json::Value::Array(messages) => messages.last().unwrap_or(&serde_json::Value::Null),
+            serde_json::Value::Array(messages) => {
+                messages.last().unwrap_or(&serde_json::Value::Null)
+            }
             _ => &event["message"],
         };
         match message["stopReason"].as_str() {

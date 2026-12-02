@@ -186,12 +186,8 @@ fn a_direct_agent_that_exits_on_a_provider_stop_names_it_in_the_receipt_unless_i
     assert!(reported.get("reason").is_none(), "{reported}");
     assert!(reported.get("providerSignal").is_none(), "{reported}");
     assert_eq!(reported["outboxResult"], "result-2.json");
-    // A clean exit never yields a reason, even when the last words quote a provider wording in prose.
-    let clean = direct_receipt(
-        "dclean",
-        "echo 'The test checks that \"No API key found for x\" is reported' >&2; exit 0",
-    )
-    .unwrap();
+    // A clean exit never yields a reason, even when the last words quote a provider wording.
+    let clean = direct_receipt("dclean", &format!("{quota}; exit 0")).unwrap();
     assert!(clean.get("reason").is_none(), "{clean}");
     assert!(clean.get("providerSignal").is_none(), "{clean}");
     // Ordinary failure output names no provider.
