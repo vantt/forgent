@@ -1,5 +1,7 @@
 # Phase 12: Integrate
 
+Parked: release check on main b049745eb0 is red with no log, the confined lead cannot reproduce it; see reports/lead-261202-1810-phase-12-parked-on-red-gate.md; lifts: supervisor
+
 Capability: `code:test`. Wave 3, after phases 10 and 8.
 
 ## Inputs
