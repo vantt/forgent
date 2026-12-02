@@ -11,13 +11,19 @@ export class HotLockError extends Error {
     super(message);
     this.name = 'HotLockError';
     this.code = code;
-    this.category = nativeDoor().holderLock.hotErrorCategory(code);
     Object.assign(this, details);
+  }
+
+  /** Resolved on first read, so building the error never touches the native door. */
+  get category() {
+    return nativeDoor().holderLock.hotErrorCategory(this.code);
   }
 }
 
 // --- critical-section depth and the child-process guard ------------------
 
+// The depth counter is adapter state: the crate owns the refusal (code and message), this module
+// only knows when a call is inside a critical section and throws what the crate returns.
 let depth = 0;
 export function enterHotLock() {
   depth += 1;
@@ -35,10 +41,9 @@ export function hotLockDepth() {
 }
 
 function failIfInside(what) {
-  // The rule (and its message) is the holder-lock crate's; this adapter only counts depth and throws.
   if (depth > 0) {
-    const message = nativeDoor().holderLock.hotExecRefusal(depth, what);
-    if (message !== null) throw new HotLockError('exec-under-hot-lock', message);
+    const { code, message } = nativeDoor().holderLock.hotExecRefusal(what);
+    throw new HotLockError(code, message);
   }
 }
 

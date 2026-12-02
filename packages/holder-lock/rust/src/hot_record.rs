@@ -21,8 +21,10 @@ use crate::{acquire, release, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_M
 use fgos_process::facts::{judge_here, Record, Verdict};
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     fmt, fs, io,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 /// The hot resources the contract names.
@@ -255,25 +257,48 @@ pub fn clear(fgos_dir: &Path, resource: &str, token: &[u8]) -> Result<bool, HotR
 /// The error code of a child-process call made inside a hot critical section.
 pub const EXEC_UNDER_HOT_LOCK: &str = "exec-under-hot-lock";
 
-/// The guard rule: a process inside a hot critical section (`depth > 0`) may not start a child
-/// process. Returns the refusal message for the call `what`, or `None` when the call is allowed.
-/// The Node adapter counts the depth and wraps the child-process entries; the rule is only here.
-pub fn exec_refusal(depth: u32, what: &str) -> Option<String> {
-    (depth > 0).then(|| {
-        format!(
-            "{what} was called inside a hot-lock critical section; resolve it before taking the lock and pass it in"
-        )
-    })
+/// A refused child-process call: the contract's error code and the message the caller throws.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecRefusal {
+    /// The contract error code (`exec-under-hot-lock`).
+    pub code: &'static str,
+    /// What to tell the caller.
+    pub message: String,
 }
 
-/// The CLI exit-code category of a hot-lock error code: a timeout is `lock-timeout`, every other
-/// refusal is a caller-correctable `precondition`.
-pub fn error_category(code: &str) -> &'static str {
-    if code == "hot-lock-timeout" {
-        "lock-timeout"
-    } else {
-        "precondition"
+/// The refusal for the child-process call `what`, made inside a hot critical section. The Node
+/// adapter counts the depth and wraps the child-process entries; the rule and its wording are here.
+pub fn exec_refusal(what: &str) -> ExecRefusal {
+    ExecRefusal {
+        code: EXEC_UNDER_HOT_LOCK,
+        message: format!(
+            "{what} was called inside a hot-lock critical section; resolve it before taking the lock and pass it in"
+        ),
     }
+}
+
+/// The CLI exit-code category of a hot-lock error code, as the contract's `errors` table names it;
+/// a code the table does not name is a caller-correctable `precondition`.
+pub fn error_category(code: &str) -> &'static str {
+    static CATEGORIES: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
+    let table = CATEGORIES.get_or_init(|| {
+        let contract: Value =
+            serde_json::from_str(include_str!("../../contracts/hot-lock.v1.json"))
+                .expect("hot-lock.v1.json is valid JSON");
+        contract["errors"]
+            .as_object()
+            .expect("hot-lock.v1.json names its errors")
+            .iter()
+            .map(|(name, row)| {
+                let category = match row["category"].as_str() {
+                    Some("lock-timeout") => "lock-timeout",
+                    _ => "precondition",
+                };
+                (name.clone(), category)
+            })
+            .collect()
+    });
+    table.get(code).copied().unwrap_or("precondition")
 }
 
 #[cfg(test)]
@@ -502,13 +527,12 @@ mod tests {
     }
 
     #[test]
-    fn the_guard_refuses_a_child_process_only_inside_a_critical_section() {
-        assert_eq!(exec_refusal(0, "child_process.spawn"), None);
-        let message = exec_refusal(1, "child_process.spawn").unwrap();
-        assert!(message
+    fn the_exec_refusal_names_the_call_and_carries_the_contract_code() {
+        let refusal = exec_refusal("child_process.spawn");
+        assert_eq!(refusal.code, "exec-under-hot-lock");
+        assert!(refusal
+            .message
             .starts_with("child_process.spawn was called inside a hot-lock critical section"));
-        assert_eq!(error_category("hot-lock-timeout"), "lock-timeout");
-        assert_eq!(error_category(EXEC_UNDER_HOT_LOCK), "precondition");
     }
 
     #[test]

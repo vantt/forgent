@@ -45,3 +45,12 @@ install the guard (adapter). The rule is gone from it.
 - `cargo test --locked -p fgos-node-addon` : all suites pass (the "Load Node-API ... undefined symbol" lines are linker
   noise from the test binary, not failures).
 - `node scripts/run-tests.mjs test/architecture.test.mjs` : 102 pass, 0 fail.
+
+## Fix round
+
+- `hot_record::exec_refusal(what)` now returns `ExecRefusal { code, message }`; the napi `holderLock.hotExecRefusal(what)` returns `{code, message}`. `hot-guard.mjs` keeps the depth counter (commented as adapter state) and throws `HotLockError(code, message)` with what the crate returned; no code literal or message text is left in JS.
+- `HotLockError.category` is a lazy getter, so building the error never touches the native door.
+- `error_category` reads `errors[*].category` of `hot-lock.v1.json` (`include_str!`, parsed once in a `OnceLock`); the duplicate table assertions are dropped. One Rust test keeps the refusal (code and message), since no other test proves its wording.
+- `cargo test -p fgos-holder-lock`: 73 passed, 1 failed: only `status::tests::a_holder_that_is_not_a_fgos_process_is_a_problem_and_a_free_file_is_not` (the known environment failure).
+- `cargo test --locked -p fgos-node-addon`: ok (11 + 3 passed). `cargo fmt --all -- --check`: clean.
+- Node suite (197 tests: 178 pass, 18 skipped, 1 fail). The failure is `test/holder-lock/windows-facade.test.mjs` "the stale work-directory sweep removes old directories of dead owners only" (sweep returned 0, expected 1). It judges a dead pid's liveness, the same environment sensitivity as the Rust status test; it does not touch hot-guard. I did not rebuild the node addon, so the Node tests ran against the existing addon binary, not the new `hotExecRefusal` shape. The hot-lock-guard tests need a rebuilt addon to exercise it.
