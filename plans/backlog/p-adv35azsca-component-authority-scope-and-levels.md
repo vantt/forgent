@@ -1,7 +1,7 @@
 ---
 id: p-adv35azsca
 title: "Shaper discussion: what component-authority covers and whether the model needs a module level (component-authority; source: owner via Miu, 2026-11-25)"
-status: in-flight
+status: done
 priority: P2
 area: component-authority
 created: 2026-11-25
