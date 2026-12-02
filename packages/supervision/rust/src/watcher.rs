@@ -95,8 +95,9 @@ pub trait Definitions {
     }
 }
 
-/// A live head whose request socket has no listener. `since` names the episode (the head's start
-/// instant), so one head's one dead socket raises one event however many ticks see it.
+/// A live head whose request socket has no listener. `since` names the episode and must be a value fixed
+/// for the attempt (the envelope's `startedAt` or the attempt id), never a clock reading taken per tick,
+/// so one head's one dead socket raises one event per head and episode however many ticks see it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeadHeadSocket {
     pub head: String,

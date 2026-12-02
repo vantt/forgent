@@ -38,3 +38,10 @@ not in this scope, and `continue` keeps the per-head domain unchanged.
    file, outside this scope) must implement `dead_head_sockets` using the bound-socket table
    (`fgos_process::facts::bound_unix_socket_paths`) over live heads' recorded request sockets, with the head's start
    instant as `since`. Until then the default answers none and no event is raised in production.
+
+## Review fixes
+
+- Live breach test now fails when the scope ran (printed `scope-started`) but the hog was not killed alone; it skips by name only when the scope never started. The surviving sibling is a python process listening on a unix socket in a temp dir, and the test connects to it after the kill.
+- The request-socket judgment moved out of `prove_cause` into the pub `request_socket_unbound(run_dir, ports)` in `controller/scope.rs`; `prove_cause` calls it and the supervision wiring can call it later. No second copy.
+- `DeadHeadSocket.since` is documented as a value fixed for the attempt (envelope `startedAt` or attempt id); the default `dead_head_sockets` is unchanged.
+- Spec and scope comments: the breaching children are the release gate children (`release run`/`check`) inside the scope; the kernel cgroup OOM killer picks the highest badness score, normally the hog, and the scope keeps running.

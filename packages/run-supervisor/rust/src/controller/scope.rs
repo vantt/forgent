@@ -2,7 +2,9 @@
 //!
 //! On Linux, every run supervisor starts detached in its own transient systemd user scope
 //! (`fgos-run-<attemptId>`) with `OOMPolicy=continue` and an optional `MemoryMax`: a child that breaches
-//! the cap is killed alone, and the head's request-socket server in the same scope keeps answering
+//! the cap does not stop the scope: the kernel's cgroup OOM killer picks the process with the highest
+//! badness score in the scope (normally the memory hog, a child of the release gate's `release run/check`),
+//! and the head's request-socket server in the same scope keeps answering
 //! (`OOMPolicy=stop` stopped the whole scope, and the socket with it). Where no user
 //! manager is reachable (or on non-Linux systems), the attempt inherits its starter's cgroup and
 //! records `failureDomain: {kind: "inherited", reason}`.
@@ -392,6 +394,59 @@ pub fn end_dead_attempt_with(run_dir: &Path, ports: &mut dyn EndDeadPorts) -> Va
     end_attempt_with(run_dir, EndCause::SupervisorDead, ports)
 }
 
+/// Whether the request socket the attempt's envelope names has no listener, judged from outside the head:
+/// the one judgment behind the `request-socket-unbound` end cause and the watcher's `head-socket-dead`
+/// check. `Ok(())` means the socket is proven unbound; `Err((code, detail))` names why no verdict holds
+/// (no socket named, the kernel's bound-socket table unreadable, the socket bound, or the attempt younger
+/// than [`REQUEST_SOCKET_START_WINDOW_MS`] so the socket may still be binding).
+pub fn request_socket_unbound(
+    run_dir: &Path,
+    ports: &dyn EndDeadPorts,
+) -> Result<(), (&'static str, String)> {
+    let envelope = std::fs::read(run_dir.join("envelope.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let Some(socket) = envelope
+        .as_ref()
+        .and_then(|envelope| envelope["session"]["requestSocketPath"].as_str())
+    else {
+        return Err((
+            "no-request-socket",
+            format!(
+                "the envelope of {} names no request socket, so none can be judged unbound",
+                run_dir.display()
+            ),
+        ));
+    };
+    let Some(bound) = ports.bound_sockets() else {
+        return Err((
+            "socket-table-unavailable",
+            "the kernel's bound-socket table cannot be read, so no socket is judged unbound"
+                .to_string(),
+        ));
+    };
+    if bound.contains(socket) {
+        return Err((
+            "request-socket-bound",
+            format!(
+                "the request socket {socket} of {} is bound",
+                run_dir.display()
+            ),
+        ));
+    }
+    let age = ports.file_age_ms(&run_dir.join("envelope.json"));
+    if age.is_none_or(|age| age < REQUEST_SOCKET_START_WINDOW_MS) {
+        return Err((
+            "request-socket-start-window",
+            format!(
+                "{} is younger than {REQUEST_SOCKET_START_WINDOW_MS} ms, so its socket may still be binding",
+                run_dir.display()
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// The proof the cause names, as a refusal when it does not hold. `Ok` means the cause is proven.
 fn prove_cause(
     run_dir: &Path,
@@ -414,53 +469,8 @@ fn prove_cause(
                 ))
             }
         }
-        EndCause::RequestSocketUnbound => {
-            let envelope = std::fs::read(run_dir.join("envelope.json"))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-            let Some(socket) = envelope
-                .as_ref()
-                .and_then(|envelope| envelope["session"]["requestSocketPath"].as_str())
-            else {
-                return Err(refused(
-                    cause.name(),
-                    "no-request-socket",
-                    format!(
-                        "the envelope of {} names no request socket, so none can be judged unbound",
-                        run_dir.display()
-                    ),
-                ));
-            };
-            let Some(bound) = ports.bound_sockets() else {
-                return Err(refused(
-                    cause.name(),
-                    "socket-table-unavailable",
-                    "the kernel's bound-socket table cannot be read, so no socket is judged unbound",
-                ));
-            };
-            if bound.contains(socket) {
-                return Err(refused(
-                    cause.name(),
-                    "request-socket-bound",
-                    format!(
-                        "the request socket {socket} of {} is bound",
-                        run_dir.display()
-                    ),
-                ));
-            }
-            let age = ports.file_age_ms(&run_dir.join("envelope.json"));
-            if age.is_none_or(|age| age < REQUEST_SOCKET_START_WINDOW_MS) {
-                return Err(refused(
-                    cause.name(),
-                    "request-socket-start-window",
-                    format!(
-                        "{} is younger than {REQUEST_SOCKET_START_WINDOW_MS} ms, so its socket may still be binding",
-                        run_dir.display()
-                    ),
-                ));
-            }
-            Ok(())
-        }
+        EndCause::RequestSocketUnbound => request_socket_unbound(run_dir, ports)
+            .map_err(|(code, detail)| refused(cause.name(), code, detail)),
         EndCause::StopWaitExpired => {
             let age = ports.file_age_ms(&run_dir.join("cancel-requested.json"));
             if age.is_some_and(|age| age >= STOP_WAIT_MS) {
@@ -649,8 +659,9 @@ pub fn validate_memory_max(raw: &str) -> Option<&str> {
 
 /// Build the wrapped command: unit name `fgos-run-<attemptId>`,
 /// `--scope --collect --user -p OOMPolicy=continue`, and `-p MemoryMax=<cap>` only when set. With
-/// `continue` the kernel kills only the process that breaches the cap, so the supervisor's request-socket
-/// server survives a memory-heavy child; `stop` would take the whole scope, and the socket, down with it.
+/// `continue` the scope keeps running on a breach: the kernel's cgroup OOM killer picks the process with
+/// the highest badness score, normally the memory hog, so the supervisor's request-socket server survives
+/// a memory-heavy release-gate child; `stop` would take the whole scope, and the socket, down with it.
 /// Pure command builder: independent of systemd availability.
 pub fn build_scope_command(
     systemd_run_bin: &str,
@@ -1302,46 +1313,73 @@ mod tests {
     }
 
     /// A live breach through the real scope command: a child allocating past `MemoryMax` ends while a
-    /// sibling standing in for the request-socket server stays alive. Skipped by name where no user
-    /// manager is reachable or the scope cannot be started (a sandbox that hides the bus).
+    /// sibling listening on a unix socket (standing for the request-socket server) still answers after
+    /// the kill. Skipped by name only where the scope could not be started at all (no user bus, a
+    /// failed `systemd-run` start); a scope that ran and was then stopped fails the test.
     #[test]
     fn a_child_breaching_the_memory_cap_ends_while_the_scope_sibling_lives() {
+        use std::io::{BufRead, BufReader, Read, Write};
         let (Some(_), Some(systemd_run)) = (probe_user_manager(), resolve_systemd_run_path()) else {
             eprintln!("skipped: no reachable systemd user manager");
             return;
         };
+        let dir = std::env::temp_dir().join(format!("fgos-oomprobe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("srv.sock");
         let unit = format!("fgos-oomprobe-{}", std::process::id());
-        let script = "sleep 20 & srv=$!; (x=$(head -c 400000000 /dev/zero | tr '\\0' a)); \
-                      echo child-status=$?; sleep 1; \
-                      if kill -0 $srv 2>/dev/null; then echo server-alive; fi; kill $srv";
+        let script = format!(
+            "echo scope-started; \
+             python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(4); time.sleep(30)' '{sock}' & srv=$!; \
+             for i in $(seq 50); do [ -S '{sock}' ] && break; sleep 0.1; done; \
+             (x=$(head -c 400000000 /dev/zero | tr '\\0' a)); echo child-status=$?; \
+             read _; kill $srv",
+            sock = sock.display()
+        );
         let mut argv = build_scope_command(
             &systemd_run.to_string_lossy(),
             &unit,
             Some("64M"),
-            &["sh".to_string(), "-c".to_string(), script.to_string()],
+            &["sh".to_string(), "-c".to_string(), script],
         );
         let dashes = argv.iter().position(|a| a == "--").unwrap();
         argv.splice(dashes..dashes, ["-p".to_string(), "MemorySwapMax=0".to_string()]);
-        let out = std::process::Command::new(&argv[0]).args(&argv[1..]).output();
-        let Ok(out) = out else {
+        let child = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+        let Ok(mut child) = child else {
             eprintln!("skipped: systemd-run could not be started");
+            let _ = std::fs::remove_dir_all(&dir);
             return;
         };
-        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-        if !stdout.contains("child-status=") {
-            eprintln!(
-                "skipped: the scope could not be started: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
+        let mut stdin = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        // The scope's first output proves it started; without it the scope never ran.
+        let first = lines.next().and_then(Result::ok).unwrap_or_default();
+        if first != "scope-started" {
+            let _ = child.wait();
+            let mut err = String::new();
+            child.stderr.take().unwrap().read_to_string(&mut err).ok();
+            eprintln!("skipped: the scope could not be started: {err}");
+            let _ = std::fs::remove_dir_all(&dir);
             return;
         }
+        let status_line = lines.next().and_then(Result::ok).unwrap_or_default();
+        let connect = std::os::unix::net::UnixStream::connect(&sock);
+        let _ = writeln!(stdin);
+        drop(stdin);
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(
-            !stdout.contains("child-status=0"),
-            "the breaching child must be killed: {stdout}"
+            status_line.starts_with("child-status=") && status_line != "child-status=0",
+            "the scope ran but the breaching child was not killed alone (scope stopped?): {status_line:?}"
         );
         assert!(
-            stdout.contains("server-alive"),
-            "the scope's other process must survive the breach: {stdout}"
+            connect.is_ok(),
+            "the scope's socket sibling must still answer after the breach: {:?}",
+            connect.err()
         );
     }
 
