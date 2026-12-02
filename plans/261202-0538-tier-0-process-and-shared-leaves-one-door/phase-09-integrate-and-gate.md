@@ -1,5 +1,7 @@
 # Phase 9: Integrate, gate, close the rows
 
+Parked: the full gate on main `b049745eb0` (ticket `c-10347-1796208574462`) is red on `npm test` (cargo green) and the run kept no output; lifts: supervisor (names the failing npm tests from `/tmp/r/fgos-test-run-*`, or clears `/tmp/r`), then the lead re-runs the gate. Rows are closed on branch `p09b` (`c9897990d2`) and land with the plan `done`.
+
 Capability: `code:test`. Wave 3, after phases 1-8.
 
 ## Inputs
