@@ -18,3 +18,5 @@ One `facts::Record::tuple_here()` (or equivalent) in `fgos-process`; all three c
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-02 by plan 261202-0538-tier-0-process-and-shared-leaves-one-door, landed in 94df9e36c2.

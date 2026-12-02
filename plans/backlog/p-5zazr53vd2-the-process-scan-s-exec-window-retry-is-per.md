@@ -18,3 +18,5 @@ One per-scan deadline bounds the retries, or a second pass over the empty ones r
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-02 by plan 261202-0538-tier-0-process-and-shared-leaves-one-door, landed in fb4a769daa.

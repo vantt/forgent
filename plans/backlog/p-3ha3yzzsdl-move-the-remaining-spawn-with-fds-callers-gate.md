@@ -18,3 +18,5 @@ One spawn door instead of two (one-door rule); the old door is deleted in the sa
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-02 by plan 261202-0538-tier-0-process-and-shared-leaves-one-door, landed in 94df9e36c2.

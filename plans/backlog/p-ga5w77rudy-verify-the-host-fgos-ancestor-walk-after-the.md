@@ -18,3 +18,5 @@ The walk is read or tested and shown to resolve through one door (or a defect is
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-02 by plan 261202-0538-tier-0-process-and-shared-leaves-one-door, landed in c1a8834058.

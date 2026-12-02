@@ -18,3 +18,5 @@ One door fills a byte array from the kernel generator on Linux, macOS and Window
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-02 by plan 261202-0538-tier-0-process-and-shared-leaves-one-door, landed in 570e504e2f.

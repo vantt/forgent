@@ -18,3 +18,5 @@ They take the start time from the process door's `observe`, and the process-iden
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-02 by plan 261202-0538-tier-0-process-and-shared-leaves-one-door, landed in 205b830c2c.
