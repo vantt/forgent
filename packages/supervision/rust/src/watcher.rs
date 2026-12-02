@@ -87,7 +87,25 @@ pub trait Fetch {
 pub trait Definitions {
     fn exists(&self, path: &str) -> bool;
     fn run(&self, defs: &[String], since: Option<i64>) -> Result<Vec<Row>, String>;
+    /// The live heads whose recorded request socket is not in the kernel's bound-socket table, judged
+    /// from outside the head by the same check `end_dead_attempt` uses. A source that cannot read the
+    /// table answers none, so no head is judged dead on a guess.
+    fn dead_head_sockets(&self) -> Result<Vec<DeadHeadSocket>, String> {
+        Ok(Vec::new())
+    }
 }
+
+/// A live head whose request socket has no listener. `since` names the episode (the head's start
+/// instant), so one head's one dead socket raises one event however many ticks see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeadHeadSocket {
+    pub head: String,
+    pub socket: String,
+    pub since: String,
+}
+
+/// The row kind that says a live head's request socket has no listener.
+pub const HEAD_SOCKET_DEAD_KIND: &str = "head-socket-dead";
 /// What stopping a stuck supervisor did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopOutcome {
@@ -377,7 +395,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         }
     }
     let since = state.last_full_tick.unwrap_or(now) - settings.lookback_sec;
-    let rows = match ports.definitions.run(&defs, Some(since)) {
+    let mut rows = match ports.definitions.run(&defs, Some(since)) {
         Ok(rows) => rows,
         Err(_) => {
             r.errors += 1;
@@ -386,6 +404,23 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             return r;
         }
     };
+    match ports.definitions.dead_head_sockets() {
+        Ok(dead) => rows.extend(dead.into_iter().map(|d| Row {
+            kind: HEAD_SOCKET_DEAD_KIND.to_owned(),
+            reason: format!(
+                "the request socket {} of live head {} is not bound by any process",
+                d.socket, d.head
+            ),
+            next_command: format!("fgos session rotate {}", d.head),
+            subject: Some(d.head),
+            ts: Some(d.since),
+            unmeasured: false,
+        })),
+        Err(e) => {
+            r.errors += 1;
+            r.problems.push(format!("head-sockets: {e}"));
+        }
+    }
 
     // A tick wakes at most once, with the oldest event that routed to a wake. Every row becomes an
     // event first, so the queue sees the whole tick in one raise and folds its stream once.

@@ -1,7 +1,9 @@
 //! Transient systemd user scope failure domain for run supervisors.
 //!
 //! On Linux, every run supervisor starts detached in its own transient systemd user scope
-//! (`fgos-run-<attemptId>`) with `OOMPolicy=stop` and an optional `MemoryMax`. Where no user
+//! (`fgos-run-<attemptId>`) with `OOMPolicy=continue` and an optional `MemoryMax`: a child that breaches
+//! the cap is killed alone, and the head's request-socket server in the same scope keeps answering
+//! (`OOMPolicy=stop` stopped the whole scope, and the socket with it). Where no user
 //! manager is reachable (or on non-Linux systems), the attempt inherits its starter's cgroup and
 //! records `failureDomain: {kind: "inherited", reason}`.
 //!
@@ -646,7 +648,9 @@ pub fn validate_memory_max(raw: &str) -> Option<&str> {
 }
 
 /// Build the wrapped command: unit name `fgos-run-<attemptId>`,
-/// `--scope --collect --user -p OOMPolicy=stop`, and `-p MemoryMax=<cap>` only when set.
+/// `--scope --collect --user -p OOMPolicy=continue`, and `-p MemoryMax=<cap>` only when set. With
+/// `continue` the kernel kills only the process that breaches the cap, so the supervisor's request-socket
+/// server survives a memory-heavy child; `stop` would take the whole scope, and the socket, down with it.
 /// Pure command builder: independent of systemd availability.
 pub fn build_scope_command(
     systemd_run_bin: &str,
@@ -661,7 +665,7 @@ pub fn build_scope_command(
         "--collect".to_string(),
         format!("--unit={unit}"),
         "-p".to_string(),
-        "OOMPolicy=stop".to_string(),
+        "OOMPolicy=continue".to_string(),
     ];
     if let Some(cap) = memory_max {
         if !cap.is_empty() {
@@ -760,7 +764,7 @@ mod tests {
                 "--collect",
                 "--unit=fgos-run-att-1",
                 "-p",
-                "OOMPolicy=stop",
+                "OOMPolicy=continue",
                 "--",
                 "/bin/fgos",
                 "internal",
@@ -778,7 +782,7 @@ mod tests {
                 "--collect",
                 "--unit=fgos-run-att-1",
                 "-p",
-                "OOMPolicy=stop",
+                "OOMPolicy=continue",
                 "-p",
                 "MemoryMax=8G",
                 "--",
@@ -1295,6 +1299,50 @@ mod tests {
         assert_eq!(answer["ended"], json!(true));
         assert_eq!(answer["cause"], json!("stop-wait-expired"));
         assert_eq!(old.adopted, 1);
+    }
+
+    /// A live breach through the real scope command: a child allocating past `MemoryMax` ends while a
+    /// sibling standing in for the request-socket server stays alive. Skipped by name where no user
+    /// manager is reachable or the scope cannot be started (a sandbox that hides the bus).
+    #[test]
+    fn a_child_breaching_the_memory_cap_ends_while_the_scope_sibling_lives() {
+        let (Some(_), Some(systemd_run)) = (probe_user_manager(), resolve_systemd_run_path()) else {
+            eprintln!("skipped: no reachable systemd user manager");
+            return;
+        };
+        let unit = format!("fgos-oomprobe-{}", std::process::id());
+        let script = "sleep 20 & srv=$!; (x=$(head -c 400000000 /dev/zero | tr '\\0' a)); \
+                      echo child-status=$?; sleep 1; \
+                      if kill -0 $srv 2>/dev/null; then echo server-alive; fi; kill $srv";
+        let mut argv = build_scope_command(
+            &systemd_run.to_string_lossy(),
+            &unit,
+            Some("64M"),
+            &["sh".to_string(), "-c".to_string(), script.to_string()],
+        );
+        let dashes = argv.iter().position(|a| a == "--").unwrap();
+        argv.splice(dashes..dashes, ["-p".to_string(), "MemorySwapMax=0".to_string()]);
+        let out = std::process::Command::new(&argv[0]).args(&argv[1..]).output();
+        let Ok(out) = out else {
+            eprintln!("skipped: systemd-run could not be started");
+            return;
+        };
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        if !stdout.contains("child-status=") {
+            eprintln!(
+                "skipped: the scope could not be started: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
+        assert!(
+            !stdout.contains("child-status=0"),
+            "the breaching child must be killed: {stdout}"
+        );
+        assert!(
+            stdout.contains("server-alive"),
+            "the scope's other process must survive the breach: {stdout}"
+        );
     }
 
     #[test]
