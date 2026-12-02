@@ -1607,7 +1607,6 @@ export const NAMED_DOOR_DEBT = new Set([
   'derive executor facts',
   'doctor readiness registry',
   'global fgOS directory',
-  'installation shim and activation record location',
   'kernel lock primitive',
   'list run directories (twin)',
   'no Node from the native packaging verbs',

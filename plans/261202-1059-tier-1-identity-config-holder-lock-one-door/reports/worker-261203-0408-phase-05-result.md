@@ -42,3 +42,9 @@ Commands:
 - `cargo test -p herdr-fgos-common -p fgos-convention -p fgos-distribution -p fgos-host-runtime`: all test results ok, 0 failed (first run failed on the `backlog` alias kind; fixed, rerun green).
 - `cargo fmt --all -- --check`: no output, passes.
 - `rg -n '"installation"' packages/herdr-fgos-common`: empty.
+
+## Fix round 3
+
+Door row `installation shim and activation record location`: shim.rs count 8 -> 6, host-runtime activation.rs count 2 -> 3 (reason: the one place the installation root, the shim and the record are named), herdr `fgos.rs` debt entry deleted, `installation shim and activation record location` removed from NAMED_DOOR_DEBT in test/architecture.test.mjs.
+Deviation: `retiredBy` could not be deleted outright. The guard requires one on any row that allows both .mjs and .rs files (the Node reader host-bin-path.mjs still does). It is kept, reworded to name only the Node reader's retirement with the Node payload (S7); no herdr debt remains.
+Verify: `node scripts/run-tests.mjs test/architecture.test.mjs` -> 102 pass, 0 fail.
