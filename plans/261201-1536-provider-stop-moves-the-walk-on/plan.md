@@ -113,7 +113,9 @@ signal of the second through item 4. Decided here and reported, not asked (produ
    `cargo test -p fgos-run-supervisor --test supervise_lifecycle` (receipt reason on an exit-0 run).
 2. [core] A worker stopped by a quota limit with exit 0, no claim and changed files inside its `writes`
    settles `provider-limit` (exit 10) with cause `quota`; the runner makes no commit; the account is quarantined;
-   the next attempt binds the next candidate. Proof: `cargo test -p fgos-execution-engine --test unit_run`
+   the walk stops as `partial-writes` (existing rule: no seat runs on top of another seat's half-done work).
+   With no changed files the next attempt binds the next candidate. (Reworded by owner answer q-to4ckshwnb,
+   option A, 2026-12-02.) Proof: `cargo test -p fgos-execution-engine --test unit_run`
    (one test beside `a_round_commits_only_the_declared_writes_and_leaves_the_rest`) and
    `cargo test -p fgos-execution-engine --test settlement`.
 3. [core] `fgos dispatch explain --for <capability>` and the live fallback walk take candidate order and account
@@ -166,7 +168,7 @@ signal of the second through item 4. Decided here and reported, not asked (produ
 | 2 | [A provider stop commits nothing and moves the walk on](phase-02-provider-stop-commits-nothing.md) | - | packages/execution/engine/src/steps/settle_attempt.rs, packages/execution/engine/src/settlement/evidence.rs, packages/execution/engine/src/settlement/pipeline.rs, packages/execution/engine/tests/settlement.rs, packages/execution/engine/tests/unit_run.rs | 1 | done |
 | 3 | [explain binds like the live walk](phase-03-explain-binds-like-the-live-walk.md) | - | packages/execution/rust/src/explain.rs, packages/execution/rust/src/accounts.rs, packages/execution/engine/src/planning/bind_facade.rs, packages/execution/engine/tests/planning.rs, apps/fgos/src/wiring/dispatch_decide.rs, apps/fgos/src/wiring/unit_run_host/accounts.rs, apps/fgos/tests/cli_tests.rs, `packages/seat-binding/rust/src/rank.rs`, `packages/execution/rust/tests/golden_bind.rs` | 1 | done |
 | 4 | [Refresh-ahead leaves an API-key login alone](phase-04-refresh-ahead-api-key-login.md) | - | packages/execution/engine/src/credentials/layout.rs, packages/execution/engine/src/credentials/renew.rs, packages/execution/engine/src/assignment_runner/lease.rs, packages/execution/engine/tests/credentials.rs, packages/execution/engine/src/transport/provider_adapter.rs, packages/execution/engine/tests/transport.rs, src/runner/dispatch/provider-credential-renewal.mjs, test/runner/provider-credential-renewal.test.mjs, `packages/execution/contracts/credentials/expiry.v1.json` | 1 | done |
-| 5 | [Specs, changelog and the full gate](phase-05-specs-changelog-and-gate.md) | 1, 2, 3, 4 | docs/platform/agent-protocol/spec.md, docs/platform/runner/spec.md, docs/platform/runner/contracts/unit-run-result.md, docs/platform/agent-confinement/spec.md, changelog.d/261201-1536-provider-stop-moves-the-walk-on.md, plans/261201-1536-provider-stop-moves-the-walk-on/reports/** | 2 | ready |
+| 5 | [Specs, changelog and the full gate](phase-05-specs-changelog-and-gate.md) | 1, 2, 3, 4 | docs/platform/agent-protocol/spec.md, docs/platform/runner/spec.md, docs/platform/runner/contracts/unit-run-result.md, docs/platform/agent-confinement/spec.md, changelog.d/261201-1536-provider-stop-moves-the-walk-on.md, plans/261201-1536-provider-stop-moves-the-walk-on/reports/** | 2 | parked |
 
 Checked with `node scripts/plan-contract-check.mjs --plan plans/261201-1536-provider-stop-moves-the-walk-on` and
 `fgos resource-check --plan plans/261201-1536-provider-stop-moves-the-walk-on`. Phases 1-4 own disjoint files and

@@ -1,5 +1,7 @@
 # Phase 5: Specs, changelog and the full gate
 
+Parked: docs and changelog landed (becd6ce688), waiting on one green `fgos release check` on main at or after becd6ce688, since three runs on tip 1dfe4fcd4a went red only on `Disk quota exceeded` under the gate TMPDIR `/tmp/r` and one timing test outside this plan; lifts: supervisor
+
 Capability: `code:implement` (the gate run is the lead's host step). Acceptance criteria 5 and 6 of `plan.md`.
 
 ## Inputs
