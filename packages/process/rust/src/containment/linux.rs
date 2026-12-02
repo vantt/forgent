@@ -31,6 +31,9 @@ const DIAGNOSTIC_STDERR_BYTES: u64 = 4096;
 const DIAGNOSTIC_TIMEOUT: Duration = Duration::from_secs(2);
 /// The longest wait for bwrap to report the gate's pid.
 const INFO_TIMEOUT: Duration = Duration::from_secs(10);
+/// Safety interval capping each wait on the gate-pid report, so a missed
+/// inotify/pidfd wake or a fallback without watches never hangs.
+const INFO_SAFETY_POLL: Duration = Duration::from_millis(10);
 
 /// The driver for this machine: `bwrap-pidns` when bwrap can make a pid
 /// namespace, else `linux-pgroup`.
@@ -569,8 +572,9 @@ pub(crate) fn pgroup_kill(
 
 /// The file bwrap reports into: anonymous, close-on-exec in the caller, and
 /// mapped into bwrap by its slot. Backed by `O_TMPFILE` (or an unlinked
-/// temporary file where `O_TMPFILE` is unsupported) so inotify wakes on
-/// writes without blocking or breaking if the caller dies first.
+/// temporary file where `O_TMPFILE` is unsupported; `fsnotify` does not fire
+/// on a `memfd`) so inotify wakes on writes without blocking or breaking if
+/// the caller dies first.
 fn info_file() -> io::Result<File> {
     let dir = std::env::temp_dir();
     if let Ok(c_dir) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) {
@@ -628,17 +632,18 @@ fn written_report(info: &File) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Watch `info` for writes via inotify on `/proc/self/fd/<fd>`.
-fn watch_info_file(info: &File) -> io::Result<OwnedFd> {
+/// Watch `info` for writes via inotify on `/proc/self/fd/<fd>`. Returns `None`
+/// on any setup error (such as `EMFILE` or `ENOSPC`) so the caller falls back
+/// to bounded polling.
+fn watch_info_file(info: &File) -> Option<OwnedFd> {
     // SAFETY: inotify_init1 with valid flags; returned fd is owned here.
     let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
     if raw < 0 {
-        return Err(io::Error::last_os_error());
+        return None;
     }
     // SAFETY: raw is a valid newly created inotify descriptor.
     let inotify = unsafe { OwnedFd::from_raw_fd(raw) };
-    let path = std::ffi::CString::new(format!("/proc/self/fd/{}", info.as_raw_fd()))
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let path = std::ffi::CString::new(format!("/proc/self/fd/{}", info.as_raw_fd())).ok()?;
     // SAFETY: inotify fd and NUL-terminated path are valid.
     let wd = unsafe {
         libc::inotify_add_watch(
@@ -648,27 +653,22 @@ fn watch_info_file(info: &File) -> io::Result<OwnedFd> {
         )
     };
     if wd < 0 {
-        return Err(io::Error::last_os_error());
+        return None;
     }
-    Ok(inotify)
+    Some(inotify)
 }
 
-/// Open a pidfd for `pid` when the kernel and seccomp allow it.
-fn open_pidfd(pid: u32) -> io::Result<Option<OwnedFd>> {
-    let Some(raw_pid) = crate::platform::as_pid_t(ProcId(pid)) else {
-        return Ok(None);
-    };
+/// Open a pidfd for `pid` when the kernel and seccomp allow it; returns `None`
+/// on any setup error so the caller falls back to bounded polling.
+fn open_pidfd(pid: u32) -> Option<OwnedFd> {
+    let raw_pid = crate::platform::as_pid_t(ProcId(pid))?;
     // SAFETY: pidfd_open takes a pid and flags; returned fd is owned here.
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, raw_pid, 0 as libc::c_uint) };
     if fd >= 0 {
         // SAFETY: fd was just opened and is owned here.
-        return Ok(Some(unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) }));
+        return Some(unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) });
     }
-    let err = io::Error::last_os_error();
-    match err.raw_os_error() {
-        Some(libc::ENOSYS) | Some(libc::EPERM) | Some(libc::ESRCH) => Ok(None),
-        _ => Err(err),
-    }
+    None
 }
 
 fn drain_inotify(inotify: &OwnedFd) {
@@ -694,7 +694,9 @@ fn drain_inotify(inotify: &OwnedFd) {
 
 /// Read bwrap's `--info-fd` report until it parses: `{"child-pid": N}`.
 /// Wakes via `poll(2)` on an inotify watch of `info` (when bwrap writes) and
-/// a pidfd of `child` (if bwrap ends before reporting).
+/// a pidfd of `child` (if bwrap ends before reporting), capping every wait at
+/// [`INFO_SAFETY_POLL`] and falling back to bounded polling when either watch
+/// cannot be set up.
 fn read_child_pid(info: &File, child: &mut GateChild) -> Result<u32, String> {
     read_child_pid_within(info, child, INFO_TIMEOUT)
 }
@@ -704,8 +706,18 @@ fn read_child_pid_within(
     child: &mut GateChild,
     timeout: Duration,
 ) -> Result<u32, String> {
-    let inotify = watch_info_file(info).map_err(|err| err.to_string())?;
-    let pidfd = open_pidfd(child.id()).map_err(|err| err.to_string())?;
+    let inotify = watch_info_file(info);
+    let pidfd = open_pidfd(child.id());
+    read_child_pid_with_watches(info, child, timeout, inotify, pidfd)
+}
+
+fn read_child_pid_with_watches(
+    info: &File,
+    child: &mut GateChild,
+    timeout: Duration,
+    mut inotify: Option<OwnedFd>,
+    mut pidfd: Option<OwnedFd>,
+) -> Result<u32, String> {
     let start = Instant::now();
     loop {
         if let Some(pid) = parse_child_pid(&written_report(info)?) {
@@ -720,25 +732,30 @@ fn read_child_pid_within(
         if left.is_zero() {
             return Err("bwrap reported no gate pid in time".into());
         }
-        let wait_for = if pidfd.is_some() {
-            left
-        } else {
-            left.min(Duration::from_millis(10))
-        };
+        let wait_for = left.min(INFO_SAFETY_POLL);
+        let mut pfds = [libc::pollfd {
+            fd: -1,
+            events: libc::POLLIN,
+            revents: 0,
+        }; 2];
+        let mut nfds: libc::nfds_t = 0;
+        let inotify_slot = inotify.as_ref().map(|fd| {
+            let idx = nfds as usize;
+            pfds[idx].fd = fd.as_raw_fd();
+            nfds += 1;
+            idx
+        });
+        let pidfd_slot = pidfd.as_ref().map(|fd| {
+            let idx = nfds as usize;
+            pfds[idx].fd = fd.as_raw_fd();
+            nfds += 1;
+            idx
+        });
+        if nfds == 0 {
+            std::thread::sleep(wait_for);
+            continue;
+        }
         let timeout_ms = wait_for.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
-        let mut pfds = [
-            libc::pollfd {
-                fd: inotify.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: pidfd.as_ref().map_or(-1, AsRawFd::as_raw_fd),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        let nfds = if pidfd.is_some() { 2 } else { 1 };
         // SAFETY: pfds contains `nfds` valid pollfd entries.
         let ready = unsafe { libc::poll(pfds.as_mut_ptr(), nfds, timeout_ms) };
         if ready < 0 {
@@ -748,8 +765,22 @@ fn read_child_pid_within(
             }
             return Err(err.to_string());
         }
-        if pfds[0].revents & libc::POLLIN != 0 {
-            drain_inotify(&inotify);
+        if let Some(idx) = inotify_slot {
+            let revents = pfds[idx].revents;
+            if revents & libc::POLLIN != 0 {
+                if let Some(fd) = &inotify {
+                    drain_inotify(fd);
+                }
+            }
+            if revents & (libc::POLLERR | libc::POLLNVAL | libc::POLLHUP) != 0 {
+                inotify = None;
+            }
+        }
+        if let Some(idx) = pidfd_slot {
+            let revents = pfds[idx].revents;
+            if revents & (libc::POLLERR | libc::POLLNVAL) != 0 {
+                pidfd = None;
+            }
         }
     }
 }
@@ -916,5 +947,59 @@ mod tests {
         let _ = silent.kill();
         let _ = silent.wait();
         assert_eq!(err, "bwrap reported no gate pid in time");
+
+        // Fallback when neither inotify nor pidfd is available (e.g. EMFILE/ENOSPC).
+        let info = info_file().unwrap();
+        let mut fallback = spawn_with_info(
+            "sleep 0.03; printf '{\"child-pid\": %d}\\n' \"$$\" >&3; sleep 5",
+            &info,
+        );
+        let pid =
+            read_child_pid_with_watches(&info, &mut fallback, INFO_TIMEOUT, None, None).unwrap();
+        assert_eq!(pid, fallback.id());
+        let _ = fallback.kill();
+        let _ = fallback.wait();
+
+        // Fallback with only a pidfd (inotify unavailable).
+        let info = info_file().unwrap();
+        let mut pidfd_only = spawn_with_info("sleep 0.02; exit 1", &info);
+        let pidfd = open_pidfd(pidfd_only.id());
+        let err = read_child_pid_with_watches(&info, &mut pidfd_only, INFO_TIMEOUT, None, pidfd)
+            .unwrap_err();
+        let _ = pidfd_only.wait();
+        assert!(err.starts_with(NO_GATE_PID), "unexpected error: {err}");
+
+        // Safety interval caps blocking waits when a watch emits no event.
+        let mut fds = [0 as libc::c_int; 2];
+        // SAFETY: pipe2 with valid array and flags.
+        assert_eq!(
+            unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) },
+            0
+        );
+        // SAFETY: both ends of the pipe are newly opened descriptors owned here.
+        let silent_watch = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        let _keep_write_open = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+        let info = info_file().unwrap();
+        let mut missed = spawn_with_info(
+            "sleep 0.03; printf '{\"child-pid\": %d}\\n' \"$$\" >&3; sleep 5",
+            &info,
+        );
+        let started = Instant::now();
+        let pid = read_child_pid_with_watches(
+            &info,
+            &mut missed,
+            Duration::from_secs(5),
+            Some(silent_watch),
+            None,
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(pid, missed.id());
+        let _ = missed.kill();
+        let _ = missed.wait();
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "missed event should wake at safety poll, took {elapsed:?}"
+        );
     }
 }

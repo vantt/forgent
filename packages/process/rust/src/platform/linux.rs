@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use super::{as_pid_t, unix_hostname, ProcessPlatform};
 use crate::control::{self, Signal, SignalOutcome};
@@ -23,16 +24,17 @@ const INIT_PID_NS: &str = "pid:[4026531836]";
 pub struct Linux;
 
 impl Linux {
-    /// The scan view of one process, or `None` when nothing runs there.
-    fn view_with(
+    /// Pass-1 scan view of one process, or `None` when nothing runs there.
+    /// Returns any empty `cmdline`/`environ` paths that still need a settle
+    /// pass when `exe` is readable.
+    fn view_once(
         &self,
         pid: ProcId,
         filter: &ScanFilter,
         host: &str,
         boot_id: &Option<String>,
         pid_ns: &str,
-        settle_deadline: std::time::Instant,
-    ) -> Option<ProcView> {
+    ) -> Option<(ProcView, Option<PendingSettle>)> {
         let mut unreadable = Vec::new();
         let tuple = match self.observe(pid) {
             Observed::Live { start_time } => Some(ProcTuple {
@@ -51,17 +53,28 @@ impl Linux {
                 None
             }
         };
-        Some(view_of(pid, tuple, filter, unreadable, settle_deadline))
+        let base = PathBuf::from(format!("/proc/{}", pid.0));
+        Some(read_view_from_dir(&base, pid, tuple, filter, unreadable))
     }
 
     fn scan_pids(&self, pids: &[ProcId], filter: &ScanFilter) -> Vec<ProcView> {
         let (host, boot_id, pid_ns) = (self.host(), self.boot_id(), self.pid_ns().id);
-        let settle_deadline = std::time::Instant::now() + EXEC_SETTLE;
-        pids.iter()
-            .filter_map(|pid| {
-                self.view_with(*pid, filter, &host, &boot_id, &pid_ns, settle_deadline)
-            })
-            .collect()
+        let mut views = Vec::with_capacity(pids.len());
+        let mut pending = Vec::new();
+        for pid in pids {
+            if let Some((view, maybe_pending)) =
+                self.view_once(*pid, filter, &host, &boot_id, &pid_ns)
+            {
+                let view_index = views.len();
+                views.push(view);
+                if let Some(mut entry) = maybe_pending {
+                    entry.view_index = view_index;
+                    pending.push(entry);
+                }
+            }
+        }
+        settle_pending(&mut views, pending, &filter.env_keys, EXEC_SETTLE);
+        views
     }
 }
 
@@ -298,14 +311,7 @@ impl ProcessPlatform for Linux {
     }
 
     fn view_of(&self, pid: ProcId, filter: &ScanFilter) -> Option<ProcView> {
-        self.view_with(
-            pid,
-            filter,
-            &self.host(),
-            &self.boot_id(),
-            &self.pid_ns().id,
-            std::time::Instant::now() + EXEC_SETTLE,
-        )
+        self.scan_pids(&[pid], filter).into_iter().next()
     }
 
     fn spawn_with_fds(&self, cmd: Command, fd_map: &[(FdSlot, &File)]) -> io::Result<Child> {
@@ -628,17 +634,22 @@ pub fn file_users(dev: u64, ino: u64) -> Option<Vec<facts::FileUser>> {
     Some(users)
 }
 
-/// The scan view of one process. Each read that fails is named in
-/// `unreadable` with the OS error (another user's process gives
-/// `permission denied`; a kernel thread has no exe).
-fn view_of(
+struct PendingSettle {
+    view_index: usize,
+    cmdline: Option<PathBuf>,
+    environ: Option<PathBuf>,
+}
+
+/// Pass-1 read of one `/proc/<pid>` directory (no sleeping). Each read that
+/// fails is named in `unreadable` with the OS error (another user's process
+/// gives `permission denied`; a kernel thread has no exe).
+fn read_view_from_dir(
+    base: &Path,
     pid: ProcId,
     tuple: Option<ProcTuple>,
     filter: &ScanFilter,
     mut unreadable: Vec<String>,
-    settle_deadline: std::time::Instant,
-) -> ProcView {
-    let base = PathBuf::from(format!("/proc/{}", pid.0));
+) -> (ProcView, Option<PendingSettle>) {
     let mut note = |field: &str, err: io::Error| unreadable.push(format!("{field}: {err}"));
 
     let effective_uid = fs::read_to_string(base.join("status"))
@@ -657,25 +668,43 @@ fn view_of(
     let cwd = fs::read_link(base.join("cwd"))
         .map_err(|err| note("cwd", err))
         .ok();
-    let cmdline = read_settled(&base.join("cmdline"), exe.is_some(), settle_deadline)
-        .map_err(|err| note("cmdline", err))
-        .ok();
+    let cmdline_path = base.join("cmdline");
+    let mut pending_cmdline = None;
+    let cmdline = match read_nul(&cmdline_path) {
+        Ok(parts) => {
+            if parts.is_empty() && exe.is_some() {
+                pending_cmdline = Some(cmdline_path);
+            }
+            Some(parts)
+        }
+        Err(err) => {
+            note("cmdline", err);
+            None
+        }
+    };
     let mut env_subset = BTreeMap::new();
+    let mut pending_environ = None;
     if !filter.env_keys.is_empty() {
-        match read_settled(&base.join("environ"), exe.is_some(), settle_deadline) {
+        let environ_path = base.join("environ");
+        match read_nul(&environ_path) {
             Ok(entries) => {
-                for entry in entries {
-                    if let Some((key, value)) = entry.split_once('=') {
-                        if filter.env_keys.iter().any(|wanted| wanted == key) {
-                            env_subset.insert(key.to_string(), value.to_string());
-                        }
-                    }
+                if entries.is_empty() && exe.is_some() {
+                    pending_environ = Some(environ_path);
+                } else {
+                    collect_env_keys(&entries, &filter.env_keys, &mut env_subset);
                 }
             }
             Err(err) => note("environ", err),
         }
     }
-    ProcView {
+    let pending = (pending_cmdline.is_some() || pending_environ.is_some()).then_some(
+        PendingSettle {
+            view_index: 0,
+            cmdline: pending_cmdline,
+            environ: pending_environ,
+        },
+    );
+    let view = ProcView {
         effective_uid,
         pid,
         tuple,
@@ -684,41 +713,79 @@ fn view_of(
         cwd,
         env_subset,
         unreadable,
-    }
+    };
+    (view, pending)
 }
 
 /// How long a process that reads as having no arguments yet is given to
 /// finish `exec`: the window is microseconds on an idle host and tens of
 /// milliseconds when the new image is descheduled inside it.
-const EXEC_SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
+const EXEC_SETTLE: Duration = Duration::from_millis(250);
 
-/// The NUL-separated argv or environment of a process. Inside `execve`,
-/// between the kernel closing the caller's close-on-exec descriptors (so a
-/// spawner has already returned) and the new image publishing its argument
-/// and environment areas, `/proc/<pid>/cmdline` and `/proc/<pid>/environ`
-/// read empty for a live process, and the environment is published just after
-/// the arguments. A process whose executable is readable yet whose area is
-/// empty is in that window (a kernel thread has no readable executable), so
-/// the read is repeated until the area appears or `deadline` passes; one
-/// that never gets any (it cleared its own, or runs with an empty
-/// environment) is returned empty once the shared deadline expires.
-fn read_settled(
-    path: &std::path::Path,
-    exe_readable: bool,
-    deadline: std::time::Instant,
-) -> io::Result<Vec<String>> {
-    let mut parts = split_nul(&fs::read(path)?);
-    if parts.is_empty() && exe_readable {
-        while parts.is_empty() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_micros(200));
-            // A process that exited meanwhile has nothing left to read.
-            parts = match fs::read(path) {
-                Ok(bytes) => split_nul(&bytes),
-                Err(_) => break,
-            };
+/// Pass-2 retry for every entry whose `cmdline` or `environ` read empty in
+/// pass 1 while `exe` was readable. Inside `execve`, between closing
+/// close-on-exec descriptors and the new image publishing its argument and
+/// environment areas, `/proc/<pid>/cmdline` and `/proc/<pid>/environ` read
+/// empty (a kernel thread has no readable `exe`). Starting the single shared
+/// settle deadline here (after pass 1) keeps slow scans or earlier empty
+/// processes from cutting off entries read late, while capping all empty
+/// processes in one scan to a single `window`.
+fn settle_pending(
+    views: &mut [ProcView],
+    mut pending: Vec<PendingSettle>,
+    env_keys: &[String],
+    window: Duration,
+) {
+    if pending.is_empty() {
+        return;
+    }
+    let deadline = Instant::now() + window;
+    while !pending.is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_micros(200));
+        pending.retain_mut(|entry| {
+            let view = &mut views[entry.view_index];
+            if let Some(path) = &entry.cmdline {
+                match read_nul(path) {
+                    Ok(parts) if !parts.is_empty() => {
+                        view.cmdline = Some(parts);
+                        entry.cmdline = None;
+                    }
+                    Ok(_) => {}
+                    // A process that exited meanwhile has nothing left to read.
+                    Err(_) => entry.cmdline = None,
+                }
+            }
+            if let Some(path) = &entry.environ {
+                match read_nul(path) {
+                    Ok(parts) if !parts.is_empty() => {
+                        collect_env_keys(&parts, env_keys, &mut view.env_subset);
+                        entry.environ = None;
+                    }
+                    Ok(_) => {}
+                    Err(_) => entry.environ = None,
+                }
+            }
+            entry.cmdline.is_some() || entry.environ.is_some()
+        });
+    }
+}
+
+fn read_nul(path: &Path) -> io::Result<Vec<String>> {
+    Ok(split_nul(&fs::read(path)?))
+}
+
+fn collect_env_keys(
+    entries: &[String],
+    wanted_keys: &[String],
+    out: &mut BTreeMap<String, String>,
+) {
+    for entry in entries {
+        if let Some((key, value)) = entry.split_once('=') {
+            if wanted_keys.iter().any(|wanted| wanted == key) {
+                out.insert(key.to_string(), value.to_string());
+            }
         }
     }
-    Ok(parts)
 }
 
 fn split_nul(bytes: &[u8]) -> Vec<String> {
@@ -772,41 +839,52 @@ mod tests {
     #[test]
     fn an_argv_or_environment_still_empty_inside_exec_is_read_again_until_it_appears() {
         let dir = std::env::temp_dir().join(format!("fgos-cmdline-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", dir.join("exe")).unwrap();
         fs::write(dir.join("cmdline"), b"").unwrap();
         fs::write(dir.join("environ"), b"").unwrap();
+        let filter = ScanFilter {
+            env_keys: vec!["XDG_RUNTIME_DIR".into()],
+            include_self: false,
+        };
         let (late_argv, late_env) = (dir.join("cmdline"), dir.join("environ"));
         let writer = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            std::thread::sleep(Duration::from_millis(30));
             fs::write(late_argv, b"fgos\0run\0").unwrap();
             // The environment is published just after the arguments.
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            std::thread::sleep(Duration::from_millis(30));
             fs::write(late_env, b"XDG_RUNTIME_DIR=/run/user/1\0").unwrap();
         });
-        let deadline = std::time::Instant::now() + EXEC_SETTLE * 2;
-        assert_eq!(
-            read_settled(&dir.join("cmdline"), true, deadline).unwrap(),
-            ["fgos", "run"]
-        );
-        assert_eq!(
-            read_settled(&dir.join("environ"), true, deadline).unwrap(),
-            ["XDG_RUNTIME_DIR=/run/user/1"]
-        );
+        let (view, pending) = read_view_from_dir(&dir, ProcId(1), None, &filter, Vec::new());
+        let mut views = vec![view];
+        let pending = pending.into_iter().collect();
+        settle_pending(&mut views, pending, &filter.env_keys, EXEC_SETTLE * 2);
         writer.join().unwrap();
+        assert_eq!(
+            views[0].cmdline.as_deref(),
+            Some(&["fgos".to_string(), "run".to_string()][..])
+        );
+        assert_eq!(
+            views[0].env_subset.get("XDG_RUNTIME_DIR").map(String::as_str),
+            Some("/run/user/1")
+        );
+
         // No readable executable (a kernel thread): empty is its real argv, read once.
+        fs::remove_file(dir.join("exe")).unwrap();
         fs::write(dir.join("cmdline"), b"").unwrap();
-        let started = std::time::Instant::now();
-        assert!(
-            read_settled(&dir.join("cmdline"), false, std::time::Instant::now() + EXEC_SETTLE)
-                .unwrap()
-                .is_empty()
-        );
+        let started = Instant::now();
+        let (view, pending) = read_view_from_dir(&dir, ProcId(2), None, &filter, Vec::new());
+        assert!(pending.is_none());
+        assert_eq!(view.cmdline.as_deref(), Some(&[][..]));
         assert!(started.elapsed() < EXEC_SETTLE);
+
         // An unreadable argv stays an error.
-        assert!(
-            read_settled(&dir.join("gone").join("cmdline"), true, std::time::Instant::now() + EXEC_SETTLE)
-                .is_err()
-        );
+        let (view, pending) =
+            read_view_from_dir(&dir.join("gone"), ProcId(3), None, &filter, Vec::new());
+        assert!(pending.is_none());
+        assert!(view.cmdline.is_none());
+        assert!(view.unreadable.iter().any(|u| u.starts_with("cmdline: ")));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -815,20 +893,31 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fgos-settle-many-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let paths: Vec<_> = (0..10)
-            .map(|i| {
-                let p = dir.join(format!("cmdline-{i}"));
-                fs::write(&p, b"").unwrap();
-                p
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let deadline = started + EXEC_SETTLE;
-        for path in &paths {
-            assert!(read_settled(path, true, deadline).unwrap().is_empty());
+        let filter = ScanFilter {
+            env_keys: vec!["ANY".into()],
+            include_self: false,
+        };
+        let mut views = Vec::new();
+        let mut pending = Vec::new();
+        for i in 0..10 {
+            let pdir = dir.join(format!("proc-{i}"));
+            fs::create_dir_all(&pdir).unwrap();
+            std::os::unix::fs::symlink("/bin/sh", pdir.join("exe")).unwrap();
+            fs::write(pdir.join("cmdline"), b"").unwrap();
+            let (view, maybe_pending) =
+                read_view_from_dir(&pdir, ProcId(100 + i), None, &filter, Vec::new());
+            let idx = views.len();
+            views.push(view);
+            if let Some(mut entry) = maybe_pending {
+                entry.view_index = idx;
+                pending.push(entry);
+            }
         }
+        let started = Instant::now();
+        settle_pending(&mut views, pending, &filter.env_keys, EXEC_SETTLE);
         let elapsed = started.elapsed();
         let _ = fs::remove_dir_all(&dir);
+        assert!(views.iter().all(|v| v.cmdline.as_deref() == Some(&[][..])));
         assert!(
             elapsed < EXEC_SETTLE * 2,
             "10 empty entries shared one deadline: took {elapsed:?} (limit {:?})",
@@ -845,7 +934,7 @@ mod tests {
             })
             .collect();
         let pids: Vec<ProcId> = children.iter().map(|c| ProcId(c.id())).collect();
-        let scan_started = std::time::Instant::now();
+        let scan_started = Instant::now();
         let views = Linux.scan_pids(
             &pids,
             &ScanFilter {
@@ -864,6 +953,54 @@ mod tests {
             scan_elapsed < EXEC_SETTLE * 2,
             "scan of 6 empty-env processes cost {scan_elapsed:?} (limit {:?})",
             EXEC_SETTLE * 2
+        );
+    }
+
+    #[test]
+    fn late_entries_in_one_scan_are_not_cut_off_by_earlier_empty_ones() {
+        let dir = std::env::temp_dir().join(format!("fgos-settle-late-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let filter = ScanFilter {
+            env_keys: vec!["FGOS_KEY".into()],
+            include_self: false,
+        };
+        let mut views = Vec::new();
+        let mut pending = Vec::new();
+        // Entries 0..3 stay empty for the entire settle window; entry 3 publishes late.
+        for i in 0..4 {
+            let pdir = dir.join(format!("proc-{i}"));
+            fs::create_dir_all(&pdir).unwrap();
+            std::os::unix::fs::symlink("/bin/sh", pdir.join("exe")).unwrap();
+            fs::write(pdir.join("cmdline"), b"").unwrap();
+            fs::write(pdir.join("environ"), b"").unwrap();
+            let (view, maybe_pending) =
+                read_view_from_dir(&pdir, ProcId(200 + i), None, &filter, Vec::new());
+            let idx = views.len();
+            views.push(view);
+            if let Some(mut entry) = maybe_pending {
+                entry.view_index = idx;
+                pending.push(entry);
+            }
+        }
+        // Even if pass 1 took longer than EXEC_SETTLE, pass 2 starts its own deadline.
+        std::thread::sleep(EXEC_SETTLE + Duration::from_millis(20));
+        let late_dir = dir.join("proc-3");
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            fs::write(late_dir.join("cmdline"), b"fgos\0late\0").unwrap();
+            fs::write(late_dir.join("environ"), b"FGOS_KEY=present\0").unwrap();
+        });
+        settle_pending(&mut views, pending, &filter.env_keys, EXEC_SETTLE);
+        writer.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            views[3].cmdline.as_deref(),
+            Some(&["fgos".to_string(), "late".to_string()][..])
+        );
+        assert_eq!(
+            views[3].env_subset.get("FGOS_KEY").map(String::as_str),
+            Some("present")
         );
     }
 

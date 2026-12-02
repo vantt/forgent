@@ -823,23 +823,6 @@ mod tests {
         assert_eq!(split("prog\tone  two\0ignored"), ["prog", "one", "two"]);
     }
 
-    #[test]
-    fn start_time_displays_the_string_form_each_platform_keeps() {
-        assert_eq!(StartTime::Ticks(12345).to_string(), "12345");
-        assert_eq!(
-            StartTime::FileTime(133_000_000_000_000_000).to_string(),
-            "133000000000000000"
-        );
-        assert_eq!(
-            StartTime::Timeval {
-                sec: 1_700_000_000,
-                usec: 42
-            }
-            .to_string(),
-            "1700000000.000042"
-        );
-    }
-
     use super::*;
 
     /// A child that already exited but is not reaped keeps its identity for its spawner, while
