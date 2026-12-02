@@ -19,3 +19,4 @@ head:supervisor-forgent finished its drain at 2026-11-30 13:28 but did not exit;
 # Notes
 
 Source: owner order 2026-12-01 08:40 relayed by lead:SUPERVISOR. Attached to Step 1b in plans/standing-orders.md. Priority P1, together with p-5i2avek4we.
+2026-12-02: fixed by plan 261202-1740, commit 348bbcd298; a finished or logged-out supervisor is replaced on wake and session rotate stops a logged-out head. Set done when the plan closes.

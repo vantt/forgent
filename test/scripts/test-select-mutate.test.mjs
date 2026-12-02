@@ -393,7 +393,7 @@ test('integration: a real mutant (m-edit-1) is applied and classified inside a r
     // and any real classification outcome is accepted below.
     let relatedRuns = 0;
     const requested = [];
-    const cargoTarget = fs.mkdtempSync(path.join(os.tmpdir(), 'mutate-cargo-'));
+    const cargoTarget = createMutationRunDir(process.env, repoRoot);
     t.after(() => fs.rmSync(cargoTarget, { recursive: true, force: true }));
     const runRelated = (files, opts) => {
       relatedRuns++;
