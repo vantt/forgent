@@ -55,3 +55,9 @@ Owner chosen per row (one owner at the start, a colon, then prose):
 - resolve-invocation-root: `261124-1026-harden-next-round#T7:`
 
 Check: the retiredBy grep over doors/*.yaml, filtered by the owner pattern, printed nothing.
+
+## Fix round 2
+
+Quoted the invalid plain scalars so the door model loads under YAML 1.2: list-run-directories retiredBy (double-quoted); event-store-maintain-policy sync_due pattern and packaging-doctor-judgments version_row, launcher_row, curl_row patterns (single-quoted). packaging-doctor-judgments reason now says the named functions are pinned by their full signature (event-store-maintain-policy reason had no by-name wording, left as is). execution-s-node-seam and the-node-bind-facade retiredBy now start with 261124-1026-harden-next-round#T7 and name T6 in the prose. docs/platform/secrets/spec.md: "only partly built".
+
+Verification: owner grep prints nothing; `node scripts/run-tests.mjs test/architecture.test.mjs` 102 pass, 0 fail (the model loads). A separate python yaml parse was blocked by the sandbox and not run.

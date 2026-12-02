@@ -3,7 +3,7 @@ kind: door
 severity: low
 patterns:
   - \bsyncDue\b
-  - pub fn sync_due\(timers: &Timers, last_attempt: Option<\(u64, &str\)>, now_sec: f64\) -> bool
+  - 'pub fn sync_due\(timers: &Timers, last_attempt: Option<\(u64, &str\)>, now_sec: f64\) -> bool'
   - fn maintain\(
 allowed:
   - path: packages/event-store/rust/src/lifecycle.rs

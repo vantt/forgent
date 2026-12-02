@@ -14,7 +14,7 @@ Provenance: First committed in 675dd41a8 (2026-10-19)
 Writer type: Agent draft writer
 Canonical for: Nothing yet; it is the draft proposal for where an fgOS secret lives and who may resolve it, and becomes canonical only when signed
 Use this when: Reviewing the SecretSource port proposal and the owner questions in section 15
-Do not use this for: Current secret handling: the spec is unsigned and not started, so the practice recorded in section 2 still applies
+Do not use this for: Current secret handling: the spec is unsigned and only partly built, so the practice recorded in section 2 still applies
 Last reviewed: 2026-10-19
 Supersedes: nothing. It replaces the hand-made practice recorded in section 2.
 Related:

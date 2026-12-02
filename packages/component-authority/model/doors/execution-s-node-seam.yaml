@@ -153,5 +153,5 @@ allowed:
     count: 1
     reason: "S6b: live re-export of the runner config error class for Workflow and domain contract validation"
 debt: []
-retiredBy: "261124-1026-harden-next-round#T6-T7: T6 for the Workflow callers, T7 for the Work callers; the session-host facades and the doctor rows go with their bridge steps"
+retiredBy: "261124-1026-harden-next-round#T7: the phase that closes last; T6 retires the Workflow and doctor callers, T7 the Work callers; the session-host facades and the doctor rows go with their bridge steps"
 reason: "Node above tier 5 reaches Execution only through src/native/execution-door.mjs: host routes over stdin and stdout for long or effectful operations, the addon execution namespace for reads (plan decisions P4, P14). Every importer is named with the step that retires it, so a new Node caller of Execution is a decision, not an accident"
