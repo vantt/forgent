@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -312,10 +311,6 @@ impl ProcessPlatform for Linux {
 
     fn view_of(&self, pid: ProcId, filter: &ScanFilter) -> Option<ProcView> {
         self.scan_pids(&[pid], filter).into_iter().next()
-    }
-
-    fn spawn_with_fds(&self, cmd: Command, fd_map: &[(FdSlot, &File)]) -> io::Result<Child> {
-        control::unix_spawn_with_fds(cmd, fd_map)
     }
 
     fn signal_by_identity(&self, tuple: &ProcTuple, sig: Signal) -> SignalOutcome {
@@ -797,6 +792,8 @@ fn split_nul(bytes: &[u8]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::process::{Child, Command};
+
     use super::*;
 
     #[test]

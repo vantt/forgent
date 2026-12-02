@@ -191,8 +191,8 @@ fn a_program_that_cannot_be_executed_is_an_error_not_a_dead_child() {
         argv: vec![dir.join("no-such-program").into_os_string()],
         ..sleep_request()
     };
-    let err =
-        spawn_mapped(&missing, &[(FdSlot(3), &file)]).expect_err("a missing program is a spawn error");
+    let err = spawn_mapped(&missing, &[(FdSlot(3), &file)])
+        .expect_err("a missing program is a spawn error");
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
     let err = spawn_mapped(&missing, &[])
         .expect_err("a missing program is a spawn error with an empty map too");
@@ -225,8 +225,7 @@ fn a_file_can_be_mapped_to_two_slots_and_sources_are_never_clobbered() {
     let (slot_a, slot_b) = (FdSlot(b.as_raw_fd() as u32), FdSlot(a.as_raw_fd() as u32));
     assert!(slot_a.0 >= 3 && slot_b.0 >= 3 && slot_a != slot_b);
 
-    let mut child =
-        spawn_mapped(&sleep_request(), &[(slot_a, &a), (slot_b, &b)]).expect("spawn");
+    let mut child = spawn_mapped(&sleep_request(), &[(slot_a, &a), (slot_b, &b)]).expect("spawn");
     std::thread::sleep(Duration::from_millis(50));
     let fds = open_inodes(child.id());
     assert!(

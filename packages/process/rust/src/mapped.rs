@@ -687,7 +687,9 @@ mod posix {
                 MappedStdio::Inherit => {
                     #[cfg(target_os = "macos")]
                     // SAFETY: `POSIX_SPAWN_CLOEXEC_DEFAULT` closes inherited descriptors unless opted back in.
-                    check(unsafe { posix_spawn_file_actions_addinherit_np(&mut actions.0, target) })?;
+                    check(unsafe {
+                        posix_spawn_file_actions_addinherit_np(&mut actions.0, target)
+                    })?;
                 }
                 MappedStdio::Null => {
                     let flags = if target == 0 {
@@ -756,7 +758,9 @@ mod posix {
                 check(unsafe { libc::posix_spawn_file_actions_addclose(&mut actions.0, gap) })?;
             }
             // SAFETY: the actions object is initialised; glibc 2.34 and later.
-            check(unsafe { libc::posix_spawn_file_actions_addclosefrom_np(&mut actions.0, above) })?;
+            check(unsafe {
+                libc::posix_spawn_file_actions_addclosefrom_np(&mut actions.0, above)
+            })?;
         }
         if let Some(cwd) = &request.cwd {
             let cwd = cstring(cwd.clone().into_os_string().into_vec())?;
@@ -939,11 +943,19 @@ mod posix {
                 }
             };
             if lead == MappedLead::Session && unsafe { libc::setsid() } < 0 {
-                fail(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
+                fail(
+                    io::Error::last_os_error()
+                        .raw_os_error()
+                        .unwrap_or(libc::EIO),
+                );
             }
             if control.foreground_tty {
                 if lead != MappedLead::Session && unsafe { libc::setpgid(0, 0) } < 0 {
-                    fail(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
+                    fail(
+                        io::Error::last_os_error()
+                            .raw_os_error()
+                            .unwrap_or(libc::EIO),
+                    );
                 }
                 // SAFETY: block SIGTTOU while moving the tty foreground group, then restore.
                 unsafe {
@@ -953,7 +965,9 @@ mod posix {
                     libc::sigaddset(&mut blocked, libc::SIGTTOU);
                     libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, &mut previous);
                     let rc = libc::tcsetpgrp(0, libc::getpgrp());
-                    let code = io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO);
+                    let code = io::Error::last_os_error()
+                        .raw_os_error()
+                        .unwrap_or(libc::EIO);
                     libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut());
                     if rc < 0 {
                         fail(code);

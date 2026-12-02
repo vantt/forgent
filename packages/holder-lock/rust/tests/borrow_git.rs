@@ -215,8 +215,7 @@ fn control_without_the_gc_switch_leaks_the_lock_to_background_gc() {
             fgos_process::mapped::MappedStdio::Null,
         ],
     };
-    let mut child =
-        fgos_process::mapped::spawn_mapped(&request, &[(FdSlot(3), &shared)]).unwrap();
+    let mut child = fgos_process::mapped::spawn_mapped(&request, &[(FdSlot(3), &shared)]).unwrap();
     child.wait().unwrap();
     drop(shared);
     let leaked = probe(&res).unwrap();

@@ -197,11 +197,7 @@ impl LazyPeer {
                 // Its own process group: a Ctrl-C at the terminal cancels the run, and the run still settles through
                 // the peer; the peer ends when the run closes its channel.
                 lead: MappedLead::Group,
-                stdio: [
-                    MappedStdio::Piped,
-                    MappedStdio::Piped,
-                    MappedStdio::Inherit,
-                ],
+                stdio: [MappedStdio::Piped, MappedStdio::Piped, MappedStdio::Inherit],
             };
             spawn_mapped(&request, &[]).map_err(|e| refused(e.to_string()))?
         };

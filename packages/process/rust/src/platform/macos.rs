@@ -2,16 +2,14 @@
 //! process table, `kill` after an identity check. Lock holders cannot be
 //! listed and processes cannot be scanned with these facts.
 
-use std::fs::File;
 use std::io;
-use std::process::{Child, Command};
 
 use super::{as_pid_t, unix_hostname, ProcessPlatform};
 use crate::control::{self, Signal, SignalOutcome};
 use crate::facts::{
     Holders, Observed, PidNs, ProcTuple, Relation, Scan, ScanFilter, StartTime, UnreadableCause,
 };
-use crate::{FdSlot, ProcId};
+use crate::ProcId;
 
 /// `pbi_status` of a process that has exited but is not yet reaped.
 const SZOMB: u32 = 5;
@@ -108,10 +106,6 @@ impl ProcessPlatform for Macos {
 
     fn scan(&self, _filter: &ScanFilter) -> Scan {
         Scan::Unsupported
-    }
-
-    fn spawn_with_fds(&self, cmd: Command, fd_map: &[(FdSlot, &File)]) -> io::Result<Child> {
-        control::unix_spawn_with_fds(cmd, fd_map)
     }
 
     fn signal_by_identity(&self, tuple: &ProcTuple, sig: Signal) -> SignalOutcome {
