@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove } from '../../scripts/run-tests.mjs';
+import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps } from '../../scripts/run-tests.mjs';
+import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
@@ -450,6 +451,51 @@ test('runSelectedTests points the child at a fresh per-run temp dir and removes 
   assert.equal(seen.TMP, seen.TMPDIR);
   assert.equal(seen.TEMP, seen.TMPDIR);
   assert.equal(fs.existsSync(seen.TMPDIR), false, 'the per-run dir and everything leaked into it is gone');
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a run that was killed leaves no fgos-test-run dir once the next run starts, and a live run\'s dir is never removed', async () => {
+  const base = tempBase();
+  const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+  await delay(100);
+  const seen = observe(child.pid);
+  assert.equal(seen.kind, 'live');
+  const { kind: _kind, ...deadOwner } = seen;
+  const killedRun = path.join(base, 'fgos-test-run-killed1');
+  const liveRun = path.join(base, 'fgos-test-run-alive01');
+  const unmarkedRun = path.join(base, 'fgos-test-run-legacy');
+  for (const dir of [killedRun, liveRun, unmarkedRun]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(killedRun, RUN_OWNER_MARKER), JSON.stringify({ owner: deadOwner }));
+  fs.writeFileSync(path.join(liveRun, RUN_OWNER_MARKER), JSON.stringify({ owner: selfRecord() }));
+  child.kill('SIGKILL');
+  await new Promise((resolve) => child.once('exit', resolve));
+
+  let seenTmp;
+  const result = runSelectedTests(['a.test.mjs'], {
+    cwd: base,
+    env: { TMPDIR: base },
+    spawn: (_exec, _argv, opts) => {
+      seenTmp = opts.env.TMPDIR;
+      assert.equal(fs.existsSync(path.join(seenTmp, RUN_OWNER_MARKER)), true, 'the run records its owner');
+      return { status: 0 };
+    },
+  });
+  assert.equal(result.status, 0);
+  assert.equal(fs.existsSync(killedRun), false, 'the dead run\'s dir was swept');
+  assert.equal(fs.existsSync(liveRun), true, 'a live run\'s dir stays');
+  assert.equal(fs.existsSync(unmarkedRun), true, 'a dir with no owner recorded stays');
+  assert.equal(fs.existsSync(seenTmp), false, 'this run\'s own dir is removed when it ends');
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('sweepDeadRunTemps leaves a dir whose owner the door cannot judge, naming why', () => {
+  const base = tempBase();
+  const dir = path.join(base, 'fgos-test-run-unsure1');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, RUN_OWNER_MARKER), JSON.stringify({ owner: { pid: 1 } }));
+  const { removed, kept } = sweepDeadRunTemps(base, { judge: () => 'unknown' });
+  assert.deepEqual(removed, []);
+  assert.deepEqual(kept, [{ dir, reason: 'owner is unknown' }]);
   fs.rmSync(base, { recursive: true, force: true });
 });
 
