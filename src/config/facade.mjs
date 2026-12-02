@@ -29,21 +29,13 @@ export const isConfigRefusal = (err) => err instanceof ConfigDoorError && !DOOR_
 const PLATFORM_UNSUPPORTED = 'config-platform-unsupported';
 let platformWarned = false;
 
-/** The machine's own (initial) PID namespace on Linux; the same constant `fgos-process` compares (`INIT_PID_NS`). */
-const INIT_PID_NS = 'pid:[4026531836]';
-
 /**
- * The session class. On Linux it is the operating system's fact, the PID namespace the process-facts door reports for
- * this process: any namespace but the machine's own is confined, and a worker cannot unset that. The marker is the named
- * fallback where no such fact exists (another platform, or a namespace the door could not read).
+ * The session class: one door call, the crate's decision. On Linux the operating system's fact decides (the machine's own
+ * PID namespace is unconfined; a namespace whose pid 1 is the fgOS gate is confined, and a worker cannot unset that);
+ * the marker is the named fallback where no such fact exists (another platform, a container's namespace, an unreadable read).
  */
 function sessionClass() {
-  if (process.platform === 'linux') {
-    let pidNs;
-    try { pidNs = nativeDoor().process.selfRecord()?.pidNs; } catch { pidNs = undefined; }
-    if (typeof pidNs === 'string' && /^pid:\[\d+\]$/.test(pidNs)) return pidNs === INIT_PID_NS ? 'unconfined' : 'confined';
-  }
-  return process.env[CONFINED_MARKER_ENV] === '1' ? 'confined' : 'unconfined';
+  return door('sessionClass', {});
 }
 
 /** The variables the home directory comes from; the crate decides which one counts on this platform. */

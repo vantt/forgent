@@ -33,11 +33,11 @@ const mode = (file) => (fs.statSync(file).mode & 0o777).toString(8);
 
 test('the addon marker names the config namespace at the version this payload calls', () => {
   const v = nativeDoor().versions();
-  assert.equal(v.config, 5);
+  assert.equal(v.config, 6);
   assert.equal(combinedAbiMatches(v, v.napi), true);
   assert.equal(combinedAbiMatches({ ...v, yaml: 1 }, v.napi), false, 'an addon before emit');
   assert.equal(combinedAbiMatches({ ...v, runResult: 1 }, v.napi), false, 'an addon before parseUsage');
-  assert.equal(combinedAbiMatches({ ...v, config: 4 }, v.napi), false, 'an addon from before source');
+  assert.equal(combinedAbiMatches({ ...v, config: 5 }, v.napi), false, 'an addon from before sessionClass');
   assert.equal(combinedAbiMatches({ ...v, config: undefined }, v.napi), false, 'an addon with no config namespace');
   for (const field of ['graph', 'writeScope', 'execution']) {
     assert.equal(combinedAbiMatches({ ...v, [field]: undefined }, v.napi), false, `an addon with no ${field} field`);

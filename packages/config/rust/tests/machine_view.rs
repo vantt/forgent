@@ -102,7 +102,7 @@ fn the_bundled_context_is_shared_not_rebuilt() {
 }
 
 #[test]
-fn a_project_snapshot_finds_the_global_directory_and_class_from_the_environment_lookup() {
+fn a_project_snapshot_finds_the_global_directory_from_the_environment_lookup() {
     let global = lay(
         "project-snapshot",
         &[
@@ -113,20 +113,14 @@ fn a_project_snapshot_finds_the_global_directory_and_class_from_the_environment_
     );
     let home = global.parent().unwrap().to_string_lossy().into_owned();
     let root = global.parent().unwrap().parent().unwrap().join("project");
-    let env = |confined: bool| {
-        let home = home.clone();
-        move |name: &str| match name {
-            fgos_config::machine::HOME_VAR => Some(home.clone()),
-            "FGOS_CONFINED" => confined.then(|| "1".to_string()),
-            _ => None,
-        }
-    };
-    let open = fgos_config::machine::project_snapshot(&root, env(false)).unwrap();
-    assert_eq!(open.value["gateBypass"]["level"], "light");
-    assert_eq!(open.value["gateway"]["port"], 5555);
-    assert_eq!(open.accounts, AccountsState::Present);
-    let confined = fgos_config::machine::project_snapshot(&root, env(true)).unwrap();
-    assert_eq!(confined.accounts, AccountsState::UnavailableConfined);
+    // The class here is the process's own, which the host's PID namespace decides (a sandbox may be confined), so
+    // nothing below asserts it; the confined and unconfined views are proved by the explicit-class test above.
+    let found = fgos_config::machine::project_snapshot(&root, |name| {
+        (name == fgos_config::machine::HOME_VAR).then(|| home.clone())
+    })
+    .unwrap();
+    assert_eq!(found.value["gateBypass"]["level"], "light");
+    assert_eq!(found.value["gateway"]["port"], 5555);
     assert!(matches!(
         fgos_config::machine::project_snapshot(&root, |_| None),
         Err(SnapshotError::Io(_))

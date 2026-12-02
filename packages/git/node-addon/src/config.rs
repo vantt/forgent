@@ -418,6 +418,22 @@ pub fn global_dir_entry(args: Value) -> Result<String> {
     })
 }
 
+/// The session class of this process, `"confined"` or `"unconfined"`: the crate's one decision (the OS fact, else the
+/// launch marker read from this process's environment). Takes no request fields.
+#[napi(namespace = "config", js_name = "sessionClass")]
+pub fn session_class_entry(args: Value) -> Result<String> {
+    entry(args, |_| {
+        let class = fgos_config::session::session_class(|name| std::env::var(name).ok());
+        Ok(Value::String(
+            match class {
+                SessionClass::Confined => "confined",
+                SessionClass::Unconfined => "unconfined",
+            }
+            .into(),
+        ))
+    })
+}
+
 #[cfg(unix)]
 mod unix {
     use super::*;

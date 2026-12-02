@@ -1,10 +1,11 @@
 //! The session class: whether the caller runs inside a confined dispatch.
 //!
-//! Where the operating system can say so (Linux), the class comes from `fgos_identity::confined_by_os`: a
-//! process in a PID namespace other than the machine's own is confined, a fact a worker cannot unset. The
-//! lookup is not read there.
+//! Where the operating system can say so (Linux), the class comes from `fgos_identity::confined_by_os`: the
+//! machine's own PID namespace is unconfined, and a namespace whose pid 1 is the fgOS gate is confined, a fact a
+//! worker cannot unset. The lookup is not read there.
 //!
-//! Named fallback, only where no OS fact exists (non-Linux, or the kernel refused the read): the confined launch
+//! Named fallback, only where no OS fact exists (non-Linux, a non-initial namespace that is not an fgOS launch such
+//! as a container, or the kernel refused the read): the confined launch
 //! driver sets [`CONFINED_MARKER`] to `1` in every confined worker and this function reads it through a
 //! caller-supplied lookup (the crate reads no environment). A worker can unset that marker; there it is
 //! information for the session, not a boundary. The sandbox mount is the real boundary either way (Confinement
