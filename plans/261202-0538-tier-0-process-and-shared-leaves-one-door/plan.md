@@ -115,6 +115,15 @@ footprint:
   - test/session-rotation/rotate.test.mjs
   - packages/git/contracts/mutation-census.v1.json
   - packages/component-authority/model/doors/process-facts-proc.yaml
+  - packages/run-supervisor/rust/src/controller/launch.rs
+  - packages/terminal-control/rust/src/driver/herdr.rs
+  - packages/run-supervisor/rust/tests/gate_pid1.rs
+  - packages/run-supervisor/rust/tests/supervise_guard.rs
+  - packages/run-supervisor/rust/tests/portable/supervisor.rs
+  - packages/run-supervisor/rust/tests/portable/mod.rs
+  - packages/run-supervisor/rust/tests/support/supervisor.rs
+  - packages/process/rust/src/platform/mod.rs
+  - packages/process/rust/src/platform/macos.rs
 lead: head:lead-forgent-261202-0538-tier-0-40502
 host: fg-server2-jdp2bv
 ---
@@ -252,7 +261,7 @@ owner:
 |---|---|---|---|---|---|
 | 1 | [Linux process facts through one door](phase-01-linux-process-facts.md) | - | packages/process/rust/src/containment/linux.rs, packages/process/rust/src/platform/linux.rs, packages/process/rust/src/facts.rs, packages/process/rust/tests/containment_bwrap.rs, packages/process/rust/tests/judge_vectors.rs, `packages/component-authority/model/doors/process-facts-proc.yaml` | 1 | draft |
 | 2 | [Windows process identity and Node stat readers](phase-02-windows-and-node-process-identity.md) | - | packages/process/rust/src/platform/windows.rs, packages/process/rust/src/platform/windows_job.rs, packages/process/rust/tests/windows_scan.rs, packages/process/rust/tests/windows_job_domain.rs, packages/holder-lock/rust/src/route/hold.rs, apps/fgos/tests/windows_support/mod.rs, tools/platform-probe/**, .github/workflows/process-containment.yml, packages/component-authority/model/doors/process-identity.yaml, scripts/lib/mailbox-live-confined.mjs, scripts/record-mailbox-hook-fixtures.mjs | 1 | draft |
-| 3 | [One spawn door and one tuple helper](phase-03-one-spawn-door.md) | 1, 2 | packages/process/rust/src/control.rs, packages/process/rust/src/mapped.rs, packages/process/rust/tests/spawn_mapped.rs, packages/process/rust/tests/spawn_fds_leak.rs, apps/fgos/src/wiring/run.rs, apps/fgos/tests/internal_lock_routes.rs, packages/holder-lock/rust/src/semantics.rs, packages/holder-lock/rust/tests/borrow_git.rs, packages/run-supervisor/rust/src/steps.rs, packages/run-supervisor/rust/src/gate/unix.rs, apps/fgos/src/wiring/gateway_control.rs, packages/run-supervisor/rust/src/supervise/terminal.rs, packages/component-authority/model/doors/run-bounded-child.yaml, docs/platform/process/spec.md | 2 | draft |
+| 3 | [One spawn door and one tuple helper](phase-03-one-spawn-door.md) | 1, 2 | packages/process/rust/src/control.rs, packages/process/rust/src/mapped.rs, packages/process/rust/tests/spawn_mapped.rs, packages/process/rust/tests/spawn_fds_leak.rs, apps/fgos/src/wiring/run.rs, apps/fgos/tests/internal_lock_routes.rs, packages/holder-lock/rust/src/semantics.rs, packages/holder-lock/rust/tests/borrow_git.rs, packages/run-supervisor/rust/src/steps.rs, packages/run-supervisor/rust/src/gate/unix.rs, apps/fgos/src/wiring/gateway_control.rs, packages/run-supervisor/rust/src/supervise/terminal.rs, packages/component-authority/model/doors/run-bounded-child.yaml, docs/platform/process/spec.md, `packages/run-supervisor/rust/src/controller/launch.rs`, `packages/terminal-control/rust/src/driver/herdr.rs`, `packages/run-supervisor/rust/tests/gate_pid1.rs`, `packages/run-supervisor/rust/tests/supervise_guard.rs`, `packages/run-supervisor/rust/tests/portable/supervisor.rs`, `packages/run-supervisor/rust/tests/portable/mod.rs`, `packages/run-supervisor/rust/tests/support/supervisor.rs`, `packages/process/rust/src/platform/mod.rs`, `packages/process/rust/src/platform/linux.rs`, `packages/process/rust/src/platform/macos.rs`, `packages/process/rust/src/platform/windows.rs` | 2 | draft |
 | 4 | [One random-bytes door](phase-04-random-bytes-door.md) | - | packages/process/rust/src/random.rs, packages/process/rust/src/lib.rs, packages/process/rust/src/containment/windows.rs, packages/identity/rust/src/text.rs, packages/config/rust/src/machine.rs, packages/terminal-control/rust/src/core.rs, packages/mailbox/rust/store/src/record/os_ids.rs, packages/component-authority/model/doors/random-bytes.yaml, packages/process/rust/Cargo.toml, packages/identity/rust/Cargo.toml, packages/config/rust/Cargo.toml, packages/terminal-control/rust/Cargo.toml, packages/mailbox/rust/store/Cargo.toml, Cargo.lock | 1 | draft |
 | 5 | [Quiesce counts an unreadable argv as unreadable](phase-05-quiesce-unreadable-argv.md) | 3 | packages/holder-lock/rust/src/route.rs, docs/platform/process/spec.md, changelog.d/261202-0538-quiesce-unreadable-argv.md | 3 | draft |
 | 6 | [One temp-name rule for the WAL](phase-06-wal-temp-name-rule.md) | - | packages/durable-file/rust/src/lib.rs, packages/git/rust/src/wal.rs, changelog.d/261202-0538-wal-temp-names.md, `packages/git/rust/tests/publication.rs`, `packages/git/rust/tests/scoped_commit_sync.rs` | 1 | draft |
