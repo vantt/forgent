@@ -16,12 +16,7 @@ fix on branch `ops-blockers-the-five-faults-that-stall-the-machine/p05`.
 
 ## Acceptance criteria
 
-1. **Met, with a weak live proof.** `OOMPolicy=continue` is in `controller/scope.rs`. The live breach test fails if
-   the scope is stopped, and it checks that a unix-socket sibling still answers after the kill. It skips by name where
-   no user bus is reachable, and it skipped in every sandbox and lead shell used here, so the live breach is unproven
-   on this machine. `head-socket-dead` is raised by the watcher, wired in `apps/fgos/src/wiring/supervision.rs`
-   through the one judgment `request_socket_unbound`. Evidence: `cargo test -p fgos-supervision --test watcher` and the
-   wiring test `a_live_head_whose_request_socket_is_not_bound_is_reported_dead_with_a_stable_since`.
+1. **Met.** OOMPolicy=continue is in controller/scope.rs and covers the kernel cgroup OOM killer. It did not cover systemd-oomd: on 2026-12-02 23:41:19 oomd (ManagedOOMMemoryPressure=kill on user@1000.service) killed the whole head scope at 16G during a release check, socket included. Fixed in 4f38b455f1: each release-gate step runs in its own transient scope fgos-gate-<request id>-<step> with --expand-environment=no (systemd-run --scope otherwise expands ${VAR} in step arguments), after one probe scope; without a reachable user manager, or on systemd older than 254, steps run unwrapped as before. The live breach test still skips where no user bus is reachable, so the live proof stays weak on this machine. head-socket-dead is raised by the watcher, wired in apps/fgos/src/wiring/supervision.rs through request_socket_unbound. Evidence: cargo test -p fgos-supervision --test watcher; the gate-step argv test in head_request.rs; full gate green on 2eb846e9e3 (ticket c-27509-1796233750760).
 2. **Met.** A finished (`Idle`) or `LoggedOut` supervisor is replaced on wake, after the start grace and the backoff
    check. Logged out requires an idle pane plus the agent CLI's own notice, so a working pane is never stopped.
    `session read` answers `activity`, and rotate stops a head only when that answer is `logged-out`. Evidence:
@@ -35,13 +30,8 @@ fix on branch `ops-blockers-the-five-faults-that-stall-the-machine/p05`.
 5. **Met.** A passing run commits inherited dirt inside `writes`, pinned to its settle hash and checked on the staged
    blob. Otherwise it refuses with a named `pre-existing-dirt-*` code. End-to-end tests are in
    `packages/execution/engine/tests/unit_run.rs`.
-6. **Waiting.** `supervisor.maxLeads` is 4. The supervisor got `ask` from `fgos can-i` for `config set
-   supervisor.maxLeads` and filed owner question `q-lmtooxdrgl` with the exact argv.
-7. **Rows ready; gate pending.** The land door refuses a `done` row while its plan is `running`
-   (`drift-done-item-plan-running`). So these rows carry a "fixed by plan 261202-1740" note with their commits
-   (landed `176ffe729a`) and are set `done` in the plan-close commit: p-5bcerxiz6e, p-7ug5z2ekpr, p-2pv5c5o25g,
-   p-764oahrzmy and p-sflqb47hog. Two stay `proposed` with a reason: p-4gmuyocd76 waits on the host step, and
-   p-copmhjykio has the gap below. Gate history on the integration worktree:
+6. **Met.** supervisor.maxLeads is 2 in the project layer (4d775810cc, landed by the supervisor on the owner order of 2026-12-01). fgos config show answers maxLeads 2 from layer project. q-lmtooxdrgl only needs the owner to close it.
+7. **Met.** fgos release check on the integrated tip 2eb846e9e3 is green (npm test exit 0, cargo test --workspace exit 0, ticket c-27509-1796233750760), landed as 4f38b455f1. Earlier gates: bbee627eeb green (c-1635-1796229913253); a3fa812b80 red on one test, from the ${VAR} expansion above (c-20905-1796232073640). Rows p-5bcerxiz6e, p-7ug5z2ekpr, p-4gmuyocd76, p-2pv5c5o25g, p-764oahrzmy and p-sflqb47hog are done in the plan-close commit. p-copmhjykio stays proposed with the gap named below. Gate history on the integration worktree:
    - The first gate had `cargo test --workspace` green and npm red, on one test only:
      `test-select-mutate.test.mjs` hit `Disk quota exceeded` in `/tmp/r`.
    - Cause: the test built a cold multi-GB cargo target with its own `mkdtemp` in `/tmp`. It now builds through the
@@ -63,6 +53,7 @@ fix on branch `ops-blockers-the-five-faults-that-stall-the-machine/p05`.
 - Non-blocking review leftovers in phase 3: the reap guard falls back to the current root when the main checkout cannot
   be resolved, and linked release checkouts are scanned as roots, which is harmless.
 - Non-blocking leftovers in phase 4: a lossy git clean filter would refuse by name instead of committing.
+- Idea, not done: the test-run directory reaper counts bytes; counting inodes too would catch quota exhaustion by many small files (raised by the previous lead; nothing measured).
 
 ## What this run learned
 
@@ -72,8 +63,12 @@ fix on branch `ops-blockers-the-five-faults-that-stall-the-machine/p05`.
 - Two widens racing on `plan.md` refuse each other (`admission-path-dirty`); run them one at a time.
 - Lands refused on another head's in-flight plan edit (`main-checkout-dirty-overlap`) and on an unpushed local main
   (`land-target-ahead`). Both clear within minutes.
+- systemd-oomd kills whole cgroups, so OOMPolicy=continue alone does not protect a head; anything memory-heavy a head spawns needs its own scope.
+- fgos land --test takes Node test files only; a Rust test path is run by node --test and fails the land gate.
+- The code:implement pool fell from gemini (provider-limit) to deepseek flash, which ended execution-failure after 13 minutes with no edits; --provider claude finished each fix in under 10 minutes.
 
 ## Unresolved
 
-- `q-lmtooxdrgl` (owner): set `supervisor.maxLeads` to 2. Criterion 6 and row p-4gmuyocd76 wait on it.
-- `/tmp/r` quota exhaustion during gates (supervisor event `eb4862ed4c68da0a`).
+- q-lmtooxdrgl: applied (4d775810cc); the owner closes it.
+- q-ljgl3r3yb2 (/tmp/r vs /var/tmp/r): open for the owner; three gates on 2026-12-03 ran on /tmp/r without a space error once it was clear.
+- Check checkouts release-check-chk-c-1635-1796229913253, release-check-chk-c-20905-1796232073640 and release-check-chk-c-27509-1796233750760 were not removed (fgos worktree remove exited 1); handed to the supervisor.

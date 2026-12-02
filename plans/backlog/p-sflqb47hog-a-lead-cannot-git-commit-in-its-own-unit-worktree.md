@@ -1,7 +1,7 @@
 ---
 id: p-sflqb47hog
 title: A lead cannot git commit in its own unit worktree
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-12-02
@@ -20,3 +20,5 @@ A lead can commit work left in its own unit worktree through a named door, or th
 
 Owner order narrow B, 2026-12-02 17:45 (relayed by lead:SUPERVISOR). Belongs to the ops-blockers plan 261202-1740, fault 5, with p-764oahrzmy. If the fix needs a Git write grant for the lead, that is a trust-boundary change and goes to the owner once.
 2026-12-02: fixed by plan 261202-1740, commits 969d9f2a87, cde930b013; the run commits inherited dirt or refuses by name, so unit work no longer needs a patch re-apply. Set done when the plan closes.
+
+Done 2026-12-03 by plan 261202-1740-ops-blockers-the-five-faults-that-stall-the-machine, landed in 176ffe729a and 4f38b455f1.
