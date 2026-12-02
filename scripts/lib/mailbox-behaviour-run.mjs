@@ -294,8 +294,8 @@ const stateName = (m) => (typeof m?.state === 'string' ? m.state : Object.keys(m
  * session id with no head): one product `send`, which itself waits `mailbox.verbs.lockWaitMs`
  * for a lock a hook holds, so the harness gets what a user gets.
  */
-export function harnessSend(ws, to, body, { wake = false, sender }) {
-  const env = { PATH: process.env.PATH, HOME: os.homedir(), LANG: 'C.UTF-8', FGOS_SESSION_ID: sender };
+export function harnessSend(ws, to, body, { wake = false, sender, stateRoot }) {
+  const env = { PATH: process.env.PATH, HOME: os.homedir(), LANG: 'C.UTF-8', FGOS_STATE_ROOT: stateRoot, FGOS_SESSION_ID: sender };
   const out = spawnSync(path.join(ws, '.fgos', 'installation', 'bin', 'fgos'), ['mailbox', 'send', '--to', to, ...(wake ? ['--wake'] : []), '--', body], { cwd: ws, env, encoding: 'utf8' });
   return { status: out.status, text: `${out.stdout}${out.stderr}`.trim(), id: /^recorded (\S+) for/.exec(out.stdout || '')?.[1] ?? null, at: Date.now() };
 }
@@ -502,7 +502,7 @@ export async function runOne(ctx, cell, runId) {
     o.turnsDone = talk?.turnsDone() ?? 0;
     const next = talk ? nextConversationAction(o) : nextHarnessAction(baseline ? 'Q0' : cell.channel, o);
     if (next.action === 'send') {
-      sent = harnessSend(paths.ws, binding.name, body, { wake: wakes(cell.channel), sender });
+      sent = harnessSend(paths.ws, binding.name, body, { wake: wakes(cell.channel), sender, stateRoot: confined.runStateRoot(paths) });
       o.sent = true;
     } else if (next.action === 'turn1') {
       talk.say(taskFor(ctx, cell));

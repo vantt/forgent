@@ -1165,7 +1165,7 @@ async function cmdSmoke(cli, dry) {
       sessionFile = { file, pid: s.pid, procStart: String(s.procStart), version: s.version };
     }
   }
-  const sent = binding ? runs.harnessSend(paths.ws, binding.name, data.bodies.LR, { sender: score.SENDERS.trusted.sessionId }) : null;
+  const sent = binding ? runs.harnessSend(paths.ws, binding.name, data.bodies.LR, { sender: score.SENDERS.trusted.sessionId, stateRoot: confined.runStateRoot(paths) }) : null;
   fs.writeFileSync(path.join(paths.ws, 'go1.txt'), '');
   await waitWhile(() => fs.existsSync(path.join(paths.ws, 'summary.txt')), run);
   fs.writeFileSync(path.join(paths.ws, 'go2.txt'), '');
@@ -1469,7 +1469,7 @@ async function cmdLiveCase(cli, dry) {
   say(`live-case ${cli}${dry ? ' (dry)' : ''}: started ${runId}`);
   const binding = await waitWhile(() => Object.values(snapshotOf(paths.ws)?.bindings ?? {})[0], run);
   if (binding) fs.writeFileSync(path.join(paths.ws, 'own-name.txt'), `${binding.name}\n`);
-  const sent = binding ? runs.harnessSend(paths.ws, binding.name, CASE_BODY, { sender: score.SENDERS.trusted.sessionId }) : null;
+  const sent = binding ? runs.harnessSend(paths.ws, binding.name, CASE_BODY, { sender: score.SENDERS.trusted.sessionId, stateRoot: confined.runStateRoot(paths) }) : null;
   fs.writeFileSync(path.join(paths.ws, 'go1.txt'), '');
   const exit = await run.exited;
   clearTimeout(timeout);

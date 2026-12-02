@@ -209,14 +209,14 @@ for(const name of ['literal*star','control\tname','control\nname']) test(`litera
 test('post-commit compaction failure returns the landed receipt with a warning',()=>{
  const f=fixture();try {
   const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);
-  fs.writeFileSync(path.join(hooks,'post-commit'),'#!/bin/sh\nprintf evidence > "$(git rev-parse --git-common-dir)/fgos/git/operations/compaction-warning/.durable-file-orphan.tmp"\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
+  fs.writeFileSync(path.join(hooks,'post-commit'),'#!/bin/sh\nprintf evidence > "$(git rev-parse --git-common-dir)/fgos/git/operations/compaction-warning/.durable-file-4242-7.tmp"\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
   const baseline=f.port.preflight({},f.held);fs.writeFileSync(path.join(f.linked,'a'),'landed');
   const args={operationId:'compaction-warning',baseline,request:{writes:['a'],message:'landed'}};
   const receipt=f.port.commit(args,f.held);
   assert.equal(receipt.status,'committed');assert.equal(receipt.oid,execFileSync('git',['-C',f.linked,'rev-parse','HEAD'],{encoding:'utf8'}).trim());
   assert.match(receipt.warnings[0],/compaction-deferred/);
   assert.equal(f.port.commit(args,f.held).oid,receipt.oid);
-  fs.unlinkSync(path.join(f.repo,'.git/fgos/git/operations/compaction-warning/.durable-file-orphan.tmp'));
+  fs.unlinkSync(path.join(f.repo,'.git/fgos/git/operations/compaction-warning/.durable-file-4242-7.tmp'));
   f.git('config','core.hooksPath','/dev/null');
   const next=f.port.preflight({},f.held);fs.writeFileSync(path.join(f.linked,'a'),'next');
   assert.equal(f.port.commit({operationId:'after-warning',baseline:next,request:args.request},f.held).status,'committed');

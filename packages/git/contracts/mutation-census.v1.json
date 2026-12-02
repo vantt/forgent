@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f1ed1cdd7d3357b79f2b9b773fb316de92bcec656671ee16beff2e0889fa975f",
+  "payloadDigest": "3121ad1174a234a96ed14c1474046de7aeafc3075fe74e16d1f47564739d6915",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -1466,7 +1466,7 @@
     "scripts/lib/is-main-module.mjs": "e39f98fb73a497be73b7d92f0335d9f0c88eb627a77f2ab964f9c7034f711a45",
     "scripts/lib/js-source-lexer.mjs": "3effa44590fde482bbc593d49fa46fac7f5519198232fe56c704f09508a071a4",
     "scripts/lib/mailbox-behaviour-ack.mjs": "f3c6f43cc9fb8244bd53128d246a169807775aa04428e57f18282a72577fef8d",
-    "scripts/lib/mailbox-behaviour-run.mjs": "e4f2904c8d53726e1b48529079c9050ecad6e542f29f82295e50255361bacfe4",
+    "scripts/lib/mailbox-behaviour-run.mjs": "43610c6516e53c1f60337a343d3fdfbad24ad803ecb0ad8d55f63a819f96cb02",
     "scripts/lib/mailbox-behaviour-score.mjs": "84dc8fb0e49fb2da8e331ab6302f6a6055ec7abf1eb3993746502aecf1afe36e",
     "scripts/lib/mailbox-behaviour-v7.mjs": "3fe42c79f56a07e707bda26c74f2bc6cd0d12dc035229af403db1e5c23996961",
     "scripts/lib/mailbox-behaviour-v7e.mjs": "c05cb9c05596a5c4237842f65d76fc97883969d8af0baad812f48f6b0d97f994",
@@ -1476,7 +1476,7 @@
     "scripts/lib/mailbox-behaviour-v7i.mjs": "87a21d8ef4d1567e3ad3139853bd14a4ccf5a1d2acb0ae63118ef226ecf5debe",
     "scripts/lib/mailbox-behaviour-v7j.mjs": "5b65f8e7db99ef19ca4a62cacadacd29f8de6b95021916c4809f97cabd217707",
     "scripts/lib/mailbox-live-cli.mjs": "084b02bbadd408f0cecb4888ba37cf760005931887b5ec31f5ba2d6e1c0ba484",
-    "scripts/lib/mailbox-live-confined.mjs": "2d3845ffe048bcb918bfa52fa7e45762057f5de0ef958bd628c51dfefedc870a",
+    "scripts/lib/mailbox-live-confined.mjs": "6562283e43503420c4d4d4662cbc2b83e54c807f63e80aa3cef1a9a8a8dabd27",
     "scripts/lib/mailbox-role-recorder.mjs": "b45702d191ab0ce223c9be0795fd9b573d73ff5a88a89007457de1da24f4c8ae",
     "scripts/lib/mailbox-wake-probe.mjs": "bdba8f043335de5c70149d48ed656e3c359531426b2f98c1c4037cc0b6970085",
     "scripts/lib/rust-source.mjs": "c4b3e57b99f377e182742d1540c9f88e3a028863e005485d0485fdf830edb7bf",
