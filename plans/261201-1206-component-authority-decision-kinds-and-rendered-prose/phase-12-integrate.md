@@ -1,6 +1,6 @@
 # Phase 12: Integrate
 
-Parked: npm test red on main b049745eb0 (gate c-510487-1796211638524, cargo green): 3 failures from tier-0 commits (scoped-commit compaction git-wal-corrupt; mailbox-live-confined fixture artifactDigest), fixed by its phase 9 fix unit; the 4th is known backlog p-3rynn6ad5a. None in this plan's files. Rerun the gate after that fix lands; lifts: plans/261202-0538-tier-0-process-and-shared-leaves-one-door
+Parked: npm test red again on main 85a14521ca after the tier-0 fixes landed (gate c-4439-1796238517425: npm test exit 1, cargo green); the result names no failing tests and a confined lead cannot reproduce it (reports/lead-261203-0245-phase-12-red-gate-again.md). Needs the failing test names from an unconfined run; if one is in this plan's footprint the lead runs a fix unit, otherwise the owning plan fixes it and the lead reruns the gate; lifts: supervisor
 
 Capability: `code:test`. Wave 3, after phases 10 and 8.
 
