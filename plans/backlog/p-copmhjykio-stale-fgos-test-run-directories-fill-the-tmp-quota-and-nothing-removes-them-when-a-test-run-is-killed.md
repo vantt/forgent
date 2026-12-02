@@ -19,3 +19,4 @@ A test run's fgos-test-run-* directory is removed when the run ends however it e
 # Notes
 
 Owner order narrow B, 2026-12-02 17:45 (relayed by lead:SUPERVISOR). Evidence: .fgos/runtime/tmp/supervisor-help-tally.tsv. Belongs to the ops-blockers plan 261202-1740, fault 4, with p-2pv5c5o25g.
+2026-12-02: plan 261202-1740, commit 85a58bc608; status stays proposed: a run in a PID namespace made without the gate (bare bwrap --unshare-pid, no FGOS_PIDNS_ANCHOR) records no anchor and its fgos-test-run-* directory is never swept, so the Done when does not hold for that case.

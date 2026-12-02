@@ -1,7 +1,7 @@
 ---
 id: p-2pv5c5o25g
 title: The gate reaper leaves some dead release tickets running and reaps only under the main checkout
-status: proposed
+status: done
 priority: P2
 area: run-supervisor
 created: 2026-12-01
@@ -19,3 +19,4 @@ Every running release ticket whose runner is dead is either settled or named in 
 # Notes
 
 Follow-up of plan 261201-1157. Also an idea the owner may choose: fgos release check could name the failing tests in its ticket result instead of only argv and exit (two red gates of that plan cost a rerun because the lead had to know to read the sibling .log).
+2026-12-02: done by plan 261202-1740, commit 85a58bc608; unsettled, ambiguous, unreadable and skipped tickets are named in the reap result and recover reaps under linked worktrees.

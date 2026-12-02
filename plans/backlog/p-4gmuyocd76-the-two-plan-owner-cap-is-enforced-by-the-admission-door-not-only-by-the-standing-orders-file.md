@@ -19,3 +19,4 @@ With two plans running on this project, the wake door holds every further ready 
 # Notes
 
 Likely just supervisor.maxLeads: 2 in project config, if the owner allows that config change; check whether a parked plan with no lead (261127-1003) should count. Related: a ready plan citing a done backlog row cannot be admitted (drift-done-item-plan-running, hit twice: 1247 on 2026-12-01, 1206 on 2026-12-02); a planner should reopen the row when the plan goes ready. Evidence: plans/reports/supervisor-261202-1135-wake-drain.md.
+2026-12-02: plan 261202-1740, commit 348bbcd298: admission holds past supervisor.maxLeads with held-max-leads; waits on the host step fgos config set supervisor.maxLeads 2.

@@ -1,7 +1,7 @@
 ---
 id: p-764oahrzmy
 title: "fgos run does not commit a file that was already dirty in the worktree (runner, priority P2; source: plan 261128-0942 closing report, 2026-11-28)"
-status: proposed
+status: done
 priority: P2
 area: runner
 created: 2026-11-29
@@ -18,3 +18,4 @@ A run either commits or refuses by name a file that was dirty before it started;
 # Notes
 
 Source: plans/261128-0942-session-type-submits-enter/reports/closing.md, debt item 9. It blocked no criterion of that plan.
+2026-12-02: done by plan 261202-1740, commits 969d9f2a87, cde930b013; a passing run commits a file dirty before it, pinned to its settle hash, or refuses by a named pre-existing-dirt-* code.
