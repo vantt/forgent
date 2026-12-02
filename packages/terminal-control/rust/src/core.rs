@@ -93,20 +93,13 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Reads a 128-bit hex nonce from /dev/urandom, failing closed if unavailable.
-/// Kept local: the only existing reader is crate-private in event-store, a heavy crate (git, hashing) that this leaf must not depend on.
+/// A 128-bit hex nonce from the system generator, failing closed if unavailable.
 /// Never uses a time-derived nonce so old tokens in scrollback cannot satisfy the handshake.
 fn random_nonce() -> Result<String, LaunchOutcome> {
-    use std::fs::File;
-    use std::io::Read;
     let mut bytes = [0u8; 16];
-    let mut file = File::open("/dev/urandom").map_err(|e| LaunchOutcome::NotStarted {
-        reason: format!("cannot read /dev/urandom for probe nonce: {e}"),
+    fgos_process::random::fill(&mut bytes).map_err(|e| LaunchOutcome::NotStarted {
+        reason: format!("cannot read the system random generator for probe nonce: {e}"),
     })?;
-    file.read_exact(&mut bytes)
-        .map_err(|e| LaunchOutcome::NotStarted {
-            reason: format!("cannot read /dev/urandom for probe nonce: {e}"),
-        })?;
     let mut s = String::with_capacity(32);
     for b in bytes {
         use std::fmt::Write;

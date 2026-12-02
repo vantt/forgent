@@ -11,9 +11,6 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Security::Cryptography::{
-    BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-};
 use windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
 
 use super::{
@@ -209,19 +206,8 @@ impl ContainmentDriver for WindowsJobDriver {
 /// cannot be guessed by another process.
 fn random_token() -> Result<String, ContainmentError> {
     let mut bytes = [0u8; 16];
-    // SAFETY: fills `bytes` with the system-preferred generator; no algorithm handle is passed.
-    let status = unsafe {
-        BCryptGenRandom(
-            std::ptr::null_mut(),
-            bytes.as_mut_ptr(),
-            bytes.len() as u32,
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-        )
-    };
-    if status != 0 {
-        return Err(ContainmentError::DriverUnavailable(format!(
-            "the system random generator failed: {status:#x}"
-        )));
-    }
+    crate::random::fill(&mut bytes).map_err(|e| {
+        ContainmentError::DriverUnavailable(format!("the system random generator failed: {e}"))
+    })?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }

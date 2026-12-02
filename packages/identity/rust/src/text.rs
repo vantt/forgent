@@ -4,36 +4,9 @@ use std::io;
 
 /// `N` random bytes from the kernel generator. There is no fallback: when the
 /// system source fails the caller gets the error and no id is made.
-#[cfg(unix)]
 pub fn random_bytes<const N: usize>() -> io::Result<[u8; N]> {
-    use std::io::Read;
     let mut bytes = [0u8; N];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(bytes)
-}
-
-#[cfg(windows)]
-pub fn random_bytes<const N: usize>() -> io::Result<[u8; N]> {
-    use windows_sys::Win32::Security::Cryptography::{
-        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-    };
-    let mut bytes = [0u8; N];
-    let len = u32::try_from(N)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many random bytes"))?;
-    // SAFETY: fills `bytes` with the system-preferred generator; no algorithm handle is passed.
-    let status = unsafe {
-        BCryptGenRandom(
-            std::ptr::null_mut(),
-            bytes.as_mut_ptr(),
-            len,
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-        )
-    };
-    if status != 0 {
-        return Err(io::Error::other(format!(
-            "the system random generator failed: {status:#x}"
-        )));
-    }
+    fgos_process::random::fill(&mut bytes)?;
     Ok(bytes)
 }
 

@@ -17,6 +17,7 @@ pub mod interrupt;
 pub mod mapped;
 pub mod path;
 pub mod platform;
+pub mod random;
 pub mod spawn;
 
 pub use platform::ProcessPlatform;

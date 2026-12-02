@@ -185,15 +185,9 @@ pub mod token {
 
     /// A new token: 32 bytes from the operating system as hex. No fallback to a weaker source.
     pub fn generate() -> Result<String, SnapshotError> {
-        #[cfg(unix)]
-        {
-            use std::io::Read;
-            let mut bytes = [0u8; 32];
-            std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-            Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-        }
-        #[cfg(not(unix))]
-        Err(ConfigRefusal::new("config-platform-unsupported").into())
+        let mut bytes = [0u8; 32];
+        fgos_process::random::fill(&mut bytes)?;
+        Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
     }
 
     /// Creates `private/gateway-token` (0600, `text` and a newline) only when it is missing, under
