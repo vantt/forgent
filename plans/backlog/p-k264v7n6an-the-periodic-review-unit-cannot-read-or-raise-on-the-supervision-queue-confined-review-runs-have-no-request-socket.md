@@ -19,3 +19,5 @@ A periodic review Unit reads supervisor plans/queue and delivers each finding wi
 # Notes
 
 Follows p-vxklimatrs (that row is the executor failure; this one is delivery after a successful run). Undelivered findings from that run, relayed by the supervisor: two playbook cases open since 2026-11-17 (wf-run-1794890645429-10371a2f, wf-run-1794897734802-4f2b8336); plan-ready-waiting watcher query names plans/261119-1730-supervision-powers-doors but the dir is 261119-1731; 94.9% of 2817 observe faults are event-store-end-trigger.
+
+Supervisor, 2026-12-03 01:15: a third cause on the claude executor. unit-run-1796234917221-f29a1b5b (2026-12-02 18:08Z): gemini (tetnu, mucdong) and deepseek ended provider-limit, glm lease-conflict, and the claude/sonnet fallback (producer/1-fb4) settled blocked because `claude -p` answered "This command requires approval" to every fgos read verb (events --help, supervisor plans/queue --json, workflow records --json). So on claude the review is refused at the CLI permission layer before any request socket is reached; the fix must cover the claude executor's allowed tools, too. It raised 3 session-no-result events for one run.
