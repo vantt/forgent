@@ -616,6 +616,22 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
     );
     let declared_coverage = scope.declared_writes.as_deref();
     let attribution = attribution_of(input.dirty_before, &dirty_after, declared_coverage)?;
+    let run_passed = input.exit_code == Some(0)
+        && !input.is_timeout
+        && artifacts
+            .agent_claim
+            .as_ref()
+            .and_then(|c| c.get("status"))
+            .and_then(Value::as_str)
+            == Some("done");
+    let pre_existing_dirt = pre_existing_dirt_of(
+        read_only,
+        input.dirty_before,
+        input.dirty_before_snapshots,
+        settlement_cwd,
+        declared_coverage,
+        run_passed,
+    )?;
     let mut evidence_data = Map::new();
     evidence_data.insert(
         "operationMutability".into(),
@@ -634,6 +650,9 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         "mutatedDirtyBeforeFiles".into(),
         json!(mutated_dirty_before),
     );
+    if !pre_existing_dirt.is_empty() {
+        evidence_data.insert("preExistingDirt".into(), json!(pre_existing_dirt));
+    }
     evidence_data.insert("changedFiles".into(), json!(changed.changed_files));
     evidence_data.insert(
         "changedFileReasons".into(),
@@ -678,10 +697,21 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         read_only,
         scope.declared_writes.as_deref(),
         &mutated_dirty_before,
+        &pre_existing_dirt,
     )?;
     let refusal_code = (policy["disposition"] == json!("refuse"))
         .then(|| policy["code"].as_str().map(str::to_string))
         .flatten();
+    // Pre-existing dirt the run commits is the run's work: a passing run that only finished inherited files has
+    // evidence of work, not an empty round.
+    let mut work_files = changed.changed_files.clone();
+    for dirt in &pre_existing_dirt {
+        if dirt.disposition == crate::run_result::attribution::DirtDisposition::Commit
+            && !work_files.contains(&dirt.path)
+        {
+            work_files.push(dirt.path.clone());
+        }
+    }
     let facts = classify_evidence_to_outcome_facts(&EvidenceInput {
         exit_code: input.exit_code,
         signal: input.signal,
@@ -689,7 +719,7 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         agent_claim: artifacts.agent_claim.as_ref(),
         claim_invalid: artifacts.claim_invalid,
         worker_artifacts: &artifacts.worker_artifact_paths,
-        changed_files: &changed.changed_files,
+        changed_files: &work_files,
         edited_sync_conflicts: &scope.edited_sync_conflicts,
         is_read_only: read_only,
         attribution_refusal_code: refusal_code.as_deref(),
@@ -910,6 +940,7 @@ fn attribution_policy_of(
     is_read_only: bool,
     write_scope: Option<&[String]>,
     mutated: &[String],
+    pre_existing_dirt: &[crate::run_result::attribution::PreExistingDirt],
 ) -> Result<Value> {
     let list: Vec<crate::run_result::Attribution> =
         serde_json::from_value(attribution.clone()).map_err(scope_error)?;
@@ -919,7 +950,49 @@ fn attribution_policy_of(
         write_scope,
         mutated_dirty_before_files: mutated,
         contradictory_claim: false,
+        pre_existing_dirt,
     })
     .map_err(scope_error)?;
     serde_json::to_value(verdict).map_err(scope_error)
+}
+
+/// The files dirty before a writing run, each with the verdict settlement gives it. A read-only run, or one with no
+/// declared `writes`, has none: it commits nothing, so there is nothing to decide.
+fn pre_existing_dirt_of(
+    read_only: bool,
+    dirty_before: &[String],
+    snapshots: Option<&BTreeMap<String, (bool, Option<String>)>>,
+    cwd: &Path,
+    write_scope: Option<&[String]>,
+    run_passed: bool,
+) -> Result<Vec<crate::run_result::attribution::PreExistingDirt>> {
+    let (false, Some(snaps), Some(scope)) = (read_only, snapshots, write_scope) else {
+        return Ok(Vec::new());
+    };
+    // `""` reads as absent, the convention the attribution maps share.
+    let before: BTreeMap<String, String> = snaps
+        .iter()
+        .map(|(p, (_, hash))| (p.clone(), hash.clone().unwrap_or_default()))
+        .collect();
+    let at_settle: BTreeMap<String, String> = dirty_before
+        .iter()
+        .map(|rel| {
+            let full = cwd.join(rel);
+            let hash = std::fs::metadata(&full)
+                .ok()
+                .filter(|m| m.is_file())
+                .and_then(|_| std::fs::read(&full).ok())
+                .map(|bytes| fgos_execution::handoff::sha256_hex(&bytes))
+                .unwrap_or_default();
+            (rel.clone(), hash)
+        })
+        .collect();
+    crate::run_result::attribution::classify_pre_existing_dirt(
+        dirty_before,
+        &before,
+        &at_settle,
+        Some(scope),
+        run_passed,
+    )
+    .map_err(scope_error)
 }

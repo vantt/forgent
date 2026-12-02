@@ -1063,6 +1063,139 @@ fn a_dead_login_quarantines_the_account_that_ran_the_attempt_and_the_evidence_sa
     );
 }
 
+/// Settle a producer with `writes: ["src/**"]` over a checkout where `src/a.rs` and `docs/b.md` were dirty before
+/// launch; returns `(evidence.json, result.json)`.
+fn settle_over_pre_existing_dirt(
+    passing: bool,
+    record_snapshots: bool,
+    delete_in_scope: bool,
+) -> (Value, Value) {
+    let root = scratch("pre-existing-dirt");
+    let run_dir = root.join("run");
+    std::fs::create_dir_all(run_dir.join("outbox")).unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(root.join("docs/b.md"), "left alone").unwrap();
+    let run_meta = json!({"runId": "run_a_01", "assignmentId": "asgn_a", "workId": "w-1", "status": "running"});
+    std::fs::write(
+        run_dir.join("run.json"),
+        serde_json::to_string_pretty(&run_meta).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(run_dir.join("outbox/report-1.md"), "# Report\n\nDid the work and verified it.\n").unwrap();
+    let claim = json!({"contract": {"id": "agent-result-claim", "version": 2}, "status": "done",
+        "summary": "did it", "evidenceRefs": ["report-1.md"]});
+    std::fs::write(
+        run_dir.join("outbox/result-1.json"),
+        serde_json::to_string(&claim).unwrap(),
+    )
+    .unwrap();
+    let before_hash = fgos_execution::handoff::sha256_hex(b"inherited");
+    let mut snapshots: BTreeMap<String, (bool, Option<String>)> = BTreeMap::new();
+    if record_snapshots {
+        snapshots.insert("src/a.rs".into(), (true, Some(before_hash.clone())));
+        snapshots.insert("docs/b.md".into(), (true, Some("b".into())));
+    }
+    if !delete_in_scope {
+        std::fs::write(root.join("src/a.rs"), "inherited and finished").unwrap();
+    }
+    let (epoch, token) = acquire(&run_dir);
+    let assignment = json!({"assignmentId": "asgn_a", "role": "producer", "operation": "edit",
+        "mutation": "mutates-repo", "writes": ["src/**"]});
+    let dirty = vec!["src/a.rs".to_string(), "docs/b.md".to_string()];
+    let result_path = run_dir.join("outbox/result-1.json");
+    let ports = SettlementPorts {
+        git: &NoGit,
+        faults: &NoFaults,
+    };
+    let input = SettleInput {
+        run_dir: &run_dir,
+        run_meta: &run_meta,
+        assignment: &assignment,
+        control_epoch: epoch,
+        control_token: &token,
+        exit_code: Some(if passing { 0 } else { 1 }),
+        signal: None,
+        is_timeout: false,
+        duration_ms: None,
+        settled_at: "2026-11-19T00:00:00.000Z",
+        stdout_text: "",
+        stderr_text: "",
+        effective_cwd: &root,
+        git_before: None,
+        git_before_source: "pre-launch",
+        git_after: None,
+        dirty_before: &dirty,
+        dirty_after: Some(&dirty),
+        dirty_before_snapshots: Some(&snapshots),
+        input_digests: None,
+        resolved_executor_id: None,
+        effective_policy: None,
+        executor_redirected: false,
+        reasoning_effort: None,
+        model_warnings: &[],
+        provider_capacity_selection: None,
+        provider_capacity_evidence: None,
+        execution_error: None,
+        launch_command_id: None,
+        adapter_outcome: None,
+        provider_stop_cause: None,
+        provider_signal: None,
+        agent_result_path: Some(Some(result_path.as_path())),
+        attestation: None,
+        dispatch_warnings: &[],
+        adapter: "cli-spawn",
+        repo_root: Some(&root),
+        cwd: Some(&root),
+        provider_capacity_runtime_dir: None,
+        update_run_json: None,
+    };
+    settle_run_outcome(&ports, &input).unwrap();
+    let read = |name: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join(name)).unwrap()).unwrap()
+    };
+    (read("evidence.json"), read("result.json"))
+}
+
+#[test]
+fn a_passing_run_marks_pre_existing_dirt_inside_writes_for_commit_and_names_the_file_outside() {
+    let (evidence, result) = settle_over_pre_existing_dirt(true, true, false);
+    let dirt = evidence["preExistingDirt"].as_array().unwrap();
+    let by_path = |p: &str| dirt.iter().find(|d| d["path"] == p).unwrap();
+    assert_eq!(by_path("src/a.rs")["disposition"]["kind"], "commit");
+    assert_eq!(
+        by_path("src/a.rs")["beforeHash"],
+        fgos_execution::handoff::sha256_hex(b"inherited")
+    );
+    assert_eq!(by_path("docs/b.md")["disposition"]["kind"], "outside-writes");
+    let policy = &result["classification"]["policy"];
+    assert_eq!(policy["disposition"], "allow");
+    assert_ne!(result["classification"]["outcome"]["reason"], "verdict-inconclusive");
+}
+
+#[test]
+fn a_failing_run_holds_pre_existing_dirt_and_commits_nothing() {
+    let (evidence, _) = settle_over_pre_existing_dirt(false, true, false);
+    let dirt = evidence["preExistingDirt"].as_array().unwrap();
+    let a = dirt.iter().find(|d| d["path"] == "src/a.rs").unwrap();
+    assert_eq!(a["disposition"]["kind"], "held");
+}
+
+#[test]
+fn pre_existing_dirt_that_cannot_be_judged_is_refused_by_name_not_inconclusive() {
+    let (_, unrecorded) = settle_over_pre_existing_dirt(true, false, false);
+    assert_eq!(unrecorded["classification"]["policy"]["disposition"], "refuse");
+    assert_eq!(
+        unrecorded["classification"]["policy"]["code"],
+        "pre-existing-dirt-unrecorded"
+    );
+    let (_, vanished) = settle_over_pre_existing_dirt(true, true, true);
+    assert_eq!(
+        vanished["classification"]["policy"]["code"],
+        "pre-existing-dirt-vanished"
+    );
+}
+
 fn git(path: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .arg("-C")
