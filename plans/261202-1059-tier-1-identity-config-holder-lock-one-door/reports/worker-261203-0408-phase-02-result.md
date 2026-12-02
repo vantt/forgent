@@ -66,3 +66,11 @@ Step 2 done: the directory store rule lives in the crate.
 | Node test covering directory-store | **not run**: the sandbox refused setting `FGOS_HOST_BIN`. No Node test names `directory-store` directly (`test/event-store/verbs.test.mjs` uses a stub rebuild module) |
 
 Needs a write outside scope: `test/git/native-load.test.mjs:25` asserts `versions()` with `sessionIdentity: 3`; it must become 4.
+
+## Fix round 2
+
+- `test/git/native-load.test.mjs`: the `versions()` assertion now expects `sessionIdentity: 4` (only that value changed).
+- `packages/git/contracts/mutation-census.v1.json` regenerated with `node scripts/git-one-door-scan.mjs --write-census` (0 undeclared sites). Changed keys: `payloadDigest`; `packages/git/node-addon/src/{lib,session_identity}.rs`; `packages/identity/rust/src/{directory,lib,provider,shared}.rs`; `packages/identity/rust/tests/{directory,shared}.rs`; `src/identity/directory-store.mjs`; `src/native/door.mjs`. Nothing else (12 insertions, 12 deletions).
+- `node scripts/run-tests.mjs test/git/native-load.test.mjs test/setup/git-mutation-census.test.mjs test/architecture.test.mjs`: 119 tests, 118 pass, 0 fail, 1 skipped (Windows-only).
+- `cargo test -p fgos-identity`: all suites ok, 0 failed.
+- `cargo test --locked -p fgos-node-addon`: ok (11 + 3 passed, 0 failed). The unit-test binary prints "Load Node-API ... undefined symbol" lines; they are noise, not failures.
