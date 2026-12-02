@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { ROTATION_REASONS, checkStopFacts, markSuccessorAnswered, paneShowsDeadLogin, requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
+import { ROTATION_REASONS, checkStopFacts, markSuccessorAnswered,requestRotation, rotateHeadSession, rotationHolds, rotationIdOf } from '../../src/session-rotation/rotate.mjs';
 import { lineageDirOf, readHeadPlacement, writeHeadPlacement } from '../../src/session-host/head-start.mjs';
 import { taskOfHead } from '../../src/session-host/head-plan.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
@@ -145,9 +145,30 @@ test('a head whose login expired is stopped first and never waited on for a fina
   assert.ok(events.includes('old-logged-out'));
 });
 
-test('a pane that cannot be read is not logged out', () => {
-  assert.equal(paneShowsDeadLogin({ placement: { key: '' } }), false);
-  assert.equal(paneShowsDeadLogin(null), false);
+test('a refused start after the logged-out stop reports the start refusal, not old-not-live', async (t) => {
+  const { root } = project(t);
+  const { calls, ports, request } = fakes(root, { placeFails: 'start-refused' });
+  ports.loggedOut = () => true;
+  // The stop this rotation wrote is what the run now looks like.
+  ports.oldStopped = () => calls.end.length > 0;
+  const result = await rotateHeadSession({ ...request, reason: 'manual' }, ports);
+  assert.equal(result.rotated, false);
+  assert.equal(result.reason, 'start-refused');
+});
+
+test('with no logged-out fact from the host, a working pane showing a git auth error is never stopped for it', async (t) => {
+  const { root, dir } = project(t);
+  let moved = false;
+  const { calls, ports, request } = fakes(root, {
+    holder: () => (moved ? { live: true, session: 'new-session' } : { live: true, session: 'old-session', record: OLD_RECORD }),
+    onSleep: (n) => { if (n === 1) { answer(root); moved = true; } },
+  });
+  delete ports.loggedOut;
+  const result = await rotateHeadSession(request, ports);
+  assert.equal(result.rotated, true);
+  assert.equal(calls.order[0], 'place', 'the old head is not stopped before its successor starts');
+  const incidents = path.join(dir, 'incidents.jsonl');
+  assert.ok(!fs.existsSync(incidents) || !fs.readFileSync(incidents, 'utf8').includes('old-logged-out'));
 });
 
 test('a manual rotation is recorded as manual and hands off the old session\'s final message and the persona\'s existing portfolio', async (t) => {

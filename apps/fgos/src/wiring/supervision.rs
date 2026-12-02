@@ -1142,28 +1142,57 @@ fn host_pane_activity(placement: &fgos_session_host::Placement, run_dir: &Path) 
         },
     );
     let live = seen.pane == fgos_terminal_control::port::PaneState::Live;
-    // A live pane that shows the agent CLI's dead-login wording is logged out, whatever its status says.
-    if live
-        && core
-            .read(&placement.key, Some(LOGIN_SCREEN_LINES), None)
-            .is_ok_and(|screen| screen_shows_dead_login(&screen))
-    {
-        return wake::Activity::LoggedOut;
+    classify_pane(
+        live,
+        seen.activity.as_ref().map(|a| a.state.as_str()),
+        || {
+            core.read(&placement.key, Some(LOGIN_SCREEN_LINES), None)
+                .ok()
+        },
+    )
+}
+
+/// A pane's activity: a pane that is working or blocked is `Busy` whatever its text says, and only an idle live pane
+/// is read for the agent CLI's own login notice (`LoggedOut`). The screen is read lazily, never for a working pane.
+fn classify_pane(
+    live: bool,
+    agent_status: Option<&str>,
+    screen: impl FnOnce() -> Option<String>,
+) -> wake::Activity {
+    match pane_activity(live, agent_status) {
+        wake::Activity::Idle if screen().is_some_and(|s| screen_shows_dead_login(&s)) => {
+            wake::Activity::LoggedOut
+        }
+        seen => seen,
     }
-    pane_activity(live, seen.activity.as_ref().map(|a| a.state.as_str()))
 }
 
 /// How many lines of a pane are read for the dead-login wording.
 const LOGIN_SCREEN_LINES: u32 = 30;
 
-/// Whether a pane screen shows an agent CLI's dead-login wording (`Not logged in · Please run /login`). The one
-/// reader is the agent protocol's own classifier, tried for every CLI it knows; silence is never read as logged out.
+/// How many of the last non-empty lines of an idle pane can hold the CLI's own login notice.
+const LOGIN_NOTICE_TAIL: usize = 6;
+
+/// Whether an idle pane shows the agent CLI's own dead-login notice (`Not logged in · Please run /login`) at its
+/// prompt. The reader is the agent protocol's own classifier, tried for every CLI it knows, over the last few lines
+/// only: older scrollback is tool output or the agent's own text. A `fatal:` line is git speaking (`fatal:
+/// Authentication failed for ...`), never the CLI's notice, and the classifier would otherwise strip that label.
+/// Silence is never read as logged out.
 fn screen_shows_dead_login(screen: &str) -> bool {
+    let mut tail: Vec<&str> = screen
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .rev()
+        .take(LOGIN_NOTICE_TAIL)
+        .filter(|l| !l.trim_start().to_lowercase().starts_with("fatal:"))
+        .collect();
+    tail.reverse();
+    let tail = tail.join("\n");
     fgos_agent_protocol::direct::CLIS
         .iter()
         .filter_map(|cli| fgos_agent_protocol::terminal::adapter_for(cli))
         .any(|adapter| {
-            adapter.classify_blocked(screen) == Some(fgos_agent_protocol::BlockedReason::Login)
+            adapter.classify_blocked(&tail) == Some(fgos_agent_protocol::BlockedReason::Login)
         })
 }
 
@@ -2782,9 +2811,10 @@ impl sources::Resolver for KeeperPlayers<'_> {
                 root: self.root.clone(),
             };
             let roles = wake::Identity::lead_roles(&identity, &project.id)?;
-            let counts = supervisor::lead_counts(
+            let load = supervisor::lead_load(
                 &plans,
                 &roles,
+                &project.handle,
                 &project.id,
                 &|role| {
                     if self.started.borrow().contains(role) {
@@ -2793,12 +2823,9 @@ impl sources::Resolver for KeeperPlayers<'_> {
                         wake::Identity::holder(&identity, role)
                     }
                 },
-                &StoreOpenQuestions {
-                    root: self.root.clone(),
-                },
                 &machine_id()?,
             );
-            return Ok(self.claim_lead_slot(counts.0, max));
+            return Ok(self.claim_lead_slot(load, max));
         }
         Ok(None)
     }
@@ -4772,10 +4799,53 @@ mod tests {
     #[test]
     fn a_pane_showing_the_dead_login_wording_is_logged_out_and_a_quiet_pane_is_not() {
         assert!(screen_shows_dead_login(
-            "working...\nNot logged in \u{b7} Please run /login\n"
+            "earlier output\nNot logged in \u{b7} Please run /login\n> \n"
         ));
         assert!(!screen_shows_dead_login("> \n  esc to interrupt\n"));
         assert!(!screen_shows_dead_login(""));
+    }
+
+    const GIT_AUTH_SCREEN: &str =
+        "$ git push\nfatal: Authentication failed for 'https://example.test/r.git'\n> \n";
+    const QUOTED_LOGIN_SCREEN: &str = "\u{23fa} Bash(grep login log)\n  \u{23bf}  \"Not logged in \u{b7} Please run /login\"\n> \n";
+    const REAL_LOGIN_SCREEN: &str = "\u{23fa} done\nNot logged in \u{b7} Please run /login\n> \n";
+
+    #[test]
+    fn git_auth_error_and_quoted_login_text_are_not_the_cli_login_notice() {
+        assert!(!screen_shows_dead_login(GIT_AUTH_SCREEN));
+        assert!(!screen_shows_dead_login(QUOTED_LOGIN_SCREEN));
+        assert!(screen_shows_dead_login(REAL_LOGIN_SCREEN));
+    }
+
+    #[test]
+    fn a_working_pane_is_never_logged_out_whatever_its_screen_shows() {
+        for screen in [GIT_AUTH_SCREEN, QUOTED_LOGIN_SCREEN, REAL_LOGIN_SCREEN] {
+            let seen = classify_pane(true, Some("working"), || {
+                panic!("a working pane's screen is not read")
+            });
+            assert_eq!(seen, wake::Activity::Busy, "{screen}");
+        }
+    }
+
+    #[test]
+    fn only_an_idle_pane_with_the_login_notice_is_logged_out() {
+        let read = |s: &'static str| move || Some(s.to_owned());
+        assert_eq!(
+            classify_pane(true, Some("idle"), read(REAL_LOGIN_SCREEN)),
+            wake::Activity::LoggedOut
+        );
+        assert_eq!(
+            classify_pane(true, Some("idle"), read(GIT_AUTH_SCREEN)),
+            wake::Activity::Idle
+        );
+        assert_eq!(
+            classify_pane(true, Some("idle"), read(QUOTED_LOGIN_SCREEN)),
+            wake::Activity::Idle
+        );
+        assert_eq!(
+            classify_pane(false, Some("idle"), read(REAL_LOGIN_SCREEN)),
+            wake::Activity::Unknown
+        );
     }
 
     #[test]

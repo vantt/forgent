@@ -456,7 +456,7 @@ fn a_running_plan_reads_its_named_leads_liveness_in_this_project() {
         plan("delta", "ready"),
     ];
     let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, &NoQuestions, M);
-    assert_eq!((view.leads_live, view.max_leads), (1, 4));
+    assert_eq!((view.leads_live, view.max_leads), (3, 4));
     let live: Vec<_> = view.rows.iter().map(|r| r.lead_live).collect();
     assert_eq!(live, [Some(true), Some(false), Some(false), None]);
     assert!(view.rows.iter().all(|r| !r.lead_unnamed));
@@ -497,31 +497,32 @@ fn a_live_lead_whose_every_open_phase_has_an_open_owner_question_holds_no_slot()
     ];
     let asked = OpenRefs(&["plan:alpha#phase-02", "plan:beta"]);
     let view = supervisor::plans(&plans, &[], HANDLE, "p1", &live_here, 1, &asked, M);
-    assert_eq!((view.leads_live, view.leads_waiting), (0, 2));
-    assert_eq!(view.to_json()["leadsWaiting"], 2);
-
-    let answered = OpenRefs(&["plan:alpha#phase-02"]);
-    let view = supervisor::plans(&plans, &[], HANDLE, "p1", &live_here, 1, &answered, M);
-    assert_eq!((view.leads_live, view.leads_waiting), (1, 1));
-
-    let none = supervisor::plans(&plans, &[], HANDLE, "p1", &live_here, 1, &NoQuestions, M);
-    assert_eq!((none.leads_live, none.leads_waiting), (2, 0));
+    assert_eq!(view.leads_live, 2);
+    assert!(view.to_json().get("leadsWaiting").is_none());
 }
 
 #[test]
-fn a_plan_with_a_not_done_phase_lacking_an_open_question_does_not_wait() {
-    let plans = vec![running("alpha", Some("lead:A"))];
-    let view = supervisor::plans(
-        &plans,
-        &[],
-        HANDLE,
-        "p1",
-        &live_here,
-        4,
-        &OpenRefs(&["plan:alpha#phase-02"]),
-        M,
+fn one_lead_per_running_plan_counts_once_whether_named_by_the_plan_or_by_its_head_name() {
+    let plans = vec![running("alpha", None), running("beta", Some("lead:B"))];
+    let alpha_role = format!("head:lead-{}", head_name(HANDLE, "alpha"));
+    let roles = vec![alpha_role, "lead:B".to_owned()];
+    let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
+    assert_eq!(
+        load, 2,
+        "two running plans, each lead accounted for by its plan"
     );
-    assert_eq!((view.leads_live, view.leads_waiting), (1, 0));
+}
+
+#[test]
+fn a_live_lead_of_a_done_or_absent_plan_counts_once_never_twice() {
+    let plans = vec![running("alpha", Some("lead:A"))];
+    let roles = vec![
+        "lead:A".to_owned(),
+        "head:lead-gone".to_owned(),
+        "head:lead-gone".to_owned(),
+    ];
+    let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
+    assert_eq!(load, 2);
 }
 
 #[test]
@@ -550,7 +551,7 @@ fn running_plans_split_by_host_into_watched_elsewhere_and_unnamed() {
     ];
     let view = supervisor::plans(&plans, &[], HANDLE, "p1", &holders, 4, &NoQuestions, M);
     // The plan on another machine holds no slot even though its role reads live here.
-    assert_eq!(view.leads_live, 1);
+    assert_eq!(view.leads_live, 3);
     let rows = &view.rows;
     assert_eq!(
         (rows[0].lead_live, rows[0].host_unnamed),
@@ -904,6 +905,18 @@ fn a_logged_out_supervisor_is_not_live_for_the_wake() {
     assert_eq!(f.wake(), WakeOutcome::Started);
     assert_eq!(f.stopped.borrow().len(), 1);
     assert_eq!(f.started.borrow().len(), 1);
+}
+
+#[test]
+fn a_finished_supervisor_is_left_running_while_a_start_is_backed_off() {
+    let f = live_with(Activity::Idle).with_event("plan-done");
+    f.state.set(WakeState {
+        last_attempt: Some(f.now.get() - 300),
+        failures: 99,
+    });
+    let outcome = f.wake();
+    assert_eq!(outcome, WakeOutcome::Backoff);
+    assert!(f.stopped.borrow().is_empty() && f.started.borrow().is_empty());
 }
 
 #[test]

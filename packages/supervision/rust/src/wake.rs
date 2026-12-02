@@ -5,7 +5,7 @@ use crate::{
     keeper::{self, Action, Decision, Raise},
     portfolio::{admission_hold, collisions, head_name, order, supervisor_name, Plan},
     queue::{Queue, QueueError, RaisedEvent},
-    supervisor::{admission_load, OpenQuestions},
+    supervisor::{lead_load, OpenQuestions},
 };
 
 /// The event kinds that only mean "capacity changed": they matter only when a plan can start.
@@ -516,9 +516,10 @@ fn admit_ready(
                 judgement = true;
             }
             reason
-        } else if admission_load(
+        } else if lead_load(
             &plans,
             &roles,
+            &project.handle,
             &project.id,
             &|role| ports.identity.holder(role),
             &machine,
@@ -617,6 +618,13 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
                 .is_some_and(|last| now - last < s.active_interval_sec * s.overdue_factor);
             if !finished || starting {
                 return WakeOutcome::AlreadyLive;
+            }
+            // Never stop it unless a replacement may start now: a start held back by backoff leaves it running.
+            let backed_off = state.last_attempt.is_some_and(|last| {
+                state.failures >= s.wake_failure_limit && now - last < s.idle_interval_sec
+            });
+            if backed_off {
+                return WakeOutcome::Backoff;
             }
             if let Err(code) = ports.stop.stop("supervisor", &name) {
                 return WakeOutcome::StartFailed(code);
