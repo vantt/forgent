@@ -1,0 +1,11 @@
+job: "random bytes: read the operating system's random generator"
+kind: door
+severity: low
+patterns:
+  - BCryptGenRandom
+  - /dev/urandom
+allowed:
+  - path: packages/process/rust/src/random.rs
+    count: 1
+debt: []
+reason: "one reader of the system random generator: fgos_process::random::fill; every other crate asks it"
