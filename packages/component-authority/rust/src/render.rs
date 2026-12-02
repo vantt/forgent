@@ -8,10 +8,13 @@
 //! and is never touched. A view is drift when its block is missing (`required`) or when the block on disk
 //! differs from the render.
 
-use crate::model::{Component, DoorPath, Model, ModelError};
+use crate::model::{component_layering_values, Component, DoorPath, Layering, Model, ModelError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// How many live components stand as examples under each layering value.
+const REPRESENTATIVES: usize = 3;
 
 const NOTE: &str = "<!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->";
 
@@ -390,6 +393,104 @@ fn architecture_map_contracts_body(model: &Model) -> String {
     lines.join("\n")
 }
 
+/// One sentence per rule kind, fixed in code: the model picks kinds, nothing interprets free-form rules.
+fn rule_sentence(kind: &str) -> &'static str {
+    match kind {
+        "order-downward" => "A file depends only on a file of its own value or a later one in the order above; a call that runs upward is allowed only as a callback through a port.",
+        "isolation" => "Files of values at the same level never touch each other.",
+        "port-wiring" => "Code that is not infra does not import infra and calls it through a port declared on its own side; infra imports only the port it implements; entry is the only place that wires a port to an adapter.",
+        _ => "",
+    }
+}
+
+/// The first live components carrying `value` of `layering`, in model order.
+fn representative_components<'a>(
+    model: &'a Model,
+    layering: &Layering,
+    value: &str,
+) -> Vec<&'a Component> {
+    model
+        .components
+        .iter()
+        .filter(|component| component.status == "live")
+        .filter(|component| {
+            component_layering_values(&model.layers, component)
+                .get(&layering.id)
+                .is_some_and(|actual| actual == value)
+        })
+        .take(REPRESENTATIVES)
+        .collect()
+}
+
+fn layering_value_lines(model: &Model, layering: &Layering) -> Vec<String> {
+    let mut lines = Vec::new();
+    for value in &layering.values {
+        let name = code(&value.name);
+        let meaning = cell(&value.meaning);
+        lines.push(format!("- {name}: {meaning}"));
+        if !value.same_as.is_empty() {
+            let targets: Vec<String> = value.same_as.iter().map(|item| code(item)).collect();
+            lines.push(format!("  - Same meaning as {}.", targets.join(", ")));
+        }
+        if !value.distinct_from.is_empty() {
+            let targets: Vec<String> = value.distinct_from.iter().map(|item| code(item)).collect();
+            lines.push(format!("  - Distinct from {}.", targets.join(", ")));
+        }
+        for component in representative_components(model, layering, &value.name) {
+            let id = code(&component.id);
+            let summary = cell(&component.summary);
+            lines.push(format!("  - {id}: {summary}"));
+        }
+    }
+    lines
+}
+
+/// A Mermaid flowchart of the value order, top to bottom, with an edge per step only when the
+/// layering ranks by `order-downward`.
+fn layering_diagram_lines(layering: &Layering) -> Vec<String> {
+    let mut lines = vec!["```mermaid".to_owned(), "flowchart TD".to_owned()];
+    for (index, value) in layering.values.iter().enumerate() {
+        lines.push(format!("  n{index}[\"{}\"]", cell(&value.name)));
+    }
+    if layering.rules.iter().any(|rule| rule == "order-downward") {
+        for index in 1..layering.values.len() {
+            lines.push(format!("  n{} --> n{index}", index - 1));
+        }
+    }
+    lines.push("```".to_owned());
+    lines
+}
+
+/// Architecture-map layerings: one section per layering of `layers.yaml`, written only from fixed
+/// templates over the model's own sentences.
+fn architecture_map_layerings_body(model: &Model) -> String {
+    let intro = format!("Layerings rendered from `layers.yaml`, one per layering. {NOTE}");
+    let mut lines = vec![intro];
+    for layering in &model.layers.layerings {
+        let heading = layering
+            .questions
+            .first()
+            .map_or(layering.id.as_str(), String::as_str);
+        lines.push(String::new());
+        lines.push(format!("### {}", cell(heading)));
+        lines.push(String::new());
+        let id = code(&layering.id);
+        let meaning = cell(&layering.meaning);
+        lines.push(format!("Layering {id}. {meaning}"));
+        lines.push(String::new());
+        lines.extend(layering_diagram_lines(layering));
+        lines.push(String::new());
+        lines.extend(layering_value_lines(model, layering));
+        lines.push(String::new());
+        lines.push(format!("Distinct from: {}", cell(&layering.distinct_from)));
+        for rule in &layering.rules {
+            lines.push(String::new());
+            lines.push(format!("Rule {}: {}", code(rule), rule_sentence(rule)));
+        }
+    }
+    lines.join("\n")
+}
+
 struct ViewDefinition {
     view: &'static str,
     file: &'static str,
@@ -446,6 +547,11 @@ fn view_definitions(model: &Model) -> Vec<ViewDefinition> {
             "architecture-map-contracts",
             map,
             architecture_map_contracts_body(model),
+        ),
+        def(
+            "architecture-map-layerings",
+            map,
+            architecture_map_layerings_body(model),
         ),
     ]
 }
@@ -941,7 +1047,11 @@ coverage:
             ),
             (
                 "docs/platform/architecture-map.md",
-                &["architecture-map-components", "architecture-map-contracts"],
+                &[
+                    "architecture-map-components",
+                    "architecture-map-contracts",
+                    "architecture-map-layerings",
+                ],
             ),
         ];
         for (rel, views) in docs {
@@ -1201,6 +1311,36 @@ coverage:
         // A named path prints as-is even when the file is absent.
         assert!(
             body.contains("| `CTR-NAMED-MISSING` | named missing ↔ side | path printed even if absent | `cross` | — | planned | `packages/missing/contracts/x.v1.json` |"),
+            "{body}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_architecture_map_layerings_view_renders_each_layering_from_the_model() {
+        let root = seed("map-layerings");
+        write_views(&root).unwrap();
+        let body = block_of(
+            &read(&root, "docs/platform/architecture-map.md"),
+            "architecture-map-layerings",
+        );
+        // The heading is the question the layering answers.
+        assert!(body.contains("### Where does code sit?"), "{body}");
+        assert!(
+            body.contains("Layering `hexagon`. Ports and adapters."),
+            "{body}"
+        );
+        assert!(body.contains("flowchart TD"), "{body}");
+        assert!(body.contains("- `kernel`: pure core"), "{body}");
+        // Only live components stand as examples, each with its summary.
+        assert!(
+            body.contains("  - `cross`: Provides a cross-area component for render tests."),
+            "{body}"
+        );
+        assert!(!body.contains("`demo`"), "{body}");
+        assert!(body.contains("Distinct from: stack"), "{body}");
+        assert!(
+            body.contains("Rule `order-downward`: A file depends only"),
             "{body}"
         );
         let _ = fs::remove_dir_all(&root);

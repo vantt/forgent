@@ -34,6 +34,8 @@ This map provides reader routes and the merged detailed product/source map in
 | Understand the detailed product/source map | [Section 5](#5-detailed-product-and-source-map) |
 | Shape a new multi-round design | Create or update a discussion scratchpad |
 | Understand an area | `docs/platform/<area>/README.md`, then the exact owner it links |
+| Understand the whole system and who owns what | [platform/architecture-map.md](platform/architecture-map.md), then [platform/component-boundary.md](platform/component-boundary.md), then the component's spec |
+| Find which component owns one file or answer a question about it | `fgos authority locate "<sentence>"` |
 
 ## 2. Reader Journeys
 
@@ -56,6 +58,10 @@ This map provides reader routes and the merged detailed product/source map in
 6. Verification expectations.
 
 ### 2.3. Architecture Shaping
+
+The reading path for the structure is `reading-map.md`, then `architecture-map.md`,
+then `component-boundary.md`, then the component spec; `fgos authority locate`
+answers a question about one file.
 
 1. Area README and current spec.
 2. Related platform anchors such as `vision.md`, `platform-foundations.md`,

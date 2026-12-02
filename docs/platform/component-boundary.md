@@ -55,13 +55,15 @@ Any design discussion or documentation rewrite must check this boundary map when
 - a parent/child component relationship;
 - ownership of a state write, decision, runtime authority, or contract;
 - a cross-area dependency;
-- the boundary between platform core, platform support, domain layer, host surface, or extension/plugin layer.
+- the boundary between platform core, platform support, the Domain component group, host surface, or extension/plugin components.
 
 If the boundary changes, update this document or the current detailed source listed above. If it does not change, record `No component-boundary change` in the implementation alignment, verification note, discussion summary, or PR note.
 
 ## 4. Current High-Level Components
 
 This section is generated from the structural model at `packages/component-authority/model/`: one row per component and subcomponent, with what it owns, what it must not own, how many door rows name it, and where to read more. Do not edit the block by hand; edit the model (the YAML files) and run `fgos authority render`. The long-form role narrative of each component lives in the area spec the row points at.
+
+Two words keep a fixed meaning here. A module is a packaging unit: a crate, a package or a directory. A component is an ownership unit: it owns what its row says and answers for it. Every module belongs to exactly one component, which `paths` in the model records and a test checks; the model has no module rows. "Layer" is never used alone: say which layering is meant (`hexagon`, `stack`, `orchestration-ring` or `domain-scope`), which `architecture-map.md` defines.
 
 <!-- generated:component-authority:component-boundary -->
 Ownership rows, one per component and subcomponent, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
@@ -256,7 +258,7 @@ they should not be collapsed into one idea.
 
 | Concept | Question it answers | Use it for | Do not use it for |
 |---|---|---|---|
-| High-level component/module | How should the system be packaged so major parts can collaborate without becoming too fragmented? | Source/package/service grouping, implementation ownership, replacement strategy. | Deciding source of truth by itself. |
+| High-level component | Which major part owns a job, and how are the major parts kept from becoming too fragmented? A component is an ownership unit; the module (crate, package or directory) that packages it belongs to exactly one component. | Implementation ownership, replacement strategy. | Deciding source of truth by itself. |
 | Bounded context | Which model, vocabulary, and reason-to-change belong together? | Domain language, internal model boundaries, validation ownership, extension design. | Every small authority rule or helper function. |
 | Authority boundary | Who is allowed to decide or write a specific piece of truth? | "Only X may", "must not bypass", state ownership, contract enforcement, false-success prevention. | Packaging every rule as a separate module. |
 
