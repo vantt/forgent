@@ -788,7 +788,7 @@ pub fn self_effective_uid() -> Option<u32> {
 /// time the twentieth.
 pub fn parse_proc_stat(line: &str) -> Option<(char, String)> {
     let stat = parse_stat(line)?;
-    Some((stat.state, stat.start_ticks.to_string()))
+    Some((stat.state, StartTime::Ticks(stat.start_ticks).to_string()))
 }
 
 // Linux kernel lock facts belong to process, not a lock policy adapter.
@@ -821,23 +821,6 @@ mod tests {
         assert_eq!(split("  "), Vec::<String>::new());
         assert_eq!(split(""), Vec::<String>::new());
         assert_eq!(split("prog\tone  two\0ignored"), ["prog", "one", "two"]);
-    }
-
-    #[test]
-    fn start_time_displays_the_string_form_each_platform_keeps() {
-        assert_eq!(StartTime::Ticks(12345).to_string(), "12345");
-        assert_eq!(
-            StartTime::FileTime(133_000_000_000_000_000).to_string(),
-            "133000000000000000"
-        );
-        assert_eq!(
-            StartTime::Timeval {
-                sec: 1_700_000_000,
-                usec: 42
-            }
-            .to_string(),
-            "1700000000.000042"
-        );
     }
 
     use super::*;

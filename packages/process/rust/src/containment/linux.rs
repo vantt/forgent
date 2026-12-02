@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::os::fd::FromRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -31,8 +31,9 @@ const DIAGNOSTIC_STDERR_BYTES: u64 = 4096;
 const DIAGNOSTIC_TIMEOUT: Duration = Duration::from_secs(2);
 /// The longest wait for bwrap to report the gate's pid.
 const INFO_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often the report file is read while bwrap sets the namespace up.
-const INFO_POLL: Duration = Duration::from_micros(500);
+/// Safety interval capping each wait on the gate-pid report, so a missed
+/// inotify/pidfd wake or a fallback without watches never hangs.
+const INFO_SAFETY_POLL: Duration = Duration::from_millis(10);
 
 /// The driver for this machine: `bwrap-pidns` when bwrap can make a pid
 /// namespace, else `linux-pgroup`.
@@ -458,7 +459,7 @@ fn tuple_from(pid: u32, stat: &facts::Stat) -> ProcTuple {
         boot_id: observer.boot_id,
         pid_ns: observer.pid_ns,
         pid: ProcId(pid),
-        start_time: stat.start_ticks.to_string(),
+        start_time: facts::StartTime::Ticks(stat.start_ticks).to_string(),
     }
 }
 
@@ -541,28 +542,17 @@ fn members_with(
 /// a descendant that clears its own environment is not found, and other users'
 /// processes are unreadable.
 pub fn environment_marked(name: &str, value: &str) -> Vec<u32> {
-    let wanted = format!("{name}={value}");
-    let Ok(entries) = fs::read_dir("/proc") else {
+    let filter = facts::ScanFilter {
+        env_keys: vec![name.to_string()],
+        include_self: false,
+    };
+    let facts::Scan::Views(views) = facts::scan(&filter) else {
         return Vec::new();
     };
-    let me = std::process::id();
-    entries
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .and_then(|n| n.parse::<u32>().ok())
-        })
-        .filter(|pid| *pid != me)
-        .filter(|pid| read_stat(*pid).is_ok_and(|stat| !stat.is_gone()))
-        .filter(|pid| {
-            fs::read(format!("/proc/{pid}/environ")).is_ok_and(|bytes| {
-                bytes
-                    .split(|b| *b == 0)
-                    .any(|entry| entry == wanted.as_bytes())
-            })
-        })
+    views
+        .into_iter()
+        .filter(|view| view.env_subset.get(name).is_some_and(|v| v == value))
+        .map(|view| view.pid.0)
         .collect()
 }
 
@@ -581,15 +571,49 @@ pub(crate) fn pgroup_kill(
 }
 
 /// The file bwrap reports into: anonymous, close-on-exec in the caller, and
-/// mapped into bwrap by its slot.
+/// mapped into bwrap by its slot. Backed by `O_TMPFILE` (or an unlinked
+/// temporary file where `O_TMPFILE` is unsupported; `fsnotify` does not fire
+/// on a `memfd`) so inotify wakes on writes without blocking or breaking if
+/// the caller dies first.
 fn info_file() -> io::Result<File> {
-    // SAFETY: memfd_create with a NUL-terminated name and a flag; the descriptor it returns is owned here.
-    let fd = unsafe { libc::memfd_create(c"fgos-bwrap-info".as_ptr(), libc::MFD_CLOEXEC) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
+    let dir = std::env::temp_dir();
+    if let Ok(c_dir) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) {
+        // SAFETY: open on a NUL-terminated directory path with O_TMPFILE returns
+        // an unlinked regular-file descriptor owned by this process.
+        let fd = unsafe {
+            libc::open(
+                c_dir.as_ptr(),
+                libc::O_RDWR | libc::O_TMPFILE | libc::O_CLOEXEC,
+                0o600,
+            )
+        };
+        if fd >= 0 {
+            // SAFETY: the descriptor was just created and is owned here.
+            return Ok(unsafe { File::from_raw_fd(fd) });
+        }
     }
-    // SAFETY: the descriptor was just created and is owned here.
-    Ok(unsafe { File::from_raw_fd(fd) })
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    for _ in 0..16 {
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = dir.join(format!("fgos-bwrap-info-{}-{seq}", std::process::id()));
+        match fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => {
+                let _ = fs::remove_file(&path);
+                return Ok(file);
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate bwrap info file",
+    ))
 }
 
 /// Everything bwrap has written into the report file so far. The copy bwrap
@@ -608,9 +632,92 @@ fn written_report(info: &File) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Read bwrap's `--info-fd` report until it parses: `{"child-pid": N}`. The
-/// file has no writer to hang up on, so bwrap ending first is read off `child`.
+/// Watch `info` for writes via inotify on `/proc/self/fd/<fd>`. Returns `None`
+/// on any setup error (such as `EMFILE` or `ENOSPC`) so the caller falls back
+/// to bounded polling.
+fn watch_info_file(info: &File) -> Option<OwnedFd> {
+    // SAFETY: inotify_init1 with valid flags; returned fd is owned here.
+    let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+    if raw < 0 {
+        return None;
+    }
+    // SAFETY: raw is a valid newly created inotify descriptor.
+    let inotify = unsafe { OwnedFd::from_raw_fd(raw) };
+    let path = std::ffi::CString::new(format!("/proc/self/fd/{}", info.as_raw_fd())).ok()?;
+    // SAFETY: inotify fd and NUL-terminated path are valid.
+    let wd = unsafe {
+        libc::inotify_add_watch(
+            inotify.as_raw_fd(),
+            path.as_ptr(),
+            libc::IN_MODIFY | libc::IN_CLOSE_WRITE,
+        )
+    };
+    if wd < 0 {
+        return None;
+    }
+    Some(inotify)
+}
+
+/// Open a pidfd for `pid` when the kernel and seccomp allow it; returns `None`
+/// on any setup error so the caller falls back to bounded polling.
+fn open_pidfd(pid: u32) -> Option<OwnedFd> {
+    let raw_pid = crate::platform::as_pid_t(ProcId(pid))?;
+    // SAFETY: pidfd_open takes a pid and flags; returned fd is owned here.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, raw_pid, 0 as libc::c_uint) };
+    if fd >= 0 {
+        // SAFETY: fd was just opened and is owned here.
+        return Some(unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) });
+    }
+    None
+}
+
+fn drain_inotify(inotify: &OwnedFd) {
+    let mut buf = [0u8; 4096];
+    loop {
+        // SAFETY: reading from an inotify fd into a valid buffer.
+        let n = unsafe {
+            libc::read(
+                inotify.as_raw_fd(),
+                buf.as_mut_ptr().cast::<libc::c_void>(),
+                buf.len(),
+            )
+        };
+        if n > 0 {
+            continue;
+        }
+        if n < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        break;
+    }
+}
+
+/// Read bwrap's `--info-fd` report until it parses: `{"child-pid": N}`.
+/// Wakes via `poll(2)` on an inotify watch of `info` (when bwrap writes) and
+/// a pidfd of `child` (if bwrap ends before reporting), capping every wait at
+/// [`INFO_SAFETY_POLL`] and falling back to bounded polling when either watch
+/// cannot be set up.
 fn read_child_pid(info: &File, child: &mut GateChild) -> Result<u32, String> {
+    read_child_pid_within(info, child, INFO_TIMEOUT)
+}
+
+fn read_child_pid_within(
+    info: &File,
+    child: &mut GateChild,
+    timeout: Duration,
+) -> Result<u32, String> {
+    let inotify = watch_info_file(info);
+    let pidfd = open_pidfd(child.id());
+    read_child_pid_with_watches(info, child, timeout, inotify, pidfd)
+}
+
+fn read_child_pid_with_watches(
+    info: &File,
+    child: &mut GateChild,
+    timeout: Duration,
+    mut inotify: Option<OwnedFd>,
+    mut pidfd: Option<OwnedFd>,
+) -> Result<u32, String> {
     let start = Instant::now();
     loop {
         if let Some(pid) = parse_child_pid(&written_report(info)?) {
@@ -621,10 +728,60 @@ fn read_child_pid(info: &File, child: &mut GateChild) -> Result<u32, String> {
             return parse_child_pid(&written_report(info)?)
                 .ok_or_else(|| format!("{NO_GATE_PID} (user namespaces unavailable?)"));
         }
-        if start.elapsed() >= INFO_TIMEOUT {
+        let left = timeout.saturating_sub(start.elapsed());
+        if left.is_zero() {
             return Err("bwrap reported no gate pid in time".into());
         }
-        std::thread::sleep(INFO_POLL);
+        let wait_for = left.min(INFO_SAFETY_POLL);
+        let mut pfds = [libc::pollfd {
+            fd: -1,
+            events: libc::POLLIN,
+            revents: 0,
+        }; 2];
+        let mut nfds: libc::nfds_t = 0;
+        let inotify_slot = inotify.as_ref().map(|fd| {
+            let idx = nfds as usize;
+            pfds[idx].fd = fd.as_raw_fd();
+            nfds += 1;
+            idx
+        });
+        let pidfd_slot = pidfd.as_ref().map(|fd| {
+            let idx = nfds as usize;
+            pfds[idx].fd = fd.as_raw_fd();
+            nfds += 1;
+            idx
+        });
+        if nfds == 0 {
+            std::thread::sleep(wait_for);
+            continue;
+        }
+        let timeout_ms = wait_for.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
+        // SAFETY: pfds contains `nfds` valid pollfd entries.
+        let ready = unsafe { libc::poll(pfds.as_mut_ptr(), nfds, timeout_ms) };
+        if ready < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err.to_string());
+        }
+        if let Some(idx) = inotify_slot {
+            let revents = pfds[idx].revents;
+            if revents & libc::POLLIN != 0 {
+                if let Some(fd) = &inotify {
+                    drain_inotify(fd);
+                }
+            }
+            if revents & (libc::POLLERR | libc::POLLNVAL | libc::POLLHUP) != 0 {
+                inotify = None;
+            }
+        }
+        if let Some(idx) = pidfd_slot {
+            let revents = pfds[idx].revents;
+            if revents & (libc::POLLERR | libc::POLLNVAL) != 0 {
+                pidfd = None;
+            }
+        }
     }
 }
 
@@ -743,6 +900,106 @@ mod tests {
         assert_eq!(
             live.unreadable, 1,
             "a cut row of a live pid stays unreadable"
+        );
+    }
+
+    #[test]
+    fn read_child_pid_wakes_on_report_exit_and_timeout() {
+        use crate::mapped::{MappedSpawn, MappedStdio};
+        let spawn_with_info = |script: &str, info: &File| -> GateChild {
+            let request = MappedSpawn {
+                argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+                env: Vec::new(),
+                clear_env: false,
+                cwd: None,
+                lead: MappedLead::Caller,
+                stdio: [MappedStdio::Null, MappedStdio::Null, MappedStdio::Null],
+            };
+            spawn_mapped(&request, &[(FdSlot(3), info)]).unwrap()
+        };
+
+        let info = info_file().unwrap();
+        let mut live = spawn_with_info(
+            "sleep 0.04; printf '{\"child-pid\": %d}\\n' \"$$\" >&3; sleep 5",
+            &info,
+        );
+        let pid = read_child_pid(&info, &mut live).expect("wake on write");
+        assert_eq!(pid, live.id());
+        assert!(
+            live.try_wait().unwrap().is_none(),
+            "monitor stays alive after reporting"
+        );
+        let _ = live.kill();
+        let _ = live.wait();
+
+        let info = info_file().unwrap();
+        let mut early = spawn_with_info("sleep 0.03; exit 1", &info);
+        let err = read_child_pid(&info, &mut early).unwrap_err();
+        let _ = early.wait();
+        assert!(
+            err.starts_with(NO_GATE_PID),
+            "expected NO_GATE_PID, got: {err}"
+        );
+
+        let info = info_file().unwrap();
+        let mut silent = spawn_with_info("sleep 5", &info);
+        let err = read_child_pid_within(&info, &mut silent, Duration::from_millis(40)).unwrap_err();
+        let _ = silent.kill();
+        let _ = silent.wait();
+        assert_eq!(err, "bwrap reported no gate pid in time");
+
+        // Fallback when neither inotify nor pidfd is available (e.g. EMFILE/ENOSPC).
+        let info = info_file().unwrap();
+        let mut fallback = spawn_with_info(
+            "sleep 0.03; printf '{\"child-pid\": %d}\\n' \"$$\" >&3; sleep 5",
+            &info,
+        );
+        let pid =
+            read_child_pid_with_watches(&info, &mut fallback, INFO_TIMEOUT, None, None).unwrap();
+        assert_eq!(pid, fallback.id());
+        let _ = fallback.kill();
+        let _ = fallback.wait();
+
+        // Fallback with only a pidfd (inotify unavailable).
+        let info = info_file().unwrap();
+        let mut pidfd_only = spawn_with_info("sleep 0.02; exit 1", &info);
+        let pidfd = open_pidfd(pidfd_only.id());
+        let err = read_child_pid_with_watches(&info, &mut pidfd_only, INFO_TIMEOUT, None, pidfd)
+            .unwrap_err();
+        let _ = pidfd_only.wait();
+        assert!(err.starts_with(NO_GATE_PID), "unexpected error: {err}");
+
+        // Safety interval caps blocking waits when a watch emits no event.
+        let mut fds = [0 as libc::c_int; 2];
+        // SAFETY: pipe2 with valid array and flags.
+        assert_eq!(
+            unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) },
+            0
+        );
+        // SAFETY: both ends of the pipe are newly opened descriptors owned here.
+        let silent_watch = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        let _keep_write_open = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+        let info = info_file().unwrap();
+        let mut missed = spawn_with_info(
+            "sleep 0.03; printf '{\"child-pid\": %d}\\n' \"$$\" >&3; sleep 5",
+            &info,
+        );
+        let started = Instant::now();
+        let pid = read_child_pid_with_watches(
+            &info,
+            &mut missed,
+            Duration::from_secs(5),
+            Some(silent_watch),
+            None,
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(pid, missed.id());
+        let _ = missed.kill();
+        let _ = missed.wait();
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "missed event should wake at safety poll, took {elapsed:?}"
         );
     }
 }
