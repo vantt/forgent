@@ -91,6 +91,10 @@ fn set(project: &Path) -> Result<fgos_config::provider::ConfigOutcome, fgos_iden
 
 #[test]
 fn a_write_never_creates_a_project_file_the_index_tracks_and_the_working_copy_lacks() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_write_never_creates_a_project_file_the_index_tracks_and_the_working_copy_lacks: running under the fgOS gate");
+        return;
+    }
     let dir = common::temp("stripped", "all");
     fs::create_dir_all(dir.join("home")).unwrap();
     std::env::set_var("HOME", dir.join("home"));

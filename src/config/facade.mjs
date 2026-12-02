@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { fromDoorJson, nativeDoor } from '../native/door.mjs';
 
-/** The variable a confined launch sets to `1` in every worker; the crate's `CONFINED_MARKER` and the launch driver name the same one. Read only where the OS gives no confinement fact (non-Linux). */
+/** The variable a confined launch sets to `1` in every worker; the crate's `CONFINED_MARKER` and the launch driver name the same one. The OS fact only raises the class (the fgOS gate as pid 1 is confined); otherwise this marker decides. */
 export const CONFINED_MARKER_ENV = 'FGOS_CONFINED';
 
 /** Ids the door itself reports: a request that breaks the entry's contract, an operating-system error, a main checkout that could not be established, a caught panic. None says anything about a config file. */

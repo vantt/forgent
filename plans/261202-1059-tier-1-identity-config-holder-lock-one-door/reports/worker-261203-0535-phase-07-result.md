@@ -105,4 +105,33 @@ No test asserts the host's own class: the `project_snapshot` assertions on accou
 - The confined-refusal test passes `sessionClass: 'confined'` and asserts `config-accounts-unavailable-confined` unconditionally; the skip, the `FGOS_CONFINED` marker and the now-unused `nativeDoor` helper/import are gone.
 - `packages/git/contracts/mutation-census.v1.json` regenerated with `node scripts/git-one-door-scan.mjs --write-census` (0 undeclared sites).
 - Results: the confined-refusal test run alone by `--test-name-pattern` passes (1 pass, 0 skipped); the whole provider-capacity file exceeds the 600s timeout in this sandbox (lock-holder tests, as before), so it was not run whole. `test/setup/git-mutation-census.test.mjs` + `test/architecture.test.mjs`: 103 pass, 0 fail.
-- `test/runner/provider-pool-lease.test.mjs`: 6 pass, 7 fail here with `config-accounts-unavailable-confined`. This sandbox is itself confined (the OS fact), and those tests call the lease with no class, so the default path refuses. The default behaviour is unchanged by this fix; I did not run them on an unconfined host, so that is unverified. If they must pass in confined sandboxes, they need to pass `sessionClass: 'unconfined'`; that file is outside my write scope.
+- `test/runner/provider-pool-lease.test.mjs`: 6 pass, 7 fail here with `config-accounts-unavailable-confined`. This sandbox is itself confined (the OS fact), and those tests call the lease with no class, so the default path refuses. The default behaviour is unchanged by this fix; I did not run them on an unconfined host, so that is unverified. If they must pass in confined sandboxes, they need to pass `sessionClass: 'unconfined'`; that file is outside my write scope. (Superseded by Fix round 3 below: the file was in scope after all and the calls now pass `sessionClass: 'unconfined'`.)
+
+## Fix round 3
+
+The OS fact only raises the class; tests state the class they need.
+
+- `confined_by_os()` (`packages/identity/rust/src/proc_tree.rs`) is `Some(true)` only when pid 1 of a non-initial PID namespace is the fgOS gate; `None` everywhere else, the initial namespace included. A head with the peer-sessions grant keeps the host namespace, so the OS no longer calls it unconfined and its `FGOS_CONFINED` marker decides.
+- `class_from` (`packages/config/rust/src/session.rs`): `Some(true)` is Confined; otherwise the marker decides. A gate-pid-1 worker that unsets the marker is still confined.
+- Tests: `config/rust/tests/session.rs` (Some(true) beats an unset marker; None reads the marker), `identity/rust/tests/confined_from_os.rs` (bare process now `None`; still skips when the test binary is itself in a non-initial namespace).
+- CI: `process-containment.yml` runs `cargo test -p fgos-identity --test confined_from_os` after bwrap setup (Linux only).
+- Docs: identity spec, config spec (three places), `src/config/facade.mjs` comment and the changelog state the raise-only rule. `test/config/facade.test.mjs` test renamed to say the class is passed explicitly.
+- Census regenerated with `node scripts/git-one-door-scan.mjs --write-census`.
+
+### Tests changed (class made explicit or skipped by name)
+
+Skip form: `eprintln!("skip: <test>: running under the fgOS gate")` and return, only when `fgos_identity::confined_by_os() == Some(true)`. They still run on CI and the host. Each spawns the fgos CLI (or the config provider, which reads the class itself), so the class cannot be injected.
+
+- `test/runner/provider-pool-lease.test.mjs`, `test/runner/provider-quarantine-probe.test.mjs`: every `acquireNamedAccountLease` call passes `sessionClass: 'unconfined'`. `the declared account order survives the merge...` calls `loadRunnerConfigForDir`, which takes no class: it skips by name when `readMachineAccounts` reports `unavailable-confined`.
+- `packages/config/rust/tests/golden_scope.rs` (`project_only_patch_checks_real_targets_before_writing`), `stripped_project_file.rs` (`a_write_never_creates_a_project_file_...`): the provider reads the class itself; skip.
+- `apps/fgos/tests/cli_tests.rs` (10): `a_detached_checkout_without_provisioning...`, `a_removal_of_an_undeliverable_ref...`, `config_refresh_docs_rewrites...`, `config_migrate_global_copies_first...`, `config_set_unset_and_patch_write_through...`, `dispatch_explain_lays_out...`, `config_migrate_converts_a_legacy_project_file...`, `init_moves_an_older_releases_json_config...`, `init_makes_the_machine_and_project_files...`, `worktree_calls_answer_the_exit_codes...`.
+- `apps/fgos/tests/supervision_verbs.rs` (18), `questions_verb.rs` (4), `questions_head.rs` (2), `mailbox_routes.rs` (2): the confined CLI routes through the head request socket, which these tests do not set.
+- Host-direction tests that set `FGOS_CONFINED=1` are unchanged and still work with raise-only.
+
+### Results
+
+- `cargo fmt --all -- --check`: clean.
+- Node (`test/config/*`, both lease files, native-load, census, architecture): 159 pass, 1 fail, 2 skipped. The failure is `test/config/facade.test.mjs` "the global directory is .fgos under the home...": `delete process.env.HOME` does not throw here (passwd fallback in this sandbox). It does not touch the class; not caused by this phase.
+- `cargo test --workspace --no-fail-fast`: 9 targets still fail.
+  - Caused by this phase: `fgos-run-supervisor --test head_request` `a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched` (confined CLI hits `request-socket-unavailable`). The file `packages/run-supervisor/rust/tests/head_request.rs` is outside my write scope; it needs the same named skip.
+  - Not caused by this phase (PID namespace, dead-pid liveness, or environment): `fgos --bin fgos` 8 tests (7 `doctor::confinement` orphan/dead-process tests; `session_rotation_hook` "the project has no name"); `fgos --test authority` 2 (view block differs from the model); `fgos --test internal_lock_routes` 2 (quiesce scan: "runs inside a PID namespace that hides the host's processes"); `fgos-execution-engine` `assignment_runner` 5, `confinement_cleanup` 3, `planning` 1, `transport_round` 1 (supervisor did not bind / dead-owner liveness); `fgos-holder-lock --lib` 1. These need a host run to confirm; I did not run a baseline.

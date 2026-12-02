@@ -572,6 +572,10 @@ fn a_send_then_a_post_tool_use_hook_with_a_recorded_payload_delivers_and_finishe
 
 #[test]
 fn mailbox_send_inbox_and_inbox_claim_print_contract_text_and_exit_by_outcome() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: mailbox_send_inbox_and_inbox_claim_print_contract_text_and_exit_by_outcome: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("verbs");
     let main = scene.main();
     let no_address = "This session has no mailbox address yet; it gets one at its first hook.\n";
@@ -4247,6 +4251,10 @@ impl Drop for Lead {
 #[test]
 fn a_lead_without_a_writable_record_binds_through_the_socket_and_reads_the_mail_its_supervisor_sends_to_its_role(
 ) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_lead_without_a_writable_record_binds_through_the_socket_and_reads_the_mail_its_supervisor_sends_to_its_role: running under the fgOS gate");
+        return;
+    }
     let lead = Lead::start("lead-round-trip");
     let first = lead.hook("post-tool-use", &post_tool_use());
     assert_eq!(first.status.code(), Some(0), "{first:?}");

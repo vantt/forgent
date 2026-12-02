@@ -80,6 +80,10 @@ fn a_refusal_names_the_global_role_and_never_a_value() {
 #[cfg(all(unix, feature = "host-provider"))]
 #[test]
 fn project_only_patch_checks_real_targets_before_writing() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: project_only_patch_checks_real_targets_before_writing: running under the fgOS gate");
+        return;
+    }
     use fgos_config::provider::{answer, ConfigRequest, Verb};
     use std::{fs, process::Command};
 

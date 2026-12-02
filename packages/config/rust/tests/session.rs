@@ -1,4 +1,4 @@
-//! The session class: the OS fact decides when there is one, the marker only when there is none.
+//! The session class: the OS fact only raises the class, the marker decides otherwise.
 
 use fgos_config::session::{class_from, CONFINED_MARKER};
 use fgos_config::snapshot::SessionClass;
@@ -11,12 +11,7 @@ fn marker(value: Option<&str>) -> impl Fn(&str) -> Option<String> + '_ {
 }
 
 #[test]
-fn the_os_fact_wins_over_the_marker_in_both_directions() {
-    assert_eq!(
-        class_from(Some(false), marker(Some("1"))),
-        SessionClass::Unconfined,
-        "a process the OS says is on the machine's own table is unconfined whatever the marker says"
-    );
+fn the_os_fact_raises_the_class_over_an_unset_marker() {
     assert_eq!(
         class_from(Some(true), marker(None)),
         SessionClass::Confined,
@@ -24,14 +19,14 @@ fn the_os_fact_wins_over_the_marker_in_both_directions() {
     );
     assert_eq!(
         class_from(Some(true), |_| panic!(
-            "the marker is not read when the OS has a fact"
+            "the marker is not read when the OS says the gate is pid 1"
         )),
         SessionClass::Confined
     );
 }
 
 #[test]
-fn without_an_os_fact_marker_one_is_confined_and_everything_else_is_unconfined() {
+fn without_an_os_raise_marker_one_is_confined_and_everything_else_is_unconfined() {
     assert_eq!(class_from(None, marker(Some("1"))), SessionClass::Confined);
     for other in [None, Some("0"), Some(""), Some("true"), Some(" 1")] {
         assert_eq!(

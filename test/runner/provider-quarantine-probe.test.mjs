@@ -50,7 +50,7 @@ test('an account locked for a dead credential is unlocked by one successful call
   assert.deepEqual(calls, ['a']);
   assert.deepEqual(tried, [{ accountId: 'a', unlocked: true, detail: null }]);
   assert.equal(quarantineOf(ctx, 'a'), null);
-  const lease = acquireNamedAccountLease({ runnerConfig: ctx.runnerConfig, provider: PROVIDER, accountId: 'a', runId: 'run-1', runtimeDir: ctx.runtimeDir });
+  const lease = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: ctx.runnerConfig, provider: PROVIDER, accountId: 'a', runId: 'run-1', runtimeDir: ctx.runtimeDir });
   assert.equal(lease.status, 'selected');
   const audit = fs.readFileSync(providerCapacityStatePaths(ctx.runtimeDir).auditPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(audit.at(-1).action, 'clear-quarantine');

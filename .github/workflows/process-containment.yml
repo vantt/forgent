@@ -53,6 +53,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: cargo clippy -p fgos-process -p fgos-holder-lock --all-targets -- -D warnings
+      - name: Confined class is read from the OS (runs, not skips, with bwrap set up)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cargo test -p fgos-identity --test confined_from_os
       - name: Test containment drivers
         shell: bash
         run: cargo test -p fgos-process -p fgos-run-supervisor -p fgos-agent-protocol

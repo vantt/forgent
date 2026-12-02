@@ -46,7 +46,7 @@ test('a __proto__ key is refused by the profile and no prototype changes', () =>
   assert.equal(Object.prototype.polluted, undefined);
 });
 
-test('the global directory and the session class are read per call, never frozen at import', () => {
+test('the global directory is read per call from the environment, and the class a caller passes decides whether the accounts layer is shown', () => {
   const [one, two] = [fixture(), fixture()];
   lay(path.join(one.global, 'config.yaml'), '# @fgos:v1\ngateway:\n  port: 5001\n');
   lay(path.join(two.global, 'config.yaml'), '# @fgos:v1\ngateway:\n  port: 5002\n');

@@ -81,22 +81,18 @@ pub fn os_process_tree() -> Box<dyn ProcessTree> {
     return Box::new(UnreadableTree);
 }
 
-/// Whether this process runs confined, read from the operating system. Inside every fgOS bwrap launch (workers and
-/// confined heads alike) the process is in a fresh PID namespace whose pid 1 is the fgOS gate, command line
-/// `<host bin> internal gate ...`. So: the machine's initial PID namespace is `Some(false)`; a non-initial namespace
-/// whose pid 1 is the gate is `Some(true)`; any other non-initial namespace (a Docker, podman or devcontainer
-/// namespace) or an unreadable fact is `None`, and the caller keeps its named fallback. A process cannot replace
-/// pid 1 of its namespace or leave the namespace, and unsetting an environment variable does not move it; a worker
-/// that makes its own nested namespace with another pid 1 reads `None` and falls to the marker.
+/// Whether this process runs under the fgOS gate, read from the operating system. Inside every fgOS bwrap worker
+/// launch the process is in a fresh PID namespace whose pid 1 is the fgOS gate, command line
+/// `<host bin> internal gate ...`: that is `Some(true)`. Everything else is `None`, the machine's initial namespace
+/// included: a confined head with the peer-sessions grant keeps the host PID namespace, so the OS cannot say it is
+/// unconfined and the caller reads its `FGOS_CONFINED` marker. The fact only raises the class. A process cannot
+/// replace pid 1 of its namespace or leave it, and unsetting an environment variable does not move it.
 pub fn confined_by_os() -> Option<bool> {
     #[cfg(target_os = "linux")]
     {
         let ns = fgos_process::facts::pid_ns();
-        if ns.id == "unknown" {
+        if ns.id == "unknown" || ns.is_initial {
             return None;
-        }
-        if ns.is_initial {
-            return Some(false);
         }
         let init = fgos_process::facts::view_of(
             fgos_process::ProcId(1),

@@ -1,6 +1,6 @@
 //! Confinement is read from the operating system: a real bwrap worker whose pid 1 is the fgOS gate and that has no
-//! `FGOS_CONFINED` marker is still confined, an unconfined process is not, and a non-initial namespace without the
-//! gate as pid 1 (a container) gives no fact. This is the one owning proof of `confined_by_os`.
+//! `FGOS_CONFINED` marker is still confined, while a bare process and a non-initial namespace without the
+//! gate as pid 1 (a container) give no fact: the OS only raises the class. This is the one owning proof of `confined_by_os`.
 //!
 //! The assertions depend on the host's PID namespace: when this test binary itself runs inside a non-initial
 //! namespace (a sandbox) the proof skips by name and none asserts the host's own class.
@@ -96,7 +96,7 @@ fn usable_bwrap() -> Option<PathBuf> {
 }
 
 #[test]
-fn a_bwrap_worker_with_the_gate_as_pid_1_is_confined_a_container_gives_no_fact_and_an_unconfined_process_is_not(
+fn a_bwrap_worker_with_the_gate_as_pid_1_is_confined_and_a_bare_process_or_a_container_gives_no_fact(
 ) {
     if !fgos_process::facts::pid_ns().is_initial {
         eprintln!(
@@ -115,8 +115,8 @@ fn a_bwrap_worker_with_the_gate_as_pid_1_is_confined_a_container_gives_no_fact_a
     assert!(outside.status.success(), "unconfined probe failed");
     assert_eq!(
         report_of(&outside),
-        "Some(false)",
-        "a process on the machine's own process table is not confined"
+        "None",
+        "a bare process on the machine's own process table gets no OS fact, so the marker decides"
     );
 
     let bwrap_argv = [
