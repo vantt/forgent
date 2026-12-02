@@ -1,7 +1,7 @@
 ---
 id: p-edapguuh6j
 title: The platform has two random-byte call sites and no one primitive (Identity, priority low)
-status: proposed
+status: done
 priority: P3
 area: process
 created: 2026-11-21

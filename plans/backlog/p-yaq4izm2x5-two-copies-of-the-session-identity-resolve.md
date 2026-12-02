@@ -1,7 +1,7 @@
 ---
 id: p-yaq4izm2x5
 title: Two copies of the session-identity resolve order outside the identity crate (one door, priority low)
-status: proposed
+status: done
 priority: P3
 area: platform-foundations
 created: 2026-11-21

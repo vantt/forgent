@@ -1,7 +1,7 @@
 ---
 id: p-5zazr53vd2
 title: The process scan's exec-window retry is per process and the scan is serial (Process, priority low)
-status: proposed
+status: done
 priority: P3
 area: process
 created: 2026-11-13

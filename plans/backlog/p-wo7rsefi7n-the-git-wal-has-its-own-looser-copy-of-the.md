@@ -1,7 +1,7 @@
 ---
 id: p-wo7rsefi7n
 title: The Git WAL has its own looser copy of the Durable File temp-name rule (one door, priority low)
-status: proposed
+status: done
 priority: P3
 area: durable-file
 created: 2026-11-21

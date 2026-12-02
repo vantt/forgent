@@ -1,7 +1,7 @@
 ---
 id: p-mw7tpl7rky
 title: "Three copies of the Windows Toolhelp process-snapshot loop (process, priority medium; source: lead:OPC review of the Windows Git custody plan, relayed by lead:WINCUSTODY, 2026-11-21 21:06)"
-status: proposed
+status: done
 priority: P2
 area: process
 created: 2026-11-21

@@ -1,7 +1,7 @@
 ---
 id: p-ga5w77rudy
 title: "Verify the host `.fgos` ancestor walk after the host-binary resolver became one authority (process, priority low; source: HARDEN ledger hand-off `plans/handoffs/harden-ledger-open-handoffs-20261118-1830.md`, ledger row H17)"
-status: proposed
+status: done
 priority: P3
 area: process
 created: 2026-11-21

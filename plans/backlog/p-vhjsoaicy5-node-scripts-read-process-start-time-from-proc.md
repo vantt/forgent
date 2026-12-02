@@ -1,7 +1,7 @@
 ---
 id: p-vhjsoaicy5
 title: Node scripts read process start time from `/proc/<pid>/stat` field 22 themselves (one door, priority low)
-status: proposed
+status: done
 priority: P3
 area: unplaced
 created: 2026-11-21

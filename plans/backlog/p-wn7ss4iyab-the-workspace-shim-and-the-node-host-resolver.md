@@ -1,7 +1,7 @@
 ---
 id: p-wn7ss4iyab
 title: The workspace shim and the Node host resolver still run whatever `releasePath` an `activation.json` names
-status: proposed
+status: done
 priority: P2
 area: platform-foundations
 created: 2026-11-09

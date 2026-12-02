@@ -1,7 +1,7 @@
 ---
 id: p-3edh5bpeet
 title: The watched-run survivor scan reads environments outside the process facts door (Process, priority low)
-status: proposed
+status: done
 priority: P3
 area: process
 created: 2026-11-14

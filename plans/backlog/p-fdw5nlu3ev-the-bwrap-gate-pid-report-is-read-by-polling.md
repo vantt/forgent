@@ -1,7 +1,7 @@
 ---
 id: p-fdw5nlu3ev
 title: The bwrap gate-pid report is read by polling (Process, priority low)
-status: proposed
+status: done
 priority: P3
 area: process
 created: 2026-11-13

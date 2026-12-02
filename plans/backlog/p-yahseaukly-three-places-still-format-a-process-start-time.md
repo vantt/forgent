@@ -1,7 +1,7 @@
 ---
 id: p-yahseaukly
 title: Three places still format a process start time themselves (one door, priority low)
-status: proposed
+status: done
 priority: P3
 area: process
 created: 2026-11-21
