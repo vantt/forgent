@@ -696,3 +696,4 @@
 | [p-wwjdxn3mgx](backlog/p-wwjdxn3mgx-delete-catch-up-main-checkout-wrapper.md) | catch_up_main_checkout survives only as a never-dead wrapper for one test; move the caller and delete the wrapper (git, debt) | proposed | P3 | git | - |
 | [p-z5cxep5x6h](backlog/p-z5cxep5x6h-session-type-confirm-proof-on-a-live-screen-change.md) | The session type confirm proof runs on a static fake screen (testing, priority P3; source: plan 261128-0942 closing report, 2026-11-28) | proposed | P3 | unplaced | - |
 | [p-yd2a2j6ruy](backlog/p-yd2a2j6ruy-backlog-area-check-finds-the-component-model-through-the-one-authority-model-door.md) | Backlog area check finds the component model through the one authority model door | proposed | P3 | component-authority | - |
+| [p-4vrkzdsrop](backlog/p-4vrkzdsrop-split-the-identity-directory-store-and-the-identity-crate-root-by-role.md) | Split the identity directory store and the identity crate root by role | proposed | P3 | identity | - |
