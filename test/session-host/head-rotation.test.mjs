@@ -725,8 +725,6 @@ function releaseFixture(t) {
     fs.writeFileSync(path.join(releasePath, 'bin', 'fgos'), '#!/bin/sh\n', { mode: 0o755 });
     fs.writeFileSync(path.join(releasePath, 'payload', 'bin', 'fgos.mjs'), '');
     fs.writeFileSync(path.join(releasePath, 'payload', 'src', 'session-host', 'head-start.mjs'), '');
-    fs.mkdirSync(path.join(releasePath, 'payload', 'src', 'session-rotation'), { recursive: true });
-    fs.writeFileSync(path.join(releasePath, 'payload', 'src', 'session-rotation', 'rotate.mjs'), '');
     fs.writeFileSync(path.join(releasePath, 'manifest.json'), JSON.stringify({ components: { legacyNode: { root: 'payload', entry: 'bin/fgos.mjs' } } }));
     releases[id] = releasePath;
   }

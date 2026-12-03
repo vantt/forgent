@@ -1,6 +1,6 @@
 {
   "contract": { "id": "session-host-rotation-files", "version": 1 },
-  "description": "The files of a head session's lineage that its rotation hook reads, and the environment and hook payload it takes. The Node handoff store (src/session-rotation/handoff-store.mjs) writes latest.json and the handoff files, the rotation executor (src/session-rotation/rotate.mjs) writes rotation.json and answered.json, and the Rust reader is packages/session-host/rust/src/rotation/handoff.rs. Folder: <the project directory the head was started in (CLAUDE_PROJECT_DIR, else the cwd)>/.fgos/runtime/session-rotation/<persona>-<name>/ (persona and name are lowercase slugs).",
+  "description": "The files of a head session's lineage that its rotation hook reads, and the environment and hook payload it takes. The Node handoff store (src/session-rotation/handoff-store.mjs) writes latest.json and the handoff files, the rotation executor (src/session-host/head-start.mjs) writes rotation.json and answered.json, and the Rust reader is packages/session-host/rust/src/rotation/handoff.rs. Folder: <the project directory the head was started in (CLAUDE_PROJECT_DIR, else the cwd)>/.fgos/runtime/session-rotation/<persona>-<name>/ (persona and name are lowercase slugs).",
   "files": {
     "latest.json": {
       "writer": "handoff store, replaced atomically after the handoff file exists",
@@ -21,7 +21,7 @@
     },
     "answered.json": { "writer": "markSuccessorAnswered", "readFields": { "gen": "integer" } },
     "stop-trace.jsonl": {
-      "writer": "the host, when it handles the `session rotate` request every stop sends (requestRotation, src/session-rotation/rotate.mjs); the hook itself runs inside the head's sandbox, where the lineage folder is read-only",
+      "writer": "the host, when it handles the `session rotate` request every stop sends (requestRotation, src/session-host/head-request.mjs); the hook itself runs inside the head's sandbox, where the lineage folder is read-only",
       "shape": { "at": "ISO-8601 UTC", "fraction": "number or null (nothing measured)", "source": "sidecar | transcript | null", "stale": "boolean", "decision": "the decide reason, e.g. below-soft, at-or-above-soft, background-task-running, no-measure, weekly-quota-near-limit", "reason": "none | soft | hard", "outcome": "below-threshold | started | rotation-in-progress | spawn-failed" },
       "readerRule": "for the owner; one line per stop that reached the host, newest 500 kept once the file passes 256 KiB. A hook failure before requestRotation leaves no trace line; after locating its lineage the native hook attempts a best-effort stop-failed incident and reports stderr, but the confined head's read-only lineage may prevent that local write. A measured request rejected by requestRotation validation or start leaves a stop-failed incident when its lineage is valid"
     },

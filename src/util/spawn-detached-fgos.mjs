@@ -73,7 +73,7 @@ export function activeReleaseEntry(projectRoot) {
   const safe = (p) => typeof p === 'string' && p !== '' && !path.isAbsolute(p) && !p.split(/[\\/]/).includes('..');
   if (!payloadRoot || !safe(legacy?.entry)) throw refuse('the manifest names no legacy-node root and entry');
   const cliPath = path.join(payloadRoot, legacy.entry);
-  for (const needed of [cliPath, path.join(payloadRoot, 'src', 'session-rotation', 'rotate.mjs')]) {
+  for (const needed of [cliPath, path.join(payloadRoot, 'src', 'session-host', 'head-start.mjs')]) {
     if (!fs.existsSync(needed)) throw refuse(`entry ${needed} is missing`);
   }
   return { activationId: typeof activation.activationId === 'string' ? activation.activationId : null, releasePath: path.dirname(path.dirname(hostBin)), hostBin, payloadRoot, cliPath };

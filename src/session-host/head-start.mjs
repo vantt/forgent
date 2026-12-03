@@ -18,7 +18,6 @@ import { replaceDurably } from '../native/door.mjs';
 import { createSessionHost, readLastAssistantMessage } from './client.mjs';
 import { judge, selfRecord } from '../native/process-identity.mjs';
 import { requestCancel } from '../run-supervisor/cancel-registry.mjs';
-import { providerCapacityStatePaths, quarantineProviderAccount } from '../runner/dispatch/provider-capacity.mjs';
 import { writeHandoff } from '../session-rotation/handoff-store.mjs';
 import { NO_ROTATION_REASON, ROTATION_REASONS, MAX_LIST, MAX_TEXT, checkMeasure, checkStopFacts, executorVerdict, fail, hostSaysLoggedOut, incident, readJson, rotationIdLine, takeLock, writeJson } from '../session-rotation/rotate.mjs';
 import { requestHeadRestoreRole } from './head-request-client.mjs';
@@ -620,11 +619,12 @@ function logRotation(dir, message) {
   } catch { /* logging to rotation.log is best effort */ }
 }
 
-function findPredecessorLease(persona, name, gen, runtimeDir, ports) {
+async function findPredecessorLease(persona, name, gen, runtimeDir, ports) {
   if (ports?.predecessorLease) return ports.predecessorLease;
   if (!gen) return null;
   const assignmentId = headKeyOf(persona, name, gen);
-  const statePath = (ports?.providerCapacityStatePaths ?? providerCapacityStatePaths)(runtimeDir).statePath;
+  const statePaths = ports?.providerCapacityStatePaths ?? (await import('../runner/dispatch/provider-capacity.mjs')).providerCapacityStatePaths;
+  const statePath = statePaths(runtimeDir).statePath;
   let state = null;
   try {
     if (fs.existsSync(statePath)) {
@@ -931,7 +931,7 @@ export async function rotateHeadSession(request, ports = {}) {
     });
 
     if (stopFacts.quota) {
-      const lease = findPredecessorLease(persona, name, old?.gen, ports.runtimeDir, ports);
+      const lease = await findPredecessorLease(persona, name, old?.gen, ports.runtimeDir, ports);
       const resetsAt = stopFacts.quota.resetsAt;
       if (!lease) {
         logRotation(dir, `missing lease record for quota rotation of ${role}`);
@@ -941,7 +941,7 @@ export async function rotateHeadSession(request, ports = {}) {
       }
       if (lease && resetsAt && typeof resetsAt === 'string' && resetsAt.trim()) {
         try {
-          const quarantine = ports.quarantineProviderAccount ?? quarantineProviderAccount;
+          const quarantine = ports.quarantineProviderAccount ?? (await import('../runner/dispatch/provider-capacity.mjs')).quarantineProviderAccount;
           quarantine({
             provider: lease.provider,
             accountId: lease.accountId,
@@ -993,7 +993,7 @@ export async function rotateHeadSession(request, ports = {}) {
 async function main(argv) {
   const at = argv.indexOf('--request');
   const file = at >= 0 ? argv[at + 1] : undefined;
-  if (!file) { process.stderr.write('usage: rotate.mjs --request <file>\n'); return 2; }
+  if (!file) { process.stderr.write('usage: head-start.mjs --request <file>\n'); return 2; }
   let request;
   try { request = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) {
     process.stdout.write(`${JSON.stringify({ rotated: false, reason: 'bad-request', detail: String(err.message) })}\n`);
@@ -1006,7 +1006,7 @@ async function main(argv) {
   return result.rotated || result.reason === 'rotation-in-progress' ? 0 : 1;
 }
 
-// No top-level await: head-request.mjs imports this module, and the role-restore path imports head-request.mjs while
+// No top-level await: head-request.mjs imports this module, and the role-restore path imports head-request-client.mjs while
 // the executor runs. An entry still evaluating (awaiting `main`) would wait on that import, which waits on the entry.
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY)) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
