@@ -40,6 +40,7 @@ pub fn recipient_version(cli: &Cli, head: &str, sources: &VersionSources) -> Opt
         "claude" => claude_version(head, sources),
         "codex" => codex_installed_version(&sources.codex_program, CODEX_VERSION_TIMEOUT),
         "agy" => agy_installed_version(),
+        "pi" | "omp" => process_package_version(head, sources.max_read_bytes),
         _ => None,
     }
 }
@@ -86,6 +87,66 @@ fn claude_process_version(head: &str) -> Option<String> {
     }
     let view = view_of(record.pid?, &ScanFilter::default())?;
     view.exe.as_deref().and_then(version_of_exe)
+}
+
+/// The version of a pi or omp head, read from the facts of its own process: pi
+/// runs `node`, so the version is its script's package manifest; omp's own
+/// binary may sit in a versioned directory or in a package. Read only while
+/// the process is still the head the record names.
+fn process_package_version(head: &str, max_read_bytes: u64) -> Option<String> {
+    let record = record_of_head_text(head);
+    if judge_here(&record) != Verdict::Alive {
+        return None;
+    }
+    let view = view_of(record.pid?, &ScanFilter::default())?;
+    launch_version(
+        view.exe.as_deref(),
+        view.cmdline.as_deref().unwrap_or(&[]),
+        max_read_bytes,
+    )
+}
+
+/// The version a launched process names: its executable's `versions/<X.Y.Z>`
+/// directory, else the `version` of the nearest `package.json` above its
+/// executable or above any absolute path it was given as an argument (the
+/// script of a `node` head). A layout that names none is no version.
+pub fn launch_version(
+    exe: Option<&Path>,
+    cmdline: &[String],
+    max_read_bytes: u64,
+) -> Option<String> {
+    if let Some(version) = exe.and_then(version_of_exe) {
+        return Some(version);
+    }
+    let scripts = cmdline
+        .iter()
+        .skip(1)
+        .filter(|arg| !arg.starts_with('-'))
+        .map(Path::new)
+        .filter(|path| path.is_absolute());
+    exe.into_iter()
+        .chain(scripts)
+        .find_map(|path| package_version_above(path, max_read_bytes))
+}
+
+/// The plain version in the nearest `package.json` above `file` (symlinks
+/// resolved); the first manifest found decides.
+fn package_version_above(file: &Path, max_read_bytes: u64) -> Option<String> {
+    let real = std::fs::canonicalize(file).ok()?;
+    let manifest = real
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("package.json"))
+        .find(|candidate| candidate.is_file())?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(
+        &mut std::io::Read::take(std::fs::File::open(manifest).ok()?, max_read_bytes),
+        &mut text,
+    )
+    .ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let version = json.get("version")?.as_str()?;
+    plain_version(version).then(|| version.to_string())
 }
 
 /// The version an executable path names: its parent directory is `versions`

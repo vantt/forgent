@@ -50,6 +50,16 @@
       "channel": "typed",
       "versions": ["1.5.18"],
       "source": "packages/agent-protocol/contracts/fixtures/terminal/agy/: composer vectors; this channel does not enable the deferred agy hooks"
+    },
+    "pi": {
+      "channel": "typed",
+      "versions": ["1.3.0"],
+      "source": "packages/agent-protocol/contracts/fixtures/terminal/pi/: composer vectors"
+    },
+    "omp": {
+      "channel": "typed",
+      "versions": ["18.11.2"],
+      "source": "packages/agent-protocol/contracts/fixtures/terminal/omp/: composer vectors"
     }
   },
   "hookFacts": {

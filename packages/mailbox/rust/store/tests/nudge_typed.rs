@@ -49,6 +49,8 @@ fn typed_versions_are_separate_from_push_versions_and_never_enable_deferred_hook
             vec![NudgeChannel::CodexQueue, NudgeChannel::Typed],
         ),
         ("agy", "1.5.18", vec![NudgeChannel::Typed]),
+        ("pi", "1.3.0", vec![NudgeChannel::Typed]),
+        ("omp", "18.11.2", vec![NudgeChannel::Typed]),
     ] {
         assert_eq!(tested.nudge_channels_for(cli, version), channels, "{cli}");
         assert!(tested.nudge_channels_for(cli, "9.9.9").is_empty());

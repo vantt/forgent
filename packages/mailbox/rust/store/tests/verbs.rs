@@ -275,6 +275,82 @@ fn a_claude_head_without_a_session_file_takes_its_version_from_the_executable_it
 }
 
 #[test]
+fn a_pi_or_omp_heads_version_is_the_package_version_behind_the_script_or_binary_its_process_runs() {
+    use fgos_mailbox::adapters::version::launch_version;
+    let fgos = TempFgos::new("verb-version-package");
+    let cap = common::hook_limits().hook.max_read_bytes;
+    let args = |script: &std::path::Path| vec!["node".to_string(), script.display().to_string()];
+
+    // pi: `node <package>/dist/cli.js`, the version sits in the package manifest.
+    let pi = fgos.scratch().join("pi-pkg");
+    std::fs::create_dir_all(pi.join("dist")).unwrap();
+    std::fs::write(
+        pi.join("package.json"),
+        r#"{"name":"pi","version":"1.3.0"}"#,
+    )
+    .unwrap();
+    std::fs::write(pi.join("dist/cli.js"), "").unwrap();
+    let node = std::path::Path::new("/usr/bin/node");
+    assert_eq!(
+        launch_version(Some(node), &args(&pi.join("dist/cli.js")), cap).as_deref(),
+        Some("1.3.0")
+    );
+
+    // omp: its own binary sits in a package, or in a versioned directory.
+    let omp = fgos.scratch().join("omp-pkg");
+    std::fs::create_dir_all(omp.join("bin")).unwrap();
+    std::fs::write(omp.join("package.json"), r#"{"version":"18.11.2"}"#).unwrap();
+    std::fs::write(omp.join("bin/omp"), "").unwrap();
+    assert_eq!(
+        launch_version(Some(&omp.join("bin/omp")), &[], cap).as_deref(),
+        Some("18.11.2")
+    );
+    assert_eq!(
+        launch_version(Some(std::path::Path::new("/x/versions/18.12.6")), &[], cap).as_deref(),
+        Some("18.12.6")
+    );
+
+    // An unknown layout, a manifest without a plain version, and a relative
+    // script path name no version.
+    let bare = fgos.scratch().join("bare");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::write(bare.join("package.json"), r#"{"version":"next"}"#).unwrap();
+    std::fs::write(bare.join("cli.js"), "").unwrap();
+    assert_eq!(
+        launch_version(Some(node), &args(&bare.join("cli.js")), cap),
+        None
+    );
+    assert_eq!(
+        launch_version(Some(node), &["node".into(), "cli.js".into()], cap),
+        None
+    );
+    assert_eq!(launch_version(None, &[], cap), None);
+
+    // Through the process facts of a live head: `sh` standing in for node,
+    // given the pi script; and the same layout for the omp cli name.
+    let script = pi.join("dist/cli.js");
+    let head = Child(
+        std::process::Command::new("sh")
+            .args(["-c", "sleep 60", "sh"])
+            .arg(&script)
+            .spawn()
+            .unwrap(),
+    );
+    for cli in ["pi", "omp"] {
+        let cli = fgos_mailbox_core::Cli::new(cli).unwrap();
+        assert_eq!(
+            fgos_mailbox::adapters::version::recipient_version(
+                &cli,
+                &head.head_text(),
+                &no_versions()
+            )
+            .as_deref(),
+            Some("1.3.0")
+        );
+    }
+}
+
+#[test]
 fn a_claude_heads_version_is_the_version_field_of_its_session_file_read_through_identity() {
     let fgos = TempFgos::new("verb-version-session");
     let cli = fgos_mailbox_core::Cli::new("claude").unwrap();
