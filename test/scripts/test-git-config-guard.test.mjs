@@ -193,6 +193,8 @@ test('a git call aimed at the protected repository is refused whatever way it se
     // --exec-path is an `=value` option: the next word is the subcommand, not its value. --config-env takes a separate value.
     ['--config-env with a separate value, worktree add', ['--config-env', 'core.bare=FOO', 'worktree', 'add', 'x'], repo.root, {}],
     ['--config-env with a separate value, config write', ['--config-env', 'core.bare=FOO', 'config', 'core.bare', 'true'], repo.root, {}],
+    ['--attr-source with a separate value, worktree add', ['--attr-source', 'HEAD', 'worktree', 'add', 'x'], repo.root, {}],
+    ['--attr-source with a separate value, config write', ['--attr-source', 'HEAD', 'config', 'core.bare', 'true'], repo.root, {}],
     ['--exec-path does not swallow the subcommand', ['--exec-path', 'worktree', 'add', 'x'], repo.root, {}],
     ['--exec-path=<dir> worktree add from the real repository', [`--exec-path=${path.dirname(process.execPath)}`, 'worktree', 'add', 'x'], repo.root, {}],
   ];
