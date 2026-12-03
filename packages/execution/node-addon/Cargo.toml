@@ -15,7 +15,7 @@ napi-derive = "=2.16.13"
 serde.workspace = true
 serde_json.workspace = true
 libc.workspace = true
-fgos-git = { path = "../rust" }
+fgos-git = { path = "../../git/rust" }
 fgos-event-store = { path = "../../event-store/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 fgos-process = { path = "../../process/rust" }
@@ -26,8 +26,8 @@ fgos-yaml-doc = { path = "../../yaml-doc/rust" }
 fgos-config = { path = "../../config/rust" }
 fgos-run-result = { path = "../../run-result/rust" }
 fgos-agent-protocol = { path = "../../agent-protocol/rust" }
-fgos-checkout = { path = "../../execution/checkout" }
-fgos-execution = { path = "../../execution/rust" }
+fgos-checkout = { path = "../checkout" }
+fgos-execution = { path = "../rust" }
 fgos-session-host = { path = "../../session-host/rust" }
 fgos-run-supervisor = { path = "../../run-supervisor/rust", default-features = false, features = ["lease"] }
 

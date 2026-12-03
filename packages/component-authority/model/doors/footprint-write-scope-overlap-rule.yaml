@@ -26,7 +26,7 @@ allowed:
   - path: scripts/verify-fanout-overlap.mjs
     count: 2
     reason: "importer of the Work adapter surface: the verifier excludes children whose footprints conflict"
-  - path: packages/git/node-addon/src/git/write_scope.rs
+  - path: packages/execution/node-addon/src/git/write_scope.rs
     count: 1
     reason: binds the write-scope package's overlap and glob answers to Node (the writeScope namespace); it matches nothing itself
   - path: src/workflow/propose-classify.mjs

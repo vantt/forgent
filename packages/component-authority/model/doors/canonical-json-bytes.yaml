@@ -6,7 +6,7 @@ patterns:
 allowed:
   - path: packages/canonical-json/rust/src/lib.rs
     count: 1
-  - path: packages/git/node-addon/src/canonical_json.rs
+  - path: packages/execution/node-addon/src/canonical_json.rs
     count: 1
   - path: src/native/door.mjs
     count: 1

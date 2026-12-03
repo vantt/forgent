@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority for deterministic facts about a directed graph with typed edges and exclusion pairs: cycles with their paths, layers, layering under exclusions, the critical path and independent groups
 Design status: Settled by the owner in the discussion of plans/261119-0030-resource-referee-graph-write-scope-stack (decisions 1, 3, 7, 9, 16, 18, 26, 27); the numeric limits were measured in phase 1
-Implementation: Landed. The crate packages/graph/rust (fgos-graph, `analyze_str`) is filled; the addon binding is packages/git/node-addon/src/graph.rs (`graph.analyze`, JSON text in and out); the Work side calls it through src/state/graph-adapter.mjs
+Implementation: Landed. The crate packages/graph/rust (fgos-graph, `analyze_str`) is filled; the addon binding is packages/execution/node-addon/src/graph.rs (`graph.analyze`, JSON text in and out); the Work side calls it through src/state/graph-adapter.mjs
 Canonical: Yes for the scope below, from the day the plan lands
 Owner: Graph component (proposed)
 Contracts: packages/graph/contracts/graph.v1.json

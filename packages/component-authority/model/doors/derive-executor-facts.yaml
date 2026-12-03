@@ -17,7 +17,7 @@ allowed:
   - path: src/native/execution-door.mjs
     count: 3
     reason: carries fgos-execution's herdr detection (machine_reads::herdr_present) to Node under its Node name; it derives nothing
-  - path: packages/git/node-addon/src/execution.rs
+  - path: packages/execution/node-addon/src/execution.rs
     count: 2
     reason: the addon's execution namespace carries fgos-execution's account inventory and state key (accounts.rs) to Node under their Node names; it derives nothing
 debt:

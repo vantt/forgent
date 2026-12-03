@@ -13,7 +13,7 @@ names:
 allowed:
   - path: packages/holder-lock/rust/src/hot_record.rs
     count: 2
-  - path: packages/git/node-addon/src/holder_lock.rs
+  - path: packages/execution/node-addon/src/holder_lock.rs
     count: 3
     reason: carries the door to Node
   - path: src/state/hot-lock.mjs

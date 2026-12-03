@@ -13,9 +13,9 @@ allowed:
   - packages/execution/checkout/**
   - path: apps/fgos/src/wiring/worktree.rs
     count: 4
-  - path: packages/git/node-addon/src/checkout.rs
+  - path: packages/execution/node-addon/src/checkout.rs
     count: 1
-  - path: packages/git/node-addon/src/git/worktree.rs
+  - path: packages/execution/node-addon/src/git/worktree.rs
     count: 3
     reason: "carries the Git worktree port to Node: its create, remove and prune entries call the driver and decide nothing"
   - path: packages/config/rust/src/bundle.rs
