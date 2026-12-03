@@ -3426,6 +3426,15 @@ impl<F: FileSystem> Wal<F> {
             if !old {
                 continue;
             }
+            if self.root.path().join(&id).exists() {
+                // A compaction installs the ledger entry before it removes the records; the entry alone hides
+                // what is left of the directory, so it stays where the scan reads it.
+                archived.left.push(DrainSkip {
+                    operation_id: id,
+                    cause: "operation-directory-present".into(),
+                });
+                continue;
+            }
             match self.compacted(&id) {
                 Ok(Some(_)) => due.push(id),
                 Ok(None) => {}
@@ -3455,7 +3464,13 @@ impl<F: FileSystem> Wal<F> {
                     if is_own_temporary(&id) {
                         continue;
                     }
-                    if self.ledger.path().join(&id).exists() {
+                    if self.root.path().join(&id).exists() {
+                        // A new chain reused the id after the entry was archived; the old receipt must not hide it.
+                        archived.left.push(DrainSkip {
+                            operation_id: id,
+                            cause: "operation-directory-present".into(),
+                        });
+                    } else if self.ledger.path().join(&id).exists() {
                         archived.left.push(DrainSkip {
                             operation_id: id,
                             cause: "ledger-entry-exists".into(),
@@ -3498,13 +3513,30 @@ impl<F: FileSystem> Wal<F> {
             at_unix_millis: at,
             ids: ids.clone(),
         };
-        let name = format!("{at}-{direction}.json");
+        static MOVE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = MOVE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("{at}-{direction}-{}-{sequence}.json", std::process::id());
         let bytes = serde_json::to_vec(&record).map_err(|_| corrupt("archive move record"))?;
-        fgos_durable_file::replace_durably(&moves, &name, &bytes)
-            .map_err(|_| WalError::RecoveryRequired)?;
+        fgos_durable_file::replace_durably(&moves, &name, &bytes).map_err(|error| {
+            WalError::Io(io::Error::other(format!(
+                "the archive move record {name} could not be written: {error}"
+            )))
+        })?;
         for id in &ids {
-            fs::rename(from.join(id), to.join(id))?;
-            archived.moved += 1;
+            // Hard-link then unlink: unlike rename, a racing entry under the same id is never overwritten.
+            match fs::hard_link(from.join(id), to.join(id)) {
+                Ok(()) => {
+                    fs::remove_file(from.join(id))?;
+                    archived.moved += 1;
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    archived.left.push(DrainSkip {
+                        operation_id: id.clone(),
+                        cause: "destination-entry-exists".into(),
+                    });
+                }
+                Err(e) => return Err(e.into()),
+            }
         }
         fgos_durable_file::sync_directories(&[from, to])?;
         archived.record = Some(moves.join(name).to_string_lossy().into_owned());
@@ -4757,6 +4789,45 @@ mod tests {
             w.scan(WAL_SCAN_BOUND).unwrap().ledger_entries,
             before.ledger_entries
         );
+    }
+    #[test]
+    fn archiving_leaves_an_entry_whose_operation_directory_still_exists_and_restore_never_hides_a_live_chain(
+    ) {
+        let t = Temp::new();
+        let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        for id in ["leftover", "reused"] {
+            compacted_chain(&w, id);
+        }
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
+        for id in ["leftover", "reused"] {
+            fs::File::open(w.ledger.path().join(id))
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        // A compaction that crashed after installing the entry: a directory without record 0.
+        fs::create_dir(w.root.path().join("leftover")).unwrap();
+        let day30 = std::time::Duration::from_secs(30 * 86_400);
+        let archived = w
+            .archive_old_ledger(std::time::SystemTime::now(), day30)
+            .unwrap();
+        assert_eq!(archived.moved, 1, "only the entry with no directory moves");
+        assert_eq!(archived.left.len(), 1);
+        assert_eq!(archived.left[0].operation_id, "leftover");
+        assert_eq!(archived.left[0].cause, "operation-directory-present");
+        assert!(w.compacted("leftover").unwrap().is_some());
+        w.retained(WAL_SCAN_BOUND).unwrap();
+        assert!(w.known_id("leftover").unwrap());
+        // A new chain takes the archived id; restoring must leave the old receipt archived.
+        attempted(&w, "reused");
+        let restored = w
+            .restore_ledger_archive(std::time::SystemTime::now())
+            .unwrap();
+        assert_eq!(restored.moved, 0);
+        assert_eq!(restored.left[0].cause, "operation-directory-present");
+        assert!(w.compacted("reused").unwrap().is_none());
+        let retained = w.retained(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(retained.len(), 1, "the live chain stays visible");
     }
     fn git(path: &Path, args: &[&str], input: Option<&[u8]>) -> Vec<u8> {
         use std::io::Write;

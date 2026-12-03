@@ -1078,6 +1078,7 @@ mod wal_backed {
     #[test]
     fn a_thousand_finished_refs_chains_drain_through_compact_and_worktree_add_is_no_slower() {
         const FINISHED: usize = 1_000;
+        const ADDS: usize = 5;
         struct Open;
         impl wal::PublicationAuthority for Open {
             fn validate_publication_borrow(&self, _: &Intent) -> wal::WalResult<()> {
@@ -1151,7 +1152,15 @@ mod wal_backed {
         // gone create, gone remove, real-ref and the live create, besides the seeded backlog.
         let scan = wal.scan(wal::WAL_SCAN_BOUND).unwrap();
         assert_eq!(scan.retained_terminal, FINISHED + 4);
-        let with_backlog = add_worktree(&f, "with-backlog");
+        let median = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            samples[samples.len() / 2]
+        };
+        let with_backlog = median(
+            (0..ADDS)
+                .map(|n| add_worktree(&f, &format!("with-backlog-{n}")))
+                .collect(),
+        );
         let started = std::time::Instant::now();
         let drained = fgos_git::incidents::compact_git_journal(
             &f.root,
@@ -1161,7 +1170,11 @@ mod wal_backed {
         )
         .unwrap();
         let drain = started.elapsed();
-        let after_drain = add_worktree(&f, "after-drain");
+        let after_drain = median(
+            (0..ADDS)
+                .map(|n| add_worktree(&f, &format!("after-drain-{n}")))
+                .collect(),
+        );
         eprintln!(
             "drain of {FINISHED} finished chains: {drain:?}; worktree add with the backlog {with_backlog:?}, after the drain {after_drain:?}"
         );
@@ -1170,12 +1183,16 @@ mod wal_backed {
         // A create stays while its checkout exists: prune proves ownership from it.
         let mut kept = drained.drained.kept.clone();
         kept.sort();
-        assert_eq!(kept, ["live", "with-backlog"]);
+        let mut expected_kept: Vec<String> =
+            (0..ADDS).map(|n| format!("with-backlog-{n}")).collect();
+        expected_kept.push("live".into());
+        expected_kept.sort();
+        assert_eq!(kept, expected_kept);
         assert!(live.exists());
         let after = wal.scan(wal::WAL_SCAN_BOUND).unwrap();
         assert_eq!(after.ledger_entries, FINISHED + 3);
-        // Only the create chain added after the drain and the two kept creates remain on disk.
-        assert_eq!(after.retained_terminal, 3);
+        // Only the create chains added after the drain and the kept creates remain on disk.
+        assert_eq!(after.retained_terminal, 1 + 2 * ADDS);
         // Draining does not slow the hot path: with fewer retained chains the add costs no more than with the
         // backlog (the slack absorbs scheduler noise on a loaded machine).
         assert!(
@@ -1183,11 +1200,13 @@ mod wal_backed {
             "add after the drain {after_drain:?} vs with the backlog {with_backlog:?}"
         );
         // A same-id replay of a drained Refs chain answers from its receipt, never as a new operation.
-        let replay = f
-            .driver
+        f.driver
             .ensure_branch(&f.repo, vec![], &real, &f.tip, "fixture", "real-ref")
             .unwrap();
-        assert_eq!(replay.operation_id, first.operation_id);
+        let replayed = wal.scan(wal::WAL_SCAN_BOUND).unwrap();
+        assert_eq!(replayed.retained_terminal, after.retained_terminal);
+        assert_eq!(replayed.ledger_entries, after.ledger_entries);
+        assert_eq!(first.operation_id, "real-ref");
         // A drained Worktree id replays as recovery-required, never as a second create.
         let again = f.driver.create_worktree(
             &f.repo,

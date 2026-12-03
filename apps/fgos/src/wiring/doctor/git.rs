@@ -435,7 +435,7 @@ fn retention_note(journal: &JournalFacts, now_ms: u64) -> Option<String> {
     let facts = format!("{chains} finished Git operation(s) retained ({kib} KiB, oldest {age})");
     if journal.ledger_capacity_warning {
         return Some(format!(
-            "warning: the Git WAL id ledger is at capacity ({}); run `fgos git compact`",
+            "warning: the Git WAL id ledger is at capacity ({}); `fgos git compact` drains finished chains and archives ledger entries older than 30 days",
             ledger_sentence(journal).unwrap_or_else(|| "size unknown".to_owned())
         ));
     }
@@ -444,7 +444,7 @@ fn retention_note(journal: &JournalFacts, now_ms: u64) -> Option<String> {
         .is_some_and(|left| left <= LEDGER_DAYS_LEFT_WARN)
     {
         return Some(format!(
-            "warning: {}; run `fgos git compact`",
+            "warning: {}; `fgos git compact` drains finished chains and archives ledger entries older than 30 days",
             ledger_sentence(journal).unwrap_or_default()
         ));
     }
@@ -453,7 +453,7 @@ fn retention_note(journal: &JournalFacts, now_ms: u64) -> Option<String> {
     }
     Some(
         if chains > RETENTION_CHAINS || days.is_some_and(|d| d > RETENTION_DAYS) {
-            format!("warning: {facts}, past {RETENTION_CHAINS} operations or {} days; run `fgos git compact` to drain them", RETENTION_DAYS as u64)
+            format!("warning: {facts}, past {RETENTION_CHAINS} operations or {} days; `fgos git compact` drains finished chains and archives ledger entries older than 30 days", RETENTION_DAYS as u64)
         } else {
             format!("info: {facts}")
         },
