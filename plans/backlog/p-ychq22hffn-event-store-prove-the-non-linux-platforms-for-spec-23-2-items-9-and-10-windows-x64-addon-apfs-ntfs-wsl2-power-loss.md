@@ -1,0 +1,21 @@
+---
+id: p-ychq22hffn
+title: "Event store: prove the non-Linux platforms for spec §23.2 items 9 and 10 (windows-x64 addon, APFS, NTFS, WSL2 power loss)"
+status: proposed
+priority: P3
+area: event-store
+created: 2026-12-03
+createdBy: lead:fgos-xao4@fg-server2
+---
+
+# Why
+
+Item 9 has no windows-x64 native-addon build result. Item 10 passed power loss 20/20 only on ext4 (verification-261021-1202); APFS, NTFS and WSL2 are unmeasured. Both items stay open before acceptance. Found by tier-3 plan 261203-0930 phase 10 while rechecking event-store spec §23.2 on main (docs/platform/event-store/spec.md §23.2 status table).
+
+# Done when
+
+A windows-x64 addon build result exists and power-loss.sh results for APFS, NTFS and WSL2 are recorded, or the spec narrows the supported filesystems with a recorded decision; the §23.2 table cites the result.
+
+# Notes
+
+Needs hosts this machine does not have; the owner decides which platforms are in scope.
