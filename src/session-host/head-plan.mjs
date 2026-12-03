@@ -233,7 +233,7 @@ function branchTipReadDiscussion(projectRoot, branch, file) {
  * project. The name is the feature directory or a prefix of it, with the project handle prefix and `-` optional in front.
  * A directory spelled exactly wins over longer ones that merely start with it; none is `discussion-not-found`, more than
  * one `task-ambiguous`. With `ports.branch` = `discussion/<dir>` the discussion is read at that branch's tip, not in the
- * main checkout, and only the exact full `<dir>` resolves, and the head's own name must still be that discussion's topic or full directory name (else `land-branch-not-own`), so a discussion that exists only on its branch is found.
+ * main checkout, and only the exact full `<dir>` resolves, and the head's own name must resolve by the same rule (unique prefix of topic or directory) to that discussion (else `land-branch-not-own`), so a discussion that exists only on its branch is found.
  * `ports` (for a test): `branch`, `handle`, `listDiscussionDirs(projectRoot, root) -> dir[]`, `readDiscussion(projectRoot, file) -> text | null`.
  */
 export function discussionOfHead(projectRoot, persona, name, ports = {}) {
@@ -242,20 +242,32 @@ export function discussionOfHead(projectRoot, persona, name, ports = {}) {
   const prefix = handle === null ? null : cut(handle, PROJECT_PREFIX).replace(/-+$/, '');
   const branchDir = typeof ports.branch === 'string' && ports.branch.startsWith(DISCUSSION_BRANCH_PREFIX) ? ports.branch.slice(DISCUSSION_BRANCH_PREFIX.length) : null;
   const nameKey = prefix !== null && typeof name === 'string' && name.startsWith(`${prefix}-`) && name.length > prefix.length + 1 ? name.slice(prefix.length + 1) : name;
-  const key = branchDir !== null ? branchDir : nameKey;
   const list = ports.listDiscussionDirs ?? (branchDir !== null ? (root, dir) => branchTipDiscussionDirs(root, dir, ports.branch) : defaultListDiscussionDirs);
-  const found = [];
-  for (const dir of list(projectRoot, DISCUSSION_ROOT)) {
-    if (typeof key !== 'string' || key === '') continue;
-    const topic = topicOfDiscussionDir(dir);
-    if (dir.startsWith(key) || topic.startsWith(key)) found.push({ dir, topic });
-  }
-  const exact = found.filter((f) => f.dir === key || (branchDir === null && f.topic === key));
-  const hits = branchDir !== null || exact.length > 0 ? exact : found;
+  const dirs = list(projectRoot, DISCUSSION_ROOT);
+  // One rule for a head name: an exact directory or topic wins, else every directory or topic it prefixes.
+  const resolveName = (key) => {
+    if (typeof key !== 'string' || key === '') return [];
+    const found = [];
+    for (const dir of dirs) {
+      const topic = topicOfDiscussionDir(dir);
+      if (dir.startsWith(key) || topic.startsWith(key)) found.push({ dir, topic });
+    }
+    const exact = found.filter((f) => f.dir === key || f.topic === key);
+    return exact.length > 0 ? exact : found;
+  };
+  const refuseAmbiguous = (key, hits) => {
+    if (hits.length > 1) throw new HeadPlanError('task-ambiguous', `${hits.length} discussions start with ${JSON.stringify(key)}: ${hits.map((h) => `${DISCUSSION_ROOT}/${h.dir}`).join(', ')}`);
+  };
+  const key = branchDir !== null ? branchDir : nameKey;
+  const hits = branchDir !== null ? dirs.filter((d) => d === branchDir).map((dir) => ({ dir, topic: topicOfDiscussionDir(dir) })) : resolveName(key);
   if (hits.length === 0) throw new HeadPlanError('discussion-not-found', `no discussion directory starts with ${JSON.stringify(key)} under ${DISCUSSION_ROOT}`);
-  if (hits.length > 1) throw new HeadPlanError('task-ambiguous', `${hits.length} discussions start with ${JSON.stringify(key)}: ${hits.map((h) => `${DISCUSSION_ROOT}/${h.dir}`).join(', ')}`);
-  if (branchDir !== null && nameKey !== hits[0].dir && nameKey !== hits[0].topic) {
-    throw new HeadPlanError('land-branch-not-own', `branch ${JSON.stringify(ports.branch)} holds discussion ${hits[0].dir}, which is not the discussion of head ${JSON.stringify(name)}`);
+  refuseAmbiguous(key, hits);
+  if (branchDir !== null) {
+    const own = resolveName(nameKey);
+    refuseAmbiguous(nameKey, own);
+    if (own.length !== 1 || own[0].dir !== hits[0].dir) {
+      throw new HeadPlanError('land-branch-not-own', `branch ${JSON.stringify(ports.branch)} holds discussion ${hits[0].dir}, which is not the discussion of head ${JSON.stringify(name)}`);
+    }
   }
   const file = `${DISCUSSION_ROOT}/${hits[0].dir}/${DISCUSSION_FILE}`;
   const text = (ports.readDiscussion ?? (branchDir !== null ? (root, f) => branchTipReadDiscussion(root, ports.branch, f) : defaultReadDiscussion))(projectRoot, file);
