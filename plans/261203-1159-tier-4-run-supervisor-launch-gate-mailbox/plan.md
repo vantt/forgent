@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 4 closes: trust edits take their lock, the gate's limits measure what they say, a dead runner's ticket settles when read, the mailbox takes head facts from Identity, one assignment-layout door sits at T4, the run-supervisor Node twins retire, and the tier-4 model rows say what the code is"
 description: "Step 5, tier 4, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T4-agent-runtime components (run-supervisor, launch-gate, agent-mailbox) that no other plan owns, re-checked on main 2026-12-03 at cc491b3018. Phases 1-4 share no file with running tiers 2 and 3; phases 5-9 hold on them."
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 base: cc491b3018b153a8adb4ce534e095a27b139f0cc
@@ -230,11 +230,11 @@ phases 1-9 `code:implement`, phase 10 `code:test`.
 
 **Dependence on tiers 2 and 3.** Phases 1-4 do not depend on either: they share no file with any phase of
 `261203-0800` or `261203-0930` not yet done (checked against both phase tables and their widen commits up to
-`cc491b3018`). So the supervisor may admit this plan into tier 2's slot now. Five phases hold, each written as
+`cc491b3018`). So the supervisor may admit this plan into tier 2's slot now. Four phases hold, each written as
 `draft` with a Hold line (not parked, p-qo6dsjzbfu); the lead lifts each with a land that sets its row to `ready`:
 - Phase 5 shares `head_request.rs` with tier-3 phase 9. It lifts once tier-3 phase 9 has landed.
-- Phase 6 shares `adapters.v1.json` and `nudge_typed.rs` with tier-3 phase 6. It lifts once tier-3 phase 6 has
-  landed.
+- Phase 6 shared `adapters.v1.json` and `nudge_typed.rs` with tier-3 phase 6, which landed at `2692fc0206`
+  before this plan went ready; it now waits only on phase 4.
 - Phase 7 edits the addon that tier-2 phase 13 moves to `packages/execution/node-addon/`, a door row under its
   `doors/**`, and `Cargo.lock`. It lifts once `261203-0800` is `done`.
 - Phase 8 edits the same addon and `head-start.mjs` (tier-3 phase 9). It lifts once `261203-0800` is `done` and
@@ -275,7 +275,7 @@ Every step reverts with its merge.
 ### Split
 
 Parallel phases by file boundary, landed as one plan. The four phases that touch no running tier's file can run
-now; the five that do hold on a named landing rather than blocking the plan. One big step per phase, not staged
+now; the four that do hold on a named landing rather than blocking the plan. One big step per phase, not staged
 releases: each change is internal (no state outside the repository is written; the settle-on-read writes a ticket
 the reap already writes for release tickets), so the reverse path is a revert of the merge.
 

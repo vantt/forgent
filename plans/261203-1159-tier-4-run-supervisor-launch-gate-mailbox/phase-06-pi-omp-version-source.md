@@ -1,9 +1,8 @@
 # Phase 6: pi and omp heads report a version
 
-Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-3 phase 6 (`261203-0930`) has landed; it shares `packages/mailbox/contracts/adapters.v1.json` and `packages/mailbox/rust/store/tests/nudge_typed.rs`.
+Lifted 2026-12-03 at ready: tier-3 phase 6 (the only overlap: `adapters.v1.json`, `nudge_typed.rs`) landed at `2692fc0206`.
 
-Capability: `code:implement`. Wave 2, after phase 4 (`version.rs`, `verbs.rs`). The lead lifts it, with a land that
-sets the row to `ready`, once tier-3 phase 6 has landed. Row: `p-gu5u2zrj35`.
+Capability: `code:implement`. Wave 2, after phase 4 (`version.rs`, `verbs.rs`). Row: `p-gu5u2zrj35`.
 
 ## Inputs
 
