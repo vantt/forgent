@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 5 closes: settlement keeps what a run did, a unit's attempts end and fall back honestly, briefs carry their own domain, the executor family has one rule, a provider's quota reset is honoured, the engine stops gating on session verbs, the small one-door gaps close, and the tier-5 model rows say what the code is"
 description: "Step 6, tier 5, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T5-execution components (execution-core, executor-model, seat-binding, dispatch-transport, run-result; agent-confinement goes to plan 261124-1853) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at 1f6b803301. Admitted after tier 4 (261203-1159); no phase shares a file with an unfinished phase of another plan."
-status: draft
+status: ready
 priority: P2
 blockedBy:
   - 261203-1159-tier-4-run-supervisor-launch-gate-mailbox
