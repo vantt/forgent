@@ -837,11 +837,18 @@ fn a_second_request_while_one_runs_is_busy_and_the_tick_is_never_held() {
 
 /// A long verb (`land`, `run`) answers a ticket at once: the route child starts its runner detached and exits, so the
 /// reply comes long before the verb limit while the runner goes on and finishes after the request is over.
+///
+/// The route child here is a shell that forks the runner and exits. `run_bounded_command` kills the route child's
+/// process group when the child exits, so a runner that has not yet called `setsid` when the child exits dies with
+/// it. A real runner leaves the group before its spawner returns (Node's `detached: true` is `setsid` in the child);
+/// this script must do the same, so it answers only after the runner wrote `runner-started` from inside its own
+/// session. Without that wait the test raced the scheduler: any delay between the fork and `setsid` (a loaded
+/// machine) lost the runner and failed the test after its 10 s wait.
 #[test]
 fn a_ticket_verb_answers_at_once_while_its_detached_runner_outlives_the_route_child() {
     let served = serve(
         "ticket",
-        r#"cat > /dev/null; (setsid sh -c 'sleep 2; echo finished > "$0/runner-done"' "$OUT" >/dev/null 2>&1 </dev/null &); echo '{"v":1,"protocol":1,"result":"done","data":{"ticket":"r1","state":"running"}}'"#,
+        r#"cat > /dev/null; (setsid sh -c 'touch "$0/runner-started"; sleep 2; echo finished > "$0/runner-done"' "$OUT" >/dev/null 2>&1 </dev/null &); n=0; while [ ! -e "$OUT/runner-started" ] && [ $n -lt 200 ]; do n=$((n+1)); sleep 0.05; done; echo '{"v":1,"protocol":1,"result":"done","data":{"ticket":"r1","state":"running"}}'"#,
         Ok(true),
         &["land"],
         Duration::from_secs(20),
@@ -5172,4 +5179,158 @@ fn a_run_that_pins_an_executor_cannot_reach_the_host_as_a_raw_argv_and_writes_no
         !served.dir.join(".fgos/runtime/head-tickets").exists(),
         "no ticket was written"
     );
+}
+
+fn ask_result(socket: &Path, id: Option<&str>) -> Value {
+    let args = id.map_or(json!({}), |id| json!({"id": id}));
+    request(
+        socket,
+        &json!({"type": "REQUEST", "id": "rd", "verb": "request result", "args": args}),
+    )
+}
+
+fn stored(file: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+}
+
+/// A runner is gone when its ticket is read: the read stores `failed`/`runner-gone` for a `running` ticket of any
+/// verb (by id, and by the list read), and a live runner's ticket stays `running` and untouched.
+#[test]
+fn request_result_stores_runner_gone_for_a_dead_runner_of_any_verb_and_leaves_a_live_one_running() {
+    let served = granted("result-settles", DONE_LINE);
+    let (mut live, live_record) = spawn_live_runner();
+    let running = |id: &str, verb: &str, runner: Value| json!({"id": id, "verb": verb, "state": "running", "runner": runner, "startedAt": iso_hours_ago(1)});
+    let dead = write_ticket_json(
+        &served.dir,
+        "secretary-miu",
+        "dead1",
+        &running("dead1", "land", dead_runner_record()),
+    );
+    let listed = write_ticket_json(
+        &served.dir,
+        "secretary-miu",
+        "dead2",
+        &running("dead2", "run", dead_runner_record()),
+    );
+    let alive = write_ticket_json(
+        &served.dir,
+        "secretary-miu",
+        "live1",
+        &running("live1", "land", live_record),
+    );
+
+    assert_eq!(ask_result(&served.socket, Some("dead1"))["result"], "done");
+    let settled = stored(&dead);
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "runner-gone", "{settled}");
+    assert!(settled["endedAt"].is_string(), "{settled}");
+    assert_eq!(
+        stored(&listed)["state"],
+        "running",
+        "a read of one ticket settles no other"
+    );
+
+    assert_eq!(ask_result(&served.socket, Some("live1"))["result"], "done");
+    assert_eq!(ask_result(&served.socket, None)["result"], "done");
+    let by_list = stored(&listed);
+    assert_eq!(
+        [by_list["state"].as_str(), by_list["code"].as_str()],
+        [Some("failed"), Some("runner-gone")],
+        "{by_list}"
+    );
+    let untouched = stored(&alive);
+    assert_eq!(untouched["state"], "running", "{untouched}");
+    assert!(untouched.get("code").is_none(), "{untouched}");
+    let _ = live.kill();
+    let _ = live.wait();
+}
+
+/// The orphan the release gate left: the runner of a release ticket dies while its check suite (same session) holds
+/// the machine's test queue. Reading the ticket settles it and leaves no process of that session, no queue hold and
+/// no release-check checkout.
+#[test]
+fn request_result_on_a_dead_release_runner_stops_its_check_children_and_removes_its_checkout() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let (served, worktree) = serve_lead("result-release", &json!({"checks": [["true"]]}));
+    let _ = fs::remove_dir_all(&worktree);
+    let name = served
+        .dir
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let checkout = fs::canonicalize(served.dir.parent().unwrap())
+        .unwrap()
+        .join(format!("{name}-worktrees"))
+        .join("release-check-chk-orphan");
+    add_detached_worktree(&served.dir, &checkout, "HEAD");
+
+    // The runner leads its own session; its check child holds the queue lock and outlives it.
+    let queue = served.dir.join("test-queue.lock");
+    fs::write(&queue, "").unwrap();
+    let mut runner = std::process::Command::new("sh");
+    runner
+        .arg("-c")
+        .arg(r#"flock -x "$0" sleep 300 & exec sleep 300"#)
+        .arg(&queue);
+    // SAFETY: setsid is async-signal-safe.
+    unsafe {
+        runner.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut runner = runner.spawn().unwrap();
+    let record = facts::identity_of(ProcId(runner.id()))
+        .expect("runner identity")
+        .to_record()
+        .to_json();
+    let queue_file = fs::File::open(&queue).unwrap();
+    let queue_free = || {
+        let got = unsafe { libc::flock(queue_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if got == 0 {
+            unsafe { libc::flock(queue_file.as_raw_fd(), libc::LOCK_UN) };
+        }
+        got == 0
+    };
+    let until = Instant::now() + Duration::from_secs(5);
+    while queue_free() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!queue_free(), "the check child never took the queue");
+    let session = runner.id();
+    let members = || {
+        facts::relations()
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.session == session && r.pid.0 != session && !r.is_gone())
+            .count()
+    };
+    assert!(members() >= 1, "a check child runs in the runner's session");
+    runner.kill().unwrap();
+    runner.wait().unwrap();
+    assert!(members() >= 1, "the child outlived its runner");
+
+    let ticket = write_ticket_json(
+        &served.dir,
+        "lead-x",
+        "orphan",
+        &json!({"id": "orphan", "verb": "release check", "state": "running",
+                "runner": record, "startedAt": iso_hours_ago(1)}),
+    );
+    assert_eq!(ask_result(&served.socket, Some("orphan"))["result"], "done");
+
+    let settled = stored(&ticket);
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "runner-gone", "{settled}");
+    assert_eq!(
+        members(),
+        0,
+        "a check process of the dead runner still runs"
+    );
+    assert!(queue_free(), "the test queue is still held");
+    assert!(!checkout.exists(), "the release-check checkout stayed");
 }

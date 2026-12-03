@@ -1561,6 +1561,7 @@ fn decide(
     }
     // Ticket reads must stay available while a detached retry is running.
     if request.verb == "request result" {
+        settle_dead_tickets(cfg, request);
         return route_request(cfg, request);
     }
     if busy
@@ -2626,6 +2627,182 @@ fn unjudged_reason(ticket: &Value) -> Option<&'static str> {
         .then_some("the runner's liveness is unknown")
 }
 
+/// What a dead runner's ticket becomes, written once for the reap and for `request result`: a release ticket's check
+/// children are stopped first (so the ticket never reads `failed` while its suite still holds the machine's test
+/// queue), then the ticket is stored `failed`/`runner-gone` with `endedAt`. A child that could not be stopped does not
+/// keep the ticket from settling; the write's error is the error, and the children's is the `Some` answered.
+fn settle_dead_runner(file: &Path, ticket: &mut Value) -> io::Result<Option<String>> {
+    let stopped = if is_release_ticket(ticket) {
+        ticket
+            .get("runner")
+            .map(stop_runner_session)
+            .unwrap_or(Ok(()))
+    } else {
+        Ok(())
+    };
+    ticket["state"] = json!("failed");
+    ticket["code"] = json!("runner-gone");
+    ticket["endedAt"] = json!(utc_now_iso());
+    write_ticket(file, ticket, false)?;
+    Ok(stopped.err())
+}
+
+/// Stops every process left in the session a dead runner led. The runner is `Dead`, so its pid is free; Linux keeps a
+/// session id from being reused while any member lives, so a process whose session id is the runner's pid and that
+/// started after the runner is the runner's own, never a lookalike chosen by name. A pid that is alive again is a
+/// new process and its session is not touched. Asks (`SIGTERM`), waits, then kills through the process door, each
+/// process by its recorded identity; a sweep repeats because a dying suite can start one more child.
+fn stop_runner_session(runner: &Value) -> Result<(), String> {
+    use fgos_process::control::{signal_by_identity, terminate_with_grace};
+    use fgos_process::facts::{identity_of, relation_of, relations, Verdict};
+    let record = fgos_process::facts::Record::from_json(runner);
+    let (Some(leader), Some(started)) = (
+        record.pid,
+        record
+            .start_time
+            .as_deref()
+            .and_then(|t| t.parse::<u64>().ok()),
+    ) else {
+        return Ok(());
+    };
+    if relation_of(leader).is_some_and(|r| !r.is_gone()) {
+        return Ok(());
+    }
+    let members = || -> Vec<fgos_process::facts::ProcTuple> {
+        relations()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| {
+                r.session == leader.0 && r.pid != leader && !r.is_gone() && r.start_ticks >= started
+            })
+            .filter_map(|r| identity_of(r.pid))
+            .collect()
+    };
+    let alive = |list: Vec<fgos_process::facts::ProcTuple>| {
+        list.into_iter()
+            .filter(|t| fgos_process::facts::judge_here(&t.to_record()) == Verdict::Alive)
+            .collect::<Vec<_>>()
+    };
+    for _ in 0..4 {
+        let targets = members();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        terminate_with_grace(
+            &targets,
+            &|t, sig| signal_by_identity(t, sig),
+            &alive,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            Duration::from_millis(50),
+        )
+        .map_err(|refused| {
+            format!(
+                "check child {} of the dead runner was not stopped: {:?}",
+                refused.target.pid.0, refused.outcome
+            )
+        })?;
+    }
+    let left = members();
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} check processes of the dead runner still run",
+            left.len()
+        ))
+    }
+}
+
+/// `request result`: settles what the read would otherwise only compute. A `running` ticket of the caller's role,
+/// of any verb, whose runner is judged dead is stored `failed`/`runner-gone`; a live runner or an unjudgeable one
+/// is never touched. `args.id` limits the read to that ticket. A dead release ticket goes through the release reap
+/// (the one settle, plus its checkout's removal); every other verb is settled in place.
+fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
+    let Ok(name) = head_role_name(cfg) else {
+        return;
+    };
+    let only = match request.args.get("id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id))
+            if !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) =>
+        {
+            Some(format!("{id}.json"))
+        }
+        Some(_) => return,
+    };
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for root in [
+        cfg.cwd.clone(),
+        cfg.project_root.clone(),
+        shared_project_root(cfg.project_root.clone()),
+    ] {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    let mut release_dead = false;
+    for root in &roots {
+        let dir = root.join(".fgos/runtime/head-tickets").join(name);
+        let files: Vec<PathBuf> = match &only {
+            Some(file) => vec![dir.join(file)],
+            None => sorted_dir_entries(&dir)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|entry| entry.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect(),
+        };
+        for file in files {
+            let Some(mut ticket) = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object)
+            else {
+                continue;
+            };
+            let dead = ticket.get("state").and_then(Value::as_str) == Some("running")
+                && ticket_runner_verdict(&ticket) == fgos_process::facts::Verdict::Dead;
+            if !dead {
+                continue;
+            }
+            if is_release_ticket(&ticket) {
+                release_dead = true;
+            } else if let Err(e) = settle_dead_runner(&file, &mut ticket) {
+                (cfg.log)(&format!(
+                    "settling dead runner ticket {}: {e}",
+                    file.display()
+                ));
+            }
+        }
+    }
+    if release_dead {
+        use fgos_session_host::release::CheckoutPorts;
+        let ports = HostRelease {
+            cfg: cfg.clone(),
+            request: Request {
+                id: request.id.clone(),
+                verb: request.verb.clone(),
+                args: json!({}),
+            },
+            log_file: cfg.run_dir.join("request-result-reap.log"),
+        };
+        let mut linked = linked_worktree_roots(&cfg.cwd);
+        for root in roots.into_iter().filter(|r| *r != cfg.cwd) {
+            if !linked.contains(&root) {
+                linked.push(root);
+            }
+        }
+        let report = reap_release_checkouts(&cfg.cwd, &linked, &|path, tip| {
+            ports.remove_check_checkout(path, tip)
+        });
+        ports.log_reap_report(&report);
+    }
+}
+
 /// Reaps leftover `release-check-*` checkouts under `<project>-worktrees/` and settles every `running` release
 /// ticket whose runner is judged dead as `failed` (`runner-gone`), reading the tickets of `project_root` and of
 /// each of `linked_roots` (the project's linked worktrees).
@@ -2731,11 +2908,15 @@ fn reap_root(
             .filter_map(|t| read_release_ticket(&t.file))
             .collect();
         for ticket in matches.iter_mut().filter(|t| t.dead_runner) {
-            ticket.value["state"] = json!("failed");
-            ticket.value["code"] = json!("runner-gone");
-            ticket.value["endedAt"] = json!(utc_now_iso());
-            match write_ticket(&ticket.file, &ticket.value, false) {
-                Ok(()) => report.settled_tickets.push(ticket.file.clone()),
+            match settle_dead_runner(&ticket.file, &mut ticket.value) {
+                Ok(stuck) => {
+                    report.settled_tickets.push(ticket.file.clone());
+                    if let Some(why) = stuck {
+                        report
+                            .errors
+                            .push(format!("{}: {why}", ticket.file.display()));
+                    }
+                }
                 Err(e) => report
                     .errors
                     .push(format!("{}: {e}", ticket.file.display())),
