@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 6 closes: propose takes its domain from the guide, the tested digest travels from verify to the receipt, the case-close prune test has its proof, and the workflow model row says what the code is"
 description: "Step 7, tier 6, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of T6-workflow (component workflow, src/workflow/) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at a058f66e78. Phases 1 and 3 share no file with running tier 5; phases 2 and 4 hold on named tier-5 landings."
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 base: a058f66e78d8aaebf7492f1e43a33913b43f1155
