@@ -436,7 +436,11 @@ pub fn scan_runs(root: &Path) -> Result<RunScan, SourceError> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(scan),
         Err(err) => return Err(SourceError::Io("run-result", err)),
     };
-    drop(metadata);
+    // A root that exists but cannot be listed (a regular file, no permission) is an error;
+    // only a missing root is an empty source. A symlinked root is a barrier the layout counts.
+    if !metadata.file_type().is_symlink() {
+        std::fs::read_dir(&assignments).map_err(|err| SourceError::Io("run-result", err))?;
+    }
     // The walk, its symlink and depth barriers belong to the assignment layout.
     let layout = scan_assignment_layout(&root.join(".fgos"));
     // Each attempt directory is counted by `scan_run_dir`; the layout adds only its barriers.

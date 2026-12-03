@@ -22,4 +22,5 @@ allowed:
   - path: packages/execution/node-addon/src/execution.rs
     count: 1
     reason: carries assignment_layout::list_assignment_runs of fgos-run-supervisor to Node under its Node name (the addon's execution namespace); it walks nothing itself
+retiredBy: "S7: the Node carrier of the runs root retires with the last Node verb"
 reason: the lock report needs the run directories the runner lays out, one layer above the lock crate; the host asks fgos-execution's case runs root and fgos-run-supervisor's assignment layout for them, pinned by one fixture

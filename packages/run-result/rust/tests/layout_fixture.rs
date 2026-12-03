@@ -457,6 +457,14 @@ fn absent_assignments_are_an_empty_source() {
 }
 
 #[test]
+fn an_unlistable_assignments_root_is_an_error_not_zero_runs() {
+    let root = FixtureRoot::new();
+    fs::remove_dir_all(root.assignments()).unwrap();
+    fs::write(root.assignments(), b"not a directory").unwrap();
+    assert!(scan_runs(&root.0).is_err());
+}
+
+#[test]
 fn recent_runs_use_result_mtime_and_bound_clock_skew() {
     let root = FixtureRoot::new();
     let now = std::time::SystemTime::now();

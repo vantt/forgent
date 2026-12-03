@@ -1608,7 +1608,6 @@ export const NAMED_DOOR_DEBT = new Set([
   'doctor readiness registry',
   'global fgOS directory',
   'kernel lock primitive',
-  'list run directories (twin)',
   'no Node from the native packaging verbs',
   'process control: signal a process or group',
   'process facts: read /proc',
