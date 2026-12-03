@@ -5216,8 +5216,24 @@ fn request_result_stores_runner_gone_for_a_dead_runner_of_any_verb_and_leaves_a_
         &served.dir,
         "secretary-miu",
         "live1",
-        &running("live1", "land", live_record),
+        &running("live1", "land", live_record.clone()),
     );
+    // A runner whose liveness cannot be judged (no start time, or recorded on another host) is never settled.
+    let mut no_start = live_record.clone();
+    no_start.as_object_mut().unwrap().remove("startTime");
+    let mut other_host = live_record;
+    other_host["host"] = json!("another-host.invalid");
+    let unjudged: Vec<PathBuf> = [("unk1", no_start), ("unk2", other_host)]
+        .into_iter()
+        .map(|(id, runner)| {
+            write_ticket_json(
+                &served.dir,
+                "secretary-miu",
+                id,
+                &running(id, "land", runner),
+            )
+        })
+        .collect();
 
     assert_eq!(ask_result(&served.socket, Some("dead1"))["result"], "done");
     let settled = stored(&dead);
@@ -5241,6 +5257,14 @@ fn request_result_stores_runner_gone_for_a_dead_runner_of_any_verb_and_leaves_a_
     let untouched = stored(&alive);
     assert_eq!(untouched["state"], "running", "{untouched}");
     assert!(untouched.get("code").is_none(), "{untouched}");
+    for file in &unjudged {
+        let kept = stored(file);
+        assert_eq!(
+            kept["state"], "running",
+            "unjudgeable runner settled: {kept}"
+        );
+        assert!(kept.get("code").is_none(), "{kept}");
+    }
     let _ = live.kill();
     let _ = live.wait();
 }
@@ -5333,4 +5357,106 @@ fn request_result_on_a_dead_release_runner_stops_its_check_children_and_removes_
     );
     assert!(queue_free(), "the test queue is still held");
     assert!(!checkout.exists(), "the release-check checkout stayed");
+}
+
+/// A runner that stores its own result between the reader's read and the settle is not overwritten: the settle reads
+/// the ticket again after the dead verdict and writes only over a ticket still `running` with the judged runner.
+#[test]
+fn settling_a_dead_runner_leaves_a_ticket_that_turned_done_after_it_was_read() {
+    use fgos_run_supervisor::head_request::{settle_dead_runner, Settled};
+    let served = granted("settle-race", DONE_LINE);
+    let runner = dead_runner_record();
+    let seen = json!({"id": "t1", "verb": "land", "state": "running", "runner": runner,
+                      "startedAt": iso_hours_ago(1)});
+    let mut now_done = seen.clone();
+    now_done["state"] = json!("done");
+    now_done["result"] = json!({"ok": true});
+    let file = write_ticket_json(&served.dir, "secretary-miu", "t1", &now_done);
+    let before = fs::read_to_string(&file).unwrap();
+
+    assert_eq!(settle_dead_runner(&file, &seen).unwrap(), Settled::Changed);
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+
+    let mut other_runner = seen.clone();
+    other_runner["runner"] = dead_runner_record();
+    let replaced = write_ticket_json(&served.dir, "secretary-miu", "t2", &other_runner);
+    assert_eq!(
+        settle_dead_runner(&replaced, &seen).unwrap(),
+        Settled::Changed,
+        "a ticket now held by another runner is not the judged one"
+    );
+    assert_eq!(stored(&replaced)["state"], "running");
+
+    let running = write_ticket_json(&served.dir, "secretary-miu", "t3", &seen);
+    assert!(matches!(
+        settle_dead_runner(&running, &seen).unwrap(),
+        Settled::Stored(None)
+    ));
+    assert_eq!(stored(&running)["code"], "runner-gone");
+}
+
+/// A release runner recorded under another boot is judged dead and its ticket is settled, but its pid and session id
+/// name nothing of the runner's now, so no process in a session of that id is signalled.
+#[test]
+fn a_dead_release_runner_of_another_boot_is_settled_without_signalling_its_session_id() {
+    use std::os::unix::process::CommandExt;
+    let (served, _worktree) = serve_lead("result-other-boot", &json!({"checks": [["true"]]}));
+    let mut runner = std::process::Command::new("sh");
+    runner.arg("-c").arg("sleep 300 & exec sleep 300");
+    // SAFETY: setsid is async-signal-safe.
+    unsafe {
+        runner.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut runner = runner.spawn().unwrap();
+    let mut record = facts::identity_of(ProcId(runner.id()))
+        .expect("runner identity")
+        .to_record()
+        .to_json();
+    assert!(record["bootId"].is_string(), "{record}");
+    record["bootId"] = json!("00000000-0000-0000-0000-000000000000");
+    let session = runner.id();
+    let members = || -> Vec<u32> {
+        facts::relations()
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.session == session && r.pid.0 != session && !r.is_gone())
+            .map(|r| r.pid.0)
+            .collect()
+    };
+    let until = Instant::now() + Duration::from_secs(5);
+    while members().is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!members().is_empty(), "the runner's child never started");
+    runner.kill().unwrap();
+    runner.wait().unwrap();
+
+    let ticket = write_ticket_json(
+        &served.dir,
+        "lead-x",
+        "otherboot",
+        &json!({"id": "otherboot", "verb": "release check", "state": "running",
+                "runner": record, "startedAt": iso_hours_ago(1)}),
+    );
+    assert_eq!(
+        ask_result(&served.socket, Some("otherboot"))["result"],
+        "done"
+    );
+    let settled = stored(&ticket);
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "runner-gone", "{settled}");
+    let left = members();
+    for pid in &left {
+        // SAFETY: the pids are this test's own leftover children; clean up before asserting.
+        unsafe { libc::kill(*pid as libc::pid_t, libc::SIGKILL) };
+    }
+    assert!(
+        !left.is_empty(),
+        "a process of a session id from another boot was signalled"
+    );
 }
