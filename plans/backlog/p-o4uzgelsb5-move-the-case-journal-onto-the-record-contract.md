@@ -1,7 +1,7 @@
 ---
 id: p-o4uzgelsb5
 title: Move the case journal onto the record contract (observe, priority low; L10 rest of the ops-metrics plan)
-status: proposed
+status: done
 priority: P3
 area: observe
 created: 2026-11-21
@@ -18,3 +18,7 @@ Case open and close are declared kinds written through the record door; an expli
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+# Closing note
+
+Landed in 21e8da56f9; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

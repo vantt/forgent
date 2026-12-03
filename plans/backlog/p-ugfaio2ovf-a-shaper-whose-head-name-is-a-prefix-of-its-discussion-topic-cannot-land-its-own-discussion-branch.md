@@ -1,7 +1,7 @@
 ---
 id: p-ugfaio2ovf
 title: A shaper whose head name is a prefix of its discussion topic cannot land its own discussion branch
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-12-01
@@ -19,3 +19,7 @@ A shaper whose name is a unique prefix of its discussion topic lands its own dis
 # Notes
 
 Supervisor help event dedbbb5b401e9dfb. Workaround used: mail lead:SUPERVISOR to land the branch.
+
+# Closing note
+
+Landed in 917c8c02d1; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

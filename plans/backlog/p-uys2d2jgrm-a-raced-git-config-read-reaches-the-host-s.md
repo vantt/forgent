@@ -1,7 +1,7 @@
 ---
 id: p-uys2d2jgrm
 title: A raced Git config read reaches the host's events child as message text, not a typed cause (Git and Event Store, priority low; needs OPC review, routed to OPC)
-status: proposed
+status: done
 priority: P3
 area: event-store
 created: 2026-11-21
@@ -18,3 +18,7 @@ The cause survives end to end (a `cause` field or an `ErrorCode` variant for the
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+# Closing note
+
+Landed in 1c10f77b43, f579f10b8c; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

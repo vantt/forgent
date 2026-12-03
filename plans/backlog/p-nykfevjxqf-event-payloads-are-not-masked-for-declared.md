@@ -1,7 +1,7 @@
 ---
 id: p-nykfevjxqf
 title: Event payloads are not masked for declared secrets
-status: proposed
+status: done
 priority: P3
 area: event-store
 created: 2026-10-25
@@ -18,3 +18,7 @@ A declared secret value never appears in a stored or pushed event payload; the e
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+# Closing note
+
+Landed in a782fd1fb0; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.
