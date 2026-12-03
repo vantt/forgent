@@ -1333,3 +1333,38 @@ fn a_driver_for_a_detached_child_never_creates_a_gone_state_root() {
     assert!(gone.join("git-empty-hooks").is_dir());
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn skip_worktree_paths_lists_only_tracked_paths_whose_index_entry_is_skip_worktree() {
+    use std::os::unix::fs::PermissionsExt;
+    let root =
+        std::env::temp_dir().join(format!("fgos-inspect-skip-worktree-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    git(&root, &["init", "-q", "repo"]);
+    let repo_path = root.join("repo");
+    git(&repo_path, &["config", "user.name", "Fixture"]);
+    git(
+        &repo_path,
+        &["config", "user.email", "fixture@example.invalid"],
+    );
+    fs::create_dir(repo_path.join("dir")).unwrap();
+    fs::write(repo_path.join("dir/projected"), "index bytes").unwrap();
+    fs::write(repo_path.join("plain"), "plain").unwrap();
+    git(&repo_path, &["add", "."]);
+    git(&repo_path, &["commit", "-qm", "fixture"]);
+    git(
+        &repo_path,
+        &["update-index", "--skip-worktree", "dir/projected"],
+    );
+    let driver = GitDriver::new(&root).unwrap();
+    let repo = match driver.resolve_repo(&repo_path, &repo_path).unwrap() {
+        ResolveRepo::Repository(r) => r,
+        _ => panic!(),
+    };
+    let page = driver.skip_worktree_paths(&repo, None, 10).unwrap();
+    assert!(page.complete);
+    assert_eq!(page.entries, vec![b"dir/projected".to_vec()]);
+    let _ = fs::remove_dir_all(&root);
+}

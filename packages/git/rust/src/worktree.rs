@@ -414,6 +414,54 @@ impl GitDriver {
         )?;
         Ok(hashed.trim_ascii() == oid)
     }
+    /// Delivered when the tip is an ancestor of `delivered_to`, or when the tip's tree equals the tree
+    /// of a commit reachable from `delivered_to` that the tip does not contain (a land that rewrote the
+    /// commit keeps the content; a revert to an older tree of the tip's own history does not count).
+    /// The refusal names the tip, its tree and the target it compared against.
+    fn delivery_by_ancestry_or_content(
+        &self,
+        repo: &RepoHandle,
+        tip: &Oid,
+        delivered_to: &Oid,
+    ) -> Result<()> {
+        if self.ancestry(repo, tip, delivered_to)? {
+            return Ok(());
+        }
+        let tree_of = |commit: &str| -> Result<String> {
+            let out = self.checked(
+                repo,
+                &["rev-parse", "--verify", &format!("{commit}^{{tree}}")],
+                Policy::Inspect,
+            )?;
+            Ok(String::from_utf8_lossy(&out).trim().to_owned())
+        };
+        let tip_tree = tree_of(tip.as_str())?;
+        let reachable = self.checked(
+            repo,
+            &[
+                "log",
+                "--format=%H %T",
+                delivered_to.as_str(),
+                "--not",
+                tip.as_str(),
+                "--",
+            ],
+            Policy::Inspect,
+        )?;
+        let reachable = String::from_utf8_lossy(&reachable);
+        let mut compared = 0usize;
+        for line in reachable.lines() {
+            compared += 1;
+            if line.split(' ').nth(1) == Some(tip_tree.as_str()) {
+                return Ok(());
+            }
+        }
+        Err(failure(format!(
+            "worktree-delivery-unproven: tip {} (tree {tip_tree}) is not an ancestor of {} and its tree matches none of the {compared} commits reachable from it",
+            tip.as_str(),
+            delivered_to.as_str(),
+        )))
+    }
     /// `IgnoredBytes::Discard` skips only the ignored-bytes refusal; every
     /// other preservation rule still refuses.
     fn worktree_clean_with(
@@ -1165,10 +1213,10 @@ impl GitDriver {
         if proof.evidence_digest.len() != 64
             || !proof.evidence_digest.bytes().all(|b| b.is_ascii_hexdigit())
             || proof.expected_tip != handle.tip
-            || !self.ancestry(repo, &handle.tip, &proof.delivered_to)?
         {
             return Err(failure("worktree-delivery-unproven"));
         }
+        self.delivery_by_ancestry_or_content(repo, &handle.tip, &proof.delivered_to)?;
         let reachable = self.checked(
             repo,
             &[

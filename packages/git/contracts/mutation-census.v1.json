@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "8bf74248b09e5323de3718cfbf572a1a3a50ef666c55e1e1f08226a4abdfe52c",
+  "payloadDigest": "575048531e570ad6e3f7afa6a0ef6227b3b77754990f2ad63ffe83d67a3f0688",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -107,7 +107,7 @@
     "apps/fgos/src/wiring/session_rotation_hook_unsupported.rs": "a02dbd8ee5af50c05f69b4aabbd5c4c4cbe36e0fe261e463997abd04176e4c4a",
     "apps/fgos/src/wiring/session_write_publish.rs": "b46daa80dfc5ed3c0e058a85a5759bf207c5fcee4c2c3f739e52cac7108ecfda",
     "apps/fgos/src/wiring/start_context.rs": "7a24a7f0b0ce664ed77cb34d75ec5bb2625d31067f09ba249fecdefafc5feaf8",
-    "apps/fgos/src/wiring/supervision.rs": "d221e57568348e3e577dfcc754d102d7eeb2e78de5401f3c704a2ee6774cb870",
+    "apps/fgos/src/wiring/supervision.rs": "fc701b7fa62ee1297bf5a469bf504070ec5d6f99b96ba34a41533b398033ebb8",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
     "apps/fgos/src/wiring/uninstall.rs": "1fd8cdeef4360bb32ae0dd1452bdc6cb09c57427d95645c030105a24533dceff",
@@ -194,7 +194,7 @@
     "core/skills/fgos-fanout/references/wave-dispatch-mechanics.md": "f07268489e1a9645b2e4b6fc6cb78ad7d0b53f808a0bb996be85cdd42cec250e",
     "core/skills/fgos-group-thinking/SKILL.md": "0d41ab5a3cb8680bdfe0ad0ad7a53c99debe0e5edc2de34857d3c6b1bc10d814",
     "core/skills/fgos-indexing/SKILL.md": "fdfbe78a25b7119e9dd82f30e03dc2cd41dfe44ce537a6978a3199ad78bc9772",
-    "core/skills/fgos-lead/SKILL.md": "f1bbe8ae5512934bdb0b81757e05f52f54a6b3ff4a24412b1182e58e83d84103",
+    "core/skills/fgos-lead/SKILL.md": "2a58598ff0e3d530d9b59f6808b6c84dcb308b8ed3f135a8f477dd4f325df671",
     "core/skills/fgos-lock-fence/SKILL.md": "fd6ce6121bc8605162df2b1556b651e16a70aeb0c0404b81d6cbaa6ff0df0398",
     "core/skills/fgos-researching/SKILL.md": "54f1faa62eca2a691bfa807ac564f030701156455125757f74e5c33f3b1bfdd1",
     "core/skills/fgos-routing/SKILL.md": "45374f9ac15c9198783f22790352718d620f7182f04e5ca94055eda995989142",
@@ -764,7 +764,7 @@
     "packages/git/node-addon/tests/yaml_parts.rs": "e6d7103f8d30358c7209070c1e662c6872be94b769d4184415e9b79a09d00e97",
     "packages/git/rust/src/driver.rs": "b380d1f3043d0d531b18720a5d52872a2f1ebbb561a251b0c8611cc081fbb015",
     "packages/git/rust/src/incidents.rs": "41a7cc663b9057111b8a1faec1819bf891485c5198f57e0662319630be5a9e70",
-    "packages/git/rust/src/inspect.rs": "66dcda66afd049c6c1b9d0edba46a20e3492bf748e70f45dade45dda54c429c5",
+    "packages/git/rust/src/inspect.rs": "ce1afc1356601a1e21b6480a325a7ad4b0bf877157feaffb468253c4d065894c",
     "packages/git/rust/src/invocation_root.rs": "52cf1d8bf29c37fbbafa7acb4b947d0413649d091034b17af96920e570d3ea18",
     "packages/git/rust/src/land.rs": "a4b3c91b88168422d6f74e710496bfcac127ae8752b241a54f16f3c71edddb6f",
     "packages/git/rust/src/lib.rs": "4ee7b77b601bc344c7073dd5c679c0516946ffa8c9a7a1564264bf447f301a1f",
@@ -784,14 +784,14 @@
     "packages/git/rust/src/wal.rs": "fac5e9076132b804d49d7b81ad06f59ebc9c996333e652a810463334d47b44ca",
     "packages/git/rust/src/walk_changes.rs": "2d077c0e39807d5748c57a26f6be351d737cc43d8091f5c4ee2165e83f16cd61",
     "packages/git/rust/src/windows_fs.rs": "0be369dee01836c18fe3c601bf53ab37a68d2b682c2781c4b68fb1a337a0a7f3",
-    "packages/git/rust/src/worktree.rs": "b91b133bf71f21cddf3320987bcd02c22ec087934b2be8eac271bfe8a37309a0",
+    "packages/git/rust/src/worktree.rs": "7e21caefdeed7864ba904e2b5676f7d6e7a99fce70f116dfba36e3b06d81520a",
     "packages/git/rust/tests/borrow_deadline.rs": "b4c1ec240fee56120e0730d3f5a0c7a6a7d058b422c1c395b459a4bdc1c5d77f",
     "packages/git/rust/tests/contracts.rs": "f4f256512288378a2bf7b7baff306191b93c1997c389c5ae85d7e08918af3df7",
     "packages/git/rust/tests/head_in_listing.rs": "985434cfe8345d943e16e89188dd4202546c0b3a3e2ad69b36626e11c47adc72",
     "packages/git/rust/tests/head_switch.rs": "e28a5442fdbe404f434f6b64113c184bd4219670bf086babd3820e2e0b7728cd",
     "packages/git/rust/tests/head_tree.rs": "8d97e1c8768e17ff462df7739aaa089a80a5e99efbc249ae993b48e060ae7d97",
     "packages/git/rust/tests/incidents.rs": "c2a80e513ec7cbc499f3978c0e2ed6d5a10d597bcbf651853ed5c306cc0131d3",
-    "packages/git/rust/tests/inspect.rs": "6551dc2571103e2cba580c6d0441be79e587127b071693fd4b5f14acbd964a15",
+    "packages/git/rust/tests/inspect.rs": "c143f1360a666a9f11d6bb115e6f44444ffb705522f43ff9c876a80f3750522e",
     "packages/git/rust/tests/land.rs": "4f43d0c0b7d2ec06ed9c6e362f2c4386e0b228da068c0f7d031a6c10f2bec7e6",
     "packages/git/rust/tests/land_crash_matrix.rs": "d6b04b86281f1725f957ec950fe16d2d84f1ac4803969df07244fe0b806543ce",
     "packages/git/rust/tests/land_push_catch_up.rs": "62e7697e38313eb943d482b3b82377c0eb3f81b623288969ebe48db4c82abb99",
@@ -810,7 +810,7 @@
     "packages/git/rust/tests/support/land.rs": "46bec8c0928eb4b53d6db71204661638b626b6dfe199d39f4890444c1b14ac07",
     "packages/git/rust/tests/support/signing.rs": "a083733ad39ab4d35f12a600b5cd90ac08c53ae35686ce66f22147b933bf634c",
     "packages/git/rust/tests/walk_changes.rs": "f975e1a54d6360760f2f3e0bd974290b56000d9d22876b3284f9049b91ac3782",
-    "packages/git/rust/tests/worktree.rs": "2e44421fa25000afec738e90477ae66e96a90e7799362b855e29b4512845fd74",
+    "packages/git/rust/tests/worktree.rs": "78f3d77f9cbc054ac76bf99eca1e2c25ddd3dd6d3ebd40385991ba899cb0eeba",
     "packages/graph/rust/src/analysis.rs": "49bc76bdd2fc6106269f4bc7f54bd0eda16ec8c5e9c3184fc0664575b003b13a",
     "packages/graph/rust/src/input.rs": "053657252e7d83b7bfeeb0d73ba7d308ff27673fbc750b7ed47c743b3b3e5dce",
     "packages/graph/rust/src/lib.rs": "b9ef4ef6bf03be89d7f04473920b53794c5fb8fa417d53f5965882bf811a1f1a",
@@ -2347,7 +2347,7 @@
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 5148,
+      "line": 5163,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3274,7 +3274,7 @@
     },
     {
       "path": "packages/git/rust/src/worktree.rs",
-      "line": 2012,
+      "line": 2060,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3526,7 +3526,7 @@
     },
     {
       "path": "packages/git/rust/tests/worktree.rs",
-      "line": 982,
+      "line": 1074,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
