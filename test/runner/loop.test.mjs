@@ -24,7 +24,7 @@ import { resolveWorkerArtifactPath } from '../../src/native/execution-door.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { resolveDiscovery } from '../../src/intake/discovery.mjs';
 import { createMissBreaker } from '../../src/runner/anti-loop.mjs';
-import { writeProjectConfig, tasteServedBy } from '../helpers/config-fixture.mjs';
+import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { invokeHost } from '../../src/util/host-bin.mjs';
 
 // Friction records live in the Observe record store, read through the host's own
@@ -267,12 +267,6 @@ function configFor(scriptPath) {
     },
     timeoutMs: 30000,
   };
-}
-
-/** `configFor`, with the role and persona taste restated over the loop's own executors: the shipped taste pins the
- * claude executor's claude-cli-bwrap invocation, which a fixture that mounts only a node stub does not declare. */
-function configForSeats(scriptPath) {
-  return { ...configFor(scriptPath), ...tasteServedBy(['fgos-coding-implement', 'fgos-coding-discovering']) };
 }
 
 function branchExists(repoRoot, branch) {
@@ -1915,7 +1909,7 @@ test('tsk-30v: DISCOVERY DISPATCH sweep advances discovery -> planning on a clea
   // on discovery via the clarify->discovery edge (D3).
   seedItem(dir, { id: 'item-research-clear', workflowStep: 'discovery', verify: 'chưa xác định — bổ sung thủ công' });
   const body = JSON.stringify({ clear: true, verify: 'npm test -- research' });
-  const config = configForSeats(writeDiscoveryVerdictExecutor(scriptDir, counterFile, body));
+  const config = configFor(writeDiscoveryVerdictExecutor(scriptDir, counterFile, body));
 
   await runOnce({ repoRoot, config, worktreeDir, log: noLog });
 
@@ -1935,7 +1929,7 @@ test('tsk-4v6/tsk-30v: DISCOVERY DISPATCH sweep advances the item to exploring A
   seedItem(dir, { id: 'item-research-unclear', workflowStep: 'discovery' });
   const question = '## Chuyện gì đang xảy ra\n\nThe research worker needs a retry backoff strategy for this item.\n\n## Nguyên nhân\n\nThis directly affects the outcome: which retry backoff strategy should this follow?\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.';
   const body = JSON.stringify({ clear: false, question });
-  const config = configForSeats(writeDiscoveryVerdictExecutor(scriptDir, counterFile, body));
+  const config = configFor(writeDiscoveryVerdictExecutor(scriptDir, counterFile, body));
 
   await runOnce({ repoRoot, config, worktreeDir, log: noLog });
 
@@ -1959,7 +1953,7 @@ test('tsk-4v6: DISCOVERY DISPATCH sweep never advances the item when a real comm
   fs.writeFileSync(script, `if ((process.argv[2] ?? '').includes('Research that crashes')) process.exit(1);
 await import(${JSON.stringify(pathToFileURL(silentScript).href)});
 `);
-  const config = configForSeats(script);
+  const config = configFor(script);
 
   const result = await runOnce({ repoRoot, config, worktreeDir, log: noLog });
 

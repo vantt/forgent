@@ -16,7 +16,7 @@ const CONFINED_INVOCATION_ID = 'cli';
 // asks for (workUnitFor): the executing step and the discovery sweep.
 export const LOOP_STEP_EXECUTORS = Object.freeze({
   'code:implement': 'fgos-coding-implement',
-  discover: 'fgos-coding-discovering',
+  'coding:discover': 'fgos-coding-discovering',
 });
 
 function confinedEntry(entry) {
