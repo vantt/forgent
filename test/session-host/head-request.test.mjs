@@ -558,7 +558,6 @@ const REFUSALS = [
   ['a land path that climbs out of the grant', 'land', { paths: ['plans/p/../../x'], message: 'm' }, 'path-outside-grant'],
   ['a run write outside the footprint', 'run', { prompt: 'x', writes: ['src/other/b.mjs'] }, 'write-outside-footprint'],
   ['a run write glob wider than the footprint glob', 'run', { prompt: 'x', writes: ['src/a/**/*.mjs', 'src/**'] }, 'write-outside-footprint'],
-  ['a run write naming a directory whose subtree the footprint glob does not cover', 'run', { prompt: 'x', writes: ['src/a/b/'] }, 'write-outside-footprint', { planOf: async () => ({ dir: 'p', footprint: ['src/a/*'] }) }],
   ['a run with a unit file', 'run', { unit: 'plans/p/u.json' }, 'bad-args'],
   ['a land of both a branch and paths', 'land', { branch: 'b', paths: ['plans/p/a'], message: 'm' }, 'bad-args'],
   ['a land with an unknown key', 'land', { paths: ['plans/p/a'], message: 'm', extra: 1 }, 'bad-args'],
@@ -589,6 +588,14 @@ test('a literal run write a footprint glob covers as a path is accepted, and one
   const glob = { planOf: async () => ({ dir: 'p', footprint: ['docs/*.md'] }) };
   assert.equal((await ask('run', { prompt: 'x', writes: ['docs/x.md'] }, 't1', glob)).exit, 0);
   assert.equal((await ask('run', { prompt: 'x', writes: ['docs/x.txt'] }, 't2', glob)).line.code, 'write-outside-footprint');
+});
+
+test('a literal run write the footprint glob covers only as a path is forwarded as the covering footprint entry, never as its own subtree', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  const glob = { planOf: async () => ({ dir: 'p', footprint: ['src/a/*'] }) };
+  assert.equal((await ask('run', { prompt: 'x', writes: ['src/a/b'] }, 't1', glob)).exit, 0);
+  const argv = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).argv;
+  assert.equal(argv[argv.indexOf('--writes') + 1], 'src/a/*');
 });
 
 test('a lead paths land whose plan has no footprint is refused write-outside-footprint and never omits the bound', async (t) => {

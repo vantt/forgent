@@ -773,13 +773,15 @@ pub fn interpret_run_result_file(
     expected_run_id: Option<&str>,
 ) -> Result<InterpretedRunResult, ReadError> {
     use std::io::Read;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     std::fs::File::open(file)?
         .take(MAX_RUN_RESULT_BYTES + 1)
-        .read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_RUN_RESULT_BYTES {
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_RUN_RESULT_BYTES {
         return Err(ReadError::TooLarge);
     }
+    let text = String::from_utf8(bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     Ok(interpret_run_result(
         &serde_json::from_str(&text)?,
         expected_run_id,
