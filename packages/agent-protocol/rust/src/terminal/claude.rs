@@ -68,5 +68,21 @@ fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
             };
         }
     }
+    // A long draft scrolls its first lines away behind a "↑ N more" marker and
+    // the prompt glyph goes with them; the text under the marker is the draft.
+    if let Some(index) = lines.iter().rposition(|line| is_more_lines_marker(line)) {
+        let draft_follows = lines[index + 1..]
+            .iter()
+            .take_while(|line| !line.contains("──────"))
+            .any(|line| !line.trim().is_empty());
+        if draft_follows {
+            return ComposerState::NotEmpty;
+        }
+    }
     ComposerState::Unknown
+}
+
+fn is_more_lines_marker(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with("───") && t.contains('↑') && t.contains(" more ")
 }

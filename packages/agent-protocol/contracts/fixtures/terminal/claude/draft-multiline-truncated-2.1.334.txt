@@ -1,0 +1,18 @@
+    cleanup for the supervisor.
+
+  I could not message the supervisor directly: the
+  mailbox only lets me send to the secretary and
+  the supervisor, and that send was refused as an
+  unknown name. The two commits on main are the
+  signal.
+
+✻ Cogitated for 11m 9s · done 12:07 PM
+╭───────────────────────────────────────────────✕─╮
+│ Resize your terminal to at least 110 columns t… │
+╰─────────────────────────────────────────────────╯
+  new task? /clear t… · ✘ Auto-update failed · R…
+─── ↑ 39 more ─────────────────────────────────────
+  Ellipsis capture draft line 14: this is a
+  staged multi-line composer draft for the tier-3
+  vector, do not send it
+  final line 15 of the staged draft

@@ -528,6 +528,23 @@
       }
     },
     {
+      "name": "composer-state-not-empty-multiline-draft-cut-off-by-more-lines-marker-at-2.1.334",
+      "step": "composer-state",
+      "version": "2.1.334",
+      "source": "real frame of an idle head holding an unsent 15-line draft in its composer, staged by the supervisor and captured with fgos session read --lines 40 on 2026-12-03; the composer shows only the last lines under a more-lines marker; version inferred from the head's start time",
+      "script": {
+        "frames": [
+          {
+            "at": 0,
+            "file": "draft-multiline-truncated-2.1.334"
+          }
+        ]
+      },
+      "expect": {
+        "composerState": "not-empty"
+      }
+    },
+    {
       "name": "composer-state-working-frame-at-the-pinned-version-is-unknown",
       "step": "composer-state",
       "version": "2.1.332",
