@@ -1828,7 +1828,10 @@ mod run_loop {
         let mut snapshots = std::collections::BTreeMap::new();
         snapshots.insert(
             "b.txt".to_string(),
-            (true, Some(fgos_execution::handoff::sha256_hex(b"inherited\n"))),
+            (
+                true,
+                Some(fgos_execution::handoff::sha256_hex(b"inherited\n")),
+            ),
         );
         let claim = run_dir.join("outbox/result-1.json");
         let ports = SettlementPorts {
