@@ -142,7 +142,7 @@ test('every registry selector carries its store mode and the store declarations 
       assert.deepEqual(route[key], cmd[field], `${cmd.name}: ${key}`);
     }
   }
-  assert.deepEqual(routes.events.mutates_store, ['sync']);
+  assert.deepEqual(routes.events.mutates_store, ['sync', 'seal']);
   assert.deepEqual(routes.events.event_store_child, ['seal', 'sync --opportunistic=true']);
   assert.deepEqual(routes.dispatch.mutates_store, ['recover --action']);
   assert.equal(routes.decision.mutates_store, true);
