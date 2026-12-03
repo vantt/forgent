@@ -23,7 +23,7 @@ full `--no-fail-fast` run; unrelated to this change, not investigated.
   `mailbox --wake` nudge, no codex `fgos run --provider openai` through `codex-herdr-bwrap` / `codex-cli-bwrap`.
 - Capture (c) herdr `send-text` over a draft: not captured (no throwaway head).
 
-## Concern
-`packages/session-host/rust/src/pane_io.rs:102` (outside scope) still compares the version with `pinned_version()` only,
-so `session type` refuses a 2.1.332 pane now. Mailbox wake accepts both. Using `accepts_version` there fixes it; no
-2.1.332 head is live.
+## Concern (resolved)
+`PaneIo::typed_wake` compared the version with `pinned_version()` only, so both `session type` and mailbox wake (which
+reaches the same `typed_wake`) refused a 2.1.332 pane. It now uses `accepts_version`, and `typed_wake.rs` types into a
+2.1.332 pane. No 2.1.332 head is live.

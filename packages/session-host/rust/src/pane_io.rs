@@ -91,7 +91,7 @@ impl Outbox for NoOutbox {
 
 impl PaneIo<'_> {
     /// The one gate-and-submit call. Types only after two idle, empty, dialog-free observations at
-    /// the pinned CLI version, then sends the raw text, waits the profile's `enter_gap_ms`, sends a
+    /// a CLI version the protocol accepts, then sends the raw text, waits the profile's `enter_gap_ms`, sends a
     /// separate `Enter`, and confirms the CLI took the line. Never the focus-moving prompt door.
     /// The external observation/type race remains.
     pub fn typed_wake(&self, cli: &str, version: Option<&str>, line: &str) -> TypedWake {
@@ -99,7 +99,7 @@ impl PaneIo<'_> {
         let Some(protocol) = adapter_for(cli) else {
             return TypedWake::refused("no-cli-profile");
         };
-        if version != Some(protocol.pinned_version()) {
+        if !version.is_some_and(|v| protocol.accepts_version(v)) {
             return TypedWake::refused("unknown");
         }
         for _ in 0..2 {

@@ -199,6 +199,16 @@ fn an_idle_claude_2_1_334_pane_is_typed_into_and_an_unpinned_version_is_refused(
         pane.wake("claude", Some("2.1.334"), WAKE_LINE),
         TypedWake::Submitted
     );
+    let kept = Fake::new(vec![(PaneState::Live, "idle", frame)]).after((
+        PaneState::Live,
+        "working",
+        "thinking",
+    ));
+    assert_eq!(
+        kept.wake("claude", Some("2.1.332"), WAKE_LINE),
+        TypedWake::Submitted,
+        "the kept 2.1.332 version is typed into too"
+    );
     let refused = Fake::new(vec![(PaneState::Live, "idle", frame)]);
     assert_eq!(
         refused.wake("claude", Some("2.1.333"), WAKE_LINE).cause(),
