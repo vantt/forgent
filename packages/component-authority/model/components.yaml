@@ -770,12 +770,6 @@
   orchestration-ring: none
   paths:
     - src/session-rotation/
-  exceptions:
-    - path: src/session-rotation/rotate.mjs
-      hexagon: use-case
-      stack: T5-execution
-      orchestration-ring: launcher
-      reason: "replaces a long-lived head session by a fresh one in two steps, a use case; it brokers the replacement run and restarts the head through head-start, which is a launcher, so it stands at launcher; the same component also holds the rotation steps that only read placements, which is a different role"
   owns:
     - session rotation mechanics
     - session handoff contract

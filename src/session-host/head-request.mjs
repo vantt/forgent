@@ -9,6 +9,7 @@
 // and the payload entry the supervisor's route child runs. `startHeadSession` stays the one place a head is started
 // and `requestRotation` the one entry that asks for a rotation; the socket is only a way to reach them.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -17,16 +18,17 @@ import { CONFINED_MARKER_ENV, readConfig } from '../config/facade.mjs';
 import { HEAD_REQUEST_SOCKET_ENV } from './head-grants.mjs';
 import { headPersonas } from './head-grants.mjs';
 import { HEAD_ANSWERED_VERB, HEAD_LAND_VERB, HEAD_METRICS_RECORD_VERB, HEAD_QUESTIONS_ACK_VERB, HEAD_QUESTIONS_ANSWER_VERB, HEAD_QUESTIONS_ASK_VERB, HEAD_QUESTIONS_CANCEL_VERB, HEAD_REQUEST_RESULT_VERB, HEAD_RESTORE_VERB, HEAD_ROTATE_VERB, HEAD_RUN_VERB, HEAD_START_VERB, HEAD_STOP_VERB, HEAD_SUPERVISOR_DONE_VERB, HEAD_WORKTREE_CREATE_VERB, HEAD_FGOS_VERB, MAX_REQUEST_BYTES, PROTOCOL, requestHead, requestHeadRotate, requestHeadStart } from './head-request-client.mjs';
-import { assertHeadArgs, headRoleOf, startHeadSession } from './head-start.mjs';
+import { assertHeadArgs, checkRequest, headRoleOf, lineageDirOf, resolveOrphan, startHeadSession } from './head-start.mjs';
 import { HeadPlanError, discussionBranchOf, discussionOfHead, isPlanHeadName, planOfHead } from './head-plan.mjs';
 import { listHeads } from './head-list.mjs';
 import { stopHeadSession } from './head-stop.mjs';
-import { spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
+import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
 import { judge, observe, selfRecord } from '../native/process-identity.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 import { assignmentDir, readStoredUnitSummary, unitRunFacts } from '../native/execution-door.mjs';
 import { installOnce, nativeDoor, replaceDurably } from '../native/door.mjs';
-import { markSuccessorAnswered, requestRotation, rotationHolds } from '../session-rotation/rotate.mjs';
+import { MAX_TEXT, NO_ROTATION_REASON, ROTATION_ID_PATTERN, fail, incident, readJson, recordStopTrace, rotationHolds, writeJson } from '../session-rotation/rotate.mjs';
+import { redactText } from '../session-rotation/handoff-store.mjs';
 
 export const HEAD_SUPERVISOR_WIDEN_VERB = 'supervisor widen';
 
@@ -823,4 +825,87 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(file
       }
     }
   }
+}
+
+// ---- rotation: the request half ---------------------------------------------------------------------------------
+
+/**
+ * Records the first answer of the successor, the one fact the executor waits for. Called through the request socket
+ * (`session answered`) with the successor's own `key` (its attempt's unit run id, from the envelope, never from the
+ * sandbox). Refused `no-rotation-pending` when this lineage has no rotation waiting for that key (the executor removes
+ * `rotation.json` before it gives up, so a late answer is refused), and `answer-mismatch` when `rotationId` is not
+ * exactly the pending rotation's id; the role does not move in either case. This is the one place the answer is
+ * checked. `{ sessionId, rotationId, message }` are the successor's Identity session id, the id it read from its
+ * handoff (`rotationIdLine`) and its last assistant message, kept as evidence.
+ */
+export function markSuccessorAnswered({ projectRoot, persona, name, key, sessionId, rotationId, message }, ports = {}) {
+  const { now = () => new Date() } = ports;
+  try { assertHeadArgs({ persona, name, projectRoot }); } catch (err) { fail(err.code ?? 'bad-args', err.message); }
+  if (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 200) fail('bad-args', 'sessionId must be a non-empty string');
+  if (typeof rotationId !== 'string' || !ROTATION_ID_PATTERN.test(rotationId)) fail('bad-args', 'rotationId must be the 16 hex characters of the handoff\'s rotation id line');
+  if (typeof message !== 'string' || message.trim() === '' || message.length > MAX_TEXT) fail('bad-args', `message must be a non-empty string of at most ${MAX_TEXT} characters`);
+  const dir = lineageDirOf(projectRoot, persona, name);
+  if (resolveOrphan({ projectRoot, persona, name }, ports) === false) fail('rotation-in-progress', 'the orphan rotation is being resolved');
+  const pending = readJson(path.join(dir, 'rotation.json'));
+  if (!pending || pending.successorKey !== key) fail('no-rotation-pending', `${headRoleOf(persona, name)} has no rotation waiting for ${key}`);
+  if (rotationId !== pending.id) fail('answer-mismatch', 'rotationId is not the id of the pending rotation');
+  const record = { gen: pending.gen, key, sessionId, message: redactText(message), answeredAt: now().toISOString() };
+  writeJson(dir, 'answered.json', record);
+  return { accepted: true, gen: pending.gen };
+}
+
+/**
+ * The one entry that asks for a rotation, for every caller (the request socket's `session rotate`, `fgos session rotate`, a
+ * hook outside the sandbox): checks the request, writes it under the lineage folder and starts `rotateHeadSession`
+ * as a detached process through the one detach door, then returns at once; a Stop hook never waits for a rotation.
+ * Returns `{ started: true, pid }`, or `{ started: false, reason }` for `rotation-in-progress` or `spawn-failed`.
+ */
+export function requestRotation(request, ports = {}) {
+  let checked;
+  let dir;
+  let outcome;
+  try {
+    checked = checkRequest(request);
+    dir = lineageDirOf(checked.projectRoot, checked.persona, checked.name);
+    outcome = startRotation(checked, dir, ports);
+  } catch (err) {
+    if (request?.measure !== undefined) {
+      try {
+        // A malformed measure still belongs to a Stop, but an invalid lineage must never become a write path.
+        assertHeadArgs(request);
+        dir ??= lineageDirOf(request.projectRoot, request.persona, request.name);
+        incident(dir, { event: 'stop-failed', code: err.code ?? 'internal', detail: String(err.message ?? err).slice(0, 300) });
+      } catch { /* recording a failed Stop is best effort, like every incident */ }
+    }
+    throw err;
+  }
+  if (checked.measure) {
+    const { fraction, source, stale, decision } = checked.measure;
+    recordStopTrace(dir, { fraction, source, stale, decision, reason: checked.reason, outcome: outcome.started ? 'started' : outcome.reason });
+  }
+  return outcome;
+}
+
+function startRotation(checked, dir, ports) {
+  if (checked.reason === NO_ROTATION_REASON) return { started: false, reason: 'below-threshold' };
+  if ((ports.holds ?? rotationHolds)(checked)) return { started: false, reason: 'rotation-in-progress' };
+  const file = path.join(dir, `request-${crypto.randomBytes(6).toString('hex')}.json`);
+  writeJson(dir, path.basename(file), { ...checked, requestedAt: new Date().toISOString() });
+  // The executor, and with it the successor it starts, runs from the active release, never the payload this process sits in.
+  let release;
+  try { release = (ports.activeRelease ?? activeReleaseEntry)(checked.projectRoot); } catch (err) {
+    fs.rmSync(file, { force: true });
+    incident(dir, { event: 'rotation-not-started', code: err.code ?? 'activation-unreadable', detail: String(err.message ?? err).slice(0, 300) });
+    return { started: false, reason: err.code ?? 'activation-unreadable' };
+  }
+  const rotatePath = path.join(release.payloadRoot, 'src', 'session-host', 'head-start.mjs');
+  const spawned = (ports.spawn ?? spawnDetachedCli)({
+    executable: process.execPath, args: [rotatePath, '--request', file], cwd: checked.projectRoot, env: envForRelease(ports.env ?? process.env, release), logPath: path.join(dir, 'rotation.log'),
+  });
+  if (spawned.pid === null) {
+    fs.rmSync(file, { force: true });
+    incident(dir, { event: 'rotation-not-started', code: 'spawn-failed', detail: spawned.error ?? null });
+    return { started: false, reason: 'spawn-failed' };
+  }
+  return { started: true, pid: spawned.pid };
 }
