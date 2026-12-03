@@ -390,7 +390,8 @@ impl GitDriver {
         let Some(repo) = Self::topology_at(path)? else {
             return Ok(None);
         };
-        let is_id = |s: &str| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let is_id =
+            |s: &str| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
         let head = fs::read_to_string(repo.git_dir().join("HEAD")).map_err(io)?;
         let head = head.trim();
         let Some(target) = head.strip_prefix("ref: ") else {

@@ -463,7 +463,10 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&child.stdout)
         );
-        assert!(!absent.exists(), "reading the commit created the state root");
+        assert!(
+            !absent.exists(),
+            "reading the commit created the state root"
+        );
         // A release install is no checkout: no commit, and nothing printed.
         let bare = crate::test_scratch::scratch("version-no-git");
         std::fs::write(bare.join("package.json"), "{\"version\":\"9.9.9\"}").unwrap();

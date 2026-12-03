@@ -29,7 +29,10 @@ fn a_path_outside_any_repository_answers_without_spawning_git() {
     let fake = bin.join("git");
     fs::write(
         &fake,
-        format!("#!/bin/sh\necho spawned >> '{}'\nexit 1\n", marker.display()),
+        format!(
+            "#!/bin/sh\necho spawned >> '{}'\nexit 1\n",
+            marker.display()
+        ),
     )
     .unwrap();
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
@@ -79,5 +82,8 @@ fn a_path_outside_any_repository_probe_child() {
     fs::create_dir_all(repo.join(".git")).unwrap();
     fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let _ = driver.resolve_repo(&repo, &repo);
-    assert!(marker.exists(), "a repository path never reached the floor probe");
+    assert!(
+        marker.exists(),
+        "a repository path never reached the floor probe"
+    );
 }

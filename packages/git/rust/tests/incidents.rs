@@ -900,7 +900,9 @@ fn reading_the_status_never_creates_a_state_root_that_is_gone() {
     let status = serde_json::to_value(read_git_status(&gone, &f.main)).unwrap();
     assert!(!gone.exists(), "a read must not create the state root");
     // A real repository with the root gone is reported as such, never as "not a repository".
-    assert!(status.get("repository").is_some_and(|r| r.get("notARepository").is_none()));
+    assert!(status
+        .get("repository")
+        .is_some_and(|r| r.get("notARepository").is_none()));
     assert!(
         status["repository"]["error"]
             .as_str()
