@@ -19,6 +19,8 @@ source:
   - p-l46j4fsbcd
   - p-gu5u2zrj35
   - p-uojivokdqy
+  - p-ldgg5up76w
+  - p-o6iyixwaeo
 created: 2026-12-03
 footprint:
   - plans/261203-1159-tier-4-run-supervisor-launch-gate-mailbox/**
@@ -98,6 +100,8 @@ footprint:
   - plans/backlog/p-l46j4fsbcd-*.md
   - plans/backlog/p-gu5u2zrj35-*.md
   - plans/backlog/p-uojivokdqy-*.md
+  - plans/backlog/p-ldgg5up76w-*.md
+  - plans/backlog/p-o6iyixwaeo-*.md
 ---
 
 # Tier 4 closes: locked trust edits, honest gate limits, settled tickets, Identity head facts, one layout door, no Node twins
@@ -107,7 +111,7 @@ with tier 2 (`261203-0800`) nearly done and tier 3 (`261203-0930`) running. Tier
 `T4-agent-runtime`: `run-supervisor`, `launch-gate` and `agent-mailbox` (`components.yaml`, `layers.yaml:54-55`).
 
 **Scope.** Every open backlog row whose code change sits in those components, crossed with `scan-tier-4.md` and
-re-checked on main at `cc491b3018` (2026-12-03). Eleven of the scan's rows are done or dropped since. Option A of the
+re-checked on main at `cc491b3018` (2026-12-03). Eleven of the scan's rows are done or dropped since. Two rows filed on 2026-12-03 join at the supervisor's request (option A): p-ldgg5up76w (same cause as p-3jtwwzchjl, seen with deepseek behind pi) and p-o6iyixwaeo (area packaging-distribution, but the orphan comes from the run-supervisor release ticket runner in `head_request.rs`). Option A of the
 standing order (`plans/standing-orders.md`, 2026-12-02 17:45) assigns no row to tier 4: its two rows are git
 (`p-rx55njw5fq`, in tier 2) and supervision (`p-x27xexadzk`). Scan defects: D1 and D6 are fixed in the model
 (`a6b3605d22`, `1e7860f76e`) but the mailbox spec still says "planned" (`agent-mailbox/spec.md:10,171`); D4 is half
@@ -122,6 +126,8 @@ Left out on purpose, each with its reason:
 | p-whvn2fgyep (mailbox latency and loss) | the fix site is unknown until measured; the measurement belongs with `261117-0831`'s re-measure |
 | p-6rkfzc5n6i, p-irt4weqipe | live reruns when every head is idle: operations, not code, the supervisor's |
 | p-1837c4c7 | execution-core (T5) |
+| p-aotskcx4ys (quota quarantine ignores the reset time) | added 2026-12-03; area runner, but the quarantine lives in `packages/execution/engine/src/accounts/` (execution-core, T5) and `src/runner/dispatch/provider-capacity.mjs` (runner, T8). Tier 5 takes it |
+| p-qo6dsjzbfu, p-a5m3ezs4v4 (supervision) | added 2026-12-03; supervision is `T8-delivery` in the model (`src/portfolio/`, `packages/supervision/`; fix sites `apps/fgos/src/wiring/supervision.rs` and the widen door), so tier 8 under option A. p-qo6dsjzbfu is worked around by Hold lines meanwhile |
 | stale mailbox draft plans (`261023-0013`, `261024-2124`, `261030-0323`, `261109-1147`, `261027-1205`, `261023-0049`, `261023-1411`) and their branches | step-0 cleanup, the supervisor's (`cleanup-list.md`) |
 
 ## Outcome
@@ -129,15 +135,17 @@ Left out on purpose, each with its reason:
 1. **Trust edits take their lock.** Codex and agy trust seeds and removals take the `agent-trust-store` lock and
    refuse `store-busy` the way `seed_trust` does (p-dlnzf4fqru).
 2. **The gate's limits measure what they say.** The hard ceiling counts only the lane wait a run really spent; the
-   output limit counts the run's real output, not pi's streamed `thinking_delta` events (p-sksopwqyto,
-   p-3jtwwzchjl).
+   output limit counts the run's real output, not the `thinking_delta` events pi streams for a reasoning executor
+   (gpt, deepseek and any other behind pi), so a failover onto a reasoning executor no longer closes a unit with no
+   edits (p-sksopwqyto, p-3jtwwzchjl, p-ldgg5up76w).
 3. **An ack watch names its recipient.** `AckWatch` and `Notice` carry an optional `to_label` that old records read
    without (p-gao5iqcu7j).
 4. **The mailbox takes head facts from Identity.** The Claude session file is read once, by Identity, with its
    `version`; the own-suffix rule has one home (p-5igcekysul).
 5. **A dead runner's ticket settles when read.** `request result` judges a `running` ticket of any verb and writes
-   `failed`/`runner-gone` when its runner is dead; the flaky head-request test's cause is proven and fixed, not
-   retried (p-2pbdhviq6w, p-l46j4fsbcd).
+   `failed`/`runner-gone` when its runner is dead; settling a release ticket stops its check children and removes
+   its release-check worktree, so no orphan suite holds the machine test queue; the flaky head-request test's cause
+   is proven and fixed, not retried (p-2pbdhviq6w, p-o6iyixwaeo, p-l46j4fsbcd).
 6. **pi and omp heads report a version.** The mailbox's version source covers pi and omp and their typed nudges
    (p-gu5u2zrj35).
 7. **One assignment-layout door at T4.** The run-directory listing moves from `fgos-execution` (T5) into
@@ -164,7 +172,9 @@ Left out on purpose, each with its reason:
    finds at most one own-suffix rule and no second session-file parser; `version.rs` reads the version from
    Identity's session record; `cargo test -p fgos-mailbox -p fgos-identity -p fgos` passes.
 5. [core] A `tests/head_request.rs` test writes a non-release `running` ticket with a dead pid and `request result`
-   returns and stores `failed`/`runner-gone`; the flaky test's cause is written in the phase report with its proof
+   returns and stores `failed`/`runner-gone`; a test kills a release ticket's runner while its check child runs and
+   shows that settling leaves no live check process, no test-queue hold and no release-check worktree; the flaky
+   test's cause is written in the phase report with its proof
    and the test passes 20 runs in a row under `cargo test` with the workspace's default parallelism; no retry is
    added.
 6. [core] `version.rs` returns a version for a pi and an omp head from their recorded process facts; `adapters.v1.json`
@@ -204,6 +214,7 @@ Left out on purpose, each with its reason:
 | `to_label` on ack watch | agent-mailbox | survivor: `AckWatch`/`Notice`, serde-default |
 | Claude session version | identity | survivor: `cli_dirs.rs` `ClaudeSession` gains `version`; retired: `read_session_file` and `claude_session_version` in the mailbox, one of the two own-suffix rules |
 | Ticket settle on read | run-supervisor | survivor: `ticket_runner_verdict` and `write_ticket`; retired: Node `viewOf` computing a state it never stores |
+| Stop a settled release ticket's children | run-supervisor | survivor: the process door's group stop (`fgos-process`) and `reap_release_checkouts`' worktree removal; no second killer |
 | Assignment-layout door | run-supervisor | survivor: `assignment_layout.rs` (moved from `fgos-execution`); retired: `adopt_scan.rs` and run-result hand walks |
 | Cancel and runtime-dir from Node | run-supervisor | survivor: `controller/cancel.rs`, `controller/runtime_dir.rs` through the native door; retired: the two Node twins |
 
@@ -220,7 +231,7 @@ Left out on purpose, each with its reason:
 | 7 | [One assignment-layout door at T4](phase-07-one-assignment-layout-door.md) | - | packages/run-supervisor/rust/src/assignment_layout.rs, packages/run-supervisor/rust/src/lib.rs, packages/run-supervisor/rust/src/controller/adopt_scan.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, packages/execution/rust/src/lib.rs, packages/execution/rust/src/assignment_layout.rs, packages/execution/engine/src/assignment/mod.rs, packages/execution/engine/tests/assignment.rs, apps/fgos/src/wiring/run_dirs.rs, apps/fgos/src/wiring/dispatch_subs/observe.rs, packages/execution/node-addon/src/execution.rs, packages/run-result/rust/Cargo.toml, packages/run-result/rust/src/lib.rs, packages/run-result/rust/tests/layout_fixture.rs, packages/component-authority/model/doors/list-run-directories.yaml, Cargo.lock | 2 | draft |
 | 8 | [The run-supervisor Node twins retire](phase-08-node-twins-retire.md) | 7 | src/run-supervisor/cancel-registry.mjs, src/run-supervisor/runtime-dir.mjs, src/session-host/head-start.mjs, src/session-host/head-stop.mjs, src/runner/dispatch/confinement/drivers/bwrap.mjs, src/runner/dispatch/confinement/resources.mjs, src/native/execution-door.mjs, packages/execution/node-addon/src/execution.rs, test/run-supervisor/cancel-registry.test.mjs, test/run-supervisor/runtime-dir.test.mjs, test/suite-baseline.json, test/node-files-baseline.txt, test/golden-recorders/run-supervisor-controller.recorder.mjs, packages/run-supervisor/contracts/controller/runtime-dir.v1.json, packages/component-authority/model/doors/process-facts-proc.yaml | 3 | draft |
 | 9 | [Tier-4 model rows and specs](phase-09-model-rows-and-specs.md) | 1, 2, 3, 4, 5, 6, 7, 8 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, docs/platform/run-supervisor/spec.md, docs/platform/agent-mailbox/spec.md | 4 | draft |
-| 10 | [Integrate, gate, close the rows](phase-10-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261203-1159-tier-4-run-supervisor-launch-gate-mailbox/reports/**, plans/backlog/p-dlnzf4fqru-*.md, plans/backlog/p-sksopwqyto-*.md, plans/backlog/p-3jtwwzchjl-*.md, plans/backlog/p-gao5iqcu7j-*.md, plans/backlog/p-5igcekysul-*.md, plans/backlog/p-2pbdhviq6w-*.md, plans/backlog/p-l46j4fsbcd-*.md, plans/backlog/p-gu5u2zrj35-*.md, plans/backlog/p-uojivokdqy-*.md | 5 | draft |
+| 10 | [Integrate, gate, close the rows](phase-10-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9 | plans/261203-1159-tier-4-run-supervisor-launch-gate-mailbox/reports/**, plans/backlog/p-dlnzf4fqru-*.md, plans/backlog/p-sksopwqyto-*.md, plans/backlog/p-3jtwwzchjl-*.md, plans/backlog/p-gao5iqcu7j-*.md, plans/backlog/p-5igcekysul-*.md, plans/backlog/p-2pbdhviq6w-*.md, plans/backlog/p-l46j4fsbcd-*.md, plans/backlog/p-gu5u2zrj35-*.md, plans/backlog/p-uojivokdqy-*.md, plans/backlog/p-ldgg5up76w-*.md, plans/backlog/p-o6iyixwaeo-*.md | 5 | draft |
 
 Wave 1 phases (1-4) share no file and may run at once. Phase 6 follows phase 4 (`version.rs`, `verbs.rs`). Phase 8
 follows phase 7 (both edit the addon's `execution.rs`). Phase 9 rewrites the specs once the code is final.

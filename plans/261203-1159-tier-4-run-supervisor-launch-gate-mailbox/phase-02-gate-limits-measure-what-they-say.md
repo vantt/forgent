@@ -1,7 +1,7 @@
 # Phase 2: The gate's limits measure what they say
 
-Capability: `code:implement`. Wave 1, no dependencies. Rows: `p-sksopwqyto`, `p-3jtwwzchjl` (one phase: both change
-how `supervise.rs` measures a run).
+Capability: `code:implement`. Wave 1, no dependencies. Rows: `p-sksopwqyto`, `p-3jtwwzchjl`, `p-ldgg5up76w` (one
+phase: all change how `supervise.rs` measures a run; the last two are one cause seen on two executors).
 
 ## Inputs
 
@@ -16,6 +16,9 @@ how `supervise.rs` measures a run).
 - Evidence of the cause: the run record under `.fgos/assignments/unit-run-1795626405322-6e734fef/`
   (`producer/1-fb2/runs/01/gate-exit.json` `stoppedBy: output-limit`; `stdout.log` 10,486,557 bytes, 21,869
   `thinking_delta` lines, 5.66 MB). Ignored by git; read it, never copy it.
+- Second sighting (p-ldgg5up76w): `.fgos/assignments/unit-run-1796245732838-cfe6b1f6/producer/1/runs/01/stdout.log`,
+  deepseek behind pi, 26,639 `thinking_delta` lines filled the 10 MiB cap in about 12 minutes with no edits. Same
+  pi stream, so one fix closes both rows. Ignored by git; read it, never copy it.
 - pi's event shape: `docs/history/pi-executor-runtime-capacity/evidence/round4-d4-attempt-gpt55-stdout.jsonl`.
 - Tests: `tests/lanes.rs`, `tests/controller_launch.rs`, `tests/gate_ceiling.rs`, `tests/supervise_lifecycle.rs`.
 
@@ -33,7 +36,7 @@ its report.
 1. Hard ceiling: when the lane hands back unused wait, the hard ceiling drops by the same amount as the soft one (or
    is sealed from the wait actually spent). One test: a run that waited less than its budget gets a ceiling that adds
    only the wait spent; one that waited the full budget is unchanged.
-2. Output limit: confirm the cause from the run record above and write it in the report. Measure the run's real
+2. Output limit: confirm the cause from both run records above and write it in the report. Measure the run's real
    output (the capture tail the adapter already judges, or the capture bytes less pi's streamed delta lines), never
    the raw sum of stream events. Keep the byte limit and its default.
 3. Write a small pi stream fixture under `tests/fixtures/` shaped like the round-4 evidence (synthetic text, no run

@@ -4,7 +4,7 @@ Capability: `code:test`. Wave 5, after phases 1-9.
 
 ## Inputs
 
-- The phase branches and their reports; `plan.md` criteria 1-11; the 9 source rows under `plans/backlog/`.
+- The phase branches and their reports; `plan.md` criteria 1-11; the 11 source rows under `plans/backlog/`.
 
 ## Files it may write
 
