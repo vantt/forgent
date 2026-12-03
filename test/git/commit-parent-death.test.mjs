@@ -48,7 +48,7 @@ for (const mode of ['commit', 'sync']) for (const rejected of [false,true]) {
         port.commit({operationId:'death',baseline,request:${JSON.stringify(request)}},[h]);
       } else createGitSync(config,loader).start({operationId:'death',target:${JSON.stringify(target)},message:'crash sync'},[h]);
       h.release();
-    `], { stdio: ['ignore', 'ignore', 'pipe'] });
+    `], { cwd: temp, env: cleanEnv, stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';worker.stderr.on('data', bytes => { stderr += bytes; });
     const exited = once(worker, 'exit');
     let holder;

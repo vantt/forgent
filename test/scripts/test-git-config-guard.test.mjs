@@ -185,6 +185,14 @@ test('a git call aimed at the protected repository is refused whatever way it se
     ['config -f into the real config', ['config', '-f', path.join(repo.common, 'config'), 'core.bare', 'true'], other, {}],
     ['config --file=<relative> from inside the real repository', ['config', '--file=.git/config', 'core.bare', 'true'], repo.root, {}],
     ['options with a missing value cannot be resolved', ['-C'], other, {}],
+    // `worktree add` selects its repository by its working directory, never by GIT_DIR or --git-dir.
+    ['worktree add from inside the real repository', ['worktree', 'add', 'x'], repo.root, {}],
+    ['worktree add from inside the real repository, kept alive by -C', ['-C', repo.root, 'worktree', 'add', 'x'], other, {}],
+    ['worktree add from inside a linked worktree of the real repository', ['worktree', 'add', 'x'], repo.linked, {}],
+    ['worktree add from a subdirectory of the real repository', ['worktree', 'add', 'x'], repo.loose, {}],
+    // --exec-path/--super-prefix/--config-env are `=value` options: the next word is the subcommand, not their value.
+    ['--exec-path does not swallow the subcommand', ['--exec-path', 'worktree', 'add', 'x'], repo.root, {}],
+    ['--exec-path=<dir> worktree add from the real repository', [`--exec-path=${path.dirname(process.execPath)}`, 'worktree', 'add', 'x'], repo.root, {}],
   ];
   for (const [name, args, cwd, childEnv] of refused) assert.throws(() => guard(args, cwd, childEnv), /refusing/, name);
   if (process.getuid?.() !== 0) {
@@ -203,6 +211,10 @@ test('a git call aimed at the protected repository is refused whatever way it se
     ['a read with the real GIT_DIR', ['status'], other, { GIT_DIR: repo.common }],
     ['a config read with the real GIT_DIR', ['config', '--get', 'core.bare'], other, { GIT_DIR: repo.common }],
     ['worktree list with the real GIT_DIR', ['worktree', 'list'], other, { GIT_DIR: repo.common }],
+    // A bare `git --exec-path` prints the path; it takes no separate value, so it never hides the read.
+    ['a bare --exec-path', ['--exec-path'], other, {}],
+    ['a bare --exec-path with a real GIT_DIR', ['--exec-path'], other, { GIT_DIR: repo.common }],
+    ['--exec-path=<dir> with a read', [`--exec-path=${path.dirname(process.execPath)}`, 'status'], other, {}],
   ];
   for (const [name, args, cwd, childEnv] of allowed) assert.doesNotThrow(() => guard(args, cwd, childEnv), name);
 });
