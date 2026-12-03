@@ -163,12 +163,17 @@ pub fn evaluations_of(results: &[Value]) -> Vec<Value> {
             } else {
                 return None;
             };
-            Some(json!({
+            let mut entry = json!({
                 "kind": kind,
                 "seat": seat_key_of(result).cloned().unwrap_or(Value::Null),
                 "round": get(result, "round").cloned().unwrap_or(json!(1)),
                 "passed": result.get("outcome") == Some(&json!("pass")),
-            }))
+            });
+            // A verify round that recorded the digest of the tree it tested carries it; older results do not.
+            if let Some(digest) = result.get("testedDigest").filter(|d| d.is_string()) {
+                entry["testedDigest"] = digest.clone();
+            }
+            Some(entry)
         })
         .collect()
 }

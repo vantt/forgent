@@ -27,7 +27,12 @@ pub fn has_verify_command(unit: &Value, cfg: &Value) -> bool {
 pub fn verify_seat_result(answer: Option<&Value>, round: u64) -> Value {
     let field = |key: &str| answer.and_then(|a| a.get(key));
     if field("pass").is_some_and(truthy) {
-        return json!({ "seat": VERIFY_SEAT, "round": round, "outcome": "pass", "findings": [] });
+        let mut out =
+            json!({ "seat": VERIFY_SEAT, "round": round, "outcome": "pass", "findings": [] });
+        if let Some(digest) = field("testedDigest").filter(|v| truthy(v)) {
+            out["testedDigest"] = digest.clone();
+        }
+        return out;
     }
     if let Some(reason) = field("infrastructure").filter(|v| truthy(v)) {
         let mut out = json!({

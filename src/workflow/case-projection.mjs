@@ -11,7 +11,8 @@
 import { executionVocabulary } from '../native/execution-door.mjs';
 import { normalizeGuide } from './guide-schema.mjs';
 import { projectWorkflowState, readWorkflowEvents } from './store.mjs';
-import { playbookSubjectDigests } from './ref-digests.mjs';
+import { digestSubject, playbookSubjectDigests } from './ref-digests.mjs';
+import fs from 'node:fs';
 
 /** Who may name a receipt. Worker prose and a self-reported `verifiedSha` are never one. */
 export const RECEIPT_EVALUATORS = Object.freeze(['harness-verify', 'reviewer-verdict', 'gate-answer']);
@@ -135,7 +136,7 @@ const CASE_FOLD = {
       const delivery = isDeliveryMilestone(ctx.guide, item.milestone);
       const accepted = (p.outcome === 'pass' && (!delivery || (p.receipts ?? []).some((r) => isValidReceipt(r, item.milestone, item.subjectDigest))))
         || (p.outcome === 'findings' && !delivery);
-      if (accepted) achieve(ctx, item.milestone, item.subjectDigest, { receipts: p.receipts ?? [], outcome: p.outcome });
+      if (accepted) achieve(ctx, item.milestone, item.subjectDigest, { receipts: p.receipts ?? [], outcome: p.outcome, reservationId: p.reservationId });
       else ctx.refusedAchievements.push({ milestone: item.milestone, reservationId: p.reservationId, reason: delivery && p.outcome === 'pass' ? 'receipt-missing' : `outcome-${p.outcome}` });
     }
   },
@@ -302,6 +303,28 @@ export function receiptsFromEvaluations({ unitRunId, evaluations = [], milestone
 }
 
 /**
+ * The digest each delivery milestone's subject has now: the tree under the paths its achieving settle's
+ * reservation could write, in the worktree it wrote in, read by the one subject rule (`digestSubject`) that
+ * verify's tested digest follows. A milestone whose subject cannot be named (a pattern in the middle of a path)
+ * or whose worktree is gone has no current digest, so it is never called stale from a guess.
+ */
+function deliverySubjectDigests({ events, milestones, guide, mainRoot }) {
+  const reservations = new Map();
+  for (const event of events) if (event.type === 'reservation') reservations.set(event.payload.reservationId, event.payload);
+  const current = {};
+  for (const [milestone, entry] of Object.entries(milestones)) {
+    // The subject comes from the settle the fold accepted for the milestone; a refused settle names none.
+    if (!isDeliveryMilestone(guide, milestone) || !entry.reservationId) continue;
+    const reservation = reservations.get(entry.reservationId);
+    // A write scope is a path or `<path>/**`; a pattern in the middle of a path names no single subject.
+    const paths = (reservation?.writes ?? []).map((w) => w.replace(/\/\*\*?$/, ''));
+    const root = reservation?.worktree ?? mainRoot;
+    if (paths.length > 0 && !paths.some((w) => /[*?[\]{}]/.test(w)) && fs.existsSync(root)) current[milestone] = digestSubject({ tree: paths }, root);
+  }
+  return current;
+}
+
+/**
  * The case as a reader sees it: the ledger, its fold, and the projection with the digests a playbook's
  * subjects have now. A reader that does not hold `advance` asks for `retryTail`, because it can meet an
  * append in flight; a reader that holds it never can.
@@ -314,6 +337,11 @@ export function readCaseProjection(mainRoot, caseId, { retryTail = false } = {})
   const events = readWorkflowEvents({ repoRoot: mainRoot, workflowRunId: caseId, retryTail });
   const state = projectWorkflowState(events);
   const guide = guideOfEvents(events);
-  const currentDigests = playbookSubjectDigests({ state, workflow: state.workflow, guide, mainRoot });
+  // The fold the projection itself runs says which settle each delivery milestone was accepted from.
+  const accepted = projectCase(events, { state, guide }).milestones;
+  const currentDigests = {
+    ...playbookSubjectDigests({ state, workflow: state.workflow, guide, mainRoot }),
+    ...deliverySubjectDigests({ events, milestones: accepted, guide, mainRoot }),
+  };
   return { events, state, projection: projectCase(events, { currentDigests, state, guide }) };
 }

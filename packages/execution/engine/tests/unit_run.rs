@@ -147,6 +147,40 @@ fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
 }
 
 #[test]
+fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject() {
+    use fgos_execution_engine::unit_run::verify::tested_tree_digest;
+    let root = std::env::temp_dir().join(format!("fgos-tested-digest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src/a/sub")).unwrap();
+    std::fs::create_dir_all(root.join("src/a/.fgos")).unwrap();
+    std::fs::write(root.join("src/a/x.txt"), "one\n").unwrap();
+    std::fs::write(root.join("src/a/sub/y.txt"), "two\n").unwrap();
+    std::fs::write(root.join("src/a/.fgos/z"), "no").unwrap();
+    let tree = |scope: &[&str]| {
+        tested_tree_digest(
+            &scope.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            &root,
+        )
+    };
+    // Both values were produced by `digestSubject({ tree })` in src/workflow/ref-digests.mjs.
+    assert_eq!(
+        tree(&["src/a/**"]).as_deref(),
+        Some("sha256:5716ba598c2b549dca93a037291b3602b9f35a6517482f1e0c76a86b22f591fd")
+    );
+    assert_eq!(
+        tree(&["src/empty", "src/a/x.txt"]).as_deref(),
+        Some("sha256:b2aec91ac79cc731b4b424c671a2f8552c42bca28203c50efb39753f4516a79e")
+    );
+    assert_eq!(tree(&[]), None, "no scope names no subject");
+    assert_eq!(
+        tree(&["src/*/x.txt"]),
+        None,
+        "a pattern in the middle names no single subject"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_verify_tail_keeps_the_last_twenty_lines() {
     let output: String = (1..=30).map(|i| format!("l{i}\n")).collect();
     let verified = classify(
@@ -2025,6 +2059,23 @@ mod run_loop {
         );
         assert!(record["bindings"]["producer/1"][0]["nativeBaseline"]["head"].is_string());
         assert_eq!(record["settlement"]["verify"]["ran"], json!(true));
+        // The verify result carries the digest of the tree it tested: the declared writes, as they were then.
+        let tested = fgos_execution_engine::unit_run::verify::tested_tree_digest(
+            &["b.txt".to_string()],
+            &repo.tree,
+        )
+        .expect("a plain write scope has a digest");
+        assert_eq!(
+            record["settlement"]["verify"]["testedDigest"],
+            json!(tested)
+        );
+        let verify_evaluation = result["evaluations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["kind"] == "verify")
+            .unwrap_or_else(|| panic!("no verify evaluation: {result:#}"));
+        assert_eq!(verify_evaluation["testedDigest"], json!(tested));
         assert_eq!(record["gitWriter"], "fixture");
         assert_eq!(
             host.port.as_ref().unwrap().settles.lock().unwrap().len(),

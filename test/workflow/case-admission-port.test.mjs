@@ -8,6 +8,8 @@ import path from 'node:path';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 
 import { createCaseAdmissionPort, activityUnitOf } from '../../src/workflow/case-admission-port.mjs';
+import { readCaseProjection } from '../../src/workflow/case-projection.mjs';
+import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
 import { createPendingBinding, readBinding, listBindingRecords } from '../../src/workflow/case-bindings.mjs';
@@ -316,4 +318,55 @@ test('activityUnitOf: corrupt ledger propagates rather than returning null', () 
     () => activityUnitOf({ mainRoot: run.repoRoot, caseId: run.caseId, activity: 'plan' }),
     { code: 'workflow-ledger-corrupt' },
   );
+});
+
+test('a delivery milestone settles on the digest verify tested, not on the tree as it is at settle; an edit between them leaves it stale', () => {
+  const run = planned();
+  const port = createCaseAdmissionPort({ repoRoot: run.repoRoot });
+  const wt = makeFixtureDir('fgos-port-tested-');
+  const admitted = port.admit(proposal(run, { activity: 'build-a', caseRef: { caseId: run.caseId, activity: 'build-a' }, writes: ['src/a'], worktree: wt, readOnly: false }));
+  assert.equal(admitted.admitted, true);
+  fs.mkdirSync(path.join(wt, 'src', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(wt, 'src', 'a', 'x.txt'), 'tested');
+  const tested = digestSubject({ tree: ['src/a'] }, wt);
+  // The tree is edited after verify ran and before the settle.
+  fs.writeFileSync(path.join(wt, 'src', 'a', 'x.txt'), 'edited after verify');
+  const edited = digestSubject({ tree: ['src/a'] }, wt);
+  assert.notEqual(tested, edited);
+  port.settle(admitted.reservationId, { caseId: run.caseId, outcome: 'pass', unitRunId: 'unit-run-1', results: [{ role: 'verify', outcome: 'pass' }], evaluations: [{ kind: 'verify', seat: 'verify', round: 1, passed: true, testedDigest: tested }], seatLaunchesUsed: 1 });
+  const settle = eventsOf(run).find((e) => e.type === 'settle' && e.payload.reservationId === admitted.reservationId).payload;
+  assert.deepEqual(settle.achieved, [{ milestone: 'child-built', subjectDigest: tested }]);
+  assert.deepEqual(settle.receipts.map((r) => [r.kind, r.milestone, r.subjectDigest]), [['verify', 'child-built', tested]]);
+  assert.equal(projectionOf(run).milestones['child-built'].state, 'achieved');
+  assert.equal(readCaseProjection(run.repoRoot, run.caseId).projection.milestones['child-built'].state, 'stale', 'the reader sees the tree edited after verify');
+  fs.writeFileSync(path.join(wt, 'src', 'a', 'x.txt'), 'tested');
+  assert.equal(readCaseProjection(run.repoRoot, run.caseId).projection.milestones['child-built'].state, 'achieved', 'the tree is as tested again');
+});
+
+test('a refused settle with another write scope after the accepted one leaves the delivery milestone achieved', () => {
+  const run = planned();
+  const port = createCaseAdmissionPort({ repoRoot: run.repoRoot });
+  const wt = makeFixtureDir('fgos-port-refused-');
+  const admitted = port.admit(proposal(run, { activity: 'build-a', caseRef: { caseId: run.caseId, activity: 'build-a' }, writes: ['src/a'], worktree: wt, readOnly: false }));
+  fs.mkdirSync(path.join(wt, 'src', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(wt, 'src', 'a', 'x.txt'), 'tested');
+  const tested = digestSubject({ tree: ['src/a'] }, wt);
+  port.settle(admitted.reservationId, { caseId: run.caseId, outcome: 'pass', unitRunId: 'unit-run-1', results: [], evaluations: [{ kind: 'verify', seat: 'verify', round: 1, passed: true, testedDigest: tested }], seatLaunchesUsed: 1 });
+  appendAll(run, [
+    { type: 'reservation', payload: { reservationId: 'r-other', activity: 'build-a', writes: ['src/b'], worktree: wt, counters: { dispatches: 1, mutatingDispatches: 1 }, seatLaunchCeiling: null } },
+    { type: 'settle', payload: { reservationId: 'r-other', outcome: 'findings', receipts: [], achieved: [{ milestone: 'child-built', subjectDigest: 'sha256:other' }], seatLaunchesUsed: 1, activity: 'build-a', blind: false } },
+  ]);
+  const read = readCaseProjection(run.repoRoot, run.caseId);
+  assert.equal(read.projection.refusedAchievements.length, 1, 'the second settle was refused by the fold');
+  assert.equal(read.projection.milestones['child-built'].state, 'achieved');
+});
+
+test('a verify result without a tested digest leaves the delivery milestone unreached', () => {
+  const run = planned();
+  const port = createCaseAdmissionPort({ repoRoot: run.repoRoot });
+  const wt = makeFixtureDir('fgos-port-nodigest-');
+  const admitted = port.admit(proposal(run, { activity: 'build-a', caseRef: { caseId: run.caseId, activity: 'build-a' }, writes: ['src/a'], worktree: wt, readOnly: false }));
+  port.settle(admitted.reservationId, { caseId: run.caseId, outcome: 'pass', unitRunId: 'unit-run-1', results: [], evaluations: [{ kind: 'verify', seat: 'verify', round: 1, passed: true }], seatLaunchesUsed: 1 });
+  const settle = eventsOf(run).find((e) => e.type === 'settle' && e.payload.reservationId === admitted.reservationId).payload;
+  assert.deepEqual(settle.achieved, []);
 });

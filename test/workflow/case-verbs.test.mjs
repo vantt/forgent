@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { startWorkflow, resumeWorkflow, answerWorkflow, statusWorkflow, closeWorkflow, gateWorkflow } from '../../src/workflow/index.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
+import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 import { acquireAdvanceLock, tryAcquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
 import { readBinding } from '../../src/workflow/case-bindings.mjs';
@@ -196,6 +197,9 @@ test('closing a case retires a case that closed more than two weeks ago and leav
   assert.equal(fs.existsSync(ledgerOf(recent.caseId)), true);
 });
 
+/** The digest of the tree a built child leaves: what the case reader compares a delivery milestone with. */
+const builtDigest = (tmp) => digestSubject({ tree: ['src/a'] }, tmp);
+
 // A closed case that planned, built a child with a verify receipt, and closed; the plan and the child are what a successor could take over.
 async function closedPlannedCase(tmp, request = 'Ship the change') {
   const first = await startWorkflow({ workflow: conductorWorkflow(), request, ...opts(tmp) });
@@ -204,7 +208,7 @@ async function closedPlannedCase(tmp, request = 'Ship the change') {
     { type: 'reservation', payload: { reservationId: 'r-plan', activity: 'plan', writes: [], counters: { dispatches: 1, mutatingDispatches: 0 } } },
     settle('r-plan', { milestone: 'plan-ready', subjectDigest: 'sha256:plan', activity: 'plan' }),
     { type: 'reservation', payload: { reservationId: 'r-build', activity: 'build-a', writes: ['src/a'], counters: { dispatches: 1, mutatingDispatches: 1 } } },
-    settle('r-build', { milestone: 'child-built', subjectDigest: 'sha256:child', receipts: [verifyReceipt('child-built', 'sha256:child')], activity: 'build-a' }),
+    settle('r-build', { milestone: 'child-built', subjectDigest: builtDigest(tmp), receipts: [verifyReceipt('child-built', builtDigest(tmp))], activity: 'build-a' }),
   ]);
   closeWorkflow(first.caseId, { repoRoot: tmp });
   return first.caseId;
@@ -266,7 +270,7 @@ async function builtCase(tmp) {
     { type: 'reservation', payload: { reservationId: 'r-plan', activity: 'plan', writes: [], counters: { dispatches: 1, mutatingDispatches: 0 } } },
     settle('r-plan', { milestone: 'plan-ready', subjectDigest: 'sha256:plan', activity: 'plan' }),
     { type: 'reservation', payload: { reservationId: 'r-build', activity: 'build-a', writes: ['src/a'], counters: { dispatches: 1, mutatingDispatches: 1 } } },
-    settle('r-build', { milestone: 'child-built', subjectDigest: 'sha256:child', receipts: [verifyReceipt('child-built', 'sha256:child')], activity: 'build-a' }),
+    settle('r-build', { milestone: 'child-built', subjectDigest: builtDigest(tmp), receipts: [verifyReceipt('child-built', builtDigest(tmp))], activity: 'build-a' }),
   ]);
   return started.caseId;
 }
@@ -300,6 +304,13 @@ test('gate: the runner runs the whole-worktree command and a pass settles the in
   assert.equal(last.gate.command, nodeExit(0));
   assert.match(last.gate.outputDigest, /^sha256:[0-9a-f]{64}$/);
   assert.ok(last.receipts.some((r) => r.evaluator === 'harness-verify' && r.milestone === 'integrated' && r.passed === true));
+  // The engine's Rust digest of the tested tree is the Node rule's digest of the same tree.
+  const receipt = last.receipts.find((r) => r.evaluator === 'harness-verify' && r.milestone === 'integrated');
+  assert.equal(receipt.subjectDigest, digestSubject({ tree: ['README.md'] }, tmp));
+
+  // A written file edited after the gate reads back, through the real reader, as a stale milestone.
+  fs.appendFileSync(path.join(tmp, 'README.md'), '\nedited after the gate\n');
+  assert.equal(statusWorkflow(id, opts(tmp)).case.milestones.integrated.state, 'stale');
 });
 
 test('gate: a failing command leaves the milestone unachieved and records why', async () => {
