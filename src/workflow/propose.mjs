@@ -24,7 +24,7 @@ import { digestText } from './ref-digests.mjs';
 import { loadWorkflow } from './loader.mjs';
 import { dependencyOrder } from './steps.mjs';
 import { workflowCommit } from './unit-handoff.mjs';
-import { classifySlice, defaultSliceTable } from './propose-classify.mjs';
+import { classifySlice, sliceTableFor } from './propose-classify.mjs';
 import { proposeFrame, ProposeFrameError } from './propose-frame.mjs';
 import { validateProposal, createRepoPorts } from './propose-validate.mjs';
 import { resolveGitRoots } from '../git/inspect.mjs';
@@ -139,7 +139,7 @@ function wholeRepoNote(refusal, slices) {
   return undefined;
 }
 
-function classifyAll(slices, { table, ports, refusals }) {
+function classifyAll(slices, { table, ports, refusals, implement }) {
   return slices.map((slice) => {
     if (slice.writes.length === 0) {
       return {
@@ -160,7 +160,7 @@ function classifyAll(slices, { table, ports, refusals }) {
     }
     try {
       const judged = classifySlice({ writes: slice.writes, raise: slice.raise, listFiles: ports.repo.listFiles, table });
-      return { ...slice, ...judged, followUp: slice.followUp ?? judged.followUp, activity: 'implement-item' };
+      return { ...slice, ...judged, followUp: slice.followUp ?? judged.followUp, activity: implement };
     } catch (err) {
       if (!(err instanceof RunnerConfigError)) throw err;
       refusals.push({ code: err.code ?? 'slice-invalid', slice: slice.id, detail: err.message });
@@ -186,10 +186,10 @@ export function readPassRigor(floor) {
 }
 
 /** The read-only passes a case runs besides its slices (a case that inherits skips the lock and validation), as the frame must admit them. */
-function readPassesOf(dispatching, { inherit }) {
+function readPassesOf(dispatching, { inherit, roles }) {
   const floor = dispatching.reduce((lowest, s) => (rank(s.rigor) < rank(lowest) ? s.rigor : lowest), 'critical');
   const rigor = readPassRigor(floor);
-  const passes = inherit ? [] : [{ id: 'judge-ambiguity', pattern: 'solo', rigor }, { id: 'validate-plan', pattern: 'reviewed', rigor }];
+  const passes = inherit ? [] : [{ id: roles.judge, pattern: 'solo', rigor }, { id: roles.validate, pattern: 'reviewed', rigor }];
   // A follow-up review is a dispatch of its own pattern: resolving it here refuses an unknown pattern and counts its launches.
   for (const slice of dispatching) if (slice.followUp) passes.push({ id: `follow-up-${slice.id}`, pattern: slice.followUp.pattern, rigor: slice.rigor });
   return passes;
@@ -197,12 +197,32 @@ function readPassesOf(dispatching, { inherit }) {
 
 // ─── the commands that follow an approval ──────────────────────────────────────
 
+/** The domain a guide belongs to: the first segment of its id (`coding/feature` is domain `coding`). */
+const domainOf = (guideId) => String(guideId).split('/')[0];
+
+/**
+ * The three activities propose launches besides the slices, found in the guide by what each one is, not by name: the
+ * writing activity that runs a pattern and produces a milestone (implement), the read-only reviewed one that produces
+ * a milestone (validate), and the first read-only solo one that produces a milestone from the guide's first milestone
+ * (judge). A role the guide does not declare is `undefined`, and the caller refuses it by name.
+ */
+export function activityRolesOf(guide) {
+  const activities = guide.activities ?? [];
+  const first = guide.milestones?.[0]?.id;
+  const produces = (a) => Array.isArray(a.produces) && a.produces.length > 0;
+  return {
+    judge: activities.find((a) => a.effects === 'none' && a.unit?.pattern === 'solo' && produces(a) && a.entry?.includes(first))?.id,
+    validate: activities.find((a) => a.effects === 'none' && a.unit?.pattern === 'reviewed' && produces(a))?.id,
+    implement: activities.find((a) => a.effects === 'writes' && a.unit?.pattern !== undefined && produces(a))?.id,
+  };
+}
+
 function activityPatternOf(guide, activityId) {
   const activity = guide.activities?.find((a) => a.id === activityId);
   return activity === undefined ? undefined : (activity.unit?.pattern ?? null);
 }
 
-function commandsFor({ proposal, guide, plan, request, worktree, branch, baseCommit, inherit }) {
+function commandsFor({ proposal, guide, roles, plan, request, worktree, branch, baseCommit, inherit }) {
   const commands = [];
   const caseId = CASE_PLACEHOLDER;
   const slices = proposal.slices.filter((s) => s.dispatch);
@@ -216,10 +236,10 @@ function commandsFor({ proposal, guide, plan, request, worktree, branch, baseCom
   const planInput = plan ? ['--input', plan] : [];
   if (!inherit) {
     // Read-only passes run at the frame's floor or standard, whichever is higher, as the frame was sized for.
-    run('judge', 'one machine pass over the request: clear or unclear', `Judge whether the request is clear enough to plan from, for the plan at ${plan ?? 'the request'}; name every decision still open.`, ['--activity', 'judge-ambiguity', '--capability', 'advise', '--rigor', readPassRigor(frame.rigorFloor), '--pattern', 'solo', ...planInput]);
-    run('validate', 'a reviewed read-only pass over the plan against the code as it is', `Validate the plan at ${plan ?? 'the request'} against the code as it stands: say what the slices rest on and what would not hold.`, ['--activity', 'validate-plan', '--capability', 'review', '--rigor', readPassRigor(frame.rigorFloor), '--pattern', 'reviewed', ...planInput]);
+    run('judge', 'one machine pass over the request: clear or unclear', `Judge whether the request is clear enough to plan from, for the plan at ${plan ?? 'the request'}; name every decision still open.`, ['--activity', roles.judge, '--capability', 'advise', '--rigor', readPassRigor(frame.rigorFloor), '--pattern', 'solo', ...planInput]);
+    run('validate', 'a reviewed read-only pass over the plan against the code as it is', `Validate the plan at ${plan ?? 'the request'} against the code as it stands: say what the slices rest on and what would not hold.`, ['--activity', roles.validate, '--capability', 'review', '--rigor', readPassRigor(frame.rigorFloor), '--pattern', 'reviewed', ...planInput]);
   }
-  const implementPattern = activityPatternOf(guide, 'implement-item');
+  const implementPattern = activityPatternOf(guide, roles.implement);
   for (const slice of slices) {
     const inputs = [...new Set([...(plan ? [plan] : []), ...slice.inputs])];
     const inputFlag = inputs.length > 0 ? ['--input', inputs.join(',')] : [];
@@ -229,7 +249,7 @@ function commandsFor({ proposal, guide, plan, request, worktree, branch, baseCom
     } else {
       const swap = implementPattern !== undefined && implementPattern !== slice.pattern;
       run(`slice-${slice.id}`, `writing slice "${slice.id}" (${slice.kind}, ${slice.rigor})`, slice.objective, [
-        '--activity', 'implement-item', '--capability', slice.capability, '--rigor', slice.rigor, '--pattern', slice.pattern,
+        '--activity', roles.implement, '--capability', slice.capability, '--rigor', slice.rigor, '--pattern', slice.pattern,
         ...(swap ? ['--reason', `${slice.kind} slices are ${slice.pattern}: ${slice.kind === 'docs' ? 'a document is written once and read by a reviewer afterwards' : 'the table names this pattern for the kind'}`] : []),
         '--writes', slice.finalWrites.join(','), '--worktree', worktree, '--verify', slice.verify, ...inputFlag,
       ]);
@@ -368,7 +388,7 @@ function finish(proposal) {
  * @param {object} [params.table] test seam: a slice table
  * @returns {object} the proposal; `ok` is false when anything was refused, and then it holds no frame and no commands
  */
-export async function proposeFromSlices({ manifest, plan, guide, runnerConfig, shipped, ports, worktree, branch, table = defaultSliceTable() }) {
+export async function proposeFromSlices({ manifest, plan, guide, runnerConfig, shipped, ports, worktree, branch, table: givenTable }) {
   const proposal = emptyProposal({ plan: plan ?? null, guide: { id: guide.id } });
   const refusals = proposal.refusals;
   for (const [name, value] of [['worktree', worktree], ['branch', branch]]) {
@@ -377,14 +397,24 @@ export async function proposeFromSlices({ manifest, plan, guide, runnerConfig, s
   if (plan !== undefined && ports.repo.stat(plan) !== 'file') refusals.push({ code: 'plan-missing', detail: `the plan "${plan}" is not a file of this checkout` });
   const checked = checkManifest(manifest, ports.repo);
   refusals.push(...checked.refusals);
-  for (const activity of ['implement-item', 'validate-plan', 'judge-ambiguity']) {
-    if (!guide.activities?.some((a) => a.id === activity)) refusals.push({ code: 'guide-activity-missing', detail: `guide "${guide.id}" has no activity "${activity}", which the commands need` });
+  const roles = activityRolesOf(guide);
+  for (const [role, activity] of Object.entries(roles)) {
+    if (activity === undefined) refusals.push({ code: 'guide-activity-missing', detail: `guide "${guide.id}" declares no ${role} activity, which the commands need` });
+  }
+  let table = givenTable;
+  if (table === undefined) {
+    try {
+      table = sliceTableFor(domainOf(guide.id));
+    } catch (err) {
+      if (!(err instanceof RunnerConfigError)) throw err;
+      refusals.push({ code: err.code ?? 'slice-table-missing', detail: err.message });
+    }
   }
   if (refusals.length > 0) return finish(proposal);
 
   const request = manifest.request ?? (plan ? `Deliver the plan at ${plan}.` : 'Deliver the slices listed in the proposal.');
   const ordered = orderSlices(checked.slices, refusals);
-  const classified = classifyAll(ordered, { table, ports, refusals });
+  const classified = classifyAll(ordered, { table, ports, refusals, implement: roles.implement });
   if (refusals.length > 0) return finish({ ...proposal, slices: ordered.map((s) => ({ ...s, dispatch: false })) });
   proposal.slices = classified.map((s) => ({ ...s, finalWrites: [...s.writes] }));
   proposal.order = classified.map((s) => s.id);
@@ -419,7 +449,7 @@ export async function proposeFromSlices({ manifest, plan, guide, runnerConfig, s
         catalog: { runnerConfig, shipped },
         frameDefaults: guide.frameDefaults,
         inherit: inherit !== null,
-        readPasses: readPassesOf(dispatching, { inherit: inherit !== null }),
+        readPasses: readPassesOf(dispatching, { inherit: inherit !== null, roles }),
       });
       proposal.frame = sized.frame;
       proposal.breakdown = sized.breakdown;
@@ -455,7 +485,7 @@ export async function proposeFromSlices({ manifest, plan, guide, runnerConfig, s
     if (refusals.length === 0) proposal.summary = 'Mọi mảnh đều phải hỏi chủ trước: không có gì để chạy.';
     return finish(proposal);
   }
-  proposal.commands = commandsFor({ proposal, guide, plan, request, worktree: proposal.worktree, branch: proposal.branch, baseCommit, inherit });
+  proposal.commands = commandsFor({ proposal, guide, roles, plan, request, worktree: proposal.worktree, branch: proposal.branch, baseCommit, inherit });
   return finish(proposal);
 }
 
@@ -473,7 +503,7 @@ export async function proposeFromSlices({ manifest, plan, guide, runnerConfig, s
  * @param {string} [params.worktree]
  * @param {object} [params.table]
  */
-export async function proposeFromRequest({ request, writes = [], verify, ports, runnerConfig, worktree, table = defaultSliceTable() }) {
+export async function proposeFromRequest({ request, writes = [], verify, ports, runnerConfig, worktree, table = sliceTableFor(domainOf(DEFAULT_GUIDE)) }) {
   const proposal = emptyProposal({ kind: 'shape-plan-first', request });
   const refuse = (code, detail) => proposal.refusals.push({ code, detail });
   if (worktree !== undefined && !(isText(worktree) && argumentSafe(worktree))) {

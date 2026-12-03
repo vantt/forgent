@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { classifySlice, loadSliceTable } from '../../src/workflow/propose-classify.mjs';
+import { classifySlice as classifyWith, loadSliceTable, sliceTableFor } from '../../src/workflow/propose-classify.mjs';
 import { RIGOR_ORDER } from '../../src/workflow/guide-schema.mjs';
 import { readStandardValue } from '../../src/config/facade.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 
+const codingTable = sliceTableFor('coding');
+const classifySlice = (params) => classifyWith({ table: codingTable, ...params });
 const classify = (writes, raise) => classifySlice({ writes, raise });
 const rank = (rigor) => RIGOR_ORDER.indexOf(rigor);
 
@@ -152,7 +154,7 @@ test('a slice without writes, or with a path outside the repository, is refused 
 });
 
 test('every capability and pattern the table names exists in the shipped catalog, and no rule sits below its own kind floor', () => {
-  const table = loadSliceTable();
+  const table = codingTable;
   const runner = readStandardValue('runner').value;
   for (const rule of table.rules) {
     if (rule.askOwnerFirst) {
@@ -203,6 +205,20 @@ test('a malformed table is refused by name instead of classifying slices low', (
   for (const [name, text] of Object.entries(cases)) {
     assert.throws(() => loadSliceTable({ tablePath: write(name, text) }), { code: 'slice-table-invalid' }, name);
   }
+});
+
+test('a domain uses its own slice table, and a domain that keeps none is refused by name instead of borrowing coding\'s', () => {
+  const root = makeFixtureDir('slice-domains-');
+  const own = path.join(root, 'domains', 'ops');
+  fs.mkdirSync(own, { recursive: true });
+  fs.mkdirSync(path.join(root, 'domains', 'bare'), { recursive: true });
+  const table = fs.readFileSync(path.join(import.meta.dirname, '../../domains/coding/slice-kinds.yaml'), 'utf8').replace('match:\n      - "**/migrations/**"', 'match:\n      - "ops-only/**"');
+  fs.writeFileSync(path.join(own, 'slice-kinds.yaml'), table);
+  const ops = sliceTableFor('ops', { payloadRoot: root });
+  assert.equal(classifyWith({ writes: ['ops-only/x.txt'], table: ops }).kind, 'irreversible', 'the domain\'s own rule applies');
+  assert.notEqual(classifyWith({ writes: ['ops-only/x.txt'], table: codingTable }).kind, 'irreversible', 'coding does not carry that rule');
+  assert.throws(() => sliceTableFor('bare', { payloadRoot: root }), { code: 'slice-table-missing' });
+  assert.throws(() => sliceTableFor('nowhere', { payloadRoot: root }), { code: 'slice-table-missing' });
 });
 
 test('every tracked Rust source, manifest, lock file and locked contract of this checkout classifies high or above', () => {
