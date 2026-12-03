@@ -2,11 +2,11 @@
 contract: plan-v1
 title: "Tier 5 closes: settlement keeps what a run did, a unit's attempts end and fall back honestly, briefs carry their own domain, the executor family has one rule, a provider's quota reset is honoured, the engine stops gating on session verbs, the small one-door gaps close, and the tier-5 model rows say what the code is"
 description: "Step 6, tier 5, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T5-execution components (execution-core, executor-model, seat-binding, dispatch-transport, run-result; agent-confinement goes to plan 261124-1853) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at 1f6b803301. Admitted after tier 4 (261203-1159); no phase shares a file with an unfinished phase of another plan."
-status: ready
+status: running
 priority: P2
 blockedBy:
   - 261203-1159-tier-4-run-supervisor-launch-gate-mailbox
-base: 1f6b8033016e86d3101e3d37c46b334d8315f1af
+base: da68779d38c2a43a35e0591d35537312fa92a93b
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-5.md
@@ -106,6 +106,8 @@ footprint:
   - plans/backlog/p-51f4eb7e-*.md
   - plans/backlog/p-kqs6fjalvh-*.md
   - plans/backlog/p-gwjjyeb32l-*.md
+lead: head:lead-forgent-261204-0028-tier-5-0470f
+host: fg-server2-jdp2bv
 ---
 
 # Tier 5 closes: honest settlement and fallback, one family rule, honoured quota resets, no session-verbs gate
