@@ -182,11 +182,12 @@
             "properties": {
               "action": {
                 "type": "string",
-                "description": "Positional: open, close or list.",
+                "description": "Positional: open, close, list or migrate (migrate copies the old case and snapshot shards into records; run it once, it is safe to repeat).",
                 "enum": [
                   "open",
                   "close",
-                  "list"
+                  "list",
+                  "migrate"
                 ]
               },
               "name": {
@@ -237,7 +238,8 @@
           "examples": [
             "fgos metrics case open login-fix --harness fgos --task \"fix login\"",
             "fgos metrics case close login-fix --interventions 1 --verdict usable",
-            "fgos metrics case list --open"
+            "fgos metrics case list --open",
+            "fgos metrics case migrate"
           ]
         },
         "harness": {

@@ -212,7 +212,7 @@ fn processes_sharing_a_writer_id_never_interleave_snapshot_lines() {
         let status = child.0.wait().unwrap();
         assert!(status.success(), "snapshot worker failed: {status}");
     }
-    let shard = root.join(".fgos/observe/snapshots/shared-writer.jsonl");
+    let shard = root.join(".fgos/observe/records/shared-writer.jsonl");
     let text = fs::read_to_string(&shard).expect("shard exists");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 800);

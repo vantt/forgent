@@ -1,0 +1,33 @@
+{
+  "contract": "observe-kinds.v1",
+  "subjectKinds": ["case", "work", "session", "run"],
+  "attrs": {
+    "fgos.case.project": { "type": "string" },
+    "fgos.case.harness": { "type": "string", "values": ["fgos", "cook-plan", "plain"] },
+    "fgos.case.task": { "type": "string" },
+    "fgos.case.head_at_open": { "type": "string" },
+    "fgos.case.head_at_close": { "type": "string" },
+    "fgos.case.verdict": { "type": "string", "values": ["usable", "fixed", "discarded"] },
+    "fgos.case.note": { "type": "string" }
+  },
+  "measures": {
+    "fgos.case.interventions": { "unit": "count", "aggs": ["sum", "max", "p50", "p90"] }
+  },
+  "kinds": {
+    "fgos.case.opened": {
+      "subjects": ["case"],
+      "attrs": [
+        "fgos.case.project",
+        "fgos.case.harness",
+        "fgos.case.task",
+        "fgos.case.head_at_open"
+      ],
+      "measures": []
+    },
+    "fgos.case.closed": {
+      "subjects": ["case"],
+      "attrs": ["fgos.case.verdict", "fgos.case.note", "fgos.case.head_at_close"],
+      "measures": ["fgos.case.interventions"]
+    }
+  }
+}

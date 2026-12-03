@@ -1159,18 +1159,6 @@
   path: packages/observe/contracts/observe-names.json
   evidence: []
   status: live
-- id: observe/observe.case.v1
-  canonical: observe/observe.case.v1
-  aliases: []
-  meaning: Machine-readable contract file observe.case.v1.json owned under packages/observe/contracts/. Provider observe via package (component path prefix did not cover this file).
-  provider: observe
-  consumers:
-    - host-surface
-    - runner
-    - execution-core
-  path: packages/observe/contracts/observe.case.v1.json
-  evidence: []
-  status: live
 - id: observe/observe.eval.v1
   canonical: observe/observe.eval.v1
   aliases: []
@@ -1217,18 +1205,6 @@
     - runner
     - execution-core
   path: packages/observe/contracts/observe.record.v2.json
-  evidence: []
-  status: live
-- id: observe/observe.snapshot.v1
-  canonical: observe/observe.snapshot.v1
-  aliases: []
-  meaning: Machine-readable contract file observe.snapshot.v1.json owned under packages/observe/contracts/. Provider observe via package (component path prefix did not cover this file).
-  provider: observe
-  consumers:
-    - host-surface
-    - runner
-    - execution-core
-  path: packages/observe/contracts/observe.snapshot.v1.json
   evidence: []
   status: live
 - id: portfolio/backlog-item.schema.v1

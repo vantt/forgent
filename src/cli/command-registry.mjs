@@ -200,7 +200,7 @@ export const COMMAND_REGISTRY = [
         parameters: {
           type: 'object',
           properties: {
-            action: { type: 'string', description: 'Positional: open, close or list.', enum: ['open', 'close', 'list'] },
+            action: { type: 'string', description: 'Positional: open, close, list or migrate (migrate copies the old case and snapshot shards into records; run it once, it is safe to repeat).', enum: ['open', 'close', 'list', 'migrate'] },
             name: { type: 'string', description: 'Positional after open/close: the case name.' },
             harness: { type: 'string', description: 'open: the harness measured (fgos, cook-plan, plain).' },
             task: { type: 'string', description: 'open: a one-line task description.' },
@@ -214,7 +214,7 @@ export const COMMAND_REGISTRY = [
           positional: ['action', 'name'],
           required: ['action'],
         },
-        examples: ['fgos metrics case open login-fix --harness fgos --task "fix login"', 'fgos metrics case close login-fix --interventions 1 --verdict usable', 'fgos metrics case list --open'],
+        examples: ['fgos metrics case open login-fix --harness fgos --task "fix login"', 'fgos metrics case close login-fix --interventions 1 --verdict usable', 'fgos metrics case list --open', 'fgos metrics case migrate'],
       },
       harness: {
         description: 'Harness scorecard over closed cases.',

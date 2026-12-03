@@ -33,6 +33,8 @@ pub fn embedded_declarations() -> Vec<EmbeddedDeclaration> {
     vec![
         fgos_observe::record::store::HEALTH_DECLARATION,
         fgos_observe::friction::FRICTION_DECLARATION,
+        fgos_observe::case_journal::CASE_DECLARATION,
+        fgos_observe::metrics_cli::snapshot::SNAPSHOT_DECLARATION,
         fgos_observe::sources::transcript_records::TRANSCRIPT_DECLARATION,
         fgos_run_result::RUN_DECLARATION,
         super::observe_sources::SOURCES_DECLARATION,
@@ -73,5 +75,14 @@ mod tests {
         assert!(registry.kind("fgos.supervisor.wake").is_some());
         assert!(registry.kind("fgos.discussion.status").is_some());
         assert!(registry.kind("fgos.doc.locate").is_some());
+        assert!(registry
+            .kind(fgos_observe::case_journal::OPENED_KIND)
+            .is_some());
+        assert!(registry
+            .kind(fgos_observe::case_journal::CLOSED_KIND)
+            .is_some());
+        assert!(registry
+            .kind(fgos_observe::metrics_cli::snapshot::SNAPSHOT_KIND)
+            .is_some());
     }
 }

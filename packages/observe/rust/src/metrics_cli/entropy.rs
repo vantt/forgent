@@ -2,13 +2,12 @@
 //!
 //! Subcommand: `fgos metrics entropy [--dir <root>]`
 //!
-//! Computes entropy score, explainable parts, and delta compared to the most recent snapshot in
-//! `.fgos/observe/snapshots/*.jsonl`.
+//! Computes entropy score, explainable parts, and delta compared to the most recent snapshot record
+//! (`fgos.snapshot.recorded`), read through the record door.
 
 use crate::contract::{ObserveRequest, WorkObservationSource};
 use crate::metrics_cli::parse_flags;
-use crate::shard;
-use fgos_host_runtime::civil_time::parse_rfc3339_millis;
+use crate::metrics_cli::snapshot::read_last_snapshot;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -90,27 +89,6 @@ pub fn calculate_entropy_score_and_parts(
             settlements: signals.total_settlements,
         },
     })
-}
-
-/// The most recent snapshot by instant; an unreadable store is an error, a bad
-/// line is named and skipped.
-pub fn read_last_snapshot(root: &Path) -> Result<Option<Value>, String> {
-    let store = shard::read_store(root, "snapshots", shard::UnsafeShard::Fail)
-        .map_err(|e| e.to_string())?;
-    shard::warn_skipped("snapshots", &store.invalid);
-    Ok(store
-        .records
-        .into_iter()
-        .filter_map(|record| {
-            let millis = record
-                .value
-                .get("ts")
-                .and_then(Value::as_str)
-                .and_then(parse_rfc3339_millis)?;
-            Some((millis, record.value))
-        })
-        .max_by_key(|(millis, _)| *millis)
-        .map(|(_, value)| value))
 }
 
 pub fn dispatch_entropy(
