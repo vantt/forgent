@@ -63,7 +63,7 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
   let active = 0; let peak = 0;
   const call = (args, writer) => new Promise(resolve => {
     const start = performance.now();
-    const child = spawn(entry === 'host' ? (cliAppend ? hostBin : 'fgos') : process.execPath, entry === 'host' ? args : [path.join(checkout, 'bin/fgos.mjs'), ...args], { cwd: root, env: { ...env, FGOS_SESSION_ID: writer }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(entry === 'host' ? 'fgos' : process.execPath, entry === 'host' ? args : [path.join(checkout, 'bin/fgos.mjs'), ...args], { cwd: root, env: { ...env, FGOS_SESSION_ID: writer }, stdio: ['ignore', 'pipe', 'pipe'] });
     active++; peak = Math.max(peak, active);
     let stdout = ''; let stderr = '';
     child.stdout.on('data', d => stdout += d); child.stderr.on('data', d => stderr += d);
