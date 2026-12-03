@@ -19,3 +19,5 @@ The test harness strips GIT_DIR, GIT_WORK_TREE and related GIT_* variables (or a
 # Notes
 
 Evidence: supervision help event 0be486d181bcf95e (plan 261201-1203, p04 land refused); lead of plan 261127-1247 reported the bare checkout. Cause is unproven: find which test sets core.bare or adds a worktree named 'linked' (fgos-commit-death fixture) before fixing.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 6, landed at 8ed3ef71c0 (2026-12-03).

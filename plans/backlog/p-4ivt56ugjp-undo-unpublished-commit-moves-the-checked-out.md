@@ -18,3 +18,5 @@ The undo moves the branch through the refs door (CAS update-ref with old=commit 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 10, landed at 75d21af816 (2026-12-03).

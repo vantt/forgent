@@ -18,3 +18,5 @@ created: 2026-11-21
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 2, landed at c59a6b53dd (2026-12-03).

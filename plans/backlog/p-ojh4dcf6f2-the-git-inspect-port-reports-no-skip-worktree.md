@@ -18,3 +18,7 @@ The Inspect port lists the skip-worktree flag per tracked path, and the projecti
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 4, landed at e6cbeb382e (2026-12-03).
+
+Closed on the remove-side check plus Inspect reporting skip-worktree; the writer-side refusal for the real skip-worktree target (.fgos/instructions/effective/rules.json, written by the Rust context engine) is not done and is named debt in the plan closing report.

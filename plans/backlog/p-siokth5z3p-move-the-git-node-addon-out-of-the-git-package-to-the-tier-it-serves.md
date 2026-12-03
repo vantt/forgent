@@ -19,3 +19,5 @@ packages/git/node-addon/ no longer needs its stack T5-execution and ring dispatc
 # Notes
 
 Files listed under git in plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 13, landed at 1a931c5ccc (2026-12-03).

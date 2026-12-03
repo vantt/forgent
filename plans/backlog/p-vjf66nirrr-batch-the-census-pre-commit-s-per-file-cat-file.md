@@ -18,3 +18,5 @@ One git child per commit.
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 5, landed at e54a0755f6 (2026-12-03).

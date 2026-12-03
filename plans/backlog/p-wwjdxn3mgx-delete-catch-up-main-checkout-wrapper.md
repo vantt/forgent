@@ -18,3 +18,5 @@ The test calls the liveness-aware door and the wrapper is deleted.
 # Notes
 
 Named debt of plan 261129-0800-landing-load-dirty-main; source: plans/261129-0800-landing-load-dirty-main/reports/lead-261129-1545-landing-load-closing.md.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 3, landed at ea7aee6f28 (2026-12-03).

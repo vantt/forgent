@@ -21,3 +21,5 @@ and restores them from the target.
 # Notes
 
 None.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 3, landed at ea7aee6f28 (2026-12-03).

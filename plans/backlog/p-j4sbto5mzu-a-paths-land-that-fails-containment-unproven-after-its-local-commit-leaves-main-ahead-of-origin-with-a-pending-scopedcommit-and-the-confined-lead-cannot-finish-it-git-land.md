@@ -19,3 +19,5 @@ A land whose contained call fails containment-unproven after its local commit ei
 # Notes
 
 Evidence: supervisor wake report plans/reports/supervisor-261202-0022-wake-drain.md; event 1a51de57bef81a95; fgos git status pendingOperations at 2026-12-01T17:23Z; recover answer 'recovered by 1327554 for dead writer 2376551'. Related: p-rx55njw5fq (test run wrote a linked-worktree registration into the real repository).
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 10, landed at 75d21af816 (2026-12-03).

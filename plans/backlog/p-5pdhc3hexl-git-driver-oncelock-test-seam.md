@@ -18,3 +18,5 @@ The driver takes the git program through a per-call or per-driver seam and the t
 # Notes
 
 Named debt of plan 261129-0800-landing-load-dirty-main; source: plans/261129-0800-landing-load-dirty-main/reports/lead-261129-1545-landing-load-closing.md.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 11, landed at fa735620e1 (2026-12-03).

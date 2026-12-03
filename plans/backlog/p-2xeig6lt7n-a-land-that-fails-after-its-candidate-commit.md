@@ -18,3 +18,5 @@ With no chain for the operation id, the candidate commit is unpublished scratch 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 3, landed at ea7aee6f28 (2026-12-03).

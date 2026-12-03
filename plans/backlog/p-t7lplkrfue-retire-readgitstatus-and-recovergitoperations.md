@@ -18,3 +18,5 @@ After the native `init`, the addon's `readGitStatus` and `recoverGitOperations` 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 9, landed at b7f315838a (2026-12-03).

@@ -19,3 +19,5 @@ src/session-rotation/rotate.mjs no longer needs its ring launcher exception and 
 # Notes
 
 Files listed under session-rotation in plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 7, landed at ae4a82feb2 (2026-12-03).

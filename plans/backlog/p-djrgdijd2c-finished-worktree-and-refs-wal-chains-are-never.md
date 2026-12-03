@@ -18,3 +18,5 @@ A finished-chain backlog of 1 000 on a test repo is drained by the housekeeping 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 12, landed at a81fe5e24b (2026-12-03).
