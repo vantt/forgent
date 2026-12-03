@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tier 6 closes: propose takes its domain from the guide, the tested digest travels from verify to the receipt, the case-close prune test has its proof, and the workflow model row says what the code is"
 description: "Step 7, tier 6, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of T6-workflow (component workflow, src/workflow/) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at a058f66e78. Phases 1 and 3 share no file with running tier 5; phases 2 and 4 hold on named tier-5 landings."
-status: ready
+status: running
 priority: P2
 blockedBy: []
-base: a058f66e78d8aaebf7492f1e43a33913b43f1155
+base: 3354930f80039028388cb679dac97daeecb4dffe
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-6.md
@@ -37,6 +37,8 @@ footprint:
   - plans/backlog/p-5w4uk2axh5-*.md
   - plans/backlog/p-xtwobjzl2i-*.md
   - plans/backlog/p-tgzw6xmsru-*.md
+lead: head:lead-forgent-261204-0149-tier-6-1195b
+host: fg-server2-jdp2bv
 ---
 
 # Tier 6 closes: propose is domain-free, the tested digest is the one tested, the prune test is proven
