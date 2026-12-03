@@ -329,6 +329,33 @@ fn a_detached_child_gets_the_callers_environment_without_the_named_variables() {
 }
 
 #[test]
+fn a_detached_child_never_carries_the_containment_watch_token() {
+    let dir = temp_dir("detached-watch");
+    let script = "echo \"watch=${FGOS_BORROW_WATCH-unset} keep=${MAPPED_KEEP-unset}\"";
+    let argv = vec!["sh".into(), "-c".into(), script.into()];
+    let log = dir.join("child.log");
+    let given = vec![
+        ("FGOS_BORROW_WATCH".into(), "token".into()),
+        ("MAPPED_KEEP".into(), "kept".into()),
+    ];
+    spawn_detached(&argv, &dir, &given, &[], Some(&log)).expect("spawn");
+    let start = std::time::Instant::now();
+    let text = loop {
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        if text.ends_with('\n') {
+            break text;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{text:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!(text, "watch=unset keep=kept\n");
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn wait_with_output_drains_both_pipes_and_die_with_parent_arms_pdeathsig() {
     let mut req = request("echo out-line; echo err-line >&2; grep '^SigIgn:' /proc/self/status");
     req.stdio = [MappedStdio::Null, MappedStdio::Piped, MappedStdio::Piped];

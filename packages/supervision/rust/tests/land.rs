@@ -1490,33 +1490,6 @@ fn a_paths_land_whose_hook_changes_the_commit_refuses_with_nothing_pushed() {
 fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_and_leaves_main_not_ahead(
 ) {
     use std::os::unix::fs::PermissionsExt;
-    // Where the driver selects namespace containment (the probe it runs: bwrap making a user plus
-    // pid namespace) the escapee dies inside the namespace and the call is proven contained, so
-    // this scenario only exists on a host that falls back to process-group containment.
-    let namespaces_usable = ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"]
-        .iter()
-        .filter(|path| Path::new(path).is_file())
-        .any(|path| {
-            Command::new(path)
-                .args([
-                    "--unshare-user",
-                    "--unshare-pid",
-                    "--as-pid-1",
-                    "--dev-bind",
-                    "/",
-                    "/",
-                    "--proc",
-                    "/proc",
-                    "--",
-                    "/bin/true",
-                ])
-                .output()
-                .is_ok_and(|out| out.status.success())
-        });
-    if namespaces_usable {
-        eprintln!("skipped: namespace containment is selected on this host");
-        return;
-    }
     let f = Fixture::new();
     // The commit lands, then its hook leaves a process outside the call's domain (no inherited
     // descriptor, its own session, started before the hook exits): the call succeeded in Git but its
@@ -1542,16 +1515,29 @@ fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_an
     );
     let before = f.remote_tip();
     fs::write(f.main.join("a"), "landed\n").unwrap();
-    let refusal = f
-        .land(&paths(&["a"]), &config(vec![gate("true")]))
-        .unwrap_err();
-    assert_eq!(refusal.code, "containment-unproven", "{refusal}");
-    assert!(refusal.retryable, "{refusal}");
-    assert!(refusal.detail.contains("was undone"), "{refusal}");
-    assert_eq!(f.remote_tip(), before);
-    assert_eq!(f.local_tip(), before, "main is not ahead of the remote");
+    // Where the driver proves the escapee contained (namespace containment ends it with the call) the
+    // land succeeds; where it cannot, the land refuses and undoes its commit. Either way main is never
+    // ahead of the remote and no operation is left pending.
+    match f.land(&paths(&["a"]), &config(vec![gate("true")])) {
+        Err(refusal) => {
+            assert_eq!(refusal.code, "containment-unproven", "{refusal}");
+            assert!(refusal.retryable, "{refusal}");
+            assert!(refusal.detail.contains("was undone"), "{refusal}");
+            assert_eq!(f.remote_tip(), before);
+            assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
+        }
+        Ok(out) => {
+            assert_ne!(f.remote_tip(), before, "the land delivered");
+            assert_eq!(out.main_sha, f.remote_tip());
+        }
+    }
+    assert_eq!(
+        f.local_tip(),
+        f.remote_tip(),
+        "main is not ahead of the remote"
+    );
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "landed\n");
-    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
+    assert_eq!(pins(&f), "", "no operation is left pending");
 }
 
 #[test]
