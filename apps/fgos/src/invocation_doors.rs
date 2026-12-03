@@ -293,8 +293,18 @@ impl<'a> Doors<'a> {
         let dir = self.call.named_dir();
         let verb = self.route.selector.as_str();
         let verb_root = verb_root(verb);
-        let policy = verb_root.policy;
         let store_mode = StoreMode::parse(self.route.store.as_deref().unwrap_or("none"));
+        // The verb's declared intent picks the policy, here and nowhere per verb: one that mutates the store it
+        // opens is refused by the root door when no project is found, a reader is answered `found: false`.
+        let policy = match verb_root.policy {
+            RootPolicy::CallerTree
+                if store_mode != StoreMode::None
+                    && declared(&self.route.mutates_store, self.call) =>
+            {
+                RootPolicy::CallerTreeLocking
+            }
+            other => other,
+        };
         let child = declared(&self.route.event_store_child, self.call);
         // A verb that ignores `--dir` still has the flag checked (an empty value is refused), but acts on the root
         // of the caller's directory.

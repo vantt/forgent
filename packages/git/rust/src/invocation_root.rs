@@ -11,6 +11,9 @@ use std::path::{Component, Path, PathBuf};
 /// Fault class every refusal of this door is recorded under.
 pub const DIR_INVALID: &str = "dir-invalid";
 
+/// Fault class of a caller that would create or lock state where no project is found.
+pub const NO_PROJECT_HERE: &str = "no-project-here";
+
 /// Git causes that mean "this checkout cannot be trusted", refused under every policy.
 const TRUST_CAUSES: [&str; 2] = ["untrusted-worktree", "trusted-main-gitfile-unsupported"];
 
@@ -28,6 +31,15 @@ impl Refusal {
             message: message.into(),
         }
     }
+    fn no_project_here(cwd: &Path) -> Self {
+        Self::new(
+            NO_PROJECT_HERE,
+            format!(
+                "no project here: no .fgos directory above \"{}\" (the home directory's .fgos is the machine's global directory, never a project store) -- run the command inside a project, pass --dir <project root>, or run 'fgctl init' in the project",
+                cwd.display()
+            ),
+        )
+    }
     fn dir_invalid(message: impl Into<String>) -> Self {
         Self::new(DIR_INVALID, message)
     }
@@ -40,6 +52,10 @@ pub enum RootPolicy {
     /// the home directory's own `.fgos` (the machine's global directory). `found` is false when none exists;
     /// `root` is then the Git top level (or `cwd` outside a repository), where a store would be created.
     CallerTree,
+    /// `CallerTree` for a caller that would create or lock state: when the walk finds no project it is refused
+    /// with `no-project-here` instead of answering `found: false`. A named `--dir` is the caller's explicit
+    /// choice of project and is taken as given, as under `CallerTree`.
+    CallerTreeLocking,
     /// The trusted main checkout root of `cwd`'s repository, from any of its worktrees (`cwd` itself outside a
     /// repository).
     MainCheckout,
@@ -56,6 +72,7 @@ impl RootPolicy {
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "caller-tree" => Some(Self::CallerTree),
+            "caller-tree-locking" => Some(Self::CallerTreeLocking),
             "main-checkout" => Some(Self::MainCheckout),
             "main-checkout-only" => Some(Self::MainCheckoutOnly),
             "strict-cwd" => Some(Self::StrictCwd),
@@ -159,7 +176,7 @@ pub fn resolve_invocation_root_with(
         return Ok(answer(&requested, found));
     }
     let need = match policy {
-        RootPolicy::CallerTree => Need::Lenient,
+        RootPolicy::CallerTree | RootPolicy::CallerTreeLocking => Need::Lenient,
         RootPolicy::MainCheckoutOnly => Need::Repository,
         RootPolicy::MainCheckout | RootPolicy::StrictCwd => Need::Strict,
     };
@@ -183,18 +200,19 @@ pub fn resolve_invocation_root_with(
             let found = cwd.join(".fgos").is_dir();
             Ok(answer(&resolve(cwd), found))
         }
-        RootPolicy::CallerTree => {
+        RootPolicy::CallerTree | RootPolicy::CallerTreeLocking => {
             let here = realpath_or_self(&resolve(cwd));
             let top = top_of(&facts);
             let home = home
                 .filter(|h| !h.as_os_str().is_empty())
                 .map(|h| realpath_or_self(&resolve(h)));
-            Ok(
-                match nearest_store_root(&here, top.as_deref(), home.as_deref()) {
-                    Some(found) => answer(&found, true),
-                    None => answer(&top.unwrap_or_else(|| resolve(cwd)), false),
-                },
-            )
+            match nearest_store_root(&here, top.as_deref(), home.as_deref()) {
+                Some(found) => Ok(answer(&found, true)),
+                None if policy == RootPolicy::CallerTreeLocking => {
+                    Err(Refusal::no_project_here(cwd))
+                }
+                None => Ok(answer(&top.unwrap_or_else(|| resolve(cwd)), false)),
+            }
         }
     }
 }
@@ -334,9 +352,30 @@ pub(crate) mod test_support {
         );
     }
 
+    /// The directory every scratch tree lives under: the first temporary directory with no `.fgos` at or above
+    /// it, so a store above `TMPDIR` cannot become the project a scratch tree's walk finds. None qualifying is a
+    /// loud failure, never a silently different answer.
+    fn guarded_temp_root() -> PathBuf {
+        let mut candidates = vec![std::env::temp_dir()];
+        if cfg!(unix) {
+            candidates.push(PathBuf::from("/tmp"));
+            candidates.push(PathBuf::from("/var/tmp"));
+        }
+        candidates
+            .into_iter()
+            .find(|dir| {
+                dir.is_dir()
+                    && !dir
+                        .canonicalize()
+                        .map(|real| real.ancestors().any(|up| up.join(".fgos").is_dir()))
+                        .unwrap_or(true)
+            })
+            .expect("no temporary directory without a .fgos above it for the scratch trees")
+    }
+
     /// A fresh scratch directory (its real path) named for `label`.
     pub fn scratch(label: &str) -> PathBuf {
-        let base = std::env::temp_dir().join(format!("fgos-{label}-{}", std::process::id()));
+        let base = guarded_temp_root().join(format!("fgos-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         plain_path(&std::fs::canonicalize(base).unwrap())
@@ -530,7 +569,8 @@ mod tests {
             let got = tree.resolve(&cwd, dir.as_deref(), policy);
             if let Some(message) = row["refusal"].as_str() {
                 let refusal = got.expect_err(name);
-                assert_eq!(refusal.fault_class, DIR_INVALID, "{name}");
+                let class = row["faultClass"].as_str().unwrap_or(DIR_INVALID);
+                assert_eq!(refusal.fault_class, class, "{name}");
                 let expected = tree.expand(message);
                 assert!(
                     refusal.message.contains(&expected),

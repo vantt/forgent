@@ -247,6 +247,8 @@ pub fn model_dir(root: &Path) -> Result<PathBuf, String> {
     let found = resolve_invocation_root(&RootRequest {
         cwd: root,
         dir: Some(dir),
+        // `dir` names the project, so this only resolves where its model lives (a read); the writer of the model
+        // is the caller's verb, which the root door judges under its own intent.
         policy: RootPolicy::CallerTree,
         home: None,
     })

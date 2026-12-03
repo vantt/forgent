@@ -546,6 +546,54 @@ fn test_native_gate_bypass_succeeds_with_envelope() {
     let _ = fs::remove_dir_all(&temp_dir);
 }
 
+// A verb run in a directory that is no repository and holds no project answers from the host: no `node` is
+// started, and nothing is created there.
+#[cfg(unix)]
+#[test]
+fn a_store_less_native_verb_outside_a_repository_starts_no_node() {
+    let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_outside_repo_spy");
+    let outside = spy_dir.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let output = host_command()
+        .arg("version")
+        .current_dir(&outside)
+        .env("PATH", &path)
+        .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
+        .output()
+        .expect("failed to execute fgos");
+    assert_eq!(output.status.code(), Some(0));
+    let log = fs::read_to_string(&spy_log).unwrap_or_default();
+    assert!(
+        !log.lines().any(|l| l.starts_with("SPY_PID:")),
+        "version outside a repository started node: {log}"
+    );
+    assert!(!outside.join(".fgos").exists());
+    let _ = fs::remove_dir_all(&spy_dir);
+}
+
+// `gate-bypass show` reads the level of the nearest project; where there is none it answers the default and
+// creates no `.fgos`.
+#[cfg(unix)]
+#[test]
+fn gate_bypass_show_outside_any_project_creates_nothing() {
+    let (spy_dir, _log, path) = node_spy_dir("fgos_test_gate_bypass_no_project");
+    let outside = spy_dir.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let output = host_command()
+        .args(["gate-bypass", "show"])
+        .current_dir(&outside)
+        .env("PATH", &path)
+        .output()
+        .expect("failed to execute fgos");
+    assert_eq!(output.status.code(), Some(0));
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("output must be a JSON envelope");
+    assert_eq!(parsed["data"]["level"], "standard");
+    assert!(!outside.join(".fgos").exists());
+    assert!(!spy_dir.join(".fgos").exists());
+    let _ = fs::remove_dir_all(&spy_dir);
+}
+
 #[test]
 fn test_native_gate_bypass_zero_node_child_process_spy() {
     let temp_dir =
