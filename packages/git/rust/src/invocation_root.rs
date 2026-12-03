@@ -11,6 +11,9 @@ use std::path::{Component, Path, PathBuf};
 /// Fault class every refusal of this door is recorded under.
 pub const DIR_INVALID: &str = "dir-invalid";
 
+/// Fault class of a caller that would create or lock state where no project is found.
+pub const NO_PROJECT_HERE: &str = "no-project-here";
+
 /// Git causes that mean "this checkout cannot be trusted", refused under every policy.
 const TRUST_CAUSES: [&str; 2] = ["untrusted-worktree", "trusted-main-gitfile-unsupported"];
 
@@ -28,6 +31,16 @@ impl Refusal {
             message: message.into(),
         }
     }
+    /// The one refusal of a caller that would create or lock state where no project is found.
+    pub fn no_project_here(cwd: &Path) -> Self {
+        Self::new(
+            NO_PROJECT_HERE,
+            format!(
+                "no project here: no .fgos directory above \"{}\" (the home directory's .fgos is the machine's global directory, never a project store) -- run the command inside a project, pass --dir <project root>, or run 'fgctl init' in the project",
+                cwd.display()
+            ),
+        )
+    }
     fn dir_invalid(message: impl Into<String>) -> Self {
         Self::new(DIR_INVALID, message)
     }
@@ -40,6 +53,10 @@ pub enum RootPolicy {
     /// the home directory's own `.fgos` (the machine's global directory). `found` is false when none exists;
     /// `root` is then the Git top level (or `cwd` outside a repository), where a store would be created.
     CallerTree,
+    /// `CallerTree` for a caller that would create or lock state: when the walk finds no project it is refused
+    /// with `no-project-here` instead of answering `found: false`. A named `--dir` is the caller's explicit
+    /// choice of project and is taken as given, as under `CallerTree`.
+    CallerTreeLocking,
     /// The trusted main checkout root of `cwd`'s repository, from any of its worktrees (`cwd` itself outside a
     /// repository).
     MainCheckout,
@@ -56,6 +73,7 @@ impl RootPolicy {
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "caller-tree" => Some(Self::CallerTree),
+            "caller-tree-locking" => Some(Self::CallerTreeLocking),
             "main-checkout" => Some(Self::MainCheckout),
             "main-checkout-only" => Some(Self::MainCheckoutOnly),
             "strict-cwd" => Some(Self::StrictCwd),
@@ -159,7 +177,7 @@ pub fn resolve_invocation_root_with(
         return Ok(answer(&requested, found));
     }
     let need = match policy {
-        RootPolicy::CallerTree => Need::Lenient,
+        RootPolicy::CallerTree | RootPolicy::CallerTreeLocking => Need::Lenient,
         RootPolicy::MainCheckoutOnly => Need::Repository,
         RootPolicy::MainCheckout | RootPolicy::StrictCwd => Need::Strict,
     };
@@ -183,18 +201,23 @@ pub fn resolve_invocation_root_with(
             let found = cwd.join(".fgos").is_dir();
             Ok(answer(&resolve(cwd), found))
         }
-        RootPolicy::CallerTree => {
+        RootPolicy::CallerTree | RootPolicy::CallerTreeLocking => {
             let here = realpath_or_self(&resolve(cwd));
             let top = top_of(&facts);
             let home = home
                 .filter(|h| !h.as_os_str().is_empty())
                 .map(|h| realpath_or_self(&resolve(h)));
-            Ok(
-                match nearest_store_root(&here, top.as_deref(), home.as_deref()) {
-                    Some(found) => answer(&found, true),
-                    None => answer(&top.unwrap_or_else(|| resolve(cwd)), false),
-                },
-            )
+            match nearest_store_root(&here, top.as_deref(), home.as_deref()) {
+                Some(found) => Ok(answer(&found, true)),
+                // A linked worktree of a project is that project: its store lives in the main checkout and the
+                // Git common directory, whose streams are written from here, so it is answered as a read is.
+                None if policy == RootPolicy::CallerTreeLocking
+                    && !linked_worktree_of_project(&facts, home.as_deref()) =>
+                {
+                    Err(Refusal::no_project_here(cwd))
+                }
+                None => Ok(answer(&top.unwrap_or_else(|| resolve(cwd)), false)),
+            }
         }
     }
 }
@@ -243,6 +266,16 @@ fn main_of(facts: &RepoFacts) -> Option<PathBuf> {
             ..
         } => Some(realpath_or_self(main)),
         _ => None,
+    }
+}
+
+/// True when the checkout is a linked worktree whose main checkout carries a project store.
+fn linked_worktree_of_project(facts: &RepoFacts, home: Option<&Path>) -> bool {
+    match (main_of(facts), top_of(facts)) {
+        (Some(main), Some(top)) => {
+            main != top && nearest_store_root(&main, Some(&main), home).is_some()
+        }
+        _ => false,
     }
 }
 
@@ -334,9 +367,30 @@ pub(crate) mod test_support {
         );
     }
 
+    /// The directory every scratch tree lives under: the first temporary directory with no `.fgos` at or above
+    /// it, so a store above `TMPDIR` cannot become the project a scratch tree's walk finds. None qualifying is a
+    /// loud failure, never a silently different answer.
+    fn guarded_temp_root() -> PathBuf {
+        let mut candidates = vec![std::env::temp_dir()];
+        if cfg!(unix) {
+            candidates.push(PathBuf::from("/tmp"));
+            candidates.push(PathBuf::from("/var/tmp"));
+        }
+        candidates
+            .into_iter()
+            .find(|dir| {
+                dir.is_dir()
+                    && !dir
+                        .canonicalize()
+                        .map(|real| real.ancestors().any(|up| up.join(".fgos").is_dir()))
+                        .unwrap_or(true)
+            })
+            .expect("no temporary directory without a .fgos above it for the scratch trees")
+    }
+
     /// A fresh scratch directory (its real path) named for `label`.
     pub fn scratch(label: &str) -> PathBuf {
-        let base = std::env::temp_dir().join(format!("fgos-{label}-{}", std::process::id()));
+        let base = guarded_temp_root().join(format!("fgos-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         plain_path(&std::fs::canonicalize(base).unwrap())
@@ -530,7 +584,8 @@ mod tests {
             let got = tree.resolve(&cwd, dir.as_deref(), policy);
             if let Some(message) = row["refusal"].as_str() {
                 let refusal = got.expect_err(name);
-                assert_eq!(refusal.fault_class, DIR_INVALID, "{name}");
+                let class = row["faultClass"].as_str().unwrap_or(DIR_INVALID);
+                assert_eq!(refusal.fault_class, class, "{name}");
                 let expected = tree.expand(message);
                 assert!(
                     refusal.message.contains(&expected),
@@ -718,5 +773,29 @@ mod tests {
                 "{policy:?}: {refusal:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_linked_worktree_of_a_repository_whose_main_checkout_is_home_is_refused() {
+        let base = std::env::temp_dir().join(format!("fgos-root-home-main-{}", std::process::id()));
+        let home = base.join("home");
+        let wt = base.join("wt");
+        std::fs::create_dir_all(home.join(".fgos")).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        let facts = RepoFacts::Repository {
+            work_tree: Some(wt.clone()),
+            trusted_main: Some(home.clone()),
+        };
+        let result = resolve_invocation_root_with(
+            &RootRequest {
+                cwd: &wt,
+                dir: None,
+                policy: RootPolicy::CallerTreeLocking,
+                home: Some(&home),
+            },
+            &|_| Ok(facts.clone()),
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(result.unwrap_err().fault_class, "no-project-here");
     }
 }

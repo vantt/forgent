@@ -625,7 +625,8 @@
     },
     "store": "open",
     "mutates_store": [
-      "sync"
+      "sync",
+      "seal"
     ],
     "event_store_child": [
       "seal",
@@ -981,7 +982,8 @@
       "target",
       "squash"
     ],
-    "store": "open"
+    "store": "open",
+    "mutates_store": true
   },
   "list": {
     "selector": "list",
@@ -1723,7 +1725,9 @@
     "mutates_store": [
       "wake",
       "handled",
-      "raise"
+      "raise",
+      "widen",
+      "done"
     ]
   },
   "sync-root": {
@@ -1839,7 +1843,8 @@
     },
     "store": "open",
     "mutates_store": [
-      "tick"
+      "tick",
+      "tune"
     ]
   },
   "wire-agents": {

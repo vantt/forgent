@@ -506,8 +506,48 @@ fn test_native_version_zero_node_child_process_spy() {
         invocations
     );
 
-    // Clean up temporary directory.
+    // The same from a directory that is no repository and holds no project: the host answers, no `node` is
+    // started, and nothing is created there.
+    let outside = outside_any_project("fgos_test_spy_zero_outside");
+    let output = host_command()
+        .arg("version")
+        .current_dir(&outside)
+        .env("PATH", format!("{}:{}", temp_dir.display(), original_path))
+        .env("FGOS_ACTIVE_RELEASE_PATH", &root)
+        .output()
+        .expect("failed to execute fgos");
+    assert_eq!(output.status.code(), Some(0));
+    let log_content = fs::read_to_string(&spy_log).unwrap_or_default();
+    assert!(
+        !log_content.lines().any(|l| l.starts_with("SPY_PID:")),
+        "version outside a repository started node: {log_content}"
+    );
+    assert!(!outside.join(".fgos").exists());
+
+    // Clean up temporary directories.
+    let _ = fs::remove_dir_all(&outside);
     let _ = fs::remove_dir_all(&temp_dir);
+}
+
+/// A fresh empty directory under the first temporary root with no `.fgos` at or above it, so a store above
+/// `TMPDIR` can neither make an "outside any project" test pass nor fail wrongly.
+fn outside_any_project(label: &str) -> PathBuf {
+    let root = [
+        std::env::temp_dir(),
+        PathBuf::from("/tmp"),
+        PathBuf::from("/var/tmp"),
+    ]
+    .into_iter()
+    .find(|dir| {
+        dir.canonicalize()
+            .map(|real| !real.ancestors().any(|up| up.join(".fgos").is_dir()))
+            .unwrap_or(false)
+    })
+    .expect("no temporary directory without a .fgos above it");
+    let dir = root.join(format!("{label}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
 }
 
 #[test]
@@ -544,6 +584,27 @@ fn test_native_gate_bypass_succeeds_with_envelope() {
     assert_eq!(parsed["data"]["level"], "standard");
 
     let _ = fs::remove_dir_all(&temp_dir);
+}
+
+// `gate-bypass show` reads the level of the nearest project; where there is none it answers the default and
+// creates no `.fgos`.
+#[cfg(unix)]
+#[test]
+fn gate_bypass_show_outside_any_project_creates_nothing() {
+    let outside = outside_any_project("fgos_test_gate_bypass_no_project");
+    let output = host_command()
+        .args(["gate-bypass", "show"])
+        .current_dir(&outside)
+        // The machine's own configuration must not decide the default level the test asserts.
+        .env("HOME", outside.join("home"))
+        .output()
+        .expect("failed to execute fgos");
+    assert_eq!(output.status.code(), Some(0));
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("output must be a JSON envelope");
+    assert_eq!(parsed["data"]["level"], "off");
+    assert!(!outside.join(".fgos").exists());
+    let _ = fs::remove_dir_all(&outside);
 }
 
 #[test]
@@ -2941,10 +3002,7 @@ fn a_native_verb_under_home_with_no_project_is_refused_instead_of_using_the_glob
         "stdout={} stderr={stderr}",
         String::from_utf8_lossy(&ping.stdout)
     );
-    assert!(
-        stderr.contains("not inside an fgOS project"),
-        "stderr={stderr}"
-    );
+    assert!(stderr.contains("no project here"), "stderr={stderr}");
     // A verb that needs no project still runs from the same place.
     let version = run(&["version", "--json"]);
     assert_eq!(
@@ -2964,7 +3022,8 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
     use std::os::unix::fs::PermissionsExt;
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_events_spy");
     let repo = spy_dir.join("repo");
-    fs::create_dir_all(&repo).unwrap();
+    // A project: `events seal` writes, so the root door refuses it where no project is found.
+    fs::create_dir_all(repo.join(".fgos")).unwrap();
     let state = spy_dir.join("state");
     fs::create_dir_all(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();

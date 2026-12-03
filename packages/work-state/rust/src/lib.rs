@@ -125,6 +125,7 @@ fn level_for_directory(
     let request = RootRequest {
         cwd,
         dir: None,
+        // `gate-bypass show` only reads: with no project it answers the default level and creates nothing.
         policy: RootPolicy::CallerTree,
         home,
     };
