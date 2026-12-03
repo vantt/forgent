@@ -3203,8 +3203,19 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
     );
     assert_eq!(records(&store, "event-store-end-trigger"), on_linux);
     assert_eq!(records(&store, "event-store-start-trigger"), 0);
-    let dispatched = run(&store, &[("FGOS_DISPATCH_DEPTH", "1")], &["lock-status"]);
-    assert_eq!(dispatched.status.code(), Some(0));
+    // The fault throttle admits one record per fault key per interval, and the key includes the argv shape, so
+    // the dispatched run names the project explicitly to be a distinct fault rather than a throttled repeat.
+    let dispatched = run(
+        &store,
+        &[("FGOS_DISPATCH_DEPTH", "1")],
+        &["lock-status", "--dir", store.to_str().unwrap()],
+    );
+    assert_eq!(
+        dispatched.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&dispatched.stderr)
+    );
     assert_eq!(records(&store, "event-store-end-trigger"), 2 * on_linux);
     assert_eq!(records(&store, "event-store-start-trigger"), on_linux);
 
