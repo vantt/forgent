@@ -1,7 +1,7 @@
 ---
 id: p-kum6n4k3wf
 title: The git floor probe needs a writable state root and its key flips between callers (git, priority medium; live run of plan 261118-1045, 2026-11-19)
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-19
@@ -18,3 +18,5 @@ The probe runs in a writable temp dir, the key holds only what changes git's flo
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 8, landed at 27116c1baa (2026-12-03).

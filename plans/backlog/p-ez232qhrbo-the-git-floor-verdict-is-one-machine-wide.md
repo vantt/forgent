@@ -1,7 +1,7 @@
 ---
 id: p-ez232qhrbo
 title: The Git floor verdict is one machine-wide record, so every differently built `fgos` evicts the others' (Git, priority medium)
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-21
@@ -18,3 +18,5 @@ The record keeps one verdict per key, so switching builds no longer re-runs the 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 8, landed at 27116c1baa (2026-12-03).

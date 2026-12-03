@@ -1,7 +1,7 @@
 ---
 id: p-siokth5z3p
 title: Move the git node-addon out of the git package to the tier it serves
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-12-02
@@ -19,3 +19,5 @@ packages/git/node-addon/ no longer needs its stack T5-execution and ring dispatc
 # Notes
 
 Files listed under git in plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 13, landed at 1a931c5ccc (2026-12-03).

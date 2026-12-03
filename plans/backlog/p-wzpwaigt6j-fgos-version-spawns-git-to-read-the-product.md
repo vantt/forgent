@@ -1,7 +1,7 @@
 ---
 id: p-wzpwaigt6j
 title: "`fgos version` spawns Git to read the product HEAD (Packaging, priority low)"
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-11-21
@@ -18,3 +18,5 @@ A read-only method on `fgos_git` returns the HEAD from disk; `version` spawns no
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 1, landed at f823fd9bf5 (2026-12-03).

@@ -3,7 +3,7 @@ id: p-d2dc4f2e
 title: An agent seat started through herdr sometimes never starts, and the brief is then typed into the pane's shell
 status: proposed
 priority: P3
-area: terminal-control
+area: execution-core
 created: 2026-10-20
 ---
 
@@ -18,3 +18,5 @@ Cause proven from a reproduction (typed launch command vs. Enter delivery vs. sh
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed (partly: `fgos workflow resume` reruns a step that failed on infrastructure once per call, main `6f458389e`; still open: the seat that never starts and a brief typed into a shell, the launch-confirmed-started rule and the fallback of a launch that never starts).
+
+Tier-2 part done before plan 261203-0800 (packages/terminal-control/rust/src/core.rs:641,697-725; tests core_failures.rs:569-675); the rest belongs to execution-core.

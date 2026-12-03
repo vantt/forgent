@@ -1,7 +1,7 @@
 ---
 id: p-t7lplkrfue
 title: Retire `readGitStatus` and `recoverGitOperations` from the Git addon after a Rust test for "recovery keeps an operation for another writer" (Git, priority low; needs OPC review)
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-11-21
@@ -18,3 +18,5 @@ After the native `init`, the addon's `readGitStatus` and `recoverGitOperations` 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 9, landed at b7f315838a (2026-12-03).

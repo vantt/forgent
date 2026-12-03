@@ -18,3 +18,5 @@ The cause is named and fixed, or the tests name it in an `#[ignore]` reason.
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261203-0800 tier-2 phase 11 (fa735620e1): mint.rs carries a macOS-only #[ignore] with the candidate cause (spawn gate left before its identity was read). The macOS CI leg currently fails before the tests (private pkm-core git dependency fetch; run 47038174214 job 144019544935), so the cause is unproven. Open.

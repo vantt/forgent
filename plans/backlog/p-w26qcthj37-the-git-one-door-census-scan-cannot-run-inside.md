@@ -18,3 +18,5 @@ The census scan and the seed check run to an end inside a seat sandbox; a live s
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261203-0800 tier-2 phase 8 (27116c1baa) keeps one floor verdict per key and lets the probe run from a read-only state root; the census still cannot finish in a read-only seat sandbox because addon staging (.fgos/runtime/git-addon) fails first. Open for that remainder.

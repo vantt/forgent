@@ -1,7 +1,7 @@
 ---
 id: p-io2gcpqudb
 title: Read-only Git calls can recreate a removed state root (Git, priority medium; needs OPC review, routed to OPC)
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-21
@@ -18,3 +18,5 @@ A read-only call (`config show`, `identity project`, any read verb) never create
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 1, landed at f823fd9bf5 (2026-12-03).

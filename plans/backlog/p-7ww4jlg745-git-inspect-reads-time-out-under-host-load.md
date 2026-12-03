@@ -34,3 +34,5 @@ A first failed attempt also leaves a half-written staging directory, and the nex
 
 Workaround until then: the landing session retries the whole release landing once, after the load drops below 6,
 using a fresh staging directory for each attempt.
+
+Plan 261203-0800 tier-2 phase 11 (fa735620e1): git-timeout now names the step and per-step times (prepare, spawn, run); the deadline covers only the run step, so a git-timeout proves the time went into the Git child. The load-only timeout of 2026-11-23 was not reproduced; open until a measured cause is named and fixed.

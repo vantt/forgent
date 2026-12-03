@@ -1,7 +1,7 @@
 ---
 id: p-7aqs6rhb2k
 title: The mutation census splits one joined path into fake binaries (Git one-door scan, priority low; owner approved 2026-11-15, routed to OPC)
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-11-15
@@ -18,3 +18,5 @@ The resolver records one entry for a spawn whose program is a joined path (the s
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261203-0800-tier-2-git-terminal-rotation-one-door phase 5, landed at e54a0755f6 (2026-12-03).
