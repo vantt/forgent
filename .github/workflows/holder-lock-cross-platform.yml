@@ -51,6 +51,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+
       - name: Install dependencies
         run: npm install
 
@@ -114,6 +118,10 @@ jobs:
           rustup toolchain install
           rustup show
           cargo --version
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
 
       - name: Build the host binary and the stress test
         run: |
