@@ -241,17 +241,137 @@ pub fn record_with(
         return None;
     }
     let log = log_path(input.fgos_dir, input.cwd)?;
-    let record = json!({
+    let message = redact_message(input.message, input.argv, input.sub);
+    let argv = argv_shape(input.argv, input.sub);
+    let key = throttle_key(input.fault_class, input.verb, &message, &argv);
+    let now = epoch_seconds();
+    let (suppressed, pending) = match Throttle::admit(&log, &key, now) {
+        Admission::Suppressed => return None,
+        Admission::Record {
+            suppressed,
+            pending,
+        } => (suppressed, pending),
+    };
+    let mut record = json!({
         "ts": now_iso(),
         "faultClass": input.fault_class,
         "verb": input.verb,
-        "message": redact_message(input.message, input.argv, input.sub),
+        "message": message,
         "cwd": input.cwd.to_string_lossy(),
-        "argv": argv_shape(input.argv, input.sub),
+        "argv": argv,
         "writer": identify(),
     });
+    if suppressed > 0 {
+        record["suppressed"] = json!(suppressed);
+    }
     append_capped(&log, &record).ok()?;
+    // Only a record that landed starts the interval; a failed append leaves the next identical fault free to try.
+    pending.save();
     Some(log)
+}
+
+/// An identical fault writes at most one record per this many seconds.
+pub const THROTTLE_INTERVAL_SECONDS: u64 = 60;
+/// Distinct fault keys the throttle remembers at once; the oldest are dropped past it.
+const THROTTLE_MAX_KEYS: usize = 64;
+
+fn epoch_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// What makes two faults identical: the call site's class and verb, the redacted message and the argv shape.
+fn throttle_key(class: &str, verb: Option<&str>, message: &str, argv: &[String]) -> String {
+    let key = format!(
+        "{class}\u{1f}{}\u{1f}{message}\u{1f}{}",
+        verb.unwrap_or(""),
+        argv.join("\u{1e}")
+    );
+    key.chars().take(512).collect()
+}
+
+enum Admission {
+    /// Write the record; `suppressed` identical faults were dropped since the previous one.
+    /// `pending` holds the sidecar update to save once the record has landed.
+    Record { suppressed: u64, pending: Pending },
+    /// An identical fault was recorded within the interval; this one only bumped the kept count.
+    Suppressed,
+}
+
+/// The cross-process throttle: a small sidecar next to the log maps each fault key to the second its record was
+/// written and how many identical faults were dropped since. A failing trigger runs in a new process per command,
+/// so memory cannot hold it. Like the log, it takes no lock: a lost update can let one extra record through or
+/// lose one count, never fail the caller, and an unreadable sidecar admits the record.
+struct Throttle;
+
+/// A sidecar update not yet written.
+struct Pending {
+    path: PathBuf,
+    entries: serde_json::Map<String, Value>,
+}
+
+impl Pending {
+    /// Same rule as the log: create the logs directory itself, never its parents; a failed write only loses the count.
+    fn save(&self) {
+        let (Some(dir), Some(name), Ok(bytes)) = (
+            self.path.parent(),
+            self.path.file_name().and_then(|n| n.to_str()),
+            serde_json::to_vec(&self.entries),
+        ) else {
+            return;
+        };
+        let _ = fs::create_dir(dir);
+        let _ = fgos_durable_file::replace_durably(dir, name, &bytes);
+    }
+}
+
+impl Throttle {
+    fn path(log: &Path) -> PathBuf {
+        let mut name = log.as_os_str().to_owned();
+        name.push(".throttle");
+        PathBuf::from(name)
+    }
+
+    fn admit(log: &Path, key: &str, now: u64) -> Admission {
+        let path = Self::path(log);
+        let mut entries: serde_json::Map<String, Value> = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let previous = entries.get(key).cloned();
+        let at = previous.as_ref().and_then(|entry| entry["at"].as_u64());
+        let count = previous
+            .as_ref()
+            .and_then(|entry| entry["suppressed"].as_u64())
+            .unwrap_or(0);
+        let within = at.is_some_and(|at| now >= at && now - at < THROTTLE_INTERVAL_SECONDS);
+        if within {
+            entries.insert(key.to_owned(), json!({"at": at, "suppressed": count + 1}));
+            Self::trim(&mut entries);
+            Pending { path, entries }.save();
+            return Admission::Suppressed;
+        }
+        entries.insert(key.to_owned(), json!({"at": now, "suppressed": 0}));
+        Self::trim(&mut entries);
+        Admission::Record {
+            suppressed: count,
+            pending: Pending { path, entries },
+        }
+    }
+
+    fn trim(entries: &mut serde_json::Map<String, Value>) {
+        if entries.len() > THROTTLE_MAX_KEYS {
+            let mut by_age: Vec<(u64, String)> = entries
+                .iter()
+                .map(|(k, v)| (v["at"].as_u64().unwrap_or(0), k.clone()))
+                .collect();
+            by_age.sort();
+            for (_, k) in by_age.into_iter().take(entries.len() - THROTTLE_MAX_KEYS) {
+                entries.remove(&k);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -383,6 +503,60 @@ mod tests {
             value["writer"],
             json!({"id": "session-under-test", "source": "env"})
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_identical_fault_records_once_per_interval_and_the_next_record_keeps_the_dropped_count() {
+        let root = scratch();
+        let store = root.join(".fgos");
+        fs::create_dir_all(&store).unwrap();
+        let identify = || resolve(&|_| None, &NoProcesses, 1);
+        let fault = |message: &'static str| {
+            record_with(
+                &FaultInput {
+                    fgos_dir: Some(&store),
+                    cwd: &root,
+                    verb: Some("list"),
+                    sub: None,
+                    fault_class: "event-store-end-trigger",
+                    message,
+                    argv: &[],
+                },
+                &identify,
+            )
+        };
+        let log = store_log_path(&store);
+        let lines = || fs::read_to_string(&log).unwrap().lines().count();
+
+        assert!(fault("locks refused").is_some());
+        assert!(
+            fault("locks refused").is_none(),
+            "the same fault inside the interval is dropped"
+        );
+        assert!(fault("locks refused").is_none());
+        assert!(
+            fault("disk full").is_some(),
+            "a different fault is its own key"
+        );
+        assert_eq!(lines(), 2);
+
+        // Age the first fault's entry past the interval, as a later command would find it.
+        let sidecar = Throttle::path(&log);
+        let mut entries: serde_json::Map<String, Value> =
+            serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
+        for entry in entries.values_mut() {
+            let at = entry["at"].as_u64().unwrap();
+            entry["at"] = json!(at - THROTTLE_INTERVAL_SECONDS - 1);
+        }
+        fs::write(&sidecar, serde_json::to_vec(&entries).unwrap()).unwrap();
+
+        assert!(fault("locks refused").is_some());
+        let last: Value =
+            serde_json::from_str(fs::read_to_string(&log).unwrap().lines().last().unwrap())
+                .unwrap();
+        assert_eq!(last["suppressed"], json!(2));
+        assert_eq!(lines(), 3);
         fs::remove_dir_all(&root).unwrap();
     }
 

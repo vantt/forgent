@@ -23,7 +23,7 @@ use fgos_config::snapshot::SnapshotError;
 use fgos_event_store::{
     cursor::Cursor,
     diagnostics,
-    errors::Error as StoreError,
+    errors::{is_config_race, Error as StoreError, ErrorCode},
     export::{export_jsonl, ExportRequest},
     fsio::OsFileSystem,
     identity::StoreIdentity,
@@ -140,18 +140,44 @@ pub struct Environment<'a> {
     pub lookup: &'a dyn Fn(&str) -> Option<String>,
 }
 
-type Refused = CategorisedRefusal;
+/// A refusal plus the typed fact the answer needs: whether the failure was a read that raced a config write. The
+/// fact comes from the store's code (or the raw Git operation error), never from the refusal's text.
+#[derive(Debug)]
+struct Refused {
+    refusal: CategorisedRefusal,
+    config_raced: bool,
+}
+
+impl std::ops::Deref for Refused {
+    type Target = CategorisedRefusal;
+    fn deref(&self) -> &CategorisedRefusal {
+        &self.refusal
+    }
+}
+
+impl From<CategorisedRefusal> for Refused {
+    fn from(refusal: CategorisedRefusal) -> Self {
+        Self {
+            refusal,
+            config_raced: false,
+        }
+    }
+}
 
 fn validation(message: impl Into<String>) -> Refused {
-    CategorisedRefusal::new("validation", message)
+    CategorisedRefusal::new("validation", message).into()
 }
 
 fn failed(message: impl Into<String>) -> Refused {
-    CategorisedRefusal::unexpected(message)
+    CategorisedRefusal::unexpected(message).into()
 }
 
 fn store_failure(error: StoreError) -> Refused {
-    failed(error.to_string())
+    let config_raced = error.code == ErrorCode::EventStoreConfigRaced;
+    Refused {
+        config_raced,
+        ..failed(error.to_string())
+    }
 }
 
 /// A Git operation's refusal with every field the driver reports, as one JSON line: the text the Node addon
@@ -170,7 +196,11 @@ pub(crate) fn resolve_message(error: &ResolveError) -> String {
 }
 
 fn resolve_failure(error: ResolveError) -> Refused {
-    failed(resolve_message(&error))
+    let config_raced = matches!(&error, ResolveError::Git(e) if is_config_race(&e.cause));
+    Refused {
+        config_raced,
+        ..failed(resolve_message(&error))
+    }
 }
 
 /// What a config the `events` verbs refuse says: the section's own rule, or the refusal of a config file.
@@ -479,23 +509,22 @@ fn export_verb(
     .map_err(store_failure)
 }
 
-/// The cause Git's config door reports when a config file changed between the stamp taken before a read and the
-/// one taken after it: another process was writing the repository's config while the read ran.
-const CONFIG_CHANGED_DURING_READ: &str = "repository-config-changed-during-read";
-
 /// Runs one request: its own validation first, then the store. A detached child is background work nobody waits
 /// for and whose work is durable (the next trigger seals or publishes), so a read that raced a config write is a
 /// skipped run, not a fault; a foreground call still reports it.
-pub fn answer(request: &EventsRequest, env: &Environment) -> Result<Value, Refused> {
+pub fn answer(request: &EventsRequest, env: &Environment) -> Result<Value, CategorisedRefusal> {
     skip_a_raced_read(request.detached, run(request, env))
 }
 
-fn skip_a_raced_read(detached: bool, result: Result<Value, Refused>) -> Result<Value, Refused> {
+fn skip_a_raced_read(
+    detached: bool,
+    result: Result<Value, Refused>,
+) -> Result<Value, CategorisedRefusal> {
     match result {
-        Err(refusal) if detached && refusal.message.contains(CONFIG_CHANGED_DURING_READ) => {
+        Err(failure) if detached && failure.config_raced => {
             Ok(json!({"skipped": "repository config changing"}))
         }
-        other => other,
+        other => other.map_err(|failure| failure.refusal),
     }
 }
 
@@ -636,7 +665,7 @@ mod tests {
         dir
     }
 
-    fn refusal_of(result: Result<Value, Refused>) -> Refused {
+    fn refusal_of(result: Result<Value, CategorisedRefusal>) -> CategorisedRefusal {
         result.expect_err("the request is refused")
     }
 
@@ -747,7 +776,7 @@ mod tests {
         // Both shapes the race reaches the verb in: the resolve door's operation error and the store's.
         let git = || OperationError {
             code: fgos_git::ResultCode::Refused,
-            cause: CONFIG_CHANGED_DURING_READ.into(),
+            cause: fgos_event_store::errors::CONFIG_CHANGED_DURING_READ.into(),
             retryable: false,
             operation_id: None,
             receipt: None,
@@ -760,8 +789,8 @@ mod tests {
             [
                 resolve_failure(ResolveError::Git(git())),
                 store_failure(StoreError::new(
-                    fgos_event_store::errors::ErrorCode::EventStoreIo,
-                    format!("Git: {CONFIG_CHANGED_DURING_READ}"),
+                    ErrorCode::EventStoreConfigRaced,
+                    "Git: a cause text that no longer matters",
                 )),
             ]
         };
