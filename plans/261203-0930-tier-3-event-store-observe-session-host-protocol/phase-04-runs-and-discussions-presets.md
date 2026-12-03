@@ -1,5 +1,7 @@
 # Phase 4: Runs and discussions are query presets
 
+Parked: criterion 4 cannot be met as written (the query engine cannot express `metrics discussions`; `compute_runs` is shared with the scorecard harness and a run-result test), owner asked A/B/C, default A (runs only) when tier 2 is done; lifts: q-bn2kcga2px
+
 Capability: `code:implement`. Wave 2, after phase 3 (both rewrite the case-journal readers). Row: `p-aq4i5usrzn`.
 
 ## Inputs
