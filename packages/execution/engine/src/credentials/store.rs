@@ -416,15 +416,6 @@ fn staging_age_ms(dir: &Path, now: f64) -> f64 {
     newest.map_or(f64::NEG_INFINITY, |t| now - t)
 }
 
-fn is_durable_temp(name: &str) -> bool {
-    name.strip_prefix(".durable-file-")
-        .and_then(|n| n.strip_suffix(".tmp"))
-        .and_then(|n| n.split_once('-'))
-        .is_some_and(|(a, b)| {
-            !a.is_empty() && !b.is_empty() && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit())
-        })
-}
-
 // Digest of every file under `dir` (names and bytes), or `None` when anything cannot be read or is not a plain file.
 // The shared-memory index and a temporary the durable-file crate left behind are left out. In memory only.
 fn tree_digest(dir: &Path) -> Option<String> {
@@ -439,7 +430,7 @@ fn tree_digest(dir: &Path) -> Option<String> {
             if !meta.is_file() {
                 return None;
             }
-            if name.ends_with("-shm") || is_durable_temp(&name) {
+            if name.ends_with("-shm") || fgos_durable_file::is_own_temporary(&name) {
                 continue;
             }
             hash.update(full.strip_prefix(root).ok()?.to_string_lossy().as_bytes());
