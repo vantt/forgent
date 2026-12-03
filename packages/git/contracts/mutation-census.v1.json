@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "4acff5e4ee75a2ba841c9cee7d161e083975e9a30e81d16fc94e21b8d8a53a29",
+  "payloadDigest": "e90a43b73a737c52f5128475602b7ac46273e2f6a654a3aacee565885a56df1b",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -586,7 +586,7 @@
     "packages/execution/engine/src/credentials/ports.rs": "1f6d04c2b1f55393818952ade3cc349e682c1d6011ed0d96deb8c76e88d56262",
     "packages/execution/engine/src/credentials/renew.rs": "f377b56512f8cf9fd3c7b68945a1a80515a4c691f132b70e56a746ad4beae73f",
     "packages/execution/engine/src/credentials/sqlite.rs": "1c86e7ef600ebfbe930b4bd4a126481688c33ef40432eb1aa8de22315c9cba85",
-    "packages/execution/engine/src/credentials/store.rs": "93763dfec525951de6fb7635eff6d19456684c608e6426d95e555258fa17b422",
+    "packages/execution/engine/src/credentials/store.rs": "da75bd255a4d6fbc974a1c98c7ce4c89d7dfce842cb985160ede915587a7f125",
     "packages/execution/engine/src/lib.rs": "cf98841b6656b10ef73f9f7560c667c04d6c1c753de9f31c83993e19314d0613",
     "packages/execution/engine/src/planning/admission.rs": "44b9688a8a8c0be27a2d56a0d4ef7fbc722fedeb7d8a0bef29a61220c7fe42f9",
     "packages/execution/engine/src/planning/bind_facade.rs": "48c8074fe20408791238dd5c9d7c117f52d26bd93f17868542107253c0040465",
