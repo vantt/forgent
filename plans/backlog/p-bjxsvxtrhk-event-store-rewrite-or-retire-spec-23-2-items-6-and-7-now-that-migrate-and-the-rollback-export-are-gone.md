@@ -18,4 +18,4 @@ The spec says what proves items 6 and 7 now that those mechanisms are gone, or r
 
 # Notes
 
-Retiring an acceptance gate of a spec the owner signed (D-ADR0055: event truth is sealed changesets on per-machine git refs, which adopted the event-store spec) may need an owner decision.
+Retiring an acceptance gate of a spec the owner signed, D-ADR0055 (event truth is sealed changesets on per-machine git refs), may need an owner decision.
