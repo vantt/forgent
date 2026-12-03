@@ -1178,6 +1178,72 @@ mod tests {
             .contains("is not JSON: not json"));
     }
 
+    /// The holder of `a_holder_that_is_not_a_fgos_process_is_a_problem_and_a_free_file_is_not` is a child of the test
+    /// process started without the state-root pin: the origin rule names every process carrying that pin a fgOS host,
+    /// so a test that held the lock itself would report nothing inside a session (every worker and gate).
+    #[cfg(target_os = "linux")]
+    const HOLD_CHILD_MARKER: &str = "FGOS_TEST_HOLD_CHILD_MARKER";
+    #[cfg(target_os = "linux")]
+    const HOLD_CHILD_LOCK: &str = "FGOS_TEST_HOLD_CHILD_LOCK";
+
+    /// The body of the holder child [`holding_child`] starts; it does nothing in an ordinary run.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn hold_child_body() {
+        let Some(marker) = std::env::var_os(HOLD_CHILD_MARKER) else {
+            return;
+        };
+        let path =
+            PathBuf::from(std::env::var_os(HOLD_CHILD_LOCK).expect("holder child lock path"));
+        let _held = hold(&path);
+        fs::write(&marker, "held").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(600));
+    }
+
+    /// A child process holding a lock file, killed and reaped when the test ends, fails or panics.
+    #[cfg(target_os = "linux")]
+    struct ChildHolder(std::process::Child);
+
+    #[cfg(target_os = "linux")]
+    impl Drop for ChildHolder {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// This test binary as a child holding `path` with no state-root pin in its environment, once it reports `held`.
+    #[cfg(target_os = "linux")]
+    fn holding_child(fx: &Fixture, path: &Path) -> ChildHolder {
+        let marker = fx.dir.join("holder-child-ready");
+        let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "status::tests::hold_child_body",
+                "--nocapture",
+                "--test-threads",
+                "1",
+            ])
+            .env_remove(crate::state_root::PINNED_ROOT_ENV)
+            .env(HOLD_CHILD_MARKER, &marker)
+            .env(HOLD_CHILD_LOCK, path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn the holder child");
+        let held = ChildHolder(child);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !marker.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the holder child never took the lock"
+            );
+        }
+        held
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_holder_that_is_not_a_fgos_process_is_a_problem_and_a_free_file_is_not() {
@@ -1187,14 +1253,14 @@ mod tests {
             row("runner", "repo", json!("<fgosDir>/locks/runner.lock")),
         ]);
         fs::write(fx.locks().join("runner.lock"), "").unwrap();
-        let _held = hold(&fx.locks().join("gateway.lock"));
+        let held = holding_child(&fx, &fx.locks().join("gateway.lock"));
         let report = fx.report(&reg, &none());
         let problems = report["problems"].as_array().unwrap();
         assert_eq!(problems.len(), 1, "{problems:?}");
         let text = problems[0].as_str().unwrap();
         assert!(text.starts_with("gateway "), "{text}");
         assert!(
-            text.contains(&format!("held by pid {}", std::process::id())),
+            text.contains(&format!("held by pid {}", held.0.id())),
             "{text}"
         );
         assert!(
