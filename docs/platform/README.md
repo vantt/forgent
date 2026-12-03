@@ -48,7 +48,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `agent-confinement` | — | Single authority for agent isolation, container boundaries, and sandboxing. | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/` |
 | `agent-context-engine` | — | One checked store of every fgOS rule: the rule schema, the when: key registry, composition and write-time checks; it hands the start-context component one effective rule set with a digest. | `docs/platform/agent-context-engine/spec.md` | `packages/agent-context-engine/`, `docs/platform/agent-context-engine/` |
 | `agent-mailbox` | — | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` | `packages/mailbox/` |
-| `agent-protocol` | — | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` | `packages/agent-protocol/` |
+| `agent-protocol` | — | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` | `packages/agent-protocol/`, `docs/platform/agent-protocol/` |
 | `agent-start-context` | — | The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. | `docs/platform/agent-start-context/spec.md` | `packages/agent-start-context/`, `docs/platform/agent-start-context/` |
 | `canonical-json` | — | Authority for canonical JSON bytes per RFC 8785. | `docs/platform/component-boundary.md` | `packages/canonical-json/` |
 | `coding-domain` | — | Coding Domain Core, policies, repo scope, footprint, worktree isolation, merge catchup, and code verification doctrine. | `docs/platform/component-boundary.md` | `domains/coding/` |
@@ -62,7 +62,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `domain-components` | — | Domain-specific behavior, workflows, skills, task specs, and doctrine. | `docs/platform/component-boundary.md` | `domains/` |
 | `domain-registry-loader` | — | General runtime definition registry and config loader for domains, workflows, and declarations. | `docs/platform/component-boundary.md` | — |
 | `durable-file` | — | Authority for how records reach disk durably: temp file, fsync, atomic install. | `docs/platform/component-boundary.md` | `packages/durable-file/` |
-| `event-store` | — | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` | `src/event-store/`, `packages/event-store/rust/`, `packages/event-store/` |
+| `event-store` | — | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` | `src/event-store/`, `packages/event-store/rust/`, `packages/event-store/`, `docs/platform/event-store/` |
 | `execution-core` | — | Single authority for how a Unit runs (mechanism, posture, gates) through run door. | `docs/platform/runner/spec.md` | `src/runner/execution/`, `packages/execution/engine/`, `packages/execution/rust/`, `packages/execution/` |
 | `executor-model` | `execution-core` | Authority for what an executor entry means and facts derived from it. | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/`, `packages/execution/rust/src/executor_model.rs` |
 | `fgos-gateway` | — | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard. | `docs/platform/herdr-web-dashboard/spec.md` | `apps/fgos-gateway/` |
@@ -76,7 +76,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `identity` | — | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` | `src/identity/`, `packages/identity/rust/`, `packages/identity/` |
 | `launch-gate` | `run-supervisor` | Process root of the agent inside containment domain, owns IO, GO signal, and ceiling. | `docs/platform/run-supervisor/spec.md` | `packages/run-supervisor/rust/src/gate/` |
 | `learning-docs-registry` | — | Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals. | `docs/platform/work-state/contracts/knowledge-registry.md` | `src/report/` |
-| `observe` | — | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. | `docs/platform/observe/spec.md` | `src/observe/`, `packages/observe/rust/`, `packages/observe/` |
+| `observe` | — | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. | `docs/platform/observe/spec.md` | `src/observe/`, `packages/observe/rust/`, `packages/observe/`, `docs/platform/observe/` |
 | `packaging-distribution` | — | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` | `src/setup/`, `packages/distribution/` |
 | `platform-foundations` | — | Core platform utilities, foundation laws L1-L10, and cross-cutting helpers. | `docs/platform/platform-foundations.md` | `src/util/` |
 | `process` | — | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` | `src/native/`, `packages/process/rust/` |
@@ -87,7 +87,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `runner` | — | Top-level runner orchestration, paths, locks, rigor, and agent definitions. | `docs/platform/runner/spec.md` | `src/runner/`, `docs/platform/runner/` |
 | `seat-binding` | — | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/`, `packages/seat-binding/` |
 | `secrets` | — | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` | `packages/secrets/` |
-| `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `src/session-host/`, `packages/session-host/` |
+| `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `src/session-host/`, `packages/session-host/`, `docs/platform/session-host/` |
 | `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` | `src/session-rotation/` |
 | `supervision` | — | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` | `src/portfolio/`, `packages/supervision/`, `packages/portfolio/` |
 | `terminal-control` | — | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` | `src/terminal-control/`, `packages/terminal-control/rust/`, `packages/terminal-control/` |
