@@ -1,7 +1,7 @@
 ---
 id: p-2uvsezinns
 title: "The holder-lock workspace scan can stall on an unreachable network share (holder-lock, priority low; source: lead:OPC review of the Windows Git custody plan, relayed by lead:WINCUSTODY, 2026-11-21 21:06)"
-status: proposed
+status: done
 priority: P3
 area: holder-lock
 created: 2026-11-21

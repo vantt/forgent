@@ -1,7 +1,7 @@
 ---
 id: p-n22bigucgp
 title: Two rules decide the user's home directory (one door, priority medium)
-status: proposed
+status: done
 priority: P2
 area: holder-lock
 created: 2026-11-21

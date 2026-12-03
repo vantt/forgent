@@ -1,7 +1,7 @@
 ---
 id: p-mlfz6seyx3
 title: Split the holder-lock hot guard into its rule and its file adapter
-status: proposed
+status: done
 priority: P3
 area: holder-lock
 created: 2026-12-02

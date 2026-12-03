@@ -1,7 +1,7 @@
 ---
 id: p-vp347fcigr
 title: "The lock-status report is unproven on Windows: 5 of its unit tests fail there (holder-lock, priority medium; source: lead:WINCUSTODY, 2026-11-21 21:20)"
-status: proposed
+status: done
 priority: P2
 area: holder-lock
 created: 2026-11-21

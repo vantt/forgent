@@ -1,7 +1,7 @@
 ---
 id: p-2bs36vzzlc
 title: "Windows flake in the identity directory test of a dead holder replaced under the lock (identity, priority medium; source: lead:WINCUSTODY and lead:OPC, 2026-11-21 20:27)"
-status: proposed
+status: done
 priority: P2
 area: identity
 created: 2026-11-21

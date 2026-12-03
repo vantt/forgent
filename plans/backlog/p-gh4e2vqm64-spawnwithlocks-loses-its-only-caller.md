@@ -1,7 +1,7 @@
 ---
 id: p-gh4e2vqm64
 title: "`spawnWithLocks` in `src/holder-lock/index.mjs` loses its only caller when the dead Node execution closure is deleted"
-status: proposed
+status: done
 priority: P3
 area: holder-lock
 created: 2026-11-25

@@ -1,7 +1,7 @@
 ---
 id: p-rckt2abpqe
 title: "A read-only Identity query writes `.fgos/cache/identity-directory.json` (identity, priority P2; source: lead of plan 261122-0056 via the help queue, 2026-11-26; report `plans/261122-0056-orchestration-skeleton/reports/lead-261126-1653-wave-1-status.md`)"
-status: proposed
+status: done
 priority: P2
 area: identity
 created: 2026-11-26

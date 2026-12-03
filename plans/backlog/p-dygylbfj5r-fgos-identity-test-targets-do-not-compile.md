@@ -1,7 +1,7 @@
 ---
 id: p-dygylbfj5r
 title: "`fgos-identity` test targets do not compile without its default features (identity, priority low; needs OPC review)"
-status: proposed
+status: done
 priority: P3
 area: identity
 created: 2026-11-21

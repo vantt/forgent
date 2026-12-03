@@ -1,7 +1,7 @@
 ---
 id: p-5qpb7pas5b
 title: "Four generic door names may make the door guard count unrelated code: `sync_due`, `version_row`, `curl_row` and `launcher_row` (component-authority, priority P3; source: closing note of plan 261121-2110-component-authority-doors)"
-status: proposed
+status: done
 priority: P3
 area: component-authority
 created: 2026-11-24

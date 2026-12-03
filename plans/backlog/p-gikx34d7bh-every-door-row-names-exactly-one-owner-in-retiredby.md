@@ -1,7 +1,7 @@
 ---
 id: p-gikx34d7bh
 title: "The `retiredBy` of 12 door rows must name exactly one owner: a plan, a phase or a backlog row (component-authority, priority high; source: owner via the manual supervisor, 2026-11-24)"
-status: proposed
+status: done
 priority: P1
 area: component-authority
 created: 2026-11-24
