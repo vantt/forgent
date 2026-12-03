@@ -786,21 +786,19 @@ impl GitDriver {
                 // Before the chain exists nothing names the candidate commit, so the removal's
                 // delivery proof needs the checkout back on the target it started from.
                 let rewind = (!began.get()).then_some(req.target.as_str());
-                let note = match self.remove_failed_candidate(
-                    repo,
-                    &session,
-                    &candidate_path,
-                    id,
-                    rewind,
-                ) {
-                    Ok(()) => format!("Land candidate removed from {}\n", candidate_path.display()),
-                    Err(e) => format!(
-                        "Land candidate retained at {} (worktree operation {}): {}\n",
-                        candidate_path.display(),
-                        candidate_operation,
-                        e.cause
-                    ),
-                };
+                let note =
+                    match self.remove_failed_candidate(repo, &session, &candidate_path, id, rewind)
+                    {
+                        Ok(()) => {
+                            format!("Land candidate removed from {}\n", candidate_path.display())
+                        }
+                        Err(e) => format!(
+                            "Land candidate retained at {} (worktree operation {}): {}\n",
+                            candidate_path.display(),
+                            candidate_operation,
+                            e.cause
+                        ),
+                    };
                 let mut diagnostics = note.into_bytes();
                 diagnostics.extend_from_slice(&error.stderr);
                 error.stderr = diagnostics;
