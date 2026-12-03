@@ -487,12 +487,18 @@ fn streamed_delta_lines_do_not_stop_a_run_but_real_output_past_the_limit_does() 
     // Far more streamed bytes than the limit, a little real output: the run is not stopped.
     let (run, line) = pi_stream_run("pi-deltas", 2_000, 100);
     let printed = std::fs::metadata(&run.stdout).unwrap().len();
-    assert!(printed > 50_000, "the stream is well past the limit: {printed} bytes");
+    assert!(
+        printed > 50_000,
+        "the stream is well past the limit: {printed} bytes"
+    );
     assert_ne!(line["outcome"], "output-limit", "{line}");
     assert!(run.json("stop-requested.json").is_none());
 
     // The same stream with real output past the limit is stopped.
     let (run, line) = pi_stream_run("pi-real", 2_000, 20_000);
     assert_eq!(line["outcome"], "output-limit", "{line} {}", run.log());
-    assert_eq!(run.json("stop-requested.json").unwrap()["cause"], "output-limit");
+    assert_eq!(
+        run.json("stop-requested.json").unwrap()["cause"],
+        "output-limit"
+    );
 }
