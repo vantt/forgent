@@ -75,6 +75,28 @@ test('a staged declarations file is judged by the digest the census records for 
   assert.match(refused.stderr, /census does not match the staged files \(scripts\/lib\/git-one-door-declarations\.v1\.json\)/);
 });
 
+// The census check reads every staged blob through one `cat-file --batch` child, however many files a
+// commit stages, and a file deleted from the index (`missing`) still counts as a change.
+test('the census check reads all staged blobs through one cat-file child and sees a deletion', (t) => {
+  const { git, write, writeCensus, repo } = fixture(t);
+  const files = {};
+  for (let i = 0; i < 6; i++) { write(`src/m${i}.mjs`, `export const m = ${i};\n`); files[`src/m${i}.mjs`] = digest(`export const m = ${i};\n`); }
+  writeCensus({ 'src/door.mjs': digest('export const a = 1;\n'), ...files });
+  git('add', '.'); git('commit', '-q', '--no-verify', '-m', 'more');
+
+  for (let i = 0; i < 5; i++) write(`src/m${i}.mjs`, `export const m = ${i + 10};\n`);
+  fs.rmSync(path.join(repo, 'src/m5.mjs'));
+  git('add', '-A', 'src');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'git-log-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const log = path.join(bin, 'cat-file.log');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$1" in cat-file) echo "$*" >> '${log}';; esac\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
+  const result = spawnSync(process.execPath, [HOOK], { cwd: repo, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /src\/m4\.mjs, and 1 more\)/);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cat-file --batch']);
+});
+
 test('the hook judges with the committing checkout\'s own scanner, not the one beside the hook', (t) => {
   const { git, write, hook } = fixture(t);
   // This checkout's scanner declares nothing drifted: the staged change below would be refused by the

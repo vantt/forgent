@@ -461,12 +461,34 @@ async function censusDriftRefusal(committingToplevel) {
     const staged = git(['diff', '--cached', '--name-only', '--no-renames', '-z']).split('\0')
       .filter((name) => name && (!product || product(name)));
     if (staged.length === 0) return null;
-    const changes = new Map(staged.map((name) => {
-      let source = null;
-      // Decoded as utf8, the very input the scan hashes (readFileSync(..., 'utf8')): bytes would diverge on invalid sequences.
-      try { source = git(['cat-file', 'blob', `:${name}`]); } catch { /* deleted from the index */ }
-      return [name, source];
-    }));
+    // One `cat-file --batch` child reads every staged blob (a file deleted from the index answers
+    // `missing`). Decoded as utf8, the very input the scan hashes (readFileSync(..., 'utf8')): bytes would
+    // diverge on invalid sequences. A path with a newline cannot ride the line protocol and is read alone.
+    const changes = new Map();
+    const batched = staged.filter((name) => !name.includes('\n'));
+    for (const name of staged) {
+      if (!batched.includes(name)) {
+        let source = null;
+        try { source = git(['cat-file', 'blob', `:${name}`]); } catch { /* deleted from the index */ }
+        changes.set(name, source);
+      }
+    }
+    if (batched.length > 0) {
+      const out = execFileSync('git', ['cat-file', '--batch'], {
+        cwd: committingToplevel, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 512 * 1024 * 1024,
+        input: batched.map((name) => `:${name}\n`).join(''),
+      });
+      let offset = 0;
+      for (const name of batched) {
+        const eol = out.indexOf(0x0a, offset);
+        const header = out.subarray(offset, eol).toString('utf8');
+        if (/ missing$/.test(header)) { changes.set(name, null); offset = eol + 1; continue; }
+        const size = /^[0-9a-f]+ blob (\d+)$/.exec(header);
+        if (!size) throw new Error(`the index entry of ${name} is not a readable blob (${header})`);
+        changes.set(name, out.subarray(eol + 1, eol + 1 + Number(size[1])).toString('utf8'));
+        offset = eol + 1 + Number(size[1]) + 1;
+      }
+    }
     const drift = censusDrift(JSON.parse(git(['show', `:${MUTATION_CENSUS_PATH}`])), committingToplevel, changes);
     return drift.length === 0 ? null
       : `commit refused: the Git one-door census does not match the staged files (${drift.slice(0, 5).join(', ')}${drift.length > 5 ? `, and ${drift.length - 5} more` : ''}). Run "node scripts/git-one-door-scan.mjs --write-census" and stage ${MUTATION_CENSUS_PATH} (a merge needs a regenerated census, not either side's).`;

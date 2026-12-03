@@ -9,7 +9,7 @@
 // A binary the scan cannot resolve counts as a site: unknown data flow is never assumed safe.
 //
 // The scan lists every file of its root (inside a repository: tracked and untracked non-ignored paths,
-// read through Inspect) and skips no directory by its name. It judges the product the root's owners
+// read through Inspect) and skips only the generated `.agents/skills/` projection. It judges the product the root's owners
 // declare: the Node payload package.json ships (`files`, `bin`), every crate the root Cargo workspace
 // names (members and its separately built `exclude` crates) and the installed hooks directory. Files
 // outside that declaration (tests, fixtures, records) are counted per top-level directory in the
@@ -64,13 +64,16 @@ const rel = (root, file) => path.relative(root, file).split(path.sep).join('/');
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
 
+/** The generated skill projection: a copy of sources the scan already reads, never hashed or judged. */
+const GENERATED_SKILLS = '.agents/skills/';
+
 /** Every file of `root`, relative to it: inside a repository its tracked and untracked non-ignored
- * paths, read through Inspect (`openInspect()` opens the port); outside one, every file on disk. No
- * directory is left out by its name. */
+ * paths, read through Inspect (`openInspect()` opens the port); outside one, every file on disk. The
+ * generated `.agents/skills/` tree is left out. */
 export function listFiles(root, openInspect = () => createGitInspect(gitPortOptions(root))) {
   if (repositoryDirs(root)) {
     const files = repositoryFiles(root, openInspect());
-    if (files) return [...files].sort();
+    if (files) return [...files].filter((f) => !f.startsWith(GENERATED_SKILLS)).sort();
   }
   const out = [];
   const walk = (dir) => {
@@ -81,7 +84,7 @@ export function listFiles(root, openInspect = () => createGitInspect(gitPortOpti
     }
   };
   walk(root);
-  return out.sort();
+  return out.filter((f) => !f.startsWith(GENERATED_SKILLS)).sort();
 }
 
 /**
@@ -1855,6 +1858,19 @@ function rustModel(name, source, root) {
     // `LIST.iter().map(PathBuf::from).find(..)`, on one line or split by rustfmt: an element of the list.
     const pick = /^([\s\S]+?)\s*\.(?:iter|into_iter)\(\)(?:\s*\.(?:map\(\s*(?:\w+::)*\w+\s*\)|copied\(\)|cloned\(\)))*\s*\.(?:find\([\s\S]*\)|next\(\)|last\(\))$/.exec(expr);
     if (pick) return rustElements(pick[1], index, depth + 1);
+    // A call followed by a `.join(..)` chain (`installation_root(root).join("bin").join("fgos")`) is a
+    // joined path: one program, the last segment. The helper's own joins are directories, not programs.
+    const joined = /^(?:[a-z_][a-z0-9_]*::)*[a-z_][a-z0-9_]*\s*\(/i.exec(expr);
+    if (joined) {
+      let nest = 0;
+      let close = joined[0].length - 1;
+      for (; close < expr.length; close++) { if ('([{'.includes(expr[close])) nest++; else if (')]}'.includes(expr[close]) && --nest === 0) break; }
+      const chain = [...expr.slice(close + 1).matchAll(/\.join\(\s*([^()]*?)\s*\)/g)];
+      if (chain.length && /^(?:\s*\.join\(\s*[^()]*?\s*\))+$/.test(expr.slice(close + 1))) {
+        const leaf = evalRust(chain.at(-1)[1], index, depth + 1);
+        if (leaf.every((v) => v.lit !== undefined)) return leaf.map((v) => ({ lit: v.lit.split('/').pop() }));
+      }
+    }
     // A call by bare name, or through a module path of this crate (`pick::herdr_bin()`); a path into
     // std, core or alloc names no function of this crate.
     const qualified = /^(?!(?:std|core|alloc)::)((?:[a-z_][a-z0-9_]*::)+)([a-z_][a-z0-9_]*)\s*\(/.exec(expr);
@@ -1892,6 +1908,11 @@ function rustModel(name, source, root) {
       return out.length ? out : [{ unknown: expr }];
     }
     const path = [...expr.matchAll(/(?:\.join|PathBuf::from|Path::new)\(\s*([^()]*?)\s*\)/g)].map((m) => m[1]);
+    if (path.length && /(?:\.join|PathBuf::from|Path::new)\([^()]*\)\s*(?:\)\s*)*$/.test(expr)) {
+      // A joined path is one program: its last segment, when that is a literal.
+      const leaf = evalRust(path.at(-1), index, depth + 1);
+      if (path.length > 1 && leaf.length && leaf.every((v) => v.lit !== undefined)) return leaf.map((v) => ({ lit: v.lit.split('/').pop() }));
+    }
     if (path.length && /(?:\.join|PathBuf::from|Path::new)\([^()]*\)\s*(?:\)\s*)*$/.test(expr)) return path.flatMap((p) => evalRust(p, index, depth + 1)).map((v) => (v.lit !== undefined ? { lit: v.lit.split('/').pop() } : v));
     // A field of a parameter or of `self` (`spec.argv[0]`, `self.config.executable_path`, `config.bin()`):
     // resolved where values of that type are built.
@@ -1952,8 +1973,20 @@ function rustModel(name, source, root) {
     const closure = [...before.matchAll(new RegExp(`([a-z_][\\w.]*)\\s*\\.\\s*(?:map|and_then|filter|inspect|is_some_and|map_or_else)\\(\\s*(?:move\\s*)?\\|\\s*&?${id}\\s*(?::[^|]*)?\\|`, 'g'))].at(-1);
     if (closure) return evalRust(closure[1], (fn?.bodyFrom ?? 0) + closure.index, depth + 1);
     const decl = new RegExp(`\\b(?:let\\s+(?:mut\\s+)?|const\\s+|static\\s+)${id}\\b[^=;]*=\\s*([^;]+);`, 'g');
-    let found = null;
-    for (let m; (m = decl.exec(code));) if (!found || m.index < index) found = m;
+    // The binding in its own scope: the enclosing function's body (the last declaration before the use),
+    // then the module (a declaration outside every function). A same-named `let` in another function
+    // never binds here; with no binding in scope the site stays unresolved.
+    // A function's exit is evaluated from its body start, before its own lets: with none earlier, the
+    // function's first declaration is the binding.
+    const own = [];
+    const module = [];
+    for (let m; (m = decl.exec(code));) {
+      const owner = within(m.index);
+      if (!owner) module.push(m);
+      else if (owner === fn) own.push(m);
+    }
+    const nearest = (list) => list.filter((m) => m.index < index).at(-1) ?? list[0];
+    const found = nearest(own) ?? nearest(module);
     if (!found) return [{ unknown: expr }];
     let init = source.slice(found.index + found[0].indexOf(found[1]), found.index + found[0].length - 1).trim();
     init = init.replace(/\.into_iter\(\)$/, '');
