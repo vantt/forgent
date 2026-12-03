@@ -124,7 +124,7 @@ allowed:
     reason: "S7: the Node agent definition reader names the runner config error class"
   - path: src/session-host/head-start.mjs
     count: 2
-    reason: "S7: the session head start launches its session through launchSessionInHost and reads the assignment runs and the runner config"
+    reason: "S7: the session head start binds its seat (bindHeadSeatInHost), launches its session through launchSessionInHost, reads the lease state paths and quarantines an account (providerCapacityStatePathsInHost, quarantineAccountInHost), and reads the assignment runs and the runner config"
   - path: src/session-host/head-request.mjs
     count: 1
     reason: "S7: the head request reads the assignment directory, the stored unit summary and the unit-run facts"

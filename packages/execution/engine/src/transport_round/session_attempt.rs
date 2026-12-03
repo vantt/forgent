@@ -50,11 +50,10 @@ impl SessionLaunchError {
     }
 }
 
-/// What a role's grant allows a head: the verbs it may call, the project paths it may write, and whether it
-/// reads the mailbox record and the peer sessions.
+/// What a role's grant allows a head: the project paths it may write, and whether it reads the mailbox record and
+/// the peer sessions. The permission table decides each call at the request socket.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeadGrant {
-    pub verbs: Vec<String>,
     pub writes: Vec<String>,
     pub mailbox: bool,
     pub peers: bool,
@@ -233,7 +232,7 @@ pub struct SessionSeat {
     pub run_id: String,
     pub key: String,
     pub confinement_requirement: Value,
-    /// `{ role, verbs, writes, requestSocketPath?, persona?, name?, gen? }`.
+    /// `{ role, writes, requestSocketPath?, persona?, name?, gen? }`.
     pub session: Value,
     pub request_socket: Option<PathBuf>,
     pub ceiling_ms: u64,
@@ -358,21 +357,16 @@ pub fn launch_session_attempt(
             )
             .with("refusal", selection));
         }
-        // A role whose grant has no verbs gets no socket at all; one with verbs gets the socket its supervisor
-        // listens on.
-        let request_socket = if launch.grant.verbs.is_empty() {
-            None
-        } else {
-            Some(
-                terminal_socket_path(&format!("{}-req", launch.attempt_id)).map_err(|e| {
-                    SessionLaunchError::new("request-socket-unavailable", e.to_string())
-                })?,
-            )
-        };
+        // Every head gets the socket its supervisor listens on.
+        let request_socket = Some(
+            terminal_socket_path(&format!("{}-req", launch.attempt_id)).map_err(|e| {
+                SessionLaunchError::new("request-socket-unavailable", e.to_string())
+            })?,
+        );
         let requirement = requirement_of(launch.grant);
         driver.renew_leased_login(&requirement)?;
         let mut session = json!({
-            "role": launch.role, "verbs": launch.grant.verbs, "writes": launch.grant.writes,
+            "role": launch.role, "writes": launch.grant.writes,
         });
         if let Some(socket) = &request_socket {
             session["requestSocketPath"] = json!(socket.to_string_lossy());

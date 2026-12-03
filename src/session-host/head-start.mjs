@@ -26,7 +26,7 @@ import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
 import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
 import { readyActivation } from '../util/spawn-detached-fgos.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
-import { listAssignmentRuns, loadRunnerConfigForDir, requestCancel, seatSessionDir } from '../native/execution-door.mjs';
+import { bindHeadSeatInHost, listAssignmentRuns, loadRunnerConfigForDir, providerCapacityStatePathsInHost, quarantineAccountInHost, requestCancel, seatSessionDir } from '../native/execution-door.mjs';
 import { readConfig } from '../config/facade.mjs';
 
 const PERSONA_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
@@ -222,19 +222,12 @@ export function headStartRequest({ persona, name, projectRoot, cli, handoff = nu
  * asked for with herdr present: the executor's pane invocation, never its headless one. A refusal throws.
  */
 export async function bindHeadSeat({ persona, key, runnerConfig, runtimeDir }) {
-  const { bind } = await import('../runner/execution/bind.mjs');
-  const { readAccountStateOverlay } = await import('../runner/dispatch/provider-capacity.mjs');
-  let accountState = null;
-  try {
-    accountState = readAccountStateOverlay({ runtimeDir });
-  } catch {
-    // An unreadable lease state stays what it is today, the config-only view. Do not invent a fallback.
-    accountState = null;
-  }
-  const binding = bind(
+  // The host reads the lease state for the bind; one it cannot read leaves the config-only view.
+  const binding = await bindHeadSeatInHost(
+    runnerConfig,
     { unit: { id: key, capability: 'execute', rigor: 'standard', writes: [] }, seat: 'producer', role: 'producer', persona, readOnly: true, raiseAuthorized: false },
-    { runnerConfig, session: { headless: false, herdrPresent: true, postureAtLaunch: true }, ...(accountState ? { accountState } : {}) },
-    { headLaunch: true },
+    { headless: false, herdrPresent: true, postureAtLaunch: true },
+    { runtimeDir },
   );
   if (binding.refused) {
     throw new HeadStartError('bind-refused', `no seat can serve persona "${persona}": ${binding.refused.reason}: ${binding.refused.detail}${binding.refused.fix ? `; ${binding.refused.fix}` : ''}`, { refusal: binding.refused, reason: binding.refused.reason });
@@ -622,8 +615,8 @@ async function findPredecessorLease(persona, name, gen, runtimeDir, ports) {
   if (ports?.predecessorLease) return ports.predecessorLease;
   if (!gen) return null;
   const assignmentId = headKeyOf(persona, name, gen);
-  const statePaths = ports?.providerCapacityStatePaths ?? (await import('../runner/dispatch/provider-capacity.mjs')).providerCapacityStatePaths;
-  const statePath = statePaths(runtimeDir).statePath;
+  const statePaths = ports?.providerCapacityStatePaths ?? providerCapacityStatePathsInHost;
+  const statePath = (await statePaths(runtimeDir)).statePath;
   let state = null;
   try {
     if (fs.existsSync(statePath)) {
@@ -940,8 +933,8 @@ export async function rotateHeadSession(request, ports = {}) {
       }
       if (lease && resetsAt && typeof resetsAt === 'string' && resetsAt.trim()) {
         try {
-          const quarantine = ports.quarantineProviderAccount ?? (await import('../runner/dispatch/provider-capacity.mjs')).quarantineProviderAccount;
-          quarantine({
+          const quarantine = ports.quarantineProviderAccount ?? quarantineAccountInHost;
+          await quarantine({
             provider: lease.provider,
             accountId: lease.accountId,
             reasonCode: 'quota-limit',

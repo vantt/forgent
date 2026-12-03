@@ -7,9 +7,6 @@ patterns:
   - from '\./bind\.mjs'
   - import\('\./bind\.mjs'
 allowed:
-  - path: src/session-host/head-start.mjs
-    count: 1
-    reason: "S7: the session head start binds its seat until head start runs in the host"
   - path: src/runner/loop.mjs
     count: 1
     reason: "S7: the Work runner loop binds the seat of each Work item"
