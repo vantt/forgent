@@ -147,6 +147,7 @@ fn evaluate(vector: &Value) -> Value {
     let binder = CrateBinder {
         machine: &machine,
         now: 0,
+        account_state: None,
     };
     let answer = match vector["fact"].as_str().expect("a fact") {
         "decide" => {
@@ -285,6 +286,7 @@ fn a_work_seat_pinned_to_a_bypass_invocation_is_refused_as_node_bind_work_seat_r
     let binder = CrateBinder {
         machine: &machine,
         now: vectors["now"].as_u64().expect("a recording instant"),
+        account_state: None,
     };
     let cases: Vec<&Value> = vectors["workSeat"]
         .as_array()
@@ -325,7 +327,7 @@ fn a_work_seat_pinned_to_a_bypass_invocation_is_refused_as_node_bind_work_seat_r
 /// recorded bind vector in which one account of the pool is quarantined and the other is picked.
 #[test]
 fn decide_passes_over_an_executor_whose_every_account_is_quarantined_and_says_why() {
-    use fgos_execution::decide::{QuarantineAwareBinder, SeatBinder, WorkSeatAsk};
+    use fgos_execution::decide::{SeatBinder, WorkSeatAsk};
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../contracts/bind.v1.json");
     let doc: Value =
         serde_json::from_str(&std::fs::read_to_string(path).expect("the vector file is committed"))
@@ -358,18 +360,18 @@ fn decide_passes_over_an_executor_whose_every_account_is_quarantined_and_says_wh
     }});
     let mut both_out = both_out;
     both_out["openai-team"] = both_out["openai-codex"].clone();
-    let blind = QuarantineAwareBinder {
+    let blind = CrateBinder {
         machine: &machine,
         now,
-        account_state: &json!({}),
+        account_state: Some(&json!({})),
     };
     let bound = blind
         .bind_work_seat(runner, &ask)
         .expect("with no quarantine the executor binds");
-    let out = QuarantineAwareBinder {
+    let out = CrateBinder {
         machine: &machine,
         now,
-        account_state: &both_out,
+        account_state: Some(&both_out),
     };
     assert_eq!(
         bound.executor, "openai",

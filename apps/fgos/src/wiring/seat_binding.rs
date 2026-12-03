@@ -237,6 +237,7 @@ fn serve(op: &str, request: &Value) -> (i32, Value) {
             let binder = CrateBinder {
                 machine: &machine,
                 now,
+                account_state,
             };
             match decide_over(runner, &decide, &probe, &binder) {
                 Ok(plan) => {

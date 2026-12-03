@@ -9,82 +9,6 @@ pub const DEFAULT_QUOTA_QUARANTINE_TTL_MS: i64 = 60 * 60 * 1000;
 /// wait must not lock an account for years.
 pub const MAX_QUOTA_QUARANTINE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// `resets? in|after <n><d|h|m|s>...`, case-insensitive: the window in milliseconds, `None` when none is named.
-/// A unit is one letter (`2h`, `123h4m5s`) or `day`/`days`; Gemini words its reset as `reset after 123h4m5s`.
-pub fn parse_quota_reset_window_ms(text: &str) -> Option<i64> {
-    let lower = text.to_lowercase();
-    let bytes = lower.as_bytes();
-    let mut from = 0;
-    while let Some(found) = lower[from..].find("reset") {
-        let mut at = from + found + 5;
-        from = at;
-        if bytes.get(at) == Some(&b's') {
-            at += 1;
-        }
-        let spaces = lower[at..].len() - lower[at..].trim_start().len();
-        let lead = &lower[at + spaces..];
-        let lead_len = if lead.starts_with("in") {
-            2
-        } else if lead.starts_with("after") {
-            5
-        } else {
-            continue;
-        };
-        if spaces == 0 {
-            continue;
-        }
-        at += spaces + lead_len;
-        let spaces = lower[at..].len() - lower[at..].trim_start().len();
-        if spaces == 0 {
-            continue;
-        }
-        at += spaces;
-        let mut total = 0;
-        let mut matched = false;
-        let mut cursor = at;
-        loop {
-            let digits = lower[cursor..]
-                .bytes()
-                .take_while(u8::is_ascii_digit)
-                .count();
-            if digits == 0 {
-                break;
-            }
-            let amount: i64 = lower[cursor..cursor + digits].parse().ok()?;
-            let mut after = cursor + digits;
-            after += lower[after..].len() - lower[after..].trim_start().len();
-            let word = ["days", "day"]
-                .into_iter()
-                .find(|w| lower[after..].starts_with(w));
-            let width = word.map_or(1, str::len);
-            let Some(unit) = bytes
-                .get(after)
-                .copied()
-                .filter(|u| word.is_some() || matches!(u, b'd' | b'h' | b'm' | b's'))
-            else {
-                break;
-            };
-            if bytes.get(after + width).is_some_and(u8::is_ascii_lowercase) {
-                break;
-            }
-            total += amount
-                * match unit {
-                    b'd' => 86_400_000,
-                    b'h' => 3_600_000,
-                    b'm' => 60_000,
-                    _ => 1000,
-                };
-            matched = true;
-            cursor = after + width;
-            cursor += lower[cursor..].len() - lower[cursor..].trim_start().len();
-        }
-        if matched {
-            return (total > 0).then_some(total);
-        }
-    }
-    None
-}
-
 /// The reset moment codex prints as a local clock time ("... or try again at 6:02 PM."): the next such time after
 /// `now_ms`, in epoch milliseconds, when the host's UTC offset is `offset_min`; `None` when the text names none.
 pub fn parse_quota_reset_clock_time(text: &str, now_ms: i64, offset_min: i64) -> Option<i64> {
@@ -169,11 +93,11 @@ fn quota_quarantine_until(signal: &Value, now_ms: i64, offset_min: i64) -> (Stri
         .and_then(Value::as_str)
         .unwrap_or_default();
     let named = requested
-        .or_else(|| parse_quota_reset_window_ms(hint))
+        .or_else(|| fgos_agent_protocol::direct::reset_window_ms(hint))
         .or_else(|| parse_quota_reset_clock_time(hint, now_ms, offset_min).map(|at| at - now_ms));
     let wait = named.unwrap_or(DEFAULT_QUOTA_QUARANTINE_TTL_MS);
     (
-        super::time::iso_from_ms(now_ms + wait.min(MAX_QUOTA_QUARANTINE_MS)),
+        super::time::iso_from_ms(now_ms.saturating_add(wait.min(MAX_QUOTA_QUARANTINE_MS))),
         named.is_some(),
     )
 }

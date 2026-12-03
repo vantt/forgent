@@ -443,12 +443,63 @@ fn compact_duration(word: &str, units: &[&str]) -> bool {
     }
 }
 
+/// `resets? in <n><unit>...`, case-insensitive: the named window in milliseconds, `None` when none is named or it
+/// is zero. A unit is `d|day|days`, `h|hr|hrs|hour|hours`, `m|min|mins|minute|minutes`, `s|sec|secs|seconds`,
+/// written apart (`1h 30m`, `5 minutes`) or run together (`123h15m37s`); an overflowing sum saturates.
+pub fn reset_window_ms(text: &str) -> Option<i64> {
+    let lower = text.to_lowercase();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find("reset") {
+        let mut at = from + found + 5;
+        from = at;
+        if lower[at..].starts_with('s') {
+            at += 1;
+        }
+        let Some(rest) = lower[at..]
+            .strip_prefix(char::is_whitespace)
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix("in"))
+            .and_then(|r| r.strip_prefix(char::is_whitespace))
+        else {
+            continue;
+        };
+        let mut rest = rest.trim_start();
+        let (mut total, mut matched) = (0_i64, false);
+        loop {
+            let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            if digits == 0 {
+                break;
+            }
+            let amount = rest[..digits].parse::<i64>().unwrap_or(i64::MAX);
+            let after = rest[digits..].trim_start();
+            let word_len = after
+                .find(|c: char| !c.is_ascii_alphabetic())
+                .unwrap_or(after.len());
+            let unit_ms: i64 = match &after[..word_len] {
+                "d" | "day" | "days" => 86_400_000,
+                "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000,
+                "m" | "min" | "mins" | "minute" | "minutes" => 60_000,
+                "s" | "sec" | "secs" | "second" | "seconds" => 1000,
+                _ => break,
+            };
+            total = total.saturating_add(amount.saturating_mul(unit_ms));
+            matched = true;
+            rest = after[word_len..].trim_start();
+            rest = rest.strip_prefix("and ").map_or(rest, str::trim_start);
+        }
+        if matched {
+            return (total > 0).then_some(total);
+        }
+    }
+    None
+}
+
 fn reset_in(line: &str, lowered: &str) -> Option<String> {
     const UNITS: [&str; 17] = [
         "d", "day", "days", "h", "hr", "hrs", "hour", "hours", "m", "min", "mins", "minute",
         "minutes", "s", "sec", "secs", "seconds",
     ];
-    let (start, lead) = ["resets in ", "reset in ", "resets after ", "reset after "]
+    let (start, lead) = ["resets in ", "reset in "]
         .iter()
         .find_map(|lead| lowered.find(lead).map(|at| (at, lead.len())))?;
     let mut cursor = start + lead;

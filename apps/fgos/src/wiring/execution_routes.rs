@@ -547,9 +547,12 @@ fn purpose_seat_op(request: &Value) -> Result<Value, String> {
     let purpose = request.get("purpose").and_then(Value::as_str);
     let machine = HostMachine::new(None, None);
     let probe = HostProbe::new(&machine, repo_root_of(request));
+    let now = now_ms();
+    let account_state = super::dispatch_decide::lease_overlay_at(now);
     let binder = CrateBinder {
         machine: &machine,
-        now: now_ms(),
+        now,
+        account_state: account_state.as_ref(),
     };
     Ok(match purpose_seat_of(runner, purpose, &probe, &binder) {
         Ok(seat) => json!({ "seat": seat }),

@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use fgos_agent_protocol::direct::reset_window_ms as parse_quota_reset_window_ms;
 use fgos_execution::accounts::provider_account_inventory;
 use fgos_execution::ports::{Backend, Machine};
 use fgos_execution_engine::accounts::account_probe::{
@@ -25,8 +26,7 @@ use fgos_execution_engine::accounts::credential_probe::credential_probe_command;
 #[cfg(unix)]
 use fgos_execution_engine::accounts::credential_probe::ProbePlan;
 use fgos_execution_engine::accounts::fault::{
-    classify_fault, describe_provider_signal, parse_quota_reset_clock_time,
-    parse_quota_reset_window_ms, FaultInput,
+    classify_fault, describe_provider_signal, parse_quota_reset_clock_time, FaultInput,
 };
 use fgos_execution_engine::accounts::host::{Host, Liveness};
 use fgos_execution_engine::accounts::pin::{
@@ -652,17 +652,9 @@ fn quota_windows_clock_times_and_faults_classify_as_the_node_classifier_did() {
         input.utc_offset_min = case["utcOffsetMin"].as_i64().unwrap();
         // A provider recorded as null is no provider at all.
         input.provider = s(&case["input"], "provider").unwrap_or_default();
-        // The recorded oversize wait was cut to a day when it was taken; the cap is now a week.
-        let mut want = case["fault"].clone();
-        let over_a_week = case["input"]["providerSignal"]["requestedWaitMs"]
-            .as_f64()
-            .is_some_and(|wait| wait > 7.0 * 86_400_000.0);
-        if over_a_week {
-            want["until"] = json!(iso_from_ms(case["now"].as_i64().unwrap() + 7 * 86_400_000));
-        }
         assert_eq!(
             classify_fault(&input),
-            want,
+            case["fault"],
             "fault of {} in {}",
             case["input"],
             case["tz"]
@@ -670,7 +662,7 @@ fn quota_windows_clock_times_and_faults_classify_as_the_node_classifier_did() {
     }
 }
 
-/// A RESOURCE_EXHAUSTED stop shaped like the one Gemini answered on 2026-12-03 (synthetic text, no account data).
+/// A RESOURCE_EXHAUSTED stop shaped like the one Gemini answered on 2026-12-03 (the stop's reset wording, no account data).
 #[test]
 fn a_quota_stop_naming_a_multi_day_reset_holds_the_account_until_that_reset_and_never_past_seven_days(
 ) {
@@ -685,8 +677,8 @@ fn a_quota_stop_naming_a_multi_day_reset_holds_the_account_until_that_reset_and_
             ..FaultInput::default()
         })
     };
-    let hours = 123 * 3_600_000 + 4 * 60_000 + 5_000;
-    let held = stop("reset after 123h4m5s");
+    let hours = 123 * 3_600_000 + 15 * 60_000 + 37_000;
+    let held = stop("Resets in 123h15m37s");
     assert_eq!(held["until"], json!(iso_from_ms(now + hours)));
     assert_eq!(held["resetKnown"], json!(true));
     let capped = stop("resets in 30d");

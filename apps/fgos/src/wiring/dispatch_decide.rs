@@ -24,7 +24,7 @@ use fgos_execution::executor_model::ModelError;
 use fgos_execution::hook::{dispatch_verdict, serve_hook, HookCall, Verdict};
 use fgos_execution::runner_config::door_refusal;
 use fgos_execution_engine::planning::bind_facade::{
-    explain_capability as facade_explain_capability, BindContext, BindError,
+    explain_capability as facade_explain_capability, AccountStateSource, BindContext, BindError,
 };
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
@@ -546,9 +546,12 @@ fn decide_flow(
     }
     let machine = HostMachine::new(None, None);
     let probe = HostProbe::new(&machine, Some(PathBuf::from(&config_root)));
+    let now = now_ms();
+    let account_state = lease_overlay_at(now);
     let binder = CrateBinder {
         machine: &machine,
-        now: now_ms(),
+        now,
+        account_state: account_state.as_ref(),
     };
     decide_over(&runner, &request, &probe, &binder).map_err(Failure::Decide)
 }
@@ -557,6 +560,12 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+/// The live lease overlay at `now`, so a bind passes over an executor whose every account is quarantined. A store
+/// that cannot be read answers `None`: a decision never fails because the account state is unreadable.
+pub(super) fn lease_overlay_at(now: u64) -> Option<Value> {
+    with_lease_overlay(None, None, |overlay| overlay.overlay(now)).ok()
 }
 
 // ---- explain ------------------------------------------------------------------------------------------------
