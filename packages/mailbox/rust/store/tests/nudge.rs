@@ -134,7 +134,7 @@ fn a_refused_a_too_slow_and_an_unknown_head_are_each_named() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn only_codex_and_claude_have_a_nudge_channel_and_only_on_the_versions_they_were_measured_on() {
+fn only_the_measured_clis_have_a_nudge_channel_and_only_on_the_versions_they_were_measured_on() {
     let tested = TestedClis::embedded();
     assert_eq!(
         tested.nudge_for("claude", "2.1.309"),
@@ -154,7 +154,9 @@ fn only_codex_and_claude_have_a_nudge_channel_and_only_on_the_versions_they_were
         [
             Cli::new("agy").expect("cli"),
             Cli::new("claude").expect("cli"),
-            Cli::new("codex").expect("cli")
+            Cli::new("codex").expect("cli"),
+            Cli::new("omp").expect("cli"),
+            Cli::new("pi").expect("cli")
         ]
         .into_iter()
         .collect()

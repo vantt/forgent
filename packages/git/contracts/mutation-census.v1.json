@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "46904a5cff3b1741594ac530b33ca336f54c452d98dda56cf7af5f658bce80c3",
+  "payloadDigest": "ab0b378453501c397bc44e8950fb740427bdba026293ba9f2dd407d541edf2a3",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -948,9 +948,9 @@
     "packages/mailbox/rust/store/src/adapters/claude_head.rs": "6865d110c1380001f5492607265440ad995121c47cb546a4ae4ad4287afb1ee0",
     "packages/mailbox/rust/store/src/adapters/codex.rs": "04dbb96b604cf4d72eba561a32d201ba88f166e68b84c8c35fd0e71a2f2b3c6a",
     "packages/mailbox/rust/store/src/adapters/extension.rs": "ec641ab27420f28c1d1c6e8cf81863da73e9ff2f12bd34d872df896e1e47d21a",
-    "packages/mailbox/rust/store/src/adapters/mod.rs": "b50a27f186e165e504706d560d79dc3d184ef99ae2f66d08bb6c845fcf79a99d",
+    "packages/mailbox/rust/store/src/adapters/mod.rs": "d99d71b15f5a0bd088ada9f4c9990ff69bba805f5d9f5c44cd47f1cd74f686e0",
     "packages/mailbox/rust/store/src/adapters/payload_head.rs": "e38c7cbd1511d58d6e249a15ce3db54ff55e09bad41d5c09b7cf2b880daa88ab",
-    "packages/mailbox/rust/store/src/adapters/version.rs": "0b2b21a457c8e00a7c711631ab49ca2940b1a0d3b8c27c8069eead28d34d84be",
+    "packages/mailbox/rust/store/src/adapters/version.rs": "e397ba514c095f928b457549e4a1c03d29e70bf36ed10deec8d91985c35289bd",
     "packages/mailbox/rust/store/src/ancestry.rs": "a40fd1d35244bbca405789470938b55cbd10f67c7f1b78897ddbec8271fa520c",
     "packages/mailbox/rust/store/src/head.rs": "a74caed0aec1209d2ff5b4b456b7f61fe9bc7d017cc3d33708cc7dc441750ba8",
     "packages/mailbox/rust/store/src/hook/breaker.rs": "003289c47b49333c5c85863fd8b7476a211466b8e0341ce74bc676fe484019da",
@@ -982,8 +982,8 @@
     "packages/mailbox/rust/store/tests/hook_shell.rs": "8dfe1b1d0c9a9059feaba537c922a7a5af14bc1ec6a58a4d97f01125ce88582f",
     "packages/mailbox/rust/store/tests/limits_contract.rs": "f325afd89b20852e7396e15d5634a0b44095f21f9d7d80162fd00c6924f67ffc",
     "packages/mailbox/rust/store/tests/limits_loader.rs": "e406a2233fa64fbe62aafa2dd1e3514ceae352ff5f2c562194225a29cc93ca0a",
-    "packages/mailbox/rust/store/tests/nudge.rs": "b07361492195c3035ae5022d39855894f17a8d0917b95b177b70c26acbf1c596",
-    "packages/mailbox/rust/store/tests/nudge_typed.rs": "b9724a9c6f227c2e118813a5733652017552fb90bbe0968b8fd7c1edd40cbead",
+    "packages/mailbox/rust/store/tests/nudge.rs": "ea548bf2e08ef1e6cb8dc8bb09579d10ccc343f21ecf195564e0c38e50957375",
+    "packages/mailbox/rust/store/tests/nudge_typed.rs": "a9f82a463a182b0a47ed087a404cde3206ac7ce9bf41f148273651a8c170ee09",
     "packages/mailbox/rust/store/tests/record_bodies.rs": "e086f3765180784e6d7abde53e02652048877bcee9b4b46bddf800f6d0f47db5",
     "packages/mailbox/rust/store/tests/record_ceiling.rs": "e5355b37228ed24c94b81606869061611984c9477f4686124f1a27a680c9e00b",
     "packages/mailbox/rust/store/tests/record_contention.rs": "f8afef3cca7e7c67f30ba6faadaa1f363c66b7d8d687f01a6c83f4967180c267",
@@ -991,7 +991,7 @@
     "packages/mailbox/rust/store/tests/record_ingest.rs": "5f84c2b6c8f3b600ba706da70bf6edc6c34016971fba79d0925a7fd19d97cc88",
     "packages/mailbox/rust/store/tests/record_prune.rs": "72ae0203f2840ed402c12e0fa84f720d3443d0f36382af8896822de670fbd4ba",
     "packages/mailbox/rust/store/tests/record_snapshot.rs": "81af621aef7bc189863a2f3992a12a207b8845fb932d57f11535aa905b3de94a",
-    "packages/mailbox/rust/store/tests/verbs.rs": "71ab60367c1b062ef76bac7bbc87d27f7c878310f2d78669905246254f7d4071",
+    "packages/mailbox/rust/store/tests/verbs.rs": "23700ece7125776099e4b0535165fcdb450fc6db2ac371bc113c56b3f1937146",
     "packages/observe/rust/src/case_journal.rs": "685cb685ab9bcf069d84eafd1450760d88c4e97649a4356eb07148485df1a768",
     "packages/observe/rust/src/contract.rs": "3f81b85bc2053002443961cf3b9735c9028bc10cbcf9838db310efaa3aafa2c0",
     "packages/observe/rust/src/definition/mod.rs": "523fafd2596773070ff36053fe33c5e3b807c7a06cdb4c01e78ceeb250fed027",
@@ -3692,7 +3692,7 @@
     },
     {
       "path": "packages/mailbox/rust/store/src/adapters/version.rs",
-      "line": 116,
+      "line": 177,
       "spawn": "Command::new",
       "binary": "codex",
       "class": "argv-runner",
@@ -3714,7 +3714,7 @@
     },
     {
       "path": "packages/mailbox/rust/store/tests/nudge.rs",
-      "line": 279,
+      "line": 281,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
@@ -3724,6 +3724,13 @@
       "line": 245,
       "spawn": "Command::new",
       "binary": "? name of spawn_named_copy",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/mailbox/rust/store/tests/verbs.rs",
+      "line": 349,
+      "spawn": "Command::new",
+      "binary": "sh",
       "class": "rust-test"
     },
     {

@@ -329,7 +329,7 @@ impl TestedClis {
             .collect();
         let mut typed_nudges = BTreeMap::new();
         for (cli, nudge) in raw.typed_nudges {
-            if !matches!(cli.as_str(), "claude" | "codex" | "agy")
+            if !matches!(cli.as_str(), "claude" | "codex" | "agy" | "pi" | "omp")
                 || nudge.channel != "typed"
                 || nudge.versions.is_empty()
             {
