@@ -10,6 +10,7 @@ use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
 use fgos_observe::scorecard::{RUN_RESULT_SOURCE, RUN_SETTLED_KIND};
 use fgos_observe::{RecordSource, SourceError, Window};
+use fgos_run_supervisor::assignment_layout::scan_assignment_layout;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -411,9 +412,6 @@ impl RecordSource for RunResultSource {
     }
 }
 
-/// Assignment-relative depth; run attempts under `runs/` do not add depth.
-pub const MAX_ASSIGNMENT_DEPTH: usize = 16;
-
 #[derive(Debug, Default)]
 pub struct RunScan {
     pub runs: Vec<Record>,
@@ -425,11 +423,6 @@ pub struct RunScan {
 impl RunScan {
     fn skip(&mut self, reason: &'static str) {
         *self.skipped.entry(reason).or_default() += 1;
-    }
-
-    fn barrier(&mut self, reason: &'static str) {
-        self.run_dirs_seen += 1;
-        self.skip(reason);
     }
 }
 
@@ -443,19 +436,43 @@ pub fn scan_runs(root: &Path) -> Result<RunScan, SourceError> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(scan),
         Err(err) => return Err(SourceError::Io("run-result", err)),
     };
-    if metadata.file_type().is_symlink() {
-        scan.barrier("symlink");
-        return Ok(scan);
+    drop(metadata);
+    // The walk, its symlink and depth barriers belong to the assignment layout.
+    let layout = scan_assignment_layout(&root.join(".fgos"));
+    // Each attempt directory is counted by `scan_run_dir`; the layout adds only its barriers.
+    scan.run_dirs_seen += (layout.run_dirs_seen as usize).saturating_sub(layout.runs.len());
+    for (reason, count) in &layout.skipped {
+        *scan.skipped.entry(reason).or_default() += *count as usize;
     }
+    let now = SystemTime::now();
     let mut seen_ids = HashSet::new();
-    walk_assignments(
-        &assignments,
-        &assignments,
-        0,
-        SystemTime::now(),
-        &mut seen_ids,
-        &mut scan,
-    )?;
+    let mut cached_assignment: Option<(String, Value)> = None;
+    for entry in &layout.runs {
+        if cached_assignment
+            .as_ref()
+            .is_none_or(|(id, _)| *id != entry.assignment_id)
+        {
+            let assignment = if entry.has_assignment_json {
+                entry
+                    .run_dir
+                    .parent()
+                    .and_then(Path::parent)
+                    .map_or(Value::Null, read_assignment)
+            } else {
+                Value::Null
+            };
+            cached_assignment = Some((entry.assignment_id.clone(), assignment));
+        }
+        let assignment = &cached_assignment.as_ref().expect("cached above").1;
+        scan_run_dir(
+            &entry.run_dir,
+            &entry.assignment_id,
+            assignment,
+            now,
+            &mut seen_ids,
+            &mut scan,
+        );
+    }
     scan.runs.sort_by(|a, b| {
         a.ts.cmp(&b.ts)
             .then_with(|| a.subject.id.cmp(&b.subject.id))
@@ -473,49 +490,6 @@ pub fn scan_coverage(root: &Path) -> Result<Value, String> {
         "skipped": scan.skipped,
         "recentRuns": scan.recent_runs,
     }))
-}
-
-fn sorted_entries(dir: &Path) -> Result<Vec<std::fs::DirEntry>, SourceError> {
-    let mut entries = std::fs::read_dir(dir)
-        .map_err(|err| SourceError::Io("run-result", err))?
-        .filter_map(Result::ok)
-        .collect::<Vec<_>>();
-    entries.sort_by_cached_key(|entry| entry.file_name());
-    Ok(entries)
-}
-
-fn walk_assignments(
-    assignments: &Path,
-    dir: &Path,
-    depth: usize,
-    now: SystemTime,
-    seen_ids: &mut HashSet<String>,
-    scan: &mut RunScan,
-) -> Result<(), SourceError> {
-    let entries = match sorted_entries(dir) {
-        Ok(entries) => entries,
-        Err(err) if depth == 0 => return Err(err),
-        Err(_) => return Ok(()), // Unreadable/disappearing child; continue its siblings.
-    };
-    for entry in entries {
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(_) => continue,
-        };
-        if file_type.is_symlink() {
-            scan.barrier("symlink");
-        } else if file_type.is_dir() {
-            let path = entry.path();
-            if entry.file_name() == "runs" {
-                scan_assignment_runs(assignments, dir, &path, now, seen_ids, scan)?;
-            } else if depth >= MAX_ASSIGNMENT_DEPTH {
-                scan.barrier("depth");
-            } else {
-                walk_assignments(assignments, &path, depth + 1, now, seen_ids, scan)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 fn read_assignment(dir: &Path) -> Value {
@@ -550,124 +524,102 @@ fn nonempty_string(value: Option<&Value>) -> Option<&str> {
         .filter(|s| !s.trim().is_empty())
 }
 
-fn scan_assignment_runs(
-    assignments: &Path,
-    assignment_dir: &Path,
-    runs_dir: &Path,
+/// Judge one attempt directory the layout listed: admit its settled result or count why it was skipped.
+fn scan_run_dir(
+    run_dir: &Path,
+    assignment_id: &str,
+    assignment: &Value,
     now: SystemTime,
     seen_ids: &mut HashSet<String>,
     scan: &mut RunScan,
-) -> Result<(), SourceError> {
-    let assignment_id = assignment_dir
-        .strip_prefix(assignments)
-        .expect("assignment inside scanner root")
-        .to_string_lossy();
-    let assignment = read_assignment(assignment_dir);
-    let entries = match sorted_entries(runs_dir) {
-        Ok(entries) => entries,
-        Err(_) => return Ok(()),
-    };
-    for entry in entries {
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(_) => continue,
-        };
-        if file_type.is_symlink() {
-            scan.barrier("symlink");
-            continue;
+) {
+    scan.run_dirs_seen += 1;
+    let result_path = run_dir.join("result.json");
+    let metadata = match std::fs::symlink_metadata(&result_path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            scan.skip("missing-result");
+            return;
         }
-        if !file_type.is_dir() {
-            continue;
-        }
-        scan.run_dirs_seen += 1;
-        let result_path = entry.path().join("result.json");
-        let metadata = match std::fs::symlink_metadata(&result_path) {
-            Ok(metadata) => metadata,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                scan.skip("missing-result");
-                continue;
-            }
-            Err(_) => {
-                scan.skip("unparseable");
-                continue;
-            }
-        };
-        if metadata.file_type().is_symlink() {
-            scan.skip("symlink");
-            continue;
-        }
-        if !metadata.file_type().is_file() {
+        Err(_) => {
             scan.skip("unparseable");
-            continue;
+            return;
         }
-        if metadata
-            .modified()
-            .ok()
-            .is_some_and(|mtime| is_recent(mtime, now))
-        {
-            scan.recent_runs += 1;
-        }
-        let record: Value = match read_run_record(&result_path) {
-            Some(record) => record,
-            None => {
-                scan.skip("unparseable");
-                continue;
-            }
-        };
-        let run_id = match nonempty_string(record.get("runId")) {
-            Some(id) => id,
-            None => {
-                scan.skip("no-run-id");
-                continue;
-            }
-        };
-        let result_timestamp = nonempty_string(record.get("settledAt"))
-            .or_else(|| nonempty_string(record.get("timestamp")));
-        // Consult owner settlement metadata only when the result has no time.
-        let owner_record: Option<Value> = if result_timestamp.is_none() {
-            let run_path = entry.path().join("run.json");
-            match std::fs::symlink_metadata(&run_path) {
-                Ok(metadata) if metadata.file_type().is_file() => File::open(run_path)
-                    .ok()
-                    .and_then(|file| serde_json::from_reader(BufReader::new(file)).ok()),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        let timestamp = match result_timestamp.or_else(|| {
-            owner_record
-                .as_ref()
-                .and_then(|run| nonempty_string(run.get("settledAt")))
-        }) {
-            Some(timestamp) => timestamp,
-            None => {
-                scan.skip("no-timestamp");
-                continue;
-            }
-        };
-        // Windows compare settlement time; a value that is not an RFC3339
-        // instant cannot be placed in any window, so it is not admitted.
-        if parse_rfc3339_millis(timestamp).is_none() {
-            scan.skip("invalid-timestamp");
-            continue;
-        }
-        // Lexical directory order picks the first valid occurrence, independently
-        // of a consumer's window and of filesystem enumeration order.
-        if seen_ids.contains(run_id) {
-            scan.skip("duplicate-run-id");
-            continue;
-        }
-        seen_ids.insert(run_id.to_string());
-        scan.runs.push(run_record(
-            &record,
-            &assignment,
-            &assignment_id,
-            run_id,
-            timestamp,
-        ));
+    };
+    if metadata.file_type().is_symlink() {
+        scan.skip("symlink");
+        return;
     }
-    Ok(())
+    if !metadata.file_type().is_file() {
+        scan.skip("unparseable");
+        return;
+    }
+    if metadata
+        .modified()
+        .ok()
+        .is_some_and(|mtime| is_recent(mtime, now))
+    {
+        scan.recent_runs += 1;
+    }
+    let record: Value = match read_run_record(&result_path) {
+        Some(record) => record,
+        None => {
+            scan.skip("unparseable");
+            return;
+        }
+    };
+    let run_id = match nonempty_string(record.get("runId")) {
+        Some(id) => id,
+        None => {
+            scan.skip("no-run-id");
+            return;
+        }
+    };
+    let result_timestamp = nonempty_string(record.get("settledAt"))
+        .or_else(|| nonempty_string(record.get("timestamp")));
+    // Consult owner settlement metadata only when the result has no time.
+    let owner_record: Option<Value> = if result_timestamp.is_none() {
+        let run_path = run_dir.join("run.json");
+        match std::fs::symlink_metadata(&run_path) {
+            Ok(metadata) if metadata.file_type().is_file() => File::open(run_path)
+                .ok()
+                .and_then(|file| serde_json::from_reader(BufReader::new(file)).ok()),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let timestamp = match result_timestamp.or_else(|| {
+        owner_record
+            .as_ref()
+            .and_then(|run| nonempty_string(run.get("settledAt")))
+    }) {
+        Some(timestamp) => timestamp,
+        None => {
+            scan.skip("no-timestamp");
+            return;
+        }
+    };
+    // Windows compare settlement time; a value that is not an RFC3339
+    // instant cannot be placed in any window, so it is not admitted.
+    if parse_rfc3339_millis(timestamp).is_none() {
+        scan.skip("invalid-timestamp");
+        return;
+    }
+    // Lexical directory order picks the first valid occurrence, independently
+    // of a consumer's window and of filesystem enumeration order.
+    if seen_ids.contains(run_id) {
+        scan.skip("duplicate-run-id");
+        return;
+    }
+    seen_ids.insert(run_id.to_string());
+    scan.runs.push(run_record(
+        &record,
+        assignment,
+        assignment_id,
+        run_id,
+        timestamp,
+    ));
 }
 
 /// Top-level `result.json` keys the scan and the outcome derivation read.

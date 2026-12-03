@@ -8,6 +8,8 @@ rust-version.workspace = true
 fgos-host-runtime = { path = "../../host-runtime/rust" }
 fgos-observe = { path = "../../observe/rust" }
 fgos-process = { path = "../../process/rust" }
+# The one walk of the assignments tree (the `lease` part only: no supervisor routes are linked).
+fgos-run-supervisor = { path = "../../run-supervisor/rust", default-features = false, features = ["lease"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

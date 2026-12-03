@@ -2,7 +2,7 @@
 //!
 //! The run-scoped registry rows (`advance`, `recovery`, `attempt`) have their lock files inside directories whose
 //! layout belongs to the runner, one layer above the lock crate, so the host lists them and hands the lock report
-//! one parameter set per directory. The assignment layout is the engine's (`fgos_execution::assignment_layout`),
+//! one parameter set per directory. The assignment layout is the engine's (`fgos_run_supervisor::assignment_layout`),
 //! never a second walk here:
 //!
 //! * workflow runs: every real directory under the case runs root of `fgos_execution::case_paths` (no case-id
@@ -12,9 +12,9 @@
 //! * open attempts: those assignment runs whose `closed.json` does not exist.
 //!
 //! `test/rust-host/fixtures/run-dirs-vectors.json` pins what each yields for a set of trees.
-use fgos_execution::assignment_layout::list_assignment_runs;
 use fgos_execution::case_paths::runs_root;
 use fgos_holder_lock::status::{Params, RunInstances};
+use fgos_run_supervisor::assignment_layout::list_assignment_runs;
 use std::fs;
 use std::path::{Path, PathBuf};
 

@@ -39,7 +39,8 @@ fn open_attempt_dirs_match_the_recorded_listing() {
         .unwrap(),
     )
     .unwrap();
-    let dir = scratch("list");
+    let root = scratch("list");
+    let dir = root.join("assignments");
     tree(&dir);
     let got: Vec<String> = list_open_attempt_dirs(&dir)
         .iter()
@@ -57,23 +58,25 @@ fn open_attempt_dirs_match_the_recorded_listing() {
         .map(|s| s.as_str().unwrap().into())
         .collect();
     assert_eq!(got, want);
-    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn adopt_scan_judges_each_open_dir_in_process_and_a_dir_without_lock_is_a_legacy_run() {
-    let dir = scratch("scan");
+    let root = scratch("scan");
+    let dir = root.join("assignments");
     tree(&dir);
     let verdicts = adopt_scan(&dir, true, None);
     assert_eq!(verdicts.len(), 3);
     assert!(verdicts.iter().all(|(_, v)| v.state == "legacy-run"));
-    assert!(adopt_scan(&dir.join("missing"), true, None).is_empty());
-    let _ = std::fs::remove_dir_all(dir);
+    assert!(adopt_scan(&root.join("missing/assignments"), true, None).is_empty());
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn sweep_never_throws_and_always_cleans_sockets() {
-    let dir = scratch("sweep");
+    let root = scratch("sweep");
+    let dir = root.join("assignments");
     tree(&dir);
     let mut cleaned = 0;
     let swept = sweep_attempts(Some(&dir), true, None, || cleaned += 1);
@@ -82,5 +85,5 @@ fn sweep_never_throws_and_always_cleans_sockets() {
     assert_eq!(cleaned, 1);
     let swept = sweep_attempts(None, true, None, || panic!("socket cleanup failed"));
     assert!(swept.adopt.is_none() && swept.adopt_error.is_none());
-    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(root);
 }
