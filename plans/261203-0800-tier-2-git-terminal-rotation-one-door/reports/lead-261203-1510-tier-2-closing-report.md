@@ -18,6 +18,18 @@ different plan broke (below), so criterion 15 and the plan's `done` wait on that
   fix sits in the tier-3 plan. When it lands, the lead reruns the release check, lands the p14 branch (row updates)
   and sets the plan `done`.
 
+## Gate reruns
+
+| Run | Ticket | Tip | npm test | cargo test | Failing tests |
+|---|---|---|---|---|---|
+| 1 | c-3105043-1796284056760 | 1a931c5ccc | green | red | `cli_tests.rs:3208` (tier-3 throttle; fixed on main by tier-3, 76bbae0b82) |
+| 2 | c-3123092-1796285659004 | 55238bb376 | red | red | `run-tests.test.mjs:794` detached seal child ENOENT; `fgctl git_wal_activation_gate.rs:349` (unreadable argv/cwd process) |
+| 3 | c-3125902-1796286985696 | bc3c58d175 | green | red | `questions_head.rs:983` EventStoreLockTimeout |
+| 4 | c-3136100-1796289196459 | bc3c58d175 | red | red | `questions_head.rs:983` again; `run-test-canary.test.mjs:363`, `run-tests.test.mjs` real-run cases, driver-loop scout test |
+
+Each failing Rust test passed alone 3/3 in this session (questions_head 13/13, fgctl gate 3/3, cli_tests before the
+throttle). None of them is in this plan's footprint. bc3c58d175 differs from main only by the 31 backlog rows.
+
 ## Criteria
 
 | # | Mark | Result | Proof |

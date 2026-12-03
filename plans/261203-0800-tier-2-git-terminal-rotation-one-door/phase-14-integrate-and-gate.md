@@ -1,6 +1,6 @@
 # Phase 14: Integrate, gate, close the rows
 
-Parked: cargo test --workspace is red on main at apps/fgos/tests/cli_tests.rs:3208 (fault-record throttle from tier-3 commit 290f267ae3); rows are set on branch tier-2-git-terminal-rotation-one-door/p14 (57e260ff70), closing report written; lifts: 261203-0930-tier-3-event-store-observe-session-host-protocol
+Parked: the full gate (fgos release check) on the integration branch tier-2-git-terminal-rotation-one-door/p14 (bc3c58d175 = main + 31 row updates) is red only on tests outside this plan that pass alone: run 3 and 4 apps/fgos/tests/questions_head.rs:983 (EventStoreLockTimeout), run 4 test/scripts/run-test-canary.test.mjs:363 and run-tests.test.mjs real-run cases plus a driver-loop scout test; the tier-3 throttle test is fixed on main (76bbae0b82). Rows land only with the plan done (backlog index refuses done rows under a running plan). Lifts when one release check on the branch is green; lifts: supervisor
 
 Capability: `code:test`. Wave 5, after phases 1-13.
 
