@@ -1212,8 +1212,12 @@ impl GitDriver {
     /// every worktree byte stays, so the named paths are modified again exactly as before the
     /// commit. It takes worktree-admin 40 and the main-checkout lock and refuses (touching
     /// nothing) unless the branch is the checked-out one, its tip is `commit`, `commit`'s only
-    /// parent is `parent`, and the index equals `commit`'s tree. A crash between its two effects
-    /// leaves the paths staged, which `git status` shows and a land commits as usual.
+    /// parent is `parent`, and the index equals `commit`'s tree. The branch moves by one
+    /// exact-old CAS journalled in the refs journal under the main-checkout binding (the chain
+    /// `catch_up_main_checkout` writes, moving backwards) and read back; a tip that moved
+    /// meanwhile refuses. A crash after the move leaves a pending chain that `recover` settles
+    /// by resetting the index to `parent` from an index still at `commit`'s tree.
+    #[allow(clippy::too_many_arguments)]
     pub fn undo_unpublished_commit(
         &self,
         repo: &RepoHandle,
@@ -1221,9 +1225,35 @@ impl GitDriver {
         branch: &RefName,
         commit: &Oid,
         parent: &Oid,
+        writer: &str,
+        id: &str,
+    ) -> Result<()> {
+        self.undo_unpublished_commit_with(
+            repo,
+            held,
+            branch,
+            commit,
+            parent,
+            writer,
+            id,
+            &wal::OsFileSystem,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn undo_unpublished_commit_with<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        branch: &RefName,
+        commit: &Oid,
+        parent: &Oid,
+        writer: &str,
+        id: &str,
+        filesystem: &F,
     ) -> Result<()> {
         let refused = |reason: &str| failure(format!("undo-commit-refused: {reason}"));
-        if !branch.as_str().starts_with("refs/heads/") {
+        if !branch.as_str().starts_with("refs/heads/") || writer.is_empty() || !wal::valid_id(id) {
             return Err(failure("invalid-refs-request"));
         }
         if repo.work_tree.as_deref() != Some(repo.trusted_main_root()) {
@@ -1240,6 +1270,7 @@ impl GitDriver {
             5000,
             "main-checkout-busy",
         )?;
+        let admin = scope.handle("worktree-admin").expect("acquired");
         if self.land_text(repo, &scope, &["symbolic-ref", "-q", "HEAD"], &[])? != branch.as_str() {
             return Err(refused("main-head-changed"));
         }
@@ -1264,13 +1295,136 @@ impl GitDriver {
         if !staged.success {
             return Err(refused("index-differs-from-commit"));
         }
-        self.land_text(
-            repo,
-            &scope,
-            &["reset", "-q", "--mixed", parent.as_str()],
-            &[],
+        let old = ExpectedTip::Oid(commit.clone());
+        let new = ExpectedTip::Oid(parent.clone());
+        let wal = Wal::open_with(repo, filesystem)?;
+        // No admission against other chains on the ref: this undoes this land's own commit by an
+        // exact-old CAS, which a foreign pending chain cannot make unsafe, and refusing here would
+        // leave the unpublished commit on main.
+        let resources = vec![branch.as_str().to_owned()];
+        let kind = OperationKind::RefUpdate {
+            worktree: Some(repo.trusted_main_root().to_string_lossy().into_owned()),
+        };
+        let binding = catch_up_binding(wal.repository_identity(), repo)?;
+        let intent = Intent {
+            request_digest: wal::canonical_digest(&(
+                &kind,
+                &resources,
+                &old,
+                &new,
+                writer,
+                "undo-unpublished-commit",
+            ))?,
+            kind,
+            repo_identity: wal.repository_identity().into(),
+            resource_set: resources,
+            authority_binding: binding.clone(),
+            writer_identity: writer.into(),
+            object_format: repo.object_format(),
+            expected: crate::refs::tip(&old),
+            next: crate::refs::tip(&new),
+        };
+        let authority = Authority {
+            scope: &scope,
+            binding,
+        };
+        let chain = match wal.begin(id, intent, &authority)? {
+            Begin::Created(c) => c,
+            Begin::Existing(c) => {
+                if matches!(
+                    c.outcome(),
+                    Some(Outcome::Success { .. } | Outcome::Loss { .. })
+                ) {
+                    crate::refs::release_pin(self, repo, admin, &wal, &c)?;
+                }
+                return match c.outcome() {
+                    Some(Outcome::Success { .. }) => Ok(()),
+                    Some(Outcome::Loss { .. }) => Err(stale("compare-and-swap-stale")),
+                    _ => Err(recovery("operation-recovery-required")),
+                };
+            }
+            Begin::Compacted(_) => return Err(recovery("operation-recovery-required")),
+        };
+        crate::refs::install_pin(self, repo, admin, id, parent)?;
+        let chain = wal.append(&chain, Phase::Prepared)?;
+        scope.validate().map_err(failure)?;
+        let attempted = wal.append(
+            &chain,
+            Phase::TargetAttempt {
+                prior_target_attempt: None,
+                expected: crate::refs::tip(&old),
+                next: crate::refs::tip(&new),
+            },
         )?;
-        Ok(())
+        let before = self.checkouts(repo)?;
+        let effect = (|| {
+            filesystem.checkpoint("undo-before-cas").map_err(failure)?;
+            scope.validate().map_err(failure)?;
+            let cas = self.land_call(
+                repo,
+                &scope,
+                &durable_args(&[
+                    "update-ref",
+                    "--no-deref",
+                    branch.as_str(),
+                    parent.as_str(),
+                    commit.as_str(),
+                ]),
+                &[],
+            )?;
+            let observed = crate::refs::direct(self, repo, branch)?;
+            if crate::refs::classify_ref_attempt(
+                cas,
+                &observed,
+                &old,
+                &new,
+                &before,
+                &self.checkouts(repo)?,
+            )? {
+                let terminal = wal.append(
+                    &attempted,
+                    Phase::Outcome(Outcome::Loss {
+                        observed: crate::refs::tip(&observed),
+                    }),
+                )?;
+                crate::refs::release_pin(self, repo, admin, &wal, &terminal)?;
+                return Err(refused("branch-moved"));
+            }
+            crate::refs::sync_refs(repo, branch)?;
+            filesystem.checkpoint("undo-after-cas").map_err(failure)?;
+            // No -m and no -u: the index takes the parent's tree and every worktree byte stays.
+            let out = self.land_call(repo, &scope, &["read-tree", parent.as_str()], &[])?;
+            if !out.success {
+                return Err(out.error("checkout-recovery-required"));
+            }
+            let parent_tree = self.land_text(
+                repo,
+                &scope,
+                &["rev-parse", &format!("{}^{{tree}}", parent.as_str())],
+                &[],
+            )?;
+            if self.land_text(repo, &scope, &["write-tree"], &[])? != parent_tree
+                || crate::refs::direct(self, repo, branch)? != new
+            {
+                return Err(recovery("checkout-read-back-recovery-required"));
+            }
+            let terminal = wal.append(
+                &attempted,
+                Phase::Outcome(Outcome::Success {
+                    observed: crate::refs::tip(&observed),
+                    attribution: wal::Attribution::ThisInvocationWonCas,
+                }),
+            )?;
+            crate::refs::release_pin(self, repo, admin, &wal, &terminal)?;
+            Ok(())
+        })();
+        effect.map_err(|e| {
+            if e.cause.starts_with("undo-commit-refused") {
+                e
+            } else {
+                crate::refs::pending(e, id)
+            }
+        })
     }
 
     /// Fast-forward the main checkout's checked-out trunk to a fetched remote-tracking tip.
@@ -1709,6 +1863,16 @@ impl GitDriver {
             };
             let target = RefName::parse(&i.resource_set[0]).map_err(failure)?;
             let observed = crate::refs::direct(self, repo, &target)?;
+            // A chain whose next tip is an ancestor of its old tip is an undo. Every descendant
+            // of the undone commit contains the parent, so containment proves nothing for it.
+            let backward = self
+                .land_call(
+                    repo,
+                    &scope,
+                    &["merge-base", "--is-ancestor", next, old],
+                    &[],
+                )?
+                .success;
             let tree = |oid: &str| {
                 self.land_text(
                     repo,
@@ -1734,8 +1898,12 @@ impl GitDriver {
                     if index != tree(old)? {
                         return Err(recovery("ref-checkout-recovery-required"));
                     }
-                    let out =
-                        self.land_call(repo, &scope, &["read-tree", "-m", "-u", old, next], &[])?;
+                    // A backward chain returns the index to the parent's tree; worktree bytes stay.
+                    let out = if backward {
+                        self.land_call(repo, &scope, &["read-tree", next], &[])?
+                    } else {
+                        self.land_call(repo, &scope, &["read-tree", "-m", "-u", old, next], &[])?
+                    };
                     if !out.success {
                         return Err(out.error("checkout-recovery-required"));
                     }
@@ -1749,7 +1917,9 @@ impl GitDriver {
                     observed: crate::refs::tip(&observed),
                     attribution: wal::Attribution::EffectObservedOnly,
                 }
-            } else if self.target_contains_candidate(repo, &scope, id, old, next, &observed)? {
+            } else if !backward
+                && self.target_contains_candidate(repo, &scope, id, old, next, &observed)?
+            {
                 // Effect present (target contains candidate): the ref already moved past this
                 // chain's candidate, so its fast-forward is in the ref whoever made it, and its
                 // CAS from the old tip can never take effect again. A success outcome names the

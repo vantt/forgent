@@ -316,17 +316,19 @@ pub fn spawn_detached(
         .transpose()?;
     let sink = log.as_ref().map_or(MappedStdio::Null, MappedStdio::File);
     // Removing a name means starting from an empty environment and handing on every other variable.
-    let (env, clear_env) = if env_remove.is_empty() {
-        (env.to_vec(), false)
-    } else {
-        let kept = std::env::vars_os().filter(|(key, _)| {
-            !env_remove
+    // A detached child outlives its caller, so it never carries the per-call containment watch token.
+    let remove = |key: &std::ffi::OsStr| {
+        key == std::ffi::OsStr::new(crate::containment::WATCH_ENV)
+            || env_remove
                 .iter()
                 .any(|name| key == std::ffi::OsStr::new(name))
-                && !env.iter().any(|(set, _)| set == key)
-        });
-        (kept.chain(env.iter().cloned()).collect(), true)
     };
+    let kept = std::env::vars_os()
+        .filter(|(key, _)| !remove(key) && !env.iter().any(|(set, _)| set == key));
+    let env: Vec<(OsString, OsString)> = kept
+        .chain(env.iter().filter(|(key, _)| !remove(key)).cloned())
+        .collect();
+    let clear_env = true;
     let request = MappedSpawn {
         argv: argv.to_vec(),
         env,

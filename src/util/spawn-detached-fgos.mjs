@@ -25,7 +25,10 @@ export function spawnDetachedCli({ args, cwd = process.cwd(), env = process.env,
   try {
     if (logPath) logFd = fs.openSync(logPath, 'a');
     const out = logFd ?? 'ignore';
-    const child = spawn(executable ?? process.execPath, executable ? args : [cliPath, ...args], { cwd, detached: true, env, stdio: ['ignore', logStdout ? out : 'ignore', out], windowsHide: true });
+    // A detached child outlives its caller, so it never carries the per-call containment watch token.
+    const childEnv = { ...env };
+    delete childEnv.FGOS_BORROW_WATCH;
+    const child = spawn(executable ?? process.execPath, executable ? args : [cliPath, ...args], { cwd, detached: true, env: childEnv, stdio: ['ignore', logStdout ? out : 'ignore', out], windowsHide: true });
     // A program that cannot start reports asynchronously; swallow it so it never ends the caller.
     child.on('error', () => {});
     child.unref();

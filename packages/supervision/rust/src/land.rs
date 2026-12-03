@@ -2942,21 +2942,25 @@ impl Lander<'_> {
             &mut gates_run,
             &self.id(),
         )?;
-        let result = p
-            .git
-            .scoped_commit(
-                p.repo,
-                held()?,
-                &baseline,
-                &CommitRequest {
-                    writes: writes.to_vec(),
-                    message: command.message.clone(),
-                },
-                p.writer,
-                &self.id(),
-                &wal::OsFileSystem,
-            )
-            .map_err(from_git)?;
+        let commit_id = self.id();
+        let result = match p.git.scoped_commit(
+            p.repo,
+            held()?,
+            &baseline,
+            &CommitRequest {
+                writes: writes.to_vec(),
+                message: command.message.clone(),
+            },
+            p.writer,
+            &commit_id,
+            &wal::OsFileSystem,
+        ) {
+            Ok(result) => result,
+            Err(e) if e.cause == "containment-unproven" => {
+                return Err(self.settle_unproven_commit(target, &commit_id, tip, held, kept, e));
+            }
+            Err(e) => return Err(from_git(e)),
+        };
         let Some(commit) = result.oid else {
             return Err(refuse(
                 "land-paths-empty",
@@ -3093,8 +3097,85 @@ impl Lander<'_> {
         let p = self.ports;
         let branch = ref_name(&format!("refs/heads/{branch}"))?;
         p.git
-            .undo_unpublished_commit(p.repo, held()?, &branch, commit, tip)
+            .undo_unpublished_commit(p.repo, held()?, &branch, commit, tip, p.writer, &self.id())
             .map_err(at("undo local commit"))
+    }
+
+    /// The commit call failed `containment-unproven`: its effect may already be in the branch. Settle
+    /// its chain through the recovery door in this land. A commit it finds is undone (nothing was
+    /// pushed, so main is not left ahead of the remote); only a settle or undo that itself fails
+    /// leaves the commit, and the refusal then names `fgos git recover`.
+    fn settle_unproven_commit<'h>(
+        &self,
+        branch: &str,
+        commit_id: &str,
+        tip: &Oid,
+        held: &dyn Fn() -> Held<'h>,
+        kept: &Cell<bool>,
+        unproven: OperationError,
+    ) -> LandRefusal {
+        let p = self.ports;
+        let mut refusal = from_git(unproven);
+        refusal.retryable = true;
+        let settled = held().and_then(|held| {
+            p.git
+                .reconcile_operation(p.repo, held, p.writer, commit_id, None)
+                .map_err(at("settle local commit"))
+        });
+        let commit = match &settled {
+            Ok(outcome) if outcome["kind"] == "commit" => outcome["observed"]
+                .as_str()
+                .and_then(|sha| Oid::parse(sha, p.repo.object_format()).ok()),
+            _ => None,
+        };
+        match (settled, commit) {
+            // The settle says a commit was made but names no usable sha: the commit is kept.
+            (Ok(outcome), None) if outcome["kind"] == "commit" => {
+                kept.set(true);
+                refusal = name_recovery(LandRefusal {
+                    detail: format!(
+                        "{}; the settled local commit names no readable sha",
+                        refusal.detail
+                    ),
+                    ..refusal
+                });
+            }
+            (Ok(_), None) => {
+                refusal.detail = format!("{}; no local commit was made", refusal.detail);
+            }
+            (Ok(_), Some(commit)) => {
+                kept.set(true);
+                match self.undo_commit(branch, &commit, tip, held) {
+                    Ok(()) => {
+                        kept.set(false);
+                        refusal.detail = format!(
+                            "{}; local commit {} was not pushed and was undone",
+                            refusal.detail,
+                            commit.as_str()
+                        );
+                    }
+                    Err(e) => {
+                        refusal = name_recovery(LandRefusal {
+                            detail: format!(
+                                "{}; undoing local commit {} failed: {}",
+                                refusal.detail,
+                                commit.as_str(),
+                                e.detail
+                            ),
+                            ..refusal
+                        });
+                    }
+                }
+            }
+            (Err(e), _) => {
+                kept.set(true);
+                refusal = name_recovery(LandRefusal {
+                    detail: format!("{}; {}", refusal.detail, e.detail),
+                    ..refusal
+                });
+            }
+        }
+        refusal
     }
 
     /// The target of a paths land: the branch the main checkout has checked out, since that is the
