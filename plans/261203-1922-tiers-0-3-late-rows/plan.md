@@ -72,6 +72,7 @@ footprint:
   - src/git/config.mjs
   - test/git/native-load.test.mjs
   - src/holder-lock/hot-guard.mjs
+  - scripts/lib/git-one-door-declarations.v1.json
 lead: head:lead-forgent-261203-1922-tiers-2c99a
 host: fg-server2-jdp2bv
 ---
@@ -160,7 +161,7 @@ re-checked on main at `8ef0d8e597`:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The host trusts no unchecked release path](phase-01-checked-host-release-path.md) | - | packages/host-runtime/rust/src/activation.rs, packages/host-runtime/rust/tests/activation.rs, `packages/holder-lock/rust/src/state_root.rs`, `packages/distribution/rust/src/lib.rs`, `packages/run-supervisor/rust/src/head_request.rs`, `packages/run-supervisor/rust/src/attempt_step.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `apps/fgos/src/wiring/doctor/identity.rs` | 1 | running |
+| 1 | [The host trusts no unchecked release path](phase-01-checked-host-release-path.md) | - | packages/host-runtime/rust/src/activation.rs, packages/host-runtime/rust/tests/activation.rs, `packages/holder-lock/rust/src/state_root.rs`, `packages/distribution/rust/src/lib.rs`, `packages/run-supervisor/rust/src/head_request.rs`, `packages/run-supervisor/rust/src/attempt_step.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `apps/fgos/src/wiring/doctor/identity.rs`, `scripts/lib/git-one-door-declarations.v1.json` | 1 | running |
 | 2 | [One temp-name rule](phase-02-one-temp-name-rule.md) | - | packages/execution/engine/src/credentials/store.rs | 1 | done |
 | 3 | [CI fetches pkm-core before cargo on every OS](phase-03-ci-fetches-pkm-core-first.md) | - | .github/workflows/process-containment.yml, .github/workflows/holder-lock-cross-platform.yml | 1 | done |
 | 4 | [src/git refuses under a hot lock through one door](phase-04-git-hot-lock-refusal-one-door.md) | - | src/git/worktree.mjs, src/git/refs.mjs, src/git/scoped-commit.mjs, src/git/sync.mjs, src/git/restore.mjs, src/git/inspect.mjs, src/git/index.mjs, src/git/remote.mjs, src/git/recovery.mjs, src/git/land.mjs, test/git/inspect.test.mjs, `src/git/config.mjs`, `test/git/native-load.test.mjs`, `src/holder-lock/hot-guard.mjs` | 1 | running |
