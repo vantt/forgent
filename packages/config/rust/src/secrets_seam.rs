@@ -5,6 +5,31 @@ use fgos_secrets::{redaction_for, Origin, RedactionSet, Registry, Resolver, Secr
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+/// The main-checkout root that owns the secrets config and the untracked local secrets file, found from `start`:
+/// a Git common directory (`<root>/.git`), a checkout root whose `.git` is that directory, or a linked worktree
+/// root whose `.git` file points at `<root>/.git/worktrees/<name>`. `None` when `start` belongs to no such checkout
+/// (a bare repository, a plain directory). The one rule append and friction share.
+pub fn main_checkout_root(start: &Path) -> Option<PathBuf> {
+    let common = if start.file_name() == Some(".git".as_ref()) {
+        start.to_path_buf()
+    } else {
+        let dot = start.join(".git");
+        if dot.is_dir() {
+            dot
+        } else {
+            let text = std::fs::read_to_string(&dot).ok()?;
+            let gitdir = start.join(text.trim().strip_prefix("gitdir:")?.trim());
+            let link = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+            gitdir.join(link.trim())
+        }
+    };
+    let common = common.canonicalize().ok()?;
+    if common.file_name() != Some(".git".as_ref()) {
+        return None;
+    }
+    common.parent().map(Path::to_path_buf)
+}
+
 /// The project's declared secrets whose values the process environment, the project secrets file or the global
 /// secrets file hold, read from the config files of the project at `root`. A config that cannot be read, a
 /// declaration that cannot be parsed and a secret with no value mask nothing and never fail the caller.
@@ -189,6 +214,45 @@ mod tests {
         assert_eq!(none.mask("anything"), "anything");
         let no_home = project_redaction_with(&m.root(), &HashMap::new());
         assert_eq!(no_home.mask("anything"), "anything");
+    }
+
+    #[test]
+    fn a_linked_worktree_resolves_to_the_main_checkout_root_and_a_plain_directory_to_none() {
+        let m = Machine::new("root");
+        let git = |args: &[&str], dir: &std::path::Path| {
+            let ok = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        let main = m.root();
+        git(&["init", "-q"], &main);
+        git(
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+            &main,
+        );
+        let linked = m.base.join("linked");
+        git(&["worktree", "add", "-q", linked.to_str().unwrap()], &main);
+        let want = main.canonicalize().unwrap();
+        assert_eq!(super::main_checkout_root(&main), Some(want.clone()));
+        assert_eq!(super::main_checkout_root(&linked), Some(want.clone()));
+        assert_eq!(super::main_checkout_root(&main.join(".git")), Some(want));
+        assert_eq!(super::main_checkout_root(&m.base.join("home")), None);
     }
 
     #[test]

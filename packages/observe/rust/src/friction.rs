@@ -485,6 +485,14 @@ fn read_events(root: &Path) -> Result<Vec<Event>, String> {
     Ok(events)
 }
 
+/// The declared secrets of the project that owns `root`, read from its main checkout (a linked worktree holds no
+/// untracked local secrets file of its own): the same root the event store's append uses.
+fn declared_secrets(root: &Path, env: &HashMap<String, String>) -> fgos_secrets::RedactionSet {
+    let project =
+        fgos_config::secrets_seam::main_checkout_root(root).unwrap_or_else(|| root.to_path_buf());
+    fgos_config::secrets_seam::project_redaction_with(&project, env)
+}
+
 fn friction_door(root: &Path) -> RecordDoor {
     RecordDoor::new(root.to_path_buf(), vec![FRICTION_DECLARATION], None)
 }
@@ -698,16 +706,22 @@ fn close_signature_warnings(root: &Path, class: &str) -> Vec<String> {
 /// refuses or cannot store is reported in the answer (`ok: false`), not as an error. A recorded signature close
 /// to an existing one is named in `warnings` and on stderr.
 pub fn record(root: &Path, input: FrictionInput) -> Result<Value, String> {
+    record_in_env(root, input, &std::env::vars().collect())
+}
+
+/// [`record`] with the process environment given as a map, which the secrets seam reads declared values from.
+fn record_in_env(
+    root: &Path,
+    input: FrictionInput,
+    env: &HashMap<String, String>,
+) -> Result<Value, String> {
     validate_record_input(&input)?;
     let warnings = close_signature_warnings(root, &input.error_class);
     for warning in &warnings {
         eprintln!("fgos: warning: friction {warning}");
     }
 
-    let (detail, redaction) = stamped_detail(
-        &input.detail,
-        &fgos_config::secrets_seam::project_redaction(root),
-    );
+    let (detail, redaction) = stamped_detail(&input.detail, &declared_secrets(root, env));
     let mut attrs = BTreeMap::from([
         (LAYER_ATTR.to_owned(), text_attr(&input.layer)),
         (CLASS_ATTR.to_owned(), text_attr(&input.error_class)),
@@ -956,7 +970,7 @@ pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
     let (existing, before) = stored_friction(root)?;
     let old = shard::read_store(root, STORE, UnsafeShard::Fail).map_err(|e| e.to_string())?;
 
-    let declared = fgos_config::secrets_seam::project_redaction(root);
+    let declared = declared_secrets(root, &std::env::vars().collect());
     let mut counts = MigrationCounts::default();
     let mut records = Vec::new();
     let mut places = Vec::new();
@@ -1388,6 +1402,57 @@ mod tests {
         let stored = stored.unwrap();
         assert!(!stored.contains(VALUE));
         assert!(stored.contains(fgos_secrets::MASK));
+    }
+
+    fn every_file_text(dir: &Path, out: &mut String) {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                every_file_text(&path, out);
+            } else {
+                out.push_str(&String::from_utf8_lossy(&fs::read(&path).unwrap()));
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_friction_recorded_through_the_write_door_stores_no_secret_the_project_declares() {
+        use std::os::unix::fs::PermissionsExt;
+        const VALUE: &str = "fake-declared-value-0006";
+        let tmp = temp_root("declared-secret");
+        // `consumers` is global-only, so the declaration sits in a private home's global config; the home and the
+        // value reach the door through an environment map, and the process environment is never touched.
+        let home = tmp.join("home");
+        fs::create_dir_all(home.join(".fgos")).unwrap();
+        let config = home.join(".fgos/config.yaml");
+        fs::write(
+            &config,
+            "secrets:\n  declarations:\n    FRICTION_PROBE_TOKEN:\n      source: file\n      consumers: [probe]\n",
+        )
+        .unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+        let env = HashMap::from([
+            ("HOME".to_owned(), home.to_string_lossy().into_owned()),
+            ("FRICTION_PROBE_TOKEN".to_owned(), VALUE.to_owned()),
+        ]);
+        // Guard the fixture: the seam must see this declaration, or the assertion below proves nothing.
+        assert!(
+            !declared_secrets(&tmp, &env)
+                .mask(&format!("x {VALUE} y"))
+                .contains(VALUE),
+            "the fixture declaration is not read"
+        );
+
+        let mut input = fresh_input("tsk-secret");
+        input.detail = format!("call failed with {VALUE}");
+        assert_eq!(record_in_env(&tmp, input, &env).unwrap()["ok"], true);
+
+        let mut stored = String::new();
+        every_file_text(&tmp.join(".fgos/observe"), &mut stored);
+        assert!(stored.contains("call failed with"), "the record was stored");
+        assert!(!stored.contains(VALUE), "a declared secret was stored");
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
