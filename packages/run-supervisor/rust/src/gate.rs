@@ -196,6 +196,14 @@ pub(crate) fn load_config(path: &Path) -> Result<Config, String> {
         (Some(boot), Some(ns)) => Some((boot.to_string(), ns)),
         _ => None,
     };
+    let ceiling = ceiling_after_unused_wait(
+        ceiling,
+        recorded_unused_wait(
+            Path::new(value["runDir"].as_str().unwrap_or_default()),
+            value["attemptId"].as_str().unwrap_or_default(),
+            value["lanes"]["waitMs"].as_u64().unwrap_or(0),
+        ),
+    );
     // `host_of` also reads `mode`: an envelope a controller wrote before placement went through the Session Host.
     let terminal = match crate::envelope::host_of(&value) {
         Some("terminal") => true,
@@ -355,6 +363,40 @@ pub(crate) fn go_matches(config: &Config, frame: &Value) -> bool {
         && frame["envelopeDigest"] == config.digest.as_str()
 }
 
+const UNUSED_WAIT_FILE: &str = "lane-wait-unused.json";
+
+/// The supervisor, holding its lane, records the part of the lane wait it did not spend, before it starts the
+/// gate: the envelope sealed the hard ceiling as if the whole wait were spent. Best effort; a missing record
+/// leaves the sealed ceiling, which is later, never earlier.
+pub(crate) fn record_unused_wait(run_dir: &Path, attempt_id: &str, unused: Duration) {
+    if unused.is_zero() {
+        return;
+    }
+    let body = json!({"attemptId": attempt_id, "unusedMs": unused.as_millis() as u64});
+    let tmp = run_dir.join(format!("{UNUSED_WAIT_FILE}.tmp"));
+    if fs::write(&tmp, body.to_string()).is_ok() {
+        let _ = fs::rename(&tmp, run_dir.join(UNUSED_WAIT_FILE));
+    }
+}
+
+/// The recorded unused wait for this attempt, never more than the sealed lane wait `cap_ms`.
+fn recorded_unused_wait(run_dir: &Path, attempt_id: &str, cap_ms: u64) -> Duration {
+    fs::read_to_string(run_dir.join(UNUSED_WAIT_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .filter(|v| v["attemptId"] == attempt_id)
+        .and_then(|v| v["unusedMs"].as_u64())
+        .map_or(Duration::ZERO, |ms| Duration::from_millis(ms.min(cap_ms)))
+}
+
+/// The ceiling `deadlines.hardCeiling` seals, less the lane wait the seat did not spend.
+pub(crate) fn ceiling_after_unused_wait(
+    sealed: Option<(String, u64)>,
+    unused: Duration,
+) -> Option<(String, u64)> {
+    sealed.map(|(boot, ns)| (boot, ns.saturating_sub(unused.as_nanos() as u64)))
+}
+
 /// A line from the gate in the agent's own stderr capture, where whoever reads the run's output looks.
 pub(crate) fn note_in_capture(config: &Config, text: &str) {
     use std::io::Write;
@@ -450,6 +492,38 @@ fn write_in_place(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hard_ceiling_adds_only_the_lane_wait_spent() {
+        let sealed = Some(("boot".to_string(), 100_000_000_000u64));
+        let budget = Duration::from_secs(60);
+        // Waited 20 s of a 60 s budget: 40 s come off, so the ceiling holds only the 20 s spent.
+        let unused = crate::lanes::unused_wait(
+            &json!({"lanes": {"ceiling": 2, "waitMs": 60_000}}),
+            Duration::from_secs(20),
+        );
+        assert_eq!(unused, Duration::from_secs(40));
+        assert_eq!(
+            ceiling_after_unused_wait(sealed.clone(), unused),
+            Some(("boot".to_string(), 60_000_000_000))
+        );
+        // Waited the whole budget: unchanged.
+        let none = crate::lanes::unused_wait(
+            &json!({"lanes": {"ceiling": 2, "waitMs": 60_000}}),
+            budget,
+        );
+        assert_eq!(ceiling_after_unused_wait(sealed.clone(), none), sealed);
+    }
+
+    #[test]
+    fn the_recorded_unused_wait_is_bound_to_its_attempt_and_capped_by_the_sealed_wait() {
+        let dir = std::env::temp_dir().join(format!("fgos-unused-wait-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        record_unused_wait(&dir, "a1", Duration::from_secs(90));
+        assert_eq!(recorded_unused_wait(&dir, "a1", 60_000), Duration::from_secs(60));
+        assert_eq!(recorded_unused_wait(&dir, "other", 60_000), Duration::ZERO);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()

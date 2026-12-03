@@ -433,6 +433,8 @@ impl Watch {
 
     /// Take `unused` back from the soft deadline: the envelope counted a whole lane wait the seat did not spend.
     fn give_back(&mut self, unused: Duration) {
+        // The gate reads the hard ceiling from the sealed envelope; it takes the same wait off it.
+        crate::gate::record_unused_wait(&self.run_dir, &self.attempt_id, unused);
         if let Some((_, at)) = self.soft_at.as_mut() {
             *at = at.saturating_sub(unused.as_nanos() as u64);
         }
@@ -442,25 +444,102 @@ impl Watch {
         self.soft_left().is_some_and(|left| left.is_zero())
     }
 
-    /// The capture files hold more than the attempt's output budget.
-    fn output_over_limit(&self) -> bool {
-        let Some(max) = self.max_output else {
-            return false;
-        };
-        let total: u64 = self
-            .captures
-            .iter()
-            .filter_map(|path| fs::metadata(path).ok())
-            .map(|meta| meta.len())
-            .sum();
-        total > max
-    }
-
     fn cancel_requested(&self) -> bool {
         fs::read_to_string(self.run_dir.join("cancel-requested.json"))
             .ok()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .is_some_and(|v| v["attemptId"] == self.attempt_id.as_str())
+    }
+}
+
+/// The attempt's real output: capture bytes less the lines an agent CLI streams as `*_delta` updates. Those
+/// lines repeat content the finished message carries again (pi streams every thinking, text and tool-call
+/// fragment as its own `message_update` line), so a long reasoning stream would fill the byte limit with no
+/// work done. Every other line counts, a partial line included.
+#[derive(Default)]
+struct OutputMeter {
+    files: [MeterFile; 2],
+}
+
+#[derive(Default)]
+struct MeterFile {
+    offset: u64,
+    /// The line still being written (no newline yet); never more than `MAX_PENDING_LINE`.
+    pending: Vec<u8>,
+    /// Bytes of finished delta lines, newline included.
+    streamed: u64,
+}
+
+/// A line longer than this is not a stream update: it counts as output and is not held in memory.
+const MAX_PENDING_LINE: usize = 1024 * 1024;
+
+fn is_stream_delta_line(line: &[u8]) -> bool {
+    const HEAD: &[u8] = b"{\"type\":\"message_update\"";
+    const KEY: &[u8] = b"\"assistantMessageEvent\":{\"type\":\"";
+    if !line.starts_with(HEAD) {
+        return false;
+    }
+    let Some(at) = line.windows(KEY.len()).position(|w| w == KEY) else {
+        return false;
+    };
+    let rest = &line[at + KEY.len()..];
+    rest.iter()
+        .position(|b| *b == b'"')
+        .is_some_and(|end| rest[..end].ends_with(b"_delta"))
+}
+
+impl MeterFile {
+    /// Read what the file gained since the last look, to its end; the file's length.
+    fn advance(&mut self, path: &Path) -> u64 {
+        use std::io::{Read, Seek, SeekFrom};
+        let Some(mut file) = open_agent_file(path) else {
+            return 0;
+        };
+        let len = file.metadata().map_or(0, |m| m.len());
+        if len < self.offset || file.seek(SeekFrom::Start(self.offset)).is_err() {
+            return len;
+        }
+        let mut chunk = vec![0u8; 256 * 1024];
+        loop {
+            let Ok(n) = file.read(&mut chunk) else { break };
+            if n == 0 {
+                break;
+            }
+            self.offset += n as u64;
+            for piece in chunk[..n].split_inclusive(|b| *b == b'\n') {
+                self.pending.extend_from_slice(piece);
+                if piece.ends_with(b"\n") {
+                    if is_stream_delta_line(&self.pending) {
+                        self.streamed += self.pending.len() as u64;
+                    }
+                    self.pending.clear();
+                } else if self.pending.len() > MAX_PENDING_LINE {
+                    self.pending.clear();
+                }
+            }
+        }
+        len
+    }
+}
+
+impl OutputMeter {
+    /// Real output bytes of both captures.
+    fn measure(&mut self, captures: &[PathBuf; 2]) -> u64 {
+        self.files
+            .iter_mut()
+            .zip(captures)
+            .map(|(file, path)| {
+                let len = file.advance(path);
+                len.saturating_sub(file.streamed)
+            })
+            .sum()
+    }
+
+    /// The captures hold more real output than the attempt's output budget.
+    fn over_limit(&mut self, watch: &Watch) -> bool {
+        watch
+            .max_output
+            .is_some_and(|max| self.measure(&watch.captures) > max)
     }
 }
 
@@ -601,7 +680,7 @@ fn supervise(args: &SuperviseArgs, publisher: &WritePublisher) -> Result<i32, Re
     // A top-level worker seat holds one lane of the machine pool from here to the end of `supervise`; the
     // agent has exited by then. A head session and a nested dispatch carry no `lanes` and take none.
     // The envelope's soft deadline counts the whole lane wait; only the time really waited stays in it. The hard
-    // ceiling is the gate's own backstop, read from the digest-sealed envelope, and keeps the whole wait.
+    // ceiling is the gate's own backstop, read from the digest-sealed envelope, and the gate takes the same unused wait off it (`record_unused_wait`).
     let lane_asked = Instant::now();
     let _lane = match crate::lanes::take_for(&fgos_holder_lock::lock_root(), &envelope) {
         Ok(lane) => {
@@ -977,6 +1056,7 @@ fn watch_gate(
 ) {
     let mut last_active = Instant::now();
     let mut tail = CaptureTail { offsets: [0, 0] };
+    let mut meter = OutputMeter::default();
     let mut link = GateLink::new();
     let mut stopped: Option<Instant> = None;
     let gate = spawned.root.clone();
@@ -993,7 +1073,7 @@ fn watch_gate(
             None => {
                 let cause = if watch.cancel_requested() {
                     Some("cancel")
-                } else if watch.output_over_limit() {
+                } else if meter.over_limit(watch) {
                     Some("output-limit")
                 } else if watch.soft_deadline_passed() {
                     Some("soft-deadline")
@@ -1028,6 +1108,44 @@ fn request_stop(watch: &Watch, go: &mut os::Go, gate: &facts::ProcTuple, cause: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pi_stream_fixture() -> Vec<u8> {
+        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pi-stream-sample.jsonl"))
+            .unwrap()
+    }
+
+    /// Meter a capture holding `deltas` repeats of the fixture's streamed lines plus `real` bytes of other output.
+    fn metered(tag: &str, deltas: usize, real: usize) -> (u64, u64) {
+        let dir = std::env::temp_dir().join(format!("fgos-meter-{tag}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let stdout = dir.join("stdout.log");
+        let mut bytes = pi_stream_fixture();
+        let delta_line: Vec<u8> = pi_stream_fixture()
+            .split_inclusive(|b| *b == b'\n')
+            .find(|l| is_stream_delta_line(l))
+            .unwrap()
+            .to_vec();
+        for _ in 0..deltas {
+            bytes.extend_from_slice(&delta_line);
+        }
+        bytes.extend(std::iter::repeat(b'x').take(real));
+        fs::write(&stdout, &bytes).unwrap();
+        let captures = [stdout, dir.join("stderr.log")];
+        let measured = OutputMeter::default().measure(&captures);
+        let _ = fs::remove_dir_all(&dir);
+        (bytes.len() as u64, measured)
+    }
+
+    #[test]
+    fn streamed_delta_lines_do_not_count_toward_the_output_limit_real_output_does() {
+        let limit = 10_000;
+        // Thousands of streamed fragments, a little real output: raw size is far over the limit, real output is not.
+        let (raw, real) = metered("deltas", 200, 100);
+        assert!(raw > limit * 5 && real < limit, "raw {raw}, measured {real}");
+        // Real output past the limit still counts, whatever the stream holds.
+        let (_, real) = metered("real", 200, 20_000);
+        assert!(real > limit, "measured {real}");
+    }
 
     #[test]
     fn outcome_follows_the_receipt_contract() {
