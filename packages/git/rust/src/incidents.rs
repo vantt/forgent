@@ -317,13 +317,33 @@ fn main_checkout_of(cwd: &Path) -> PathBuf {
     }
 }
 
-/// The driver and repository of `cwd` under `state_root`, or none when `cwd` sits in no repository.
+/// Whether `open` may create an absent state root: a writer's door does, a read reports the root absent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Door {
+    Read,
+    Write,
+}
+
+/// The cause a read answers when the state root is gone: its own answer, never "not a repository".
+const STATE_ROOT_ABSENT: &str = "state-root-absent";
+
+/// The driver and repository of `cwd` under `state_root`, or none when `cwd` sits in no repository. A path
+/// outside any repository answers from the disk topology alone, before a driver or the state root is touched.
 fn open(
     state_root: &Path,
     cwd: &Path,
     main: &Path,
+    door: Door,
 ) -> Result<Option<(GitDriver, RepoHandle)>, FactError> {
-    let driver = GitDriver::new(state_root)?;
+    if GitDriver::topology_at(cwd)?.is_none() {
+        return Ok(None);
+    }
+    let driver = match door {
+        Door::Write => GitDriver::new(state_root)?,
+        Door::Read => GitDriver::new_if_root_exists(state_root)?.ok_or_else(|| {
+            FactError::Plain(format!("{STATE_ROOT_ABSENT}: {}", state_root.display()))
+        })?,
+    };
     Ok(match driver.resolve_repo(cwd, main)? {
         ResolveRepo::Repository(repo) => Some((driver, repo)),
         ResolveRepo::NotARepository => None,
@@ -361,7 +381,7 @@ fn pending(driver: &GitDriver, repo: &RepoHandle) -> Result<Vec<Value>, FactErro
 /// without the rest of a status. A directory that is no repository, or has no journal, lists none.
 pub fn pending_writers(state_root: &Path, cwd: &Path) -> Result<Vec<(String, String)>, FactError> {
     let main = main_checkout_of(cwd);
-    let Some((driver, repo)) = open(state_root, cwd, &main)? else {
+    let Some((driver, repo)) = open(state_root, cwd, &main, Door::Read)? else {
         return Ok(Vec::new());
     };
     Ok(pending(&driver, &repo)?
@@ -390,7 +410,7 @@ pub fn read_git_status(state_root: &Path, cwd: &Path) -> GitStatus {
             merge_in_progress: None,
         }))
     };
-    let (driver, repo) = match open(state_root, cwd, &main) {
+    let (driver, repo) = match open(state_root, cwd, &main, Door::Read) {
         Ok(Some(opened)) => opened,
         Ok(None) => {
             return GitStatus::NotARepository {
@@ -505,7 +525,7 @@ pub fn recover_git_operations(
     writer_is_dead: &dyn Fn(&str) -> bool,
 ) -> Result<GitRecovered, FactError> {
     let main = main_checkout_of(cwd);
-    let Some((driver, repo)) = open(state_root, cwd, &main)? else {
+    let Some((driver, repo)) = open(state_root, cwd, &main, Door::Write)? else {
         return Ok(recovered(
             Vec::new(),
             Vec::new(),

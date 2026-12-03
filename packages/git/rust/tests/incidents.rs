@@ -892,3 +892,29 @@ fn a_land_catch_up_settles_a_pending_land_whose_recorded_writer_process_is_gone_
     catch_up("after-exit").expect("the dead recorded process settles the chain");
     assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), next);
 }
+
+#[test]
+fn reading_the_status_never_creates_a_state_root_that_is_gone() {
+    let f = Fixture::new();
+    let gone = f.temp.join("state-gone");
+    let status = serde_json::to_value(read_git_status(&gone, &f.main)).unwrap();
+    assert!(!gone.exists(), "a read must not create the state root");
+    // A real repository with the root gone is reported as such, never as "not a repository".
+    assert!(status
+        .get("repository")
+        .is_some_and(|r| r.get("notARepository").is_none()));
+    assert!(
+        status["repository"]["error"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("state-root-absent")),
+        "{status}"
+    );
+    assert!(fgos_git::incidents::pending_writers(&gone, &f.main).is_err());
+    assert!(!gone.exists());
+    // Outside any repository the answer needs no state root at all.
+    let outside = f.temp.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let status = serde_json::to_value(read_git_status(&gone, &outside)).unwrap();
+    assert_eq!(status, json!({"repository": {"notARepository": true}}));
+    assert!(!gone.exists());
+}
