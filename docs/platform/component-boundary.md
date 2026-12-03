@@ -1090,7 +1090,7 @@ Likely additional or more explicit boundaries:
 4. Work Driver And Automation Engine.
 
    Existing code under `src/runner/loop.mjs`,
-   `src/runner/dispatch/operation-choice.mjs` (retired; last at `85760c6f2`) (deleted in 07bd0c594), runner recovery/anti-loop
+   `src/runner/operation-choice.mjs`, runner recovery/anti-loop
    helpers, and the stage pool selectors decides which work is ready, which
    legal operation to attempt, when to dispatch, and when to park or halt. This
    should not be folded into Work Lifecycle truth. A cleaner boundary is:
@@ -1142,7 +1142,7 @@ Naming risks found during the scan:
 - `session.mjs` manages git checkout sessions, not coordination sessions.
 - `graph-harness.mjs` and `cleanup-harness.mjs` are not ADR-007 domain
   harnesses; they are merge/readiness and cleanup lifecycle gates.
-- `operation-choice.mjs` lives under dispatch, but its responsibility is closer
+- `operation-choice.mjs` lives at `src/runner/operation-choice.mjs`, but its responsibility is closer
   to Work Driver / Workflow Interpreter than to Dispatch Control Plane.
 - `assignment-runner.mjs` and `result-ladder.mjs` carry some result
   interpretation behavior in the dispatch path. The target authority split

@@ -558,6 +558,7 @@
   orchestration-ring: driver
   paths:
     - src/workflow/
+    - docs/platform/workflow/
   exceptions:
     - path: src/workflow/definition.mjs
       hexagon: kernel
@@ -570,9 +571,6 @@
     - path: src/workflow/propose.mjs
       hexagon: use-case
       reason: "the workflow propose verb: turns a plan's slices into one proposal for the owner to approve, an application sequence over the workflow doors"
-    - path: src/workflow/admission-peer.mjs
-      hexagon: use-case
-      reason: "serves the Workflow's case admission port to a native unit run through the native execution door and the process streams; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the workflow row in reports/measure-layerings-after.md"
     - path: src/workflow/case-start.mjs
       hexagon: use-case
       reason: "how a Workflow case begins: the start sources, the opening events and the detached spawn, an application sequence"
