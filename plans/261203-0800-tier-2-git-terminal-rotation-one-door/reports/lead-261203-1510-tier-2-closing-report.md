@@ -27,6 +27,7 @@ different plan broke (below), so criterion 15 and the plan's `done` wait on that
 | 3 | c-3125902-1796286985696 | bc3c58d175 | green | red | `questions_head.rs:983` EventStoreLockTimeout |
 | 4 | c-3136100-1796289196459 | bc3c58d175 | red | red | `questions_head.rs:983` again; `run-test-canary.test.mjs:363`, `run-tests.test.mjs` real-run cases, driver-loop scout test |
 | 5 | c-2840-1796290723772 | bc3c58d175 | red | red | `questions_head.rs:983` again; `run-tests.test.mjs:298` real-run CPU case (1 !== 0); `test/runner/loop.test.mjs:2073,2103` startupReap cases, `git-addon-unavailable: digest mismatch` |
+| 6 | c-1509-1796292190386 | bc3c58d175 | green | red | `questions_head.rs:983` again (EventStoreLockTimeout, answer refused instead of a `lock-busy` ticket) |
 
 Run 5 started at 16:38 on the supervisor's "load is low" mail (1-min load 6.5), but the tier-3 p04c land began at
 16:39 and the 5-min load rose to about 60 during the run. None of its failing tests is touched by this plan (last
@@ -35,6 +36,11 @@ like the checkout's staged addon (`.fgos/runtime/git-addon/<checkout>/`) being r
 unproven, and handed to the supervisor's gate-load row p-lkankv25yz. Following the supervisor's rule, phase 14 stays
 parked. The lead head cannot run tests itself (its checkout view is read-only), so "passes alone" for run 5 rests on
 the earlier runs.
+
+Run 6 started at 17:03 on the supervisor's second quiet-slot mail (1-min load 4.4, no land running); npm test was
+green, and the 1-min load reached 95 by the end of the cargo leg. Only `questions_head.rs:983` failed, the fourth
+run in a row on that test; it is the main candidate for p-lkankv25yz. Following the supervisor's rule, phase 14 stays
+parked and no retry follows.
 
 Each failing Rust test passed alone 3/3 in this session (questions_head 13/13, fgctl gate 3/3, cli_tests before the
 throttle). None of them is in this plan's footprint. bc3c58d175 differs from main only by the 31 backlog rows.
