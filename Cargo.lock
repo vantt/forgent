@@ -980,7 +980,6 @@ dependencies = [
 name = "fgos-seat-binding"
 version = "0.2.0"
 dependencies = [
- "fgos-host-runtime",
  "serde",
  "serde_json",
  "thiserror",

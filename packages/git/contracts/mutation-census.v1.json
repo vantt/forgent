@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "0dedcefcd9bec6aeca5574a770b61d24eb5ac62b2f7edcac3b3a90499ba164f5",
+  "payloadDigest": "11009507579cb46d2a3d568f51b5c6cf54b45fea173423ec88ed23c1ecb02083",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -730,7 +730,7 @@
     "packages/execution/rust/src/run_result/claim.rs": "a70b42654b62e239b057c00dd407b2e29a9ed57bd69e4d70fc6edb0170cc7f74",
     "packages/execution/rust/src/run_result/js.rs": "6f345a1a477a79da827228a5e08f76429296eca3def4678848814c7381690441",
     "packages/execution/rust/src/run_result/mod.rs": "bfa148edf2f610606cbbd2e8643d38da8a84b0f21a40cf93a71339ca4b660bc1",
-    "packages/execution/rust/src/run_result/reader.rs": "92c836379afc6a0a50c766568c25420d70cbe6360634bf07ce5c7382a20ba948",
+    "packages/execution/rust/src/run_result/reader.rs": "a62bc1e160b3edfd2ef6907445a37c1aa83a0c868c6334dccfc1e444854fcb6d",
     "packages/execution/rust/src/run_result/vocabulary.rs": "601bed87b41a1e33a26178820869edc113941c04badc6b492d2abe4e289b798e",
     "packages/execution/rust/src/run_result/writer.rs": "9e4458059f90d50cd68843a1294539f295bc1a51985d50bf6af6dc9898b0e7ab",
     "packages/execution/rust/src/run_unit_contract.rs": "401a275c7018688ea42d6ec114d36b9ca3c88c380b5ef2911fc449084055350b",
@@ -1537,7 +1537,7 @@
     "src/runner/dispatch/llm-accounts.mjs": "cdece5d6e5a9301ddf2437c3e6bc54815a01e59855af2d4fa5d17d0cd0cd6392",
     "src/runner/dispatch/provider-adapter.mjs": "152397dc861d56dd0ed40d35d569401236979dd37eb989602a1dd472e57c3290",
     "src/runner/dispatch/provider-capacity.mjs": "c60dc83f2c64cc2779a33dc168ffb2ad69774e0956f95d8ec82ece9b0110f315",
-    "src/runner/dispatch/provider-credential-probe.mjs": "e8df7e4b480aca672a4b416a924004350460cb6341605cfd0a4b71a71cd7a60a",
+    "src/runner/dispatch/provider-credential-probe.mjs": "d26b9f479e77091724e266826a6fd0e79cb3339d4c323b537df31296b77010c3",
     "src/runner/dispatch/provider-credential-renewal.mjs": "11d11876d4cabdff97d55ae81d723d86f89beb71dc4ddbbdc6d206c2e43320fe",
     "src/runner/dispatch/run-timeout.mjs": "9d0bb5adca999cf689b8a0c6dce0cfc28f122de1393785fcb620f6f669086d40",
     "src/runner/dispatch/runner-config-error.mjs": "f1cf79e848936226739903b20c6cec2e8c2831c7f5bd95f85d5a850f58480490",
@@ -1580,7 +1580,7 @@
     "src/session-host/head-list.mjs": "7d40c690fb68a1f31cf5d4b557bf9a996af1588da87a2ba8830884ee3961cf41",
     "src/session-host/head-plan.mjs": "802398276558ee1727a865077108dc3ca90e91c3ae3bf1952ccc7683a738f974",
     "src/session-host/head-request-client.mjs": "1b524e0e3f0a846c8f30de7689dc7dc42cf2b05b32c0b61150cd118c67ba4e44",
-    "src/session-host/head-request.mjs": "3c2c0618a1737bb33e742b58008d96ff4ec19abf8819044a51760590a7e079a2",
+    "src/session-host/head-request.mjs": "182a83e9d3cef07dd1346553101209e86593d2532585e3e78d9d6b62d240b924",
     "src/session-host/head-start.mjs": "3a1e92e3620cc46f60eff1ca00e0c50cdb2f5d5fcd8b309ce33f97f46aaade3c",
     "src/session-host/head-stop.mjs": "844c1ca921007f21e6f43f76fafe7d519ea33259b874756bdc2fba762e05f6d7",
     "src/session-rotation/handoff-store.mjs": "a10197b2725021867f9de551e60f06a3a956d61a0b8311ff46a23b4587e25f8d",
@@ -4922,43 +4922,43 @@
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 736,
+      "line": 748,
       "spawn": "callHeadQuestions -> src/session-host/head-request.mjs:106",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 752,
-      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:617",
+      "line": 764,
+      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:629",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 755,
-      "spawn": "stopVerb -> src/session-host/head-request.mjs:650",
+      "line": 767,
+      "spawn": "stopVerb -> src/session-host/head-request.mjs:662",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 758,
-      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:670",
+      "line": 770,
+      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:682",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 762,
-      "spawn": "hostCall -> src/session-host/head-request.mjs:199",
+      "line": 774,
+      "spawn": "hostCall -> src/session-host/head-request.mjs:208",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 820,
-      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:755",
+      "line": 832,
+      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:767",
       "binary": "(env FGOS_HEAD_REQUEST_HOST_BIN)",
       "class": "configured-binary"
     },

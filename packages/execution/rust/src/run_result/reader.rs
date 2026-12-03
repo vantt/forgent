@@ -753,11 +753,16 @@ fn interpret_legacy_v1(raw: &Map<String, Value>) -> InterpretedRunResult {
     }
 }
 
+/// The largest run record read whole; the unit-summary reader caps at the same 1 MiB.
+pub const MAX_RUN_RESULT_BYTES: u64 = 1024 * 1024;
+
 /// What reading a result file can fail on.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
     #[error("run result file unreadable: {0}")]
     Io(#[from] std::io::Error),
+    #[error("run result file is over the {MAX_RUN_RESULT_BYTES}-byte read cap")]
+    TooLarge,
     #[error("run result file is not JSON: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -767,7 +772,16 @@ pub fn interpret_run_result_file(
     file: &Path,
     expected_run_id: Option<&str>,
 ) -> Result<InterpretedRunResult, ReadError> {
-    let text = std::fs::read_to_string(file)?;
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)?
+        .take(MAX_RUN_RESULT_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_RUN_RESULT_BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     Ok(interpret_run_result(
         &serde_json::from_str(&text)?,
         expected_run_id,
@@ -991,5 +1005,21 @@ pub fn run_outcome(input: &Value, evidence_floor: Option<&Value>) -> RunOutcome 
         failure: or_else(get(&classification, "failure"), Value::Null),
         evidence,
         category,
+    }
+}
+
+#[cfg(test)]
+mod read_cap_tests {
+    use super::*;
+
+    #[test]
+    fn a_run_record_over_the_read_cap_is_refused_by_name() {
+        let dir = std::env::temp_dir().join(format!("fgos-run-result-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("result.json");
+        std::fs::write(&file, vec![b' '; MAX_RUN_RESULT_BYTES as usize + 1]).unwrap();
+        let refused = interpret_run_result_file(&file, None);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(matches!(refused, Err(ReadError::TooLarge)));
     }
 }

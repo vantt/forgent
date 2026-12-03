@@ -153,7 +153,7 @@ const hasGlob = (segment) => segment.includes('*');
 function entryWithin(e, f) {
   const es = canonicalizeWriteEntry(e).split('/');
   const fs_ = canonicalizeWriteEntry(f).split('/');
-  if (!es.some(hasGlob)) return matchesWriteScope(es.join('/'), [f]) && matchesWriteScope(`${es.join('/')}/x`, [f]);
+  if (!es.some(hasGlob)) return matchesWriteScope(es.join('/'), [f]);
   if (es.join('/') === fs_.join('/')) return true;
   const firstGlob = fs_.findIndex(hasGlob);
   const prefix = firstGlob === -1 ? fs_ : fs_.slice(0, firstGlob);
@@ -161,13 +161,22 @@ function entryWithin(e, f) {
   return openEnded && prefix.length <= es.length && prefix.every((seg, k) => seg === es[k]);
 }
 
-/** Whether the footprint covers a requested write entry (a path, a directory or a glob). */
-const covered = (p, footprint) => {
-  if (!plainEntry(p)) return false;
-  try { return footprint.some((f) => entryWithin(p, f)); } catch (err) {
+/**
+ * The write scope to forward for a requested entry, or null when the footprint does not cover it. Every write-scope consumer
+ * reads a literal entry as its whole subtree, so a literal the footprint covers only as a path (not as a subtree) is replaced
+ * by the covering footprint entry itself: the run's scope never reaches past the footprint.
+ */
+const scopeFor = (p, footprint) => {
+  if (!plainEntry(p)) return null;
+  try {
+    if (p.includes('*')) return footprint.some((f) => entryWithin(p, f)) ? p : null;
+    const literal = canonicalizeWriteEntry(p);
+    if (footprint.some((f) => matchesWriteScope(literal, [f]) && matchesWriteScope(`${literal}/x`, [f]))) return p;
+    return footprint.find((f) => matchesWriteScope(literal, [f])) ?? null;
+  } catch (err) {
     // A missing addon is an install fault, not a refused entry: let it name itself.
     if (String(err?.code ?? '').startsWith('git-addon-')) throw err;
-    return false;
+    return null;
   }
 };
 
@@ -482,10 +491,13 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   const argv = ['run', args.prompt];
   if (args.writes?.length) {
     const plan = await planOfCaller(envelope, projectRoot, ports);
+    const scopes = new Set();
     for (const p of args.writes) {
-      if (!covered(p, plan.footprint)) throw Object.assign(new Error(`${JSON.stringify(p)} is outside the footprint of plan ${plan.dir}`), { code: 'write-outside-footprint' });
+      const scope = scopeFor(p, plan.footprint);
+      if (scope === null) throw Object.assign(new Error(`${JSON.stringify(p)} is outside the footprint of plan ${plan.dir}`), { code: 'write-outside-footprint' });
+      scopes.add(scope);
     }
-    argv.push('--writes', args.writes.join(','));
+    argv.push('--writes', [...scopes].join(','));
   }
   if (args.provider !== undefined) argv.push('--provider', args.provider);
   if (args.capability !== undefined) argv.push('--capability', args.capability);
