@@ -1,7 +1,5 @@
 # Phase 2: The tested digest travels from verify to the receipt
 
-Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-5 phase 2 (`261204-0028`) has landed; it shares `packages/execution/engine/src/unit_run/run.rs` and `packages/execution/engine/tests/unit_run.rs` with tier-5 phases 1 and 2.
-
 Capability: `code:implement`. Wave 1. The lead lifts it, with a land that sets the row to `ready`, once tier-5 phase 2
 has landed. Row: `p-xtwobjzl2i`.
 

@@ -1,7 +1,5 @@
 # Phase 4: The workflow model row says what the code is
 
-Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-5 phase 8 (`261204-0028`) has landed; it shares `packages/component-authority/model/components.yaml` and `packages/component-authority/model/layers.yaml`.
-
 Capability: `code:implement`. Wave 2, after phases 1-3. The lead lifts it, with a land that sets the row to `ready`,
 once tier-5 phase 8 has landed. Row: `p-5w4uk2axh5` (model part); scan defect D3 (text).
 
