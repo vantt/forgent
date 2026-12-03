@@ -243,9 +243,13 @@ pub fn register_confined_head(
         key: key.clone(),
         cli,
         project: project.to_string(),
-        own_suffix: listed.ids.as_ref().and_then(|ids| ids.cli_session.as_ref()).and_then(
-            |cli| fgos_mailbox::head::own_suffix(cli.name.as_deref(), cli.name_source.as_deref()),
-        ),
+        own_suffix: listed
+            .ids
+            .as_ref()
+            .and_then(|ids| ids.cli_session.as_ref())
+            .and_then(|cli| {
+                fgos_mailbox::head::own_suffix(cli.name.as_deref(), cli.name_source.as_deref())
+            }),
         head: fgos_mailbox::head::head_text(&head),
     };
     // A head the record already holds under this very process costs one read and no lock.

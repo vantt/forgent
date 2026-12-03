@@ -171,7 +171,8 @@ mod tests {
     }
 
     #[test]
-    fn a_session_file_is_read_with_its_name_socket_start_time_and_version_and_only_for_its_own_pid() {
+    fn a_session_file_is_read_with_its_name_socket_start_time_and_version_and_only_for_its_own_pid()
+    {
         let dir = std::env::temp_dir().join(format!("fgos-cli-dirs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
