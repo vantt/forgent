@@ -5,7 +5,8 @@ Document type: Contract
 Audience: Maintainer, implementer, agent
 Purpose: Define the stated scope and preserve its source provenance and limits
 Design status: Accepted at atomic cutover
-Implementation: Historical source retained; current truth not certified
+Version: CTR006/v1
+Implementation: The trust boundary is enforced by the legality and mutating gates in `packages/execution/engine/src/assignment_runner/legality.rs`; the rest of the source text is retained history, not certified
 Provenance: docs/routing-handoff-contract.md at 947dc310396071a4d530216d5c06d05993d63bf5
 Writer type: Agent draft writer
 Canonical: Yes
