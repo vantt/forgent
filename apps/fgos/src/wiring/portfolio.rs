@@ -1901,7 +1901,6 @@ pub mod question_ports {
         current_session, directory, machine_info, session_for, CurrentSession, WriterKey,
     };
     use fgos_questions::caller::{Caller, CallerSource};
-    use fgos_questions::facts::Facts;
     use fgos_questions::Refusal;
     use std::path::{Path, PathBuf};
 
@@ -1983,43 +1982,5 @@ pub mod question_ports {
             machine: machine.id,
             is_agent: fgos_identity::resolve::agent_in_ancestry(tree.as_ref(), Some(pid)).is_some(),
         })
-    }
-
-    /// The clock, id mint, role rule and checkout head the verbs need, from Identity and Git.
-    pub struct HostFacts;
-
-    impl Facts for HostFacts {
-        fn now(&self) -> String {
-            fgos_identity::text::iso_utc_now()
-        }
-
-        fn mint_question_id(&self) -> Result<String, String> {
-            fgos_identity::random(fgos_identity::RandomKind::Question).map_err(|e| e.to_string())
-        }
-
-        fn role_problem(&self, role: &str) -> Option<&'static str> {
-            directory::role_problem(role)
-        }
-
-        fn checkout_head(&self, root: &Path) -> Result<(String, String), String> {
-            use fgos_git::{GitDriver, HeadFact, Inspect};
-            let fault = |e: &dyn std::fmt::Debug| format!("the checkout cannot be read: {e:?}");
-            let (driver, repo) = GitDriver::open_at(root)
-                .map_err(|e| fault(&e))?
-                .ok_or_else(|| format!("{} is not in a repository", root.display()))?;
-            match driver.resolve_head(&repo).map_err(|e| fault(&e))? {
-                HeadFact::Attached { target, commit } => {
-                    let name = target.as_str();
-                    Ok((
-                        name.strip_prefix("refs/heads/").unwrap_or(name).to_owned(),
-                        commit.as_str().to_owned(),
-                    ))
-                }
-                HeadFact::Detached { commit } => {
-                    Ok(("HEAD".to_owned(), commit.as_str().to_owned()))
-                }
-                HeadFact::Unborn { .. } => Err("the checkout has no commit yet".to_owned()),
-            }
-        }
     }
 }

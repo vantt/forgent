@@ -164,6 +164,11 @@ impl Facts for TestFacts {
     fn checkout_head(&self, _root: &Path) -> Result<(String, String), String> {
         Ok(("work".into(), "abcdef0123456789abcdef0123456789abcdef01".into()))
     }
+
+    fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(file), bytes).map_err(|e| e.to_string())
+    }
 }
 
 pub fn wired<'a>(

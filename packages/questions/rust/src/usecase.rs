@@ -250,13 +250,7 @@ impl Questions<'_> {
             Ok(bytes) => bytes,
             Err(e) => return Some(format!("{VIEW_FILE}: {e}")),
         };
-        let write = std::fs::create_dir_all(self.cache_dir)
-            .map_err(|e| e.to_string())
-            .and_then(|()| {
-                fgos_durable_file::replace_durably(self.cache_dir, VIEW_FILE, &bytes)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
-            });
+        let write = self.facts.replace_file(self.cache_dir, VIEW_FILE, &bytes);
         write.err().map(|e| format!("{VIEW_FILE}: {e}"))
     }
 

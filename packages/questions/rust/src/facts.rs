@@ -16,4 +16,7 @@ pub trait Facts {
     /// The branch (`HEAD` when detached) and commit of the checkout `root`, or the worded reason it cannot be
     /// read (not a repository, no commit yet, unreadable).
     fn checkout_head(&self, root: &Path) -> Result<(String, String), String>;
+
+    /// Durably replaces `file` in `dir` (created when missing) with `bytes`, or the worded reason it cannot.
+    fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String>;
 }
