@@ -151,10 +151,25 @@ pub type RequestHostBin = Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>
 
 /// Follow activation only if the start host belongs to the release active at launch. Dev hosts stay pinned.
 pub fn request_host_bin(project_root: &Path, start_host: &str) -> RequestHostBin {
+    request_host_bin_in(
+        project_root,
+        start_host,
+        &fgos_holder_lock::state_root::release_root(),
+    )
+}
+
+/// `request_host_bin` against an explicit release root instead of the process's state root.
+pub fn request_host_bin_in(
+    project_root: &Path,
+    start_host: &str,
+    release_root: &Path,
+) -> RequestHostBin {
     let start = PathBuf::from(start_host);
-    let active_root = fgos_host_runtime::activation::activated_host_bin(project_root)
-        .and_then(|bin| bin.parent()?.parent().map(Path::to_path_buf))
-        .and_then(|root| std::fs::canonicalize(root).ok());
+    let release_root = release_root.to_path_buf();
+    let active_root =
+        fgos_host_runtime::activation::activated_host_bin(project_root, &release_root)
+            .and_then(|bin| bin.parent()?.parent().map(Path::to_path_buf))
+            .and_then(|root| std::fs::canonicalize(root).ok());
     let follows = active_root
         .is_some_and(|root| std::fs::canonicalize(&start).is_ok_and(|host| host.starts_with(root)));
     let project_root = project_root.to_path_buf();
@@ -162,10 +177,12 @@ pub fn request_host_bin(project_root: &Path, start_host: &str) -> RequestHostBin
         if !follows {
             return Ok(start.clone());
         }
-        fgos_host_runtime::activation::activated_host_bin(&project_root).ok_or_else(|| {
-            "activation unreadable, not ready, or names no executable host inside its release"
-                .into()
-        })
+        fgos_host_runtime::activation::activated_host_bin(&project_root, &release_root).ok_or_else(
+            || {
+                "activation unreadable, not ready, or names no executable host inside its release"
+                    .into()
+            },
+        )
     })
 }
 type CatchesUp = Box<dyn Fn(&Path) -> Result<(), CatchUpRefusal> + Send + Sync>;

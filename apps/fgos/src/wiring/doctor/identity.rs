@@ -254,16 +254,19 @@ fn here() -> String {
 
 /// The host a plain `git commit` hook runs for the project at `root`: the nearest ready activation, from the
 /// project itself up. `tried` names every place looked at.
-fn activation_host(root: &Path) -> (Option<PathBuf>, Vec<String>) {
+fn activation_host(root: &Path, release_root: &Path) -> (Option<PathBuf>, Vec<String>) {
     let record = fgos_distribution::activation_record_path;
     let mut tried = vec![record(root).display().to_string()];
-    if let Some(bin) = fgos_distribution::activated_host_bin(root) {
+    if let Some(bin) = fgos_distribution::activated_host_bin_in(root, release_root) {
         return (Some(bin), tried);
     }
     for dir in root.ancestors() {
         if record(dir).exists() {
             tried.push(record(dir).display().to_string());
-            return (fgos_distribution::activated_host_bin(dir), tried);
+            return (
+                fgos_distribution::activated_host_bin_in(dir, release_root),
+                tried,
+            );
         }
     }
     tried.push(format!(
@@ -278,11 +281,16 @@ fn activation_host(root: &Path) -> (Option<PathBuf>, Vec<String>) {
 /// (the workspace activation). The activation's binary is asked directly, never through a cache, so an older
 /// activated release shows up as a version mismatch even when this host is newer.
 pub fn writer_identity_row(root: &Path, running: &Path) -> RowOutcome {
+    writer_identity_row_in(root, running, &fgos_holder_lock::state_root::release_root())
+}
+
+/// [`writer_identity_row`] with the release root an activation must lie inside given explicitly.
+fn writer_identity_row_in(root: &Path, running: &Path, release_root: &Path) -> RowOutcome {
     let pid = std::process::id();
     let mut parts = vec![format!("current host: {} -> {}", running.display(), here())];
     let mut failure: Option<String> = None;
     let door = "activation (git commit hook)";
-    let (bin, tried) = activation_host(root);
+    let (bin, tried) = activation_host(root, release_root);
     match bin {
         None if !fgos_distribution::activation_record_path(root).exists() => parts.push(format!(
             "{door}: no activation in {} (a plain git commit at home cannot resolve a writer)",
@@ -611,9 +619,10 @@ mod tests {
     #[test]
     fn an_activation_pointing_at_a_binary_that_does_not_answer_is_a_host_error_never_a_pass() {
         let root = temp("writer-dead");
-        let release = root.join("release");
+        let release = root.join("releases/release");
         fs::create_dir_all(release.join("bin")).unwrap();
         fs::create_dir_all(root.join(".fgos/installation")).unwrap();
+        // The activation is only honoured inside the release root, so the root's releases directory is it.
         let script = release.join("bin/fgos");
         fs::write(&script, "#!/bin/sh\necho nothing useful\nexit 0\n").unwrap();
         #[cfg(unix)]
@@ -629,7 +638,11 @@ mod tests {
             ),
         )
         .unwrap();
-        let (passed, text) = message(writer_identity_row(&root, Path::new("/h/fgos")));
+        let (passed, text) = message(writer_identity_row_in(
+            &root,
+            Path::new("/h/fgos"),
+            &root.join("releases"),
+        ));
         #[cfg(unix)]
         {
             assert!(!passed);

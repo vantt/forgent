@@ -380,7 +380,7 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
             |mut cfg| {
                 let project = cfg.cwd.clone();
                 for release in ["one", "two"] {
-                    let bin = project.join(release).join("bin");
+                    let bin = project.join("state/releases").join(release).join("bin");
                     fs::create_dir_all(&bin).unwrap();
                     let host = bin.join("fgos");
                     fs::write(&host, format!("#!/bin/sh\necho '{{\"result\":\"done\",\"data\":{{\"release\":\"{release}\"}}}}'\n")).unwrap();
@@ -390,16 +390,22 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
                 fs::create_dir_all(&installation).unwrap();
                 fs::write(
                     installation.join("activation.json"),
-                    json!({"status":"ready", "releasePath":project.join("one")}).to_string(),
+                    json!({"status":"ready", "releasePath":project.join("state/releases/one")})
+                        .to_string(),
                 )
                 .unwrap();
                 if !dev {
-                    cfg.host_bin = project.join("one/bin/fgos").to_string_lossy().into_owned();
+                    cfg.host_bin = project
+                        .join("state/releases/one/bin/fgos")
+                        .to_string_lossy()
+                        .into_owned();
                 }
-                cfg.request_host_bin = Some(fgos_run_supervisor::head_request::request_host_bin(
-                    &project,
-                    &cfg.host_bin,
-                ));
+                cfg.request_host_bin =
+                    Some(fgos_run_supervisor::head_request::request_host_bin_in(
+                        &project,
+                        &cfg.host_bin,
+                        &project.join("state/releases"),
+                    ));
                 cfg
             },
         );
@@ -410,7 +416,8 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
         let record = server.dir.join(".fgos/installation/activation.json");
         fs::write(
             &record,
-            json!({"status":"ready", "releasePath":server.dir.join("two")}).to_string(),
+            json!({"status":"ready", "releasePath":server.dir.join("state/releases/two")})
+                .to_string(),
         )
         .unwrap();
         assert_eq!(
@@ -419,7 +426,8 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
         );
         for bad in [
             "not json".to_string(),
-            json!({"status":"ready", "releasePath":server.dir.join("gone")}).to_string(),
+            json!({"status":"ready", "releasePath":server.dir.join("state/releases/gone")})
+                .to_string(),
         ] {
             fs::write(&record, bad).unwrap();
             assert_eq!(
@@ -444,7 +452,7 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
 #[test]
 fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the_envelope() {
     let project = state_root("release-handover", false);
-    let release = project.join("release");
+    let release = project.join("state/releases/release");
     fs::create_dir_all(release.join("bin")).unwrap();
     let host = release.join("bin/fgos");
     fs::copy(support::supervisor::internal_harness(), &host).unwrap();
@@ -471,6 +479,7 @@ fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the
     fs::write(&file, &before).unwrap();
     let run = |route: &str| {
         let mut cmd = std::process::Command::new(&host);
+        cmd.env("FGOS_STATE_ROOT", project.join("state"));
         cmd.args(["internal", route]);
         if route == "attempt-step" {
             cmd.arg("finalize-home");

@@ -92,6 +92,11 @@ pub fn lock_root() -> PathBuf {
     state_root().0.join("locks")
 }
 
+/// The release root: `<state root>/releases`, where every staged release lives.
+pub fn release_root() -> PathBuf {
+    state_root().0.join("releases")
+}
+
 /// [`state_root`] over any environment lookup (a variable `get` returns
 /// `None` for is unset). A blank value (empty or only whitespace) of the
 /// override variables counts as unset; a non-blank one is used untrimmed.

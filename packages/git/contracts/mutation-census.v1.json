@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "053200e0d3ec10b80a8549ffbf4fbd01f6ccd1b5a71bb6220051d075e864328e",
+  "payloadDigest": "7fd46122b8782929333d2ffd5358eb42ffb93dd5a449eb9bdf78d9c997be67e1",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -51,7 +51,7 @@
     "apps/fgos/src/wiring/doctor/execution.rs": "ddea61f0e4d217ee2ecc3221ff693e777a6f4d18e9cfd66117b7677d608e1e6c",
     "apps/fgos/src/wiring/doctor/git.rs": "5678579dc00e01cdda2b4f3aabab189a64d75f53ded644e28c3a1b6a36bb7467",
     "apps/fgos/src/wiring/doctor/holder_lock.rs": "2a6d8f4513a042d4178cad1942782b63b4445ae558b6018dcdc8c93c80dfaff6",
-    "apps/fgos/src/wiring/doctor/identity.rs": "eaa91cf859ccf77e83f6936a05338a680c9af0c148939a851f1332715c7af223",
+    "apps/fgos/src/wiring/doctor/identity.rs": "655efc81f12269a474c13c177162736ee2ff9fba91722e03ae4e46dfb690e480",
     "apps/fgos/src/wiring/doctor/mailbox.rs": "44dadd32096ec6059f41f3ec46b1576d24ca272712f9ff5880ba58595bf7cf3b",
     "apps/fgos/src/wiring/doctor/mod.rs": "f1a1d17c872d3bfcfa6e7dd514a6be540c1792a89e7e7d3b62b2866c6d68f79d",
     "apps/fgos/src/wiring/doctor/observe.rs": "a91f721e558e5378a5bc305c8aaf617b2859fe3234088e66bcc20df06ae0741c",
@@ -372,7 +372,7 @@
     "packages/distribution/rust/src/init.rs": "9fc7436e04de5fb7ff61314da8c095ca98c479a104e61e88dc7a45825ed490bb",
     "packages/distribution/rust/src/launcher.rs": "2f8aee81e01eab8ae7ae01953e8c8c032aa6320eac137aab54a6d3f822f5100c",
     "packages/distribution/rust/src/launcher.sh": "d4657c0876d13351a5fc50158e5846ce040c4dd9a089b9cc8575751fbe6b8760",
-    "packages/distribution/rust/src/lib.rs": "a5ca9546a2393f8c7dfdb732c450eb7062764fec0ddd3a151e224981f26421ce",
+    "packages/distribution/rust/src/lib.rs": "c19932840d5d23bd516759e9c4672a2f5acbdf91212c37bd13938ad96c566f21",
     "packages/distribution/rust/src/lock.rs": "ee39bccc87c5b34a7799ee886fe3c4b9f59346f22c550c67123efa49f9681f8e",
     "packages/distribution/rust/src/manifest.rs": "7aa7f3d42c3ac708e44cb0bbf4be36c414eaf0b29f0bdafc5bb768901fb46bda",
     "packages/distribution/rust/src/path_links.rs": "fca28665200e6157411d4088829a26c2442bd563d2bd081b3d85a157c218c711",
@@ -837,7 +837,7 @@
     "packages/holder-lock/rust/src/route/hold.rs": "19dc61f82187fd7c444a6b37518c3adc7ab8469a133212cfed6a24c29bf8b03b",
     "packages/holder-lock/rust/src/scope.rs": "76ee4e47d0625a8bd1c67bf0a04bbeb8e1e874473019f7a1e65ea54110031db8",
     "packages/holder-lock/rust/src/semantics.rs": "45a21d3e5527d416d573b7a81115559385a6eabd79995b7414daf633be1fb7dc",
-    "packages/holder-lock/rust/src/state_root.rs": "3d258f421eff9bad94be2d2d170657eb0531e0100d122c04c24313ae43397247",
+    "packages/holder-lock/rust/src/state_root.rs": "58e72dcfe3bea7b107e71c8a0c324d5bb097035fd665ab1d70b1f8db26fc4532",
     "packages/holder-lock/rust/src/status.rs": "90237b3ac17618ce78dcef29e942a3dbf8794fedde4445b00c584008ad380229",
     "packages/holder-lock/rust/src/tombstone.rs": "2ab16cd49851eb33d2991d55270b7f137f560d3760a270c01c893aa11e5bbbbc",
     "packages/holder-lock/rust/tests/borrow_git.rs": "8306b448febb1fc59e5cb0e45e1b1af8fd530bac16b4bc36edf3978c8a9c27bb",
@@ -851,7 +851,7 @@
     "packages/holder-lock/rust/tests/stress.rs": "8337e69861dc1047caca950cad3211363e1cdea00cb0a5d3199053ddb17a46b7",
     "packages/holder-lock/rust/tests/windows_lock_path.rs": "857a6664f87d3dabd9d7eade30a16ef54a5f1374516e4d7e8b633d227161ac81",
     "packages/holder-lock/rust/tests/windows_lockfileex.rs": "9faa844e66998b5d46e9c18775e1bfc74e49cfa5ab6005445fe04aa78efe3441",
-    "packages/host-runtime/rust/src/activation.rs": "eb01b1e8795ae65af758bb26d38da8ef90edb57ed27365f6810182387956e7c4",
+    "packages/host-runtime/rust/src/activation.rs": "738cd11f516e5bb15273f6b751b1785cd0345766933909545f5defaa8f1fd665",
     "packages/host-runtime/rust/src/authority_gate.rs": "ad3c0a21cc5b98ec3d8d321d0b700d1378a35fe3a8531b7ed32ccabbf2e4fe17",
     "packages/host-runtime/rust/src/catalog.rs": "336a06a1e6ac9d8c7756014cc915f7d3b0edf3379225125f4bfac4932499189e",
     "packages/host-runtime/rust/src/civil_time.rs": "7f206726328eb334c91c8ca2592191d6dead76b91b68ffaf633e7cda40c3625f",
@@ -869,6 +869,7 @@
     "packages/host-runtime/rust/src/providers/external_process/registry.rs": "fde89de991c18baaac543d945be424298e7073c1065ad032ff01b1cd009a6e6d",
     "packages/host-runtime/rust/src/providers/mod.rs": "71846cfecb1c37b428b007accf86d1b456ef2cd54d0934d2e98aaa6dc910a800",
     "packages/host-runtime/rust/src/registry.rs": "fddadd8c8f07aef3403db61eea68391fc0163af3f0b4dda7cd40cd7e809b13f9",
+    "packages/host-runtime/rust/tests/activation.rs": "52dde532c457b5c5a4ddd077aa90ab9ed80fdf25da6ce3c92fc52ed78b592850",
     "packages/host-runtime/rust/tests/external_process_router_integration.rs": "dbe82a756ca3877b340eb0423dacfaeed3c17c01478a8f3c268fc73eb9b5d30f",
     "packages/host-runtime/rust/tests/external_process_tests.rs": "81b734850beb225a00f68489ec7c8ca9134dfe493d490c0b8678e197dc7f6be6",
     "packages/host-runtime/rust/tests/external_provider_manifest_and_registry.rs": "2fbe3a55e7b6612c22f393712fcb2f6accd578b9fb93895e7fa51fa1e9e54624",
@@ -1137,7 +1138,7 @@
     "packages/run-supervisor/rust/examples/internal_harness.rs": "122f801334cf8eab410a129febaf274281a83761b3dd58d48e5de1c7f7d019e7",
     "packages/run-supervisor/rust/src/adopt.rs": "fcd0477a2b296c94feeb144d1f36d5ad78a15484e2c1177b616056fd68b27108",
     "packages/run-supervisor/rust/src/assignment_layout.rs": "f8e3ad8fb6046f158ca863b4b5d963e96d6f1f7565de9100dc6eb495422401be",
-    "packages/run-supervisor/rust/src/attempt_step.rs": "bb85f280a73b25cb4a7c8b3959b1d8a5df283015a2b6a09ac2d91f4358a32b0b",
+    "packages/run-supervisor/rust/src/attempt_step.rs": "84c35354102f82a51e5b610b9f56ca54163eabf7064a74ec90857aa0b16fa11f",
     "packages/run-supervisor/rust/src/controller/adopt_scan.rs": "d9fc94764ec0b574ac4897311ecc60d310e084cdb8539012eec93b9b3a5fd2ba",
     "packages/run-supervisor/rust/src/controller/cancel.rs": "b0ce082fc7090abe8039177fb30d1943f8f3a6cc60b601575826424610526424",
     "packages/run-supervisor/rust/src/controller/config.rs": "d5df7da633bef96b1402be5f6e8a1caffec3c62a5e8941fe448bc8f4be987a7c",
@@ -1158,7 +1159,7 @@
     "packages/run-supervisor/rust/src/go_channel.rs": "fdd459ac110097c4e8774499be3ffb859e5a486e2a6bb422dc65b0a6146595d4",
     "packages/run-supervisor/rust/src/go_pipe.rs": "0994684b54f1765799e4198c6e39ea2c8d83660ae1336cdac447ea1acd3681b0",
     "packages/run-supervisor/rust/src/head_client.rs": "ee0ceac9b2af86e221fc8a692bfa9e5a48a20f54e4142dd2ef74b5d53c3da74b",
-    "packages/run-supervisor/rust/src/head_request.rs": "5ef0d8da7865e7f6f2467e0db0c921e83d9abdfa97b2fa81b1e22b71e5e4379d",
+    "packages/run-supervisor/rust/src/head_request.rs": "f741add0e6c0c95a5bdf018652fbd2142dcdd8cbc93c263f0be0261685ffb556",
     "packages/run-supervisor/rust/src/lanes.rs": "7d27ad3fb4b07c66d094bcb32503192479af23e24d05f1fdfd07108b67f2d5e2",
     "packages/run-supervisor/rust/src/lib.rs": "f4551df999572dff5b4d548430fe915a6bc172190cea0ded32a76494a104f4a4",
     "packages/run-supervisor/rust/src/publish.rs": "008072f32aa305e4f2feabe554455d9f7c680a4cd4aa912514e55ac922257a62",
@@ -1190,7 +1191,7 @@
     "packages/run-supervisor/rust/tests/gate_pid1.rs": "e3b46696051d1eb305f091f695efed63c7193f74766b30c8ca43557e57f241ef",
     "packages/run-supervisor/rust/tests/gate_portable.rs": "1a97989cd9fbebc519506651eb3a79c7c577e0ffb199abb71bd07a0e133cc0db",
     "packages/run-supervisor/rust/tests/gate_terminal_socket.rs": "cba60e64b6f41309553c78216e66937d164b70bc2f1b37e49d657882daf2ce00",
-    "packages/run-supervisor/rust/tests/head_request.rs": "31712030d4bb42ee01cc9984899877f7ef16b95652f1536b61db9998c4d9b670",
+    "packages/run-supervisor/rust/tests/head_request.rs": "a586ab857c8a927513ffafe0b220747214de36d24b5befa9dd6d833ca6e0cee9",
     "packages/run-supervisor/rust/tests/head_role_binding.rs": "13d452c65d6189db69c58fde4058da7eb91688f6ed7e60e8c8d60cc354a2dbec",
     "packages/run-supervisor/rust/tests/lanes.rs": "ef5e11cd2b33a7f2ae4959c2f7abaac7a488aceefa1fb3d40ef17603da442595",
     "packages/run-supervisor/rust/tests/portable/mod.rs": "ff1f8fb684b091185446ba264b312743c4c9eeb919f11fa398f7a57646d38ed6",
@@ -1705,7 +1706,7 @@
     "src/workflow/store.mjs": "91fbf26c7db7db2cf7ef52da45716cd6d171709c5ff23c90dfd5f67632332a3e",
     "src/workflow/unit-handoff.mjs": "2bf7d7f9a99eb701bd0494aefed722282349d3d909e5e0419ded4e0b5894417a",
     "src/workflow/units-source.mjs": "0441a2cd2c2cd8ae37d20b6b5bdd0988e919cb6652defe9a9c104a26f6b2dd4e",
-    "scripts/lib/git-one-door-declarations.v1.json": "dd049af37ab3b4343831623414c34b02f70d9b22a2c01c313abe48ba01f5f456"
+    "scripts/lib/git-one-door-declarations.v1.json": "f6c8ce377ab5b62ee58bda1cb96831affce15f6f91a3bcc442ad2850a22b23e9"
   },
   "sites": [],
   "classes": [
@@ -2279,13 +2280,13 @@
     },
     {
       "path": "apps/fgos/src/wiring/doctor/identity.rs",
-      "line": 302,
+      "line": 310,
       "spawn": "Command::new <- packages/process/rust/src/spawn.rs:141",
       "binary": "? bin",
-      "siteId": "writer_identity_row:bef8497b198c218575e07fddd8542e661b0bac50dde5a3e8fad2121884d141d3",
+      "siteId": "writer_identity_row_in:bef8497b198c218575e07fddd8542e661b0bac50dde5a3e8fad2121884d141d3",
       "family": "unresolved-binary",
       "class": "configured-binary",
-      "reason": "the host binary named by the project's activation record, read by fgos_distribution::activated_host_bin",
+      "reason": "the host binary named by the project's activation record, read by fgos_distribution::activated_host_bin_in",
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
@@ -2941,7 +2942,7 @@
     },
     {
       "path": "packages/distribution/rust/src/lib.rs",
-      "line": 442,
+      "line": 452,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -4082,14 +4083,14 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 3201,
-      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2196",
+      "line": 3218,
+      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2213",
       "binary": "(uncalled run)",
       "class": "uncalled-wrapper"
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 3949,
+      "line": 3966,
       "spawn": "Command::new",
       "binary": "? match cfg.request_host_bin.as_ref().map(|read| read()) { Some(Ok(host)) => host,",
       "siteId": "run_verb:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
@@ -4156,28 +4157,21 @@
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 1017,
+      "line": 1026,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 1024,
+      "line": 1033,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 1248,
-      "spawn": "Command::new",
-      "binary": "git",
-      "class": "rust-test"
-    },
-    {
-      "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 1347,
+      "line": 1257,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -4191,70 +4185,77 @@
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 1422,
+      "line": 1365,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 1459,
+      "line": 1431,
+      "spawn": "Command::new",
+      "binary": "git",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/run-supervisor/rust/tests/head_request.rs",
+      "line": 1468,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 1792,
+      "line": 1801,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 2760,
+      "line": 2769,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 2865,
+      "line": 2874,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 2922,
+      "line": 2931,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 2978,
+      "line": 2987,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 3048,
+      "line": 3057,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 5296,
+      "line": 5305,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/run-supervisor/rust/tests/head_request.rs",
-      "line": 5404,
+      "line": 5413,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
