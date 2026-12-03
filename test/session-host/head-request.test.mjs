@@ -431,22 +431,24 @@ test('a land with several tests emits one --test flag per path', async (t) => {
   assert.deepEqual(JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).argv, ['land', '--json', '--paths', 'plans/p/a.md', '--message', 'm', '--footprint', 'src/a/**,docs/x.md', '--test', 'test/a.test.mjs', '--test', 'test/b.test.mjs']);
 });
 
-test('the process identity of the started runner is on the ticket before the reply, so a runner that died at once reads failed', async (t) => {
+test('the process identity of the started runner is on the ticket before the reply', async (t) => {
   const { ask, ticketFile } = headCase(t);
   const started = await ask('run', { prompt: 'x' }, 't1', { observe: (pid) => ({ pid, startTime: 7 }) });
   assert.equal(started.line.data.state, 'running');
   assert.deepEqual(JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).runner, { pid: 4242, startTime: 7 });
-  const gone = (await ask('request result', { id: 't1' }, 'r1', { judge: () => 'dead' })).line.data;
-  assert.deepEqual([gone.state, gone.code], ['failed', 'runner-gone']);
 });
 
-test('the runner record is judged: dead is failed with runner-gone, unknown stays running', async (t) => {
+test('request result shows a ticket the door stored failed/runner-gone as stored, and a running one stays running', async (t) => {
   const { ask, ticketFile } = headCase(t);
-  await ask('run', { prompt: 'x' });
+  await ask('run', { prompt: 'x' }, 't1');
+  await ask('run', { prompt: 'y' }, 't2');
   runTicketStart(ticketFile('t1'));
-  const gone = (await ask('request result', { id: 't1' }, 'r1', { judge: () => 'dead' })).line.data;
+  runTicketStart(ticketFile('t2'));
+  const stored = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8'));
+  fs.writeFileSync(ticketFile('t1'), JSON.stringify({ ...stored, state: 'failed', code: 'runner-gone', endedAt: new Date().toISOString() }));
+  const gone = (await ask('request result', { id: 't1' }, 'r1')).line.data;
   assert.deepEqual([gone.state, gone.code], ['failed', 'runner-gone']);
-  assert.equal((await ask('request result', { id: 't1' }, 'r2', { judge: () => 'unknown' })).line.data.state, 'running');
+  assert.equal((await ask('request result', { id: 't2' }, 'r2')).line.data.state, 'running');
 });
 
 const SELF = () => ({ pid: 1, startTime: 1 });

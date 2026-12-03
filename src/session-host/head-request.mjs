@@ -551,10 +551,9 @@ function assignmentOf(projectRoot, unitRunId) {
   return view;
 }
 
-/** What `request result` shows of a ticket; a running one whose runner is judged dead reads failed, `runner-gone`. */
-function viewOf(ticket, projectRoot, { withResult, judgeRunner }) {
-  let { state, code } = ticket;
-  if (state === 'running' && ticket.runner && judgeRunner(ticket.runner) === 'dead') { state = 'failed'; code = 'runner-gone'; }
+/** What `request result` shows of a ticket as stored: the Rust door settles a dead runner's ticket `failed`/`runner-gone` before it forwards the read. */
+function viewOf(ticket, projectRoot, { withResult }) {
+  const { state, code } = ticket;
   const view = { id: ticket.id, verb: ticket.verb, state, startedAt: ticket.startedAt };
   if (ticket.endedAt) view.endedAt = ticket.endedAt;
   if (ticket.exit !== undefined) view.exit = ticket.exit;
@@ -580,13 +579,12 @@ async function readTickets({ args, envelope, projectRoot, ports }) {
   if (args.wait !== undefined && !(typeof args.wait === 'number' && Number.isFinite(args.wait) && args.wait >= 0)) throw badArgs('wait must be a number of seconds');
   if (args.id !== undefined && typeof args.id !== 'string') throw badArgs('id must be a string');
   const dir = ticketDirOf(projectRoot, envelope.session.role);
-  const judgeRunner = ports.judge ?? judge;
   if (args.id === undefined) {
     let names = [];
     try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch (err) { if (err.code !== 'ENOENT') throw err; }
     const tickets = names.map((n) => readTicketFile(path.join(dir, n))).filter(Boolean)
       .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, LIST_MAX)
-      .map((t) => viewOf(t, projectRoot, { withResult: false, judgeRunner }));
+      .map((t) => viewOf(t, projectRoot, { withResult: false }));
     return { tickets };
   }
   const file = path.join(dir, `${args.id}.json`);
@@ -597,7 +595,7 @@ async function readTickets({ args, envelope, projectRoot, ports }) {
   for (;;) {
     const ticket = readTicketFile(file);
     if (!ticket) throw unknown();
-    const view = viewOf(ticket, projectRoot, { withResult: true, judgeRunner });
+    const view = viewOf(ticket, projectRoot, { withResult: true });
     if (view.state !== 'running' || Date.now() >= until) return view;
     await sleep(RESULT_POLL_MS);
   }
