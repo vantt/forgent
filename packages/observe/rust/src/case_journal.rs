@@ -359,7 +359,13 @@ fn store_record(root: &Path, lock: &StoreLockGuard, record: Record) -> Result<()
         .into_iter()
         .next()
     {
-        Some(WriteOutcome::Written | WriteOutcome::Duplicate) => Ok(()),
+        Some(WriteOutcome::Written) => Ok(()),
+        // The in-lock check already proved this id is new, so a stored copy means the store and the case view
+        // disagree; reporting success would lose this write.
+        Some(WriteOutcome::Duplicate) => Err(CaseError::Record(
+            "the store already holds this case event but the case view does not show it; run `fgos metrics case migrate`"
+                .to_owned(),
+        )),
         Some(WriteOutcome::Rejected(e) | WriteOutcome::Failed(e)) => Err(CaseError::Record(e)),
         None => Err(CaseError::Record("the door stored nothing".to_owned())),
     }
@@ -593,7 +599,8 @@ fn migrated_record(legacy: LegacyCase) -> Record {
 /// Copies every old case shard line into the record store through the record door, each under the same id a new
 /// write of that case event gets, so a second run, or a run from another writer, stores nothing already there. The
 /// whole run holds the observe lock. The old shards are not touched. A line that cannot become a valid record is
-/// counted and named, never silently dropped.
+/// counted and named. A line that is not JSON at all is dropped as in friction's migrate; the report counts those
+/// as `invalidLines`.
 pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
     let lock = acquire_store_lock(root).map_err(|e| e.to_string())?;
     let door = case_door(root);
@@ -630,11 +637,7 @@ pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
     }
 
     let mut written = 0usize;
-    for (outcome, place) in door
-        .write_all_held(&lock, records)
-        .into_iter()
-        .zip(&places)
-    {
+    for (outcome, place) in door.write_all_held(&lock, records).into_iter().zip(&places) {
         match outcome {
             WriteOutcome::Written => written += 1,
             WriteOutcome::Duplicate => already += 1,
@@ -648,6 +651,7 @@ pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
         "written": written,
         "alreadyMigrated": already,
         "unusable": unusable,
+        "invalidLines": old.invalid.len(),
     }))
 }
 
@@ -756,12 +760,47 @@ mod tests {
             .append(true)
             .open(&shard_path)
             .unwrap();
-        f.write_all(b"{\"v\":2,\"kind\":\"fgos.case.open\n").unwrap(); // malformed
+        f.write_all(b"{\"v\":2,\"kind\":\"fgos.case.open\n")
+            .unwrap(); // malformed
         f.flush().unwrap();
 
         // Reading should still recover c-1
         let records = read_all_case_records(&root).unwrap();
         assert_eq!(records.len(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn closing_a_case_whose_close_id_is_stored_but_not_in_the_view_is_an_error() {
+        let root = create_test_dir("view-disagrees");
+        // A close event for "z" sits in the store with no matching open, so the case view ignores it.
+        let stray = CaseClosedRecord {
+            ts: "2026-01-01T00:00:00.000Z".to_owned(),
+            name: "z".to_owned(),
+            interventions: 0,
+            verdict: "usable".to_owned(),
+            note: None,
+            items: Vec::new(),
+            sessions: Vec::new(),
+            unit_runs: Vec::new(),
+            head_at_close: None,
+        };
+        let lock = acquire_store_lock(&root).unwrap();
+        store_record(
+            &root,
+            &lock,
+            closed_record(&stray, closed_id("z"), LEGACY_ORIGIN),
+        )
+        .unwrap();
+        drop(lock);
+
+        open_case(&root, "z", "plain", None).unwrap();
+        match close_case(&root, "z", 0, "usable", None, vec![], vec![]) {
+            Err(CaseError::Record(_)) => {}
+            other => panic!("expected a Record error, got: {:?}", other),
+        }
+        assert!(find(&root, "z").unwrap().until.is_none());
 
         let _ = fs::remove_dir_all(&root);
     }

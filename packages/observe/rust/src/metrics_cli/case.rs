@@ -7,7 +7,9 @@ use serde_json::json;
 
 pub fn dispatch_case(req: &ObserveRequest) -> Result<serde_json::Value, String> {
     if req.args.is_empty() {
-        return Err("metrics case: missing sub-action. Available: open, close, list, migrate".to_string());
+        return Err(
+            "metrics case: missing sub-action. Available: open, close, list, migrate".to_string(),
+        );
     }
 
     let action = &req.args[0];
