@@ -7,6 +7,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// `FGOS_STATE_ROOT` is process-wide and the trust-store lock lives under it: tests that touch it run one at a time.
+static STATE_ROOT: Mutex<()> = Mutex::new(());
 
 fn vectors() -> Value {
     let path =
@@ -138,6 +142,7 @@ fn scratch(label: &str) -> PathBuf {
 #[test]
 fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
     // The machine lock `seedTrust` takes lives under the state root: keep it inside the scratch space.
+    let _serial = STATE_ROOT.lock().unwrap_or_else(|e| e.into_inner());
     let state = scratch("state");
     std::env::set_var("FGOS_STATE_ROOT", &state);
     let doc = vectors();
@@ -226,4 +231,88 @@ fn the_ordered_json_keeps_key_order_and_writes_as_javascript_does() {
         "{\"b\":[1,2.5,1e+21],\"a\":{\"z\":null,\"y\":\"\\u0001\u{e9}\"}}"
     );
     assert!(json.pretty().starts_with("{\n  \"b\": [\n    1,"));
+}
+
+#[test]
+fn every_edit_of_a_shared_trust_store_is_refused_busy_while_the_store_lock_is_held() {
+    use fgos_holder_lock::{
+        acquire, lock_root, release, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS,
+    };
+    let _serial = STATE_ROOT.lock().unwrap_or_else(|e| e.into_inner());
+    let state = scratch("lock-state");
+    std::env::set_var("FGOS_STATE_ROOT", &state);
+    let dir = scratch("lock-stores");
+    let d = dir.to_string_lossy().into_owned();
+    let project = format!("{d}/work");
+    let root = format!("{d}/repo");
+    let codex_seeded = format!("[projects.\"{root}\"]\ntrust_level = \"trusted\"\n");
+    let codex_with_project =
+        format!("{codex_seeded}\n[projects.\"{project}\"]\ntrust_level = \"trusted\"\n");
+    let agy_seeded = json!({ "trustedWorkspaces": [root] }).to_string();
+    let agy_with_project = json!({ "trustedWorkspaces": [root, project] }).to_string();
+    let seed_codex = dir.join("seed-codex.toml");
+    let seed_agy = dir.join("seed-agy.json");
+    let drop_codex = dir.join("drop-codex.toml");
+    let drop_agy = dir.join("drop-agy.json");
+    fs::write(&seed_codex, &codex_seeded).unwrap();
+    fs::write(&seed_agy, &agy_seeded).unwrap();
+    fs::write(&drop_codex, &codex_with_project).unwrap();
+    fs::write(&drop_agy, &agy_with_project).unwrap();
+
+    // Lock held: each edit is refused `store-busy` and leaves its store untouched. The four wait in parallel,
+    // so the held case costs one lock wait.
+    fs::create_dir_all(lock_root()).unwrap();
+    let resource = Resource::new(
+        "agent-trust-store",
+        lock_root().join("agent-trust-store.lock"),
+    );
+    let handle = match acquire(&resource, Mode::Ex, Wait::Ms(0), DEFAULT_KILL_WAIT_MS) {
+        Acquire::Acquired(handle) => handle,
+        _ => panic!("the test could not take the trust-store lock"),
+    };
+    let refused: Vec<(&str, &str)> = std::thread::scope(|scope| {
+        let jobs = [
+            scope.spawn(|| {
+                let out = seed_codex_trust(&seed_codex, &project, &root, None);
+                ("seedCodexTrust", out)
+            }),
+            scope.spawn(|| {
+                (
+                    "removeCodexTrust",
+                    remove_codex_trust(&drop_codex, &project),
+                )
+            }),
+            scope.spawn(|| {
+                let out = seed_agy_trust(&seed_agy, &project, &root, None);
+                ("seedAgyTrust", out)
+            }),
+            scope.spawn(|| ("removeAgyTrust", remove_agy_trust(&drop_agy, &project))),
+        ];
+        jobs.into_iter()
+            .map(|job| {
+                let (name, outcome) = job.join().unwrap();
+                (name, outcome.expect_err(name).code)
+            })
+            .collect()
+    });
+    let _ = release(handle);
+    for (name, code) in &refused {
+        assert_eq!(*code, "store-busy", "{name} with the lock held");
+    }
+    assert_eq!(fs::read_to_string(&seed_codex).unwrap(), codex_seeded);
+    assert_eq!(fs::read_to_string(&seed_agy).unwrap(), agy_seeded);
+    assert_eq!(fs::read_to_string(&drop_codex).unwrap(), codex_with_project);
+    assert_eq!(fs::read_to_string(&drop_agy).unwrap(), agy_with_project);
+
+    // Lock free: the same four edits succeed.
+    assert!(seed_codex_trust(&seed_codex, &project, &root, None).unwrap());
+    assert!(seed_agy_trust(&seed_agy, &project, &root, None).unwrap());
+    assert!(remove_codex_trust(&drop_codex, &project).unwrap());
+    assert!(remove_agy_trust(&drop_agy, &project).unwrap());
+    assert!(fs::read_to_string(&seed_codex).unwrap().contains(&project));
+    assert!(fs::read_to_string(&seed_agy).unwrap().contains(&project));
+    assert!(!fs::read_to_string(&drop_codex).unwrap().contains(&project));
+    assert!(!fs::read_to_string(&drop_agy).unwrap().contains(&project));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&state);
 }
