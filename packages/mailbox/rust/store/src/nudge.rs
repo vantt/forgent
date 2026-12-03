@@ -5,6 +5,7 @@
 //! never types into a terminal.
 use crate::adapters::NudgeChannel;
 use crate::record::read_regular_capped;
+use fgos_identity::cli_dirs::read_claude_session_capped;
 use fgos_mailbox_core::WriterKey;
 use fgos_process::facts::{view_of, ProcView, Record, ScanFilter};
 use fgos_process::mapped::{spawn_mapped, MappedLead, MappedSpawn, MappedStdio};
@@ -164,11 +165,10 @@ fn head_view(head: &Record, env_key: &str) -> Result<ProcView, String> {
 /// `messagingSocketPath` of the session file of process `pid`, when that file
 /// names the same pid.
 fn session_socket(sessions: &Path, pid: u32, cap: u64) -> Option<PathBuf> {
-    let bytes = read_regular_capped(&sessions.join(format!("{pid}.json")), cap).ok()?;
-    let doc: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    (doc["pid"].as_u64() == Some(u64::from(pid)))
-        .then(|| doc["messagingSocketPath"].as_str().map(PathBuf::from))
-        .flatten()
+    read_claude_session_capped(sessions, pid, cap)
+        .ok()?
+        .socket
+        .map(PathBuf::from)
 }
 
 /// Whether `path` lies under `root` with no `..` in it.

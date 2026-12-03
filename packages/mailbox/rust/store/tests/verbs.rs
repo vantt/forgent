@@ -275,6 +275,30 @@ fn a_claude_head_without_a_session_file_takes_its_version_from_the_executable_it
 }
 
 #[test]
+fn a_claude_heads_version_is_the_version_field_of_its_session_file_read_through_identity() {
+    let fgos = TempFgos::new("verb-version-session");
+    let cli = fgos_mailbox_core::Cli::new("claude").unwrap();
+    let head = Child::spawn();
+    let pid = head.0.id();
+    let sessions = fgos.scratch().join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        sessions.join(format!("{pid}.json")),
+        format!(r#"{{"pid":{pid},"sessionId":"s","version":"2.1.308"}}"#),
+    )
+    .unwrap();
+    let versions = VersionSources {
+        claude_sessions: Some(sessions.clone()),
+        ..no_versions()
+    };
+    assert_eq!(
+        fgos_mailbox::adapters::version::recipient_version(&cli, &head.head_text(), &versions)
+            .as_deref(),
+        Some("2.1.308")
+    );
+}
+
+#[test]
 fn send_adds_the_untested_version_clause_from_the_recipients_version() {
     let fgos = TempFgos::new("verb-version-untested");
     let head = Child::spawn();

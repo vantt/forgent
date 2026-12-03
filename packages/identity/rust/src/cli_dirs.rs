@@ -92,6 +92,31 @@ pub fn read_claude_session(sessions_dir: &Path, pid: u32) -> Option<ClaudeSessio
     read_claude_session_capped(sessions_dir, pid, MAX_SESSION_FILE_BYTES).ok()
 }
 
+/// Opens the session file once, without following a link (`O_NOFOLLOW`) and without blocking on a FIFO
+/// swapped in (`O_NONBLOCK`), then judges the open handle: only a regular file passes. Nothing at the path
+/// is `Missing`; anything else refused is `Unreadable`. No shared read-only no-follow open exists in a crate
+/// Identity may depend on (Observe's and the mailbox's are above it).
+fn open_regular(path: &Path) -> Result<std::fs::File, NoSessionFile> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            NoSessionFile::Missing
+        } else {
+            NoSessionFile::Unreadable
+        }
+    })?;
+    match file.metadata() {
+        Ok(meta) if meta.file_type().is_file() => Ok(file),
+        _ => Err(NoSessionFile::Unreadable),
+    }
+}
+
 /// The session file of process `pid` under `sessions_dir`, read once (a
 /// regular file, at most `cap` bytes) and parsed by [`claude_session`], or why it
 /// names no session. The one reader of the file's bytes: a caller that must tell
@@ -106,17 +131,10 @@ pub fn read_claude_session_capped(
     cap: u64,
 ) -> Result<ClaudeSession, NoSessionFile> {
     let path = sessions_dir.join(format!("{pid}.json"));
-    match std::fs::symlink_metadata(&path) {
-        Ok(meta) if meta.file_type().is_file() => {}
-        Ok(_) => return Err(NoSessionFile::Unreadable),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(NoSessionFile::Missing)
-        }
-        Err(_) => return Err(NoSessionFile::Unreadable),
-    }
+    let file = open_regular(&path)?;
     let mut bytes = Vec::new();
-    std::fs::File::open(&path)
-        .and_then(|file| file.take(cap.saturating_add(1)).read_to_end(&mut bytes))
+    file.take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
         .map_err(|_| NoSessionFile::Unreadable)?;
     if bytes.len() as u64 > cap {
         return Err(NoSessionFile::Unreadable);
@@ -203,6 +221,28 @@ mod tests {
         std::fs::create_dir_all(dir.join("45.json")).unwrap();
         assert_eq!(
             read_claude_session_capped(&dir, 45, 64 * 1024),
+            Err(NoSessionFile::Unreadable)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_or_fifo_session_file_is_refused_without_blocking() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("fgos-cli-dirs-nf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("real.json"), r#"{"pid":50}"#).unwrap();
+        std::os::unix::fs::symlink(dir.join("real.json"), dir.join("50.json")).unwrap();
+        assert_eq!(
+            read_claude_session_capped(&dir, 50, 64 * 1024),
+            Err(NoSessionFile::Unreadable)
+        );
+        let fifo = CString::new(dir.join("51.json").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert_eq!(
+            read_claude_session_capped(&dir, 51, 64 * 1024),
             Err(NoSessionFile::Unreadable)
         );
         std::fs::remove_dir_all(&dir).unwrap();
