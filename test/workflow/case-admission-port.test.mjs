@@ -343,6 +343,24 @@ test('a delivery milestone settles on the digest verify tested, not on the tree 
   assert.equal(readCaseProjection(run.repoRoot, run.caseId).projection.milestones['child-built'].state, 'achieved', 'the tree is as tested again');
 });
 
+test('a refused settle with another write scope after the accepted one leaves the delivery milestone achieved', () => {
+  const run = planned();
+  const port = createCaseAdmissionPort({ repoRoot: run.repoRoot });
+  const wt = makeFixtureDir('fgos-port-refused-');
+  const admitted = port.admit(proposal(run, { activity: 'build-a', caseRef: { caseId: run.caseId, activity: 'build-a' }, writes: ['src/a'], worktree: wt, readOnly: false }));
+  fs.mkdirSync(path.join(wt, 'src', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(wt, 'src', 'a', 'x.txt'), 'tested');
+  const tested = digestSubject({ tree: ['src/a'] }, wt);
+  port.settle(admitted.reservationId, { caseId: run.caseId, outcome: 'pass', unitRunId: 'unit-run-1', results: [], evaluations: [{ kind: 'verify', seat: 'verify', round: 1, passed: true, testedDigest: tested }], seatLaunchesUsed: 1 });
+  appendAll(run, [
+    { type: 'reservation', payload: { reservationId: 'r-other', activity: 'build-a', writes: ['src/b'], worktree: wt, counters: { dispatches: 1, mutatingDispatches: 1 }, seatLaunchCeiling: null } },
+    { type: 'settle', payload: { reservationId: 'r-other', outcome: 'findings', receipts: [], achieved: [{ milestone: 'child-built', subjectDigest: 'sha256:other' }], seatLaunchesUsed: 1, activity: 'build-a', blind: false } },
+  ]);
+  const read = readCaseProjection(run.repoRoot, run.caseId);
+  assert.equal(read.projection.refusedAchievements.length, 1, 'the second settle was refused by the fold');
+  assert.equal(read.projection.milestones['child-built'].state, 'achieved');
+});
+
 test('a verify result without a tested digest leaves the delivery milestone unreached', () => {
   const run = planned();
   const port = createCaseAdmissionPort({ repoRoot: run.repoRoot });

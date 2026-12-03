@@ -62,3 +62,13 @@ Test output (after `cargo fmt`):
 - `cargo build -p fgos`: finished.
 - `node scripts/run-tests.mjs test/workflow/case-admission-port.test.mjs test/workflow/case-verbs.test.mjs`: 38 pass, 1 fail.
   - `close: refused while a consent gate is parked...` (case-verbs.test.mjs:129) fails because this sandbox cannot start the unit: `bwrap: No permissions to create a new namespace` makes the confinement probes fail, so the playbook unit ends `execution-failure` and the case `failed` instead of `parked`. It touches no delivery milestone and no code of this change; it needs a host that allows user namespaces.
+
+## Second fix round
+
+Status: DONE_WITH_CONCERNS (the one failure is the sandbox-only case noted above)
+
+- `deliverySubjectDigests` (case-projection.mjs) no longer reads the subject from every settle that lists the milestone in `achieved`. The fold's `achieve` now records the `reservationId` of the settle it accepted on the milestone, and `readCaseProjection` takes the subject (writes, worktree) from that reservation, using the fold's own acceptance rather than a second rule. A refused settle (outcome findings, receipt-missing) names no subject.
+- New case in case-admission-port.test.mjs: an accepted settle, then a refused settle (`findings`) with a different write scope; the fold records one refused achievement and the milestone stays `achieved`.
+- Noted for the record: after a land removes the worktree, the milestone is no longer checked for staleness (outcome 2 as written is met).
+
+Test output: `node scripts/run-tests.mjs test/workflow/case-admission-port.test.mjs test/workflow/case-verbs.test.mjs test/workflow/case-projection.test.mjs`: 55 tests, 54 pass, 1 fail. The failure is `close: refused while a consent gate is parked...` (`bwrap: No permissions to create a new namespace`), unrelated to delivery milestones.
