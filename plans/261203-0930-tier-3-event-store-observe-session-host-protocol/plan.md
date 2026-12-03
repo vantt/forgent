@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 3 closes: event-store faults are typed and throttled, secrets never reach a stored event or a tracked friction line, observe journals use the record door, the questions crate reaches infra only through ports, agent-protocol follows the CLI versions in use, and the tier-3 model rows say what the code is"
 description: "Step 4, tier 3, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T3-event components (event-store, observe, session-host, questions, agent-protocol, agent-context-engine, agent-start-context) that no other plan owns, re-checked on main 2026-12-03 at 4f874f7c08. Phases 1-8 share no file with running tier 2 (261203-0800); phases 9 and 10 are parked on it."
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 base: 4f874f7c088d1b20e38814a18ab090e4acb44aff
