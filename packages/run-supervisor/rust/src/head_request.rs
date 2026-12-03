@@ -1561,6 +1561,7 @@ fn decide(
     }
     // Ticket reads must stay available while a detached retry is running.
     if request.verb == "request result" {
+        settle_dead_tickets(cfg, request);
         return route_request(cfg, request);
     }
     if busy
@@ -2626,6 +2627,260 @@ fn unjudged_reason(ticket: &Value) -> Option<&'static str> {
         .then_some("the runner's liveness is unknown")
 }
 
+/// What [`settle_dead_runner`] did with a ticket.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// The ticket was stored `failed`/`runner-gone`; `Some` names the check children that could not be stopped.
+    Stored(Option<String>),
+    /// The stored ticket is no longer the `running` one with the runner the caller judged dead (the runner wrote its
+    /// own result, or another reaper settled it), so nothing was written.
+    Changed,
+}
+
+/// The stored ticket when it is still `running` with exactly the runner record that was judged dead; `None` when
+/// it has moved on or cannot be read.
+fn still_running_with(file: &Path, runner: Option<&Value>) -> Option<Value> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let fresh = serde_json::from_str::<Value>(&text).ok()?;
+    (fresh.is_object()
+        && fresh.get("state").and_then(Value::as_str) == Some("running")
+        && fresh.get("runner") == runner)
+        .then_some(fresh)
+}
+
+/// What a dead runner's ticket becomes, written once for the reap and for `request result`. `seen` is the ticket the
+/// caller judged `Dead`. The stored ticket is read again after that verdict and settled only while it is still
+/// `running` with the same runner record, so a runner that stored its own result between the caller's read and its
+/// verdict is never overwritten. A release ticket's check children are stopped first (so the ticket never reads
+/// `failed` while its suite still holds the machine's test queue), then the ticket is stored `failed`/`runner-gone`
+/// with `endedAt`. A child that could not be stopped does not keep the ticket from settling; the write's error is
+/// the error, and the children's is the `Some` answered.
+pub fn settle_dead_runner(file: &Path, seen: &Value) -> io::Result<Settled> {
+    let runner = seen.get("runner");
+    if still_running_with(file, runner).is_none() {
+        return Ok(Settled::Changed);
+    }
+    let stopped = if is_release_ticket(seen) {
+        runner.map(stop_runner_session).unwrap_or(Ok(()))
+    } else {
+        Ok(())
+    };
+    let Some(mut fresh) = still_running_with(file, runner) else {
+        return Ok(Settled::Changed);
+    };
+    fresh["state"] = json!("failed");
+    fresh["code"] = json!("runner-gone");
+    fresh["endedAt"] = json!(utc_now_iso());
+    write_ticket(file, &fresh, false)?;
+    Ok(Settled::Stored(stopped.err()))
+}
+
+/// Whether `record` names a process this observer may signal: the same host and PID namespace (an absent namespace
+/// counts only in the initial one, as `control::tuple_of` decides) and a boot id equal to the running kernel's. After
+/// a reboot or from another namespace a recorded pid or session id names nothing of the runner's.
+fn record_signalable_here(record: &fgos_process::facts::Record) -> bool {
+    let Some(tuple) = fgos_process::control::tuple_of(record) else {
+        return false;
+    };
+    let observer = fgos_process::facts::observer();
+    tuple.host == observer.host
+        && tuple.pid_ns == observer.pid_ns
+        && match (&tuple.boot_id, &observer.boot_id) {
+            (Some(recorded), Some(current)) => recorded == current,
+            (None, Some(_)) => false,
+            (_, None) => true,
+        }
+}
+
+/// Stops every process left in the session a dead runner led. The runner is `Dead`, so its pid is free; Linux keeps a
+/// session id from being reused while any member lives, so a process whose session id is the runner's pid and that
+/// started after the runner is the runner's own, never a lookalike chosen by name. That holds only on the kernel
+/// boot and in the PID namespace the record was made in ([`record_signalable_here`]); otherwise nothing is
+/// signalled. A pid that is alive again is a new process and its session is not touched. Asks (`SIGTERM`), waits,
+/// then kills through the process door, each process by its recorded identity; a sweep repeats because a dying
+/// suite can start one more child. A process that refuses a signal is set aside and the others still get theirs.
+fn stop_runner_session(runner: &Value) -> Result<(), String> {
+    use fgos_process::control::{signal_by_identity, terminate_with_grace, SignalOutcome};
+    use fgos_process::facts::{identity_of, relation_of, relations, Verdict};
+    use std::cell::RefCell;
+    let record = fgos_process::facts::Record::from_json(runner);
+    let (Some(leader), Some(started)) = (
+        record.pid,
+        record
+            .start_time
+            .as_deref()
+            .and_then(|t| t.parse::<u64>().ok()),
+    ) else {
+        return Ok(());
+    };
+    if !record_signalable_here(&record) {
+        return Ok(());
+    }
+    if relation_of(leader).is_some_and(|r| !r.is_gone()) {
+        return Ok(());
+    }
+    let refused: RefCell<Vec<(u32, SignalOutcome)>> = RefCell::new(Vec::new());
+    let members = || -> Vec<fgos_process::facts::ProcTuple> {
+        relations()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| {
+                r.session == leader.0 && r.pid != leader && !r.is_gone() && r.start_ticks >= started
+            })
+            .filter(|r| !refused.borrow().iter().any(|(pid, _)| *pid == r.pid.0))
+            .filter_map(|r| {
+                identity_of(r.pid)
+                    .filter(|t| t.start_time.parse::<u64>().ok() == Some(r.start_ticks))
+            })
+            .collect()
+    };
+    let alive = |list: Vec<fgos_process::facts::ProcTuple>| {
+        list.into_iter()
+            .filter(|t| fgos_process::facts::judge_here(&t.to_record()) == Verdict::Alive)
+            .collect::<Vec<_>>()
+    };
+    // A refusal ends the process door's round, so one is recorded and answered as a mismatch: that target is left
+    // alone and the rest of the round goes on.
+    let signal = |t: &fgos_process::facts::ProcTuple, sig| match signal_by_identity(t, sig) {
+        SignalOutcome::Sent => SignalOutcome::Sent,
+        SignalOutcome::IdentityMismatch => SignalOutcome::IdentityMismatch,
+        SignalOutcome::NotFound => SignalOutcome::NotFound,
+        SignalOutcome::Unsupported => SignalOutcome::Unsupported,
+        other => {
+            let mut set_aside = refused.borrow_mut();
+            if !set_aside.iter().any(|(pid, _)| *pid == t.pid.0) {
+                set_aside.push((t.pid.0, other));
+            }
+            SignalOutcome::IdentityMismatch
+        }
+    };
+    for _ in 0..4 {
+        let targets = members();
+        if targets.is_empty() {
+            break;
+        }
+        let _ = terminate_with_grace(
+            &targets,
+            &signal,
+            &alive,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            Duration::from_millis(50),
+        );
+    }
+    let refused = refused.borrow().clone();
+    if !refused.is_empty() {
+        let named: Vec<String> = refused
+            .iter()
+            .take(3)
+            .map(|(pid, outcome)| format!("{pid} ({outcome:?})"))
+            .collect();
+        return Err(format!(
+            "{} check processes of the dead runner refused a signal, first {}",
+            refused.len(),
+            named.join(", ")
+        ));
+    }
+    let left = members();
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} check processes of the dead runner still run",
+            left.len()
+        ))
+    }
+}
+
+/// `request result`: settles what the read would otherwise only compute. A `running` ticket of the caller's role,
+/// of any verb, whose runner is judged dead is stored `failed`/`runner-gone`; a live runner or an unjudgeable one
+/// is never touched. `args.id` limits the read to that ticket. A dead release ticket goes through the release reap
+/// (the one settle, plus its checkout's removal); every other verb is settled in place.
+fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
+    let Ok(name) = head_role_name(cfg) else {
+        return;
+    };
+    let only = match request.args.get("id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id))
+            if !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) =>
+        {
+            Some(format!("{id}.json"))
+        }
+        Some(_) => return,
+    };
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for root in [
+        cfg.cwd.clone(),
+        cfg.project_root.clone(),
+        shared_project_root(cfg.project_root.clone()),
+    ] {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    let mut release_dead = false;
+    for root in &roots {
+        let dir = root.join(".fgos/runtime/head-tickets").join(name);
+        let files: Vec<PathBuf> = match &only {
+            Some(file) => vec![dir.join(file)],
+            None => sorted_dir_entries(&dir)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|entry| entry.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect(),
+        };
+        for file in files {
+            let Some(ticket) = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object)
+            else {
+                continue;
+            };
+            let dead = ticket.get("state").and_then(Value::as_str) == Some("running")
+                && ticket_runner_verdict(&ticket) == fgos_process::facts::Verdict::Dead;
+            if !dead {
+                continue;
+            }
+            if is_release_ticket(&ticket) {
+                release_dead = true;
+            } else if let Err(e) = settle_dead_runner(&file, &ticket) {
+                (cfg.log)(&format!(
+                    "settling dead runner ticket {}: {e}",
+                    file.display()
+                ));
+            }
+        }
+    }
+    if release_dead {
+        use fgos_session_host::release::CheckoutPorts;
+        let ports = HostRelease {
+            cfg: cfg.clone(),
+            request: Request {
+                id: request.id.clone(),
+                verb: request.verb.clone(),
+                args: json!({}),
+            },
+            log_file: cfg.run_dir.join("request-result-reap.log"),
+        };
+        let mut linked = linked_worktree_roots(&cfg.cwd);
+        for root in roots.into_iter().filter(|r| *r != cfg.cwd) {
+            if !linked.contains(&root) {
+                linked.push(root);
+            }
+        }
+        let report = reap_release_checkouts(&cfg.cwd, &linked, &|path, tip| {
+            ports.remove_check_checkout(path, tip)
+        });
+        ports.log_reap_report(&report);
+    }
+}
+
 /// Reaps leftover `release-check-*` checkouts under `<project>-worktrees/` and settles every `running` release
 /// ticket whose runner is judged dead as `failed` (`runner-gone`), reading the tickets of `project_root` and of
 /// each of `linked_roots` (the project's linked worktrees).
@@ -2731,11 +2986,21 @@ fn reap_root(
             .filter_map(|t| read_release_ticket(&t.file))
             .collect();
         for ticket in matches.iter_mut().filter(|t| t.dead_runner) {
-            ticket.value["state"] = json!("failed");
-            ticket.value["code"] = json!("runner-gone");
-            ticket.value["endedAt"] = json!(utc_now_iso());
-            match write_ticket(&ticket.file, &ticket.value, false) {
-                Ok(()) => report.settled_tickets.push(ticket.file.clone()),
+            match settle_dead_runner(&ticket.file, &ticket.value) {
+                Ok(Settled::Changed) => {
+                    // Not dead as far as the store says now: judge the ticket as it is.
+                    if let Some(fresh) = read_release_ticket(&ticket.file) {
+                        *ticket = fresh;
+                    }
+                }
+                Ok(Settled::Stored(stuck)) => {
+                    report.settled_tickets.push(ticket.file.clone());
+                    if let Some(why) = stuck {
+                        report
+                            .errors
+                            .push(format!("{}: {why}", ticket.file.display()));
+                    }
+                }
                 Err(e) => report
                     .errors
                     .push(format!("{}: {e}", ticket.file.display())),
