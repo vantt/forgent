@@ -102,3 +102,35 @@ Review findings (fixed in b01f0b7cfe):
 | `docs/platform/git/spec.md:666` names the old marker shape | deferred to phase 13 (owns the git spec) |
 | Key still carries PATH/HOME/XDG_CONFIG_HOME | rejected: they change Git's behaviour; the bound of 8 covers key growth |
 | The census does not reach its end in a read-only seat sandbox (addon staging fails first) | deferred: open gap, recorded; staging is outside this plan |
+
+## Phase 9 — landed at b7f315838a
+
+The `readGitStatus` and `recoverGitOperations` addon entries are retired; the Rust functions stay (host wiring calls
+them). Footprint widened (criterion 9) by `scripts/git/e3-bench.mjs` and the door row
+`compose-git-status-and-recovery.yaml`. Retired Node cases and their Rust owners (`packages/git/rust/tests/incidents.rs`):
+commit-parent-death's dead-writer recovery -> `recovery_settles_scoped_commit_of_dead_writer_and_records_recoverer` and
+`recovery_settles_a_chain_whose_recorded_writer_process_is_dead_with_no_identity_proof`; merge-gate's unknown-effect
+Land recovery -> `status_lists_an_interrupted_land_and_changes_nothing_and_recovery_settles_it_once`; another writer's
+operation kept -> `recovery_releases_the_callers_retained_land_and_only_names_another_writers` and
+`recovery_keeps_live_writers_interrupted_chain_with_updated_notice`. Review: no blocking findings. Deferred: two stale
+"addon" comments in `incidents.rs` (src and tests); e3-bench now reads through `listPending` (slower on a 10 000-entry
+backlog, no `retainedBytes`); the real-SIGKILL cross-process case is proved only through the host verb's wiring tests.
+
+## Phase 11 — landed at fa735620e1
+
+`git-timeout` names the step and each step's time; each driver owns its Git program, and the floor verdict is cached
+per program (the process-wide `static GIT` is gone). Footprint widened (criterion 11) by
+`test/distribution/native-addon.test.mjs` and `changelog.d/261203-1210-git-timeout-steps.md`. Step 1: the 2026-11-23
+load-only timeout was not reproduced; the deadline covers only the run step, so a `git-timeout` already proves the time
+went into the Git child; the named times let the next one say more. p-7ww4jlg745 stays open with that remainder.
+Step 4 (criterion 12, debt-ok): the macOS CI leg cannot build at all now (private `pkm-core` git dependency fetch
+fails, run 47038174214 job 144019544935), so the `git-spawn-failed` log is unreadable; `mint.rs` carries the candidate
+cause in a macOS-only `#[ignore]` reason. Named debt for the closing report. Recheck noted one supervision test
+(`a_land_by_another_writer_settles_the_pending_chain_of_a_killed_writer_and_lands`, `land.rs:1109`) failing once under
+three-crate parallel load and passing 7 reruns: suspected flake. Deferred: the native-addon failure cases assert no
+message pattern; the Authority map's "build()" is `GitDriver::new` in code.
+
+Runner facts learned (for a backlog row at close): a unit whose worker dies or blocks leaves its edits uncommitted, and
+a later unit's round commits only bytes it changes, so finished edits need a restore unit (refused by policy
+`pre-existing-dirt-vanished`, but it restores) and a re-apply unit. `fgos run --writes` refuses a literal path that a
+footprint glob covers (`changelog.d/261203-0800-*.md`); passing the glob works.
