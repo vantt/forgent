@@ -1,0 +1,17 @@
+{
+  "contract": "observe-kinds.v1",
+  "subjectKinds": ["case", "project"],
+  "attrs": {
+    "fgos.snapshot.components": { "type": "string" }
+  },
+  "measures": {
+    "fgos.snapshot.entropy_score": { "unit": "point", "aggs": ["sum", "max", "p50", "p90"] }
+  },
+  "kinds": {
+    "fgos.snapshot.recorded": {
+      "subjects": ["case", "project"],
+      "attrs": ["fgos.snapshot.components"],
+      "measures": ["fgos.snapshot.entropy_score"]
+    }
+  }
+}

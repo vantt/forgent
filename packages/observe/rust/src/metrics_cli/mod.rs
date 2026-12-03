@@ -70,7 +70,7 @@ pub fn writes(req: &ObserveRequest) -> bool {
     match req.sub.as_str() {
         "snapshot" | "record" => true,
         "prune" => req.args.iter().any(|arg| arg == "--apply"),
-        "case" => matches!(action, Some("open" | "close")),
+        "case" => matches!(action, Some("open" | "close" | "migrate")),
         "eval" => action == Some("record"),
         _ => false,
     }

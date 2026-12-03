@@ -37,8 +37,6 @@ test('Observe contracts exist and have standard schemas', () => {
   const contracts = [
     'packages/observe/contracts/observe.observation.v1.json',
     'packages/observe/contracts/observe.friction.v1.json',
-    'packages/observe/contracts/observe.case.v1.json',
-    'packages/observe/contracts/observe.snapshot.v1.json',
     'packages/run-result/contracts/run-result.read.v1.json',
     'packages/work-state/contracts/work-events.read.v1.json',
   ];
@@ -92,10 +90,9 @@ test('Golden fixture friction shard matches observe.friction.v1 schema', () => {
   assert.ok(types.has('friction-resolved'), 'must have friction-resolved record');
 });
 
-test('Golden fixture cases shard matches observe.case.v1 schema', () => {
-  const schema = readJson('packages/observe/contracts/observe.case.v1.json');
-  assert.ok(Array.isArray(schema.oneOf), 'observe.case.v1 schema must declare oneOf');
-
+// The old case and snapshot shards are no longer written or read; these fixtures are the input the
+// `metrics case migrate` proof in packages/observe/rust/tests/fixture_test.rs copies into records.
+test('Golden fixture cases shard keeps the old shard shape the migration reads', () => {
   const records = readJsonl('test/fixtures/observe/.fgos/observe/cases/golden-fixture-writer.jsonl');
   assert.equal(records.length, 2, 'expected exactly 2 case records (open + close)');
 
@@ -119,10 +116,7 @@ test('Golden fixture cases shard matches observe.case.v1 schema', () => {
   assert.ok(typeof closeRec.headAtClose === 'string');
 });
 
-test('Golden fixture snapshots shard matches observe.snapshot.v1 schema', () => {
-  const schema = readJson('packages/observe/contracts/observe.snapshot.v1.json');
-  assert.equal(schema.type, 'object');
-
+test('Golden fixture snapshots shard keeps the old shard shape the migration reads', () => {
   const records = readJsonl('test/fixtures/observe/.fgos/observe/snapshots/golden-fixture-writer.jsonl');
   assert.equal(records.length, 1);
 

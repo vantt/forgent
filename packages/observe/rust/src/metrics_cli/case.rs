@@ -7,7 +7,7 @@ use serde_json::json;
 
 pub fn dispatch_case(req: &ObserveRequest) -> Result<serde_json::Value, String> {
     if req.args.is_empty() {
-        return Err("metrics case: missing sub-action. Available: open, close, list".to_string());
+        return Err("metrics case: missing sub-action. Available: open, close, list, migrate".to_string());
     }
 
     let action = &req.args[0];
@@ -17,8 +17,9 @@ pub fn dispatch_case(req: &ObserveRequest) -> Result<serde_json::Value, String> 
         "open" => handle_open(req, args),
         "close" => handle_close(req, args),
         "list" => handle_list(req, args),
+        "migrate" => handle_migrate(req, args),
         other => Err(format!(
-            "metrics case: unknown action \"{}\". Available: open, close, list",
+            "metrics case: unknown action \"{}\". Available: open, close, list, migrate",
             other
         )),
     }
@@ -111,6 +112,24 @@ fn handle_close(req: &ObserveRequest, args: &[String]) -> Result<serde_json::Val
         }
         Err(err) => Err(err.to_string()),
     }
+}
+
+/// Copies the old case and snapshot shards into records. An explicit operator command, not a fail-open side
+/// channel: a run that left a line behind fails.
+fn handle_migrate(req: &ObserveRequest, args: &[String]) -> Result<serde_json::Value, String> {
+    parse_flags("case", args, &[], &[], false)?;
+    let cases = case_journal::migrate_to_records(&req.root)?;
+    let snapshots = crate::metrics_cli::snapshot::migrate_to_records(&req.root)?;
+    let report = json!({
+        "ok": cases["ok"] == true && snapshots["ok"] == true,
+        "action": "migrate",
+        "cases": cases,
+        "snapshots": snapshots,
+    });
+    if report["ok"] != true {
+        return Err(format!("case-migrate-incomplete: {report}"));
+    }
+    Ok(report)
 }
 
 fn handle_list(req: &ObserveRequest, args: &[String]) -> Result<serde_json::Value, String> {
