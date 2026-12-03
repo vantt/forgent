@@ -1487,6 +1487,47 @@ fn a_paths_land_whose_hook_changes_the_commit_refuses_with_nothing_pushed() {
 }
 
 #[test]
+fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_and_leaves_main_not_ahead(
+) {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    // The commit lands, then its hook leaves a process outside the call's domain (no inherited
+    // descriptor, its own session, started before the hook exits): the call succeeded in Git but its
+    // containment cannot be proven.
+    let hooks = f.temp.join("hooks");
+    fs::create_dir(&hooks).unwrap();
+    let hook = hooks.join("post-commit");
+    fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\n\
+             for fd in 3 4 5 6 7 8 9; do eval \"exec $fd>&-\" 2>/dev/null; done\n\
+             (setsid sh -c 'echo $$ > {0}/escapee.pid; exec sleep 5' </dev/null >/dev/null 2>&1 &)\n\
+             while [ ! -s {0}/escapee.pid ]; do sleep 0.05; done\n",
+            f.temp.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    git(
+        &f.main,
+        &["config", "core.hooksPath", hooks.to_str().unwrap()],
+    );
+    let before = f.remote_tip();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    let refusal = f
+        .land(&paths(&["a"]), &config(vec![gate("true")]))
+        .unwrap_err();
+    assert_eq!(refusal.code, "containment-unproven", "{refusal}");
+    assert!(refusal.retryable, "{refusal}");
+    assert!(refusal.detail.contains("was undone"), "{refusal}");
+    assert_eq!(f.remote_tip(), before);
+    assert_eq!(f.local_tip(), before, "main is not ahead of the remote");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "landed\n");
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
+}
+
+#[test]
 fn a_paths_land_whose_push_is_rejected_undoes_its_commit_and_lands_on_the_retry() {
     let f = Fixture::new();
     fs::write(f.main.join("a"), "landed\n").unwrap();

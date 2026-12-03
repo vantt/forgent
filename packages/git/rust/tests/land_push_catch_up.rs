@@ -797,28 +797,105 @@ fn recovery_keeps_a_push_branch_that_points_at_another_commit_and_still_settles(
     assert_eq!(git(&f.main, &["rev-parse", temp]), f.request.target);
 }
 
-#[test]
-fn an_unpublished_commit_is_undone_with_its_bytes_kept_and_refused_once_the_branch_moved() {
-    let f = Fixture::new();
+/// Moves trunk to `other` at one named boundary, as a concurrent writer would.
+struct MoveAt {
+    step: &'static str,
+    main: PathBuf,
+    other: String,
+}
+impl wal::FileSystem for MoveAt {
+    fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
+        if step == self.step {
+            git(&self.main, &["update-ref", "refs/heads/trunk", &self.other]);
+        }
+        Ok(())
+    }
+}
+/// One unpublished commit of file `a` on trunk: (parent, commit).
+fn unpublished(f: &Fixture) -> (String, String) {
     let parent = git(&f.main, &["rev-parse", "HEAD"]);
     fs::write(f.main.join("a"), "written\n").unwrap();
     git(&f.main, &["commit", "-qam", "unpublished"]);
-    let commit = git(&f.main, &["rev-parse", "HEAD"]);
-    let undo = |commit: &str, parent: &str| {
-        f.driver.undo_unpublished_commit(
-            &f.repo,
-            vec![],
-            &name("refs/heads/trunk"),
-            &oid(&f, commit),
-            &oid(&f, parent),
-        )
-    };
+    (parent, git(&f.main, &["rev-parse", "HEAD"]))
+}
+fn undo_with<F: wal::FileSystem>(
+    f: &Fixture,
+    commit: &str,
+    parent: &str,
+    id: &str,
+    filesystem: &F,
+) -> Result<()> {
+    f.driver.undo_unpublished_commit_with(
+        &f.repo,
+        vec![],
+        &name("refs/heads/trunk"),
+        &oid(f, commit),
+        &oid(f, parent),
+        "fixture",
+        id,
+        filesystem,
+    )
+}
+
+#[test]
+fn an_unpublished_commit_is_undone_with_its_bytes_kept_and_refused_once_the_branch_moved() {
+    let f = Fixture::new();
+    let (parent, commit) = unpublished(&f);
     // A tip that is not the named commit is refused and touches nothing.
-    let refused = undo(&parent, &parent).unwrap_err();
+    let refused = undo_with(&f, &parent, &parent, "undo-refused", &wal::OsFileSystem).unwrap_err();
     assert_eq!(refused.cause, "undo-commit-refused: branch-moved");
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), commit);
-    undo(&commit, &parent).unwrap();
+    undo_with(&f, &commit, &parent, "undo-ok", &wal::OsFileSystem).unwrap();
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), parent);
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "written\n");
     assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
+    // The move went through the refs journal and its chain is settled.
+    let chain = f.driver.inspect_operation(&f.repo, "undo-ok").unwrap();
+    assert_eq!(chain["outcome"]["kind"], "success", "{chain}");
+}
+
+#[test]
+fn an_undo_whose_branch_is_moved_by_another_writer_before_its_cas_refuses_and_leaves_that_move() {
+    let f = Fixture::new();
+    let (parent, commit) = unpublished(&f);
+    let tree = format!("{commit}^{{tree}}");
+    let other = git(
+        &f.main,
+        &["commit-tree", &tree, "-p", &commit, "-m", "other"],
+    );
+    let moved = MoveAt {
+        step: "undo-before-cas",
+        main: f.main.clone(),
+        other: other.clone(),
+    };
+    let refused = undo_with(&f, &commit, &parent, "undo-race", &moved).unwrap_err();
+    assert_eq!(refused.cause, "undo-commit-refused: branch-moved");
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), other);
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "written\n");
+}
+
+#[test]
+fn an_undo_that_crashed_after_the_ref_move_is_settled_by_recover_with_the_bytes_kept() {
+    let f = Fixture::new();
+    let (parent, commit) = unpublished(&f);
+    undo_with(
+        &f,
+        &commit,
+        &parent,
+        "undo-crash",
+        &StopAt("undo-after-cas"),
+    )
+    .unwrap_err();
+    // The branch moved, the index still holds the commit's tree: the path shows as staged.
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), parent);
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M  a");
+    let recovered = recover(&f);
+    assert_eq!(
+        recovered["recovered"],
+        serde_json::json!(["undo-crash"]),
+        "{recovered}"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), parent);
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "M a");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "written\n");
 }
