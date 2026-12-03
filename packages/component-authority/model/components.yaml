@@ -249,6 +249,7 @@
     - src/event-store/
     - packages/event-store/rust/
     - packages/event-store/
+    - docs/platform/event-store/
   exceptions:
     - path: packages/event-store/rust/src/fsio.rs
       hexagon: infra
@@ -274,15 +275,6 @@
     - path: src/event-store/index.mjs
       hexagon: infra
       reason: re-exports native.mjs event-store adapter for JS callers
-    - path: src/event-store/config.mjs
-      hexagon: kernel
-      reason: "reads and validates the Event Store config section through the config facade (native work through the config door); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the event-store row in reports/measure-layerings-after.md"
-    - path: src/event-store/consumers.mjs
-      hexagon: kernel
-      reason: "loads the consumer registry data from files under the payload root (file work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the event-store row in reports/measure-layerings-after.md"
-    - path: src/event-store/seal-coalescing.mjs
-      hexagon: kernel
-      reason: "seal policy of a writer: records pending seals and hands them to one short detached child process (process work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the event-store row in reports/measure-layerings-after.md"
   owns:
     - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
@@ -397,12 +389,13 @@
     - src/observe/
     - packages/observe/rust/
     - packages/observe/
+    - docs/platform/observe/
   exceptions: []
   owns:
     - friction repository and metrics collection
     - case lifecycle journals and telemetry
     - "Measurement and scorecard calculation across substrate entities (run, session, executor, case, work)"
-    - case lifecycle journal (.fgos/observe/cases/)
+    - case lifecycle and snapshot journals, written as record kinds through RecordDoor under .fgos/observe/records/
     - independent friction repository (.fgos/observe/friction/)
     - writer shards
     - store locks (.fgos/observe/.lock)
@@ -517,15 +510,13 @@
   paths:
     - src/session-host/
     - packages/session-host/
+    - docs/platform/session-host/
   exceptions:
     - path: src/session-host/head-start.mjs
       hexagon: use-case
       stack: T5-execution
       orchestration-ring: launcher
       reason: "the use case behind a head session's start; it starts one chosen head session, so it stands at launcher and the execution tier; the same component also holds files that only read or only store, which are different roles"
-    - path: src/session-host/head-grants.mjs
-      hexagon: kernel
-      reason: "the cage size of a head session's role: what it may write and which machine doors it binds; the value is held at kernel because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the session-host row in reports/measure-layerings-after.md"
     - path: src/session-host/head-request.mjs
       hexagon: use-case
       stack: T5-execution
@@ -549,7 +540,7 @@
     - containment or receipts
     - identity minting
   spec: docs/platform/session-host/spec.md
-  status: designed
+  status: live
 - id: workflow
   canonical: workflow
   aliases:
@@ -1150,7 +1141,7 @@
     - workflow gates
     - wake-up of idle asker
   spec: docs/platform/questions/spec.md
-  status: designed
+  status: live
 - id: executor-model
   parent: execution-core
   canonical: executor-model
@@ -1344,6 +1335,7 @@
   orchestration-ring: none
   paths:
     - packages/agent-protocol/
+    - docs/platform/agent-protocol/
   exceptions: []
   owns:
     - agent CLI output parsing and protocol status mapping
@@ -1694,7 +1686,7 @@
     - selection of rules for a start
     - writing host files and the projection ledger
   spec: docs/platform/agent-context-engine/spec.md
-  status: designed
+  status: live
 - id: agent-start-context
   canonical: agent-start-context
   aliases:
@@ -1721,7 +1713,7 @@
     - spawning a session or delivering text to it
     - writing host files and the projection ledger
   spec: docs/platform/agent-start-context/spec.md
-  status: designed
+  status: live
 - id: host-runtime
   canonical: host-runtime
   aliases:

@@ -54,7 +54,7 @@ layerings:
       - name: T4-agent-runtime
         meaning: "Agent runtime environment: run-supervisor, launch-gate, agent-mailbox"
       - name: T3-event
-        meaning: agent protocol, Observe, Event Store
+        meaning: "Event Store, Observe, session host, questions, agent protocol, agent context engine, agent start context"
       - name: T2-workspace
         meaning: Git, terminal control, worktree and project-root paths
       - name: T1-identity
