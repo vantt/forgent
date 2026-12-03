@@ -2845,6 +2845,10 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             Duration::from_secs(30),
         );
         let main = &served.dir;
+        // The child's HOME is the machine's global directory, never a project store: it must sit apart from
+        // the project root this case serves (the invocation root door refuses a store under the home directory).
+        let home = main.join("home");
+        fs::create_dir_all(&home).unwrap();
         commit_in(main);
         fs::create_dir_all(main.join(".git/fgos/events/locks")).unwrap();
         for path in [".git/fgos", ".git/fgos/events/locks"] {
@@ -2896,7 +2900,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         envelope["session"]["role"] = json!("head:lead-store-proof");
         envelope["session"]["persona"] = json!("lead");
         envelope["steps"] = json!([{"env": {
-            "PATH": std::env::var("PATH").unwrap(), "HOME": main, "FGOS_STATE_ROOT": state,
+            "PATH": std::env::var("PATH").unwrap(), "HOME": home, "FGOS_STATE_ROOT": state,
             "REAL_HOST": host, "CWD_RECORD": cwd_record
         }}]);
         register(&state, "att-own", &["head:lead-store-proof"]);
