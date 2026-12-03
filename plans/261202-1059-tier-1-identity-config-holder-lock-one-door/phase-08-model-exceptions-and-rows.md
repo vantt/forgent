@@ -1,7 +1,5 @@
 # Phase 8: Model: exceptions removed, herdr-transport row corrected
 
-Parked: waits for plan 261201-1206 (decision kinds retired) to be done, because it rewrites components.yaml and test/architecture.test.mjs; lifts: 261201-1206-component-authority-decision-kinds-and-rendered-prose
-
 Capability: `code:implement`. Wave 3, after phases 1-7. Rows: `p-5tpnkvzorq`, the exception parts of
 `p-fzuhplcgan`, `p-4vrkzdsrop`, `p-mlfz6seyx3`, `p-n22bigucgp`; scan defect D-T1-2.
 
