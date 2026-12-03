@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "52cf174f84128bb23346d00451216cefde076555570c596da4e5d3952a1e3559",
+  "payloadDigest": "20926793365a2ab56704998ef2ed5349c2429bcfd5c35aac1624c52a5ee27b61",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -839,7 +839,7 @@
     "packages/holder-lock/rust/src/scope.rs": "76ee4e47d0625a8bd1c67bf0a04bbeb8e1e874473019f7a1e65ea54110031db8",
     "packages/holder-lock/rust/src/semantics.rs": "45a21d3e5527d416d573b7a81115559385a6eabd79995b7414daf633be1fb7dc",
     "packages/holder-lock/rust/src/state_root.rs": "3d258f421eff9bad94be2d2d170657eb0531e0100d122c04c24313ae43397247",
-    "packages/holder-lock/rust/src/status.rs": "059fef22ccb4e433b6c50f588c5883a966ed6db48efa41241586cf626b4c29dd",
+    "packages/holder-lock/rust/src/status.rs": "90237b3ac17618ce78dcef29e942a3dbf8794fedde4445b00c584008ad380229",
     "packages/holder-lock/rust/src/tombstone.rs": "2ab16cd49851eb33d2991d55270b7f137f560d3760a270c01c893aa11e5bbbbc",
     "packages/holder-lock/rust/tests/borrow_git.rs": "8306b448febb1fc59e5cb0e45e1b1af8fd530bac16b4bc36edf3978c8a9c27bb",
     "packages/holder-lock/rust/tests/borrow_io.rs": "e23440c64e9afb7ee935f5c67d00a3b85f1e2b7f794b0666545fd88f17261648",
