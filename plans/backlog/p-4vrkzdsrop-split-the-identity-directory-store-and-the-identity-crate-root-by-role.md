@@ -1,7 +1,7 @@
 ---
 id: p-4vrkzdsrop
 title: Split the identity directory store and the identity crate root by role
-status: done
+status: proposed
 priority: P3
 area: identity
 created: 2026-12-02
