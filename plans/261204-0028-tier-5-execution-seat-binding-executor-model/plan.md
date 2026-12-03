@@ -118,6 +118,7 @@ footprint:
   - src/native/execution-door.mjs
   - test/session-host/head-start.test.mjs
   - packages/execution/contracts/planning/resolve.json
+  - packages/execution/engine/src/accounts/rotation.rs
 lead: head:lead-forgent-261204-0028-tier-5-0470f
 host: fg-server2-jdp2bv
 ---
@@ -251,7 +252,7 @@ uses). Left out on purpose, each with its reason:
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Settlement keeps what a run did](phase-01-settlement-keeps-what-a-run-did.md) | - | packages/execution/engine/src/settlement/pipeline.rs, packages/execution/engine/src/settlement/evidence.rs, packages/execution/rust/src/run_result/claim.rs, packages/execution/engine/tests/settlement.rs, packages/execution/engine/tests/unit_run.rs | 1 | draft |
-| 2 | [A unit's attempts end and fall back honestly](phase-02-attempts-end-and-fall-back-honestly.md) | 1 | packages/execution/engine/src/unit_run/run.rs, packages/execution/engine/src/unit_run/provider_limit.rs, packages/execution/engine/src/assignment_runner/legality.rs, packages/execution/engine/src/steps/settle_attempt.rs, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/tests/settlement.rs | 2 | draft |
+| 2 | [A unit's attempts end and fall back honestly](phase-02-attempts-end-and-fall-back-honestly.md) | 1 | packages/execution/engine/src/unit_run/run.rs, packages/execution/engine/src/unit_run/provider_limit.rs, packages/execution/engine/src/assignment_runner/legality.rs, packages/execution/engine/src/steps/settle_attempt.rs, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/tests/settlement.rs, `packages/execution/engine/src/accounts/rotation.rs` | 2 | draft |
 | 3 | [Briefs carry their own domain](phase-03-briefs-carry-their-own-domain.md) | - | packages/execution/engine/src/assignment/brief.rs, packages/execution/engine/src/assignment/builder.rs, packages/execution/engine/src/assignment_runner/execute.rs, packages/execution/engine/tests/assignment.rs, packages/execution/engine/tests/assignment_runner.rs | 1 | draft |
 | 4 | [The executor family has one rule](phase-04-executor-family-one-rule.md) | - | packages/execution/rust/src/explain.rs, packages/execution/rust/src/executor_model.rs, packages/execution/rust/src/executor_config.rs, packages/execution/contracts/executor-model.v1.json, packages/execution/rust/tests/golden_executor_model.rs, packages/execution/rust/tests/golden_bind.rs, docs/platform/runner/contracts/executor-model.md, `packages/execution/contracts/planning/resolve.json` | 1 | draft |
 | 5 | [A provider's quota reset is honoured](phase-05-quota-reset-honoured.md) | - | packages/execution/engine/src/accounts/fault.rs, packages/execution/engine/src/accounts/state.rs, packages/agent-protocol/rust/src/direct/mod.rs, packages/agent-protocol/rust/tests/direct_vectors.rs, packages/execution/rust/src/decide.rs, packages/execution/rust/src/bind.rs, packages/execution/engine/tests/accounts.rs, packages/execution/rust/tests/golden_decide.rs, `apps/fgos/src/wiring/dispatch_decide.rs`, `apps/fgos/src/wiring/seat_binding.rs`, `apps/fgos/src/wiring/execution_routes.rs`, `packages/execution/contracts/accounts/fault-classification.v1.json` | 1 | draft |
