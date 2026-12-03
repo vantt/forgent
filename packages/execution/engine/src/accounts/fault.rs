@@ -5,70 +5,9 @@ use serde_json::{json, Map, Value};
 
 /// A quota quarantine always ends: when no wait or reset is named, the account is held out for an hour.
 pub const DEFAULT_QUOTA_QUARANTINE_TTL_MS: i64 = 60 * 60 * 1000;
-/// The longest a quota stop holds an account out, so a forged wait cannot lock an account for years.
-pub const MAX_QUOTA_QUARANTINE_MS: i64 = 24 * 60 * 60 * 1000;
-
-/// `resets? in <n><h|m|s>...`, case-insensitive: the window in milliseconds, `None` when none is named.
-pub fn parse_quota_reset_window_ms(text: &str) -> Option<i64> {
-    let lower = text.to_lowercase();
-    let bytes = lower.as_bytes();
-    let mut from = 0;
-    while let Some(found) = lower[from..].find("reset") {
-        let mut at = from + found + 5;
-        from = at;
-        if bytes.get(at) == Some(&b's') {
-            at += 1;
-        }
-        let spaces = lower[at..].len() - lower[at..].trim_start().len();
-        if spaces == 0 || !lower[at + spaces..].starts_with("in") {
-            continue;
-        }
-        at += spaces + 2;
-        let spaces = lower[at..].len() - lower[at..].trim_start().len();
-        if spaces == 0 {
-            continue;
-        }
-        at += spaces;
-        let mut total = 0;
-        let mut matched = false;
-        let mut cursor = at;
-        loop {
-            let digits = lower[cursor..]
-                .bytes()
-                .take_while(u8::is_ascii_digit)
-                .count();
-            if digits == 0 {
-                break;
-            }
-            let amount: i64 = lower[cursor..cursor + digits].parse().ok()?;
-            let mut after = cursor + digits;
-            after += lower[after..].len() - lower[after..].trim_start().len();
-            let Some(unit) = bytes
-                .get(after)
-                .copied()
-                .filter(|u| matches!(u, b'h' | b'm' | b's'))
-            else {
-                break;
-            };
-            if bytes.get(after + 1).is_some_and(u8::is_ascii_lowercase) {
-                break;
-            }
-            total += amount
-                * match unit {
-                    b'h' => 3_600_000,
-                    b'm' => 60_000,
-                    _ => 1000,
-                };
-            matched = true;
-            cursor = after + 1;
-            cursor += lower[cursor..].len() - lower[cursor..].trim_start().len();
-        }
-        if matched {
-            return (total > 0).then_some(total);
-        }
-    }
-    None
-}
+/// The longest a quota stop holds an account out: the longest provider quota window seen is a week, and a forged
+/// wait must not lock an account for years.
+pub const MAX_QUOTA_QUARANTINE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// The reset moment codex prints as a local clock time ("... or try again at 6:02 PM."): the next such time after
 /// `now_ms`, in epoch milliseconds, when the host's UTC offset is `offset_min`; `None` when the text names none.
@@ -154,11 +93,11 @@ fn quota_quarantine_until(signal: &Value, now_ms: i64, offset_min: i64) -> (Stri
         .and_then(Value::as_str)
         .unwrap_or_default();
     let named = requested
-        .or_else(|| parse_quota_reset_window_ms(hint))
+        .or_else(|| fgos_agent_protocol::direct::reset_window_ms(hint))
         .or_else(|| parse_quota_reset_clock_time(hint, now_ms, offset_min).map(|at| at - now_ms));
     let wait = named.unwrap_or(DEFAULT_QUOTA_QUARANTINE_TTL_MS);
     (
-        super::time::iso_from_ms(now_ms + wait.min(MAX_QUOTA_QUARANTINE_MS)),
+        super::time::iso_from_ms(now_ms.saturating_add(wait.min(MAX_QUOTA_QUARANTINE_MS))),
         named.is_some(),
     )
 }

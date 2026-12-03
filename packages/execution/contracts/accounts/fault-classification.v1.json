@@ -24,7 +24,19 @@
     },
     {
       "text": "resets in 5 minutes",
-      "ms": null
+      "ms": 300000
+    },
+    {
+      "text": "Resets in 123h15m37s.",
+      "ms": 443737000
+    },
+    {
+      "text": "resets in 2d",
+      "ms": 172800000
+    },
+    {
+      "text": "Resets in 2 days 3 hours",
+      "ms": 183600000
     },
     {
       "text": "resets  in  3h",
@@ -669,7 +681,7 @@
         "action": "quarantine",
         "reasonCode": "quota-limit",
         "quarantineKind": "temporary",
-        "until": "2026-11-20T05:00:00.000Z",
+        "until": "2026-11-26T05:00:00.000Z",
         "resetKnown": true
       }
     },
@@ -688,7 +700,7 @@
         "action": "quarantine",
         "reasonCode": "quota-limit",
         "quarantineKind": "temporary",
-        "until": "2026-11-20T05:00:00.000Z",
+        "until": "2026-11-26T05:00:00.000Z",
         "resetKnown": true
       }
     },

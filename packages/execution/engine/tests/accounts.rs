@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use fgos_agent_protocol::direct::reset_window_ms as parse_quota_reset_window_ms;
 use fgos_execution::accounts::provider_account_inventory;
 use fgos_execution::ports::{Backend, Machine};
 use fgos_execution_engine::accounts::account_probe::{
@@ -25,8 +26,7 @@ use fgos_execution_engine::accounts::credential_probe::credential_probe_command;
 #[cfg(unix)]
 use fgos_execution_engine::accounts::credential_probe::ProbePlan;
 use fgos_execution_engine::accounts::fault::{
-    classify_fault, describe_provider_signal, parse_quota_reset_clock_time,
-    parse_quota_reset_window_ms, FaultInput,
+    classify_fault, describe_provider_signal, parse_quota_reset_clock_time, FaultInput,
 };
 use fgos_execution_engine::accounts::host::{Host, Liveness};
 use fgos_execution_engine::accounts::pin::{
@@ -660,6 +660,41 @@ fn quota_windows_clock_times_and_faults_classify_as_the_node_classifier_did() {
             case["tz"]
         );
     }
+}
+
+/// A RESOURCE_EXHAUSTED stop shaped like the one Gemini answered on 2026-12-03 (the stop's reset wording, no account data).
+#[test]
+fn a_quota_stop_naming_a_multi_day_reset_holds_the_account_until_that_reset_and_never_past_seven_days(
+) {
+    let now = 1_795_064_400_000_i64;
+    let stop = |hint: &str| {
+        classify_fault(&FaultInput {
+            provider: "google-gemini",
+            adapter_outcome: Some("provider-limit"),
+            stop_cause: Some("quota"),
+            provider_signal: json!({ "status": 429, "statusWord": "RESOURCE_EXHAUSTED", "resetHint": hint }),
+            now_ms: now,
+            ..FaultInput::default()
+        })
+    };
+    let hours = 123 * 3_600_000 + 15 * 60_000 + 37_000;
+    let held = stop("Resets in 123h15m37s");
+    assert_eq!(held["until"], json!(iso_from_ms(now + hours)));
+    assert_eq!(held["resetKnown"], json!(true));
+    let capped = stop("resets in 30d");
+    assert_eq!(
+        capped["until"],
+        json!(iso_from_ms(now + 7 * 24 * 3_600_000)),
+        "a reset beyond a week is cut to a week"
+    );
+    assert_eq!(capped["resetKnown"], json!(true));
+    let unparsed = stop("whenever");
+    assert_eq!(
+        unparsed["until"],
+        json!(iso_from_ms(now + 3_600_000)),
+        "an unparsed reset keeps the one-hour default"
+    );
+    assert_eq!(unparsed["resetKnown"], json!(false));
 }
 
 #[test]

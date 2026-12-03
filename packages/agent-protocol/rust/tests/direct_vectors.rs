@@ -190,6 +190,14 @@ fn provider_signal_reads_only_the_named_fields_within_their_bounds() {
         signal(&["ERROR: usage limit reached, resets in 2 hours 30 min and counting."]),
         Some(json!({ "resetHint": "resets in 2 hours 30 min" }))
     );
+    assert_eq!(
+        signal(&[
+            "error: Individual quota reached. Resets in 123h15m37s.",
+            "AGY_ERROR: {\"short_error\":\"RESOURCE_EXHAUSTED (code 429)\",\"error_code\":429}"
+        ]),
+        Some(json!({ "resetHint": "Resets in 123h15m37s" })),
+        "a Gemini quota stop names its multi-day reset as run-together units"
+    );
     assert_eq!(signal(&["resets in a while", "nothing here"]), None);
     assert_eq!(
         signal(&["Error: API error (99): x", "api error (600)"]),

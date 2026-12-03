@@ -147,6 +147,7 @@ fn evaluate(vector: &Value) -> Value {
     let binder = CrateBinder {
         machine: &machine,
         now: 0,
+        account_state: None,
     };
     let answer = match vector["fact"].as_str().expect("a fact") {
         "decide" => {
@@ -285,6 +286,7 @@ fn a_work_seat_pinned_to_a_bypass_invocation_is_refused_as_node_bind_work_seat_r
     let binder = CrateBinder {
         machine: &machine,
         now: vectors["now"].as_u64().expect("a recording instant"),
+        account_state: None,
     };
     let cases: Vec<&Value> = vectors["workSeat"]
         .as_array()
@@ -318,4 +320,80 @@ fn a_work_seat_pinned_to_a_bypass_invocation_is_refused_as_node_bind_work_seat_r
             ),
         }
     }
+}
+
+/// A quota stop that quarantines every account of an executor's pool takes the executor out of what `decide`
+/// answers, while the same runner without that lease state still binds it. The runner and machine are the
+/// recorded bind vector in which one account of the pool is quarantined and the other is picked.
+#[test]
+fn decide_passes_over_an_executor_whose_every_account_is_quarantined_and_says_why() {
+    use fgos_execution::decide::{SeatBinder, WorkSeatAsk};
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../contracts/bind.v1.json");
+    let doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("the vector file is committed"))
+            .expect("the vector file parses");
+    let vector = doc["vectors"]
+        .as_array()
+        .expect("vectors")
+        .iter()
+        .find(|v| {
+            v["name"]
+                == json!(
+                    "bind: a quarantined account is passed over for the next account of the pool"
+                )
+        })
+        .expect("the recorded quarantine vector");
+    let machine = VectorMachine::of(vector, false);
+    let now = vector["args"]["now"].as_u64().expect("a recorded instant");
+    let ask = WorkSeatAsk {
+        unit: vector["args"]["ask"]["unit"].clone(),
+        role: "producer".into(),
+        read_only: false,
+        overrides: vec![],
+    };
+    let runner = &vector["runner"];
+    let reset = now + 123 * 3_600_000;
+    let both_out = json!({ "openai-codex": {
+        "work": { "sticky": false, "quarantinedUntil": reset, "probeable": false, "probeFailed": false },
+        "spare": { "sticky": false, "quarantinedUntil": reset, "probeable": false, "probeFailed": false },
+        "team": { "sticky": false, "quarantinedUntil": reset, "probeable": false, "probeFailed": false },
+    }});
+    let mut both_out = both_out;
+    both_out["openai-team"] = both_out["openai-codex"].clone();
+    let blind = CrateBinder {
+        machine: &machine,
+        now,
+        account_state: Some(&json!({})),
+    };
+    let bound = blind
+        .bind_work_seat(runner, &ask)
+        .expect("with no quarantine the executor binds");
+    let out = CrateBinder {
+        machine: &machine,
+        now,
+        account_state: Some(&both_out),
+    };
+    assert_eq!(
+        bound.executor, "openai",
+        "no quarantine: the ranked executor"
+    );
+    let passed_over = out
+        .bind_work_seat(runner, &ask)
+        .expect("another executor still binds");
+    assert_ne!(passed_over.executor, "openai", "every account is out");
+    let skipped = passed_over.binding["provenance"]["skipped"]
+        .as_array()
+        .expect("the binding lists what it passed over");
+    let why = skipped
+        .iter()
+        .find(|s| s["executor"] == json!("openai"))
+        .expect("the quarantined executor is named in explain");
+    assert_eq!(why["reason"], json!("no-account-available"));
+    assert!(
+        why["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("quarantined"),
+        "{why}"
+    );
 }

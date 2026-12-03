@@ -192,13 +192,16 @@ pub trait SeatBinder {
     fn bind_work_seat(&self, runner: &Value, ask: &WorkSeatAsk) -> Result<BoundSeat, BindFailure>;
 }
 
-/// The Work seat through the crate's own [`crate::bind::bind`], from the config alone (no lease state is read,
-/// as `bindWorkSeat` reads none), a bypass invocation refused as for every worker seat: the adapter the host
-/// gives `decide`.
+/// The Work seat through the crate's own [`crate::bind::bind`], from the config and the account overlay the host
+/// reads, a bypass invocation refused as for every worker seat: the adapter the host gives `decide`.
 pub struct CrateBinder<'a> {
     pub machine: &'a dyn Machine,
     /// Epoch milliseconds.
     pub now: u64,
+    /// The lease state's account overlay (`{ <pool key>: { <account>: { quarantinedUntil, .. } } }`, as the account
+    /// state reader answers it): an executor whose every account is quarantined is passed over, and the refusal
+    /// the bind gives names the quarantine. `None` reads no lease state.
+    pub account_state: Option<&'a Value>,
 }
 
 impl SeatBinder for CrateBinder<'_> {
@@ -224,7 +227,7 @@ impl SeatBinder for CrateBinder<'_> {
                     posture_at_launch: true,
                 },
                 walk: &walk,
-                account_state: None,
+                account_state: self.account_state,
             },
             self.machine,
             self.now,
