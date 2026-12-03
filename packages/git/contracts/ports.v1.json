@@ -131,6 +131,7 @@
     ],
     "remote": "explicit RemoteGrant with pinned effective URL; bounded borrowed transport; mirror refs installed by no-dereference exact-old CAS",
     "resolveHead": "Inspect policy without borrowing holder authority; worktree-specific attached/detached/unborn facts",
+    "trackedPaths": "Inspect policy; index paths in index order; skipWorktree true narrows the page to paths whose index entry carries the skip-worktree bit",
     "listTree": "Inspect policy without borrowing holder authority; recursive typed byte paths, literal prefix, revision/query-bound bounded pages; 64 MiB capture refusal"
   },
   "inspectFacts": [

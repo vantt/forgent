@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { canonicalJson, replaceDurably } from '../native/door.mjs';
 import { resolveHostBin } from '../util/host-bin.mjs';
 import { composeStart } from '../util/start-context.mjs';
+import { createGitInspect, gitPortOptions, NO_GIT_DOOR_CODES } from '../git/inspect.mjs';
 
 export const INSTRUCTION_PROJECTION_SCHEMA_VERSION = 1;
 export const PROJECTION_LEDGER_RELATIVE_PATH = '.fgos/installation/projections/ledger.json';
@@ -424,6 +425,47 @@ export function inspectInstructionProjection(projectRoot, options = {}) {
   return Object.freeze({ passed: problems.length === 0, problems, materialized, computed });
 }
 
+const SKIP_WORKTREE_MAX_BLOB_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Git reads the index, not the working file, for a skip-worktree path, so a write that differs from the
+ * indexed bytes would be invisible to `status` and stranded on cleanup. Refuse it by name; a write of
+ * the bytes the index already holds is harmless. No repository and no Git door mean nothing to protect.
+ */
+function assertSkipWorktreeWriteMatchesIndex(filePath, content) {
+  let inspect;
+  let facts;
+  try {
+    inspect = createGitInspect(gitPortOptions(path.dirname(filePath)));
+    facts = inspect.resolveRepo();
+  } catch (error) {
+    if (NO_GIT_DOOR_CODES.has(error?.code)) return;
+    throw error;
+  }
+  if (facts.notARepository || !facts.worktreeRoot) return;
+  const relative = toPosixPath(path.relative(
+    fs.realpathSync(facts.worktreeRoot),
+    path.join(fs.realpathSync(path.dirname(filePath)), path.basename(filePath)),
+  ));
+  let cursor;
+  let flagged = false;
+  do {
+    const page = inspect.trackedPaths({ skipWorktree: true, maxEntries: 4096, cursor });
+    flagged = page.entries.some((bytes) => Buffer.from(bytes).toString('utf8') === relative);
+    cursor = page.nextCursor;
+  } while (cursor && !flagged);
+  if (!flagged) return;
+  const head = inspect.resolveCommit({ name: 'HEAD' });
+  const [entry] = head
+    ? inspect.pathsAtRevision({ revision: head, paths: [[...Buffer.from(relative)]], maxBlobBytes: SKIP_WORKTREE_MAX_BLOB_BYTES })
+    : [];
+  if (entry?.value?.kind === 'present' && Buffer.from(entry.value.bytes).equals(Buffer.from(content, 'utf8'))) return;
+  throw new InstructionProjectionError(
+    `Refusing to write ${relative}: it is skip-worktree and the new bytes differ from the index`,
+    { code: 'SKIP_WORKTREE_WRITE_DIFFERS', filePath },
+  );
+}
+
 export function materializeInstructionProjection(projectRoot, options = {}) {
   const computed = computeInstructionProjection(projectRoot, options);
   const destinationPath = path.join(projectRoot, computed.destinationRelativePath);
@@ -435,6 +477,7 @@ export function materializeInstructionProjection(projectRoot, options = {}) {
   const writeIfChanged = (filePath, content, { durable = false } = {}) => {
     const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : undefined;
     if (existing === content) return;
+    if (existing !== undefined) assertSkipWorktreeWriteMatchesIndex(filePath, content);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     if (durable) {
       // A user-owned file: keep its mode, and never leave it half written.
