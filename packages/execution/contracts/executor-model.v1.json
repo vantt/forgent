@@ -1,6 +1,6 @@
 {
  "version": "executor-model.v1",
- "about": "Golden vectors of the executor model: what is derived from an executor entry and the machine, recorded from the Node functions that derive it today. A vector is { name, fact, entry?, runner?, machine?, args?, expect }. fact names the derivation; entry is one executor entry and runner the effective runner config the fact reads; machine describes the machine facts it reads (pathCommands: the only programs on PATH, registry: the confinement backend registry as absent/a document/raw text, home, accountState: the lease state file, files: relative path to text under the repository root, git: a repository with one commit); args are the remaining arguments; expect is the answer, a refusal being { error: { name, code?, message } }. A vector marked knownDefect records today's output of behaviour that looks wrong and is reported, not fixed. The doc is docs/platform/runner/contracts/executor-model.md.",
+ "about": "Golden vectors of the executor model: what is derived from an executor entry and the machine, recorded from the Node functions that derive it today. A vector is { name, fact, entry?, runner?, machine?, args?, expect }. fact names the derivation; entry is one executor entry and runner the effective runner config the fact reads; machine describes the machine facts it reads (pathCommands: the only programs on PATH, registry: the confinement backend registry as absent/a document/raw text, home, accountState: the lease state file, files: relative path to text under the repository root, git: a repository with one commit); args are the remaining arguments; expect is the answer, a refusal being { error: { name, code?, message } }. The doc is docs/platform/runner/contracts/executor-model.md.",
  "facts": ["defaultExecutor","family","executorLookup","governance","capabilityConfinement","credentialStore","effortLevels","mechanism","posture","launchFacts","missingCli","accountQuarantine","accountInventory","llmAccounts","stateKey","toolProviders","validate","unservedToolAbility"],
  "vectors": [
   {
@@ -199,12 +199,11 @@
    "expect": ""
   },
   {
-   "name": "family: a command given as a path is not reduced to its program",
+   "name": "family: a command given as a path is reduced to its program",
    "fact": "family",
    "entry": {},
    "args": {"command":"/usr/bin/codex"},
-   "knownDefect": "the command is not reduced to its program name, so an absolute path such as /usr/bin/codex is a family of its own instead of openai; shipped configs name bare commands",
-   "expect": "/usr/bin/codex"
+   "expect": "openai"
   },
   {
    "name": "executorLookup: a registered id is that entry",

@@ -1,7 +1,6 @@
 //! Replays the vectors of `packages/execution/contracts/executor-model.v1.json`, the one owner of what an
 //! executor entry means (contract: `docs/platform/runner/contracts/executor-model.md`). The vectors are read, never
-//! copied. A vector marked `knownDefect` records behaviour that looks wrong; the port keeps it, so it is replayed
-//! like any other.
+//! copied.
 
 mod common;
 
@@ -292,4 +291,31 @@ fn every_executor_model_vector_has_the_answer_the_contract_records() {
         wrong.join("\n")
     );
     assert_eq!(replayed + later, vectors.len());
+}
+
+#[test]
+fn a_foreign_invocation_id_is_refused_under_the_mounted_default() {
+    use fgos_execution::executor_config::resolve_executor_config;
+    let runner = json!({
+        "executor": { "command": "claude", "args": [] },
+        "executors": {
+            "claude": {
+                "kind": "agent",
+                "providerModel": "claude",
+                "invocations": [{ "id": "claude-cli", "via": "cli", "command": "claude", "args": [] }]
+            }
+        }
+    });
+    let own = resolve_executor_config(&runner, Some("claude"), None, None, Some("claude-cli"));
+    assert!(own.is_ok(), "the mounted entry's own id resolves: {own:?}");
+    let foreign =
+        resolve_executor_config(&runner, Some("claude"), None, None, Some("elsewhere-cli"))
+            .expect_err("a foreign id is refused");
+    assert!(
+        foreign
+            .message
+            .contains("no \"invocations\" entry with \"id\": \"elsewhere-cli\""),
+        "{}",
+        foreign.message
+    );
 }

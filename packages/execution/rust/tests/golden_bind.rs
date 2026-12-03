@@ -124,3 +124,55 @@ fn every_bind_vector_has_the_answer_the_contract_records() {
         wrong.join("\n")
     );
 }
+
+#[test]
+fn explain_and_bind_agree_on_the_family_of_an_entry_that_names_no_provider() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../contracts/bind.v1.json");
+    let contract: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut vector = contract["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["fact"] == "explain" && v["args"]["capability"] == "code:review")
+        .expect("an explain vector for code:review")
+        .clone();
+    vector["runner"]["executors"]["openai"]
+        .as_object_mut()
+        .unwrap()
+        .remove("providerModel");
+    vector["runner"]["executors"]["openai"]["invocations"][0]["command"] = json!("/usr/bin/codex");
+    let machine = machine_of(&vector);
+    let args = &vector["args"];
+    let explained = explain_capability(
+        &vector["runner"],
+        "code:review",
+        None,
+        &session_of(args),
+        None,
+        &machine,
+        now_of(args),
+    )
+    .expect("explain answers");
+    let ask = json!({
+        "unit": { "id": "u1", "capability": "code:review" },
+        "seat": "reviewer", "role": "reviewer",
+        "posture": { "readOnly": true, "writer": false, "forceOutOfProcess": false, "stance": false, "verdict": false },
+        "raiseAuthorized": false, "readOnly": true, "independentOf": [], "overrides": []
+    });
+    let bound = bind(
+        &BindRequest {
+            ask: &ask,
+            runner: &vector["runner"],
+            session: session_of(args),
+            walk: &NULL,
+            account_state: None,
+        },
+        &machine,
+        now_of(args),
+    )
+    .expect("bind answers");
+    assert!(bound.get("refused").is_none(), "bind refused: {bound}");
+    assert_eq!(bound["family"], json!("openai"));
+    assert_eq!(explained["family"], bound["family"]);
+    assert_eq!(explained["walk"][0]["family"], bound["family"]);
+}
