@@ -45,6 +45,11 @@ function options(argv) {
 // sandbox door, bound once the root exists. The checkout itself is read through Inspect.
 let git = () => { throw new Error('e3-bench: sandbox root not bound'); };
 const bindSandbox = (root) => { git = sandboxGit(root); return root; };
+// The journal as the recovery port lists it: unresolved operations and whether the scan finished. An unreadable record throws and counts as an error.
+function walJournal(index, loader, state, repo) {
+  const recovery = index.createGitRecovery({ stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER }, loader);
+  try { const listed = recovery.listPending({}); return { complete: listed.complete, pendingCount: listed.operations.length, errors: [] }; } catch (e) { return { complete: false, pendingCount: 0, errors: [errorCode(e)] }; }
+}
 const checkoutInspect = ({ index, loader }, state) => index.createGitInspect({ stateRoot: state, repoPath: CHECKOUT, trustedMain: CHECKOUT }, loader);
 function privateDir(dir) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700); return fs.realpathSync(dir); }
 
@@ -714,21 +719,17 @@ async function run(args) {
   for (const shape of ['intent', 'attempt']) {
     const repo = bareRepo(path.join(root, `backlog-${shape}.git`));
     const made = fixture('backlog', repo, '10000', shape, '8');
-    const { loadNativeAddon } = await import('../../src/git/native.mjs');
-    const native = loadNativeAddon(loader);
-    const last = native.readGitStatus(state, repo);
+    const last = walJournal(index, loader, state, repo);
     const rust = fixture('scan', repo, '20');
     const disk = footprint(path.join(repo, 'fgos/git'));
-    say(`backlog-${shape}`, { operations: made.created, recordsPerOperation: made.recordsPerOperation, fixtureSeconds: made.seconds, allocatedBytes: disk.bytes, inodes: disk.inodes, complete: last.journal.complete, pendingCount: last.journal.pendingCount, errors: last.journal.errors.length, retainedBytes: last.journal.retention.retainedBytes, rustScan: { ...stats(rust.ms), complete: rust.complete, unresolved: rust.unresolved, errors: rust.errors } });
+    say(`backlog-${shape}`, { operations: made.created, recordsPerOperation: made.recordsPerOperation, fixtureSeconds: made.seconds, allocatedBytes: disk.bytes, inodes: disk.inodes, complete: last.complete, pendingCount: last.pendingCount, errors: last.errors.length, rustScan: { ...stats(rust.ms), complete: rust.complete, unresolved: rust.unresolved, errors: rust.errors } });
   }
 
   // Reconciliation of 100 interrupted publications through the Node route.
   {
     const repo = bareRepo(path.join(root, 'reconcile.git'));
     const made = fixture('interrupted', state, repo, '100', WRITER);
-    const { loadNativeAddon } = await import('../../src/git/native.mjs');
-    const native = loadNativeAddon(loader);
-    const pendingBefore = native.readGitStatus(state, repo).journal.pendingCount;
+    const pendingBefore = walJournal(index, loader, state, repo).pendingCount;
     const outcomes = {};
     const [ms] = time(() => {
       for (const op of made.operations) {
@@ -740,7 +741,7 @@ async function run(args) {
         outcomes[key] = (outcomes[key] ?? 0) + 1;
       }
     });
-    const after = native.readGitStatus(state, repo).journal;
+    const after = walJournal(index, loader, state, repo);
     say('reconciliation', { operations: made.operations.length, fixtureSeconds: made.seconds, totalMs: ms, perOperationMs: ms / made.operations.length, pendingBefore, pendingAfter: after.pendingCount, scanErrors: after.errors.length, outcomes });
   }
 
@@ -828,9 +829,7 @@ async function rollback(root, fgctl, descriptor, index, loader) {
   }
   const tipMatches = port.readRef({ name: reference }).oid === receipts[receipts.length - 1].next;
   port.close();
-  const { loadNativeAddon } = await import('../../src/git/native.mjs');
-  const native = loadNativeAddon(loader);
-  const journal = native.readGitStatus(state, fs.realpathSync(ws)).journal;
+  const journal = walJournal(index, loader, state, fs.realpathSync(ws));
   const tally = {};
   for (const a of attempts) tally[`${a.direction}: ${a.code}`] = (tally[`${a.direction}: ${a.code}`] ?? 0) + 1;
   return { liveWriterReceipts: receipts.length, attempts: tally, controllerMs: stats(attempts.map(a => a.ms)), unprovenLivePayload: { outcome: refusedForUnproven.code, namesThatPid: refusedForUnproven.detail.includes(`pid ${unproven.pid} `) }, lostOrMismatchedReceipts: lost, tipMatchesLastReceipt: tipMatches, walScan: { complete: journal.complete, pending: journal.pendingCount, errors: journal.errors.length } };
