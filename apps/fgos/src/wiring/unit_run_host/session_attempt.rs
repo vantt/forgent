@@ -557,10 +557,7 @@ impl AttemptDriver for HostSessionDriver<'_> {
             .iter()
             .map(|(k, v)| (k.clone(), json!(v)))
             .collect();
-        let request_socket = seat
-            .request_socket
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned());
+        let request_socket = seat.request_socket.to_string_lossy().into_owned();
         let retain = crate::wiring::doctor::terminal::project_retain_failed_pane_ms(root);
         let input = SeatInput {
             cfg: &self.cfg,
@@ -593,7 +590,7 @@ impl AttemptDriver for HostSessionDriver<'_> {
             display: seat.display.as_ref(),
             beside: seat.beside.as_deref(),
             ceiling_ms: Some(seat.ceiling_ms),
-            request_socket: request_socket.as_deref(),
+            request_socket: Some(request_socket.as_str()),
             retain_failed_pane_ms: Some(retain),
             depth: self.exec.dispatch_depth() as u64,
         };

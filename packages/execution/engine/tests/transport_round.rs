@@ -584,7 +584,7 @@ fn a_session_attempt_runs_its_steps_in_order_and_closes_the_attempt_when_it_is_b
     assert_eq!(seat.dispatch_batch_key, "cmd_1_aabbccdd");
     assert_eq!(seat.session["gen"], 2);
     assert_eq!(seat.session["persona"], "planner");
-    let socket = seat.request_socket.expect("a head gets a request socket");
+    let socket = seat.request_socket;
     assert_eq!(
         seat.session["requestSocketPath"],
         json!(socket.to_string_lossy())

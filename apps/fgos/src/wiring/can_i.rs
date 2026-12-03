@@ -71,7 +71,11 @@ pub fn answer(request: &CanIRequest) -> Value {
         Some(persona) => {
             let (decision, reason) =
                 fgos_session_host::forwarder::can_i(persona, &json!(request.argv), &request.cwd);
-            json!({ "decision": decision.as_str(), "persona": persona, "reason": reason })
+            json!({
+                "decision": decision.as_str(),
+                "persona": persona,
+                "reason": format!("{reason} (outside a head: this is what {persona} would get inside one; the call itself runs locally under the caller's own rights)"),
+            })
         }
         None => json!({
             "decision": null,

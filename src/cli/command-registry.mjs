@@ -1523,7 +1523,7 @@ export const COMMAND_REGISTRY = [
   {
     name: 'can-i',
     invoke: 'fgos can-i <verb> [args...]',
-    description: 'Ask what the head permission table decides for an `fgos` argv, without running it. Answered by the head\'s own run supervisor through its request socket, so it works only inside a head session (a session with FGOS_HEAD_REQUEST_SOCKET); the table is `packages/session-host/contracts/head-permissions.v1.json`, read with the persona of the session\'s digest-protected envelope. Answers {decision: allow|ask|deny, reason}: `allow` runs when sent, `ask` files one owner question carrying the argv, `deny` is refused. Not paginated.',
+    description: 'Ask what the head permission table decides for an `fgos` argv, without running it. Inside a head session (FGOS_HEAD_REQUEST_SOCKET) the head\'s own run supervisor answers through its request socket, with the persona of the session\'s digest-protected envelope; outside a head the call runs locally and answers for the persona named in FGOS_HEAD_PERSONA, or says that no head persona applies. The table is `packages/session-host/contracts/head-permissions.v1.json`. Answers {decision: allow|ask|deny, reason}: `allow` runs when sent, `ask` files one owner question carrying the argv, `deny` is refused. Not paginated.',
     parameters: { type: 'object', properties: {}, required: [] },
     examples: ['fgos can-i session read head:planner-x', 'fgos can-i config patch patch.yaml'],
     touchesState: false,

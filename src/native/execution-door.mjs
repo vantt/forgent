@@ -689,16 +689,17 @@ export const providerCapacityStatePathsInHost = (runtimeDir) => executionOp('pro
 
 /**
  * Quarantine an account in the lease state (`quarantine-account`), under the state lock: `{ provider, accountId,
- * reasonCode, until?, resetKnown?, kind?, runtimeDir? }`. Returns the quarantine written.
+ * reasonCode, until?, resetKnown?, quarantineKind?, detail?, runtimeDir? }`. Returns the quarantine written.
  */
-export async function quarantineAccountInHost({ provider, accountId, reasonCode, until, resetKnown, kind, runtimeDir } = {}) {
+export async function quarantineAccountInHost({ provider, accountId, reasonCode, until, resetKnown, quarantineKind, detail, runtimeDir } = {}) {
   const { quarantine } = await executionOp('quarantine-account', {
     provider,
     accountId,
     reasonCode,
     ...(typeof until === 'string' ? { until } : {}),
     ...(typeof resetKnown === 'boolean' ? { resetKnown } : {}),
-    ...(typeof kind === 'string' ? { kind } : {}),
+    ...(typeof quarantineKind === 'string' ? { kind: quarantineKind } : {}),
+    ...(detail !== undefined && detail !== null ? { detail } : {}),
     ...(runtimeDir ? { runtimeDir } : {}),
   });
   return quarantine;

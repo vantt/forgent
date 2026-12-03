@@ -603,56 +603,31 @@ fn with_accounts<T>(
     lock_root: PathBuf,
     f: impl FnOnce(&fgos_execution_engine::accounts::Accounts<'_>) -> T,
 ) -> Result<T, String> {
-    use fgos_execution_engine::accounts::{Accounts, SystemHost};
-    let host = SystemHost::new();
-    let store = match request.get("runtimeDir").and_then(Value::as_str) {
-        Some(dir) if !dir.is_empty() => Accounts::new(dir, lock_root, &host),
-        _ => Accounts::from_environment(&host).map_err(|e| e.to_string())?,
-    };
+    let host = fgos_execution_engine::accounts::SystemHost::new();
+    let store =
+        super::unit_run_host::accounts::accounts_at(runtime_dir_of(request), lock_root, &host)?;
     Ok(f(&store))
+}
+
+fn runtime_dir_of(request: &Value) -> Option<&Path> {
+    request
+        .get("runtimeDir")
+        .and_then(Value::as_str)
+        .filter(|dir| !dir.is_empty())
+        .map(Path::new)
 }
 
 /// The binding of a head's seat (`bind(ask, ctx, { headLaunch: true })`) over the live lease state. An unreadable
 /// lease state binds from the config alone; nothing invents a fallback. A refusal of the model is `error`.
 fn bind_head_seat(request: &Value) -> Result<Value, String> {
-    use fgos_execution::bind::BindSession;
-    use fgos_execution_engine::planning::bind_facade::{
-        bind as facade_bind, AccountStateSource, BindContext,
-    };
     let ask = request
         .get("ask")
         .filter(|ask| ask.is_object())
         .ok_or("ask must be an object")?;
     let runner = runner_of(request)?;
     let session = request.get("session").unwrap_or(&Value::Null);
-    let flag = |key: &str| session.get(key) == Some(&Value::Bool(true));
-    let bind_session = BindSession {
-        headless: flag("headless"),
-        has_native_agent: flag("hasNativeAgent"),
-        posture_at_launch: flag("postureAtLaunch"),
-    };
-    let machine = HostMachine::new(
-        session.get("pathEnv").and_then(Value::as_str),
-        session.get("herdrPresent").and_then(Value::as_bool),
-    );
-    let bind_over = |accounts: Option<&dyn AccountStateSource>| {
-        let ctx = BindContext {
-            runner_config: runner,
-            session: bind_session,
-            machine: &machine,
-            accounts,
-        };
-        facade_bind(ask, &ctx, &json!({}), true, now_ms())
-    };
-    let bound = match with_accounts(request, fgos_holder_lock::lock_root(), |accounts| {
-        bind_over(Some(&super::unit_run_host::accounts::LeaseOverlay {
-            accounts,
-            assignment_id: None,
-        }))
-    }) {
-        Ok(bound) => bound,
-        Err(_) => bind_over(None),
-    };
+    let bound =
+        super::unit_run_host::accounts::bind_head(ask, runner, session, runtime_dir_of(request));
     Ok(match bound {
         Ok(binding) => json!({ "binding": binding }),
         Err(error) => json!({

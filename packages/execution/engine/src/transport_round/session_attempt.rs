@@ -234,7 +234,7 @@ pub struct SessionSeat {
     pub confinement_requirement: Value,
     /// `{ role, writes, requestSocketPath?, persona?, name?, gen? }`.
     pub session: Value,
-    pub request_socket: Option<PathBuf>,
+    pub request_socket: PathBuf,
     pub ceiling_ms: u64,
     pub opening: String,
     pub display: Option<Value>,
@@ -358,29 +358,22 @@ pub fn launch_session_attempt(
             .with("refusal", selection));
         }
         // Every head gets the socket its supervisor listens on.
-        let request_socket = Some(
-            terminal_socket_path(&format!("{}-req", launch.attempt_id)).map_err(|e| {
-                SessionLaunchError::new("request-socket-unavailable", e.to_string())
-            })?,
-        );
+        let request_socket = terminal_socket_path(&format!("{}-req", launch.attempt_id))
+            .map_err(|e| SessionLaunchError::new("request-socket-unavailable", e.to_string()))?;
         let requirement = requirement_of(launch.grant);
         driver.renew_leased_login(&requirement)?;
         let mut session = json!({
             "role": launch.role, "writes": launch.grant.writes,
+            "requestSocketPath": request_socket.to_string_lossy(),
         });
-        if let Some(socket) = &request_socket {
-            session["requestSocketPath"] = json!(socket.to_string_lossy());
-        }
         for (name, value) in head_of(&launch.env) {
             session[name] = value;
         }
         let mut launch_env = launch.env.clone();
-        if let Some(socket) = &request_socket {
-            launch_env.insert(
-                HEAD_REQUEST_SOCKET_ENV.into(),
-                socket.to_string_lossy().into_owned(),
-            );
-        }
+        launch_env.insert(
+            HEAD_REQUEST_SOCKET_ENV.into(),
+            request_socket.to_string_lossy().into_owned(),
+        );
         driver.prepare_seat(&SessionSeat {
             role: launch.role.into(),
             attempt_id: launch.attempt_id.into(),

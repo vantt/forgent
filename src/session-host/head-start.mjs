@@ -616,9 +616,10 @@ async function findPredecessorLease(persona, name, gen, runtimeDir, ports) {
   if (!gen) return null;
   const assignmentId = headKeyOf(persona, name, gen);
   const statePaths = ports?.providerCapacityStatePaths ?? providerCapacityStatePathsInHost;
-  const statePath = (await statePaths(runtimeDir)).statePath;
   let state = null;
   try {
+    // A host that cannot say where the lease state lives degrades like an unreadable state file: no lease found.
+    const { statePath } = await statePaths(runtimeDir);
     if (fs.existsSync(statePath)) {
       state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
     }

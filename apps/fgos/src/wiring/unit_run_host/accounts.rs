@@ -12,7 +12,7 @@ use fgos_execution_engine::accounts::pin::{assert_pinned_accounts_usable, Accoun
 use fgos_execution_engine::accounts::rotation::{inspect_account_rotation, Rotation};
 use fgos_execution_engine::accounts::{Accounts, SystemHost};
 use fgos_execution_engine::planning::bind_facade::{
-    bind as facade_bind, preflight_of, AccountStateSource, BindContext, PreflightRequest,
+    bind as facade_bind, preflight_of, AccountStateSource, BindContext, BindError, PreflightRequest,
 };
 use fgos_execution_engine::unit_run::host::{AccountRead, BoundSeat};
 use fgos_execution_engine::unit_run::run_unit_contract::{ErrorTag, RunUnitError};
@@ -27,13 +27,14 @@ fn now_ms() -> u64 {
 }
 
 /// The account store of this machine (`providerCapacityStatePaths(runtimeDir)`): `runtime_dir` when the caller
-/// names one, else the global directory's.
-fn accounts_at<'h>(
+/// names one (locked under `lock_root`), else the global directory's.
+pub(crate) fn accounts_at<'h>(
     runtime_dir: Option<&Path>,
+    lock_root: PathBuf,
     host: &'h SystemHost,
 ) -> Result<Accounts<'h>, String> {
     match runtime_dir {
-        Some(dir) => Ok(Accounts::new(dir, fgos_holder_lock::lock_root(), host)),
+        Some(dir) => Ok(Accounts::new(dir, lock_root, host)),
         None => Accounts::from_environment(host).map_err(|e| e.to_string()),
     }
 }
@@ -63,7 +64,7 @@ pub fn with_lease_overlay<T>(
     use_overlay: impl FnOnce(LeaseOverlay<'_, '_>) -> T,
 ) -> Result<T, String> {
     let host = SystemHost::new();
-    let store = accounts_at(runtime_dir, &host)?;
+    let store = accounts_at(runtime_dir, fgos_holder_lock::lock_root(), &host)?;
     Ok(use_overlay(LeaseOverlay {
         accounts: &store,
         assignment_id: assignment_id.map(str::to_string),
@@ -97,6 +98,42 @@ fn bind_refusal(name: &str, code: Option<&str>, message: &str) -> RunUnitError {
     error
 }
 
+/// One facade bind over `overlay` (`None`: the config alone), the session and machine read from `session`.
+fn facade_bind_over(
+    ask: &Value,
+    runner: &Value,
+    session: &Value,
+    walk: &Value,
+    head_launch: bool,
+    overlay: Option<&dyn AccountStateSource>,
+) -> Result<Value, BindError> {
+    let (session, machine) = session_and_machine(session);
+    let ctx = BindContext {
+        runner_config: runner,
+        session,
+        machine: &machine,
+        accounts: overlay,
+    };
+    facade_bind(ask, &ctx, walk, head_launch, now_ms())
+}
+
+/// The binding of a head's seat (`bind(ask, ctx, { headLaunch: true })`) over the live lease state of the store at
+/// `runtime_dir` (else the machine's). A store that cannot be opened binds from the config alone.
+pub fn bind_head(
+    ask: &Value,
+    runner: &Value,
+    session: &Value,
+    runtime_dir: Option<&Path>,
+) -> Result<Value, BindError> {
+    let walk = json!({});
+    match with_lease_overlay(runtime_dir, None, |lease| {
+        facade_bind_over(ask, runner, session, &walk, true, Some(&lease))
+    }) {
+        Ok(bound) => bound,
+        Err(_) => facade_bind_over(ask, runner, session, &walk, true, None),
+    }
+}
+
 /// `bind(ask, ctx, { walk })` (`src/runner/execution/bind.mjs:91`): the binding of one seat, or `{ refused }`, over
 /// the live lease state when `accounts` (`{ runtimeDir, assignmentId }`) is given, else from the config alone.
 pub fn bind(
@@ -106,17 +143,17 @@ pub fn bind(
     accounts: &Value,
     walk: &Value,
 ) -> Result<BoundSeat, RunUnitError> {
-    let (session, machine) = session_and_machine(session);
     let bind_with =
         |overlay: Option<&RecordingOverlay<'_, '_>>| -> Result<BoundSeat, RunUnitError> {
-            let ctx = BindContext {
-                runner_config: runner,
+            let binding = facade_bind_over(
+                ask,
+                runner,
                 session,
-                machine: &machine,
-                accounts: overlay.map(|o| o as &dyn AccountStateSource),
-            };
-            let binding = facade_bind(ask, &ctx, walk, false, now_ms())
-                .map_err(|e| bind_refusal(&e.name, e.code.as_deref(), &e.message))?;
+                walk,
+                false,
+                overlay.map(|o| o as &dyn AccountStateSource),
+            )
+            .map_err(|e| bind_refusal(&e.name, e.code.as_deref(), &e.message))?;
             Ok(BoundSeat {
                 binding,
                 account_read: overlay.and_then(|o| o.read.borrow_mut().take()),
@@ -222,7 +259,7 @@ pub fn account_rotation(
     runtime_dir: Option<&Path>,
 ) -> Option<Rotation> {
     let host = SystemHost::new();
-    let store = match accounts_at(runtime_dir, &host) {
+    let store = match accounts_at(runtime_dir, fgos_holder_lock::lock_root(), &host) {
         Ok(store) => store,
         Err(why) => {
             eprintln!("fgos: could not read the account state of pool {pool}, so no account rotation: {why}");
@@ -241,7 +278,7 @@ pub fn audit_lease_receipt(
     runtime_dir: Option<&Path>,
 ) -> Option<String> {
     let host = SystemHost::new();
-    accounts_at(runtime_dir, &host)
+    accounts_at(runtime_dir, fgos_holder_lock::lock_root(), &host)
         .ok()?
         .audit_lease_receipt(receipt, assignment_id)
 }
@@ -250,7 +287,7 @@ pub fn audit_lease_receipt(
 /// the assignment held, once its outcome is recorded. Best effort, as the run calls it.
 pub fn drop_assignment_record(assignment_id: &str, runtime_dir: Option<&Path>) {
     let host = SystemHost::new();
-    if let Ok(store) = accounts_at(runtime_dir, &host) {
+    if let Ok(store) = accounts_at(runtime_dir, fgos_holder_lock::lock_root(), &host) {
         let _ = store.drop_assignment_record(assignment_id);
     }
 }
