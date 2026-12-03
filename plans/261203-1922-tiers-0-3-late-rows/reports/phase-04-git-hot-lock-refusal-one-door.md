@@ -19,3 +19,15 @@ Status: DONE_WITH_CONCERNS
 
 - `src/git/config.mjs`: replace its hand copy with `refuseUnderHotLock('Git RepositoryConfig')` imported from `./inspect.mjs`.
 - `test/git/native-load.test.mjs:169`: assert `{ code: 'exec-under-hot-lock' }`.
+
+## Review fixes
+
+- `src/git/config.mjs` now refuses through the door (`failIfInside('Git RepositoryConfig')`); no hand-copied refusal text remains.
+- `test/git/native-load.test.mjs` asserts `{ code: 'exec-under-hot-lock' }` for `createGitPublication` under a hot lock instead of matching message text.
+- One door: `failIfInside` in `src/holder-lock/hot-guard.mjs` is exported (name kept; it describes what it does). All eleven `src/git` modules call it; `refuseUnderHotLock` is deleted from `inspect.mjs` and transport modules no longer import `inspect.mjs`. No new Node file; baseline unchanged (350 lines).
+- `rg 'hotLockDepth\(\) > 0' src/git` finds nothing.
+
+## Verification
+
+- `node --test test/git/*.test.mjs`: 156 pass, 6 fail. All six are `git-addon-not-shipped` environment failures (3 in e2e-consumer-noncoding, 3 in one-door).
+- `test/holder-lock/*.test.mjs`: 38 pass, 10 fail; `test/state/*.test.mjs`: 1091 pass, 122 fail. Failures carry `git-addon-not-shipped`, `process-door-not-shipped`, `host-missing`, `lock-driver-unavailable`, `EROFS`, plus hot-lock-multiprocess waits that need the process door; none is a hot-lock refusal assertion. I did not run base for an exact diff.

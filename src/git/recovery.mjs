@@ -1,8 +1,8 @@
 // Transport. Recovery policy and resource locks belong to Rust.
-import { refuseUnderHotLock } from './inspect.mjs';
+import { failIfInside } from '../holder-lock/hot-guard.mjs';
 import { loadNativeAddon, withNativeLocks } from './native.mjs';
 export function createGitRecovery(options, loaderOptions) {
-  const outside = () => refuseUnderHotLock('Git Recovery');
+  const outside = () => failIfInside('Git Recovery');
   outside();
   const native = loadNativeAddon(loaderOptions);
   const port = new native.GitRecovery(options.stateRoot, options.repoPath, options.trustedMain, options.writer);

@@ -1,8 +1,8 @@
 // Typed transport only; authority and Git policy remain in Rust.
-import { refuseUnderHotLock } from './inspect.mjs';
+import { failIfInside } from '../holder-lock/hot-guard.mjs';
 import { loadNativeAddon, withNativeLocks } from './native.mjs';
 function outsideGate() {
-  refuseUnderHotLock('Git refs');
+  failIfInside('Git refs');
 }
 export function createGitRefs(options, loaderOptions) {
   outsideGate();

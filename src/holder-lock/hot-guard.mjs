@@ -40,7 +40,7 @@ export function hotLockDepth() {
   return depth;
 }
 
-function failIfInside(what) {
+export function failIfInside(what) {
   if (depth > 0) {
     const { code, message } = nativeDoor().holderLock.hotExecRefusal(what);
     throw new HotLockError(code, message);

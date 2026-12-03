@@ -1,8 +1,8 @@
 // Typed transport only; worktree policy and effects belong to Rust.
-import { refuseUnderHotLock } from './inspect.mjs';
+import { failIfInside } from '../holder-lock/hot-guard.mjs';
 import { loadNativeAddon, withNativeLocks } from './native.mjs';
 function outsideGate() {
-  refuseUnderHotLock('Git worktree');
+  failIfInside('Git worktree');
 }
 export function createGitWorktree(options, loaderOptions) {
   outsideGate();

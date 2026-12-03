@@ -1,8 +1,8 @@
 // Facade. Never bypass the hot gate merely because Rust can spawn directly.
-import { refuseUnderHotLock } from './inspect.mjs';
+import { failIfInside } from '../holder-lock/hot-guard.mjs';
 import { loadNativeAddon, nativeHelperExe } from './native.mjs';
 function outsideGate() {
-  refuseUnderHotLock('Git publication');
+  failIfInside('Git publication');
 }
 export function createGitPublication(options, loaderOptions) {
   outsideGate();
