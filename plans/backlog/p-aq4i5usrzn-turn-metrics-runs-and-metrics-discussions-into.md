@@ -1,7 +1,7 @@
 ---
 id: p-aq4i5usrzn
 title: Turn `metrics runs` and `metrics discussions` into presets of `fgos metrics query` (observe, priority low)
-status: proposed
+status: done
 priority: P3
 area: observe
 created: 2026-11-21

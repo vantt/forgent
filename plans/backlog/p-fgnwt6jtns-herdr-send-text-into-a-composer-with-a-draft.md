@@ -1,7 +1,7 @@
 ---
 id: p-fgnwt6jtns
 title: "Unanswered: what herdr pane send-text does when text is already in the composer (session-host, priority P3; source: plan 261128-0942 closing report, 2026-11-28)"
-status: proposed
+status: done
 priority: P3
 area: session-host
 created: 2026-11-29

@@ -1,7 +1,7 @@
 ---
 id: p-ljatpf2sfr
 title: session type and mailbox wake cannot reach a head on Claude CLI 2.1.333
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-12-01

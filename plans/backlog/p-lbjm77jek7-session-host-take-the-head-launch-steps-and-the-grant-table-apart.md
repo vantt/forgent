@@ -1,7 +1,7 @@
 ---
 id: p-lbjm77jek7
 title: "Session-host: take the head launch steps and the grant table apart"
-status: proposed
+status: done
 priority: P3
 area: session-host
 created: 2026-12-02
