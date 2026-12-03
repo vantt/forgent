@@ -36,7 +36,8 @@
       },
       "expect": {
         "outcome": "delivery-unknown",
-        "readiness": "not-ready"
+        "readiness": "not-ready",
+        "receiptReason": "terminal:delivery-unknown:not-ready"
       },
       "readyMs": 3000
     },
@@ -485,6 +486,40 @@
           {
             "at": 0,
             "file": "idle-empty-b-2.1.332"
+          }
+        ]
+      },
+      "expect": {
+        "composerState": "empty"
+      }
+    },
+    {
+      "name": "composer-state-empty-idle-at-2.1.334",
+      "step": "composer-state",
+      "version": "2.1.334",
+      "source": "real frame of an idle head with an empty composer, captured with fgos session read on 2026-12-03; version inferred from the head's start time",
+      "script": {
+        "frames": [
+          {
+            "at": 0,
+            "file": "idle-empty-2.1.334"
+          }
+        ]
+      },
+      "expect": {
+        "composerState": "empty"
+      }
+    },
+    {
+      "name": "composer-state-empty-idle-at-2.1.334-second-frame",
+      "step": "composer-state",
+      "version": "2.1.334",
+      "source": "real frame of a second idle head with an empty composer, captured with fgos session read on 2026-12-03; version inferred from the head's start time",
+      "script": {
+        "frames": [
+          {
+            "at": 0,
+            "file": "idle-empty-b-2.1.334"
           }
         ]
       },

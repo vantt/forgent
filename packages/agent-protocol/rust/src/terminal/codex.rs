@@ -8,6 +8,7 @@ use crate::Inspection;
 pub const PROFILE: Profile = Profile {
     cli: "codex",
     pinned_version: "0.166.0",
+    also_tested: &[],
     version_marker: Some("codex (v"),
     exit: ExitCommand::Text("/quit"),
     enter_gap_ms: 600,

@@ -39,6 +39,9 @@ pub const REASON_COMPLETED_NO_EXIT: &str = "terminal:completed-no-exit";
 /// A `needs-human` wait whose screen is the CLI's own first-run setup: a person finishes it once on that
 /// profile, which answering a prompt in the pane does not do.
 pub const REASON_NEEDS_SETUP: &str = "terminal:needs-setup";
+/// A pane that never reached a prompt taking input, so the brief was never typed: told apart from a
+/// brief that was typed and could not be confirmed (`terminal:delivery-unknown`).
+pub const REASON_DELIVERY_UNKNOWN_NOT_READY: &str = "terminal:delivery-unknown:not-ready";
 
 /// One outcome per step, exactly the contract's `outcomes`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +117,15 @@ impl Readiness {
             Readiness::Blocked(reason) => TerminalOutcome::Blocked(reason),
             Readiness::NeedsHuman => TerminalOutcome::NeedsHuman,
             Readiness::NotReady => TerminalOutcome::DeliveryUnknown,
+        }
+    }
+
+    /// The receipt's `reason` when the wait ends the run early. A pane that never became ready names
+    /// [`REASON_DELIVERY_UNKNOWN_NOT_READY`]; every other end names its outcome's reason.
+    pub fn receipt_reason(self) -> Option<String> {
+        match self {
+            Readiness::NotReady => Some(REASON_DELIVERY_UNKNOWN_NOT_READY.into()),
+            other => other.outcome().receipt_reason(),
         }
     }
 
@@ -255,6 +267,8 @@ fn read_result(_dir: &Path, path: &Path) -> Option<(Vec<u8>, SystemTime)> {
 pub struct Profile {
     pub cli: &'static str,
     pub pinned_version: &'static str,
+    /// Older versions whose recorded frames are kept and still read as the pinned version's are.
+    pub also_tested: &'static [&'static str],
     pub version_marker: Option<&'static str>,
     pub exit: ExitCommand,
     /// Gap between typing the brief and pressing Enter. A CLI that reads a
@@ -339,6 +353,11 @@ impl Terminal {
         self.profile.pinned_version
     }
 
+    /// Whether frames of this CLI version are read: the pinned version and the kept older ones.
+    pub fn accepts_version(&self, version: &str) -> bool {
+        version == self.profile.pinned_version || self.profile.also_tested.contains(&version)
+    }
+
     /// The pause between typing a line and pressing Enter.
     pub fn enter_gap_ms(&self) -> u64 {
         self.profile.enter_gap_ms
@@ -370,7 +389,7 @@ impl Terminal {
         }
         if let Some(marker) = self.profile.version_marker {
             if let Some(screen_ver) = extract_screen_version(marker, screen) {
-                if screen_ver != self.profile.pinned_version {
+                if !self.accepts_version(&screen_ver) {
                     return ComposerState::Unknown;
                 }
             }

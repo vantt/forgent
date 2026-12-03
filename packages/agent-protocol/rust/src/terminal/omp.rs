@@ -10,6 +10,7 @@ use crate::Inspection;
 pub const PROFILE: Profile = Profile {
     cli: "omp",
     pinned_version: "18.11.2",
+    also_tested: &[],
     version_marker: None,
     exit: ExitCommand::Keys(&["C-d"]),
     enter_gap_ms: 300,

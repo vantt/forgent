@@ -10,6 +10,7 @@ use crate::Inspection;
 pub const PROFILE: Profile = Profile {
     cli: "agy",
     pinned_version: "1.5.18",
+    also_tested: &[],
     version_marker: Some("antigravity cli "),
     exit: ExitCommand::Text("/exit"),
     enter_gap_ms: 300,

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use fgos_agent_protocol::terminal::{
     adapter_for, ExitCommand, FsOutbox, Outbox, Readiness, TerminalOutcome, MAX_RESULT_BYTES,
     REASON_AGENT_NOT_STARTED, REASON_COMPLETED_NO_EXIT, REASON_FOREGROUND_NOT_AGENT,
-    REASON_NEEDS_SETUP, REASON_RESULT_UNREADABLE,
+    REASON_DELIVERY_UNKNOWN_NOT_READY, REASON_NEEDS_SETUP, REASON_RESULT_UNREADABLE,
 };
 use fgos_agent_protocol::{AgentIo, BlockedReason, Inspection, IoError, SendInput};
 use serde_json::{json, Value};
@@ -232,6 +232,9 @@ fn terminal_every_cli_vector_resolves_as_recorded() {
                     if let Some(want) = expect["readiness"].as_str() {
                         assert_eq!(readiness_name(readiness), want, "{name}");
                     }
+                    if let Some(want) = expect["receiptReason"].as_str() {
+                        assert_eq!(readiness.receipt_reason().as_deref(), Some(want), "{name}");
+                    }
                     assert_eq!(
                         sent_texts(&pane),
                         0,
@@ -286,7 +289,7 @@ fn terminal_every_cli_vector_resolves_as_recorded() {
                 other => panic!("{name}: unknown step {other}"),
             };
             if let Some(v) = vector.get("version").and_then(Value::as_str) {
-                if v != adapter.pinned_version() {
+                if !adapter.accepts_version(v) {
                     assert_eq!(
                         got.get("composerState").or_else(|| got.get("outcome")),
                         Some(&json!("unknown")),
@@ -301,6 +304,7 @@ fn terminal_every_cli_vector_resolves_as_recorded() {
                     "readiness",
                     "sentTexts",
                     "sentKeys",
+                    "receiptReason",
                     "submitSends",
                     "minEnters",
                     "maxEnters",
@@ -513,6 +517,7 @@ fn every_receipt_reason_and_stop_constant_is_named_in_the_contract() {
         REASON_RESULT_UNREADABLE,
         REASON_COMPLETED_NO_EXIT,
         REASON_NEEDS_SETUP,
+        REASON_DELIVERY_UNKNOWN_NOT_READY,
     ]) {
         assert!(
             prose.contains(reason),

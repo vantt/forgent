@@ -1,0 +1,50 @@
+    - Phase 9 (questions answer waits on a ticket; the grant table becomes a pure table) shares      │…t-store-observe-session-host-protocol/reports/p05-uncommitted.patch
+      head-start.mjs, head-request.mjs and head-request.v1.json with tier-2 phase 7. It lifts once   │…t-store-observe-session-host-protocol/reports/p07-uncommitted.patch
+      that phase lands.                                                                              │…e-session-host-protocol/reports/phase-05-questions-through-ports.md
+    - Phase 10 (tier-3 model rows and specs) shares components.yaml, test/architecture.test.mjs and  │plans/reports/lead-supervisor-261202-2200-tmp-r-quota.md
+      the session-host spec with tier-2 phases 7 and 13. It lifts once tier 2 is done.               │↓ 40 more below (opt+↓ to scroll)
+  - The final gate phase waits for both, so tier 3 still closes only after tier 2 (the D4 order).    │
+                                                                                                     │────────────────────────────────────────────────────────────────────────────────
+  What it holds: 17 rows across 10 work phases and a final integrate-and-gate phase. I re-checked    │.fgos/config.yaml                                                        [ ask ]
+  every row against main first; none had landed since the 11-30 scan.                                │────────────────────────────────────────────────────────────────────────────────
+  - Event store: faults carry a typed cause and repeated identical faults are throttled, and the     │ 387      session-idle: none
+    temp-sweep race is fixed.                                                                        │ 388  # @fgos:doc The project supervisor head and its lead pool.
+  - Secrets: a declared secret is masked before an event is stored or pushed. Friction detail is     │ 389  supervisor:
+    redacted, and .fgos/observe/records/ goes into .gitignore, because today only this machine's     │ 390 -  # @fgos:doc Most leads the supervisor runs at once; it equals the defaul
+    local exclude covers it.                                                                         │     -t lane count and is not derived at read time. In leads. Minimum: 1. Defaul
+  - Observe: the case journal and snapshots move onto the record door, with a migration that can run │     -t: 4.
+    twice safely. metrics runs and metrics discussions become query presets.                         │ 390 +  # @fgos:doc Most plans that may be running at once: the wake door counts
+  - Questions: the questions crate reaches infra only through ports.                                 │     + plans with status running, with or without a live lead, plus every live l
+  - CLI versions: Claude 2.1.333 becomes a tested version for session type and mailbox wake. This    │     +ead no running plan accounts for, and holds every further ready plan. It e
+    needs captures from live panes, which only the supervisor can take (fgos session read). It is a  │     +quals the default lane count and is not derived at read time. In plans. Mi
+    host step with you as executor, and the lead asks you for it through fgos supervisor raise. The  │     +nimum: 1. Default: 4.
+    live proofs are [debt-ok].                                                                       │ 391    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] owner order 2026-12-0
+  - Smaller fixes: a shaper can land its own branch when its name is a unique prefix of the topic.   │      1 12:50: at most two plans run at once (plans/standing-orders.md)
+    The event-store Node files lose their file work, and the tier-3 model rows and specs are         │ 392    maxLeads: 2
+    corrected.                                                                                       │ 393  # @fgos:doc When a long-running head session is rotated into a fresh one,
+                                                                                                     │      and what the successor rereads.
+  Option A: it assigns no row to tier 3. Its two rows are a Git row (already in tier 2) and a        │ 394
+  supervision row.                                                                                   │
+                                                                                                     │────────────────────────────────────────────────────────────────────────────────
+  Left out, each with its reason in the plan:                                                        │…r-0-process-and-shared-leaves-one-door/reports/p09c-uncommitted.patch (untracke
+  - Claimed by draft plans: p-w7xxmhttze (eval engine), and p-pwk2jfpvqv and p-yrhsr6wf7v            │                                                                      d)
+    (outside-tool instructions).                                                                     │────────────────────────────────────────────────────────────────────────────────
+  - New grants or bindings that need an owner pick: p-7voq66pfrn, p-ufv3u65p3s, p-6ock5utzfd,        │New file not yet staged.
+    p-a6uqmeqbvs.                                                                                    │Run `git add :/plans/261202-0538-tier-0-process-and-shared-leaves-one-door/repor
+  - New features: OTLP ingest, the per-cause time report, friction --check, the price table, and the │ts/p09c-uncommitted.patch` to see line counts.
+    field rename.                                                                                    │
+  - Code in other tiers: p-wgbzcazoak and p-l5qm6qo5zu (Work), and the head launcher exceptions,     │────────────────────────────────────────────────────────────────────────────────
+    which go with the Rust port in p-kkkgpg6dzc.                                                     │…-1-identity-config-holder-lock-one-door/reports/p08-model-edits.patch (untracke
+  - p-zsy3fmbcpd needs a real Mac.                                                                   │                                                                      d)
+  - p-hmgeirtvfb has no capture of a codex update banner to build from.                              │────────────────────────────────────────────────────────────────────────────────
+  - p-3sy6timboa (moving faults onto the record door) is a design question, not a plan step. The     │New file not yet staged.
+    fault log is where a failed record-door write gets recorded, so moving faults onto the door would│Run `git add :/plans/261202-1059-tier-1-identity-config-holder-lock-one-door/rep
+    remove that channel. The closing report hands it to the secretary.                               │orts/p08-model-edits.patch` to see line counts.
+                                                                                                     │
+✻ Crunched for 13m 52s · done 9:36 AM                                                                │────────────────────────────────────────────────────────────────────────────────
+                                   5% until auto-compact · ✘ Auto-update failed · Run claude doctor  │
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  🤖 Opus 5.5 - 35%  ⌛ 5h 29% (2h34m)  wk 12% (6d)  📁 ~/projects/forgent  🌿 main
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

@@ -184,6 +184,30 @@ fn each_cli_gets_raw_text_then_its_enter_gap_then_a_separate_enter() {
 }
 
 #[test]
+fn an_idle_claude_2_1_334_pane_is_typed_into_and_an_unpinned_version_is_refused() {
+    assert_eq!(adapter_for("claude").unwrap().pinned_version(), "2.1.334");
+    // The real idle frame recorded from a 2.1.334 head, not a hand-drawn one.
+    let frame = include_str!(
+        "../../../agent-protocol/contracts/fixtures/terminal/claude/idle-empty-2.1.334.txt"
+    );
+    let pane = Fake::new(vec![(PaneState::Live, "idle", frame)]).after((
+        PaneState::Live,
+        "working",
+        "thinking",
+    ));
+    assert_eq!(
+        pane.wake("claude", Some("2.1.334"), WAKE_LINE),
+        TypedWake::Submitted
+    );
+    let refused = Fake::new(vec![(PaneState::Live, "idle", frame)]);
+    assert_eq!(
+        refused.wake("claude", Some("2.1.333"), WAKE_LINE).cause(),
+        "unknown"
+    );
+    assert!(!refused.typed_anything());
+}
+
+#[test]
 fn an_unsafe_pane_or_unjudgeable_cli_types_nothing_and_is_refused_by_name() {
     let pin = adapter_for("claude").unwrap().pinned_version();
     for (pane_state, state, screen, cause) in [

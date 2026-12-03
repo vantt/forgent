@@ -1141,6 +1141,9 @@ fn drive(plan: &Plan, core: &Core, sup: &mut Sup) {
                 return end_early(&mut io, Some(REASON_NEEDS_SETUP.to_string()), None);
             }
         }
+        if matches!(readiness, Readiness::NotReady) {
+            return end_early(&mut io, readiness.receipt_reason(), None);
+        }
         return end_on_outcome(&mut io, &adapter, &readiness.outcome());
     }
 
