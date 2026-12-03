@@ -1,81 +1,8 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "6d9f021e2eec38d1a39bb178567a3cca6a0adc5869d68ce04aeccb5e3f00e84e",
+  "payloadDigest": "754297d95810bb6ca518759c9d42dbede15b4adda26902d1e7a69678e6e2e547",
   "files": {
-    ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
-    ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
-    ".agents/skills/_shared/catchup-self-recovery.md": "530daa63bc22df8787b9425f34759769efaf94978e89bce4096187b5e6945246",
-    ".agents/skills/_shared/citation-format.md": "cf7d4d620b6b414c6e24ee0be5e97d3d452710ec596e0e7b67d207e9502a65d6",
-    ".agents/skills/_shared/coding-worker-contract.md": "3ac7b28c8f7615ab81da1250b23062e2f3c2a592fa0ecc38e1119baf4313a1ac",
-    ".agents/skills/_shared/cook-worker-contract.md": "f51a5bf9da99801e719c90eb2860bfb17e2f36236b4cb6662dd99784310b4d36",
-    ".agents/skills/_shared/coordination-driver.md": "473cdfeb69454e5342a3aeae1ca53501b83331b8acf1943536f5bf1602763698",
-    ".agents/skills/_shared/executor-dispatch-fallback.md": "63a0594e84633bd9a796f6d4ba432a6ca9d71e4f022b4bcd60af1298c7809fec",
-    ".agents/skills/_shared/fgos-cli-fallback.md": "83df5ecb755b789a6cb175e7f6d883ff8627503c33e08d881950949e111399bf",
-    ".agents/skills/_shared/friction-capture.md": "82d578e55d5ace64d08cc301e158286521d7014b02270a927717872e18b4fe51",
-    ".agents/skills/_shared/head-mail.md": "02bd899668bb8f57f021bf165b7977372a19860b5dca20db974b1dbe2a31a5ae",
-    ".agents/skills/_shared/owner-communication.md": "c3e547afef92b8986afb776f713738c00bbf64b540956a18fb1ece95ebb5a2b9",
-    ".agents/skills/_shared/plan-contract.md": "38657cc42882c9e6ec84b5ed564ebe22b3d6cbb73b7dd26b670cfeaaab3541cd",
-    ".agents/skills/_shared/planning-capability-awareness.md": "692af65f42e8663fe1577f48f5170ff1a6e1d5e8ffc25cc5c75d0ab864fd34d4",
-    ".agents/skills/_shared/write-door.md": "5d1405700fbe41baebe37c8b1998ab247a372b0cc08f31b1ecd7b8086faa5d01",
-    ".agents/skills/distill/CREATION-LOG.md": "60afdb5c524fa528f6771c9d9a7d4e3ef2bdb1364ff6abf1bdd3210fb5c9d9d9",
-    ".agents/skills/distill/SKILL.md": "e4d1cb6a57911997621919e68093231a919fe1f6b92ce01859677691492ae8c9",
-    ".agents/skills/distill/references/consult-protocol.md": "6a6f55e7576cade6c1230628de1cf70ad4a46c54511ef2e3ddce2088b1615eac",
-    ".agents/skills/distill/references/deep-dive-protocol.md": "9e7a8a1457f362d1e95dfc5cd9ec7393753cf7354fd8d56145964e4c3766c8b4",
-    ".agents/skills/distill/references/extract-rules.md": "19b6bd97c9bd13d8ee3f7bab340949f87af19932cea7ea506d88a37627fa288e",
-    ".agents/skills/distill/scripts/distill.mjs": "264972b3cc41fea80b5678e6dd6f08f76d20478ef435e1485ea20a1116f8d1ef",
-    ".agents/skills/distill/scripts/migrate-porting-state-backfill.mjs": "c523725488e427c51ec7544007d6a38f143d116daf55b23eced002c2c081ac6a",
-    ".agents/skills/fgos-advise/SKILL.md": "9f27e3bf55f64713f0f7518ed13b86da7fa714d8ce26c4ebaf700874103f7df4",
-    ".agents/skills/fgos-advise/references/request-kinds-and-routes.md": "93f02710b1b489bcddd7ebe2b2b6165002ec0dd75a9dbcd56d6ef07a45c3b03c",
-    ".agents/skills/fgos-architecture-panel/SKILL.md": "cde3383234dd4e0aee507dcc65f18f17a44916ebbef5701f161a3ac481c124fb",
-    ".agents/skills/fgos-clarifying/SKILL.md": "ab9c94a12312a2e25775374f6bfef40fc9736110434c07bafb266f31f35e390d",
-    ".agents/skills/fgos-coding-discovering/SKILL.md": "a23d26c78dde10a9b8d9a75bfefbb01ab48bc7f0f5cbddf5b496bb77e96962d6",
-    ".agents/skills/fgos-coding-driving/SKILL.md": "7f8389bc519ea266fdc8d1ecc0a0e04ead41fb18728fb3416091886dbdaadcf0",
-    ".agents/skills/fgos-coding-driving/references/caller-contract.md": "dcf13fe93461eedc708bc65b496eee323c7fca421b597f296f5d4dbeb28eca6c",
-    ".agents/skills/fgos-coding-driving/references/loop-mechanics.md": "ce3bd72776a93d787819590cdcac81312f2cc135139d5475be539e045688590c",
-    ".agents/skills/fgos-coding-driving/references/reclaim-and-role-graph.md": "a61b76a44bfc046808e494629a298e34535861e2af676b0c370ba030855b645c",
-    ".agents/skills/fgos-coding-exploring/SKILL.md": "c1cc4c2f1cf138ebb34b59744c1b9b1f910a9c56dc344009f253a1fcadd3ad41",
-    ".agents/skills/fgos-coding-exploring/references/gate-mechanics.md": "56cce0b6d0973da38b92b7f6380267ef826ebc6318f062b7f6a67d5a89c1df25",
-    ".agents/skills/fgos-coding-exploring/references/lock-decisions-and-write-context.md": "e7caf73166da95c4ce73957418e0ddcca533a71cb0bdf0e5ebae288259b77277",
-    ".agents/skills/fgos-coding-exploring/references/re-entry-from-planning.md": "53bdbc198a36a11d4c4b8b29dea4a15254602c80c278651b6c7f865edcee6ed4",
-    ".agents/skills/fgos-coding-exploring/references/scope-and-reclaim.md": "f39db6e03c3b8ea652e3f88fec0b5e924865d3ce81d02e0db93140b9bc0005e1",
-    ".agents/skills/fgos-coding-implement/SKILL.md": "872ad6b825afe010b6423aae3a34ab3080a9eac164b272f862cbba1c2f96b4c9",
-    ".agents/skills/fgos-coding-implement/references/implement-and-collaboration.md": "b4700ddfb8ee914633d5b23c5d38b54b36faefe42e95e5e4e905fa30c6389b2f",
-    ".agents/skills/fgos-coding-implement/references/return-mechanics.md": "7782587797395f7ff66cb620c498d0d4212a76011c867e075ccaab25bca0895c",
-    ".agents/skills/fgos-coding-implement/references/verify-commit-and-iron-law.md": "69e8bfe3e9c9a1fa8862ed053a4bf7bdae5706260cae42ba61270f2dd1f3f9c0",
-    ".agents/skills/fgos-coding-implement/references/worker-contract-and-orient.md": "a0bea7587575b68bfd6f78c0e563d239ef9489450bc04573d0f390679d71a8c0",
-    ".agents/skills/fgos-coding-knowledge/SKILL.md": "8fb5baa7f9f34bbc001e4e189f413be523ccc8cd56ad10ed93eee0d295894149",
-    ".agents/skills/fgos-coding-planning/SKILL.md": "786c898b1fe05e638c1ba5a36c26319863fdd0b525c0b7d42ad4ecc1ee1418dd",
-    ".agents/skills/fgos-coding-planning/references/approach-and-shape.md": "19a93d980f26e1d8f138f853873779740b9549ac3e68e6a14f41ff9c657ed2df",
-    ".agents/skills/fgos-coding-planning/references/bootstrap-and-lane.md": "dbaa105f50a448ddbd91a74516da636fcecf95316136dc2eefc6a026cf1624c8",
-    ".agents/skills/fgos-coding-planning/references/split-and-child-specs.md": "2b9b1e7b8f7b987749893cb5f3c2e6b28dc4ad1eb544dd018447235674dec7c7",
-    ".agents/skills/fgos-coding-planning/references/verify-sync-and-gap.md": "9f3fc7911f5f264afb6911b09d91a82debca6a935e88e95831c84e738219afd6",
-    ".agents/skills/fgos-coding-shaping/SKILL.md": "be47230c91a4e29d79b4fb103dc1afce91d190987f6ffd0d8655ef1a481da96f",
-    ".agents/skills/fgos-coding-validating/SKILL.md": "ff4f0dc0cc8a2a956faf6ca48c20643d0ade2619dde132301cd3d3aa67a17aa7",
-    ".agents/skills/fgos-coding-validating/references/bootstrap-and-reality-gate.md": "a865d07723350994305ba8d254537f52af9c8f05fe5ea9f2ab139d01ec291c7a",
-    ".agents/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md": "0e699291a19227b487ed68b2334c82b531e890a8ca2ac532e1f0086bb60641ec",
-    ".agents/skills/fgos-coding-validating/references/gate-tier-a-b-triggers.md": "1b0496bcdc6e22ab650325b363dae7eb225b7b61cd154d0b1b7489f449622b30",
-    ".agents/skills/fgos-cook/SKILL.md": "186e44904af736bf698a40fcfd1087aba7089272f214ec1dfe331cb87911a24d",
-    ".agents/skills/fgos-cook/references/case-and-doors.md": "8a77eb83a2b5b986be9eb48f4c0e467bca4911dcc61c777013bb99abc7f236e7",
-    ".agents/skills/fgos-cook/references/propose.md": "7ea1c9cafb6d87eb51c5a0b6ab3d22ccd7460608ec82dffd17e6895e81d30df9",
-    ".agents/skills/fgos-cook/references/reading-ak-plans.md": "9192cfc29c92796cc5c06cd8dbe3e6315a9830b139ac6b296bab204889a032d8",
-    ".agents/skills/fgos-fanout/SKILL.md": "7b73846c15d378bf6906e0748e525928056a4bc0ef81e34d630b802c75172b2d",
-    ".agents/skills/fgos-fanout/references/wave-dispatch-mechanics.md": "a7c31848b31c51bf47228da7d60a13294654c8c55942e70cc17215881f23d4f0",
-    ".agents/skills/fgos-group-thinking/SKILL.md": "dbd2f6677bda8b2abda9108aa092210c3d66d9b8478967de6ebe6a3f8cef7181",
-    ".agents/skills/fgos-indexing/SKILL.md": "6ca1ab67e874beb7e8ac98c0f15b685d407c01d9c071fe4607d3ae159be2f960",
-    ".agents/skills/fgos-lead/SKILL.md": "d66e5d0668c5005b0aafbe80ede6fcde435338592eb6c46d8c3c14247022abec",
-    ".agents/skills/fgos-lock-fence/SKILL.md": "14fe7c0f0a389d9fda3b8f117a446a43d8bd7edd3df42f78ccd2f06a363e37e0",
-    ".agents/skills/fgos-researching/SKILL.md": "970cc82725466f3d85785b0590a0c202f27476b627e75904f9e3de47ac074221",
-    ".agents/skills/fgos-routing/SKILL.md": "6f4bd58fdea449a2b07f06868eef340108d9b4921700643ddb69078089360e17",
-    ".agents/skills/fgos-run/SKILL.md": "356cbd5d469b5eb0ca845b51a15d3921197f57214889357f5452b75afed48d14",
-    ".agents/skills/fgos-secretary/SKILL.md": "0da3d3e8b7a74a48d351041a918cfac7acda925c7358306d8f52be4b5aa57187",
-    ".agents/skills/fgos-shaping/SKILL.md": "9f2fa36f76671fbdbff0ccbc36d56ab7d38ecde11592ab05d9227d1e7ba07cf3",
-    ".agents/skills/fgos-supervisor/SKILL.md": "498d040c71337f5581817111286ba2a2b4023a6e357dfb905c22e9e430700718",
-    ".agents/skills/handoff/SKILL.md": "124ace4391416aa9f713f9f86a0c0f752123fcdd32d9e653855c62947bacf0ee",
-    ".agents/skills/instruction-audit/SKILL.md": "2c8ba60e43c05eed60cb270ace1ffa114fbd872dc0dd500a6b606a10d33ad43b",
-    ".agents/skills/instruction-audit/references/lane-prompts.md": "adac8362adbb7eb04c163fbcf3cdb16aa566e61a6f4a6a9351c07d4fc4d08d52",
-    ".agents/skills/instruction-audit/references/report-template.md": "9d3b7abfd876d88e8a6a7e1820ea6a2aaf02472a75a69603921344fa0db699d6",
-    ".agents/skills/instruction-audit/scripts/instruction-audit.mjs": "d634de90f1b9835d00d13c059c2a439c18b4aa6fbd3a97fcc4763435845df490",
-    ".githooks/pre-commit": "2e7a4e49d3238fa10aa76193feede2ea6e6a4ab78850e7f33aae79b4fab40b86",
+    ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
     "apps/fgctl/src/help.rs": "2788a5d35e7def8031a8c3b5555cdaa0e9844ce44be190069dd2dfb510ab22d2",
     "apps/fgctl/src/main.rs": "fd34140a0bfb75f15f617ca4dad811bc49136970f7b15cd4f6b608e9fb759921",
@@ -1777,40 +1704,6 @@
   "sites": [],
   "classes": [
     {
-      "path": ".agents/skills/distill/scripts/distill.mjs",
-      "line": 49,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".agents/skills/distill/scripts/distill.mjs:308",
-        ".agents/skills/distill/scripts/distill.mjs:310",
-        ".agents/skills/distill/scripts/distill.mjs:313",
-        ".agents/skills/distill/scripts/distill.mjs:316",
-        ".agents/skills/distill/scripts/distill.mjs:318",
-        ".agents/skills/distill/scripts/distill.mjs:322",
-        ".agents/skills/distill/scripts/distill.mjs:323",
-        ".agents/skills/distill/scripts/distill.mjs:355",
-        ".agents/skills/distill/scripts/distill.mjs:393",
-        ".agents/skills/distill/scripts/distill.mjs:397",
-        ".agents/skills/distill/scripts/distill.mjs:467"
-      ],
-      "class": "standalone-skill-script",
-      "skill": "distill"
-    },
-    {
-      "path": ".agents/skills/instruction-audit/scripts/instruction-audit.mjs",
-      "line": 74,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".agents/skills/instruction-audit/scripts/instruction-audit.mjs:335"
-      ],
-      "class": "standalone-skill-script",
-      "skill": "instruction-audit"
-    },
-    {
       "path": ".githooks/pre-commit",
       "line": 47,
       "spawn": "execFileSync",
@@ -1832,8 +1725,8 @@
         ".githooks/pre-commit:443",
         ".githooks/pre-commit:459",
         ".githooks/pre-commit:461",
-        ".githooks/pre-commit:467",
-        ".githooks/pre-commit:470"
+        ".githooks/pre-commit:470",
+        ".githooks/pre-commit:477"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1863,7 +1756,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:742"
+        ".githooks/pre-commit:764"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1892,8 +1785,8 @@
         ".githooks/pre-commit:443",
         ".githooks/pre-commit:459",
         ".githooks/pre-commit:461",
-        ".githooks/pre-commit:467",
-        ".githooks/pre-commit:470"
+        ".githooks/pre-commit:470",
+        ".githooks/pre-commit:477"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1923,7 +1816,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:750"
+        ".githooks/pre-commit:772"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1937,7 +1830,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:750"
+        ".githooks/pre-commit:772"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1951,7 +1844,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:801"
+        ".githooks/pre-commit:823"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1965,7 +1858,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:801"
+        ".githooks/pre-commit:823"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1979,7 +1872,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:801"
+        ".githooks/pre-commit:823"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2035,7 +1928,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:729"
+        ".githooks/pre-commit:751"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2049,7 +1942,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:735"
+        ".githooks/pre-commit:757"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2063,7 +1956,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:735"
+        ".githooks/pre-commit:757"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2077,7 +1970,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:735"
+        ".githooks/pre-commit:757"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2091,7 +1984,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:735"
+        ".githooks/pre-commit:757"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2120,8 +2013,8 @@
         ".githooks/pre-commit:443",
         ".githooks/pre-commit:459",
         ".githooks/pre-commit:461",
-        ".githooks/pre-commit:467",
-        ".githooks/pre-commit:470"
+        ".githooks/pre-commit:470",
+        ".githooks/pre-commit:477"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2146,12 +2039,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 489,
+      "line": 496,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:770"
+        ".githooks/pre-commit:792"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2160,34 +2053,20 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 507,
+      "line": 514,
       "spawn": "hostStdout -> .githooks/pre-commit:115",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 542,
+      "line": 554,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:626"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "ls-files"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 555,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:567",
-        ".githooks/pre-commit:573"
+        ".githooks/pre-commit:475",
+        ".githooks/pre-commit:586"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2196,7 +2075,21 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 585,
+      "line": 575,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:648"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "ls-files"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 607,
       "spawn": "spawnSync",
       "binary": "git",
       "family": "spawn",
@@ -2210,26 +2103,12 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 600,
+      "line": 622,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:782"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "diff"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 661,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:788"
+        ".githooks/pre-commit:804"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2239,18 +2118,11 @@
     {
       "path": ".githooks/pre-commit",
       "line": 683,
-      "spawn": "hostStdout -> .githooks/pre-commit:115",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 717,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:776"
+        ".githooks/pre-commit:810"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2259,12 +2131,33 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 733,
+      "line": 705,
+      "spawn": "hostStdout -> .githooks/pre-commit:115",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 739,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:866"
+        ".githooks/pre-commit:798"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "diff"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 755,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:888"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2273,14 +2166,14 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 809,
+      "line": 831,
       "spawn": "mainLockVerdict -> .githooks/pre-commit:172",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 836,
+      "line": 858,
       "spawn": "identityData -> .githooks/pre-commit:121",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
@@ -2966,14 +2859,6 @@
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
-    },
-    {
-      "path": "packages/distribution/rust/src/init.rs",
-      "line": 779,
-      "spawn": "Command::new",
-      "binary": "bin",
-      "class": "argv-runner",
-      "resolvedAt": "packages/distribution/rust/src/init.rs:1982"
     },
     {
       "path": "packages/distribution/rust/src/init.rs",
@@ -3970,25 +3855,9 @@
       "path": "packages/process/rust/src/mapped.rs",
       "line": 383,
       "spawn": "Command::new",
-      "binary": "release",
-      "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/gateway_control.rs:531"
-    },
-    {
-      "path": "packages/process/rust/src/mapped.rs",
-      "line": 383,
-      "spawn": "Command::new",
       "binary": "sleep",
       "class": "argv-runner",
       "resolvedAt": "packages/holder-lock/rust/src/semantics.rs:99"
-    },
-    {
-      "path": "packages/process/rust/src/mapped.rs",
-      "line": 383,
-      "spawn": "Command::new",
-      "binary": "target",
-      "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/gateway_control.rs:531"
     },
     {
       "path": "packages/process/rust/src/platform/windows.rs",
@@ -3996,14 +3865,6 @@
       "spawn": "Command::new",
       "binary": "cmd",
       "class": "rust-test"
-    },
-    {
-      "path": "packages/process/rust/src/spawn.rs",
-      "line": 141,
-      "spawn": "Command::new",
-      "binary": ".fgos",
-      "class": "argv-runner",
-      "resolvedAt": "packages/distribution/rust/src/agent_hooks.rs:1595"
     },
     {
       "path": "packages/process/rust/src/spawn.rs",
@@ -4073,7 +3934,7 @@
       "path": "packages/process/rust/src/spawn.rs",
       "line": 141,
       "spawn": "Command::new",
-      "binary": "installation",
+      "binary": "fgos",
       "class": "argv-runner",
       "resolvedAt": "packages/distribution/rust/src/agent_hooks.rs:1595"
     },

@@ -461,12 +461,19 @@ async function censusDriftRefusal(committingToplevel) {
     const staged = git(['diff', '--cached', '--name-only', '--no-renames', '-z']).split('\0')
       .filter((name) => name && (!product || product(name)));
     if (staged.length === 0) return null;
-    const changes = new Map(staged.map((name) => {
+    // One `cat-file --batch` child reads every staged blob (a file deleted from the index answers
+    // `missing`). Decoded as utf8, the very input the scan hashes (readFileSync(..., 'utf8')): bytes would
+    // diverge on invalid sequences. A path with a newline cannot ride the line protocol and is read alone.
+    const changes = new Map();
+    for (const name of staged.filter((n) => n.includes('\n'))) {
       let source = null;
-      // Decoded as utf8, the very input the scan hashes (readFileSync(..., 'utf8')): bytes would diverge on invalid sequences.
       try { source = git(['cat-file', 'blob', `:${name}`]); } catch { /* deleted from the index */ }
-      return [name, source];
-    }));
+      changes.set(name, source);
+    }
+    const batched = staged.filter((name) => !name.includes('\n'));
+    if (batched.length > 0) {
+      for (const [name, source] of readIndexBlobs(committingToplevel, batched)) changes.set(name, source);
+    }
     const drift = censusDrift(JSON.parse(git(['show', `:${MUTATION_CENSUS_PATH}`])), committingToplevel, changes);
     return drift.length === 0 ? null
       : `commit refused: the Git one-door census does not match the staged files (${drift.slice(0, 5).join(', ')}${drift.length > 5 ? `, and ${drift.length - 5} more` : ''}). Run "node scripts/git-one-door-scan.mjs --write-census" and stage ${MUTATION_CENSUS_PATH} (a merge needs a regenerated census, not either side's).`;
@@ -536,6 +543,32 @@ function configCheckRefusal(committingToplevel) {
 // without the checker warns and continues.
 const DOCUMENTATION_SCOPE = (candidate) => candidate.startsWith('docs/') || /^plans\/(?:reports|journals)\/[^/]+\.md$/u.test(candidate);
 
+/**
+ * The staged blob of each path, read through one `cat-file --batch` child and decoded as utf8 (the input the
+ * scan hashes). A path no longer in the index answers null; a path with a newline cannot ride the line
+ * protocol, so it fails closed.
+ */
+function readIndexBlobs(committingToplevel, names) {
+  const unreadable = names.find((name) => name.includes('\n'));
+  if (unreadable) throw new Error(`a staged path contains a newline and cannot be read from the index: ${JSON.stringify(unreadable)}`);
+  const out = execFileSync('git', ['cat-file', '--batch'], {
+    cwd: committingToplevel, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 512 * 1024 * 1024,
+    input: names.map((name) => `:${name}\n`).join(''),
+  });
+  const blobs = new Map();
+  let offset = 0;
+  for (const name of names) {
+    const eol = out.indexOf(0x0a, offset);
+    const header = out.subarray(offset, eol).toString('utf8');
+    if (/ missing$/.test(header)) { blobs.set(name, null); offset = eol + 1; continue; }
+    const size = /^[0-9a-f]+ blob (\d+)$/.exec(header);
+    if (!size) throw new Error(`the index entry of ${name} is not a readable blob (${header})`);
+    blobs.set(name, out.subarray(eol + 1, eol + 1 + Number(size[1])).toString('utf8'));
+    offset = eol + 1 + Number(size[1]) + 1;
+  }
+  return blobs;
+}
+
 /** The index as a doc-health source: its paths, its blobs (read in batches) and the directories they imply. */
 function indexDocumentSource(committingToplevel) {
   const run = { cwd: committingToplevel, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 512 * 1024 * 1024 };
@@ -550,18 +583,7 @@ function indexDocumentSource(committingToplevel) {
   const readBlobs = (files) => {
     const wanted = files.filter((file) => indexed.has(file) && !blobs.has(file));
     if (wanted.length === 0) return;
-    const unreadable = wanted.find((file) => file.includes('\n'));
-    if (unreadable) throw new Error(`a staged path contains a newline and cannot be read from the index: ${JSON.stringify(unreadable)}`);
-    const out = execFileSync('git', ['cat-file', '--batch'], { ...run, input: wanted.map((file) => `:${file}\n`).join('') });
-    let offset = 0;
-    for (const file of wanted) {
-      const eol = out.indexOf(0x0a, offset);
-      const header = out.subarray(offset, eol).toString('utf8');
-      const size = /^[0-9a-f]+ blob (\d+)$/.exec(header);
-      if (!size) throw new Error(`the index entry of ${file} is not a readable blob (${header})`);
-      blobs.set(file, out.subarray(eol + 1, eol + 1 + Number(size[1])).toString('utf8'));
-      offset = eol + 1 + Number(size[1]) + 1;
-    }
+    for (const [file, source] of readIndexBlobs(committingToplevel, wanted)) blobs.set(file, source);
   };
   const files = listed.filter((file) => file.startsWith('docs/platform/') && file.endsWith('.md')).sort();
   readBlobs(files);

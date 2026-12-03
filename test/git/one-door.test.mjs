@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { declaredToolingSite, isReadGitCommand, sandboxNamedPaths } from '../../scripts/lib/git-spawn-match.mjs';
-import { scan, census, verifyCensus, MUTATION_CENSUS_PATH } from '../../scripts/git-one-door-scan.mjs';
+import { scan, census, verifyCensus, listFiles, MUTATION_CENSUS_PATH } from '../../scripts/git-one-door-scan.mjs';
 import { productFrame, productSite } from '../helpers/git-spawn-spy.mjs';
 
 const PROBES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'git-one-door');
@@ -105,6 +105,40 @@ test('the scan judges every file its root declares as product, whatever the dire
     // With no product declared at its root, every file of the tree is judged.
     fs.rmSync(path.join(root, 'package.json'));
     assert.ok(scan({ root }).sites.some((s) => s.path === 'test/z.test.mjs'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// The probe trees are scanned from a copy outside any repository, so the scan walks the disk, not Inspect.
+function scanCopy(probe) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-one-door-copy-'));
+  try {
+    fs.cpSync(path.join(PROBES, probe), root, { recursive: true });
+    return scan({ root });
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+test('a spawn whose program is a joined shim path is one entry named by the last segment, not one per directory', () => {
+  const { sites, classes } = scanCopy('rust-joined-shim');
+  // A closure over a directory list that also names a fallback is several programs, not one joined path:
+  // the `git` it can find is still reported.
+  assert.deepEqual(sites.map((s) => [s.line, s.binary, s.family]), [[23, 'git', 'rust']]);
+  assert.deepEqual(classes.map((c) => [c.class, c.binary, c.resolvedAt]), [['argv-runner', 'fgos', 'packages/demo/rust/src/lib.rs:18']]);
+});
+
+test('a Rust binding resolves in its own function, and an unrelated same-named let elsewhere in the file changes nothing', () => {
+  const { sites } = scanCopy('rust-scoped-binding');
+  // run_each binds `bin` by a loop the scan cannot read: unresolved, never the `let bin = "ls"` of list_files.
+  assert.deepEqual(sites.map((s) => [s.line, s.binary, s.family]), [[10, '? bin', 'unresolved-binary'], [16, 'git', 'rust']]);
+});
+
+test('the generated .agents/skills tree is not listed, while the skill sources stay', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-one-door-skills-'));
+  try {
+    for (const file of ['.agents/skills/a/run.mjs', 'core/skills/a/run.mjs', 'domains/x/skills/a/run.mjs']) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), 'export {};\n');
+    }
+    assert.deepEqual(listFiles(root), ['core/skills/a/run.mjs', 'domains/x/skills/a/run.mjs']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
