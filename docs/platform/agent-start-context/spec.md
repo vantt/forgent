@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one composer of the text every fgOS-started agent receives: its owner, tier, ports, contracts, refusals and per-start record
 Design status: Accepted
-Implementation: Not built (contracts and vectors only)
+Implementation: Built: `packages/agent-start-context/rust` (crate fgos-agent-start-context), wired in `apps/fgos/src/wiring/start_context.rs`
 Canonical: Yes
 Owner: Agent-start-context component (tier 3)
 Source: packages/agent-start-context

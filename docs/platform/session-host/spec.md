@@ -5,14 +5,14 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the single authority for "where does this agent session run, and is it still there"
 Design status: Built (terminal adapter; head rotation executor)
-Implementation: packages/session-host/rust (port), src/session-host/ (client, head start, head request), src/session-rotation/ (rotation). Contract: packages/session-host/contracts/host-port.v1.json
+Implementation: packages/session-host/rust (port), src/session-host/ (client, head start with the head rotation executor, head request), src/session-rotation/ (rotation rule steps, lineage files and handoff store). Contract: packages/session-host/contracts/host-port.v1.json
 Canonical: Yes
 Owner: Session Host component
-Source: packages/session-host/rust, src/session-host/client.mjs, src/session-rotation/rotate.mjs
+Source: packages/session-host/rust, src/session-host/client.mjs, src/session-host/head-start.mjs, src/session-rotation/rotate.mjs
 Contracts: packages/session-host/contracts/
 Provenance: First committed on branch sec/p01 (2026-11-17)
 Writer type: Human + agent coauthor
-Last reviewed: 2026-11-27
+Last reviewed: 2026-12-03
 Canonical for: the placement port (open, launch, alive, front, retire) for worker and head sessions, and the head rotation executor
 Use this when: Placing an agent session, adding a host adapter, or changing how a head session is rotated
 Do not use this for: Run state, deadlines, containment (run supervisor); which pane (Terminal Control); who a session is (Identity)
@@ -201,6 +201,8 @@ A confined head reaches every verb below through its one request socket (`head-r
 | `config patch` | supervisor (`GRANTS`: supervisor only) | Not tickets: the route child runs `fgos config patch <file> --project-only --json` through `hostBin` outside the sandbox; a relative patch-file path is read from the project root. The host stays the only authority on which file a key lives in, and `--project-only` ensures every edit targets the project config file. |
 
 The host verbs' answers are read as one document first (`--json` prints it indented) and line by line only when that fails; a refusal the host prints on stderr as `fgos: <message> [<code>]` keeps its code as the verb's `verb-failed` detail.
+
+A herdr `send-text` over an existing draft has not been captured (no throwaway head was available when the agent-protocol captures were taken in 2026-12), so that path is unmeasured.
 
 A plan is read by one reader, `planOfHead` (`src/session-host/head-plan.mjs`): a `lead-*` or `planner-*` head name is the project handle cut to the prefix limit, `-`, and a prefix of one plan directory that is not `done` or `withdrawn` (`plan-not-found`, `plan-ambiguous`; the limits live in `plan-vocabulary.v1.json`), and its `footprint` is read from `plan.md` at the trunk tip, never from the working file. The project handle is the Identity one (`handle` of `.fgos/project.json`, what `fgos identity project` reports), never the checkout folder's name.
 

@@ -28,6 +28,8 @@ different plan broke (below), so criterion 15 and the plan's `done` wait on that
 | 4 | c-3136100-1796289196459 | bc3c58d175 | red | red | `questions_head.rs:983` again; `run-test-canary.test.mjs:363`, `run-tests.test.mjs` real-run cases, driver-loop scout test |
 | 5 | c-2840-1796290723772 | bc3c58d175 | red | red | `questions_head.rs:983` again; `run-tests.test.mjs:298` real-run CPU case (1 !== 0); `test/runner/loop.test.mjs:2073,2103` startupReap cases, `git-addon-unavailable: digest mismatch` |
 | 6 | c-1509-1796292190386 | bc3c58d175 | green | red | `questions_head.rs:983` again (EventStoreLockTimeout, answer refused instead of a `lock-busy` ticket) |
+| 7 | c-2926-1796294952094 | c09e79a124 | green | red | `run-supervisor/tests/head_request.rs:2940` `a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched` (this plan's phase 2; fixed in run 8) |
+| 8 | c-6331-1796296760017 | 9da38e2797 | red | green | `test/scripts/mailbox-live-confined.test.mjs:333` orphan sweep `processesGone` (outside this plan) |
 
 Run 5 started at 16:38 on the supervisor's "load is low" mail (1-min load 6.5), but the tier-3 p04c land began at
 16:39 and the 5-min load rose to about 60 during the run. None of its failing tests is touched by this plan (last
@@ -41,6 +43,24 @@ Run 6 started at 17:03 on the supervisor's second quiet-slot mail (1-min load 4.
 green, and the 1-min load reached 95 by the end of the cargo leg. Only `questions_head.rs:983` failed, the fourth
 run in a row on that test; it is the main candidate for p-lkankv25yz. Following the supervisor's rule, phase 14 stays
 parked and no retry follows.
+
+Run 7 followed the tier-3 fix 26e2dee9ed (p14 re-integrated onto main by a sync-only unit, merge c09e79a124).
+`questions_head.rs:983` passed. The one Rust failure was this plan's own: the forwarded-raise fixture in
+`packages/run-supervisor/rust/tests/head_request.rs` set the child's `HOME` to the same directory it served as the
+project root, and phase 2's invocation root door rightly refuses the home directory's `.fgos` as a project store.
+The test skips by name when confined (8528595e49), so only an unconfined run (the release check, CI) sees it; main
+has been red there since c59a6b53dd. Phase 14 was widened by that file for criterion 2 (6a30f5318d); the fix gives
+the child a separate `home` directory and changes no assertion (9da38e2797, reviewed by the lead: five lines, fixture
+only). Run 8 proved it: cargo green. npm went red on one test outside this plan, `mailbox-live-confined.test.mjs:333`
+(the orphan sweep's processes not gone within its wait; 15-minute load about 25). The JS content of run 8 equals run
+7's, where npm was green; no blind rerun follows (supervisor event c46632a4de09b79a, phase 14 parked, lifts: supervisor).
+
+The same fix, byte-identical, sits on branch `tier-2-git-terminal-rotation-one-door/p14b` for landing on its own,
+because main needs it now. Its land (c-8841-1796298550499) was refused by main's own state:
+`check-decision-citation-drift` finds `plans/backlog/p-bjxsvxtrhk-...md:21` citing ADR0055 with no gloss, a row
+another plan's lead wrote; that refuses every branch land until fixed (supervisor event 0f6b5c26ba6905cd). The release
+check checkout `forgent-worktrees/release-check-chk-c-6331-1796296760017` was kept (removal exit 1) and handed to the
+supervisor in the same event.
 
 Each failing Rust test passed alone 3/3 in this session (questions_head 13/13, fgctl gate 3/3, cli_tests before the
 throttle). None of them is in this plan's footprint. bc3c58d175 differs from main only by the 31 backlog rows.

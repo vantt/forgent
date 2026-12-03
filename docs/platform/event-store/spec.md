@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the single authority for how an fgOS event becomes durable, how it is sealed into git objects on per-machine refs, how it is shared across machines, and how it is read back
 Design status: Signed by the owner on 2026-10-17 (D-ADR0055). It is the contract for starting implementation under the gates of section 23; it does not claim the design is proven.
-Implementation: Store layer proven by the store part of the section 23.2 gate on 2026-10-20 (plans/reports/verification-261020-2012-event-store-store-proof-gate.md). Work and porting are registered consumers on the Work cutover branch (`work/es-cutover`): the readers, triggers, Land policy, verbs and doctor rows are implemented, parity is exact on copies of all three workspace repositories and the retired families are gone from the tree (plans/reports/verification-261023-1630-work-cutover-parity-and-docs.md). Still open before acceptance: the candidate-release runs of section 23.2 items 1-4, 5 (real forge), 6-8 and 10-11, and the repository's own `fgos events migrate` (the report's matrix lists each)
+Implementation: Store layer proven by the store part of the section 23.2 gate on 2026-10-20 (plans/reports/verification-261020-2012-event-store-store-proof-gate.md). Work and porting are registered consumers on main (packages/event-store/contracts/consumers.v1.json): the readers, triggers, Land policy, verbs and doctor rows are implemented, and parity is exact on copies of all three workspace repositories (plans/reports/verification-261023-1630-work-cutover-parity-and-docs.md). The section 23.2 status table records the evidence each gate item has; items 5-10 and 13 are still open, each with its backlog row (6 and 7 cannot run as written: the legacy importer, `migrate` and the rollback export were removed in b6927cce91)
 Canonical: Yes (D-ADR0055, 2026-10-17)
 
 Owner: Event Store component
@@ -16,7 +16,7 @@ Writer type: Human + agent coauthor
 Canonical for: How an fgOS event becomes durable, is sealed into git objects on per-machine refs, is shared across machines and is read back
 Use this when: Changing or reviewing the event store, its seals, refs or readers, or a consumer such as Work or porting that registers with it
 Do not use this for: Proof that the candidate-release gates of section 23.2 passed; the Implementation field lists what is still open
-Last reviewed: 2026-10-23
+Last reviewed: 2026-12-03
 Supersedes: L3 clauses 1 and 4 in docs/platform/platform-foundations.md#l3-luật-store-truth-ở-jsonl-db-là-view (D-ID ae461c8b, superseded by D-ADR0055); D-ADR0003 data layout
 Related:
 - docs/platform/platform-foundations.md (L3, L7, L10)
@@ -737,6 +737,24 @@ Both tasks ran on 2026-10-17 in run `wf-run-1792224866445-9a03a834`. Their findi
 11. **V-DOOR-01:** `rg` finds no git invocation for `refs/fgos/*` outside the publication driver and no `git commit` of event files anywhere. The architecture scanner follows ref arguments through assignments, aliases and forwarding calls; generic `update-ref`/`push`/`fetch` sites must prove their refs cannot name `refs/fgos/*`, or fail. Git-basename binaries, shells and launchers are sinks; unresolved Git argv fails closed. A glob operand is accepted only with a proven non-event source namespace. The named exemption class **E3 legacy baseline on fixture repos** applies only where the census proves each repository path belongs to a fresh temporary fixture created by that benchmark, and enumerates each exempt site. The general one-door gate for branch refs belongs to Git phase 07 (V-GATE), after cutover; it is not a prerequisite of V-DOOR-01.
 12. **Topologies:** plain repository, linked worktree on another filesystem, `--separate-git-dir`, bare with worktree, submodule; non-git refusal; git version floor.
 13. **Setup and doctor** vectors for every check and fix; full `npm test` and cargo tests green.
+
+**Status on main (2026-12-03).** Each item's owning evidence, and what is still open:
+
+| # | Evidence on main | Open |
+|---|---|---|
+| 1 | `packages/event-store/rust/tests/kill_append.rs`, `seal_publication.rs`, `append_recovery.rs`; store gate report (2026-10-20) | no |
+| 2 | `packages/event-store/rust/tests/reader_seal_stress.rs` (`#[ignore]`d, run explicitly in the store gate), `framing_prefixes.rs`, `walk_certified.rs` | no |
+| 3 | `test/event-store/v-auth-01.test.mjs` | no |
+| 4 | `packages/event-store/rust/tests/order_kahn.rs`, `cursor_incremental.rs`; `test/event-store/work-gate.test.mjs`, `test/event-store/work-conflicts.test.mjs` | no |
+| 5 | `packages/event-store/rust/tests/three_clones.rs`, `shared_machine_id.rs`, `offline_sync.rs`; local bare remote only | open: p-ban7xykmtf, the owner's real forge probe (`scripts/event-store/forge-probe.sh`) has not been run |
+| 6 | none | open: p-bjxsvxtrhk, the legacy importer and its parity check were removed in b6927cce91, so this item cannot run as written |
+| 7 | none | open: p-bjxsvxtrhk, the rollback export was removed in b6927cce91, so this item cannot run as written |
+| 8 | `scripts/event-store/v-spawn-bench.mjs` host run 2026-10-20 (p95 43.5 ms at 20 sessions, 0 spawns), `test/event-store/no-spawn-in-gate.test.mjs` for part (a) | open: p-4cwsrjwf5f, part (b), CLI end to end at 1/10/20 sessions |
+| 9 | `test/distribution/native-addon.test.mjs`, `packages/distribution/rust/tests/native_addon.rs`; activation refuses a linux-x64 payload without `components.nativeAddon` | open: p-ychq22hffn, no windows-x64 addon build result exists |
+| 10 | `plans/reports/verification-261021-1202-git-e1-and-event-store-power-loss.md`: PASS 20/20 on ext4 (`scripts/event-store/power-loss.sh`); doctor prints the filesystem guarantee level (`apps/fgos/src/wiring/doctor/event_store.rs`) | open: p-ychq22hffn, APFS, NTFS and WSL2 stay unmeasured |
+| 11 | `test/event-store/door.test.mjs`, `door-fixtures.test.mjs`, `no-spawn-in-gate.test.mjs` | no |
+| 12 | `test/event-store/topologies.test.mjs`; `--separate-git-dir` and absorbed submodules refused by decision (decision 2026-10-20) | no |
+| 13 | doctor rows and their registrations: `apps/fgos/src/wiring/doctor/event_store.rs`, `packages/distribution/contracts/doctor-registry.v1.json`, `test/setup/registrations.test.mjs` | open until the tier-3 plan's phase 11 gate runs full `npm test` and `cargo test --workspace` on the merged tree (criterion 12) |
 
 ## 24. Evidence and its limits
 
