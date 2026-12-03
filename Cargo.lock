@@ -714,6 +714,7 @@ name = "fgos-event-store"
 version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
+ "fgos-config",
  "fgos-distribution",
  "fgos-durable-file",
  "fgos-git",
@@ -879,7 +880,6 @@ dependencies = [
  "fgos-process",
  "fgos-run-result",
  "fgos-run-supervisor",
- "fgos-secrets",
  "fgos-session-host",
  "fgos-write-scope",
  "fgos-yaml-doc",

@@ -14,10 +14,11 @@ use fgos_secrets::RedactionSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs::{self, OpenOptions},
     io::ErrorKind,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[derive(Debug, Clone)]
@@ -198,7 +199,7 @@ fn mask_value(value: &Value, set: &RedactionSet) -> Value {
     }
 }
 /// Append with the secrets of `redaction` masked out of every payload before it is validated, hashed and stored.
-/// The door a writer of a store uses; the set is built once per opened store (`fgos_secrets::project_redaction`).
+/// For a caller that holds an explicit set; [`append`] builds the project's own.
 pub fn append_masked(
     layout: &Layout,
     registry: &Registry,
@@ -216,14 +217,36 @@ pub(crate) fn append_unmasked(
 ) -> Result<AppendResult, Error> {
     append_core(layout, registry, request, None, &OsFileSystem)
 }
-/// Append with no masking, for the callers whose payloads carry no secret-bearing text; a writer of caller text
-/// uses [`append_masked`].
+/// Append with the declared secrets of the store's project masked out of every payload. Masking never depends on
+/// the caller: the set comes from the project config (`fgos_config::secrets_seam`), built once per project root and
+/// kept for the process. The project root is the parent of a `.git` common directory; a store outside a main
+/// checkout (a bare repository, a store in a plain directory) has no project config to read and masks nothing.
 pub fn append(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
 ) -> Result<AppendResult, Error> {
-    append_core(layout, registry, request, None, &OsFileSystem)
+    let set = store_redaction(layout);
+    append_core(layout, registry, request, Some(&set), &OsFileSystem)
+}
+/// The redaction set of the project that owns `layout`, built on first use and shared after.
+fn store_redaction(layout: &Layout) -> Arc<RedactionSet> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Arc<RedactionSet>>>> = OnceLock::new();
+    let common = &layout.common_dir;
+    let Some(root) = common
+        .parent()
+        .filter(|_| common.file_name() == Some(".git".as_ref()))
+    else {
+        return Arc::new(RedactionSet::new());
+    };
+    let mut cache = CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    cache
+        .entry(root.to_path_buf())
+        .or_insert_with(|| Arc::new(fgos_config::secrets_seam::project_redaction(root)))
+        .clone()
 }
 /// [`append_masked`] over a given file system, which lets a harness inject file-system faults.
 pub fn append_masked_with_fs(

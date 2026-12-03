@@ -69,3 +69,15 @@ Status: DONE_WITH_CONCERNS
 - `facade.test.mjs` writes the global config through `writeGlobalConfig` of `test/helpers/config-fixture.mjs`.
 - Event Store: `append_with_fs` is replaced by `append_masked_with_fs` (takes a redaction set); the in-scope tests append through `append_masked` with an empty set. `append` stays public: production callers outside this scope (supervision queue, `apps/fgos` wiring) still use it, so it cannot become crate-private here.
 - Open: `packages/config/rust/tests/golden_no_echo.rs` (`config_has_no_resolver_for_secret_references`) asserts `fgos-config`'s manifest never names `fgos-secrets`; it now fails by design of the move and is outside the write scope.
+
+## Round: masking inside the Event Store public append
+
+- `append::append` masks by itself: set from `fgos_config::secrets_seam::project_redaction`, built once per project root, cached for the process; unreadable config gives an empty set, never a failed append. `append_masked*` stay public for set injection; `append_unmasked` stays crate-private for promote.
+- `fgos-event-store` now depends on `fgos-config` (no cycle). The addon calls `append::append`; its redaction field and `fgos-secrets` dependency are removed.
+- Root: parent of `layout.common_dir` when it is named `.git`. Any other layout (bare repo, plain dir) gets an EMPTY set: no project config sits beside it. A linked worktree resolves to the main checkout.
+- Proof: `a_plain_append_masks_a_secret_the_project_config_declares_without_the_caller_asking` in `append_recovery.rs` (declaration in a private global config because `consumers` is global-only; value never printed).
+- Caveat: process-lifetime cache, so a config edited after the first append is not seen until restart.
+- Spec updated: `docs/platform/secrets/spec.md` seam paragraph.
+- Verified: fmt clean; cargo tests pass except expected `golden_no_echo` (not edited); `cargo check -p fgos` and `-p fgos-node-addon`; `facade.test.mjs` 14/14. `test/architecture.test.mjs` cannot run here (no host binary), so the event-store to config edge is unverified there.
+
+Status: DONE_WITH_CONCERNS

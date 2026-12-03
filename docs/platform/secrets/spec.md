@@ -127,8 +127,12 @@ The seam where Config feeds Secrets lives in the Config crate (`fgos_config::sec
 Secrets crate never imports Config. `Registry::from_config_map` (Secrets) turns the `secrets.declarations` map into
 declarations (an entry it cannot read is left out and named), and `secrets_seam::project_redaction` builds the
 `Registry` and `Resolver` of the project (environment, then the project file, then the global file, whose directory is
-`machine::global_dir`) into the `RedactionSet` that stored event payloads and friction detail are masked with. A
-reader that holds only a project root (the Event Store addon, friction recording) calls that function. A declaration with no value, or a config that cannot be read, masks nothing and never fails the write.
+`machine::global_dir`) into the `RedactionSet` that stored event payloads and friction detail are masked with. The
+Event Store's public `append` calls that function itself, so every writer (the Node addon and the host-side
+writers alike) is masked without asking: the set is built once per project root and kept for the process, so a
+config edited after the first append is not seen until the process restarts. The root is the parent of a `.git`
+common directory; a store with no such parent (a bare repository, a store in a plain directory) masks nothing.
+Friction recording, which holds only a project root, calls the function directly. A declaration with no value, or a config that cannot be read, masks nothing and never fails the write.
 
 ## 5. Core model
 

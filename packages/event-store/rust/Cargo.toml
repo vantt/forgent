@@ -14,6 +14,8 @@ fgos-git = { path = "../../git/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-secrets = { path = "../../secrets/rust" }
+# The seam that turns a project's declared secrets into the set `append` masks with; config never depends on the store.
+fgos-config = { path = "../../config/rust" }
 # Library only: the host provider would drag the host runtime into the event log.
 fgos-identity = { path = "../../identity/rust", default-features = false }
 

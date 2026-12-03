@@ -58,8 +58,6 @@ pub struct EventStore {
     layout: Layout,
     registry: Registry,
     machine: String,
-    /// The project's declared secrets, resolved once when the store is opened and masked out of every payload.
-    redaction: fgos_secrets::RedactionSet,
     resolved: (Arc<GitDriver>, Arc<RepoHandle>),
     /// Legacy-fence admission: asked by the first write or the pre-gate
     /// `admit_writes`, never by a read, and kept once the store is admitted.
@@ -107,7 +105,7 @@ impl EventStore {
             })
             .collect();
         let cursor = serde_json::from_value(cursor).map_err(error)?;
-        let result = append::append_masked(
+        let result = append::append(
             &self.layout,
             &self.registry,
             append::AppendRequest {
@@ -118,7 +116,6 @@ impl EventStore {
                 machine: &self.machine,
                 held_ranks: &held_ranks,
             },
-            &self.redaction,
         )
         .map_err(error)?;
         Ok(
@@ -219,16 +216,7 @@ pub fn open_store(
     }
     let mut registry = Registry::default();
     registry.load_files(&registry_files).map_err(error)?;
-    // The project root is the main checkout: the parent of the common git directory. A bare repository has none,
-    // and a store with no project to read declarations from masks nothing.
-    let common = plain_path(resolved_root.repo.common_dir());
-    let redaction = common
-        .parent()
-        .filter(|_| common.file_name() == Some(".git".as_ref()))
-        .map(fgos_config::secrets_seam::project_redaction)
-        .unwrap_or_default();
     Ok(EventStore {
-        redaction,
         admitted: OnceLock::new(),
         read_memo: fgos_event_store::read::ReadMemo::new(),
         publication_remote: publication_remote.unwrap_or_else(|| "origin".into()),

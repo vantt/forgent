@@ -18,7 +18,6 @@ libc.workspace = true
 fgos-git = { path = "../rust" }
 fgos-event-store = { path = "../../event-store/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
-fgos-secrets = { path = "../../secrets/rust" }
 fgos-process = { path = "../../process/rust" }
 fgos-identity = { path = "../../identity/rust", default-features = false, features = ["directory"] }
 fgos-durable-file = { path = "../../durable-file/rust" }

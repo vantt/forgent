@@ -764,3 +764,51 @@ fn a_store_written_before_masking_replays_unchanged_and_new_appends_leave_it_alo
         .unwrap()
         .contains(FAKE));
 }
+#[test]
+fn a_plain_append_masks_a_secret_the_project_config_declares_without_the_caller_asking() {
+    use fgos_event_store::append::{append, EventInput};
+    const FAKE: &str = "fake-credential-for-plain-append-0001";
+    let r = Repo::new();
+    // The declaration sits in the global config of a private home; the value reaches the process through the
+    // environment, the highest-priority origin.
+    let home = r.root.join("home");
+    fs::create_dir_all(home.join(".fgos")).unwrap();
+    let config = home.join(".fgos/config.yaml");
+    fs::write(
+        &config,
+        "secrets:\n  declarations:\n    PLAIN_APPEND_PROBE_TOKEN:\n      source: file\n      consumers: [probe]\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    std::env::set_var("HOME", &home);
+    std::env::set_var("PLAIN_APPEND_PROBE_TOKEN", FAKE);
+    let events = [EventInput {
+        event_type: "work.add".into(),
+        schema_version: 1,
+        payload: json!({"title": format!("auth {FAKE} failed")}),
+        ts: "2026-10-18T05:00:00.000Z".into(),
+    }];
+    let a = append(
+        &r.layout,
+        &r.registry,
+        AppendRequest {
+            stream: &r.stream,
+            events: &events,
+            cursor: &Positions::new(),
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+    )
+    .unwrap();
+    let stored = read_own(&r.layout, &a.ack.origin, &r.stream).unwrap();
+    assert!(
+        !serde_json::to_string(&stored.events)
+            .unwrap()
+            .contains(FAKE),
+        "a plain append stored a declared secret"
+    );
+}
