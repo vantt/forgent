@@ -558,7 +558,7 @@ const REFUSALS = [
   ['a land path that climbs out of the grant', 'land', { paths: ['plans/p/../../x'], message: 'm' }, 'path-outside-grant'],
   ['a run write outside the footprint', 'run', { prompt: 'x', writes: ['src/other/b.mjs'] }, 'write-outside-footprint'],
   ['a run write glob wider than the footprint glob', 'run', { prompt: 'x', writes: ['src/a/**/*.mjs', 'src/**'] }, 'write-outside-footprint'],
-  ['a literal run write whose subtree the footprint glob does not cover', 'run', { prompt: 'x', writes: ['src/a/b'] }, 'write-outside-footprint', { planOf: async () => ({ dir: 'p', footprint: ['src/a/*'] }) }],
+  ['a run write naming a directory whose subtree the footprint glob does not cover', 'run', { prompt: 'x', writes: ['src/a/b/'] }, 'write-outside-footprint', { planOf: async () => ({ dir: 'p', footprint: ['src/a/*'] }) }],
   ['a run with a unit file', 'run', { unit: 'plans/p/u.json' }, 'bad-args'],
   ['a land of both a branch and paths', 'land', { branch: 'b', paths: ['plans/p/a'], message: 'm' }, 'bad-args'],
   ['a land with an unknown key', 'land', { paths: ['plans/p/a'], message: 'm', extra: 1 }, 'bad-args'],
@@ -582,6 +582,13 @@ for (const [what, verb, args, code, extra] of REFUSALS) {
 test('a run write inside a footprint directory or its glob is accepted', async (t) => {
   const { ask } = headCase(t);
   assert.equal((await ask('run', { prompt: 'x', writes: ['src/a/deep/f.mjs', 'src/a/*.mjs', 'docs/x.md'] })).exit, 0);
+});
+
+test('a literal run write a footprint glob covers as a path is accepted, and one outside it is refused', async (t) => {
+  const { ask } = headCase(t);
+  const glob = { planOf: async () => ({ dir: 'p', footprint: ['docs/*.md'] }) };
+  assert.equal((await ask('run', { prompt: 'x', writes: ['docs/x.md'] }, 't1', glob)).exit, 0);
+  assert.equal((await ask('run', { prompt: 'x', writes: ['docs/x.txt'] }, 't2', glob)).line.code, 'write-outside-footprint');
 });
 
 test('a lead paths land whose plan has no footprint is refused write-outside-footprint and never omits the bound', async (t) => {

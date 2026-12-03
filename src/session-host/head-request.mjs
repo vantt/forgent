@@ -150,10 +150,10 @@ const hasGlob = (segment) => segment.includes('*');
  * plain prefix followed by one trailing `**`, or when `f` is the same entry; a glob that only looks alike (`src/*` against
  * `src/**`) never covers it.
  */
-function entryWithin(e, f) {
+function entryWithin(e, f, isDirectory = false) {
   const es = canonicalizeWriteEntry(e).split('/');
   const fs_ = canonicalizeWriteEntry(f).split('/');
-  if (!es.some(hasGlob)) return matchesWriteScope(es.join('/'), [f]) && matchesWriteScope(`${es.join('/')}/x`, [f]);
+  if (!es.some(hasGlob)) return matchesWriteScope(es.join('/'), [f]) && (!isDirectory || matchesWriteScope(`${es.join('/')}/x`, [f]));
   if (es.join('/') === fs_.join('/')) return true;
   const firstGlob = fs_.findIndex(hasGlob);
   const prefix = firstGlob === -1 ? fs_ : fs_.slice(0, firstGlob);
@@ -162,9 +162,13 @@ function entryWithin(e, f) {
 }
 
 /** Whether the footprint covers a requested write entry (a path, a directory or a glob). */
-const covered = (p, footprint) => {
+const namesDirectory = (p, projectRoot) => {
+  if (p.endsWith('/')) return true;
+  try { return fs.statSync(path.join(projectRoot, p)).isDirectory(); } catch { return false; }
+};
+const covered = (p, footprint, projectRoot) => {
   if (!plainEntry(p)) return false;
-  try { return footprint.some((f) => entryWithin(p, f)); } catch (err) {
+  try { const isDirectory = !p.includes('*') && namesDirectory(p, projectRoot); return footprint.some((f) => entryWithin(p, f, isDirectory)); } catch (err) {
     // A missing addon is an install fault, not a refused entry: let it name itself.
     if (String(err?.code ?? '').startsWith('git-addon-')) throw err;
     return false;
@@ -483,7 +487,7 @@ async function runVerb({ args, envelope, projectRoot, id, ports }) {
   if (args.writes?.length) {
     const plan = await planOfCaller(envelope, projectRoot, ports);
     for (const p of args.writes) {
-      if (!covered(p, plan.footprint)) throw Object.assign(new Error(`${JSON.stringify(p)} is outside the footprint of plan ${plan.dir}`), { code: 'write-outside-footprint' });
+      if (!covered(p, plan.footprint, rootOf(projectRoot))) throw Object.assign(new Error(`${JSON.stringify(p)} is outside the footprint of plan ${plan.dir}`), { code: 'write-outside-footprint' });
     }
     argv.push('--writes', args.writes.join(','));
   }

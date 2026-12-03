@@ -201,7 +201,7 @@ test('the unlock probe call is wrapped so it ends on its own, and runs unwrapped
     const wrapped = fakeSpawn({ output: 'OK' });
     const result = await createCredentialProbe({ spawnFn: wrapped.spawnFn, timeoutMs: 90_500, env: { PATH: dir } })({ account: { credentialSource: piSource } });
     assert.equal(result.ok, true);
-    assert.equal(wrapped.seen[0].command, bin);
+    assert.equal(wrapped.seen[0].command, 'timeout');
     assert.deepEqual(wrapped.seen[0].args.slice(0, 3), ['--kill-after=5', '91', 'pi']);
     assert.equal(wrapped.seen[0].env.PI_CODING_AGENT_DIR, '/home/someone/.pi/accounts/x');
 

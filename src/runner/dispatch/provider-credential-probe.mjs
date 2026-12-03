@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { nativeDoor } from '../../native/door.mjs';
+import { findExecutableOnPath } from '../paths.mjs';
 import { accountCredentialSources, credentialSourceForCli, describeProviderSignal, expandCredentialHome } from './provider-capacity.mjs';
 
 const PROMPT = 'Reply with the single word OK.';
@@ -31,10 +32,7 @@ export const DEFAULT_CREDENTIAL_PROBE_TIMEOUT_MS = 90 * 1000;
  */
 export function withKillTimeout(plan, timeoutMs, env = process.env) {
   if (!plan) return plan;
-  const dirs = String(env?.PATH ?? process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
-  const timeoutBin = dirs.map((dir) => path.join(dir, 'timeout')).find((candidate) => {
-    try { fs.accessSync(candidate, fs.constants.X_OK); return fs.statSync(candidate).isFile(); } catch { return false; }
-  });
+  const timeoutBin = findExecutableOnPath(['timeout'], String(env?.PATH ?? process.env.PATH ?? ''));
   if (!timeoutBin) return plan;
   return { ...plan, command: timeoutBin, args: ['--kill-after=5', String(Math.max(1, Math.ceil(timeoutMs / 1000))), plan.command, ...plan.args], cli: plan.cli ?? plan.command };
 }
