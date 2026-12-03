@@ -2,11 +2,18 @@
 import fs from 'node:fs';
 import { resolveStateRoot } from '../holder-lock/index.mjs';
 import { resolveWriterIdentity } from '../util/session-identity.mjs';
-import { hotLockDepth } from '../holder-lock/hot-guard.mjs';
+import { hotLockDepth, HotLockError } from '../holder-lock/hot-guard.mjs';
+import { nativeDoor } from '../native/door.mjs';
 import { loadNativeAddon } from './native.mjs';
 import { RunnerConfigError } from '../native/execution-door.mjs';
+/** The one Git-port refusal under a hot lock: the holder-lock crate decides the code and the message; `what` names the port. */
+export function refuseUnderHotLock(what) {
+  if (!hotLockDepth()) return;
+  const { code, message } = nativeDoor().holderLock.hotExecRefusal(what);
+  throw new HotLockError(code, message);
+}
 function outsideGate() {
-  if (hotLockDepth() > 0) throw Object.assign(new Error('exec-under-hot-lock: Git Inspect'), { code: 'exec-under-hot-lock' });
+  refuseUnderHotLock('Git Inspect');
 }
 /** `options.detached` marks a background seal or publish child: it never creates a state root that is gone, and fails with code `state-root-gone`. */
 export function createGitInspect(options, loaderOptions) {

@@ -7,6 +7,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitInspect } from '../../src/git/index.mjs';
+import { createGitRefs } from '../../src/git/refs.mjs';
+import { nativeDoor } from '../../src/native/door.mjs';
 import { gitPortOptions } from '../../src/git/inspect.mjs';
 import { withStateTx } from '../../src/state/hot-lock.mjs';
 const built = ensureGitAddon();
@@ -129,5 +131,15 @@ test('mutation port options reuse an inspect port the caller already holds', () 
     assert.equal(resolutions, 1);
     assert.equal(options.trustedMain, repoPath);
     assert.equal(typeof options.writer, 'string');
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});
+
+// The hot-lock refusal text belongs to the holder-lock crate; a Git port other than Inspect must surface exactly that code and message.
+test('a Git refs port refused under a hot lock carries the holder-lock door code and message', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-hot-refusal-'));
+  try {
+    const hot = path.join(temp, '.fgos'); fs.mkdirSync(hot);
+    const expected = nativeDoor().holderLock.hotExecRefusal('Git refs');
+    withStateTx(hot, () => assert.throws(() => createGitRefs({ stateRoot: temp, repoPath: temp, trustedMain: temp }, loader), { code: expected.code, message: expected.message }));
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
