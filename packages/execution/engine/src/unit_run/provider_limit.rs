@@ -84,6 +84,9 @@ pub struct LimitAsk<'a> {
     pub attempts: &'a [Value],
     pub attempt_no: usize,
     pub brief_not_delivered: bool,
+    /// The worker never started (its launch failed): another account of the same candidate fails the same way,
+    /// so the walk goes straight to the next candidate.
+    pub not_started: bool,
     /// What rotation in the binding's pool has to work with (`inspect_account_rotation`).
     pub rotation: Option<&'a Rotation>,
     /// What the writing seat changed since its launch: `{ paths, headMoved }` or `{ error }`.
@@ -168,6 +171,8 @@ pub fn answer_provider_limit(ask: &LimitAsk<'_>) -> Value {
         .map_or_else(|| json!({}), |p| json!({ "accountPinned": p }));
     let ending = if ask.brief_not_delivered {
         "its brief was lost"
+    } else if ask.not_started {
+        "its launch failed"
     } else {
         "its provider limit"
     };
@@ -237,7 +242,7 @@ pub fn answer_provider_limit(ask: &LimitAsk<'_>) -> Value {
         .and_then(Value::as_str)
         == Some("credential");
     let mut walk = Map::new();
-    if may_rotate_account(ask.rotation, rotations_spent) {
+    if !ask.not_started && may_rotate_account(ask.rotation, rotations_spent) {
         walk.insert(
             "rotation".into(),
             json!({

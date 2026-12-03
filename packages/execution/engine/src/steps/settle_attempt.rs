@@ -161,6 +161,15 @@ pub fn provider_stop_of(receipt: &Value, claimed: bool) -> Option<ProviderStop> 
     if claimed {
         return None;
     }
+    // The supervisor ended the agent for the size of its output: a stop that names its limit, which no other
+    // account or candidate would change (so it is a wait, not a provider limit).
+    if receipt.get("outcome").and_then(Value::as_str) == Some("output-limit") {
+        return Some(ProviderStop {
+            adapter_outcome: "blocked",
+            cause: Some("output-limit"),
+            signal: None,
+        });
+    }
     let reason = receipt
         .get("reason")
         .and_then(Value::as_str)

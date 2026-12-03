@@ -55,7 +55,7 @@ use super::sync::{
     sync_summary,
 };
 use super::verify::{answer_of_verify, Verdict};
-use crate::accounts::rotation::{credential_fault_pools, kept_binding_of};
+use crate::accounts::rotation::{credential_fault_pools, failed_accounts_of, kept_binding_of};
 use crate::planning::bind_facade::{ask_for, AskOptions, SeatRequest};
 
 /// The error class of a cancelled run: never settled, the resume carries on.
@@ -362,7 +362,7 @@ fn run_started<'h, H: UnitRunHost + Sync>(
         Err(error) => {
             // A cancelled run is not a failed one. A settlement that cannot be recorded is told beside the error.
             if !ctx.settled && error.error_class != RUN_CANCELLED {
-                let failed = json!({ "outcome": "execution-failure", "infrastructure": true, "infrastructureReason": "run-error", "refused": [] });
+                let failed = json!({ "outcome": "execution-failure", "infrastructure": true, "infrastructureReason": "run-error", "infrastructureDetail": error.message, "refused": [] });
                 if let Err(settle_error) = ctx.settle_unit_run(&mut inner, &failed, None) {
                     eprintln!(
                         "fgos: could not record the failed settlement of unit run \"{}\": {}",
@@ -811,6 +811,9 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             "refused",
         ] {
             settlement.insert(key.into(), facts.get(key).cloned().unwrap_or(Value::Null));
+        }
+        if let Some(detail) = facts.get("infrastructureDetail").filter(|d| truthy(d)) {
+            settlement.insert("infrastructureDetail".into(), detail.clone());
         }
         if let Some(v) = verify.filter(|v| !v.is_null()) {
             settlement.insert("verify".into(), v.clone());
@@ -1526,7 +1529,11 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         let brief_not_delivered = outcome != "provider-limit"
             && outcome != "pass"
             && attempts.get(n).and_then(|a| a.get("briefNotDelivered")) == Some(&json!(true));
-        if outcome != "provider-limit" && !brief_not_delivered {
+        let not_started = outcome != "provider-limit"
+            && outcome != "pass"
+            && !brief_not_delivered
+            && attempts.get(n).and_then(|a| a.get("notStarted")) == Some(&json!(true));
+        if outcome != "provider-limit" && !brief_not_delivered && !not_started {
             return Ok(Next::Done(result));
         }
         let lease_conflict = is_lease_conflict(result.get("runResult"));
@@ -1536,7 +1543,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             let changed =
                 self.writes_since_launch(attempts.get(n).and_then(|a| a.get("writeBaseline")));
             let rotation = match text(bound.get("pool")).filter(|p| !p.is_empty()) {
-                Some(pool) if !brief_not_delivered => self
+                Some(pool) if !brief_not_delivered && !not_started => self
                     .host
                     .account_rotation(&self.with_accounts(&self.snapshot_runner())?, pool),
                 _ => None,
@@ -1549,6 +1556,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             attempts: &attempts,
             attempt_no: n,
             brief_not_delivered,
+            not_started,
             rotation: rotation.as_ref(),
             changed: changed.as_ref(),
         });
@@ -1587,7 +1595,14 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 self.fault_pools.push(pool.to_string());
             }
         }
-        let next = self.bind_in_queue(role, n + 1, &walk["step"])?;
+        // The step carries the failed accounts the replay of the next attempt rebuilds from the record
+        // (`walk_state_of`), so the binding it names is the one the legality gate recomputes.
+        let mut step = object(&walk["step"]);
+        step.insert(
+            "failedAccounts".into(),
+            json!(failed_accounts_of(&self.attempts(&role.key))),
+        );
+        let next = self.bind_in_queue(role, n + 1, &Value::Object(step))?;
         if let Some(refused) = next.get("refused").filter(|r| truthy(r)) {
             let mut exhausted = Map::new();
             exhausted.insert("from".into(), launched_from(bound));
@@ -1947,9 +1962,15 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             .and_then(Value::as_str)
             == Some("credential");
         let lease_conflict = is_lease_conflict(Some(&run_result));
+        let not_started = outcome != "pass" && launch_failed(&run_result, receipt_file.as_ref());
         {
             let attempt = self.attempt_mut(&role.key, n);
             attempt["outcome"] = json!(outcome);
+            if not_started {
+                attempt["notStarted"] = json!(true);
+            } else if let Some(o) = attempt.as_object_mut() {
+                o.shift_remove("notStarted");
+            }
             attempt["runId"] = run_result
                 .get("runId")
                 .filter(|v| !v.is_null())
@@ -2616,6 +2637,16 @@ fn round_of(result: &Value) -> u64 {
 fn uuid() -> Res<String> {
     fgos_identity::text::uuid_v4()
         .map_err(|e| RunUnitError::other("random-unavailable", e.to_string()))
+}
+
+/// Whether an attempt's worker never started: its launch failed (a model refused, a binary missing) and the
+/// supervisor left no receipt, which is a different signal from a worker stopped after it began.
+fn launch_failed(run_result: &Value, receipt: Option<&Value>) -> bool {
+    if receipt.is_some() {
+        return false;
+    }
+    text(run_result.pointer("/classification/failure/code")) == Some("provider-spawn-error")
+        || text(run_result.pointer("/classification/outcome/reason")) == Some("infra-exec-failed")
 }
 
 /// Why a unit that ended on infrastructure did: the first reason that applies, from the run's own facts.
