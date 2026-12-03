@@ -1,7 +1,7 @@
 ---
 id: p-fzuhplcgan
 title: Split the config facade and the config crate root so config ranks without exceptions
-status: done
+status: proposed
 priority: P3
 area: config
 created: 2026-12-02
