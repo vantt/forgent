@@ -3205,8 +3205,27 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
     assert_eq!(records(&store, "event-store-start-trigger"), 0);
     let dispatched = run(&store, &[("FGOS_DISPATCH_DEPTH", "1")], &["lock-status"]);
     assert_eq!(dispatched.status.code(), Some(0));
-    assert_eq!(records(&store, "event-store-end-trigger"), 2 * on_linux);
+    // The dispatched run reaches the end trigger too, but the fault throttle drops the identical second
+    // record and counts it in the sidecar beside the log (the sidecar has no public reader).
+    assert_eq!(records(&store, "event-store-end-trigger"), on_linux);
     assert_eq!(records(&store, "event-store-start-trigger"), on_linux);
+    let sidecar: serde_json::Value = serde_json::from_slice(
+        &fs::read(store.join(".fgos/logs/invocation-faults.jsonl.throttle")).unwrap_or_default(),
+    )
+    .unwrap_or_default();
+    let dropped = sidecar
+        .as_object()
+        .map(|entries| {
+            entries
+                .values()
+                .filter_map(|entry| entry["suppressed"].as_u64())
+                .sum::<u64>()
+        })
+        .unwrap_or(0);
+    assert_eq!(
+        dropped, on_linux as u64,
+        "the throttle counts the dropped end-trigger record: {sidecar}"
+    );
 
     assert!(!node_log.exists(), "a Node process was started");
     let _ = fs::remove_dir_all(&sandbox);
