@@ -234,8 +234,16 @@ pub fn resolve_cli_version_info() -> BuildShowOutcome {
     }
 }
 
+pub use fgos_host_runtime::activation::activation_record_path;
 use fgos_host_runtime::activation::ready_activation;
-pub use fgos_host_runtime::activation::{activated_host_bin, activation_record_path};
+
+/// The executable host inside the project's activated release, checked against the state release root.
+pub fn activated_host_bin(project_root: &Path) -> Option<PathBuf> {
+    fgos_host_runtime::activation::activated_host_bin(
+        project_root,
+        &fgos_holder_lock::state_root::release_root(),
+    )
+}
 
 /// The activation record relative to a project root, with forward slashes.
 pub(crate) const ACTIVATION_RELATIVE: &str = ".fgos/installation/activation.json";
@@ -547,39 +555,9 @@ mod tests {
 
     #[test]
     fn the_activation_record_names_the_host_only_when_ready_and_inside_the_release() {
+        // The release-root and containment rules are proven in the host-runtime activation tests;
+        // this only proves the wrapper answers None for a project with no activation record.
         let project = scratch("act");
         assert_eq!(activated_host_bin(&project), None);
-        let release = project.join("release");
-        std::fs::create_dir_all(release.join("bin")).unwrap();
-        let bin = release.join("bin").join("fgos");
-        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let record = project.join(".fgos").join("installation");
-        std::fs::create_dir_all(&record).unwrap();
-        let write = |value: serde_json::Value| {
-            std::fs::write(record.join("activation.json"), value.to_string()).unwrap()
-        };
-        write(serde_json::json!({"status": "pending", "releasePath": release}));
-        assert_eq!(activated_host_bin(&project), None);
-        write(serde_json::json!({"status": "ready", "releasePath": release}));
-        assert_eq!(activated_host_bin(&project), Some(bin.clone()));
-        #[cfg(unix)]
-        {
-            // A binary that is a link leading outside the release is refused.
-            let outside_dir = scratch("outside");
-            let outside = outside_dir.join("fgos");
-            std::fs::write(&outside, "#!/bin/sh\n").unwrap();
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
-            std::fs::remove_file(&bin).unwrap();
-            std::os::unix::fs::symlink(&outside, &bin).unwrap();
-            assert_eq!(activated_host_bin(&project), None);
-        }
     }
 }

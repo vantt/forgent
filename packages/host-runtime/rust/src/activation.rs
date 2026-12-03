@@ -27,13 +27,18 @@ pub fn ready_activation(project_root: &Path) -> Option<serde_json::Value> {
 }
 
 /// The executable host inside the project's activated release, never a shim or PATH result.
-pub fn activated_host_bin(project_root: &Path) -> Option<PathBuf> {
+/// A release whose real path lies outside `release_root` (a symlinked escape included) is refused.
+pub fn activated_host_bin(project_root: &Path, release_root: &Path) -> Option<PathBuf> {
     let activation = ready_activation(project_root)?;
     let release = activation["releasePath"]
         .as_str()
         .filter(|p| !p.is_empty())?;
     let base = std::path::absolute(release).ok()?;
     let real_base = std::fs::canonicalize(&base).ok()?;
+    let real_root = std::fs::canonicalize(release_root).ok()?;
+    if !real_base.starts_with(&real_root) {
+        return None;
+    }
     ["fgos", "fgos.exe"]
         .iter()
         .map(|name| base.join("bin").join(name))

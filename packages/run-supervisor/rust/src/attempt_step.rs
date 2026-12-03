@@ -137,7 +137,10 @@ pub(crate) fn exec_payload(
 fn active_request_payload(envelope: &serde_json::Value) -> Result<(PathBuf, PathBuf), String> {
     let resolve = || {
         let project = Path::new(envelope["cwd"].as_str()?);
-        let host = fgos_host_runtime::activation::activated_host_bin(project)?;
+        let host = fgos_host_runtime::activation::activated_host_bin(
+            project,
+            &fgos_holder_lock::state_root::release_root(),
+        )?;
         let current = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
         if std::fs::canonicalize(&host).ok()? != current {
             return None;
