@@ -107,9 +107,9 @@ fn process_package_version(head: &str, max_read_bytes: u64) -> Option<String> {
 }
 
 /// The version a launched process names: its executable's `versions/<X.Y.Z>`
-/// directory, else the `version` of the nearest `package.json` above its
-/// executable or above any absolute path it was given as an argument (the
-/// script of a `node` head). A layout that names none is no version.
+/// directory, else the `version` of the nearest `package.json` above any
+/// absolute path it was given as an argument (the script of a `node` head),
+/// else above its executable. A layout that names none is no version.
 pub fn launch_version(
     exe: Option<&Path>,
     cmdline: &[String],
@@ -124,8 +124,8 @@ pub fn launch_version(
         .filter(|arg| !arg.starts_with('-'))
         .map(Path::new)
         .filter(|path| path.is_absolute());
-    exe.into_iter()
-        .chain(scripts)
+    scripts
+        .chain(exe)
         .find_map(|path| package_version_above(path, max_read_bytes))
 }
 

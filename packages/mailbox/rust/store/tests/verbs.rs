@@ -296,6 +296,22 @@ fn a_pi_or_omp_heads_version_is_the_package_version_behind_the_script_or_binary_
         Some("1.3.0")
     );
 
+    // A manifest above the executable (a home directory above node) does not
+    // outrank the script's own package.
+    let home = fgos.scratch().join("home-tree");
+    std::fs::create_dir_all(home.join(".nvm/bin")).unwrap();
+    std::fs::write(home.join("package.json"), r#"{"version":"9.9.9"}"#).unwrap();
+    std::fs::write(home.join(".nvm/bin/node"), "").unwrap();
+    assert_eq!(
+        launch_version(
+            Some(&home.join(".nvm/bin/node")),
+            &args(&pi.join("dist/cli.js")),
+            cap
+        )
+        .as_deref(),
+        Some("1.3.0")
+    );
+
     // omp: its own binary sits in a package, or in a versioned directory.
     let omp = fgos.scratch().join("omp-pkg");
     std::fs::create_dir_all(omp.join("bin")).unwrap();
