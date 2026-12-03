@@ -9,13 +9,14 @@ import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { loadNativeAddon } from '../../src/git/native.mjs';
 import { prepareStore, openStore } from '../../src/event-store/index.mjs';
 import { withStateTx } from '../../src/state/hot-lock.mjs';
+import { writeGlobalConfig } from '../helpers/config-fixture.mjs';
 import { pinLegacyHistory } from '../helpers/legacy-fence-fixture.mjs';
 import { createLockScope } from '../../src/holder-lock/lock-scope.mjs';
 
 const built = ensureGitAddon();
 const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
 const addon = loadNativeAddon(loaderOptions);
-function fixture(t) {
+function fixture(t, beforeOpen = () => {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-es-facade-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const repo = path.join(temp, 'repo');
@@ -29,6 +30,7 @@ function fixture(t) {
   fs.writeFileSync(path.join(repo, '.fgos/locks/activation.lock/TOMBSTONE'), JSON.stringify({ lock: 'activation', by: 'fgos git', at: 'fixture' }));
   const contracts = path.join(temp, 'contract.json');
   fs.writeFileSync(contracts, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
+  beforeOpen({ temp, repo });
   const resolved = addon.resolveEventStore(repo, stateRoot, repo);
   const store = openStore(resolved, resolved.machineId, [contracts], loaderOptions);
   return { temp, repo, git, hot, store, stateRoot, resolved, contracts };
@@ -49,6 +51,24 @@ test('real facade append, full read, seal, and published read retain the same en
   assert.equal(store.status([]).v, 1);
   assert.equal(store.sealIfDue('project', 60, []).segments, 0);
   assert.equal(store.sealAll(['project'], [50])[0].segments, 0);
+});
+
+test('a secret the project declares, with its value only in the project secrets file, is masked in the stored and returned event through the real facade', { skip: process.platform !== 'linux' }, t => {
+  const fake = 'fake-credential-for-facade-0001';
+  const home = process.env.HOME;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const { store } = fixture(t, ({ temp, repo }) => {
+    writeGlobalConfig(path.join(temp, 'home'), { secrets: { declarations: { FACADE_PROBE_KEY: { source: 'file', consumers: ['probe'] } } } });
+    fs.writeFileSync(path.join(repo, '.fgos', 'secrets.local.env'), `FACADE_PROBE_KEY=${fake}\n`, { mode: 0o600 });
+    process.env.HOME = path.join(temp, 'home');
+  });
+  assert.equal(process.env.FACADE_PROBE_KEY, undefined, 'the value was never exported');
+  const result = store.append('project', [{ ...event, payload: { n: 1, text: `failed with ${fake}` } }], {}, 'fixture', []);
+  const read = store.read({ streams: ['project'] }, []);
+  assert.ok(!JSON.stringify(result.events).includes(fake), 'returned event carries a declared secret');
+  assert.ok(!JSON.stringify(read.events).includes(fake), 'stored event carries a declared secret');
+  assert.equal(read.events[0].payload.text, 'failed with [redacted]');
+  assert.equal(read.events[0].h, result.events[0].h);
 });
 
 test('seal-like operations require held ranks and reject ranks 58 and 80 before native work', { skip: process.platform !== 'linux' }, t => {

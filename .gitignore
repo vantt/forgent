@@ -9,6 +9,7 @@
 # resolver and routed every real call site (production and test) through
 # it before retrying this move.
 .fgos/cache/
+.fgos/observe/records/
 # diagnostic/telemetry logs — local observability, never committed
 # (worker-dispatch-log D4; also holds approve-post-success-faults.jsonl,
 # main-checkout-guard-warnings.jsonl, changelog-nag-history.jsonl,

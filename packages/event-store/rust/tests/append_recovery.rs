@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
 mod common;
-use common::{batch, inputs, Repo};
+use common::{append_with_fs, batch, inputs, Repo};
 use fgos_event_store::{
-    append::{append_with_fs, AppendRequest, Positions},
+    append::{AppendRequest, Positions},
     fsio::{FileSystem, OsFileSystem, Point},
     identity::StoreIdentity,
     locks::acquire_append,
@@ -640,4 +640,219 @@ fn repeated_verified_reads_still_detect_changed_bytes_and_authority() {
     assert!(fgos_event_store::open_read::decode(&torn, &a.ack.origin, &r.stream, false).is_ok());
     assert!(fgos_event_store::open_read::decode(&torn, &a.ack.origin, &r.stream, true).is_err());
     assert_eq!(r.append(1).ack.first_seq, 3);
+}
+#[test]
+fn declared_secret_values_are_masked_in_values_and_keys_before_hash_and_store_without_losing_a_key()
+{
+    use fgos_event_store::append::{append_masked, EventInput};
+    use fgos_secrets::{RedactionSet, SecretValue};
+    const FAKE: &str = "fake-credential-for-test-0001";
+    let mut set = RedactionSet::new();
+    set.add("EXAMPLE_TOKEN", &SecretValue::new(FAKE));
+    let events = [EventInput {
+        event_type: "work.add".into(),
+        schema_version: 1,
+        payload: json!({"title": format!("auth {FAKE} failed"), "n": [FAKE, 1],
+            FAKE: "keyed by a secret", "[redacted]": "already named like the mask"}),
+        ts: "2026-10-18T05:00:00.000Z".into(),
+    }];
+    let cursor = Positions::new();
+    let r = Repo::new();
+    let a = append_masked(
+        &r.layout,
+        &r.registry,
+        AppendRequest {
+            stream: &r.stream,
+            events: &events,
+            cursor: &cursor,
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+        &set,
+    )
+    .unwrap();
+    let stored = read_own(&r.layout, &a.ack.origin, &r.stream).unwrap();
+    assert!(
+        !serde_json::to_string(&stored.events)
+            .unwrap()
+            .contains(FAKE),
+        "stored events carry a declared secret"
+    );
+    assert!(!serde_json::to_string(&a.events).unwrap().contains(FAKE));
+    assert_eq!(
+        stored.events[0].payload["title"],
+        json!("auth [redacted] failed")
+    );
+    assert_eq!(stored.events[0].h, stored.events[0].compute_hash().unwrap());
+    assert_eq!(a.ack.h[0], stored.events[0].h);
+    // Both keys survive: the one that was a secret and the one that already read like the mask.
+    let payload = stored.events[0].payload.as_object().unwrap();
+    assert_eq!(payload.len(), 4);
+    let mut clashing = [&payload["[redacted]"], &payload["[redacted]#2"]];
+    clashing.sort_by_key(|v| v.as_str().unwrap().to_owned());
+    assert_eq!(
+        clashing,
+        [
+            &json!("already named like the mask"),
+            &json!("keyed by a secret")
+        ]
+    );
+}
+#[test]
+fn a_store_written_before_masking_replays_unchanged_and_new_appends_leave_it_alone() {
+    use fgos_event_store::append::{append_masked, EventInput};
+    use fgos_secrets::{RedactionSet, SecretValue};
+    const FAKE: &str = "fake-credential-for-test-0002";
+    let events = [EventInput {
+        event_type: "work.add".into(),
+        schema_version: 1,
+        payload: json!({"title": format!("written before masking: {FAKE}")}),
+        ts: "2026-10-18T05:00:00.000Z".into(),
+    }];
+    let r = Repo::new();
+    // The store as an earlier writer left it: an append that carries an empty redaction set masks nothing.
+    let before = append_masked(
+        &r.layout,
+        &r.registry,
+        AppendRequest {
+            stream: &r.stream,
+            events: &events,
+            cursor: &Positions::new(),
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+        &RedactionSet::new(),
+    )
+    .unwrap();
+    let stored_before = read_own(&r.layout, &before.ack.origin, &r.stream).unwrap();
+    // Masking is now on for the same store: the older event still replays byte for byte and verifies.
+    let mut set = RedactionSet::new();
+    set.add("EXAMPLE_TOKEN", &SecretValue::new(FAKE));
+    let own = format!("{}:project", before.ack.origin);
+    let after = append_masked(
+        &r.layout,
+        &r.registry,
+        AppendRequest {
+            stream: &r.stream,
+            events: &events,
+            cursor: &Positions::from([(own, 1)]),
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+        &set,
+    )
+    .unwrap();
+    let replayed = read_own(&r.layout, &after.ack.origin, &r.stream).unwrap();
+    assert_eq!(replayed.events.len(), 2);
+    assert_eq!(
+        serde_json::to_value(&replayed.events[0]).unwrap(),
+        serde_json::to_value(&stored_before.events[0]).unwrap()
+    );
+    assert_eq!(replayed.events[0].h, before.ack.h[0]);
+    assert_eq!(
+        replayed.events[0].h,
+        replayed.events[0].compute_hash().unwrap()
+    );
+    assert!(replayed.events[0].payload["title"]
+        .as_str()
+        .unwrap()
+        .contains(FAKE));
+    assert!(!replayed.events[1].payload["title"]
+        .as_str()
+        .unwrap()
+        .contains(FAKE));
+}
+#[test]
+fn a_declared_secret_is_masked_in_the_stored_events_and_in_the_published_events_blob() {
+    use fgos_event_store::append::{append_in_env, EventInput};
+    use fgos_event_store::seal::{seal, SealRequest};
+    use fgos_git::{GitDriver, ResolveRepo};
+    use std::collections::HashMap;
+    const FAKE: &str = "fake-credential-for-plain-append-0001";
+    let r = Repo::new();
+    // The declaration sits in the global config of a private home; the value reaches the process through the
+    // environment, the highest-priority origin.
+    let home = r.root.join("home");
+    fs::create_dir_all(home.join(".fgos")).unwrap();
+    let config = home.join(".fgos/config.yaml");
+    fs::write(
+        &config,
+        "secrets:\n  declarations:\n    PLAIN_APPEND_PROBE_TOKEN:\n      source: file\n      consumers: [probe]\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    // The value reaches the append through the environment map it is given; the process environment is untouched.
+    let env = HashMap::from([
+        ("HOME".to_owned(), home.to_string_lossy().into_owned()),
+        ("PLAIN_APPEND_PROBE_TOKEN".to_owned(), FAKE.to_owned()),
+    ]);
+    let events = [EventInput {
+        event_type: "work.add".into(),
+        schema_version: 1,
+        payload: json!({"title": format!("auth {FAKE} failed")}),
+        ts: "2026-10-18T05:00:00.000Z".into(),
+    }];
+    let a = append_in_env(
+        &r.layout,
+        &r.registry,
+        AppendRequest {
+            stream: &r.stream,
+            events: &events,
+            cursor: &Positions::new(),
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+        &env,
+    )
+    .unwrap();
+    let stored = read_own(&r.layout, &a.ack.origin, &r.stream).unwrap();
+    assert!(
+        !serde_json::to_string(&stored.events)
+            .unwrap()
+            .contains(FAKE),
+        "an append stored a declared secret"
+    );
+    // Publish: seal the segment into a Git commit and read the pushed events blob back.
+    let d = GitDriver::new(&r.root).unwrap();
+    let repo = match d.resolve_repo(&r.root, &r.root).unwrap() {
+        ResolveRepo::Repository(repo) => repo,
+        _ => panic!("fixture is a repository"),
+    };
+    let sealed = seal(
+        &d,
+        &repo,
+        SealRequest {
+            layout: &r.layout,
+            machine: "test-aa2345",
+            stream: &r.stream,
+            held_ranks: &[],
+            hot_lock_depth: 0,
+            opportunistic: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(sealed.last_seq, 1);
+    let receipt =
+        fgos_event_store::receipt::Receipt::read(&r.layout.stream(&r.stream).sealed()).unwrap();
+    let oid = fgos_git::Oid::parse(&receipt.commit, repo.object_format()).unwrap();
+    let blob = fgos_event_store::walk::blob(&d, &repo, &oid, b"events.jsonl").unwrap();
+    let text = String::from_utf8_lossy(
+        blob.as_deref()
+            .expect("the sealed commit carries events.jsonl"),
+    );
+    assert!(
+        text.contains("work.add"),
+        "the published blob holds the event"
+    );
+    assert!(
+        !text.contains(FAKE),
+        "the published events blob holds a declared secret"
+    );
 }

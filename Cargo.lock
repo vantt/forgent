@@ -644,6 +644,7 @@ dependencies = [
  "fgos-host-runtime",
  "fgos-identity",
  "fgos-process",
+ "fgos-secrets",
  "fgos-yaml-doc",
  "jsonschema",
  "serde_json",
@@ -713,11 +714,13 @@ name = "fgos-event-store"
 version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
+ "fgos-config",
  "fgos-distribution",
  "fgos-durable-file",
  "fgos-git",
  "fgos-holder-lock",
  "fgos-identity",
+ "fgos-secrets",
  "serde",
  "serde_json",
  "sha2",
@@ -893,11 +896,13 @@ dependencies = [
 name = "fgos-observe"
 version = "0.2.0"
 dependencies = [
+ "fgos-config",
  "fgos-durable-file",
  "fgos-git",
  "fgos-holder-lock",
  "fgos-host-runtime",
  "fgos-identity",
+ "fgos-secrets",
  "libc",
  "serde",
  "serde_json",

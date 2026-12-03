@@ -10,13 +10,15 @@ use crate::{
     registry::Registry,
 };
 use fgos_identity::machine::valid_machine_id;
+use fgos_secrets::RedactionSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs::{self, OpenOptions},
     io::ErrorKind,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[derive(Debug, Clone)]
@@ -174,17 +176,105 @@ pub(crate) fn prepare_stream(
         .map_err(io("sync_dir", &paths.root))?;
     Ok(paths)
 }
+/// A copy of `value` with every declared secret masked out of its string values and object keys. Two keys that
+/// mask to the same text both stay: the later one takes a `#2`, `#3` ... suffix, so no value is lost.
+fn mask_value(value: &Value, set: &RedactionSet) -> Value {
+    match value {
+        Value::String(s) => Value::String(set.mask(s)),
+        Value::Array(items) => Value::Array(items.iter().map(|v| mask_value(v, set)).collect()),
+        Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (key, v) in map {
+                let mut masked = set.mask(key);
+                let mut n = 2;
+                while out.contains_key(&masked) {
+                    masked = format!("{}#{n}", set.mask(key));
+                    n += 1;
+                }
+                out.insert(masked, mask_value(v, set));
+            }
+            Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+/// Append with the secrets of `redaction` masked out of every payload before it is validated, hashed and stored.
+/// For a caller that holds an explicit set; [`append`] builds the project's own.
+pub fn append_masked(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+    redaction: &RedactionSet,
+) -> Result<AppendResult, Error> {
+    append_core(layout, registry, request, Some(redaction), &OsFileSystem)
+}
+/// Append payload bytes exactly as given, for a payload that carries no caller text (promote). Crate-private so
+/// that no writer outside this crate can step around masking.
+pub(crate) fn append_unmasked(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+) -> Result<AppendResult, Error> {
+    append_core(layout, registry, request, None, &OsFileSystem)
+}
+/// Append with the declared secrets of the store's project masked out of every payload. Masking never depends on
+/// the caller: the set comes from the project config (`fgos_config::secrets_seam`), built once per project root and
+/// kept for the process. The project root is the main checkout that owns the `.git` common directory
+/// (`fgos_config::secrets_seam::main_checkout_root`); a store outside one (a bare repository, a store in a plain
+/// directory) has no project config to read and masks nothing.
 pub fn append(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
 ) -> Result<AppendResult, Error> {
-    append_with_fs(layout, registry, request, &OsFileSystem)
+    let set = store_redaction(layout);
+    append_core(layout, registry, request, Some(&set), &OsFileSystem)
 }
-pub fn append_with_fs(
+/// [`append`] with the process environment given as a map and nothing cached: the secrets seam reads values
+/// from `env`, so a caller (or a test) needs no change to the real process environment.
+pub fn append_in_env(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
+    env: &HashMap<String, String>,
+) -> Result<AppendResult, Error> {
+    let set = match fgos_config::secrets_seam::main_checkout_root(&layout.common_dir) {
+        Some(root) => fgos_config::secrets_seam::project_redaction_with(&root, env),
+        None => RedactionSet::new(),
+    };
+    append_core(layout, registry, request, Some(&set), &OsFileSystem)
+}
+/// The redaction set of the project that owns `layout`, built on first use and shared after.
+fn store_redaction(layout: &Layout) -> Arc<RedactionSet> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Arc<RedactionSet>>>> = OnceLock::new();
+    let Some(root) = fgos_config::secrets_seam::main_checkout_root(&layout.common_dir) else {
+        return Arc::new(RedactionSet::new());
+    };
+    let mut cache = CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    cache
+        .entry(root.clone())
+        .or_insert_with(|| Arc::new(fgos_config::secrets_seam::project_redaction(&root)))
+        .clone()
+}
+/// [`append_masked`] over a given file system, which lets a harness inject file-system faults.
+pub fn append_masked_with_fs(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+    redaction: &RedactionSet,
+    fs: &dyn FileSystem,
+) -> Result<AppendResult, Error> {
+    append_core(layout, registry, request, Some(redaction), fs)
+}
+/// The one append path; `redaction` `None` stores payloads as given.
+fn append_core(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+    redaction: Option<&RedactionSet>,
     fs: &dyn FileSystem,
 ) -> Result<AppendResult, Error> {
     // Resolve writer/machine outside the gate in the adapter. This boundary
@@ -193,6 +283,8 @@ pub fn append_with_fs(
     {
         return Err(invalid("nonempty batch, writer and valid machine required"));
     }
+    // The payload that is checked is the one that is hashed and stored: masking can lengthen a string.
+    let mut payloads = Vec::with_capacity(request.events.len());
     for input in request.events {
         registry.validate(
             &input.event_type,
@@ -202,7 +294,12 @@ pub fn append_with_fs(
         if !valid_timestamp(&input.ts) {
             return Err(invalid("invalid timestamp"));
         }
-        line(&input.payload)?;
+        let payload = match redaction {
+            Some(set) => mask_value(&input.payload, set),
+            None => input.payload.clone(),
+        };
+        line(&payload)?;
+        payloads.push(payload);
     }
     for (key, seq) in request.cursor {
         // Validate cursor keys and safe counters using the envelope authority.
@@ -252,7 +349,7 @@ pub fn append_with_fs(
             ts: input.ts.clone(),
             src: request.writer.into(),
             schema_version: input.schema_version,
-            payload: input.payload.clone(),
+            payload: payloads[index].clone(),
             h: String::new(),
         };
         event.h = event.compute_hash()?;

@@ -10,6 +10,8 @@ fgos-yaml-doc = { path = "../../yaml-doc/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 fgos-canonical-json = { path = "../../canonical-json/rust" }
+# The seam where Config feeds Secrets (`secrets_seam`); Secrets is the lower layer and never knows Config.
+fgos-secrets = { path = "../../secrets/rust" }
 # Only the writer id types are used; the host provider (and its git and convention edges) stays out.
 fgos-identity = { path = "../../identity/rust", default-features = false }
 # The one edit distance (`cli_args::edit_distance`) for key suggestions; host-runtime depends on no config crate.

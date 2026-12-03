@@ -1,6 +1,6 @@
 //! Branch lifecycle policy composed from append, seal and Publication CAS.
 use crate::{
-    append::{append, Ack, AppendRequest, EventInput, Positions},
+    append::{append_unmasked, Ack, AppendRequest, EventInput, Positions},
     envelope::Scope,
     errors::{invalid, Error},
     fsio::OsFileSystem,
@@ -75,7 +75,8 @@ pub fn promote(
     {
         return Err(invalid("promote requires an existing project publication"));
     }
-    let a = append(
+    // The promote payload holds a stream name, a sequence and a commit id, never caller text: no masking.
+    let a = append_unmasked(
         req.layout,
         registry,
         AppendRequest {

@@ -1,0 +1,271 @@
+//! The seam where Config feeds Secrets: a project's `secrets` config section becomes a [`Registry`] and a
+//! [`Resolver`], and those become the [`RedactionSet`] a writer masks with.
+use crate::machine::{global_dir, project_snapshot};
+use fgos_secrets::{redaction_for, Origin, RedactionSet, Registry, Resolver, SecretSource};
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+
+/// The main-checkout root that owns the secrets config and the untracked local secrets file, found from `start`:
+/// a Git common directory (`<root>/.git`), a checkout root whose `.git` is that directory, or a linked worktree
+/// root whose `.git` file points at `<root>/.git/worktrees/<name>`. `None` when `start` belongs to no such checkout
+/// (a bare repository, a plain directory). The one rule append and friction share.
+pub fn main_checkout_root(start: &Path) -> Option<PathBuf> {
+    let common = if start.file_name() == Some(".git".as_ref()) {
+        start.to_path_buf()
+    } else {
+        let dot = start.join(".git");
+        if dot.is_dir() {
+            dot
+        } else {
+            let text = std::fs::read_to_string(&dot).ok()?;
+            let gitdir = start.join(text.trim().strip_prefix("gitdir:")?.trim());
+            let link = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+            gitdir.join(link.trim())
+        }
+    };
+    let common = common.canonicalize().ok()?;
+    if common.file_name() != Some(".git".as_ref()) {
+        return None;
+    }
+    common.parent().map(Path::to_path_buf)
+}
+
+/// The project's declared secrets whose values the process environment, the project secrets file or the global
+/// secrets file hold, read from the config files of the project at `root`. A config that cannot be read, a
+/// declaration that cannot be parsed and a secret with no value mask nothing and never fail the caller.
+pub fn project_redaction(root: &Path) -> RedactionSet {
+    let env: HashMap<String, String> = std::env::vars().collect();
+    project_redaction_with(root, &env)
+}
+
+/// [`project_redaction`] with the process environment given as a map.
+pub fn project_redaction_with(root: &Path, env: &HashMap<String, String>) -> RedactionSet {
+    let lookup = |key: &str| env.get(key).cloned();
+    let Ok(snapshot) = project_snapshot(root, lookup) else {
+        return RedactionSet::new();
+    };
+    let section = snapshot.value.get("secrets");
+    let Some(declarations) = section.and_then(|s| s.get("declarations")) else {
+        return RedactionSet::new();
+    };
+    let (registry, _skipped) = Registry::from_config_map(declarations);
+    let sources = FileSources::of(root, section, env);
+    let resolver = Resolver::new(
+        &registry,
+        Origin::DEFAULT_ORDER.to_vec(),
+        env,
+        sources.project(),
+        sources.global(),
+    );
+    redaction_for(&registry, &resolver)
+}
+
+/// The project and global secrets files `secrets.projectFile`, `secrets.globalFile` and `secrets.sources` name.
+struct FileSources {
+    #[cfg(unix)]
+    project: Option<fgos_secrets::FileSource>,
+    #[cfg(unix)]
+    global: Option<fgos_secrets::FileSource>,
+}
+
+impl FileSources {
+    #[cfg(unix)]
+    fn of(root: &Path, section: Option<&serde_json::Value>, env: &HashMap<String, String>) -> Self {
+        let text = |key: &str| section.and_then(|s| s.get(key)).and_then(|v| v.as_str());
+        let file_enabled = match section
+            .and_then(|s| s.get("sources"))
+            .and_then(|v| v.as_array())
+        {
+            Some(list) => list.iter().any(|v| v.as_str() == Some("file")),
+            None => true,
+        };
+        if !file_enabled {
+            return Self {
+                project: None,
+                global: None,
+            };
+        }
+        let project = text("projectFile")
+            .and_then(contained_relative)
+            .map(|rel| fgos_secrets::FileSource::new(root.join(rel)));
+        let global = text("globalFile").and_then(|path| {
+            let dir = global_dir(|key| env.get(key).cloned())?;
+            let path = Path::new(path);
+            Some(fgos_secrets::FileSource::new(if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                dir.join(path)
+            }))
+        });
+        Self { project, global }
+    }
+
+    #[cfg(not(unix))]
+    fn of(_: &Path, _: Option<&serde_json::Value>, _: &HashMap<String, String>) -> Self {
+        Self {}
+    }
+
+    fn project(&self) -> Option<&dyn SecretSource> {
+        #[cfg(unix)]
+        return self.project.as_ref().map(|s| s as &dyn SecretSource);
+        #[cfg(not(unix))]
+        return None;
+    }
+
+    fn global(&self) -> Option<&dyn SecretSource> {
+        #[cfg(unix)]
+        return self.global.as_ref().map(|s| s as &dyn SecretSource);
+        #[cfg(not(unix))]
+        return None;
+    }
+}
+
+/// A path that stays beneath the project root: relative, with no `..` and no root.
+#[cfg(unix)]
+fn contained_relative(path: &str) -> Option<PathBuf> {
+    let path = Path::new(path);
+    path.components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        .then(|| path.to_path_buf())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::project_redaction_with;
+    use fgos_secrets::Registry;
+    use serde_json::json;
+    use std::collections::HashMap;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    struct Machine {
+        base: PathBuf,
+    }
+    impl Machine {
+        fn new(tag: &str) -> Self {
+            let base = std::env::temp_dir().join(format!("fgos-seam-{tag}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            fs::create_dir_all(base.join("home/.fgos")).unwrap();
+            fs::create_dir_all(base.join("project/.fgos")).unwrap();
+            Self { base }
+        }
+        fn root(&self) -> PathBuf {
+            self.base.join("project")
+        }
+        fn env(&self) -> HashMap<String, String> {
+            HashMap::from([(
+                "HOME".to_owned(),
+                self.base.join("home").to_string_lossy().into_owned(),
+            )])
+        }
+        fn declare(&self, names: &[&str]) {
+            let mut text = String::from("secrets:\n  declarations:\n");
+            for name in names {
+                text.push_str(&format!(
+                    "    {name}:\n      source: file\n      consumers: [probe]\n"
+                ));
+            }
+            let global = self.base.join("home/.fgos/config.yaml");
+            fs::write(&global, text).unwrap();
+            fs::set_permissions(&global, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        fn project_file(&self, line: &str) {
+            let file = self.root().join(".fgos/secrets.local.env");
+            fs::write(&file, format!("{line}\n")).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
+    impl Drop for Machine {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
+    #[test]
+    fn a_declared_secret_held_only_in_the_project_file_is_masked_without_being_exported() {
+        let m = Machine::new("file");
+        m.declare(&["EXAMPLE_KEY", "UNSET_KEY"]);
+        m.project_file("EXAMPLE_KEY=fake-file-value-0001");
+        let set = project_redaction_with(&m.root(), &m.env());
+        assert!(!set
+            .mask("used fake-file-value-0001 here")
+            .contains("fake-file-value-0001"));
+        // A declaration with no value masks nothing beyond itself and fails nothing.
+        assert_eq!(set.mask("plain text"), "plain text");
+    }
+
+    #[test]
+    fn the_environment_value_wins_over_the_project_file_as_the_resolver_orders_them() {
+        let m = Machine::new("env");
+        m.declare(&["EXAMPLE_KEY"]);
+        m.project_file("EXAMPLE_KEY=fake-file-value-0002");
+        let mut env = m.env();
+        env.insert("EXAMPLE_KEY".into(), "fake-env-value-0003".into());
+        let set = project_redaction_with(&m.root(), &env);
+        assert!(!set.mask("fake-env-value-0003").contains("fake-env-value"));
+        assert!(set.mask("fake-file-value-0002").contains("fake-file-value"));
+    }
+
+    #[test]
+    fn a_project_with_no_readable_config_or_declarations_masks_nothing_and_does_not_fail() {
+        let m = Machine::new("none");
+        let none = project_redaction_with(&m.root(), &m.env());
+        assert_eq!(none.mask("anything"), "anything");
+        let no_home = project_redaction_with(&m.root(), &HashMap::new());
+        assert_eq!(no_home.mask("anything"), "anything");
+    }
+
+    #[test]
+    fn a_linked_worktree_resolves_to_the_main_checkout_root_and_a_plain_directory_to_none() {
+        let m = Machine::new("root");
+        let git = |args: &[&str], dir: &std::path::Path| {
+            let ok = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        let main = m.root();
+        git(&["init", "-q"], &main);
+        git(
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+            &main,
+        );
+        let linked = m.base.join("linked");
+        git(&["worktree", "add", "-q", linked.to_str().unwrap()], &main);
+        let want = main.canonicalize().unwrap();
+        assert_eq!(super::main_checkout_root(&main), Some(want.clone()));
+        assert_eq!(super::main_checkout_root(&linked), Some(want.clone()));
+        assert_eq!(super::main_checkout_root(&main.join(".git")), Some(want));
+        assert_eq!(super::main_checkout_root(&m.base.join("home")), None);
+    }
+
+    #[test]
+    fn a_config_map_turns_into_declarations_and_names_each_entry_it_leaves_out() {
+        let (registry, skipped) = Registry::from_config_map(&json!({
+            "GOOD_ONE": {"source": "file", "consumers": ["probe"]},
+            "bad name": {"source": "file", "consumers": ["probe"]},
+            "UNKNOWN_FIELD": {"source": "file", "consumers": [], "value": "no"},
+            "NOT_AN_OBJECT": 3,
+            "NO_REDACT": {"source": "file", "consumers": [], "redact": false}
+        }));
+        assert!(registry.get("GOOD_ONE").is_some());
+        assert_eq!(registry.iter().count(), 1);
+        assert_eq!(skipped.len(), 4);
+    }
+}

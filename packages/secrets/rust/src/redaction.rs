@@ -1,7 +1,10 @@
+use crate::declaration::Registry;
+use crate::resolver::Resolver;
 use crate::source::SecretValue;
 use std::fmt;
 
-const MASK: &str = "[redacted]";
+/// The text that takes the place of a masked value, for every writer that masks.
+pub const MASK: &str = "[redacted]";
 
 /// Masks resolved values and the declared names in text bound for logs,
 /// events and error output. A safety net, not the control: a transformed
@@ -53,4 +56,17 @@ impl RedactionSet {
         }
         out
     }
+}
+
+/// The redaction set of every secret `registry` declares whose value `resolver` finds (environment, then the
+/// project file, then the global file). A declaration with no value, or one the resolver cannot read, adds
+/// nothing and fails nothing: redaction is a safety net, never a reason to refuse a write.
+pub fn redaction_for(registry: &Registry, resolver: &Resolver<'_>) -> RedactionSet {
+    let mut set = RedactionSet::new();
+    for declaration in registry.iter() {
+        if let Ok(found) = resolver.resolve_unrestricted(&declaration.name) {
+            set.add(&declaration.name, &found.value);
+        }
+    }
+    set
 }

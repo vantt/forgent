@@ -103,11 +103,34 @@ fn no_refusal_or_display_form_echoes_a_value() {
     }
 }
 
+/// Resolution belongs to Secrets (config spec section 9): Config calls `fgos_secrets::Resolver` and
+/// never defines a resolver, a secret source, or a secret-reference expander of its own.
 #[test]
-fn config_has_no_resolver_for_secret_references() {
-    let manifest = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    assert!(
-        !manifest.contains("fgos-secrets"),
-        "Config must not depend on the Secrets resolver"
-    );
+fn config_defines_no_secret_resolver_of_its_own() {
+    let forbidden = [
+        "struct Resolver",
+        "trait Resolver",
+        "enum Resolver",
+        "trait SecretSource",
+        "SecretSource for",
+        "fn resolve_secret",
+        "fn expand_secret",
+        "fn read_secret",
+        "fn secret_value",
+    ];
+    let mut paths = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(path) = paths.pop() {
+        if path.is_dir() {
+            paths.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let text = fs::read_to_string(&path).unwrap();
+            for needle in forbidden {
+                assert!(
+                    !text.contains(needle),
+                    "{} defines `{needle}`: Config must call fgos_secrets::Resolver, not copy it",
+                    path.display()
+                );
+            }
+        }
+    }
 }

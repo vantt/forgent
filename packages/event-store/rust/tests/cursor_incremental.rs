@@ -303,7 +303,7 @@ fn durable_history_reconciliation_restores_receipt_and_next_append_uses_next_seq
         ts: "2026-01-01T00:00:01.000Z".into(),
     }];
     let append = || {
-        fgos_event_store::append::append(
+        fgos_event_store::append::append_masked(
             &f.layout,
             &registry,
             fgos_event_store::append::AppendRequest {
@@ -314,6 +314,7 @@ fn durable_history_reconciliation_restores_receipt_and_next_append_uses_next_seq
                 machine: "test-aa",
                 held_ranks: &[],
             },
+            &fgos_secrets::RedactionSet::new(),
         )
     };
     let first = append().unwrap();

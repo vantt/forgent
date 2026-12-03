@@ -16,6 +16,6 @@ pub use declaration::{Declaration, Registry, RegistryError};
 pub use expand::{ExpandError, Expansion};
 #[cfg(unix)]
 pub use file_source::FileSource;
-pub use redaction::RedactionSet;
+pub use redaction::{redaction_for, RedactionSet, MASK};
 pub use resolver::{Origin, ResolveError, Resolved, Resolver, Searched};
 pub use source::{CheckFailure, Lookup, SecretSource, SecretValue};
