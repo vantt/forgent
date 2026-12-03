@@ -42,7 +42,7 @@ fn a_head_switched_between_the_two_reads_is_refused_not_paired() {
     git(&repo, &["branch", "b"]);
     commit("two");
 
-    // A git on PATH that, once, points HEAD at branch `b` just before `rev-parse` reads it.
+    // A git wrapper, taken by the driver through `with_git_program`, that, once, points HEAD at branch `b` just before `rev-parse` reads it.
     let real = String::from_utf8(
         Command::new("sh")
             .args(["-c", "command -v git"])

@@ -71,6 +71,23 @@ test('release staging carries a real combined addon resolved from its release ma
     assert.throws(() => nativeAddonComponent(built.addon, 'native/fgos.node', repo), /three locked napi/);
     fs.rmSync(path.join(output, 'release', nativeAddonLibraryName()));
     assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: path.join(temp, 'missing')}), /Compiled native addon not found/);
+    // A build that fails after bin/ is staged leaves nothing behind: an absent out dir stays absent, an empty one stays
+    // empty, and a non-empty one is refused untouched.
+    fs.copyFileSync(built.addon, path.join(output, 'release', nativeAddonLibraryName()));
+    fs.writeFileSync(path.join(repo, 'Cargo.lock'), fs.readFileSync(path.join(root, 'Cargo.lock')));
+    fs.rmSync(path.join(repo, 'package.json'));
+    const absent = path.join(temp, 'failed-absent');
+    assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: absent}));
+    assert.equal(fs.existsSync(absent), false, 'a failed build leaves no staging directory');
+    const empty = path.join(temp, 'failed-empty');
+    fs.mkdirSync(empty);
+    assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: empty}));
+    assert.deepEqual(fs.readdirSync(empty), [], 'a failed build empties a pre-created out dir again');
+    const occupied = path.join(temp, 'failed-occupied');
+    fs.mkdirSync(occupied);
+    fs.writeFileSync(path.join(occupied, 'keep'), 'mine');
+    assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: occupied}), /non-empty/);
+    assert.deepEqual(fs.readdirSync(occupied), ['keep']);
   } finally {
     if (oldTarget === undefined) delete process.env.CARGO_TARGET_DIR;
     else process.env.CARGO_TARGET_DIR = oldTarget;

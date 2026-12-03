@@ -1,10 +1,9 @@
 //! Remote transfers over ssh, scp form and `ssh://` form, through a fake `ssh` that serves a local
 //! bare repository.
 //!
-//! This is its own test binary because the fake `ssh` must be first on `PATH` before the process's
-//! first driver call: the selected git executable and the floor verdict are process-wide and
-//! computed from `PATH`, and no other test binary changes `PATH`. The cases share the fake's call
-//! log, so they run one at a time.
+//! This is its own test binary because the fake `ssh` is found through the driver's environment and
+//! the cases share the fake's call log, so they run one at a time. Each driver takes its Git program
+//! and floor verdict per driver, not from the process.
 #![cfg(target_os = "linux")]
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};

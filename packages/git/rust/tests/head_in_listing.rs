@@ -11,7 +11,7 @@ use std::{
 
 static LOG: OnceLock<PathBuf> = OnceLock::new();
 
-/// A `git` ahead of the real one on PATH, installed once before any driver exists. It records every
+/// A logging `git` wrapper installed once; each driver takes it through `with_git_program`. It records every
 /// argv and, when `<git-dir>/inject-switch` holds a ref, points HEAD there just before a
 /// `for-each-ref` on that git dir runs (once).
 fn logging_git() -> &'static Path {

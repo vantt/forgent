@@ -19,9 +19,10 @@ const STDERR_LIMIT: usize = 64 * 1024;
 /// get the holder-lock ceiling for them (holder-lock spec, run_borrowed: 64 MiB), never a cut.
 const BORROWED_STDERR_LIMIT: usize = 64 * 1024 * 1024;
 static SERIAL: AtomicU64 = AtomicU64::new(0);
-static GIT: OnceLock<Option<PathBuf>> = OnceLock::new();
-// One selected executable and one floor result, including failures, per process.
-static FLOOR: OnceLock<Result<GitFloorVerdict>> = OnceLock::new();
+// One floor result, including failures, per Git program per process: a driver with another program is probed
+// on its own.
+static FLOORS: Mutex<BTreeMap<PathBuf, &'static OnceLock<Result<GitFloorVerdict>>>> =
+    Mutex::new(BTreeMap::new());
 /// The recorded floor verdict, in the driver's trusted state root.
 const FLOOR_RECORD: &str = "git-floor-verdict.json";
 
@@ -301,7 +302,9 @@ impl Scrubbed {
 pub struct GitDriver {
     state_root: PathBuf,
     hooks: PathBuf,
-    git: PathBuf,
+    /// This driver's Git program; `None` when the build-time `PATH` lookup found none, which refuses
+    /// `git-unavailable` at first use unless `with_git_program` names one.
+    git: Option<PathBuf>,
     containment: Box<dyn ContainmentDriver>,
     /// The executable that serves the holder-lock helper roles (the Windows borrow job keeper). `None` means this
     /// process's own executable, resolved when a borrowed child is spawned; a caller whose own executable serves no
@@ -358,16 +361,13 @@ impl GitDriver {
             secure_driver_directory(&hooks, 0o500, false)?;
         }
         check_hooks(&hooks)?;
-        let git = GIT
-            .get_or_init(|| {
-                let path = std::env::var_os("PATH")
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                fgos_process::spawn::resolve_program_in("git", &path, ".EXE", cfg!(windows), true)
-                    .and_then(|p| fs::canonicalize(p).ok())
-            })
-            .clone()
-            .ok_or_else(|| failure("git-unavailable"))?;
+        let git = {
+            let path = std::env::var_os("PATH")
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            fgos_process::spawn::resolve_program_in("git", &path, ".EXE", cfg!(windows), true)
+                .and_then(|p| fs::canonicalize(p).ok())
+        };
         Ok(Self {
             state_root,
             hooks,
@@ -383,11 +383,14 @@ impl GitDriver {
         self.helper = Some(helper);
         self
     }
-    /// This driver runs `git` instead of the `PATH` lookup the process caches by default. The program is
+    /// This driver runs `git` instead of the `PATH` lookup made when it was built. The program is
     /// canonicalized like the default one; a path that does not resolve is `git-unavailable`.
     pub fn with_git_program(mut self, git: &Path) -> Result<Self> {
-        self.git = fs::canonicalize(git).map_err(|_| failure("git-unavailable"))?;
+        self.git = Some(fs::canonicalize(git).map_err(|_| failure("git-unavailable"))?);
         Ok(self)
+    }
+    fn git_program(&self) -> Result<&PathBuf> {
+        self.git.as_ref().ok_or_else(|| failure("git-unavailable"))
     }
     fn borrow_helper(&self) -> Result<fgos_holder_lock::HelperExe> {
         match &self.helper {
@@ -398,7 +401,13 @@ impl GitDriver {
     }
 
     pub fn git_floor_verdict(&self) -> Result<&GitFloorVerdict> {
-        match FLOOR.get_or_init(|| self.recorded_floor()) {
+        let cell = {
+            let mut floors = FLOORS.lock().unwrap_or_else(|e| e.into_inner());
+            *floors
+                .entry(self.git_program()?.clone())
+                .or_insert_with(|| Box::leak(Box::new(OnceLock::new())))
+        };
+        match cell.get_or_init(|| self.recorded_floor()) {
             Ok(verdict) => Ok(verdict),
             Err(error) => {
                 // Floor probes cannot publish or carry an operation receipt.
@@ -814,7 +823,7 @@ impl GitDriver {
         loan: Option<&dyn BorrowedSpawn>,
     ) -> Result<Vec<PathBuf>> {
         let environment = (
-            self.git.clone(),
+            self.git_program()?.clone(),
             (
                 std::env::var_os("HOME"),
                 std::env::var_os("XDG_CONFIG_HOME"),
@@ -1287,7 +1296,7 @@ impl GitDriver {
     ) -> Result<Output> {
         let entered = Instant::now();
         check_hooks(&self.hooks)?;
-        let mut argv = vec![text_path(&self.git)?];
+        let mut argv = vec![text_path(self.git_program()?)?];
         argv.extend(
             [
                 "--no-replace-objects",
@@ -1384,7 +1393,7 @@ impl GitDriver {
                 let quote = |s: &str| format!("'{}'", s.replace('\'', "'\"'\"'"));
                 let command = format!(
                     "{} -c {} {}",
-                    quote(&text_path(&self.git)?),
+                    quote(&text_path(self.git_program()?)?),
                     quote(&format!("core.hooksPath={}", text_path(&self.hooks)?)),
                     service
                 );
@@ -1704,12 +1713,12 @@ impl GitDriver {
         if before != ConfigStamp::read(before.paths.clone()).ok()? {
             return None;
         }
-        let binary = ConfigStamp::read(vec![self.git.clone()]).ok()?;
+        let binary = ConfigStamp::read(vec![self.git.clone()?]).ok()?;
         let configs = ConfigStamp::read(configs).ok()?;
         Some(serde_json::json!({
             "v": 2,
             "path": std::env::var_os("PATH").map(|p| p.to_string_lossy().into_owned()),
-            "git": self.git,
+            "git": self.git.as_ref()?,
             "binary": binary.files,
             "contract": crate::wal::canonical_digest(&include_str!("../../contracts/git-floor.v1.json")).ok()?,
             "home": home,
@@ -3499,7 +3508,7 @@ mod tests {
         let t = Temp::new();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
-        assert_eq!(key["git"], serde_json::json!(driver.git));
+        assert_eq!(key["git"], serde_json::json!(driver.git_program().unwrap()));
         assert!(key.get("hostVersion").is_none() && key.get("probeCode").is_none());
         assert_eq!(key["path"], std::env::var("PATH").unwrap());
         assert!(
@@ -3560,7 +3569,7 @@ mod tests {
             format!(
                 "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
                 log.display(),
-                driver.git.display()
+                driver.git_program().unwrap().display()
             ),
         )
         .unwrap();
@@ -3569,7 +3578,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        driver.git = script;
+        driver.git = Some(script);
         log
     }
     /// (config listings, format reads) spawned so far.
@@ -3633,9 +3642,10 @@ mod tests {
         let logs = Temp::new();
         git(&dir.0, &["init", "-q"]);
         let mut driver = GitDriver::new(&state.0).unwrap();
-        // The floor probe lists config itself; settle it before counting.
-        driver.require_floor().unwrap();
         let log = log_git_children(&mut driver, &logs.0);
+        // The floor probe of the logging program lists config itself; settle it before counting.
+        driver.require_floor().unwrap();
+        fs::write(&log, "").unwrap();
         let repo = resolve(&driver, &dir.0);
         let proven = fact_reads(&log);
         assert_eq!(
@@ -4073,7 +4083,7 @@ mod tests {
             format!(
                 "#!/bin/sh\nGIT_CONFIG_GLOBAL='{}' exec '{}' \"$@\"\n",
                 global.display(),
-                driver.git.display()
+                driver.git_program().unwrap().display()
             ),
         )
         .unwrap();
@@ -4082,7 +4092,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        driver.git = script;
+        driver.git = Some(script);
         let repo = resolve(&driver, &dir.0);
         driver
             .checked(&repo, &["status", "--porcelain=v1", "-z"], Policy::Inspect)
@@ -4734,11 +4744,35 @@ mod tests {
         ]);
     }
     #[test]
-    fn floor_is_shared_across_concurrent_driver_instances() {
+    fn floor_is_shared_across_drivers_of_one_program_and_separate_per_program() {
         let first_state = Temp::new();
         let second_state = Temp::new();
         let first = GitDriver::new(&first_state.0).unwrap();
         let second = GitDriver::new(&second_state.0).unwrap();
+        let other_state = Temp::new();
+        let other_dir = Temp::new();
+        let real = first.git_program().unwrap().clone();
+        let copy = other_dir.0.join("git-copy");
+        fs::write(
+            &copy,
+            format!("#!/bin/sh\nexec '{}' \"$@\"\n", real.display()),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&copy, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let other = GitDriver::new(&other_state.0)
+            .unwrap()
+            .with_git_program(&copy)
+            .unwrap();
+        let other_addr = other.git_floor_verdict().unwrap() as *const _ as usize;
+        let first_addr = first.git_floor_verdict().unwrap() as *const _ as usize;
+        assert_ne!(
+            other_addr, first_addr,
+            "a driver with another Git program gets its own verdict"
+        );
         let (a, b) = std::thread::scope(|scope| {
             let a = scope.spawn(move || first.git_floor_verdict().unwrap() as *const _ as usize);
             let b = scope.spawn(move || second.git_floor_verdict().unwrap() as *const _ as usize);
