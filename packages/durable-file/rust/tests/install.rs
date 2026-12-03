@@ -323,3 +323,29 @@ fn sweep_removes_only_this_crates_temporaries_and_tolerates_a_missing_directory(
         0
     );
 }
+
+#[test]
+fn two_sweeps_of_one_directory_never_fail_when_a_temporary_vanishes_under_them() {
+    // A temporary removed by a concurrent sweeper between listing and removal is skipped, so every sweep
+    // succeeds and together they remove each temporary exactly once. The quiet-directory test above cannot
+    // observe the race.
+    let dir = Dir::new();
+    for round in 0..40 {
+        for n in 0..200 {
+            fs::write(dir.0.join(format!(".durable-file-{round}-{n}.tmp")), b"x").unwrap();
+        }
+        let barrier = std::sync::Barrier::new(2);
+        let total: usize = std::thread::scope(|scope| {
+            let sweepers: Vec<_> = (0..2)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        fgos_durable_file::sweep_stale_temps(&dir.0).unwrap()
+                    })
+                })
+                .collect();
+            sweepers.into_iter().map(|s| s.join().unwrap()).sum()
+        });
+        assert_eq!(total, 200, "round {round}");
+    }
+}

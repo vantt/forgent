@@ -29,6 +29,16 @@ impl Error {
     }
 }
 
+/// The cause Git's config door reports when a config file changed between the stamp taken before a read and the
+/// one taken after it: another process was writing the repository's config while the read ran.
+pub const CONFIG_CHANGED_DURING_READ: &str = "repository-config-changed-during-read";
+
+/// Whether a Git operation's cause is the config race, so a caller holding the raw operation error (the resolve
+/// door keeps it whole) classifies it the same way `Error` does.
+pub fn is_config_race(cause: &str) -> bool {
+    cause == CONFIG_CHANGED_DURING_READ
+}
+
 pub(crate) fn invalid(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::EventStoreIntegrity, detail)
 }
