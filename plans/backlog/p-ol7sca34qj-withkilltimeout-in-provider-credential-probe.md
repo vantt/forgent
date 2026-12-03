@@ -1,7 +1,7 @@
 ---
 id: p-ol7sca34qj
 title: "`withKillTimeout` in `provider-credential-probe.mjs` searches PATH by hand"
-status: proposed
+status: done
 priority: P2
 area: dispatch-transport
 created: 2026-11-21
@@ -18,3 +18,5 @@ One PATH walk for the runner and the probe; `rg` for a hand-written PATH loop in
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 13afba10c9: the probe finds timeout through findExecutableOnPath; no hand PATH walk.

@@ -1,7 +1,7 @@
 ---
 id: p-51f4eb7e
 title: Bù version token cho CTR006 (routing-handoff)
-status: proposed
+status: done
 priority: P3
 area: executor-model
 created: 2026-07-27
@@ -18,3 +18,5 @@ CTR006 mang version token đúng khuôn 0011, và token đó đối chiếu đư
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 7c52ea1e72: routing-handoff.md carries CTR006/v1 and the architecture map marks CTR006 built, citing assignment_runner/legality.rs.

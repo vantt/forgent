@@ -1,7 +1,7 @@
 ---
 id: p-3ffeqh36dh
 title: A code:review run whose agent exited cleanly with a valid result is settled as an infrastructure failure (runner, priority medium)
-status: proposed
+status: done
 priority: P2
 area: execution-core
 created: 2026-11-18
@@ -18,3 +18,5 @@ Settlement of such a run reads the outbox result (outcome done) or names the con
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 92a43ab255: a read-only code:review seat with a clean exit and a valid outbox claim settles pass (regression in tests/unit_run.rs), and an unexplained unit failure now names its concrete error (infrastructureDetail). The 2026-11-18 run's own run-error was not reproduced on current code.
