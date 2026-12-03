@@ -35,6 +35,25 @@ fn floor_record(key: &serde_json::Value, v: &GitFloorVerdict) -> serde_json::Val
     })
 }
 
+/// Whether an existing file is this driver's floor record, which marks its directory as a state
+/// root a build of this driver made. A current record carries a `verdicts` array of entries keyed
+/// by the Git binary identity, each with its own probes; roots marked by older releases carry that
+/// single entry at the top level, so both shapes are recognized.
+fn floor_record_marks_root(path: &Path) -> bool {
+    fn record_is_drivers(record: &serde_json::Value) -> bool {
+        record.get("key").is_some_and(|k| k.get("binary").is_some())
+            && record.get("probes").is_some_and(|p| p.is_array())
+    }
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+        && fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|file| match file.get("verdicts") {
+                Some(serde_json::Value::Array(entries)) => entries.iter().any(record_is_drivers),
+                _ => record_is_drivers(&file),
+            })
+}
+
 /// Most verdicts the record keeps; the oldest key is dropped first.
 const FLOOR_RECORD_KEYS: usize = 8;
 
@@ -276,18 +295,7 @@ impl GitDriver {
             state_root.to_path_buf()
         };
         if existed && root.file_name().is_none_or(|n| n != "fgos") {
-            // The driver's own floor record is an existing ownership marker.
-            let marker = root.join(FLOOR_RECORD);
-            let owned_marker = fs::symlink_metadata(&marker)
-                .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
-                && fs::read(&marker)
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-                    .is_some_and(|v| {
-                        v.get("key").is_some_and(|k| k.get("binary").is_some())
-                            && v.get("probes").is_some_and(|p| p.is_array())
-                    });
-            if !owned_marker {
+            if !floor_record_marks_root(&root.join(FLOOR_RECORD)) {
                 // Safe roots need no permission change, but must still be checked.
                 trusted_directory(&root).map_err(|_| failure(format!("untrusted-driver-directory: {}; refusing to chmod an unrelated root; point FGOS_STATE_ROOT/FGOS_STATE_HOME at an fgOS directory named fgos or repair its permissions manually", root.display())))?;
             }
@@ -1595,6 +1603,9 @@ impl GitDriver {
             );
         }
     }
+    /// Everything a recorded floor verdict depends on. The key names no build stamp of this
+    /// driver, so a change in probe logic alone does not invalidate a stored verdict: bump the
+    /// git-floor contract (which the key does name) in the same change as any probe change.
     fn floor_key(&self) -> Option<serde_json::Value> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
@@ -3282,6 +3293,44 @@ mod tests {
             std::os::unix::fs::symlink(t.0.join("elsewhere"), &path).unwrap();
             assert!(read_floor_record(&path, &key).is_none());
         }
+    }
+    /// The floor record marks its directory as a state root this driver made, in the current
+    /// `verdicts` shape and in the older single-entry shape a previous release wrote.
+    #[cfg(unix)]
+    #[test]
+    fn a_floor_record_marks_a_custom_named_state_root_for_repair() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let t = Temp::new();
+        let driver = GitDriver::new(&t.0).unwrap();
+        let key = driver.floor_key().expect("floor key");
+        let (verdict, _) = driver.probe_floor().unwrap();
+        // A root with no record is unrelated: it is refused, never chmodded.
+        let root = t.0.join("custom");
+        fs::create_dir(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o775)).unwrap();
+        let refusal = GitDriver::prepare_directories(&root).unwrap_err();
+        assert!(refusal.cause.contains("untrusted-driver-directory"));
+        assert_eq!(mode(&root), 0o775);
+        // The current record shape marks the root owned, so it is repaired.
+        fs::write(
+            root.join(FLOOR_RECORD),
+            floor_file(&[floor_record(&key, &verdict)]).to_string(),
+        )
+        .unwrap();
+        assert!(GitDriver::prepare_directories(&root).unwrap());
+        assert_eq!(mode(&root), 0o755);
+        // A root marked by an older release keeps its single top-level record recognized.
+        let old = t.0.join("legacy");
+        fs::create_dir(&old).unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o775)).unwrap();
+        fs::write(
+            old.join(FLOOR_RECORD),
+            floor_record(&key, &verdict).to_string(),
+        )
+        .unwrap();
+        assert!(GitDriver::prepare_directories(&old).unwrap());
+        assert_eq!(mode(&old), 0o755);
     }
     #[test]
     fn two_floor_keys_coexist_and_a_build_stamp_change_alone_reuses_the_verdict() {
