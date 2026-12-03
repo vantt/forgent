@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
+import { nativeDoor } from '../../src/native/door.mjs';
 import { grantOf, headPersonas, holdsHeadTable } from '../../src/session-host/head-grants.mjs';
 
 // The permission table as the port sees it: the cage size of each head persona, the rows of the session-host crate's
@@ -31,7 +32,7 @@ test('the port answers a persona its cage size from the permission table, and a 
   assert.deepEqual(grantOf(TABLE, 'head:planner-x', 'planner'), { writes: ['plans'], mailbox: false, peers: false });
   assert.deepEqual(grantOf(TABLE, 'head:lead-x', 'lead', { planDir: '261122-0118-test' }), { writes: ['plans/261122-0118-test'], mailbox: false, peers: false });
   assert.deepEqual(grantOf(TABLE, 'head:nobody-x', 'nobody'), { writes: [], mailbox: false, peers: false });
-  assert.deepEqual([...headPersonas(TABLE)].sort(), ['lead', 'planner', 'secretary', 'shaper', 'supervisor']);
+  assert.deepEqual([...headPersonas(nativeDoor().sessionHost)].sort(), ['lead', 'planner', 'secretary', 'shaper', 'supervisor'], 'the real table names exactly the five head personas');
   assert.equal(holdsHeadTable(TABLE, 'planner'), true);
   assert.equal(holdsHeadTable(TABLE, 'head'), false, 'the shared base of the table is not a persona');
 });

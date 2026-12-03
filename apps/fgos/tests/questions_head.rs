@@ -454,6 +454,32 @@ fn a_confined_ask_retries_a_busy_reply_over_its_request_socket_and_a_route_refus
 }
 
 #[test]
+fn a_confined_answer_the_supervisor_parks_on_a_ticket_prints_the_ticket_and_how_to_read_it_not_an_answered_line(
+) {
+    let scene = Scene::new("answer-ticket");
+    let socket = scene.root.join("req.sock");
+    let server = stub_socket(
+        &socket,
+        vec![json!({ "result": "done",
+                     "data": { "ticket": "ans1", "state": "running", "code": "lock-busy" } })],
+    );
+    let env = [("FGOS_HEAD_REQUEST_SOCKET", socket.as_path())];
+    let out = scene.fgos_with(
+        &["questions", "answer", "q-stub", "--option", "A"],
+        b"",
+        &env,
+    );
+    server.join().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!stdout.contains("answered"), "{stdout}");
+    assert!(
+        stdout.contains("ans1") && stdout.contains("fgos request result ans1 --wait 50"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally(
 ) {
     let scene = Scene::new("plain-socket");

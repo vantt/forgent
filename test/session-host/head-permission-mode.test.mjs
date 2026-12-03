@@ -16,19 +16,10 @@ import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { bindHeadSeat } from '../../src/session-host/head-start.mjs';
 import { grantOf } from '../../src/session-host/head-grants.mjs';
 
-// The permission table as the port sees it: the cage size of each head persona, the rows of the session-host crate's
-// table that these tests read. The table itself is proven in packages/session-host/rust/tests/permissions.rs.
-const TABLE = (() => {
-  const cages = {
-    lead: { writes: [], mailbox: false, peers: false },
-    planner: { writes: ['plans'], mailbox: false, peers: false },
-    secretary: { writes: ['plans', 'plans/backlog/*'], mailbox: true, peers: true },
-    shaper: { writes: ['plans/discussions'], mailbox: true, peers: false },
-    supervisor: { writes: ['plans', 'plans/backlog/*'], mailbox: true, peers: true },
-  };
-  return { personas: () => Object.keys(cages), grantOf: (persona) => cages[persona] ?? null };
-})();
+import { nativeDoor } from '../../src/native/door.mjs';
+import { ensureGitAddon } from '../helpers/git-addon.mjs';
 
+ensureGitAddon();
 seedFileLocalBwrapRegistry();
 seedStubAgentClis('claude');
 
@@ -60,7 +51,7 @@ test('a project override of the secretary prefer replaces the standard list and 
 test('a head grant writes only existing directories or existing files of the repository, each named once, a one-level entry ending in /*', () => {
   const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
   for (const role of ['head:secretary-miu', 'head:supervisor-main', 'head:shaper-main', 'head:planner-main']) {
-    const { writes } = grantOf(TABLE, role);
+    const { writes } = grantOf(nativeDoor().sessionHost, role);
     assert.equal(new Set(writes).size, writes.length, `${role} lists no path twice`);
     for (const entry of writes) {
       const tree = entry.endsWith('/*');
