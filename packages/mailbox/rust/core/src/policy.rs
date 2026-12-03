@@ -177,6 +177,7 @@ impl MailboxState {
                             from_generation,
                             to: ack.to.clone(),
                             to_machine: Some(ack.machine.to_owned()),
+                            to_label: Some(req.to.to_owned()),
                             reply_by_sec: ack.within_sec,
                             due: now.plus_secs(ack.within_sec),
                             offered_at: None,

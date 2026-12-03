@@ -47,6 +47,10 @@ pub struct AckWatch {
     /// judged only by the sync that fetched the events it depends on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_machine: Option<String>,
+    /// How the sender names the recipient (`name@machine`) when it is on
+    /// another machine; a record written without it reads as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_label: Option<String>,
     pub reply_by_sec: u64,
     /// When the watch next turns overdue: `sent + reply-by`, then
     /// `offered + reply-by` once the message is offered.
@@ -250,12 +254,13 @@ impl MailboxState {
             if !fires(&self.ack_watch[i]) {
                 continue;
             }
-            let (from, from_generation, to, id) = {
+            let (from, from_generation, to, to_label, id) = {
                 let w = &self.ack_watch[i];
                 (
                     w.from.clone(),
                     w.from_generation,
                     w.to.clone(),
+                    w.to_label.clone(),
                     w.id.clone(),
                 )
             };
@@ -284,6 +289,7 @@ impl MailboxState {
                     from,
                     from_generation,
                     to,
+                    to_label,
                     about: id,
                     reason,
                 },
