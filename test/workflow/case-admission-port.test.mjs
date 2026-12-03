@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 
 import { createCaseAdmissionPort, activityUnitOf } from '../../src/workflow/case-admission-port.mjs';
-import { projectCase } from '../../src/workflow/case-projection.mjs';
+import { readCaseProjection } from '../../src/workflow/case-projection.mjs';
 import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
@@ -338,7 +338,9 @@ test('a delivery milestone settles on the digest verify tested, not on the tree 
   assert.deepEqual(settle.achieved, [{ milestone: 'child-built', subjectDigest: tested }]);
   assert.deepEqual(settle.receipts.map((r) => [r.kind, r.milestone, r.subjectDigest]), [['verify', 'child-built', tested]]);
   assert.equal(projectionOf(run).milestones['child-built'].state, 'achieved');
-  assert.equal(projectCase(eventsOf(run), { currentDigests: { 'child-built': edited } }).milestones['child-built'].state, 'stale');
+  assert.equal(readCaseProjection(run.repoRoot, run.caseId).projection.milestones['child-built'].state, 'stale', 'the reader sees the tree edited after verify');
+  fs.writeFileSync(path.join(wt, 'src', 'a', 'x.txt'), 'tested');
+  assert.equal(readCaseProjection(run.repoRoot, run.caseId).projection.milestones['child-built'].state, 'achieved', 'the tree is as tested again');
 });
 
 test('a verify result without a tested digest leaves the delivery milestone unreached', () => {

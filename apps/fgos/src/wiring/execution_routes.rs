@@ -62,7 +62,7 @@ use fgos_execution_engine::unit_run::peer::{
     PeerAdmission, PeerChannel, DEFAULT_DEADLINE, OP_ADMIT,
 };
 use fgos_execution_engine::unit_run::run_unit_contract::{ok_result, RunUnitError};
-use fgos_execution_engine::unit_run::verify::{Verdict, Verified};
+use fgos_execution_engine::unit_run::verify::{tested_tree_digest, Verdict, Verified};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_run_supervisor::controller::launch::AttemptHost;
 use serde_json::{json, Value};
@@ -469,7 +469,22 @@ fn custody(request: &Value, peer: impl FnOnce() -> PeerChannel) -> Result<Value,
                     }
                 }
             }
+            // The tree is digested before and after the check; only a tree that did not change while the check ran
+            // is the tree it tested.
+            let write_scope: Vec<String> = proposal
+                .as_ref()
+                .and_then(|p| p.get("writes"))
+                .and_then(Value::as_array)
+                .map(|w| {
+                    w.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let digest_before = tested_tree_digest(&write_scope, &worktree);
             let verified = verify::verify(&command, &worktree, timeout, Some(custody));
+            let tested_digest = digest_before
+                .filter(|d| tested_tree_digest(&write_scope, &worktree).as_ref() == Some(d));
             out["verified"] = verified_json(&verified);
             // What the run proves, as the caller settles it: the outcome and what a loop's verify hook is told.
             out["outcome"] = json!(fgos_execution_engine::unit_run::verify::outcome_of_verify(
@@ -478,6 +493,9 @@ fn custody(request: &Value, peer: impl FnOnce() -> PeerChannel) -> Result<Value,
             out["answer"] = fgos_execution_engine::unit_run::verify::answer_of_verify(
                 &verified, &subject, &command,
             );
+            if let (Some(digest), Verdict::Pass) = (tested_digest, &verified.verdict) {
+                out["answer"]["testedDigest"] = json!(digest);
+            }
             out
         },
     );

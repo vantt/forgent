@@ -42,3 +42,23 @@
 - Engine case showing the verify result carries the tested digest: done (`unit_run.rs`, above).
 - Workflow case that edits between verify and settle and shows the tested digest kept and the milestone stale: done.
 - `node --test test/workflow/` as a whole and the four cargo failures above need a run outside this sandbox.
+
+## Fix round
+
+Status: DONE_WITH_CONCERNS (item 1 landed; one test fails on the sandbox, not on the change)
+
+Done:
+- Item 4: `verify_unit` (run.rs) digests the tree before and after `host.verify`, and records `testedDigest` only when both are equal.
+- Item 5: `cargo fmt -p fgos-execution-engine` run.
+- Item 2: `readCaseProjection` now also computes the current digest of each achieved delivery milestone's subject (`deliverySubjectDigests` in case-projection.mjs). It reads the achieving settle's reservation (`writes`, `worktree`, already on the ledger, so nothing new is recorded) and uses `digestSubject({ tree })`. No digest when the subject has a mid-path pattern or the worktree is gone. The port test now gets `stale` from `readCaseProjection` on the edited tree.
+- Item 3: the passing-gate test asserts the receipt digest equals `digestSubject({ tree: ['README.md'] })` and that an edit after the gate reads back `stale`. It still fails until item 1 lands.
+- `case-verbs.test.mjs` fixtures `builtCase`/`closedPlannedCase` used made-up digests (`sha256:child`); they now use the real tree digest, which the real reader compares.
+
+Item 1 (landed): `custody` in `apps/fgos/src/wiring/execution_routes.rs` digests `admit.writes` with the engine's `tested_tree_digest` before and after `verify::verify`, and puts `testedDigest` on the verify answer only on a pass where both digests match. `verify_seat_result` (`packages/execution/rust/src/loops/verify.rs`) copies it onto the pass result, so `evaluationsOf` carries it. Item 3's tests no longer fail.
+
+Test output (after `cargo fmt`):
+- `cargo test -p fgos-execution-engine --test unit_run`: 58 passed, 0 failed.
+- `cargo test -p fgos-execution`: all suites ok, 0 failed.
+- `cargo build -p fgos`: finished.
+- `node scripts/run-tests.mjs test/workflow/case-admission-port.test.mjs test/workflow/case-verbs.test.mjs`: 38 pass, 1 fail.
+  - `close: refused while a consent gate is parked...` (case-verbs.test.mjs:129) fails because this sandbox cannot start the unit: `bwrap: No permissions to create a new namespace` makes the confinement probes fail, so the playbook unit ends `execution-failure` and the case `failed` instead of `parked`. It touches no delivery milestone and no code of this change; it needs a host that allows user namespaces.

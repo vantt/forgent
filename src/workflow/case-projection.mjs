@@ -11,7 +11,8 @@
 import { executionVocabulary } from '../native/execution-door.mjs';
 import { normalizeGuide } from './guide-schema.mjs';
 import { projectWorkflowState, readWorkflowEvents } from './store.mjs';
-import { playbookSubjectDigests } from './ref-digests.mjs';
+import { digestSubject, playbookSubjectDigests } from './ref-digests.mjs';
+import fs from 'node:fs';
 
 /** Who may name a receipt. Worker prose and a self-reported `verifiedSha` are never one. */
 export const RECEIPT_EVALUATORS = Object.freeze(['harness-verify', 'reviewer-verdict', 'gate-answer']);
@@ -302,6 +303,31 @@ export function receiptsFromEvaluations({ unitRunId, evaluations = [], milestone
 }
 
 /**
+ * The digest each delivery milestone's subject has now: the tree under the paths its achieving settle's
+ * reservation could write, in the worktree it wrote in, read by the one subject rule (`digestSubject`) that
+ * verify's tested digest follows. A milestone whose subject cannot be named (a pattern in the middle of a path)
+ * or whose worktree is gone has no current digest, so it is never called stale from a guess.
+ */
+function deliverySubjectDigests({ events, guide, mainRoot }) {
+  const reservations = new Map();
+  const current = {};
+  for (const event of events) {
+    if (event.type === 'reservation') reservations.set(event.payload.reservationId, event.payload);
+    if (event.type !== 'settle') continue;
+    const reservation = reservations.get(event.payload.reservationId);
+    for (const { milestone } of event.payload.achieved ?? []) {
+      if (!isDeliveryMilestone(guide, milestone)) continue;
+      // A write scope is a path or `<path>/**`; a pattern in the middle of a path names no single subject.
+      const paths = (reservation?.writes ?? []).map((w) => w.replace(/\/\*\*?$/, ''));
+      const root = reservation?.worktree ?? mainRoot;
+      if (paths.length === 0 || paths.some((w) => /[*?[\]{}]/.test(w)) || !fs.existsSync(root)) delete current[milestone];
+      else current[milestone] = digestSubject({ tree: paths }, root);
+    }
+  }
+  return current;
+}
+
+/**
  * The case as a reader sees it: the ledger, its fold, and the projection with the digests a playbook's
  * subjects have now. A reader that does not hold `advance` asks for `retryTail`, because it can meet an
  * append in flight; a reader that holds it never can.
@@ -314,6 +340,9 @@ export function readCaseProjection(mainRoot, caseId, { retryTail = false } = {})
   const events = readWorkflowEvents({ repoRoot: mainRoot, workflowRunId: caseId, retryTail });
   const state = projectWorkflowState(events);
   const guide = guideOfEvents(events);
-  const currentDigests = playbookSubjectDigests({ state, workflow: state.workflow, guide, mainRoot });
+  const currentDigests = {
+    ...playbookSubjectDigests({ state, workflow: state.workflow, guide, mainRoot }),
+    ...deliverySubjectDigests({ events, guide, mainRoot }),
+  };
   return { events, state, projection: projectCase(events, { currentDigests, state, guide }) };
 }

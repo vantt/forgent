@@ -986,7 +986,10 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         let attempts: Vec<Value> = attempts
             .into_iter()
             .map(|mut attempt| {
-                if let (Some(digest), true) = (&tested_digest, attempt.get("seat").and_then(Value::as_str) == Some(VERIFY_SEAT)) {
+                if let (Some(digest), true) = (
+                    &tested_digest,
+                    attempt.get("seat").and_then(Value::as_str) == Some(VERIFY_SEAT),
+                ) {
                     if round_of(&attempt) == self.verify_round {
                         attempt["testedDigest"] = digest.clone();
                     }
@@ -2629,9 +2632,12 @@ fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> R
                 .collect::<Vec<_>>(),
         )
     };
+    // The tree is digested before and after the check; only a tree that did not change while the check ran is
+    // the tree it tested, so a later edit cannot pass for what was tested.
+    let digest_before = tested_tree_digest(&write_scope, &worktree);
     let verified = host.verify(&command, &worktree, timeout, custody);
-    // The digest of the tree the check just ran on, so a later edit cannot pass for what was tested.
-    let tested_digest = tested_tree_digest(&write_scope, &worktree);
+    let tested_digest =
+        digest_before.filter(|d| tested_tree_digest(&write_scope, &worktree).as_ref() == Some(d));
     let outcome = match &verified.verdict {
         Verdict::Pass => "pass",
         Verdict::Findings => "findings",

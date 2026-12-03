@@ -149,7 +149,11 @@ fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
-fn walk_subject_files(abs: &std::path::Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
+fn walk_subject_files(
+    abs: &std::path::Path,
+    rel: &str,
+    out: &mut Vec<String>,
+) -> std::io::Result<()> {
     let meta = match std::fs::symlink_metadata(abs) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -164,7 +168,11 @@ fn walk_subject_files(abs: &std::path::Path, rel: &str, out: &mut Vec<String>) -
             .collect::<Result<_, _>>()?;
         names.sort_by(|a, b| utf16_order(a, b));
         for name in names {
-            let child = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            let child = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
             walk_subject_files(&abs.join(&name), &child, out)?;
         }
     } else if meta.is_file() {

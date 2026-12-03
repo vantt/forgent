@@ -157,7 +157,10 @@ fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject(
     std::fs::write(root.join("src/a/sub/y.txt"), "two\n").unwrap();
     std::fs::write(root.join("src/a/.fgos/z"), "no").unwrap();
     let tree = |scope: &[&str]| {
-        tested_tree_digest(&scope.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &root)
+        tested_tree_digest(
+            &scope.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            &root,
+        )
     };
     // Both values were produced by `digestSubject({ tree })` in src/workflow/ref-digests.mjs.
     assert_eq!(
@@ -169,7 +172,11 @@ fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject(
         Some("sha256:b2aec91ac79cc731b4b424c671a2f8552c42bca28203c50efb39753f4516a79e")
     );
     assert_eq!(tree(&[]), None, "no scope names no subject");
-    assert_eq!(tree(&["src/*/x.txt"]), None, "a pattern in the middle names no single subject");
+    assert_eq!(
+        tree(&["src/*/x.txt"]),
+        None,
+        "a pattern in the middle names no single subject"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2058,7 +2065,10 @@ mod run_loop {
             &repo.tree,
         )
         .expect("a plain write scope has a digest");
-        assert_eq!(record["settlement"]["verify"]["testedDigest"], json!(tested));
+        assert_eq!(
+            record["settlement"]["verify"]["testedDigest"],
+            json!(tested)
+        );
         let verify_evaluation = result["evaluations"]
             .as_array()
             .unwrap()
