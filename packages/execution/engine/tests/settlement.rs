@@ -1669,3 +1669,29 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
     assert!(h.home.join("auth.json").exists() && h.side.exists());
     let _ = std::fs::remove_dir_all(&h.root);
 }
+
+#[test]
+fn an_output_limit_stop_settles_with_the_limit_named_as_its_cause() {
+    let friction = Frictions::default();
+    let ports = StepPorts {
+        git: &NoGit,
+        faults: &NoFaults,
+        friction: &friction,
+        pane: &NoPane,
+        finalizer: &NoHomes,
+    };
+    let case = json!({"receipt": {"outcome": "output-limit", "reason": "stop-requested",
+            "gateExit": {"exitCode": 143, "stoppedBy": "output-limit", "cause": "output-limit", "exitedAt": "2026-11-19T00:00:00.000Z"}},
+        "runMeta": {"runId": "run_a_01", "assignmentId": "asgn_a", "workId": "w-1", "executorId": "deepseek", "status": "running"}});
+    let (run_dir, envelope, _) = attempt_fixture(&case);
+    let settled = step_json(settle_attempt(&run_dir, &envelope, &ports));
+    assert_eq!(settled["result"], "done", "{settled}");
+    let result: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("result.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        result.pointer("/classification/failure/cause"),
+        Some(&json!("output-limit")),
+        "{result}"
+    );
+}

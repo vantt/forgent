@@ -1040,6 +1040,7 @@ mod run_loop_vectors {
                 attempts,
                 attempt_no: case["attemptNo"].as_u64().unwrap() as usize,
                 brief_not_delivered: case["briefNotDelivered"] == json!(true),
+                not_started: case["notStarted"] == json!(true),
                 rotation: rotation.as_ref(),
                 changed: case.get("changed"),
             });
@@ -2438,6 +2439,82 @@ mod run_loop {
         peer.join().unwrap();
     }
 
+    /// The walk state the legality recompute rebuilds for the second attempt of a round-1 seat whose fallback was `kind`.
+    fn recomputed_walk(kind: &str) -> Value {
+        let first = json!({ "executor": "member-one", "invocation": "cli", "transport": "process",
+            "provider": "openrouter", "pool": "openrouter" });
+        let second = if kind == "next-candidate" {
+            json!({ "executor": "member-two", "invocation": "cli", "transport": "process",
+                "provider": "anthropic", "pool": "anthropic" })
+        } else {
+            first.clone()
+        };
+        let unit = json!({ "bindings": { "producer/1": [
+            { "assignmentId": "u/producer/1", "binding": first, "outcome": "provider-limit",
+              "boundAt": "2026-11-19T00:00:00.000Z" },
+            { "assignmentId": "u/producer/1-fb1", "binding": second,
+              "fallbackFrom": { "kind": kind }, "boundAt": "2026-11-19T00:00:01.000Z" },
+        ] } });
+        fgos_execution_engine::accounts::rotation::walk_state_of(
+            &unit,
+            "producer",
+            "1",
+            "u/producer/1-fb1",
+        )
+    }
+
+    #[test]
+    fn a_lost_brief_rebind_replays_with_the_continuity_it_was_bound_with() {
+        let walk = recomputed_walk("brief-not-delivered");
+        assert_eq!(walk["continuity"]["executor"], "member-one", "{walk:#}");
+    }
+
+    #[test]
+    fn an_account_rotation_replays_with_the_continuity_it_was_bound_with() {
+        let walk = recomputed_walk("account-rotation");
+        assert_eq!(walk["continuity"]["executor"], "member-one", "{walk:#}");
+    }
+
+    #[test]
+    fn a_step_to_the_next_candidate_replays_without_continuity_and_with_the_tried_one() {
+        let walk = recomputed_walk("next-candidate");
+        assert!(walk.get("continuity").is_none(), "{walk:#}");
+        assert_eq!(walk["tried"].as_array().map(Vec::len), Some(1), "{walk:#}");
+    }
+
+    #[test]
+    fn a_read_only_review_seat_that_exited_clean_with_an_outbox_claim_settles_and_passes() {
+        let repo = Repo::new();
+        let runtime_dir = repo.temp.join("runtime-review");
+        let locks_dir = repo.temp.join("locks-review");
+        let repo_temp = repo.temp.clone();
+        let host: Host<'_, Port> = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(move |seat| {
+                settle_attempt_in_unit(
+                    &repo_temp,
+                    seat,
+                    &runtime_dir,
+                    &locks_dir,
+                    Some(json!({
+                        "contract": { "id": "agent-result-claim", "version": 2 },
+                        "status": "done",
+                        "summary": "reviewed, no findings"
+                    })),
+                    None,
+                )
+            }),
+        );
+        let result = run_unit(&host.options(reading_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let record = record_of(&repo, &result);
+        let attempt = &record["bindings"]["producer/1"][0];
+        assert_eq!(attempt["outcome"], "pass", "{attempt:#}");
+        assert!(attempt["runId"].is_string(), "{attempt:#}");
+    }
+
     fn settle_attempt_in_unit(
         temp_dir: &Path,
         seat: &SeatDispatch<'_>,
@@ -2512,14 +2589,25 @@ mod run_loop {
         .unwrap();
         fs::write(
             run_dir.join("assignment.json"),
-            serde_json::to_string_pretty(&json!({
-                "assignmentId": seat.assignment_id,
-                "workId": "w-1",
-                "role": "producer",
-                "operation": "edit",
-                "mutation": "mutates-repo",
-                "writes": ["b.txt"],
-            }))
+            serde_json::to_string_pretty(&if seat.read_only {
+                json!({
+                    "assignmentId": seat.assignment_id,
+                    "workId": "w-1",
+                    "role": "producer",
+                    "operation": "review",
+                    "mutation": "read-only",
+                    "writes": [],
+                })
+            } else {
+                json!({
+                    "assignmentId": seat.assignment_id,
+                    "workId": "w-1",
+                    "role": "producer",
+                    "operation": "edit",
+                    "mutation": "mutates-repo",
+                    "writes": ["b.txt"],
+                })
+            })
             .unwrap(),
         )
         .unwrap();
@@ -2583,13 +2671,17 @@ mod run_loop {
         receipt.insert("outcome".into(), json!("exited"));
         receipt.insert(
             "gateExit".into(),
-            json!({ "exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z" }),
+            json!({ "exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z", "stoppedBy": "agent" }),
         );
+        receipt.insert("outboxPresent".into(), json!(claim.is_some()));
         if let Some(reason) = receipt_reason {
             receipt.insert("reason".into(), json!(reason));
         }
         if let Some(claim) = claim {
             fs::write(outbox_dir.join("result-1.json"), claim.to_string()).unwrap();
+            if seat.read_only {
+                fs::write(outbox_dir.join("report-1.md"), "# review\n\nNo findings.\n").unwrap();
+            }
             receipt.insert("outboxResult".into(), json!("result-1.json"));
         }
         fs::write(
@@ -2843,6 +2935,116 @@ mod run_loop {
         assert_eq!(result["results"][0]["commit"]["files"], json!(["b.txt"]));
         assert_ne!(git(&repo.tree, &["rev-parse", "HEAD"]), before);
         assert!(!runtime_dir.join("state.json").exists());
+    }
+
+    fn two_member_host(
+        repo: &Repo,
+        first: impl Fn(&SeatDispatch<'_>) -> Value + Send + Sync + 'static,
+        finish: impl Fn(&SeatDispatch<'_>) -> Value + Send + Sync + 'static,
+    ) -> Host<'_, Port> {
+        Host {
+            bind_fn: Some(Box::new(|_, walk| {
+                let walked = walk
+                    .get("tried")
+                    .and_then(Value::as_array)
+                    .is_some_and(|t| !t.is_empty());
+                if walked {
+                    json!({ "executor": "member-two", "invocation": "cli", "transport": "process",
+                        "provider": "anthropic", "pool": "anthropic" })
+                } else {
+                    json!({ "executor": "member-one", "invocation": "cli", "transport": "process",
+                        "provider": "openrouter", "pool": "openrouter" })
+                }
+            })),
+            ..Host::new(
+                repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(move |seat| {
+                    if seat.assignment_id.ends_with("/1") {
+                        first(seat)
+                    } else {
+                        finish(seat)
+                    }
+                }),
+            )
+        }
+    }
+
+    fn launch_failure() -> Value {
+        json!({
+            "classification": {
+                "execution": { "status": "failed", "exitCode": null },
+                "assessment": { "verdict": "not-applicable" },
+                "failure": { "family": "provider", "code": "provider-spawn-error", "message": "binary missing" },
+                "outcome": { "category": "infra", "reason": "infra-exec-failed" },
+            },
+            "evidence": { "changedFiles": [] },
+        })
+    }
+
+    #[test]
+    fn a_pool_member_that_fails_to_start_is_followed_by_the_next_member_in_the_same_run() {
+        let repo = Repo::new();
+        let runtime_dir = repo.temp.join("runtime-not-started");
+        let locks_dir = repo.temp.join("locks-not-started");
+        let repo_temp = repo.temp.clone();
+        let host = two_member_host(
+            &repo,
+            |_| launch_failure(),
+            move |seat| {
+                let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                fs::write(tree.join("b.txt"), "done\n").unwrap();
+                settle_attempt_in_unit(
+                    &repo_temp,
+                    seat,
+                    &runtime_dir,
+                    &locks_dir,
+                    Some(json!({
+                        "contract": { "id": "agent-result-claim", "version": 2 },
+                        "status": "done",
+                        "summary": "feat(x): second member finished b"
+                    })),
+                    None,
+                )
+            },
+        );
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let dispatched = host.dispatched.lock().unwrap().clone();
+        assert!(dispatched[0].ends_with("/producer/1"), "{dispatched:?}");
+        assert!(dispatched[1].ends_with("/producer/1-fb1"), "{dispatched:?}");
+        let record = record_of(&repo, &result);
+        let attempts = &record["bindings"]["producer/1"];
+        assert_eq!(attempts[0]["notStarted"], true, "{attempts:#}");
+        assert_eq!(attempts[0]["binding"]["executor"], "member-one");
+        assert_eq!(attempts[1]["binding"]["executor"], "member-two");
+        assert_eq!(attempts[1]["outcome"], "pass");
+    }
+
+    #[test]
+    fn a_run_that_fails_after_its_agent_ran_settles_with_the_concrete_error_text() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|_| json!({ "fail": "supervisor-lost" })),
+        );
+        let error = run_unit(&host.options(writing_unit()), &host)
+            .expect_err("the dispatch failure ends the run");
+        let record: Value = fs::read_dir(repo.main.join(".fgos/assignments"))
+            .unwrap()
+            .filter_map(|e| fs::read(e.unwrap().path().join("unit.json")).ok())
+            .map(|raw| serde_json::from_slice(&raw).unwrap())
+            .next()
+            .expect("the failed run left its record");
+        assert_eq!(record["settlement"]["infrastructureReason"], "run-error");
+        assert_eq!(
+            record["settlement"]["infrastructureDetail"],
+            json!(error.message),
+            "{record:#}"
+        );
     }
 }
 
