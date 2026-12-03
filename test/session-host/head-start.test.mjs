@@ -14,6 +14,19 @@ import { readRawProjectConfig } from '../helpers/config-fixture.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { activeActivationId, bindHeadSeat, defaultEnsureWorktree, headKeyOf, headRoleOf, headStartRequest, HeadStartError, HEAD_HARD_CEILING_MS, lineageDirOf, personasHeadsFirst, placeHead, readHeadPlacement, startHeadSession } from '../../src/session-host/head-start.mjs';
 import { grantOf } from '../../src/session-host/head-grants.mjs';
+
+// The permission table as the port sees it: the cage size of each head persona, the rows of the session-host crate's
+// table that these tests read. The table itself is proven in packages/session-host/rust/tests/permissions.rs.
+const TABLE = (() => {
+  const cages = {
+    lead: { writes: [], mailbox: false, peers: false },
+    planner: { writes: ['plans'], mailbox: false, peers: false },
+    secretary: { writes: ['plans', 'plans/backlog/*'], mailbox: true, peers: true },
+    shaper: { writes: ['plans/discussions'], mailbox: true, peers: false },
+    supervisor: { writes: ['plans', 'plans/backlog/*'], mailbox: true, peers: true },
+  };
+  return { personas: () => Object.keys(cages), grantOf: (persona) => cages[persona] ?? null };
+})();
 import { fgosDirFromRoot } from '../../src/util/fgos-file-registry.mjs';
 import { headOf } from '../../src/native/execution-door.mjs';
 import { resolveInvocationRoot } from '../../src/runner/paths.mjs';
@@ -41,6 +54,7 @@ function fakes({ live = false, record = null, fronted = 'fronted', launchFails =
   };
   const ports = {
     host,
+    table: TABLE,
     identity: () => (live ? { live, record } : { live }),
     claimPlanner: (asked) => { calls.claim.push(asked); return claimRefusal ? Promise.reject(new HeadStartError(claimRefusal, 'held')) : { claim: 'claimed' }; },
     pin: ({ persona }) => ({ name: persona, text: PERSONA_TEXT }),
@@ -262,7 +276,7 @@ test('the session launches with its role, its grant and the opening composed fro
   assert.equal(start.facts.persona, 'planner');
   assert.deepEqual(start.payloads[0], { kind: 'session', name: 'probe' });
   assert.equal(request.role, 'head:planner-probe');
-  assert.deepEqual(request.grant, grantOf('head:planner-probe'));
+  assert.deepEqual(request.grant, grantOf(TABLE, 'head:planner-probe'));
   assert.deepEqual(request.grant.writes, ['plans']);
   assert.equal(request.ceilingMs, HEAD_HARD_CEILING_MS);
   assert.deepEqual(request.display, { role: 'planner', title: 'ds-aaaaaaaaaa-probe' });
@@ -388,7 +402,7 @@ test('a secretary launches with the paths its grant names; the lineage keeps the
   const out = await startHeadSession({ persona: 'secretary', name: 'miu', projectRoot, gen: 2 }, ports);
   const request = calls.launch[0];
   assert.equal(request.key, headKeyOf('secretary', 'miu', 2));
-  assert.deepEqual(request.grant, grantOf('head:secretary-miu'));
+  assert.deepEqual(request.grant, grantOf(TABLE, 'head:secretary-miu'));
   assert.deepEqual(request.grant.writes, ['plans', 'plans/backlog/*']);
   assert.equal(request.grant.mailbox, true, 'the secretary sends and receives mail');
   assert.deepEqual(request.env, { TMPDIR: '/tmp', FGOS_HEAD_ROLE: headRoleOf('secretary', 'miu'), FGOS_HEAD_PROJECT_ROOT: path.resolve(projectRoot), FGOS_HEAD_PERSONA: 'secretary', FGOS_HEAD_NAME: 'miu', FGOS_HEAD_GEN: '2' });
@@ -416,22 +430,22 @@ test('a started head records the activation it runs, and the record is readable 
 });
 
 test('the grant port: the persona matches a table persona exactly, an unnamed persona holds nothing, a non-head role is refused', () => {
-  assert.equal(grantOf('head:secretary-miu').peers, true, 'only the secretary reaches the peer sessions of its machine');
-  assert.deepEqual(grantOf('head:shaper-x'), { writes: ['plans/discussions'], mailbox: true, peers: false }, 'a shaper writes its discussions and reaches no peer session; it has a mailbox');
-  assert.deepEqual(grantOf('head:planner-x'), { writes: ['plans'], mailbox: false, peers: false });
-  const lead = grantOf('head:lead-sv-p09', 'lead', { planDir: '261118-1045-project-supervisor' });
+  assert.equal(grantOf(TABLE, 'head:secretary-miu').peers, true, 'only the secretary reaches the peer sessions of its machine');
+  assert.deepEqual(grantOf(TABLE, 'head:shaper-x'), { writes: ['plans/discussions'], mailbox: true, peers: false }, 'a shaper writes its discussions and reaches no peer session; it has a mailbox');
+  assert.deepEqual(grantOf(TABLE, 'head:planner-x'), { writes: ['plans'], mailbox: false, peers: false });
+  const lead = grantOf(TABLE, 'head:lead-sv-p09', 'lead', { planDir: '261118-1045-project-supervisor' });
   assert.deepEqual(lead, { writes: ['plans/261118-1045-project-supervisor'], mailbox: false, peers: false });
-  assert.throws(() => grantOf('head:lead-sv-p09', 'lead'), { code: 'plan-not-found' });
-  assert.throws(() => grantOf('head:lead-sv-p09'), { code: 'plan-not-found' });
-  assert.deepEqual(grantOf('head:planner-x', 'planner', { planDir: 'ignored' }), grantOf('head:planner-x'), 'only a lead reads the plan directory');
-  assert.deepEqual(grantOf('head:other-x'), { writes: [], mailbox: false, peers: false });
-  assert.deepEqual(grantOf('head:secretary-miu', 'secretary'), grantOf('head:secretary-miu'));
+  assert.throws(() => grantOf(TABLE, 'head:lead-sv-p09', 'lead'), { code: 'plan-not-found' });
+  assert.throws(() => grantOf(TABLE, 'head:lead-sv-p09'), { code: 'plan-not-found' });
+  assert.deepEqual(grantOf(TABLE, 'head:planner-x', 'planner', { planDir: 'ignored' }), grantOf(TABLE, 'head:planner-x'), 'only a lead reads the plan directory');
+  assert.deepEqual(grantOf(TABLE, 'head:other-x'), { writes: [], mailbox: false, peers: false });
+  assert.deepEqual(grantOf(TABLE, 'head:secretary-miu', 'secretary'), grantOf(TABLE, 'head:secretary-miu'));
   // `secretary-x` is another persona: asked by persona it is not the secretary, even though the role starts alike.
-  assert.deepEqual(grantOf('head:secretary-x-y', 'secretary-x'), { writes: [], mailbox: false, peers: false });
-  assert.throws(() => grantOf('head:secretary-miu', 'planner'), { code: 'role-invalid' });
-  assert.throws(() => grantOf('lead:MAIL'), { code: 'role-invalid' });
-  assert.throws(() => grantOf('head:secretary'), { code: 'role-invalid' });
-  assert.throws(() => grantOf(undefined), { code: 'role-invalid' });
+  assert.deepEqual(grantOf(TABLE, 'head:secretary-x-y', 'secretary-x'), { writes: [], mailbox: false, peers: false });
+  assert.throws(() => grantOf(TABLE, 'head:secretary-miu', 'planner'), { code: 'role-invalid' });
+  assert.throws(() => grantOf(TABLE, 'lead:MAIL'), { code: 'role-invalid' });
+  assert.throws(() => grantOf(TABLE, 'head:secretary'), { code: 'role-invalid' });
+  assert.throws(() => grantOf(TABLE, undefined), { code: 'role-invalid' });
 });
 
 test('a lead launches with its plan dir as the only write, a rotation resolves the same grant, a resolver refusal is grant-invalid', async () => {
@@ -573,7 +587,7 @@ test('a head launch exports TMPDIR=/tmp, the sandbox private tmpfs, and makes no
 
 test('the known personas list the ones that hold a head grant first, so a cut message keeps them', () => {
   const names = ['aaa-helper', 'zeta-tool', 'shaper', 'lead', 'secretary', 'planner', 'supervisor', 'bbb-other'];
-  assert.deepEqual(personasHeadsFirst(names), ['lead', 'planner', 'secretary', 'shaper', 'supervisor', 'aaa-helper', 'bbb-other', 'zeta-tool']);
+  assert.deepEqual(personasHeadsFirst(names, TABLE), ['lead', 'planner', 'secretary', 'shaper', 'supervisor', 'aaa-helper', 'bbb-other', 'zeta-tool']);
 });
 
 test('a persona with no definition is refused persona-not-found and the known personas are listed', async () => {

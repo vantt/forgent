@@ -562,6 +562,11 @@ struct ServedSupervisor {
 impl ServedSupervisor {
     /// Serves a supervisor head holding `verbs`, on `socket`.
     fn start(scene: &Scene, socket: &Path, verbs: &[&str]) -> Self {
+        Self::start_as(scene, socket, verbs, "head:supervisor-bob", "supervisor")
+    }
+
+    /// As [`Self::start`], for the head holding `role` of `persona`.
+    fn start_as(scene: &Scene, socket: &Path, verbs: &[&str], role: &str, persona: &str) -> Self {
         use fgos_run_supervisor::head_request::HeadRequests;
         use fgos_run_supervisor::route::WritePublisher;
         use std::os::unix::fs::PermissionsExt;
@@ -570,7 +575,7 @@ impl ServedSupervisor {
 
         let init = scene.fgos(&["identity", "project", "--init", "--json"], b"");
         assert!(init.status.success(), "identity project --init: {init:?}");
-        let run_dir = scene.head("head:supervisor-bob", "supervisor");
+        let run_dir = scene.head(role, persona);
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let forwarder = scene.root.join("host.sh");
         let host_log = scene.root.join("host-argv.log");
@@ -589,10 +594,10 @@ impl ServedSupervisor {
             "v": 3,
             "cwd": scene.project(),
             "hostBin": forwarder,
-            "identity": { "writerId": "att-supervisor" },
+            "identity": { "writerId": format!("att-{persona}") },
             "session": {
-                "role": "head:supervisor-bob",
-                "persona": "supervisor",
+                "role": role,
+                "persona": persona,
                 "verbs": verbs,
                 "requestSocketPath": socket,
             },
@@ -895,4 +900,91 @@ fn a_head_sandbox_refuses_questions_when_the_grant_lacks_questions_list() {
     served.finish();
     assert_eq!(denied["decision"], "deny", "{denied}");
     assert_eq!(allowed["decision"], "allow", "{allowed}");
+}
+
+/// One request frame over a head's socket, read back as the one reply frame.
+fn socket_request(socket: &Path, frame: &Value) -> Value {
+    use std::io::Read;
+    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    let body = frame.to_string();
+    stream
+        .write_all(&(body.len() as u32).to_be_bytes())
+        .unwrap();
+    stream.write_all(body.as_bytes()).unwrap();
+    let mut len = [0u8; 4];
+    stream.read_exact(&mut len).unwrap();
+    let mut reply = vec![0u8; u32::from_be_bytes(len) as usize];
+    stream.read_exact(&mut reply).unwrap();
+    serde_json::from_slice(&reply).unwrap()
+}
+
+#[test]
+fn an_answer_sent_while_the_event_store_lock_is_held_waits_on_a_ticket_and_is_recorded_once_it_is_free(
+) {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("answer-wait");
+    let shaper = scene.head("head:shaper-bob", "shaper");
+    let (_, asked) = scene.ask(&shaper, json!({}));
+    let id = asked["data"]["id"].as_str().unwrap().to_owned();
+    let socket = scene.root.join("req.sock");
+    let mut served =
+        ServedSupervisor::start_as(&scene, &socket, &[], "head:secretary-miu", "secretary");
+
+    let lock = scene
+        .project()
+        .join(".git/fgos/events/locks/event-append.lock");
+    let holder = match acquire(
+        &Resource::new("event-append", lock),
+        Mode::Ex,
+        Wait::Ms(0),
+        DEFAULT_KILL_WAIT_MS,
+    ) {
+        Acquire::Acquired(handle) => handle,
+        _ => panic!("the test could not take the event-append lock"),
+    };
+    let reply = socket_request(
+        &socket,
+        &json!({"type": "REQUEST", "id": "ans1", "verb": "questions answer",
+                "args": {"id": id, "option": "A"}}),
+    );
+    assert_eq!(
+        reply["data"],
+        json!({"ticket": "ans1", "state": "running", "code": "lock-busy"}),
+        "{reply}"
+    );
+    assert!(
+        scene.show(&id)["answer"].is_null(),
+        "nothing is recorded while the lock is held"
+    );
+
+    drop(holder);
+    let ticket = scene
+        .project()
+        .join(".fgos/runtime/head-tickets/secretary-miu/ans1.json");
+    let started = Instant::now();
+    let settled = loop {
+        let read: Option<Value> = fs::read_to_string(&ticket)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok());
+        if let Some(read) = read.filter(|t| t["state"] != "running") {
+            break read;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the ticket never settled"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    served.finish();
+    assert_eq!(settled["state"], "done", "{settled}");
+    let answer = &scene.show(&id)["answer"];
+    assert_eq!(answer["by"], json!("owner"));
+    assert_eq!(answer["via"], json!("secretary"));
 }

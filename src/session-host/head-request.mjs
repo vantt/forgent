@@ -645,7 +645,7 @@ async function stopVerb({ args, envelope, projectRoot, ports }) {
   };
   // The two coordinators may end any head; this door ends heads only, so a persona that holds no head grant is not theirs.
   const coordinator = COORDINATORS.has(personaOf(envelope));
-  const heads = headPersonas();
+  const heads = headPersonas(ports.table ?? nativeDoor().sessionHost);
   if (coordinator && !heads.includes(args.persona)) {
     throw Object.assign(new Error(`${role} is not a head: "${args.persona}" is no head persona (${heads.join(', ')}), so this door cannot stop it`), { code: 'stop-target-not-head' });
   }

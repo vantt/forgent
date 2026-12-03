@@ -3,11 +3,12 @@
 // What a head persona may ASK for is the permission table of the session-host crate
 // (`packages/session-host/contracts/head-permissions.v1.json`, decided by `fgos_session_host::permissions` inside the
 // run supervisor, with the persona of the digest-protected envelope). This module is the thin Node port to the part
-// of that table the launch reads: `grantOf(role)` asks the addon's `sessionHost.grantOf` for `{ writes, mailbox,
+// of that table the launch reads: `grantOf(table, role)` asks the table port's `grantOf` for `{ writes, mailbox,
 // peers }` (project-relative paths the sandbox binds writable or keeps read-only behind `session write`, the mailbox
 // record, the peer sessions), until the launch of a head is ported and nothing in Node needs it.
-
-import { nativeDoor } from '../native/door.mjs';
+//
+// The table is a port, `{ grantOf(persona), personas() }`: the callers pass the addon's `nativeDoor().sessionHost`, so
+// this module is a pure function of the table and imports no native door.
 
 /**
  * The variable that names a head's request socket inside its sandbox. The launch sets it for a persona the permission
@@ -21,10 +22,10 @@ const ROLE_PATTERN = /^head:([a-z][a-z0-9-]*)$/;
 const NONE = Object.freeze({ writes: Object.freeze([]), mailbox: false, peers: false });
 
 /** Every persona that holds a head permission table entry, in the table's order: the ones a head can be. */
-export const headPersonas = () => Object.freeze([...nativeDoor().sessionHost.personas()]);
+export const headPersonas = (table) => Object.freeze([...table.personas()]);
 
 /** Whether `persona` holds a head permission table entry, so its head gets a request socket. */
-export const holdsHeadTable = (persona) => typeof persona === 'string' && headPersonas().includes(persona);
+export const holdsHeadTable = (table, persona) => typeof persona === 'string' && headPersonas(table).includes(persona);
 
 export class HeadGrantError extends Error {
   constructor(code, message) {
@@ -35,7 +36,7 @@ export class HeadGrantError extends Error {
 }
 
 /**
- * The cage size of a head role: `{ writes, mailbox, peers }`, a frozen array and two booleans. A persona the table does
+ * The cage size of a head role in `table`: `{ writes, mailbox, peers }`, a frozen array and two booleans. A persona the table does
  * not name holds nothing. A role that is not `head:<persona>-<name>` is refused. A `lead` needs `{ planDir }` (the
  * directory name under `plans/`, resolved by the caller) and writes only that directory; without it
  * `HeadGrantError('plan-not-found')`.
@@ -45,7 +46,7 @@ export class HeadGrantError extends Error {
  * Without it the persona is the text before the first hyphen, so a persona with a hyphen holds nothing. What a
  * `writes` path may be is the confinement shape's rule (`validateWorkspacePaths`), checked where the sandbox is built.
  */
-export function grantOf(role, persona = null, { planDir = null } = {}) {
+export function grantOf(table, role, persona = null, { planDir = null } = {}) {
   const match = ROLE_PATTERN.exec(typeof role === 'string' ? role : '');
   if (!match || !/-[a-z0-9-]+$/.test(match[1])) {
     throw new HeadGrantError('role-invalid', `${JSON.stringify(role)} is not a head role (head:<persona>-<name>)`);
@@ -54,7 +55,7 @@ export function grantOf(role, persona = null, { planDir = null } = {}) {
   if (persona !== null && !match[1].startsWith(`${persona}-`)) {
     throw new HeadGrantError('role-invalid', `${JSON.stringify(role)} does not belong to persona ${JSON.stringify(persona)}`);
   }
-  const cage = nativeDoor().sessionHost.grantOf(named);
+  const cage = table.grantOf(named);
   if (cage === null) return NONE;
   if (named === 'lead') {
     if (typeof planDir !== 'string' || planDir === '') throw new HeadGrantError('plan-not-found', `${JSON.stringify(role)} is a lead and has no plan directory, so it has nothing to write`);
