@@ -24,7 +24,11 @@ fn worker_probe() {
 fn report_of(output: &std::process::Output) -> String {
     String::from_utf8_lossy(&output.stdout)
         .lines()
-        .find_map(|line| line.strip_prefix(REPORT_PREFIX))
+        .find_map(|line| {
+            // libtest prints "test worker_probe ... " before the probe's own output on the same line.
+            line.find(REPORT_PREFIX)
+                .map(|at| line[at + REPORT_PREFIX.len()..].trim())
+        })
         .unwrap_or_else(|| {
             panic!(
                 "probe printed no report: stdout={} stderr={}",
