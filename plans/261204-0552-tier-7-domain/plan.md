@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 7 closes: the coding domain writes scope-fidelity and plan-defect records, the domain registry and the unsure verdict have their owning proofs, and the T7 model rows say what the code is"
 description: "Step 8, tier 7, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of T7-domain (domain-components, domain-registry-loader, coding-domain, group-thinking) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at 4c22877841. Phases 1 and 2 share no file with running tier 6; phase 3 holds on tier-6 phase 4."
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 base: 4c228778414eb26042ee14c1f8f46d0785293209
