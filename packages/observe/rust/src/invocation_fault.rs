@@ -245,9 +245,12 @@ pub fn record_with(
     let argv = argv_shape(input.argv, input.sub);
     let key = throttle_key(input.fault_class, input.verb, &message, &argv);
     let now = epoch_seconds();
-    let suppressed = match Throttle::admit(&log, &key, now) {
+    let (suppressed, pending) = match Throttle::admit(&log, &key, now) {
         Admission::Suppressed => return None,
-        Admission::Record { suppressed } => suppressed,
+        Admission::Record {
+            suppressed,
+            pending,
+        } => (suppressed, pending),
     };
     let mut record = json!({
         "ts": now_iso(),
@@ -262,6 +265,8 @@ pub fn record_with(
         record["suppressed"] = json!(suppressed);
     }
     append_capped(&log, &record).ok()?;
+    // Only a record that landed starts the interval; a failed append leaves the next identical fault free to try.
+    pending.save();
     Some(log)
 }
 
@@ -288,7 +293,8 @@ fn throttle_key(class: &str, verb: Option<&str>, message: &str, argv: &[String])
 
 enum Admission {
     /// Write the record; `suppressed` identical faults were dropped since the previous one.
-    Record { suppressed: u64 },
+    /// `pending` holds the sidecar update to save once the record has landed.
+    Record { suppressed: u64, pending: Pending },
     /// An identical fault was recorded within the interval; this one only bumped the kept count.
     Suppressed,
 }
@@ -298,6 +304,27 @@ enum Admission {
 /// so memory cannot hold it. Like the log, it takes no lock: a lost update can let one extra record through or
 /// lose one count, never fail the caller, and an unreadable sidecar admits the record.
 struct Throttle;
+
+/// A sidecar update not yet written.
+struct Pending {
+    path: PathBuf,
+    entries: serde_json::Map<String, Value>,
+}
+
+impl Pending {
+    /// Same rule as the log: create the logs directory itself, never its parents; a failed write only loses the count.
+    fn save(&self) {
+        let (Some(dir), Some(name), Ok(bytes)) = (
+            self.path.parent(),
+            self.path.file_name().and_then(|n| n.to_str()),
+            serde_json::to_vec(&self.entries),
+        ) else {
+            return;
+        };
+        let _ = fs::create_dir(dir);
+        let _ = fgos_durable_file::replace_durably(dir, name, &bytes);
+    }
+}
 
 impl Throttle {
     fn path(log: &Path) -> PathBuf {
@@ -319,18 +346,21 @@ impl Throttle {
             .and_then(|entry| entry["suppressed"].as_u64())
             .unwrap_or(0);
         let within = at.is_some_and(|at| now >= at && now - at < THROTTLE_INTERVAL_SECONDS);
-        let (admission, entry) = if within {
-            (
-                Admission::Suppressed,
-                json!({"at": at, "suppressed": count + 1}),
-            )
-        } else {
-            (
-                Admission::Record { suppressed: count },
-                json!({"at": now, "suppressed": 0}),
-            )
-        };
-        entries.insert(key.to_owned(), entry);
+        if within {
+            entries.insert(key.to_owned(), json!({"at": at, "suppressed": count + 1}));
+            Self::trim(&mut entries);
+            Pending { path, entries }.save();
+            return Admission::Suppressed;
+        }
+        entries.insert(key.to_owned(), json!({"at": now, "suppressed": 0}));
+        Self::trim(&mut entries);
+        Admission::Record {
+            suppressed: count,
+            pending: Pending { path, entries },
+        }
+    }
+
+    fn trim(entries: &mut serde_json::Map<String, Value>) {
         if entries.len() > THROTTLE_MAX_KEYS {
             let mut by_age: Vec<(u64, String)> = entries
                 .iter()
@@ -341,16 +371,6 @@ impl Throttle {
                 entries.remove(&k);
             }
         }
-        // Same rule as the log: create the logs directory itself, never its parents; a failed write only loses the count.
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir(parent);
-        }
-        if let Ok(bytes) = serde_json::to_vec(&entries) {
-            let _ = private(OpenOptions::new().write(true).create(true).truncate(true))
-                .open(&path)
-                .and_then(|mut file| file.write_all(&bytes));
-        }
-        admission
     }
 }
 

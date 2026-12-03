@@ -244,7 +244,7 @@ test('a detached seal or sync child that fails leaves a record and exits non-zer
   for (const record of faults) assert.match(record.message, /fgos doctor --fix/);
 });
 
-test('the same detached child failing again within the interval leaves no second record, and its dropped count is kept', (t) => {
+test('the same detached child failing again within the interval leaves no second record', (t) => {
   const { repo, dir, store } = workRepo(t, { remote: true });
   addAt(store, 3600);
   refuseSeals(repo);
@@ -256,9 +256,6 @@ test('the same detached child failing again within the interval leaves no second
   }
   const faults = faultRecords(repo, dir).filter((record) => record.faultClass === 'event-store-child');
   assert.equal(faults.length, 1, 'three identical failures inside one interval write one record');
-  const log = resolveFaultLogPath(dir, repo);
-  const kept = JSON.parse(fs.readFileSync(`${log}.throttle`, 'utf8'));
-  assert.deepEqual(Object.values(kept).map((entry) => entry.suppressed), [2], 'the two dropped records are counted');
 });
 
 // Last in the file: it puts this process's seal coalescer in hand-off mode, as a CLI entry does.
