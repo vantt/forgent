@@ -971,7 +971,7 @@ pub fn assignment_dir(request: Value) -> Result<Value> {
     Ok(request
         .get("assignmentId")
         .and_then(Value::as_str)
-        .and_then(|id| fgos_execution::assignment_layout::assignment_dir(&fgos, id))
+        .and_then(|id| fgos_run_supervisor::assignment_layout::assignment_dir(&fgos, id))
         .map_or(Value::Null, |dir| json!(dir.to_string_lossy())))
 }
 
@@ -981,15 +981,17 @@ pub fn assignment_dir(request: Value) -> Result<Value> {
 pub fn list_assignment_runs(request: Value) -> Result<Value> {
     check()?;
     Ok(json!(
-        fgos_execution::assignment_layout::list_assignment_runs(&path_of(&request, "fgosDir")?)
-            .iter()
-            .map(|run| json!({
-                "assignmentId": run.assignment_id,
-                "attempt": run.attempt,
-                "runDir": run.run_dir.to_string_lossy(),
-                "hasAssignmentJson": run.has_assignment_json,
-            }))
-            .collect::<Vec<_>>()
+        fgos_run_supervisor::assignment_layout::list_assignment_runs(&path_of(
+            &request, "fgosDir"
+        )?)
+        .iter()
+        .map(|run| json!({
+            "assignmentId": run.assignment_id,
+            "attempt": run.attempt,
+            "runDir": run.run_dir.to_string_lossy(),
+            "hasAssignmentJson": run.has_assignment_json,
+        }))
+        .collect::<Vec<_>>()
     ))
 }
 

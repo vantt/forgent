@@ -1,6 +1,7 @@
 use fgos_observe::record::types::{AttrValue, Record};
 use fgos_observe::{ObservationSource, RecordSource, Window};
-use fgos_run_result::{scan_coverage, scan_runs, RunResultSource, MAX_ASSIGNMENT_DEPTH};
+use fgos_run_result::{scan_coverage, scan_runs, RunResultSource};
+use fgos_run_supervisor::assignment_layout::ASSIGNMENT_LAYOUT_MAX_DEPTH as MAX_ASSIGNMENT_DEPTH;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -453,6 +454,14 @@ fn absent_assignments_are_an_empty_source() {
     assert_eq!(scan.run_dirs_seen, 0);
     assert!(scan.runs.is_empty());
     assert_accounting(&root.0);
+}
+
+#[test]
+fn an_unlistable_assignments_root_is_an_error_not_zero_runs() {
+    let root = FixtureRoot::new();
+    fs::remove_dir_all(root.assignments()).unwrap();
+    fs::write(root.assignments(), b"not a directory").unwrap();
+    assert!(scan_runs(&root.0).is_err());
 }
 
 #[test]

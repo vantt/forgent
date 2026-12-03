@@ -5,6 +5,10 @@
 //! Contracts: `packages/run-supervisor/contracts/`. The containment port the
 //! supervisor uses lives in `fgos_process::containment`.
 
+/// The read-only walk of the assignments tree: attempt directories, barriers, run lookup. Outside the `supervise`
+/// feature so `fgos-run-result` and the addon (which link only `lease`) can ask it.
+pub mod assignment_layout;
+
 /// Envelope v3: reading, digest, side file.
 #[cfg(feature = "supervise")]
 pub mod envelope;

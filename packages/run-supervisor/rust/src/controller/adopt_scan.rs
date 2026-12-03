@@ -3,45 +3,28 @@
 //! (Node: `listOpenAttemptDirs`, `adoptScan` of (retired Node module `src/run-supervisor/client.mjs`; last at `85760c6f2`).)
 
 use crate::adopt::{adopt_one, AdoptArgs, Target, Verdict};
+use crate::assignment_layout::list_assignment_runs;
 use fgos_holder_lock::DEFAULT_KILL_WAIT_MS;
-use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Attempt directories (`runs/<name>` under `assignments_root`) with no `closed.json`, sorted.
+/// Attempt directories (`runs/<name>` under `assignments_root`, which is `<fgos dir>/assignments`) with no
+/// `closed.json`, sorted. The walk is the assignment layout's: a symlink and the depth limit are barriers it never
+/// reads past. A root not named `assignments` has no layout.
 pub fn list_open_attempt_dirs(assignments_root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    walk(assignments_root, &mut found);
+    let Some(fgos_dir) = assignments_root.parent().filter(|_| {
+        assignments_root
+            .file_name()
+            .is_some_and(|name| name == "assignments")
+    }) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = list_assignment_runs(fgos_dir)
+        .into_iter()
+        .map(|entry| entry.run_dir)
+        .filter(|dir| !dir.join("closed.json").exists())
+        .collect();
     found.sort();
     found
-}
-
-fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        // `fs::metadata` follows links like Node's `Dirent.isDirectory` does not; only real directories count.
-        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        let child = entry.path();
-        if entry.file_name() != "runs" {
-            walk(&child, found);
-            continue;
-        }
-        let Ok(attempts) = fs::read_dir(&child) else {
-            continue;
-        };
-        for attempt in attempts.flatten() {
-            if !attempt.file_type().is_ok_and(|t| t.is_dir()) {
-                continue;
-            }
-            let attempt_dir = attempt.path();
-            if !attempt_dir.join("closed.json").exists() {
-                found.push(attempt_dir);
-            }
-        }
-    }
 }
 
 /// Judge (and adopt unless `probe_only`) every attempt directory that is not closed: one verdict per
