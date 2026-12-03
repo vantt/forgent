@@ -1,7 +1,7 @@
 ---
 id: p-ojh4dcf6f2
 title: The Git Inspect port reports no skip-worktree flag, so an effective-instruction-set write onto a skip-worktree path cannot refuse
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-21

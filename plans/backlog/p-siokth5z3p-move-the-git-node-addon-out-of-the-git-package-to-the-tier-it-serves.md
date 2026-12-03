@@ -1,7 +1,7 @@
 ---
 id: p-siokth5z3p
 title: Move the git node-addon out of the git package to the tier it serves
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-12-02

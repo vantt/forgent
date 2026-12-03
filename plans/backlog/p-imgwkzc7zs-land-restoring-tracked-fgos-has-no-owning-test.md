@@ -1,7 +1,7 @@
 ---
 id: p-imgwkzc7zs
 title: "Land clearing skip-worktree and restoring tracked `.fgos` from the target has no owning test (git; source: lead of plan 261126-0853, 2026-11-26)"
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-26

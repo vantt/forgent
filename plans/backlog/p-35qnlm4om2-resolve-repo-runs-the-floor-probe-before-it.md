@@ -1,7 +1,7 @@
 ---
 id: p-35qnlm4om2
 title: "`resolve_repo` runs the floor probe before it checks whether the directory is a repository at all (Git, priority low)"
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-11-21

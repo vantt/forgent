@@ -1,7 +1,7 @@
 ---
 id: p-j4sbto5mzu
 title: A paths land that fails containment-unproven after its local commit leaves main ahead of origin with a pending ScopedCommit, and the confined lead cannot finish it (git, land)
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-01

@@ -1,7 +1,7 @@
 ---
 id: p-4ivt56ugjp
 title: "`undo_unpublished_commit` moves the checked-out branch with a raw `git reset --mixed`, bypassing the refs door (git, priority medium; source: lead:OPC review of e7701dcfc, 2026-11-21; owner SUPERVISION, OPC reviews)"
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-21

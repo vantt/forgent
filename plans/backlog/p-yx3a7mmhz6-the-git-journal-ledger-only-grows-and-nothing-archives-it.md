@@ -1,7 +1,7 @@
 ---
 id: p-yx3a7mmhz6
 title: "The Git journal's compaction ledger only grows and nothing archives it, so every machine reaches the scan bound sooner or later (git, priority high)"
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-11-26

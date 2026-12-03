@@ -1,7 +1,7 @@
 ---
 id: p-psi2tkvfxm
 title: "Per-chain journal causes of retained land chains are unreadable through any fgos verb; status gives journal totals only (git, debt)"
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-11-29

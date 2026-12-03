@@ -1,7 +1,7 @@
 ---
 id: p-d2dc4f2e
 title: An agent seat started through herdr sometimes never starts, and the brief is then typed into the pane's shell
-status: proposed
+status: done
 priority: P3
 area: terminal-control
 created: 2026-10-20

@@ -1,7 +1,7 @@
 ---
 id: p-2xeig6lt7n
 title: A land that fails after its candidate commit but before its WAL chain leaks the candidate (git, priority medium; OPC review of the land-cleanup fix, 2026-11-19)
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-19

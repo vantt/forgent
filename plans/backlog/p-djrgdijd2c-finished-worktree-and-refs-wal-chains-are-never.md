@@ -1,7 +1,7 @@
 ---
 id: p-djrgdijd2c
 title: Finished Worktree and Refs WAL chains are never compacted, so admission cost grows with history
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-21

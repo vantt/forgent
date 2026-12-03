@@ -1,7 +1,7 @@
 ---
 id: p-xkkoaq6eoh
 title: Verbs that take a lock accept a directory that is not a project and create `.fgos` there (one door, priority high)
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-11-19

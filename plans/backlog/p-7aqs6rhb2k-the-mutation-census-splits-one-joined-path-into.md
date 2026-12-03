@@ -1,7 +1,7 @@
 ---
 id: p-7aqs6rhb2k
 title: The mutation census splits one joined path into fake binaries (Git one-door scan, priority low; owner approved 2026-11-15, routed to OPC)
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-11-15

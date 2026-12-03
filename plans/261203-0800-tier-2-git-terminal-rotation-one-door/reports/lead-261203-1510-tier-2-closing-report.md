@@ -1,7 +1,7 @@
 # Closing report — tier 2 (git, terminal, rotation)
 
-Status: phases 1-13 landed on main; phase 14 parked. The full gate on main 1a931c5ccc is red on one Rust test that a
-different plan broke (below), so criterion 15 and the plan's `done` wait on that fix. Review dispositions per phase:
+Status: done. Phases 1-14 landed; the full gate went green on release check run 10 (c-1578-1796301627461, tip
+f81fd9d509), after which the p14 row updates landed and the plan was set `done`. Review dispositions per phase:
 [lead notes](lead-261203-1017-tier-2-lead-notes.md).
 
 ## Gate (criterion 15)
@@ -30,6 +30,8 @@ different plan broke (below), so criterion 15 and the plan's `done` wait on that
 | 6 | c-1509-1796292190386 | bc3c58d175 | green | red | `questions_head.rs:983` again (EventStoreLockTimeout, answer refused instead of a `lock-busy` ticket) |
 | 7 | c-2926-1796294952094 | c09e79a124 | green | red | `run-supervisor/tests/head_request.rs:2940` `a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched` (this plan's phase 2; fixed in run 8) |
 | 8 | c-6331-1796296760017 | 9da38e2797 | red | green | `test/scripts/mailbox-live-confined.test.mjs:333` orphan sweep `processesGone` (outside this plan) |
+| 9 | c-3960-1796299729474 | f81fd9d509 | green | red | `packages/process/rust/src/mapped.rs:1138` (outside this plan; suspected race tracked as p-3cqqsdefmb), load about 89 |
+| 10 | c-1578-1796301627461 | f81fd9d509 | green | green | none |
 
 Run 5 started at 16:38 on the supervisor's "load is low" mail (1-min load 6.5), but the tier-3 p04c land began at
 16:39 and the 5-min load rose to about 60 during the run. None of its failing tests is touched by this plan (last
@@ -62,6 +64,12 @@ another plan's lead wrote; that refuses every branch land until fixed (superviso
 check checkout `forgent-worktrees/release-check-chk-c-6331-1796296760017` was kept (removal exit 1) and handed to the
 supervisor in the same event.
 
+Run 9 (tip f81fd9d509 = main + the row updates, after the p14b fixture fix landed on main as c5e16e68e8) had npm
+green and one Rust failure outside this plan, `packages/process/rust/src/mapped.rs:1138`, at a load of about 89; the
+supervisor tracked the suspected race as p-3cqqsdefmb (event 004a9dc530149a8d) and asked for one more run. Run 10, on
+the same tip, started at a 1-minute load of about 10 (it peaked near 155 during the cargo leg) and was green on both
+legs (npm exit 0, cargo exit 0) in 48 minutes. Criterion 15 is met.
+
 Each failing Rust test passed alone 3/3 in this session (questions_head 13/13, fgctl gate 3/3, cli_tests before the
 throttle). None of them is in this plan's footprint. bc3c58d175 differs from main only by the 31 backlog rows.
 
@@ -83,7 +91,7 @@ throttle). None of them is in this plan's footprint. bc3c58d175 differs from mai
 | 12 | debt-ok | debt | `mint.rs` carries the candidate cause in a macOS-only `#[ignore]`; the macOS CI leg fails before the tests (private `pkm-core` git dependency fetch), run 47038174214, job 144019544935 |
 | 13 | core | met | phase 12 a81fe5e24b; 1 000-chain drain with medians of 5 adds; doctor counts-only; `fgos git status` lists causes; `node --test test/rust-host/` ran in the land gate (routes and manifest tests) |
 | 14 | core | met | phase 13 1a931c5ccc; `cargo build -p fgos-node-addon`, `cargo metadata --locked`, authority render `--check` clean; architecture test 101/102 in review, the one failure an unshipped addon in the review sandbox, and green in the land gate |
-| 15 | core | pending | rows set (p14 branch 57e260ff70, not yet landed); gate red on the tier-3 test above |
+| 15 | core | met | release check run 10 c-1578-1796301627461 on f81fd9d509 green (npm and cargo); rows landed from branch `tier-2-git-terminal-rotation-one-door/p14` |
 
 ## Rows
 
@@ -150,5 +158,5 @@ Open, with the reason in the row:
 ## Tier check against ds-mqxkeqf44j §6
 
 The tier closes when the §6 checks pass with the component-authority gate. Every tier-2 row is done or open with a
-reason, the authority views render with no drift, and the one-door scan reports 0 undeclared. The remaining check is
-the green full gate, blocked only on the tier-3 test above.
+reason, the authority views render with no drift, and the one-door scan reports 0 undeclared. The green full gate
+(run 10) completes the check: tier 2 is closed.

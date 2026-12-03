@@ -1,7 +1,7 @@
 ---
 id: p-rx55njw5fq
 title: A test run writes git state into the real main checkout
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-01

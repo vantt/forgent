@@ -1,7 +1,7 @@
 ---
 id: p-kum6n4k3wf
 title: The git floor probe needs a writable state root and its key flips between callers (git, priority medium; live run of plan 261118-1045, 2026-11-19)
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-19

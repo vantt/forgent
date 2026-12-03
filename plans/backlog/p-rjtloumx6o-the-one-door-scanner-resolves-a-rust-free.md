@@ -1,7 +1,7 @@
 ---
 id: p-rjtloumx6o
 title: The one-door scanner resolves a Rust free variable by any `let` of that name in the file (git census, priority low; found by the worktree door plan 2026-11-18)
-status: proposed
+status: done
 priority: P3
 area: git
 created: 2026-11-18

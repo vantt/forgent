@@ -1,7 +1,7 @@
 ---
 id: p-vcoaluq6ix
 title: The Git one-door scan hashes every rendered skill file, so each skill edit churns the census twice
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-11-21

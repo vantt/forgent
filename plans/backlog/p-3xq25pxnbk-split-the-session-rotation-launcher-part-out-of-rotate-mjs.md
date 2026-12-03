@@ -1,7 +1,7 @@
 ---
 id: p-3xq25pxnbk
 title: Split the session-rotation launcher part out of rotate.mjs
-status: proposed
+status: done
 priority: P3
 area: session-rotation
 created: 2026-12-02
