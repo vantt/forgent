@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use super::normalizer::{stamp_declared_assignment, stamp_inline_assignment, NORMALIZER_VERSION};
 use super::work_item_input::{refuse_work_item_input, WORK_ITEM_KEYS};
 use super::{js_str, present, truthy, Refusal};
-use crate::run_result::claim::{claim_report_path, render_agent_result_claim_instructions};
+use crate::run_result::claim::claim_report_path;
 
 /// Version of the execution contract policy the stamp records (`CONTRACT_POLICY_VERSION`).
 pub const CONTRACT_POLICY_VERSION: &str = "1";
@@ -200,8 +200,7 @@ pub fn claim_assignment_id(
 }
 
 /// `domains/<domain>/task-specs/<spec>.md` (or `core/task-specs/`), relative to `root` when given.
-pub fn resolve_task_spec_path(domain: Option<&str>, spec_id: &str, root: Option<&Path>) -> String {
-    let domain = domain.unwrap_or("coding");
+pub fn resolve_task_spec_path(domain: &str, spec_id: &str, root: Option<&Path>) -> String {
     let filename = if spec_id.ends_with(".md") {
         spec_id.to_string()
     } else {
@@ -284,7 +283,7 @@ pub fn declared_operation_fields(request: &DeclaredRequest) -> Result<DeclaredFi
         )));
     };
     if let Some(root) = task_spec_root {
-        let abs = resolve_task_spec_path(Some(domain), task_spec, Some(root));
+        let abs = resolve_task_spec_path(domain, task_spec, Some(root));
         if !Path::new(&abs).exists() {
             return Err(Refusal::new(format!(
                 "operation \"{operation}\" in stage \"{stage}\": taskSpec file does not exist: {abs} \u{2014} refuse runtime dispatch for missing taskSpec"
@@ -770,13 +769,23 @@ pub fn render_assignment_prompt(
         .or_else(|| options.cwd.clone())
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
-    let task_spec_rel = present(assignment.get("taskSpec"))
+    let task_spec = present(assignment.get("taskSpec"))
         .filter(|t| truthy(Some(t)))
-        .and_then(Value::as_str)
-        .map(|spec| {
-            resolve_task_spec_path(text(assignment, "domain"), spec, options.cwd.as_deref())
-                .replace('\\', "/")
-        });
+        .and_then(Value::as_str);
+    let task_spec_rel = match task_spec {
+        Some(spec) => {
+            let domain = text(assignment, "domain")
+                .map(str::trim)
+                .filter(|d| !d.is_empty())
+                .ok_or_else(|| {
+                    Refusal::new(
+                        "renderAssignmentPrompt requires a non-empty \"domain\" on an assignment that names a taskSpec",
+                    )
+                })?;
+            Some(resolve_task_spec_path(domain, spec, options.cwd.as_deref()).replace('\\', "/"))
+        }
+        None => None,
+    };
     let persona_ref = options
         .persona
         .as_ref()
@@ -883,8 +892,7 @@ pub fn render_assignment_prompt(
             lines.push("- This operation is read-only: change nothing in the workspace. Your result files are the exception: they sit outside the workspace and writing them is required, not a breach of read-only.".into());
         }
         lines.push(format!("- Write structured JSON to {result_path}"));
-        let context = super::brief::claim_context_of(assignment);
-        for instruction in render_agent_result_claim_instructions(&context).split('\n') {
+        for instruction in super::brief::claim_instructions_of(assignment).split('\n') {
             let tail: String = instruction.chars().skip(2).collect();
             lines.push(format!("  {tail}"));
         }

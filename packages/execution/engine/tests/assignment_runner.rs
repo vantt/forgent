@@ -1263,6 +1263,17 @@ fn a_decision_that_names_no_mechanism_refuses_the_run_by_its_reason() {
 }
 
 #[test]
+fn a_decision_that_names_no_capability_refuses_the_run_before_anything_is_admitted() {
+    let plan = json!({ "mechanism": "out-of-process", "policy": {} });
+    let (error, root) = refused(plan, &declared("read-only"), ExecuteOptions::default());
+    let ExecuteError::Config(error) = error else {
+        panic!("expected a runner refusal")
+    };
+    assert!(error.message.contains("returned no capability"), "{error}");
+    assert!(!root.join(".fgos/assignments/a1/runs/01").exists());
+}
+
+#[test]
 fn an_adapter_the_supervisor_cannot_run_is_refused_before_anything_is_admitted() {
     let plan = json!({ "mechanism": "out-of-process", "capability": "code:implement", "invocation": { "adapter": "http" }, "policy": { "executorId": "stub" } });
     let (error, root) = refused(plan, &declared("read-only"), ExecuteOptions::default());
