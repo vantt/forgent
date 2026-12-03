@@ -24,3 +24,13 @@ without the state-root pin; a drop guard kills and reaps it, and the child sleep
 - Run with `env -u FGOS_STATE_ROOT`: NOT run, same refusal. I could not read the variable either (`printenv` also
   needed approval), so whether the plain run had it set is unknown. The child strips the pin itself, so the result
   should not depend on the parent's value, but both explicit runs remain unverified.
+
+## Spawn gate
+
+The fix serializes the child spawn against lock-holding status tests with a test-module `RwLock`
+(`SPAWN_GATE` in `packages/holder-lock/rust/src/status.rs`). No production change, no assertion changed.
+
+Lead verification 2026-12-03, outside the unit sandbox, on this exact diff:
+- With `FGOS_STATE_ROOT` set to a scratch dir, `cargo test -p fgos-holder-lock --lib` passed 16 of 16 runs
+  (before the gate the sibling test `a_held_fixed_row_names_its_holder_and_a_free_one_is_probed` failed 2 of 16).
+- With `FGOS_STATE_ROOT` unset, 6 of 6 passed, and the full package passed all 13 suites.

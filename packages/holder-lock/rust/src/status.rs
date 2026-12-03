@@ -841,10 +841,22 @@ mod tests {
     /// A scratch project: `<dir>/.fgos` with `locks`, and a machine lock root beside it.
     struct Fixture {
         dir: PathBuf,
+        /// Shared while the test body runs, so no child process is forked while it holds locks.
+        spawn_gate: std::sync::Mutex<Option<std::sync::RwLockReadGuard<'static, ()>>>,
+    }
+
+    /// Readers: every fixture test. Writer: the window in which a child is forked and exec'd,
+    /// during which the child briefly shares every lock descriptor the other tests hold and a
+    /// `/proc` holder scan would count it as a holder.
+    static SPAWN_GATE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+    fn read_gate() -> std::sync::RwLockReadGuard<'static, ()> {
+        SPAWN_GATE.read().unwrap_or_else(|e| e.into_inner())
     }
 
     impl Fixture {
         fn new() -> Self {
+            let spawn_gate = read_gate();
             let dir = std::env::temp_dir().join(format!(
                 "fgos-lock-status-{}-{}",
                 std::process::id(),
@@ -852,7 +864,10 @@ mod tests {
             ));
             fs::create_dir_all(dir.join(".fgos/locks")).unwrap();
             fs::create_dir_all(dir.join("machine")).unwrap();
-            Fixture { dir }
+            Fixture {
+                dir,
+                spawn_gate: std::sync::Mutex::new(Some(spawn_gate)),
+            }
         }
         fn fgos(&self) -> PathBuf {
             self.dir.join(".fgos")
@@ -1216,6 +1231,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn holding_child(fx: &Fixture, path: &Path) -> ChildHolder {
         let marker = fx.dir.join("holder-child-ready");
+        fx.spawn_gate.lock().unwrap().take();
+        let gate = SPAWN_GATE.write().unwrap_or_else(|e| e.into_inner());
         let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
             .args([
                 "--exact",
@@ -1241,6 +1258,9 @@ mod tests {
                 "the holder child never took the lock"
             );
         }
+        // The child has exec'd once it reports `held`; only then may other tests resume.
+        drop(gate);
+        *fx.spawn_gate.lock().unwrap() = Some(read_gate());
         held
     }
 
