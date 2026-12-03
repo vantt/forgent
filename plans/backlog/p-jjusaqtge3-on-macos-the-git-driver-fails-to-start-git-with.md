@@ -1,7 +1,7 @@
 ---
 id: p-jjusaqtge3
 title: On macOS the Git driver fails to start Git with `git-spawn-failed` in the identity mint tests and init's Git WAL step (Git, priority medium; routed to OPC)
-status: done
+status: proposed
 priority: P2
 area: git
 created: 2026-11-21

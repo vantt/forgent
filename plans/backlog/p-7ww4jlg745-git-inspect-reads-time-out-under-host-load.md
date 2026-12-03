@@ -1,7 +1,7 @@
 ---
 id: p-7ww4jlg745
 title: "A read-only git inspect call under host load says which step waited and for how long, before any retry or longer deadline is added (git, priority P2)"
-status: done
+status: proposed
 priority: P2
 area: git
 created: 2026-11-23

@@ -1,7 +1,7 @@
 ---
 id: p-w26qcthj37
 title: "The Git one-door census scan cannot run inside the seat sandbox, because the Git floor probe cannot write its verdict (git, priority medium; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)"
-status: done
+status: proposed
 priority: P2
 area: git
 created: 2026-11-17
