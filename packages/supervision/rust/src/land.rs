@@ -3129,6 +3129,17 @@ impl Lander<'_> {
             _ => None,
         };
         match (settled, commit) {
+            // The settle says a commit was made but names no usable sha: the commit is kept.
+            (Ok(outcome), None) if outcome["kind"] == "commit" => {
+                kept.set(true);
+                refusal = name_recovery(LandRefusal {
+                    detail: format!(
+                        "{}; the settled local commit names no readable sha",
+                        refusal.detail
+                    ),
+                    ..refusal
+                });
+            }
             (Ok(_), None) => {
                 refusal.detail = format!("{}; no local commit was made", refusal.detail);
             }

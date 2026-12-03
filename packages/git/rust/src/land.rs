@@ -1863,6 +1863,16 @@ impl GitDriver {
             };
             let target = RefName::parse(&i.resource_set[0]).map_err(failure)?;
             let observed = crate::refs::direct(self, repo, &target)?;
+            // A chain whose next tip is an ancestor of its old tip is an undo. Every descendant
+            // of the undone commit contains the parent, so containment proves nothing for it.
+            let backward = self
+                .land_call(
+                    repo,
+                    &scope,
+                    &["merge-base", "--is-ancestor", next, old],
+                    &[],
+                )?
+                .success;
             let tree = |oid: &str| {
                 self.land_text(
                     repo,
@@ -1888,16 +1898,7 @@ impl GitDriver {
                     if index != tree(old)? {
                         return Err(recovery("ref-checkout-recovery-required"));
                     }
-                    // A chain whose next tip is an ancestor of its old tip is an undo: the index
-                    // returns to the parent's tree and the worktree bytes stay.
-                    let backward = self
-                        .land_call(
-                            repo,
-                            &scope,
-                            &["merge-base", "--is-ancestor", next, old],
-                            &[],
-                        )?
-                        .success;
+                    // A backward chain returns the index to the parent's tree; worktree bytes stay.
                     let out = if backward {
                         self.land_call(repo, &scope, &["read-tree", next], &[])?
                     } else {
@@ -1916,7 +1917,9 @@ impl GitDriver {
                     observed: crate::refs::tip(&observed),
                     attribution: wal::Attribution::EffectObservedOnly,
                 }
-            } else if self.target_contains_candidate(repo, &scope, id, old, next, &observed)? {
+            } else if !backward
+                && self.target_contains_candidate(repo, &scope, id, old, next, &observed)?
+            {
                 // Effect present (target contains candidate): the ref already moved past this
                 // chain's candidate, so its fast-forward is in the ref whoever made it, and its
                 // CAS from the old tip can never take effect again. A success outcome names the

@@ -872,6 +872,34 @@ fn an_undo_whose_branch_is_moved_by_another_writer_before_its_cas_refuses_and_le
     assert_eq!(refused.cause, "undo-commit-refused: branch-moved");
     assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), other);
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "written\n");
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "");
+    let chain = f.driver.inspect_operation(&f.repo, "undo-race").unwrap();
+    assert_eq!(chain["outcome"]["kind"], "loss", "{chain}");
+}
+
+#[test]
+fn recover_keeps_an_undo_pending_when_an_outside_commit_landed_on_the_unpublished_commit() {
+    let f = Fixture::new();
+    let (parent, commit) = unpublished(&f);
+    undo_with(
+        &f,
+        &commit,
+        &parent,
+        "undo-outside",
+        &StopAt("undo-before-cas"),
+    )
+    .unwrap_err();
+    // The ref never moved; a plain commit then lands on top of the unpublished commit, so the
+    // ref contains the undo's parent without the undo ever taking effect.
+    fs::write(f.main.join("b"), "outside\n").unwrap();
+    git(&f.main, &["add", "b"]);
+    git(&f.main, &["commit", "-qm", "outside"]);
+    let head = git(&f.main, &["rev-parse", "HEAD"]);
+    let recovered = recover(&f);
+    assert_eq!(recovered["recovered"], serde_json::json!([]), "{recovered}");
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), head);
+    let chain = f.driver.inspect_operation(&f.repo, "undo-outside").unwrap();
+    assert!(chain["outcome"].is_null(), "{chain}");
 }
 
 #[test]
