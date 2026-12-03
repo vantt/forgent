@@ -2,11 +2,11 @@
 import fs from 'node:fs';
 import { resolveStateRoot } from '../holder-lock/index.mjs';
 import { resolveWriterIdentity } from '../util/session-identity.mjs';
-import { hotLockDepth } from '../holder-lock/hot-guard.mjs';
+import { failIfInside } from '../holder-lock/hot-guard.mjs';
 import { loadNativeAddon } from './native.mjs';
 import { RunnerConfigError } from '../native/execution-door.mjs';
 function outsideGate() {
-  if (hotLockDepth() > 0) throw Object.assign(new Error('exec-under-hot-lock: Git Inspect'), { code: 'exec-under-hot-lock' });
+  failIfInside('Git Inspect');
 }
 /** `options.detached` marks a background seal or publish child: it never creates a state root that is gone, and fails with code `state-root-gone`. */
 export function createGitInspect(options, loaderOptions) {

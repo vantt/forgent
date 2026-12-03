@@ -1,11 +1,11 @@
 // Transport. Keep the native session alive across consumer verification.
-import { hotLockDepth } from '../holder-lock/hot-guard.mjs';
+import { failIfInside } from '../holder-lock/hot-guard.mjs';
 import { loadNativeAddon, withNativeLocks } from './native.mjs';
 
 // The port decides what waits and for how long; a call settles when its attempt does and never
 // blocks this thread, so a holder in this process can release while a Land waits for it.
 export function createGitLand(options, loaderOptions) {
-  const outside = () => { if (hotLockDepth() > 0) throw new Error('exec-under-hot-lock: Git Land'); };
+  const outside = () => failIfInside('Git Land');
   outside();
   const native = loadNativeAddon(loaderOptions);
   const port = new native.GitLand(options.stateRoot, options.repoPath, options.trustedMain, options.writer);

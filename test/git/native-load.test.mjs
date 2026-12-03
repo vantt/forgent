@@ -166,7 +166,7 @@ test('real append and read run in a hot section without a child process; Git ref
     store.admitWrites([]);
     withStateTx(hot, () => {
       assert.throws(() => execFileSync(process.execPath, ['-e', '']), { code: 'exec-under-hot-lock' });
-      assert.throws(() => createGitPublication({}, options), /exec-under-hot-lock/);
+      assert.throws(() => createGitPublication({}, options), { code: 'exec-under-hot-lock' });
       const appended = store.append('project', [{ eventType: 'example.created', schemaVersion: 1, payload: { n: 1 }, ts: '2026-10-18T07:00:00.000Z' }], {}, 'fixture-writer', [60]);
       assert.equal(appended.ack.lastSeq, 1);
       const read = store.readInGate(appended.ack.origin, 'project', 0);
