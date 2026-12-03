@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tiers 0-3 late rows: the host trusts no unchecked release path, one temp-name rule, CI fetches pkm-core before cargo on every OS, src/git refuses under a hot lock through one door, the holder-lock test passes inside a session, apps/fgos uses the tier-1 read and home doors, and the event-store gate items get their measurements"
 description: "Follow-up to closed tiers 0-1 and tier 3 of ds-mqxkeqf44j: eleven rows filed on 2026-12-03 whose components sit in T0-T3, folded under option A at the supervisor's request. Runs in the next free slot after tier 3 (261203-0930)."
-status: draft
+status: ready
 priority: P2
 blockedBy:
   - 261203-0930-tier-3-event-store-observe-session-host-protocol
