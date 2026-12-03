@@ -3,9 +3,9 @@
   "declarations": [
     {
       "path": "apps/fgos/src/wiring/doctor/identity.rs",
-      "siteId": "writer_identity_row:bef8497b198c218575e07fddd8542e661b0bac50dde5a3e8fad2121884d141d3",
+      "siteId": "writer_identity_row_in:bef8497b198c218575e07fddd8542e661b0bac50dde5a3e8fad2121884d141d3",
       "class": "configured-binary",
-      "reason": "the host binary named by the project's activation record, read by fgos_distribution::activated_host_bin",
+      "reason": "the host binary named by the project's activation record, read by fgos_distribution::activated_host_bin_in",
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
