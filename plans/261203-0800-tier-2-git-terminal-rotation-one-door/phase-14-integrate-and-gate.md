@@ -1,5 +1,7 @@
 # Phase 14: Integrate, gate, close the rows
 
+Parked: cargo test --workspace is red on main at apps/fgos/tests/cli_tests.rs:3208 (fault-record throttle from tier-3 commit 290f267ae3); rows are set on branch tier-2-git-terminal-rotation-one-door/p14 (57e260ff70), closing report written; lifts: 261203-0930-tier-3-event-store-observe-session-host-protocol
+
 Capability: `code:test`. Wave 5, after phases 1-13.
 
 ## Inputs
