@@ -47,6 +47,11 @@ fn the_host_is_named_only_when_ready_and_inside_the_release_root() {
     stage_release(&elsewhere);
     write_record(&project, "ready", &elsewhere);
     assert_eq!(activated_host_bin(&project, &root), None);
+
+    // The release root itself is not a release: only a strict child of it is.
+    stage_release(&root);
+    write_record(&project, "ready", &root);
+    assert_eq!(activated_host_bin(&project, &root), None);
 }
 
 #[cfg(unix)]

@@ -611,9 +611,11 @@ mod tests {
     #[test]
     fn an_activation_pointing_at_a_binary_that_does_not_answer_is_a_host_error_never_a_pass() {
         let root = temp("writer-dead");
-        let release = root.join("release");
+        let release = root.join("releases/release");
         fs::create_dir_all(release.join("bin")).unwrap();
         fs::create_dir_all(root.join(".fgos/installation")).unwrap();
+        // The activation is only honoured inside the state release root, so this root is the state root.
+        std::env::set_var("FGOS_STATE_ROOT", &root);
         let script = release.join("bin/fgos");
         fs::write(&script, "#!/bin/sh\necho nothing useful\nexit 0\n").unwrap();
         #[cfg(unix)]
@@ -630,6 +632,7 @@ mod tests {
         )
         .unwrap();
         let (passed, text) = message(writer_identity_row(&root, Path::new("/h/fgos")));
+        std::env::remove_var("FGOS_STATE_ROOT");
         #[cfg(unix)]
         {
             assert!(!passed);

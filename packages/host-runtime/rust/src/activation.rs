@@ -36,7 +36,7 @@ pub fn activated_host_bin(project_root: &Path, release_root: &Path) -> Option<Pa
     let base = std::path::absolute(release).ok()?;
     let real_base = std::fs::canonicalize(&base).ok()?;
     let real_root = std::fs::canonicalize(release_root).ok()?;
-    if !real_base.starts_with(&real_root) {
+    if real_base == real_root || !real_base.starts_with(&real_root) {
         return None;
     }
     ["fgos", "fgos.exe"]

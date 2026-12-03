@@ -554,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn the_activation_record_names_the_host_only_when_ready_and_inside_the_release() {
+    fn the_activated_host_wrapper_answers_none_for_a_project_with_no_activation_record() {
         // The release-root and containment rules are proven in the host-runtime activation tests;
         // this only proves the wrapper answers None for a project with no activation record.
         let project = scratch("act");
