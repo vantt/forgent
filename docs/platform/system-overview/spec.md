@@ -56,7 +56,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `event-store` | `event-store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
-| `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin. | `docs/platform/herdr-web-dashboard/spec.md` |
+| `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads work-item rows by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
 | `holder-lock` | `holder-lock` | Authority for who holds which resource as kernel sees it, lock registry, and state root resolution. | `docs/platform/holder-lock/spec.md` |
 | `host-invocation-routing` | `host-runtime` | The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
@@ -170,7 +170,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | versioned data-first protocol pack definitions | `group-thinking` | `docs/platform/component-boundary.md` |
 | fgos-group-thinking skill | `group-thinking` | `docs/platform/component-boundary.md` |
 | selects an explicit registered protocol, builds a public request, launches/resumes through coordination surfaces, renders public replay/evidence | `group-thinking` | `docs/platform/component-boundary.md` |
-| herdr transport, pane liveness, and dashboard plugin adapter | `herdr-transport` | `docs/platform/herdr-web-dashboard/spec.md` |
+| the work-dashboard reader over fgos JSON verbs: the work-item source port, row types and dashboard settings, used by herdr-dashboard and apps/fgos-gateway | `herdr-transport` | `docs/platform/herdr-web-dashboard/spec.md` |
 | kernel locks and lock scopes | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | main checkout mutex | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | lock registry | `holder-lock` | `docs/platform/holder-lock/spec.md` |
