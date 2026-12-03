@@ -44,3 +44,17 @@ Status: DONE_WITH_CONCERNS (one caller outside the write scope needs a one-line 
 coding default this phase removes, and fails with `Cannot read properties of undefined (reading 'rules')`. The file is outside this
 phase's write scope. Needed change: import `sliceTableFor` and pass `table: sliceTableFor('coding')` at those three calls (listed in needsWrites).
 Not fixed here, so the suite stays red on that one case until the lead widens the scope.
+
+## Fix round
+
+1. `test/workflow/propose-validate.test.mjs`: imports `sliceTableFor`; the three `classifySlice` calls pass `table: sliceTableFor('coding')`.
+2. `src/workflow/propose.mjs` `activityRolesOf` now returns every matching activity per role. More than one match refuses by name
+   (`guide-activity-ambiguous`, naming the role and activity ids). For judge, both coding guides carry two solo read-only activities
+   entering at the first milestone (`judge-ambiguity`, `lock-decisions`); the unique rule is the guide's own `decisions` entry at that
+   milestone: when exactly one candidate is named in its `should`, that one is the judge (`judge-ambiguity` in both coding guides today).
+   If the guide names none or both, the judge stays ambiguous and is refused. validate and implement are unique in both coding guides
+   without narrowing. Guides unchanged. Test added in `propose.test.mjs` (ambiguous implement, ambiguous judge, judge narrowed by decision).
+3. `domainCatalog` entries carry `sliceKindsPath`; doc comment and `domain-dirs.test.mjs` updated; `propose-classify.mjs` uses
+   `entry.sliceKindsPath` and drops `TABLE_FILE`.
+
+Test: `node scripts/run-tests.mjs test/workflow/propose-classify.test.mjs test/workflow/propose.test.mjs test/workflow/propose-validate.test.mjs test/util/domain-dirs.test.mjs test/architecture.test.mjs` → tests 175, pass 175, fail 0.

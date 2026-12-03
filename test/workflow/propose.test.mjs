@@ -111,6 +111,21 @@ test('the activities the commands launch come from the guide: a guide that names
 
   const noActivities = await propose([slice('code', ['src/a.mjs'])], { guide: { ...guide, activities: [] } });
   assert.equal(noActivities.refusals.filter((r) => r.code === 'guide-activity-missing').length, 3, 'each missing activity is named');
+
+  const twin = guide.activities.find((a) => a.id === 'implement-item');
+  const twice = await propose([slice('code', ['src/a.mjs'])], { guide: { ...guide, activities: [...guide.activities, { ...twin, id: 'implement-again' }] } });
+  assert.equal(twice.ok, false);
+  const ambiguous = twice.refusals.filter((r) => r.code === 'guide-activity-ambiguous');
+  assert.equal(ambiguous.length, 1);
+  assert.match(ambiguous[0].detail, /implement activity \(implement-item, implement-again\)/);
+
+  const judgeTwin = { ...guide.activities[0], id: 'lock-decisions' };
+  const twoJudges = { ...guide, activities: [...guide.activities, judgeTwin] };
+  const undecided = await propose([slice('code', ['src/a.mjs'])], { guide: twoJudges });
+  assert.match(undecided.refusals.find((r) => r.code === 'guide-activity-ambiguous')?.detail ?? '', /judge activity \(judge-ambiguity, lock-decisions\)/);
+  const decided = await propose([slice('code', ['src/a.mjs'])], { guide: { ...twoJudges, decisions: [{ at: 'request-received', should: 'judge-ambiguity' }] } });
+  assert.equal(decided.ok, true, JSON.stringify(decided.refusals));
+  assert.equal(flagValue(decided.commands.find((c) => c.id === 'judge'), '--activity'), 'judge-ambiguity');
 });
 
 test('a guide of a non-coding domain classifies with that domain\'s own table', async () => {

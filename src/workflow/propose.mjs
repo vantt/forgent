@@ -210,10 +210,15 @@ export function activityRolesOf(guide) {
   const activities = guide.activities ?? [];
   const first = guide.milestones?.[0]?.id;
   const produces = (a) => Array.isArray(a.produces) && a.produces.length > 0;
+  // Several solo read-only activities may enter at the first milestone (judge-ambiguity and lock-decisions in the coding
+  // guides); the guide's own decision at that milestone names the one it should run, which narrows the match.
+  const named = new Set([].concat(...(guide.decisions ?? []).filter((d) => d.at === first).map((d) => d.should)));
+  const judges = activities.filter((a) => a.effects === 'none' && a.unit?.pattern === 'solo' && produces(a) && a.entry?.includes(first));
+  const decided = judges.filter((a) => named.has(a.id));
   return {
-    judge: activities.find((a) => a.effects === 'none' && a.unit?.pattern === 'solo' && produces(a) && a.entry?.includes(first))?.id,
-    validate: activities.find((a) => a.effects === 'none' && a.unit?.pattern === 'reviewed' && produces(a))?.id,
-    implement: activities.find((a) => a.effects === 'writes' && a.unit?.pattern !== undefined && produces(a))?.id,
+    judge: decided.length === 1 ? decided : judges,
+    validate: activities.filter((a) => a.effects === 'none' && a.unit?.pattern === 'reviewed' && produces(a)),
+    implement: activities.filter((a) => a.effects === 'writes' && a.unit?.pattern !== undefined && produces(a)),
   };
 }
 
@@ -397,9 +402,12 @@ export async function proposeFromSlices({ manifest, plan, guide, runnerConfig, s
   if (plan !== undefined && ports.repo.stat(plan) !== 'file') refusals.push({ code: 'plan-missing', detail: `the plan "${plan}" is not a file of this checkout` });
   const checked = checkManifest(manifest, ports.repo);
   refusals.push(...checked.refusals);
-  const roles = activityRolesOf(guide);
-  for (const [role, activity] of Object.entries(roles)) {
-    if (activity === undefined) refusals.push({ code: 'guide-activity-missing', detail: `guide "${guide.id}" declares no ${role} activity, which the commands need` });
+  const candidates = activityRolesOf(guide);
+  const roles = {};
+  for (const [role, activities] of Object.entries(candidates)) {
+    roles[role] = activities[0]?.id;
+    if (activities.length === 0) refusals.push({ code: 'guide-activity-missing', detail: `guide "${guide.id}" declares no ${role} activity, which the commands need` });
+    if (activities.length > 1) refusals.push({ code: 'guide-activity-ambiguous', detail: `guide "${guide.id}" declares more than one ${role} activity (${activities.map((a) => a.id).join(', ')}), so the commands cannot tell which to launch` });
   }
   let table = givenTable;
   if (table === undefined) {

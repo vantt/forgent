@@ -23,7 +23,6 @@ import { RIGOR_ORDER } from './guide-schema.mjs';
 /** Whether two path globs (segments) can name the same file: the write-scope leaf's answer. */
 export const globsMeet = (a, b) => nativeDoor().writeScope('globsMeet', { a, b });
 
-const TABLE_FILE = 'slice-kinds.yaml';
 const TABLE_VERSION = 1;
 
 /** The lowest rigor a table may give each kind. A table edit cannot quietly classify these low. */
@@ -93,8 +92,8 @@ const cachedTables = new Map();
  */
 export function sliceTableFor(domain, { payloadRoot } = {}) {
   const entry = domainCatalog(payloadRoot === undefined ? {} : { payloadRoot }).domains.find((d) => d.name === domain);
-  const tablePath = entry === undefined ? null : path.join(entry.dir, TABLE_FILE);
-  if (tablePath === null || !fs.existsSync(tablePath)) throw refuse(`domain "${domain}" declares no slice table (${TABLE_FILE}), so its slices cannot be classified`, 'slice-table-missing');
+  const tablePath = entry === undefined ? null : entry.sliceKindsPath;
+  if (tablePath === null || !fs.existsSync(tablePath)) throw refuse(`domain "${domain}" declares no slice table (slice-kinds.yaml), so its slices cannot be classified`, 'slice-table-missing');
   if (!cachedTables.has(tablePath)) cachedTables.set(tablePath, loadSliceTable({ tablePath }));
   return cachedTables.get(tablePath);
 }

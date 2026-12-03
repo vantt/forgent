@@ -33,7 +33,7 @@ export function listDomainDirs(domainsDir) {
 
 /**
  * The domains of the running payload and where each one keeps its parts, answered once:
- * `{ root, domainsDir, domains: [{ name, dir, registryPath, compiledPath, agentsDir, workflowsDir, skillsDir,
+ * `{ root, domainsDir, domains: [{ name, dir, registryPath, compiledPath, sliceKindsPath, agentsDir, workflowsDir, skillsDir,
  * taskSpecsDir, promptTemplatesDir }] }`, sorted by name. The directories are named, not checked for existence.
  * `payloadRoot` is a seam for tests and the build of the payload itself; a caller that reads doctrine passes nothing.
  */
@@ -46,6 +46,7 @@ export function domainCatalog({ payloadRoot = PAYLOAD_ROOT } = {}) {
       dir,
       registryPath: path.join(dir, 'registry.yaml'),
       compiledPath: path.join(dir, 'compiled.json'),
+      sliceKindsPath: path.join(dir, 'slice-kinds.yaml'),
       agentsDir: path.join(dir, 'agents'),
       workflowsDir: path.join(dir, 'workflows'),
       skillsDir: path.join(dir, 'skills'),

@@ -44,6 +44,7 @@ test('domainCatalog names each payload domain with the directories it keeps its 
   assert.deepEqual(catalog.domains.map((domain) => domain.name), ['alpha', 'zeta']);
   assert.equal(catalog.domains[0].agentsDir, path.join(root, 'domains', 'alpha', 'agents'));
   assert.equal(catalog.domains[0].compiledPath, path.join(root, 'domains', 'alpha', 'compiled.json'));
+  assert.equal(catalog.domains[0].sliceKindsPath, path.join(root, 'domains', 'alpha', 'slice-kinds.yaml'));
 });
 
 test('domainCatalog with no argument answers the running payload, not the directory it is called from', () => {
