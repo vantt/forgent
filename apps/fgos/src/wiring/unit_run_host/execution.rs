@@ -75,6 +75,12 @@ fn env_var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
+/// The person's home under the one home rule, as text.
+fn home_text() -> Option<String> {
+    fgos_config::machine::home_dir(|key| std::env::var(key).ok())
+        .map(|home| home.to_string_lossy().into_owned())
+}
+
 /// The machine around one seat's execution.
 pub struct HostExecution {
     workspace: HostWorkspace,
@@ -201,7 +207,7 @@ pub fn refresh_login(
     window: RefreshWindow,
 ) -> fgos_execution_engine::credentials::RefreshOutcome {
     let source = source_of(credential_source);
-    let home = env_var("HOME");
+    let home = home_text();
     let probe = AccountsProbe {
         home_dir: home.clone(),
         inherited: std::env::vars().collect(),
@@ -232,7 +238,7 @@ fn probe_account_credential(request: &ProbeRequest<'_>, lock: &AccountLock) -> V
         request,
         lock,
         DEFAULT_TIMEOUT_MS,
-        env_var("HOME").as_deref(),
+        home_text().as_deref(),
         &inherited,
     )
 }
@@ -343,7 +349,7 @@ fn source_of(value: &Value) -> fgos_execution_engine::credentials::CredentialSou
 
 impl fgos_execution_engine::confinement::driver::ports::Credentials for HostCredentials {
     fn login_life_problem(&self, source: &Value, timeout_ms: u64) -> Option<String> {
-        let home = env_var("HOME");
+        let home = home_text();
         fgos_execution_engine::credentials::login_life_problem(
             &source_of(source),
             home.as_deref(),
@@ -385,7 +391,7 @@ impl fgos_execution_engine::confinement::driver::ports::Credentials for HostCred
                 .and_then(Value::as_str)
                 .unwrap_or_default()
         };
-        let home = env_var("HOME");
+        let home = home_text();
         fgos_execution_engine::credentials::credential_write_back_target(
             text("provider"),
             text("accountId"),
@@ -640,7 +646,7 @@ impl SeatPorts for HostExecution {
                 .collect();
         let now_iso = || fgos_identity::text::iso_utc_now();
         let discard = |_: &fgos_execution_engine::confinement::driver::Prepared| {};
-        let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
+        let home = fgos_config::machine::home_dir(|key| std::env::var(key).ok()).unwrap_or_default();
         let approvals = |trust: &Value, cwd: &str, repo_root: &str| {
             let store = trust.get("path").and_then(Value::as_str).map(Path::new);
             let claude_dir = std::env::var("CLAUDE_CONFIG_DIR").ok();

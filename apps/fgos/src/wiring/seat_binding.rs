@@ -616,8 +616,8 @@ impl Machine for HostMachine {
     }
 
     fn home_dir(&self) -> Option<String> {
-        let var = if cfg!(unix) { "HOME" } else { "USERPROFILE" };
-        std::env::var(var).ok().filter(|home| !home.is_empty())
+        fgos_config::machine::home_dir(|key| std::env::var(key).ok())
+            .map(|home| home.to_string_lossy().into_owned())
     }
 }
 
