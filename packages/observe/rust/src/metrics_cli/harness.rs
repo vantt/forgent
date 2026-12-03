@@ -5,9 +5,10 @@
 use crate::case_journal;
 use crate::contract::{Observation, ObservationSource, ObserveRequest, RecordSource, Window};
 use crate::metrics_cli::parse_flags;
-use crate::metrics_cli::runs::settled_runs;
+use crate::metrics_cli::runs::{runs_section, settled_runs, HeldRuns};
+use crate::metrics_cli::RecordEnvironment;
 use crate::scorecard::{
-    compute_case, compute_faults, compute_runs, compute_tokens, compute_work, CommitsSection,
+    compute_case, compute_faults, compute_tokens, compute_work, CommitsSection, RunsSection,
     Scorecard,
 };
 use crate::sources::invocation_faults::InvocationFaultsSource;
@@ -18,6 +19,7 @@ pub fn dispatch_harness(
     req: &ObserveRequest,
     sources: &[Box<dyn ObservationSource>],
     record_sources: &[Box<dyn RecordSource>],
+    record_environment: &dyn RecordEnvironment,
 ) -> Result<serde_json::Value, String> {
     let flags = parse_flags(
         "harness",
@@ -47,10 +49,12 @@ pub fn dispatch_harness(
     };
 
     // 2. Collect the settled runs, then observations from sources + invocation_faults
+    let mut runs_unreadable = false;
     let runs = match settled_runs(record_sources, &req.root, &window) {
         Ok(runs) => runs,
         Err((source_id, e)) => {
             warnings.push(format!("source '{source_id}' error: {e}"));
+            runs_unreadable = true;
             Vec::new()
         }
     };
@@ -87,7 +91,25 @@ pub fn dispatch_harness(
     let runs_sec = if is_plain_or_cook {
         Some(json!("n/a (harness plain/cook-plan)"))
     } else {
-        Some(serde_json::to_value(compute_runs(&runs)).map_err(|e| e.to_string())?)
+        // The definitions `metrics runs` runs, over the runs read above (the run directories are scanned once);
+        // a source that already failed above is not reported twice.
+        let held = HeldRuns(&runs);
+        let section = if runs_unreadable {
+            RunsSection::default()
+        } else {
+            runs_section(
+                req,
+                record_environment,
+                &[&held],
+                &window,
+                &["executor", "adapter", "role"],
+            )
+            .unwrap_or_else(|e| {
+                warnings.push(format!("runs source error: {e}"));
+                RunsSection::default()
+            })
+        };
+        Some(serde_json::to_value(section).map_err(|e| e.to_string())?)
     };
 
     let tokens_sec = compute_tokens(&observations, &runs);

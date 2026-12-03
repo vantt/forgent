@@ -1,0 +1,1 @@
+{"name":"runs-total","requires":["fgos.run.settled"],"query":{"kind":["fgos.run.settled"],"agg":["count"]}}
