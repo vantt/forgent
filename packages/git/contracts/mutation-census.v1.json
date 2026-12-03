@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "05038e4a63181f02bf30cb5b2d8ba2ecd4be4a33985732e160cc9992ec05c71f",
+  "payloadDigest": "d282ab2458747d884be88022a37f81db0b12e1e7e1428689ccb0af5ed3997f3e",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -646,7 +646,7 @@
     "packages/execution/engine/tests/credentials_sqlite.rs": "1d3a17e00b64a2f9efcfb1b6c676e97b5dc1237d9a36b91be009e26002805c43",
     "packages/execution/engine/tests/handoff.rs": "d5d7f887187b6d50808e345deceed88196d57d9e9001899629830dc78efae131",
     "packages/execution/engine/tests/planning.rs": "58cb6ca1f397ec67cb0ba89d7f3b380208d1ff14dadd94df6a0be2bebdc7822d",
-    "packages/execution/engine/tests/settlement.rs": "700174624f0f41f54595d1ea0b874585f0b7bc775ffbd16c6b2d1616de82ac59",
+    "packages/execution/engine/tests/settlement.rs": "5ffad75731e7c7af16ac110562189003ae1f10a66bd8131e16fc5f32ef78e0d9",
     "packages/execution/engine/tests/transport.rs": "df814ba577505861a1e3251497398fe9466d8d15068382a68f7384f59c02c2ae",
     "packages/execution/engine/tests/transport_round.rs": "dbdd7edb8774fad17bf302c45ae60806b364f36f65f5e6264c72d472a84b04b0",
     "packages/execution/engine/tests/unit_run.rs": "8de7eb4113ba72f65cf525053aa2834bac5e114de9e1c500522ab2a54cf5de0b",
@@ -1150,7 +1150,7 @@
     "packages/run-supervisor/rust/src/controller/runtime_dir.rs": "4b98623e29a97fc31c6f6889f4a26bec3be48de994fb614dcfb2d48c09d7413b",
     "packages/run-supervisor/rust/src/controller/scope.rs": "8c07307be734999ba9941efe1b500781433e5412c0dc19a7b42e81f2f92f911d",
     "packages/run-supervisor/rust/src/controller/sweep.rs": "0c4d8be6041e89191226b04db9a1d62256efc78ab25ca74eda114ec364e45c54",
-    "packages/run-supervisor/rust/src/controller/trust_store.rs": "826ed9fdc33d366ee93727f82fface44b6a05b183a3a8efa7df20ade24abb9f9",
+    "packages/run-supervisor/rust/src/controller/trust_store.rs": "280c624dc705c49e499fa2a98cbe19af56a0d4474afb027f327b18d0181ac1aa",
     "packages/run-supervisor/rust/src/envelope.rs": "f068c9cbf016d098bce8bb4460bfc40a9ba0cd80e418e62939da883fcd8f7b61",
     "packages/run-supervisor/rust/src/gate.rs": "562a8e46577ab3d932689b0a5065676ec4db3b400a40b6c8ecf703e93bbfed14",
     "packages/run-supervisor/rust/src/gate/unix.rs": "cdf05cbf17828883638bb495c0aa54e346ee73487f45a7dfe7547733921c9c52",
@@ -1179,7 +1179,7 @@
     "packages/run-supervisor/rust/tests/controller_lease.rs": "c481f8535230f5cd8695e95b8e604e61549111a0abfd5fee58412a2d918b7693",
     "packages/run-supervisor/rust/tests/controller_runtime_dir.rs": "e55574c966b43ecf1483f582bc065971ce4702cc0561e32f5df8f8557bc52bd1",
     "packages/run-supervisor/rust/tests/controller_sweep.rs": "8ea792a087ad2a1678c1812522fbdf9e3e244d13287330bc73f85f2c7e14564d",
-    "packages/run-supervisor/rust/tests/controller_trust_store.rs": "1b096fe5363166284d07ae433a3299747d80a6771cac23aa980e79a75506fe57",
+    "packages/run-supervisor/rust/tests/controller_trust_store.rs": "d9a6a7e624483f08dc327e8a28990dfdc40a6fcae711c4c72c406f3c24008aee",
     "packages/run-supervisor/rust/tests/envelope_digest_vectors.rs": "1b2ed2f04aaa0dd81ba07db7526dcf0ebbf90f6ea63c931a6d4dda20dd5f186d",
     "packages/run-supervisor/rust/tests/fixtures/ignore-sigterm.sh": "5e83e7c47f0c6dd3ee7c21e7aa6c3854b39535fe7593d1becd6a89e806419d0a",
     "packages/run-supervisor/rust/tests/fixtures/noisy-agent.mjs": "d384bd401ebc75cc0dbdaf2700614f9fea03a1db79567ebd0f0c846f959771ac",
@@ -3207,7 +3207,7 @@
     },
     {
       "path": "packages/execution/engine/tests/settlement.rs",
-      "line": 1337,
+      "line": 1344,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

@@ -645,6 +645,13 @@ fn a_refused_lease_that_was_settled_by_another_path_answers_with_that_result() {
 
 #[test]
 fn cleanup_trust_takes_back_only_what_the_controller_wrote() {
+    // The machine lock every trust-store edit takes lives under the state root: keep it inside scratch space.
+    let state = scratch("trust-state");
+    #[allow(unused_unsafe)]
+    // SAFETY: no other test of this binary reads or writes FGOS_STATE_ROOT.
+    unsafe {
+        std::env::set_var("FGOS_STATE_ROOT", &state);
+    }
     for case in vector("steps.json")["cleanupTrust"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let run_dir = scratch("trust");
