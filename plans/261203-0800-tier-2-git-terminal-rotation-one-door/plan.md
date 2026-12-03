@@ -146,6 +146,7 @@ footprint:
   - src/setup/instruction-projections.mjs
   - test/setup/instruction-projections.test.mjs
   - packages/git/contracts/ports.v1.json
+  - test/scripts/test-git-config-guard.test.mjs
 lead: head:lead-forgent-261203-0800-tier-2-5bc15
 host: fg-server2-jdp2bv
 ---
@@ -320,7 +321,7 @@ D1, D5 and D6 are still open; D3 and D4 are fixed on main (git and terminal-cont
 | 3 | [Land's prepare window owned; wrapper gone](phase-03-land-prepare-window.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/pending_op_liveness.rs | 1 | done |
 | 4 | [Worktree delivery by content; Inspect sees skip-worktree](phase-04-worktree-delivery-and-skip-worktree.md) | - | packages/git/rust/src/worktree.rs, packages/git/rust/src/inspect.rs, packages/git/rust/tests/worktree.rs, packages/git/rust/tests/inspect.rs, `src/setup/instruction-projections.mjs`, `test/setup/instruction-projections.test.mjs`, `packages/git/contracts/ports.v1.json` | 1 | draft |
 | 5 | [The one-door scanner tells the truth](phase-05-one-door-scanner.md) | - | scripts/git-one-door-scan.mjs, scripts/lib/git-spawn-match.mjs, test/fixtures/git-one-door/**, test/git/one-door.test.mjs, test/scripts/git-one-door-declarations.test.mjs, .githooks/pre-commit, test/githooks/census-drift.test.mjs | 1 | done |
-| 6 | [Tests never touch the real repository](phase-06-tests-never-touch-the-real-repo.md) | - | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, scripts/lib/test-git-config-guard.mjs, test/git/commit-parent-death.test.mjs | 1 | draft |
+| 6 | [Tests never touch the real repository](phase-06-tests-never-touch-the-real-repo.md) | - | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, scripts/lib/test-git-config-guard.mjs, test/git/commit-parent-death.test.mjs, `test/scripts/test-git-config-guard.test.mjs` | 1 | draft |
 | 7 | [Rotation without the launcher](phase-07-rotation-without-the-launcher.md) | - | src/session-rotation/rotate.mjs, src/session-host/head-start.mjs, src/session-host/head-request.mjs, test/session-rotation/**, test/session-host/**, packages/component-authority/model/components.yaml, `src/util/spawn-detached-fgos.mjs`, `test/distribution/source-payload.test.mjs`, `packages/run-supervisor/contracts/head-request.v1.json`, `packages/session-host/contracts/rotation-files.v1.json`, `packages/session-host/rust/src/rotation/mod.rs`, `test/suite-baseline.json`, `packages/component-authority/model/doors/node-callers-reach-execution-only-through-its-seam-never-into-the-node-execution-closure.yaml`, `src/session-host/head-request-client.mjs` | 1 | draft |
 | 8 | [One floor verdict per key](phase-08-floor-verdict-per-key.md) | 1 | packages/git/rust/src/driver.rs, packages/event-store/rust/tests/** | 2 | draft |
 | 9 | [Two addon entries retired](phase-09-addon-entries-retired.md) | 1, 6 | packages/git/node-addon/src/git.rs, packages/git/node-addon/src/lib.rs, src/git/**, test/git/worktree-recovery.test.mjs, test/git/commit-parent-death.test.mjs, test/git/native-load.test.mjs, test/direct/merge-gate.test.mjs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs | 2 | draft |
