@@ -498,7 +498,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fgos-unused-wait-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         record_unused_wait(&dir, "a1", Duration::from_secs(90));
-        assert_eq!(recorded_unused_wait(&dir, "a1", 60_000), Duration::from_secs(60));
+        assert_eq!(
+            recorded_unused_wait(&dir, "a1", 60_000),
+            Duration::from_secs(60)
+        );
         assert_eq!(recorded_unused_wait(&dir, "other", 60_000), Duration::ZERO);
         let _ = fs::remove_dir_all(&dir);
     }
