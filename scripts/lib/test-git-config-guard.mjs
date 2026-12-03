@@ -26,10 +26,11 @@ import { promisify } from 'node:util';
 import { repositoryDirs } from './git-dir-layout.mjs';
 
 const GLOBAL_SCOPE_FLAGS = new Set(['--global', '--system']);
-// Options before the subcommand that consume the next argv element. git takes --exec-path, --super-prefix
-// and --config-env only in the `--opt=value` form (a bare `git --exec-path` prints the path), so they are
-// single tokens and never swallow the following word.
-const VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+// Options before the subcommand that consume the next argv element. git takes --exec-path (and the gone
+// --super-prefix) only in the `--opt=value` form (a bare `git --exec-path` prints the path), so those are
+// single tokens and never swallow the following word. --config-env also accepts a separate value
+// (`--config-env core.bare=FOO`), so it is listed here; its `--config-env=...` form is one token.
+const VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
 // `git config` options that consume the next argv element (so it is not a positional).
 const CONFIG_VALUE_FLAGS = new Set(['--type', '--default', '--blob', '--comment']);
 // Subcommands that never write the repository they run in.

@@ -190,7 +190,9 @@ test('a git call aimed at the protected repository is refused whatever way it se
     ['worktree add from inside the real repository, kept alive by -C', ['-C', repo.root, 'worktree', 'add', 'x'], other, {}],
     ['worktree add from inside a linked worktree of the real repository', ['worktree', 'add', 'x'], repo.linked, {}],
     ['worktree add from a subdirectory of the real repository', ['worktree', 'add', 'x'], repo.loose, {}],
-    // --exec-path/--super-prefix/--config-env are `=value` options: the next word is the subcommand, not their value.
+    // --exec-path is an `=value` option: the next word is the subcommand, not its value. --config-env takes a separate value.
+    ['--config-env with a separate value, worktree add', ['--config-env', 'core.bare=FOO', 'worktree', 'add', 'x'], repo.root, {}],
+    ['--config-env with a separate value, config write', ['--config-env', 'core.bare=FOO', 'config', 'core.bare', 'true'], repo.root, {}],
     ['--exec-path does not swallow the subcommand', ['--exec-path', 'worktree', 'add', 'x'], repo.root, {}],
     ['--exec-path=<dir> worktree add from the real repository', [`--exec-path=${path.dirname(process.execPath)}`, 'worktree', 'add', 'x'], repo.root, {}],
   ];
