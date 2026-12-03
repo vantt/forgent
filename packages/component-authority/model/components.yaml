@@ -1108,6 +1108,8 @@
   orchestration-ring: none
   paths:
     - docs/platform/agent-confinement/
+    - packages/execution/engine/src/confinement/
+    - src/runner/dispatch/confinement/
   exceptions: []
   owns:
     - agent confinement enforcement
@@ -1180,6 +1182,7 @@
   orchestration-ring: none
   paths:
     - packages/run-result/
+    - packages/execution/rust/src/run_result/
   exceptions: []
   owns:
     - Worker result parsing

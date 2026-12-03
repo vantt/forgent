@@ -45,7 +45,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 
 | Component | Parent | Role | Owner doc | Paths |
 | --- | --- | --- | --- | --- |
-| `agent-confinement` | — | Single authority for agent isolation, container boundaries, and sandboxing. | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/` |
+| `agent-confinement` | — | Single authority for agent isolation, container boundaries, and sandboxing. | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/`, `packages/execution/engine/src/confinement/`, `src/runner/dispatch/confinement/` |
 | `agent-context-engine` | — | One checked store of every fgOS rule: the rule schema, the when: key registry, composition and write-time checks; it hands the start-context component one effective rule set with a digest. | `docs/platform/agent-context-engine/spec.md` | `packages/agent-context-engine/`, `docs/platform/agent-context-engine/` |
 | `agent-mailbox` | — | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` | `packages/mailbox/`, `docs/platform/agent-mailbox/` |
 | `agent-protocol` | — | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` | `packages/agent-protocol/`, `docs/platform/agent-protocol/` |
@@ -82,7 +82,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `process` | — | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` | `src/native/`, `packages/process/rust/` |
 | `questions` | — | One authority for questions a session sends to owner: asked, stored, answered, received. | `docs/platform/questions/spec.md` | `packages/questions/`, `docs/platform/questions/` |
 | `resource-referee` | — | Applying ruleset data to facts about units and resource claims. | `docs/platform/resource-referee/spec.md` | `packages/resource-referee/` |
-| `run-result` | — | Evidence and confidence boundary for assignment run results. | `docs/platform/runner/spec.md` | `packages/run-result/` |
+| `run-result` | — | Evidence and confidence boundary for assignment run results. | `docs/platform/runner/spec.md` | `packages/run-result/`, `packages/execution/rust/src/run_result/` |
 | `run-supervisor` | — | Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door. | `docs/platform/run-supervisor/spec.md` | `packages/run-supervisor/rust/`, `packages/run-supervisor/`, `docs/platform/run-supervisor/` |
 | `runner` | — | Top-level runner orchestration, paths, locks, rigor, and agent definitions. | `docs/platform/runner/spec.md` | `src/runner/`, `docs/platform/runner/` |
 | `seat-binding` | — | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/`, `packages/seat-binding/` |

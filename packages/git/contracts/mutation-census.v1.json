@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "e0e1bc2a60a29d223ecc973282bc29536a548784050dac298ef37b2cea735347",
+  "payloadDigest": "9b906f5b1adcf4d24b1662d068a3fee702a762699e6aae96a9ce9143c28f150a",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1528,7 +1528,7 @@
     "src/runner/capability-config.mjs": "757041ffec787cd98d3c322ac706480b02480b34f9c1b64e4cc75b9fda4ec6aa",
     "src/runner/claim-liveness.mjs": "81343f229916449e5ec0b4531cb3d9414a90b6b75c738e9fc10586f8adbee567",
     "src/runner/claim-port.mjs": "71e9f212219924e34aceb54cc7157a5acf962463317bab05094ce2a0f149ad68",
-    "src/runner/dispatch/assignment-layout.mjs": "0b1e376bbe168b3760e182a32c7c40e01178c8b68854a08d5d5416b3bb2e586c",
+    "src/runner/dispatch/assignment-layout.mjs": "f2c7ebdb7857d349b624aea425cf3bec0fcd32ce08fa740d20fb89f46d90bca2",
     "src/runner/dispatch/confinement/attestation-store.mjs": "25aeaef901e6c331ec84de3f4e072224d3f14c77775ba46fe6b91348ad795805",
     "src/runner/dispatch/confinement/authority.mjs": "72b3025220a42f16ccb7934a43c4b8cef168550e5276392929d64e0353cec9d2",
     "src/runner/dispatch/confinement/cleanup.mjs": "96e1e27216ec732c984ea0050b64b526c03531c8ca3eccb530794602b87e4a8e",

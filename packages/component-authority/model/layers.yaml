@@ -50,7 +50,7 @@ layerings:
       - name: T6-workflow
         meaning: Workflow
       - name: T5-execution
-        meaning: "Execution: Dispatch, Execution Core, Seat Binding"
+        meaning: "Execution: Execution Core, Dispatch Transport, Seat Binding, Agent Confinement, Run Result, Executor Model"
       - name: T4-agent-runtime
         meaning: "Agent runtime environment: run-supervisor, launch-gate, agent-mailbox"
       - name: T3-event

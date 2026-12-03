@@ -7,7 +7,7 @@ Purpose: Preserve the Seat Binding contract, rules, decisions and implementation
 Design status: Accepted at atomic cutover
 Owner: Seat Binding component
 Source: docs/specs/seat-binding.md at 947dc310396071a4d530216d5c06d05993d63bf5
-Implementation: Implemented per the carried source status: owner approved the full text on 2026-10-20 and the code landed on 2026-10-21; not re-verified at cutover
+Implementation: Built and on main. Owner approved the full text on 2026-10-20; the ranking and tier stages are the Rust crate `fgos-seat-binding` (`packages/seat-binding/rust`), the `bind()` composition is `fgos-execution`, and Node calls both through the host route (section 16). The delivery plan 261020-2132 is still marked draft, but its work landed (program board), so its status is a stale record, not a gap in the code
 Provenance: docs/specs/seat-binding.md at 947dc310396071a4d530216d5c06d05993d63bf5; first committed in e0e52312a (2026-10-20)
 Writer type: Human + agent coauthor
 Canonical for: Which single authority answers "what does this seat run on": the seat binding contract, rules, decisions and implementation pointers
@@ -503,7 +503,7 @@ Lỗi sống ngoài spec này: `{objective}` rò vào `roleTasks` của checker 
   - Facade `src/runner/execution/bind.mjs` (`bind`, `explainSeat`, `askFor`; chỉ thu `launchView`, `accountView`; ngân sách Node tối đa 520 dòng, 590 sau HARDEN T5 vì `askFor` nằm ở đây, 600 sau packaging P01 vì facade thu thêm sự kiện "CLI của executor có trên máy" (`missingCli`, lý do bỏ qua `cli-missing`, lời từ chối `agent-cli-missing`); mục 15, cập nhật 2026-11-06), resolver ghế `seat-resolver.mjs`, ledger `seat-ledger.mjs`, đường đọc legacy `legacy-seat-read.mjs`, `dry-bind.mjs`.
   - Lease `acquireNamedAccountLease` và `auditLeaseReceipt` trong `src/runner/dispatch/provider-capacity.mjs`; mã lỗi `provider-capacity-lease-conflict` (`run-result.mjs`).
   - Đọc capability: `src/runner/capability-config.mjs` (cửa đọc duy nhất, mỗi trường một hàm), `purpose_seat` trong `packages/execution/rust/src/decide.rs` (purpose tới executor; `purposeSeatOf` trong `src/runner/dispatch/plan.mjs` là twin của launch, `retiredBy` S6a), `tools.rs` cùng crate (tool phục vụ capability; `toolProvidersOf` trong `src/runner/dispatch/tool-providers.mjs` là debt); các hàng `doors` tương ứng trong `packages/component-authority/model/`. (retired; last at `85760c6f2`)
-  - Config: `src/runner/dispatch/config.mjs` (cross-field validation), `core/config-schema/runner.schema.yaml` (the ladder as `@fgos:doc`), doctor `seat-binding-route`, `seat-binding-dry-bind` (từ 2026-11-06 gồm cả điều kiện của `executor-posture-coverage` cũ) và `blind-steps-use-proven-pools` (`src/setup/seat-binding-checks.mjs`, `registrations.mjs`). (retired; last at `85760c6f2`)
+  - Config: the runner config loader and cross-field validation in `packages/execution/rust/src/` (the Node `config.mjs` is deleted), `core/config-schema/runner.schema.yaml` (the ladder as `@fgos:doc`), doctor `seat-binding-route`, `seat-binding-dry-bind` (từ 2026-11-06 gồm cả điều kiện của `executor-posture-coverage` cũ) và `blind-steps-use-proven-pools` (`src/setup/seat-binding-checks.mjs`, `registrations.mjs`). (retired; last at `85760c6f2`)
   - Ngân sách exec: mục 13 (số đo phase 04 và 08).
 
 ## 17. Erratum (điều đợt triển khai chứng minh là sai, kèm bằng chứng)
