@@ -3455,6 +3455,13 @@ fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
         refusal.category.to_string()
     } else if is_machine_code(&refusal.message) {
         refusal.message.clone()
+    } else if let Some(code) = refusal
+        .message
+        .split_once(": ")
+        .map(|(code, _)| code)
+        .filter(|code| is_machine_code(code))
+    {
+        code.to_owned()
     } else {
         refusal.category.to_string()
     }
@@ -5116,6 +5123,14 @@ mod tests {
         let git_unproven = CategorisedRefusal::unexpected("worktree-delivery-unproven");
         assert_eq!(
             worktree_removal_refusal_code(&git_unproven),
+            "worktree-delivery-unproven"
+        );
+
+        let with_detail = CategorisedRefusal::unexpected(
+            "worktree-delivery-unproven: tip abc (tree def) is not an ancestor of main",
+        );
+        assert_eq!(
+            worktree_removal_refusal_code(&with_detail),
             "worktree-delivery-unproven"
         );
 

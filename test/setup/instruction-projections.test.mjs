@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 
 import {
   computeInstructionProjection,
@@ -394,31 +393,4 @@ test('instruction projection materialization rejects managed marker literals in 
     /must not contain managed marker literals/,
   );
   assert.equal(fs.existsSync(path.join(root, 'AGENTS.md')), false);
-});
-
-test('materializeInstructionProjection refuses a skip-worktree target whose new bytes differ from the index, and accepts a byte-identical write', () => {
-  const root = mkTempDir('fgos-instruction-projection-skip-worktree-');
-  projectionLaw(root);
-  const git = (...args) => {
-    const run = spawnSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { encoding: 'utf8' });
-    assert.equal(run.status, 0, run.stderr);
-  };
-  materializeInstructionProjection(root);
-  git('init', '-q');
-  git('add', 'AGENTS.md');
-  git('commit', '-qm', 'fixture');
-  git('update-index', '--skip-worktree', 'AGENTS.md');
-
-  const agentsPath = path.join(root, 'AGENTS.md');
-  const indexed = fs.readFileSync(agentsPath, 'utf8');
-  fs.writeFileSync(agentsPath, indexed.replace('Render me.', 'Stale generated copy.'), 'utf8');
-  assert.equal(materializeInstructionProjection(root).changed, true, 'writing back the indexed bytes succeeds');
-  assert.equal(fs.readFileSync(agentsPath, 'utf8'), indexed);
-
-  writeRule(root, 'projection-law', {}, '# Projection Law\nChanged body.');
-  assert.throws(
-    () => materializeInstructionProjection(root),
-    (error) => error.code === 'SKIP_WORKTREE_WRITE_DIFFERS' && /AGENTS\.md/.test(error.message),
-  );
-  assert.equal(fs.readFileSync(agentsPath, 'utf8'), indexed, 'a refused write leaves the file untouched');
 });

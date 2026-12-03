@@ -66,8 +66,9 @@ For each phase of the wave whose footprint is disjoint from the others in it:
 4. Review each result with a `code-reviewer` subagent on `git diff origin/main...HEAD` of the branch, with the phase
    file as the spec. Fix blocking findings through another unit (reusing the phase worktree).
 5. Land with `fgos land <branch> [--test <path>...]` (name the tests the phase file lists). After a successful branch
-   land, the clean worktree is automatically removed (`worktreesRemoved`). Squash lands always keep their worktree
-   (the door refuses `worktree-delivery-unproven` because the tip is not an ancestor of the target). Hand any worktree
+   land, the clean worktree is automatically removed (`worktreesRemoved`). Removal also accepts a tip whose tree
+   equals a commit on the target that the tip does not contain, so a squash land's clean worktree is removed; content
+   that never reached the target is refused as `worktree-delivery-unproven`. Hand any worktree
    the land kept (`worktreesKept`) to the supervisor by name (raise an event with `fgos supervisor raise --kind
    coordination-help --ref plan:<dir> --reason "worktree kept: <path> (<refusal code>)"`). Never run a hand-made land
    script and never edit the mutation census by hand.

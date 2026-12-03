@@ -414,10 +414,9 @@ impl GitDriver {
         )?;
         Ok(hashed.trim_ascii() == oid)
     }
-    /// `IgnoredBytes::Discard` skips only the ignored-bytes refusal; every
-    /// other preservation rule still refuses.
     /// Delivered when the tip is an ancestor of `delivered_to`, or when the tip's tree equals the tree
-    /// of a commit reachable from `delivered_to` (a land that rewrote the commit keeps the content).
+    /// of a commit reachable from `delivered_to` that the tip does not contain (a land that rewrote the
+    /// commit keeps the content; a revert to an older tree of the tip's own history does not count).
     /// The refusal names the tip, its tree and the target it compared against.
     fn delivery_by_ancestry_or_content(
         &self,
@@ -439,7 +438,14 @@ impl GitDriver {
         let tip_tree = tree_of(tip.as_str())?;
         let reachable = self.checked(
             repo,
-            &["log", "--format=%H %T", delivered_to.as_str(), "--"],
+            &[
+                "log",
+                "--format=%H %T",
+                delivered_to.as_str(),
+                "--not",
+                tip.as_str(),
+                "--",
+            ],
             Policy::Inspect,
         )?;
         let reachable = String::from_utf8_lossy(&reachable);
@@ -456,6 +462,8 @@ impl GitDriver {
             delivered_to.as_str(),
         )))
     }
+    /// `IgnoredBytes::Discard` skips only the ignored-bytes refusal; every
+    /// other preservation rule still refuses.
     fn worktree_clean_with(
         &self,
         repo: &RepoHandle,

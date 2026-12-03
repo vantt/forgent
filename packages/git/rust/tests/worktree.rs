@@ -821,6 +821,29 @@ mod wal_backed {
             assert!(error.cause.contains(named), "{named} in {}", error.cause);
         }
         assert!(kept_path.exists());
+        // A tip that reverts its own change back to a pre-fork tree matches a commit the tip already
+        // contains; that is not delivery.
+        let (reverted_path, _) = worker("reverted");
+        git(
+            &reverted_path,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "revert",
+                "--no-edit",
+                "HEAD",
+            ],
+        );
+        let reverted_tip = git(&reverted_path, &["rev-parse", "HEAD"]);
+        let error = remove(&reverted_path, &reverted_tip, f.tip.as_str(), "reverted").unwrap_err();
+        assert!(
+            error.cause.starts_with("worktree-delivery-unproven"),
+            "{}",
+            error.cause
+        );
+        assert!(reverted_path.exists());
     }
 
     #[test]

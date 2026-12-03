@@ -131,7 +131,6 @@
     ],
     "remote": "explicit RemoteGrant with pinned effective URL; bounded borrowed transport; mirror refs installed by no-dereference exact-old CAS",
     "resolveHead": "Inspect policy without borrowing holder authority; worktree-specific attached/detached/unborn facts",
-    "trackedPaths": "Inspect policy; index paths in index order; skipWorktree true narrows the page to paths whose index entry carries the skip-worktree bit",
     "listTree": "Inspect policy without borrowing holder authority; recursive typed byte paths, literal prefix, revision/query-bound bounded pages; 64 MiB capture refusal"
   },
   "inspectFacts": [
@@ -150,7 +149,7 @@
   ],
   "worktree": {
     "create": "full immutable base, optional new branch, validated session id; detached parent/session allocation uses mkdtemp; worker .fgos stripped and intentionally absent paths marked skip-worktree",
-    "remove": "one rank-40 hold; identity, live cwd, custody, full status, pending WAL, expected tip, delivery ancestry and evidence digest; no force or recursive fallback",
+    "remove": "one rank-40 hold; identity, live cwd, custody, full status, pending WAL, expected tip, delivery by ancestry or content (tree equal to a target commit the tip does not contain) and evidence digest; no force or recursive fallback",
     "recovery": "operation-specific registration/inode evidence; recorded destination only; no repeated TargetAttempt; unknown and dirty residues preserved",
     "doctor": "fgos git status reads worktree findings and custody diagnostics without changing anything"
   }

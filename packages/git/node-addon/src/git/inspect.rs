@@ -275,17 +275,10 @@ impl GitInspect {
                 .driver
                 .unmatched_commit_count(&repo, &oid("upstream")?, &oid("head")?)
                 .map_err(operation)?)),
-            // `skipWorktree: true` narrows the same listing to the paths whose index entry carries the
-            // skip-worktree bit.
-            "trackedPaths" => Ok(json!(if flag("skipWorktree")? {
-                self.driver
-                    .skip_worktree_paths(&repo, cursor()?, max()?)
-                    .map_err(operation)?
-            } else {
-                self.driver
-                    .tracked_paths(&repo, cursor()?, max()?)
-                    .map_err(operation)?
-            })),
+            "trackedPaths" => Ok(json!(self
+                .driver
+                .tracked_paths(&repo, cursor()?, max()?)
+                .map_err(operation)?)),
             "remoteUrl" => Ok(json!(self
                 .driver
                 .remote_url(&repo, text(&args, "remote")?)
