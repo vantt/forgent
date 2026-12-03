@@ -1,7 +1,7 @@
 // src/workflow/propose-classify.mjs — what kind of slice a set of write paths makes, and the rigor it carries
 // Architecture guard: MUST NOT import src/state/** or src/runner/coordination/** (A4 boundary)
 //
-// The table is data (domains/coding/slice-kinds.yaml); this module only reads it and applies it. Each write
+// The table is data (the case's domain keeps it as `slice-kinds.yaml`, found through the domain catalog); this module only reads it and applies it. Each write
 // path takes the matching rule with the highest rigor, the slice takes its highest-rigor path (the first
 // listed rule wins a tie), and an agent may raise the result with a reason but never lower it. A kind that
 // needs the owner first is returned with `dispatch: false`: the caller asks before launching any seat.
@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { parseYaml } from '../util/yaml.mjs';
+import { domainCatalog } from '../util/domain-dirs.mjs';
 import { RunnerConfigError } from '../native/execution-door.mjs';
 import { nativeDoor } from '../native/door.mjs';
 import { RIGOR_ORDER } from './guide-schema.mjs';
@@ -22,7 +23,6 @@ import { RIGOR_ORDER } from './guide-schema.mjs';
 /** Whether two path globs (segments) can name the same file: the write-scope leaf's answer. */
 export const globsMeet = (a, b) => nativeDoor().writeScope('globsMeet', { a, b });
 
-const TABLE_PATH = path.resolve(import.meta.dirname, '../../domains/coding/slice-kinds.yaml');
 const TABLE_VERSION = 1;
 
 /** The lowest rigor a table may give each kind. A table edit cannot quietly classify these low. */
@@ -58,10 +58,10 @@ function validateRule(rule, index, ids) {
  * floor, a missing protected kind or a malformed rule is refused by name, so a bad edit cannot quietly
  * classify slices low.
  *
- * @param {{ tablePath?: string }} [options] test seam: another table file
+ * @param {{ tablePath: string }} options the table file
  * @returns {Readonly<{ version: number, defaultRuleId: string, request: { singleRunMaxPaths: number, singleRunMaxRigor: string }, rules: ReadonlyArray<object> }>}
  */
-export function loadSliceTable({ tablePath = TABLE_PATH } = {}) {
+export function loadSliceTable({ tablePath }) {
   const raw = parseYaml(fs.readFileSync(tablePath, 'utf8'), { filename: tablePath });
   if (raw?.version !== TABLE_VERSION) throw refuse(`slice-kinds version must be ${TABLE_VERSION}`, 'slice-table-invalid');
   if (!isText(raw.default?.kind)) throw refuse('slice-kinds needs a default kind', 'slice-table-invalid');
@@ -81,8 +81,22 @@ export function loadSliceTable({ tablePath = TABLE_PATH } = {}) {
   return Object.freeze({ version: raw.version, defaultRuleId: defaultRule.id, request: Object.freeze({ singleRunMaxPaths: request.singleRunMaxPaths, singleRunMaxRigor: request.singleRunMaxRigor }), rules: Object.freeze(rules) });
 }
 
-let cachedTable = null;
-export const defaultSliceTable = () => (cachedTable ??= loadSliceTable());
+const cachedTables = new Map();
+
+/**
+ * The slice table of one domain, read through the domain catalog. A domain the payload does not carry, or one that
+ * keeps no slice table, is refused by name: the table of another domain is never used in its place.
+ *
+ * @param {string} domain the domain name, the first segment of a guide id
+ * @param {{ payloadRoot?: string }} [options] test seam: another payload root
+ */
+export function sliceTableFor(domain, { payloadRoot } = {}) {
+  const entry = domainCatalog(payloadRoot === undefined ? {} : { payloadRoot }).domains.find((d) => d.name === domain);
+  const tablePath = entry === undefined ? null : entry.sliceKindsPath;
+  if (tablePath === null || !fs.existsSync(tablePath)) throw refuse(`domain "${domain}" declares no slice table (slice-kinds.yaml), so its slices cannot be classified`, 'slice-table-missing');
+  if (!cachedTables.has(tablePath)) cachedTables.set(tablePath, loadSliceTable({ tablePath }));
+  return cachedTables.get(tablePath);
+}
 
 /** A write path read as segments: `scopeLike` when it may name a directory (or a glob), `glob` when it has a wildcard. */
 const writeOf = (segments, scopeLike = false) => ({ path: segments.join('/'), segments, glob: segments.some(hasStar), scopeLike: scopeLike || segments.some(hasStar) });
@@ -135,12 +149,12 @@ function classifyPath(table, write) {
  * @param {{ rigor: string, reason: string }} [params.raise] an agent's raise: needs a reason and may not lower the table
  * @param {(scope: string) => string[]} [params.listFiles] the repository files under a directory or glob; with it
  *   every such file is classified as well, without it the scope is reported in `unresolvedScopes`
- * @param {object} [params.table] test seam: a table from `loadSliceTable`
+ * @param {object} params.table the domain's table from `sliceTableFor`
  * @returns {{ kind: string, ruleId: string, capability: string|null, pattern: string|null, followUp: object|null,
  *   rigor: string, tableRigor: string, raised: { rigor: string, reason: string }|null, askOwnerFirst: boolean,
  *   dispatch: boolean, unresolvedScopes: string[], paths: Array<{ path: string, ruleId: string, byDefault: boolean }> }}
  */
-export function classifySlice({ writes, raise, listFiles, table = defaultSliceTable() }) {
+export function classifySlice({ writes, raise, listFiles, table }) {
   if (!Array.isArray(writes) || writes.length === 0) throw refuse('a writing slice needs at least one write path', 'slice-writes-missing');
   const normalized = writes.map(normalizeWrite);
   const unresolvedScopes = [];

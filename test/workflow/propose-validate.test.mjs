@@ -14,7 +14,7 @@ import {
   ProposeValidateError,
   TEST_SCAN_LIMITS,
 } from '../../src/workflow/propose-validate.mjs';
-import { classifySlice } from '../../src/workflow/propose-classify.mjs';
+import { classifySlice, sliceTableFor } from '../../src/workflow/propose-classify.mjs';
 import { nativeDoor } from '../../src/native/door.mjs';
 import { proposeFrame } from '../../src/workflow/propose-frame.mjs';
 import { shippedCatalog } from '../../src/native/execution-door.mjs';
@@ -311,14 +311,15 @@ test('over the real repository: classified, validated and sized with the same sl
   assert.equal(ports.crateOf('packages/git/rust/src/lib.rs')?.name, 'fgos-git');
 
   const writes = ['src/workflow/propose-frame.mjs'];
-  const classified = classifySlice({ writes, listFiles: ports.listFiles });
+  const table = sliceTableFor('coding');
+  const classified = classifySlice({ writes, listFiles: ports.listFiles, table });
   const mine = { id: 'frame', writes, ...classified };
-  const docs = { id: 'notes', writes: ['docs/brand-new-note.md'], ...classifySlice({ writes: ['docs/brand-new-note.md'], listFiles: ports.listFiles }) };
+  const docs = { id: 'notes', writes: ['docs/brand-new-note.md'], ...classifySlice({ writes: ['docs/brand-new-note.md'], listFiles: ports.listFiles, table }) };
   const result = await validateProposal({ slices: [mine, docs], runnerConfig: config, rigorFloor: 'low', ports });
   assert.deepEqual(result.refusals, []);
   assert.ok(result.expansions.find((e) => e.slice === 'frame').add.includes('test/workflow/propose-frame.test.mjs'));
 
-  const refused = await validateProposal({ slices: [{ id: 'lost', writes: ['src/no-such-dir/x.mjs'], ...classifySlice({ writes: ['src/no-such-dir/x.mjs'], listFiles: ports.listFiles }) }], runnerConfig: config, ports });
+  const refused = await validateProposal({ slices: [{ id: 'lost', writes: ['src/no-such-dir/x.mjs'], ...classifySlice({ writes: ['src/no-such-dir/x.mjs'], listFiles: ports.listFiles, table }) }], runnerConfig: config, ports });
   assert.deepEqual(codes(refused), ['write-path-missing']);
 
   const sized = proposeFrame({

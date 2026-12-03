@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 
 import { readStandardValue } from '../../src/config/facade.mjs';
 import { shippedCatalog } from '../../src/native/execution-door.mjs';
-import { loadSliceTable } from '../../src/workflow/propose-classify.mjs';
+import { sliceTableFor } from '../../src/workflow/propose-classify.mjs';
 import { createProposePorts, planCaseSlug, proposeFromRequest, proposeFromSlices, readPassRigor, renderProposalText } from '../../src/workflow/propose.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { FRAME, append, conductorWorkflow, openCase, settle, withHold } from '../helpers/workflow-case-fixture.mjs';
@@ -35,11 +35,12 @@ const declaredGate = {
 const guide = {
   id: 'coding/feature',
   frameDefaults: { dispatches: 'set-at-approval', mutatingDispatches: 'set-at-approval', seatLaunchesPerDispatch: 'set-at-approval', fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: 'set-at-approval' },
+  milestones: [{ id: 'request-received' }, { id: 'decisions-locked' }, { id: 'plan-validated' }, { id: 'child-verified' }],
   activities: [
-    { id: 'judge-ambiguity', effects: 'none', unit: { pattern: 'solo' } },
-    { id: 'validate-plan', effects: 'none', unit: { pattern: 'reviewed' } },
-    { id: 'implement-item', effects: 'writes', unit: { pattern: 'reviewed' } },
-    { id: 'review-item', effects: 'none' },
+    { id: 'judge-ambiguity', entry: ['request-received'], produces: ['decisions-locked'], effects: 'none', unit: { pattern: 'solo' } },
+    { id: 'validate-plan', entry: ['decisions-locked'], produces: ['plan-validated'], effects: 'none', unit: { pattern: 'reviewed' } },
+    { id: 'implement-item', entry: ['plan-validated'], produces: ['child-verified'], effects: 'writes', unit: { pattern: 'reviewed' } },
+    { id: 'review-item', entry: ['plan-validated'], produces: [], effects: 'none' },
   ],
 };
 
@@ -90,6 +91,54 @@ test('a plan with a document, a code and a locked-contract slice gets a frame, a
   const gate = p.commands.find((c) => c.id === 'gate');
   assert.equal(flagValue(gate, '--capability'), 'code:implement');
   assert.equal(gate.argv.includes('--verify'), false, 'the final gate carries no command of its own');
+});
+
+test('the activities the commands launch come from the guide: a guide that names them otherwise is followed, and a domain with no slice table is refused by name', async () => {
+  const renamed = {
+    ...guide,
+    id: 'coding/other',
+    activities: guide.activities.map((a) => ({ ...a, id: { 'judge-ambiguity': 'clarify', 'validate-plan': 'check-plan', 'implement-item': 'build' }[a.id] ?? a.id })),
+  };
+  const p = await propose([slice('code', ['src/a.mjs'])], { guide: renamed });
+  assert.equal(p.ok, true, JSON.stringify(p.refusals));
+  const activityOf = (id) => flagValue(p.commands.find((c) => c.id === id), '--activity');
+  assert.deepEqual([activityOf('judge'), activityOf('validate'), activityOf('slice-code')], ['clarify', 'check-plan', 'build']);
+  assert.equal(p.slices[0].activity, 'build');
+
+  const bare = await propose([slice('code', ['src/a.mjs'])], { guide: { ...guide, id: 'nowhere/feature' } });
+  assert.equal(bare.ok, false);
+  assert.deepEqual(codes(bare), ['slice-table-missing']);
+
+  const noActivities = await propose([slice('code', ['src/a.mjs'])], { guide: { ...guide, activities: [] } });
+  assert.equal(noActivities.refusals.filter((r) => r.code === 'guide-activity-missing').length, 3, 'each missing activity is named');
+
+  const twin = guide.activities.find((a) => a.id === 'implement-item');
+  const twice = await propose([slice('code', ['src/a.mjs'])], { guide: { ...guide, activities: [...guide.activities, { ...twin, id: 'implement-again' }] } });
+  assert.equal(twice.ok, false);
+  const ambiguous = twice.refusals.filter((r) => r.code === 'guide-activity-ambiguous');
+  assert.equal(ambiguous.length, 1);
+  assert.match(ambiguous[0].detail, /implement activity \(implement-item, implement-again\)/);
+
+  const judgeTwin = { ...guide.activities[0], id: 'lock-decisions' };
+  const twoJudges = { ...guide, activities: [...guide.activities, judgeTwin] };
+  const undecided = await propose([slice('code', ['src/a.mjs'])], { guide: twoJudges });
+  assert.match(undecided.refusals.find((r) => r.code === 'guide-activity-ambiguous')?.detail ?? '', /judge activity \(judge-ambiguity, lock-decisions\)/);
+  const decided = await propose([slice('code', ['src/a.mjs'])], { guide: { ...twoJudges, decisions: [{ at: 'request-received', should: 'judge-ambiguity' }] } });
+  assert.equal(decided.ok, true, JSON.stringify(decided.refusals));
+  assert.equal(flagValue(decided.commands.find((c) => c.id === 'judge'), '--activity'), 'judge-ambiguity');
+});
+
+test('a guide of a non-coding domain classifies with that domain\'s own table', async () => {
+  const root = makeFixtureDir('propose-domain-');
+  fs.mkdirSync(path.join(root, 'domains', 'ops'), { recursive: true });
+  const source = fs.readFileSync(path.join(import.meta.dirname, '../../domains/coding/slice-kinds.yaml'), 'utf8');
+  fs.writeFileSync(path.join(root, 'domains', 'ops', 'slice-kinds.yaml'), source.replace('match:\n      - "**/migrations/**"', 'match:\n      - "ops-only/**"'));
+  const table = sliceTableFor('ops', { payloadRoot: root });
+  const ports = fakePorts({ files: [...FILES, 'ops-only/x.txt'] });
+  const p = await propose([slice('x', ['ops-only/x.txt'])], { guide: { ...guide, id: 'ops/run' }, table, ports });
+  assert.deepEqual(p.ownerFirst, ['x'], 'the ops table makes this path ask the owner first');
+  const coding = await propose([slice('x', ['ops-only/x.txt'])], { ports });
+  assert.deepEqual(coding.ownerFirst, [], 'the coding table has no such rule');
 });
 
 test('the frame admits the plan validation: a plan of documents only still gets a ceiling for the reviewed pass that validates it', async () => {
@@ -303,7 +352,7 @@ test('a request with no plan is sized from the paths it names, with thresholds f
   assert.equal((await size(['db/migrations/001.sql'])).kind, 'manifest-needed');
   assert.ok(codes(await size(['src/a.mjs'], { verify: undefined })).includes('slice-verify-missing'));
 
-  const tight = { ...loadSliceTable(), request: { singleRunMaxPaths: 1, singleRunMaxRigor: 'standard' } };
+  const tight = { ...sliceTableFor('coding'), request: { singleRunMaxPaths: 1, singleRunMaxRigor: 'standard' } };
   assert.equal((await size(['src/a.mjs', 'src/b.mjs'], { table: tight })).kind, 'manifest-needed', 'the threshold is the table\'s, not the code\'s');
   assert.equal((await size(['src/a.mjs', 'src/b.mjs'])).kind, 'single-run');
 });
