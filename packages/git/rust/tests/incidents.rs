@@ -243,6 +243,62 @@ fn recovery_releases_the_callers_retained_land_and_only_names_another_writers() 
     assert_eq!(retained_ids(&f), ["other-retained"]);
 }
 
+#[test]
+fn status_lists_each_retained_chain_with_its_journal_cause_and_the_ledger_days_left() {
+    let f = Fixture::new();
+    finished_land_as(&f, "kept-a", WRITER);
+    finished_land_as(&f, "kept-b", "someone-else");
+    let report = status(&f);
+    let chains = report["journal"]["retention"]["chains"].as_array().unwrap();
+    let ids: Vec<&str> = chains
+        .iter()
+        .map(|c| c["operationId"].as_str().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&"kept-a") && ids.contains(&"kept-b"),
+        "{ids:?}"
+    );
+    assert_eq!(
+        ids.len() as u64,
+        report["journal"]["retention"]["retainedChains"]
+            .as_u64()
+            .unwrap(),
+        "every retained chain is listed"
+    );
+    for chain in chains {
+        let cause = chain["cause"].as_str().unwrap();
+        assert!(cause.starts_with("finished "), "{cause}");
+        assert!(!cause.contains("finished kind"), "{cause}");
+        assert!(chain["lastWrittenAtMs"].as_u64().is_some());
+    }
+    let land = chains
+        .iter()
+        .find(|c| c["operationId"] == "kept-a")
+        .unwrap();
+    assert_eq!(land["kind"], "Land");
+    assert!(
+        land["cause"].as_str().unwrap().contains("pin not released"),
+        "{land}"
+    );
+    assert_eq!(report["journal"]["retention"]["ledgerEntries"], 0);
+    assert_eq!(
+        report["journal"]["retention"]["ledgerDaysLeft"],
+        Value::Null
+    );
+}
+
+#[test]
+fn the_ledger_days_left_follow_its_growth_rate_and_need_a_ledger_to_measure() {
+    use fgos_git::incidents::ledger_days_left;
+    let day = 86_400_000;
+    assert_eq!(ledger_days_left(0, 0, None, 10 * day), None);
+    // 2 800 entries over 10 days is 280 a day; 997 200 entries of room remain.
+    let days = ledger_days_left(2_800, 0, Some(0), 10 * day).unwrap();
+    assert_eq!(days, 3_561);
+    // A ledger younger than a day is measured over a day, never over zero time.
+    assert!(ledger_days_left(10, 0, Some(10 * day), 10 * day).is_some());
+}
+
 /// A finished Land of `writer` under `id`, its candidate worktree still held.
 fn finished_land_as(f: &Fixture, id: &str, writer: &str) -> PathBuf {
     let worktree = interrupt_land_as(f, id, writer);

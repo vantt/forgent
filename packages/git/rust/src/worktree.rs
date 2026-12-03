@@ -203,6 +203,24 @@ fn canonical_destination(path: &Path) -> Result<PathBuf> {
             .ok_or_else(|| failure("worktree-root-refused"))?,
     ))
 }
+/// Whether a finished chain is still the proof a worktree door reads: a create chain stays while its checkout or
+/// its registration exists, because prune proves ownership from it. Anything unreadable counts as in use.
+pub(crate) fn worktree_chain_in_use(repo: &RepoHandle, chain: &wal::Chain) -> bool {
+    let OperationKind::WorktreeCreate {
+        path, registration, ..
+    } = &chain.intent().kind
+    else {
+        return false;
+    };
+    let exists = |p: &Path| !matches!(missing(p), Ok(true));
+    exists(Path::new(path.as_ref()))
+        || exists(
+            &repo
+                .common_dir()
+                .join("worktrees")
+                .join(registration.as_ref()),
+        )
+}
 fn registration(kind: &OperationKind) -> Result<&str> {
     match kind {
         OperationKind::WorktreeCreate { registration, .. }

@@ -3292,6 +3292,225 @@ impl<F: FileSystem> Wal<F> {
         Ok(c)
     }
 }
+/// Housekeeping holds no event-seal or worktree lock: it touches only chains that already ended, whose records no
+/// writer appends to, and the ledger entry is installed durably before the chain is removed. A same-id `begin` that
+/// races a drain answers from the ledger (`Begin::Compacted`).
+struct FinishedChainAuthority;
+impl PublicationAuthority for FinishedChainAuthority {
+    fn validate_publication_borrow(&self, _: &Intent) -> WalResult<()> {
+        Ok(())
+    }
+}
+
+/// A finished chain the drain left on disk, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrainSkip {
+    pub operation_id: String,
+    pub cause: String,
+}
+
+/// What one drain of finished Worktree and Refs chains did.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Drained {
+    pub compacted: Vec<String>,
+    /// Chains the caller's policy keeps (a worktree create whose registration or checkout still exists).
+    pub kept: Vec<String>,
+    /// Chains `compact` refused; each stays readable and is tried again by the next drain.
+    pub skipped: Vec<DrainSkip>,
+}
+
+/// The kinds the housekeeping drain compacts. Land, ScopedCommit, Sync and the remote kinds compact in their own
+/// doors; Restore waits for its acknowledgement; a config change stays as provenance.
+fn drains_by_housekeeping(kind: &OperationKind) -> bool {
+    matches!(
+        kind,
+        OperationKind::WorktreeCreate { .. }
+            | OperationKind::WorktreeMove { .. }
+            | OperationKind::WorktreeRemove { .. }
+            | OperationKind::RefUpdate { .. }
+            | OperationKind::RefDelete
+    )
+}
+
+/// Where ledger entries older than the archive age go: beside the scanned directories, never inside them.
+const LEDGER_ARCHIVE: &str = "compacted-archive";
+const LEDGER_ARCHIVE_ENTRIES: &str = "entries";
+const LEDGER_ARCHIVE_MOVES: &str = "moves";
+
+/// One recorded move of ledger entries between the scanned ledger and the archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveMove {
+    /// `archive` (ledger to archive) or `restore` (archive back to the ledger).
+    pub direction: String,
+    pub at_unix_millis: u64,
+    pub ids: Vec<String>,
+}
+
+/// What an archive or restore pass did.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Archived {
+    pub moved: usize,
+    /// Entries left where they are because they do not read back as a valid ledger entry, or a restore would
+    /// overwrite a ledger entry of the same id.
+    pub left: Vec<DrainSkip>,
+    /// The record of the move, or none when nothing moved.
+    pub record: Option<String>,
+}
+
+impl<F: FileSystem> Wal<F> {
+    /// Compacts every finished Worktree and Refs chain `keep` does not name. Call it off the hot path (a
+    /// housekeeping verb), never inside an operation: each compaction costs a few fsyncs.
+    pub fn compact_finished(
+        &self,
+        reader: &dyn RecoveryReader,
+        keep: &dyn Fn(&Chain) -> bool,
+    ) -> WalResult<Drained> {
+        let mut drained = Drained::default();
+        for chain in self.retained(WAL_SCAN_BOUND)? {
+            let id = chain.last().operation_id.clone();
+            if !drains_by_housekeeping(&chain.intent().kind)
+                || !matches!(chain.last_state(), Phase::PinReleased)
+            {
+                continue;
+            }
+            if keep(&chain) {
+                drained.kept.push(id);
+                continue;
+            }
+            match self.compact(&chain, reader, &FinishedChainAuthority) {
+                Ok(_) => drained.compacted.push(id),
+                Err(error) => drained.skipped.push(DrainSkip {
+                    operation_id: id,
+                    cause: error.to_string(),
+                }),
+            }
+        }
+        Ok(drained)
+    }
+
+    fn archive_root(&self) -> PathBuf {
+        self.common
+            .path()
+            .join("fgos")
+            .join("git")
+            .join(LEDGER_ARCHIVE)
+    }
+
+    /// Moves every ledger entry last written before `now - max_age` into the archive directory, which the scan
+    /// never reads. Nothing is deleted or rewritten: an entry keeps its bytes and its name, a move is one rename,
+    /// and the move is recorded before the first rename so an interrupted pass names what it meant to move.
+    /// `restore_ledger_archive` reverses it. An id in the archive no longer answers a same-id replay.
+    pub fn archive_old_ledger(
+        &self,
+        now: std::time::SystemTime,
+        max_age: std::time::Duration,
+    ) -> WalResult<Archived> {
+        let mut archived = Archived::default();
+        let mut due = Vec::new();
+        for entry in fs::read_dir(self.ledger.path())? {
+            let entry = entry?;
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if is_own_temporary(&id) {
+                continue;
+            }
+            let old = entry
+                .metadata()?
+                .modified()
+                .ok()
+                .and_then(|written| now.duration_since(written).ok())
+                .is_some_and(|age| age >= max_age);
+            if !old {
+                continue;
+            }
+            match self.compacted(&id) {
+                Ok(Some(_)) => due.push(id),
+                Ok(None) => {}
+                Err(error) => archived.left.push(DrainSkip {
+                    operation_id: id,
+                    cause: error.to_string(),
+                }),
+            }
+        }
+        due.sort();
+        let from = self.ledger.path();
+        let to = self.archive_root().join(LEDGER_ARCHIVE_ENTRIES);
+        self.move_ledger_entries("archive", now, due, &from, &to, &mut archived)?;
+        Ok(archived)
+    }
+
+    /// The reverse of `archive_old_ledger`: every archived entry returns to the ledger the scan reads. An entry
+    /// whose id already has a ledger entry stays in the archive.
+    pub fn restore_ledger_archive(&self, now: std::time::SystemTime) -> WalResult<Archived> {
+        let mut archived = Archived::default();
+        let from = self.archive_root().join(LEDGER_ARCHIVE_ENTRIES);
+        let mut ids = Vec::new();
+        match fs::read_dir(&from) {
+            Ok(entries) => {
+                for entry in entries {
+                    let id = entry?.file_name().to_string_lossy().into_owned();
+                    if is_own_temporary(&id) {
+                        continue;
+                    }
+                    if self.ledger.path().join(&id).exists() {
+                        archived.left.push(DrainSkip {
+                            operation_id: id,
+                            cause: "ledger-entry-exists".into(),
+                        });
+                    } else {
+                        ids.push(id);
+                    }
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        ids.sort();
+        let to = self.ledger.path();
+        self.move_ledger_entries("restore", now, ids, &from, &to, &mut archived)?;
+        Ok(archived)
+    }
+
+    fn move_ledger_entries(
+        &self,
+        direction: &str,
+        now: std::time::SystemTime,
+        ids: Vec<String>,
+        from: &Path,
+        to: &Path,
+        archived: &mut Archived,
+    ) -> WalResult<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let moves = self.archive_root().join(LEDGER_ARCHIVE_MOVES);
+        fs::create_dir_all(&moves)?;
+        fs::create_dir_all(to)?;
+        let at = now
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let record = ArchiveMove {
+            direction: direction.into(),
+            at_unix_millis: at,
+            ids: ids.clone(),
+        };
+        let name = format!("{at}-{direction}.json");
+        let bytes = serde_json::to_vec(&record).map_err(|_| corrupt("archive move record"))?;
+        fgos_durable_file::replace_durably(&moves, &name, &bytes)
+            .map_err(|_| WalError::RecoveryRequired)?;
+        for id in &ids {
+            fs::rename(from.join(id), to.join(id))?;
+            archived.moved += 1;
+        }
+        fgos_durable_file::sync_directories(&[from, to])?;
+        archived.record = Some(moves.join(name).to_string_lossy().into_owned());
+        Ok(())
+    }
+}
 #[derive(Debug)]
 pub struct ScanEntry {
     pub operation_id: String,
@@ -3309,6 +3528,8 @@ pub struct Backlog {
     /// Doctor consumers should surface this as capacity debt, never delete ids.
     pub ledger_capacity_warning: bool,
     pub retained_bytes: u64,
+    /// The oldest ledger entry's modification time: with the entry count it gives the ledger's growth rate.
+    pub oldest_ledger: Option<std::time::SystemTime>,
     /// Finished chains still on disk (compacted ones live in the ledger instead).
     pub retained_terminal: usize,
     pub oldest_retained: Option<std::time::SystemTime>,
@@ -3399,6 +3620,7 @@ impl<F: FileSystem> Wal<F> {
             ledger_entries: 0,
             ledger_capacity_warning: false,
             retained_bytes: 0,
+            oldest_ledger: None,
             retained_terminal: 0,
             oldest_retained: None,
             oldest_unresolved: None,
@@ -3471,6 +3693,10 @@ impl<F: FileSystem> Wal<F> {
                 if ledger {
                     result.ledger_bytes += bytes;
                     result.ledger_entries += 1;
+                    if let Some(time) = modified {
+                        result.oldest_ledger =
+                            Some(result.oldest_ledger.map_or(time, |old| old.min(time)));
+                    }
                     result.ledger_capacity_warning = result.ledger_entries >= LEDGER_WARN_ENTRIES
                         || result.ledger_bytes >= 64 * 1024 * 1024;
                 } else {
@@ -4442,6 +4668,95 @@ mod tests {
         assert!(scan.ledger_bytes <= 512);
         assert_eq!(scan.ledger_entries, 1);
         assert!(!scan.ledger_capacity_warning);
+    }
+    fn compacted_chain<F: FileSystem>(w: &Wal<F>, id: &str) {
+        let c = success(w, &attempted(w, id));
+        let c = w
+            .append(
+                &c,
+                Phase::PinReleaseAttempt {
+                    prior_target_attempt: None,
+                    expected: c.intent().next.clone(),
+                    next: Tip::Absent,
+                },
+            )
+            .unwrap();
+        let c = w.append(&c, Phase::PinReleased).unwrap();
+        let mut r = reader(c.intent());
+        r.pin = ObservedRef::Direct(Tip::Absent);
+        w.compact(&c, &r, &Authority).unwrap();
+    }
+    #[test]
+    fn archiving_old_ledger_entries_keeps_each_readable_and_changes_nothing_a_scan_reports_for_retained_chains(
+    ) {
+        let t = Temp::new();
+        let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        for id in ["old-a", "old-b", "recent"] {
+            compacted_chain(&w, id);
+        }
+        success(&w, &attempted(&w, "finished-retained"));
+        attempted(&w, "pending");
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
+        for id in ["old-a", "old-b"] {
+            fs::File::open(w.ledger.path().join(id))
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        let before = w.scan(WAL_SCAN_BOUND).unwrap();
+        let archived = w
+            .archive_old_ledger(
+                std::time::SystemTime::now(),
+                std::time::Duration::from_secs(30 * 86_400),
+            )
+            .unwrap();
+        assert_eq!(archived.moved, 2);
+        assert!(archived.left.is_empty());
+        let after = w.scan(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(after.ledger_entries, before.ledger_entries - 2);
+        // What the scan says of every chain still on disk is unchanged.
+        let on_disk = |scan: &Backlog| {
+            let mut entries: Vec<_> = scan
+                .entries
+                .iter()
+                .filter(|e| w.root.path().join(&e.operation_id).exists())
+                .map(|e| (e.operation_id.clone(), e.terminal, e.error.clone()))
+                .collect();
+            entries.sort();
+            entries
+        };
+        assert_eq!(on_disk(&before), on_disk(&after));
+        assert_eq!(before.unresolved, after.unresolved);
+        assert_eq!(before.retained_terminal, after.retained_terminal);
+        assert_eq!(before.retained_bytes, after.retained_bytes);
+        assert_eq!(
+            before.oldest_unresolved.map(|(id, _)| id),
+            after.oldest_unresolved.map(|(id, _)| id)
+        );
+        // Every archived entry is still a valid ledger entry, byte for byte readable.
+        let archive = w.archive_root().join(LEDGER_ARCHIVE_ENTRIES);
+        for id in ["old-a", "old-b"] {
+            let entry: CompactReceipt = read_json(&archive.join(id), 512).unwrap();
+            assert_eq!(entry.id, id);
+            assert_eq!(entry.digest, entry.ledger_digest().unwrap());
+        }
+        assert!(w.compacted("recent").unwrap().is_some());
+        // The move is recorded, and reversing it brings every entry back.
+        let record = archived.record.expect("the move is recorded");
+        let recorded: ArchiveMove = read_json(Path::new(&record), 4096).unwrap();
+        assert_eq!(recorded.direction, "archive");
+        assert_eq!(recorded.ids, ["old-a", "old-b"]);
+        let restored = w
+            .restore_ledger_archive(std::time::SystemTime::now())
+            .unwrap();
+        assert_eq!(restored.moved, 2);
+        for id in ["old-a", "old-b"] {
+            assert!(w.compacted(id).unwrap().is_some());
+        }
+        assert_eq!(
+            w.scan(WAL_SCAN_BOUND).unwrap().ledger_entries,
+            before.ledger_entries
+        );
     }
     fn git(path: &Path, args: &[&str], input: Option<&[u8]>) -> Vec<u8> {
         use std::io::Write;

@@ -164,6 +164,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::questions::WRITE_DESCRIPTOR,
     wiring::git_incidents::STATUS_DESCRIPTOR,
     wiring::git_incidents::RECOVER_DESCRIPTOR,
+    wiring::git_incidents::COMPACT_DESCRIPTOR,
     wiring::lock_status::DESCRIPTOR,
     wiring::resource_check::DESCRIPTOR,
     wiring::lock_fence::DESCRIPTOR,
@@ -479,6 +480,7 @@ fn main() {
     for descriptor in [
         wiring::git_incidents::STATUS_DESCRIPTOR,
         wiring::git_incidents::RECOVER_DESCRIPTOR,
+        wiring::git_incidents::COMPACT_DESCRIPTOR,
     ] {
         service.register_provider(Arc::new(
             wiring::git_incidents::GitIncidentsProvider::for_descriptor(descriptor),

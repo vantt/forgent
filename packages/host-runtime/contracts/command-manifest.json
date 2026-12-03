@@ -6547,8 +6547,8 @@
     },
     {
       "name": "git",
-      "invoke": "fgos git <status|recover>",
-      "description": "Open Git incidents of this repository. `status` reads every one (journal, pending and retained operations, worktree findings, native locks, a merge in progress) and changes nothing; `recover` settles interrupted Land, ScopedCommit and remote-transfer operations under their own locks and never deletes worktrees, locks or refs (`fgos init` runs the same recovery).",
+      "invoke": "fgos git <status|recover|compact>",
+      "description": "Open Git incidents of this repository. `status` reads every one (journal, pending and retained operations, worktree findings, native locks, a merge in progress) and changes nothing; `recover` settles interrupted Land, ScopedCommit and remote-transfer operations under their own locks and never deletes worktrees, locks or refs (`fgos init` runs the same recovery); `compact` keeps the journal short by compacting finished Worktree and Refs chains and archiving ledger entries older than 30 days.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -6557,7 +6557,8 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "status",
-              "recover"
+              "recover",
+              "compact"
             ]
           }
         },
@@ -6570,7 +6571,8 @@
       },
       "examples": [
         "fgos git status --json",
-        "fgos git recover --json"
+        "fgos git recover --json",
+        "fgos git compact --json"
       ],
       "subcommands": {
         "status": {
@@ -6599,6 +6601,23 @@
                   "type": "string"
                 },
                 "description": "Repeatable, owner only: a writer id you know is dead; its interrupted operations are recovered as if that writer had started the recovery."
+              }
+            },
+            "required": []
+          }
+        },
+        "compact": {
+          "description": "Compact finished Worktree and Refs operation chains (a worktree create stays while its checkout or registration exists) and move ledger entries older than 30 days into an archive the journal scan never reads, recording the move. Answers drained, archived and message. With --restore-archive it moves the archived entries back and does nothing else.",
+          "examples": [
+            "fgos git compact --json",
+            "fgos git compact --restore-archive --json"
+          ],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "restore-archive": {
+                "type": "boolean",
+                "description": "Move every archived ledger entry back to the scanned ledger and do nothing else."
               }
             },
             "required": []

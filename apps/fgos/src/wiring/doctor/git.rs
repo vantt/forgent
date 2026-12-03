@@ -62,6 +62,8 @@ const GUARD_MARKER: &str = "str65-worktree-isolation-enforcement";
 const REQUIRED_CONTRACTS: [(&str, u64); 3] = [("gitPort", 1), ("receipt", 1), ("walRecord", 1)];
 const RETENTION_CHAINS: u64 = 64;
 const RETENTION_DAYS: f64 = 7.0;
+/// The doctor warns once the ledger has this many days or fewer before a scan reaches its bound.
+const LEDGER_DAYS_LEFT_WARN: u64 = 30;
 
 /// What one run knows about the repository: the driver, the remote the project publishes to and its inspection.
 pub struct Context {
@@ -432,18 +434,45 @@ fn retention_note(journal: &JournalFacts, now_ms: u64) -> Option<String> {
     let age = days.map_or_else(|| "age unknown".to_owned(), |d| format!("{d:.1} days"));
     let facts = format!("{chains} finished Git operation(s) retained ({kib} KiB, oldest {age})");
     if journal.ledger_capacity_warning {
-        return Some("warning: the Git WAL id ledger is at capacity (ids are never deleted); report this row".to_owned());
+        return Some(format!(
+            "warning: the Git WAL id ledger is at capacity ({}); run `fgos git compact`",
+            ledger_sentence(journal).unwrap_or_else(|| "size unknown".to_owned())
+        ));
+    }
+    if journal
+        .ledger_days_left
+        .is_some_and(|left| left <= LEDGER_DAYS_LEFT_WARN)
+    {
+        return Some(format!(
+            "warning: {}; run `fgos git compact`",
+            ledger_sentence(journal).unwrap_or_default()
+        ));
     }
     if chains == 0 {
         return None;
     }
     Some(
         if chains > RETENTION_CHAINS || days.is_some_and(|d| d > RETENTION_DAYS) {
-            format!("warning: {facts}, past {RETENTION_CHAINS} operations or {} days; Worktree and Refs chains are not compacted yet, so report this row to schedule it", RETENTION_DAYS as u64)
+            format!("warning: {facts}, past {RETENTION_CHAINS} operations or {} days; run `fgos git compact` to drain them", RETENTION_DAYS as u64)
         } else {
             format!("info: {facts}")
         },
     )
+}
+
+/// The ledger's size and the days left before a journal scan reaches its bound, when the ledger holds entries.
+fn ledger_sentence(journal: &JournalFacts) -> Option<String> {
+    if journal.ledger_entries == 0 {
+        return None;
+    }
+    let kib = journal.ledger_bytes.unwrap_or(0).div_ceil(1024);
+    let left = journal.ledger_days_left.map_or_else(String::new, |days| {
+        format!(", about {days} days left before a scan reaches its bound")
+    });
+    Some(format!(
+        "Git WAL id ledger: {} entries, {kib} KiB{left}",
+        journal.ledger_entries
+    ))
 }
 
 /// The commit a merge in the checkout stopped at, or none when no merge is in progress or it cannot be read.
@@ -493,9 +522,17 @@ fn incidents_of(
     if merge.is_some() {
         open.push("a merge in progress".to_owned());
     }
+    let ledger = ledger_sentence(journal);
     let retention = note
         .filter(|note| note.starts_with("warning:"))
         .map_or_else(String::new, |note| format!("; {note}"));
+    // The ledger line is always shown; a warning already names it.
+    let retention = match &ledger {
+        Some(sentence) if !retention.contains("Git WAL id ledger") => {
+            format!("{retention}; {sentence}")
+        }
+        _ => retention,
+    };
     let message = if open.is_empty() {
         format!("no pending Git operation, native lock or merge in progress; worktree and retained-Land findings: `fgos git status`{retention}")
     } else {
@@ -760,8 +797,11 @@ mod tests {
             ledger_entries: 0,
             ledger_capacity_warning: ledger_warning,
             ledger_bytes: None,
+            ledger_oldest_at_ms: None,
+            ledger_days_left: None,
             oldest_unresolved: None,
             errors: Vec::new(),
+            chains: Vec::new(),
         }
     }
 
@@ -792,6 +832,32 @@ mod tests {
         assert!(retention_note(&journal(2, 1, None, false), now)
             .unwrap()
             .contains("age unknown"));
+    }
+
+    #[test]
+    fn the_incidents_row_names_the_ledger_size_and_the_days_left_before_the_bound() {
+        let mut facts = journal(0, 0, None, false);
+        facts.ledger_entries = 2_800;
+        facts.ledger_bytes = Some(2_048_000);
+        facts.ledger_days_left = Some(300);
+        let row = incidents_of(&facts, &[], None, 100 * DAY);
+        let message = row.message.unwrap_or_default();
+        assert!(
+            message.contains(
+                "2800 entries, 2000 KiB, about 300 days left before a scan reaches its bound"
+            ),
+            "{message}"
+        );
+        assert!(!message.contains("warning"), "{message}");
+        facts.ledger_days_left = Some(12);
+        let soon = incidents_of(&facts, &[], None, 100 * DAY);
+        let soon = soon.message.unwrap_or_default();
+        assert!(
+            soon.contains("warning:")
+                && soon.contains("about 12 days left")
+                && soon.contains("fgos git compact"),
+            "{soon}"
+        );
     }
 
     #[test]

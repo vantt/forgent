@@ -1,10 +1,10 @@
-//! `fgos git status|recover`: the open Git incidents of the main checkout's repository as native operations
-//! (`git.status`, `git.recover`). The model is `fgos_git::incidents`; this module only carries the call to it: which
+//! `fgos git status|recover|compact`: the open Git incidents of the main checkout's repository, and the journal's
+//! housekeeping, as native operations (`git.status`, `git.recover`, `git.compact`). The model is `fgos_git::incidents`; this module only carries the call to it: which
 //! checkout the caller means (the `main-checkout` root rule of the Git door), where the state root is, and which
 //! writer recovers. A checkout the Git door refuses is the caller's usage error, as for every verb that acts on the
 //! main checkout.
 use crate::routing::Call;
-use fgos_git::incidents::{read_git_status, recover_git_operations};
+use fgos_git::incidents::{compact_git_journal, read_git_status, recover_git_operations};
 use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
 use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue};
 use fgos_host_runtime::{
@@ -67,9 +67,10 @@ pub fn open_wal(
 
 pub const STATUS_OPERATION_ID: &str = "git.status";
 pub const RECOVER_OPERATION_ID: &str = "git.recover";
+pub const COMPACT_OPERATION_ID: &str = "git.compact";
 
 /// The sub-commands `fgos git` serves.
-pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["status", "recover"];
+pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["status", "recover", "compact"];
 
 const fn descriptor(
     operation: &'static str,
@@ -104,11 +105,18 @@ pub const RECOVER_DESCRIPTOR: ProviderDescriptor = descriptor(
     "git.recover.outcome",
 );
 
-/// Which of the two operations a call asks for.
+pub const COMPACT_DESCRIPTOR: ProviderDescriptor = descriptor(
+    COMPACT_OPERATION_ID,
+    "git.compact.request",
+    "git.compact.outcome",
+);
+
+/// Which of the operations a call asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GitOperation {
     Status,
     Recover,
+    Compact,
 }
 
 /// One `fgos git` invocation, as the projector read it: where it ran and the project `--dir` names, if any.
@@ -120,6 +128,8 @@ pub struct GitRequest {
     pub home: Option<PathBuf>,
     /// The writer ids the owner named with `--confirm-writer-dead` (an empty id is a bare use of the option).
     pub confirm_dead: Vec<String>,
+    /// `compact --restore-archive`: move the archived ledger entries back and do nothing else.
+    pub restore_archive: bool,
 }
 
 impl GitRequest {
@@ -127,6 +137,7 @@ impl GitRequest {
         match self.operation {
             GitOperation::Status => STATUS_OPERATION_ID,
             GitOperation::Recover => RECOVER_OPERATION_ID,
+            GitOperation::Compact => COMPACT_OPERATION_ID,
         }
     }
 }
@@ -137,10 +148,12 @@ pub fn project_git_request(args: &[OsString]) -> GitRequest {
     let call = Call::new(args);
     let operation = match call.parsed().positional.first().map(String::as_str) {
         Some("recover") => GitOperation::Recover,
+        Some("compact") => GitOperation::Compact,
         _ => GitOperation::Status,
     };
     GitRequest {
         operation,
+        restore_archive: call.parsed().flag("restore-archive").is_some(),
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         dir: call.named_dir(),
         home: fgos_config::machine::home_dir(|key| std::env::var(key).ok()),
@@ -397,6 +410,15 @@ fn answer(request: &GitRequest) -> Result<Answer, ProviderError> {
                 .map_err(|error| ProviderError::ProviderFailed(error.cause().to_owned()))?;
             recover_with_release_reap(&root, &recovered)
         }
+        GitOperation::Compact => serde_json::to_value(
+            compact_git_journal(
+                &state_root,
+                &root,
+                std::time::SystemTime::now(),
+                request.restore_archive,
+            )
+            .map_err(|error| ProviderError::ProviderFailed(error.cause().to_owned()))?,
+        ),
     };
     data.map(Answer::Data)
         .map_err(|error| ProviderError::ProviderFailed(error.to_string()))
@@ -480,6 +502,7 @@ mod tests {
             dir: None,
             home: None,
             confirm_dead: Vec::new(),
+            restore_archive: false,
         };
         let outcome = answer(&request);
         std::fs::remove_dir_all(&dir).unwrap();
