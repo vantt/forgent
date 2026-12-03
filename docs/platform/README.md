@@ -88,7 +88,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `seat-binding` | — | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/`, `packages/seat-binding/` |
 | `secrets` | — | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` | `packages/secrets/` |
 | `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `src/session-host/`, `packages/session-host/` |
-| `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/runner/spec.md` | `src/session-rotation/` |
+| `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` | `src/session-rotation/` |
 | `supervision` | — | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` | `src/portfolio/`, `packages/supervision/`, `packages/portfolio/` |
 | `terminal-control` | — | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` | `src/terminal-control/`, `packages/terminal-control/rust/`, `packages/terminal-control/` |
 | `work-state` | — | Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/spec.md` | `src/state/`, `src/intake/`, `src/evolve/`, `packages/work-state/` |

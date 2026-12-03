@@ -592,7 +592,7 @@ strings do not get renamed in historical decisions. The generated
 | seat-binding<br>agent-seat-ranking<br>seat-tier-ladder | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
 | secrets<br>credentials-secrets-vault<br>secret-token-store | `docs/platform/secrets/spec.md` | `docs/platform/secrets/spec.md` |
 | session-host<br>session-placement-host<br>session-front-start | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
-| session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | supervision<br>project-supervision<br>plan-lane-pool | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
 | terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
 | work-state<br>decision-kind:work-state<br>Work Lifecycle Engine | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
