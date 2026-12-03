@@ -1,7 +1,7 @@
 mod common;
-use common::{inputs, Repo};
+use common::{append_with_fs, inputs, Repo};
 use fgos_event_store::{
-    append::{append_with_fs, AppendRequest, Positions},
+    append::{AppendRequest, Positions},
     fsio::{FileSystem, Point},
     open_read::{decode, read_in_gate, read_in_gate_with_fs, read_own},
     rotate::rotate,

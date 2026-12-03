@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
 mod common;
-use common::{batch, inputs, Repo};
+use common::{append_with_fs, batch, inputs, Repo};
 use fgos_event_store::{
-    append::{append_with_fs, AppendRequest, Positions},
+    append::{AppendRequest, Positions},
     fsio::{FileSystem, OsFileSystem, Point},
     identity::StoreIdentity,
     locks::acquire_append,

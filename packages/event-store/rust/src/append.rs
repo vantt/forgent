@@ -216,8 +216,8 @@ pub(crate) fn append_unmasked(
 ) -> Result<AppendResult, Error> {
     append_core(layout, registry, request, None, &OsFileSystem)
 }
-/// Append with no masking. Left for the harnesses that call `append` and `append_with_fs` (the latter injects
-/// file-system faults); a writer of a store uses [`append_masked`].
+/// Append with no masking, for the callers whose payloads carry no secret-bearing text; a writer of caller text
+/// uses [`append_masked`].
 pub fn append(
     layout: &Layout,
     registry: &Registry,
@@ -225,13 +225,15 @@ pub fn append(
 ) -> Result<AppendResult, Error> {
     append_core(layout, registry, request, None, &OsFileSystem)
 }
-pub fn append_with_fs(
+/// [`append_masked`] over a given file system, which lets a harness inject file-system faults.
+pub fn append_masked_with_fs(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
+    redaction: &RedactionSet,
     fs: &dyn FileSystem,
 ) -> Result<AppendResult, Error> {
-    append_core(layout, registry, request, None, fs)
+    append_core(layout, registry, request, Some(redaction), fs)
 }
 /// The one append path; `redaction` `None` stores payloads as given.
 fn append_core(

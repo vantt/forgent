@@ -4,7 +4,19 @@ use fgos_event_store::{
     layout::{Layout, StreamId},
     registry::{ConsumerContract, Registry},
 };
+use fgos_secrets::RedactionSet;
 use serde_json::json;
+
+/// [`append::append_masked_with_fs`] with an empty redaction set: the fault-injecting append of the harnesses,
+/// whose payloads hold no declared secret.
+pub fn append_with_fs(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+    fs: &dyn fgos_event_store::fsio::FileSystem,
+) -> Result<AppendResult, fgos_event_store::errors::Error> {
+    append::append_masked_with_fs(layout, registry, request, &RedactionSet::new(), fs)
+}
 use std::{
     fs,
     path::PathBuf,
@@ -83,7 +95,7 @@ impl Repo {
         n: usize,
         cursor: &Positions,
     ) -> Result<AppendResult, fgos_event_store::errors::Error> {
-        append::append(
+        append::append_masked(
             &self.layout,
             &self.registry,
             AppendRequest {
@@ -94,6 +106,7 @@ impl Repo {
                 machine: "test-aa2345",
                 held_ranks: &[60],
             },
+            &RedactionSet::new(),
         )
     }
 }

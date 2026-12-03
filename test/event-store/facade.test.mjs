@@ -9,6 +9,7 @@ import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { loadNativeAddon } from '../../src/git/native.mjs';
 import { prepareStore, openStore } from '../../src/event-store/index.mjs';
 import { withStateTx } from '../../src/state/hot-lock.mjs';
+import { writeGlobalConfig } from '../helpers/config-fixture.mjs';
 import { pinLegacyHistory } from '../helpers/legacy-fence-fixture.mjs';
 import { createLockScope } from '../../src/holder-lock/lock-scope.mjs';
 
@@ -57,9 +58,7 @@ test('a secret the project declares, with its value only in the project secrets 
   const home = process.env.HOME;
   t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
   const { store } = fixture(t, ({ temp, repo }) => {
-    const globalDir = path.join(temp, 'home', '.fgos');
-    fs.mkdirSync(globalDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(globalDir, 'config.yaml'), 'secrets:\n  declarations:\n    FACADE_PROBE_KEY:\n      source: file\n      consumers: [probe]\n', { mode: 0o600 });
+    writeGlobalConfig(path.join(temp, 'home'), { secrets: { declarations: { FACADE_PROBE_KEY: { source: 'file', consumers: ['probe'] } } } });
     fs.writeFileSync(path.join(repo, '.fgos', 'secrets.local.env'), `FACADE_PROBE_KEY=${fake}\n`, { mode: 0o600 });
     process.env.HOME = path.join(temp, 'home');
   });

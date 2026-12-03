@@ -1,6 +1,6 @@
 //! Real child-process fixture. Faults are injected through FileSystem, never env.
 use fgos_event_store::{
-    append::{append_with_fs, AppendRequest, Positions},
+    append::{AppendRequest, Positions},
     fsio::{FileSystem, Point},
     layout::{Layout, StreamId},
     rotate::rotate_with_fs,
@@ -61,7 +61,7 @@ fn main() {
     };
     match args[1].as_str() {
         "append" => {
-            let a = append_with_fs(
+            let a = common::append_with_fs(
                 &layout,
                 &common::registry(),
                 AppendRequest {

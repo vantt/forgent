@@ -123,12 +123,12 @@ Rules, checked by `test/architecture.test.mjs` against `packages/component-autho
 
 Credentials and config loading are two components. `secrets` is lower. Config loading will depend on it to resolve `${VAR}` references and must not carry a copy of the resolver. The loaders are consolidated in the Config component (`docs/platform/config/spec.md`; Node through `src/config/facade.mjs`). This spec records only the direction: one config loader above one secrets component, neither knowing the other's internals beyond the expansion function.
 
-The seam where Config feeds Secrets lives in the Secrets crate behind its `project-config` feature, so a reader that
-holds only a project root (the Event Store addon, friction recording) reaches it without depending on Config itself:
-`Registry::from_config_map` turns the `secrets.declarations` map into declarations (an entry it cannot read is left
-out and named), and `project_redaction` builds the `Registry` and `Resolver` of the project (environment, then the
-project file, then the global file) into the `RedactionSet` that stored event payloads and friction detail are masked
-with. A declaration with no value, or a config that cannot be read, masks nothing and never fails the write.
+The seam where Config feeds Secrets lives in the Config crate (`fgos_config::secrets_seam`), the upper layer; the
+Secrets crate never imports Config. `Registry::from_config_map` (Secrets) turns the `secrets.declarations` map into
+declarations (an entry it cannot read is left out and named), and `secrets_seam::project_redaction` builds the
+`Registry` and `Resolver` of the project (environment, then the project file, then the global file, whose directory is
+`machine::global_dir`) into the `RedactionSet` that stored event payloads and friction detail are masked with. A
+reader that holds only a project root (the Event Store addon, friction recording) calls that function. A declaration with no value, or a config that cannot be read, masks nothing and never fails the write.
 
 ## 5. Core model
 

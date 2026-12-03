@@ -225,7 +225,7 @@ pub fn open_store(
     let redaction = common
         .parent()
         .filter(|_| common.file_name() == Some(".git".as_ref()))
-        .map(fgos_secrets::project_redaction)
+        .map(fgos_config::secrets_seam::project_redaction)
         .unwrap_or_default();
     Ok(EventStore {
         redaction,

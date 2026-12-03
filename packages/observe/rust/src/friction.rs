@@ -561,7 +561,7 @@ fn redact_word(word: &str) -> String {
 }
 
 /// Masks credential patterns in free text (error output, remote URLs) and every secret of `declared` (the
-/// project's declared secrets, `fgos_secrets::project_redaction`). `Bearer` marks a credential word wherever it
+/// project's declared secrets, `fgos_config::secrets_seam::project_redaction`). `Bearer` marks a credential word wherever it
 /// stands; `Basic` only right after `Authorization:`, since the word is also plain English.
 fn redact_detail(text: &str, declared: &fgos_secrets::RedactionSet) -> String {
     let masked = declared.mask(text);
@@ -704,7 +704,10 @@ pub fn record(root: &Path, input: FrictionInput) -> Result<Value, String> {
         eprintln!("fgos: warning: friction {warning}");
     }
 
-    let (detail, redaction) = stamped_detail(&input.detail, &fgos_secrets::project_redaction(root));
+    let (detail, redaction) = stamped_detail(
+        &input.detail,
+        &fgos_config::secrets_seam::project_redaction(root),
+    );
     let mut attrs = BTreeMap::from([
         (LAYER_ATTR.to_owned(), text_attr(&input.layer)),
         (CLASS_ATTR.to_owned(), text_attr(&input.error_class)),
@@ -953,7 +956,7 @@ pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
     let (existing, before) = stored_friction(root)?;
     let old = shard::read_store(root, STORE, UnsafeShard::Fail).map_err(|e| e.to_string())?;
 
-    let declared = fgos_secrets::project_redaction(root);
+    let declared = fgos_config::secrets_seam::project_redaction(root);
     let mut counts = MigrationCounts::default();
     let mut records = Vec::new();
     let mut places = Vec::new();

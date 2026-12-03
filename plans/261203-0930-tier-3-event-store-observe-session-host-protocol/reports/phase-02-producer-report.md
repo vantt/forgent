@@ -62,3 +62,10 @@
 4. The `fgos-secrets` default build now depends on `serde_json` (used by `from_config_map`). `fgos-config` comes in only with `project-config`.
 
 Status: DONE_WITH_CONCERNS
+
+## Architecture-test fixes
+
+- The seam (`project_redaction`, `project_redaction_with`) moved from `fgos-secrets` to `fgos-config::secrets_seam`; `fgos-secrets` no longer depends on `fgos-config` and has no `project-config` feature. The global secrets file directory comes from `machine::global_dir`. Seam tests moved into the module as unit tests. Observe and the addon call the config-side function (observe's boundary test lists `fgos-config`).
+- `facade.test.mjs` writes the global config through `writeGlobalConfig` of `test/helpers/config-fixture.mjs`.
+- Event Store: `append_with_fs` is replaced by `append_masked_with_fs` (takes a redaction set); the in-scope tests append through `append_masked` with an empty set. `append` stays public: production callers outside this scope (supervision queue, `apps/fgos` wiring) still use it, so it cannot become crate-private here.
+- Open: `packages/config/rust/tests/golden_no_echo.rs` (`config_has_no_resolver_for_secret_references`) asserts `fgos-config`'s manifest never names `fgos-secrets`; it now fails by design of the move and is outside the write scope.

@@ -45,6 +45,7 @@ pub mod relocate;
 pub mod repair;
 pub mod schema;
 pub mod scope;
+pub mod secrets_seam;
 pub mod session;
 pub mod snapshot;
 pub mod standard;
