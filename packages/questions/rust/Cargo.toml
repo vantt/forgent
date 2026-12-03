@@ -5,14 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-fgos-host-runtime = { path = "../../host-runtime/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-convention = { path = "../../convention/rust" }
-fgos-git ={ path = "../../git/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
-fgos-identity = { path = "../../identity/rust", default-features = false, features = ["directory"] }
-fgos-observe = { path = "../../observe/rust" }
-fgos-process = { path = "../../process/rust" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
@@ -20,3 +15,4 @@ serde_json = { workspace = true }
 # Only the real-store test uses the Event Store, through a test-only adapter; the crate itself reaches it
 # through the QuestionLog port.
 fgos-event-store = { path = "../../event-store/rust" }
+fgos-git = { path = "../../git/rust" }

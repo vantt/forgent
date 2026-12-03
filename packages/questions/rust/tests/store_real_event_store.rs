@@ -12,7 +12,7 @@ use fgos_event_store::{
     registry::Registry,
 };
 use fgos_git::{GitDriver, Inspect, ResolveRepo};
-use fgos_identity::text::iso_utc_now;
+use fgos_questions::facts::Facts;
 use fgos_questions::record::STREAM;
 use fgos_questions::store::{LoggedEvent, QuestionLog};
 use fgos_questions::usecase::Which;
@@ -118,7 +118,7 @@ impl QuestionLog for StoreLog {
                     event_type: event_type.to_owned(),
                     schema_version: 1,
                     payload,
-                    ts: iso_utc_now(),
+                    ts: FACTS.now(),
                 }],
                 cursor: &cursor,
                 writer: &self.writer,

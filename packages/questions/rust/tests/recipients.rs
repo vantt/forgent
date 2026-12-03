@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use store_support::*;
 
 fn recipient(kind: &str, reference: &str) -> Recipient {
-    shape::recipient(&json!({"kind": kind, "ref": reference})).unwrap()
+    shape::recipient(&FACTS, &json!({"kind": kind, "ref": reference})).unwrap()
 }
 
 fn content() -> AnswerPayload {

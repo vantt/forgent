@@ -21,7 +21,8 @@ use fgos_host_runtime::{
     ProviderOutcome, VerbAnswer,
 };
 use fgos_identity::shared::EntryLog;
-use fgos_questions::caller::{CallerSource, IdentityCaller};
+use super::portfolio::question_ports::{HostFacts, IdentityCaller};
+use fgos_questions::caller::CallerSource;
 use fgos_questions::record::STREAM;
 use fgos_questions::store::{LogOpener, LoggedEvent, Question, QuestionLog, State};
 use fgos_questions::usecase::{shown_label, shown_options, Done, Questions, ShownOption, Which};
@@ -718,6 +719,7 @@ pub fn answer(
     let questions = Questions {
         log,
         caller,
+        facts: &HostFacts,
         checkout,
         cache_dir: &cache_dir,
     };

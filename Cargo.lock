@@ -923,10 +923,6 @@ dependencies = [
  "fgos-event-store",
  "fgos-git",
  "fgos-holder-lock",
- "fgos-host-runtime",
- "fgos-identity",
- "fgos-observe",
- "fgos-process",
  "serde",
  "serde_json",
 ]

@@ -16,7 +16,8 @@
 //!   mailbox's adapter of the CLI. A Codex hook process carries no session variable, so the caller is the thread
 //!   the payload names (`CODEX_THREAD_ID`), the key a Codex tool process holds.
 use fgos_mailbox::hook::{Adapter, HookEvent};
-use fgos_questions::caller::{Caller, CallerSource, IdentityCaller, PayloadKeyCaller};
+use super::portfolio::question_ports::{IdentityCaller, PayloadKeyCaller};
+use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::usecase::VIEW_FILE;
 use serde_json::Value;
 use std::ffi::OsString;

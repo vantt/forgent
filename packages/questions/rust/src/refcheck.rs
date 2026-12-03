@@ -2,9 +2,9 @@
 //! head's worktree from the envelope) because draft plans and discussions live on branches until they land.
 //! Returns the ref with the branch and commit of that checkout.
 
+use crate::facts::Facts;
 use crate::record::Ref;
 use crate::refusal::Refusal;
-use fgos_git::{GitDriver, HeadFact, Inspect};
 use std::path::Path;
 
 fn invalid(value: &str, why: impl std::fmt::Display) -> Refusal {
@@ -115,33 +115,13 @@ fn phase_file_exists(root: &Path, dir: &str, nn: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The branch and commit of the checkout `root`.
-fn head_of(root: &Path, value: &str) -> Result<(String, String), Refusal> {
-    let fault =
-        |e: &dyn std::fmt::Debug| invalid(value, format!("the checkout cannot be read: {e:?}"));
-    let (driver, repo) = GitDriver::open_at(root)
-        .map_err(|e| fault(&e))?
-        .ok_or_else(|| invalid(value, format!("{} is not in a repository", root.display())))?;
-    match driver.resolve_head(&repo).map_err(|e| fault(&e))? {
-        HeadFact::Attached { target, commit } => {
-            let name = target.as_str();
-            Ok((
-                name.strip_prefix("refs/heads/").unwrap_or(name).to_owned(),
-                commit.as_str().to_owned(),
-            ))
-        }
-        HeadFact::Detached { commit } => Ok(("HEAD".to_owned(), commit.as_str().to_owned())),
-        HeadFact::Unborn { .. } => Err(invalid(value, "the checkout has no commit yet")),
-    }
-}
-
 /// The run-id prefix of the case ref the head request door mints for a window's own question.
 const HEAD_WINDOW_PREFIX: &str = "head-window-";
 
 /// Checks `value` against the three forms and against the files of the checkout `root`:
 /// `plans/discussions/ds-<id>-<topic>/`, `plans/<dir>/plan.md` (and its `phase-<nn>-*.md`), or the case run directory
 /// `.fgos/workflow-runs/<runId>`.
-pub fn check(root: &Path, value: &str) -> Result<Ref, Refusal> {
+pub fn check(facts: &dyn Facts, root: &Path, value: &str) -> Result<Ref, Refusal> {
     let found = match parse(value)? {
         Target::Discussion { topic } => discussion_exists(root, topic),
         Target::Plan { dir, phase: None } => exists(root, &format!("plans/{dir}/plan.md")),
@@ -160,7 +140,9 @@ pub fn check(root: &Path, value: &str) -> Result<Ref, Refusal> {
             format!("not found in the checkout {}", root.display()),
         ));
     }
-    let (branch, commit) = head_of(root, value)?;
+    let (branch, commit) = facts
+        .checkout_head(root)
+        .map_err(|why| invalid(value, why))?;
     Ok(Ref {
         value: value.to_owned(),
         branch,
