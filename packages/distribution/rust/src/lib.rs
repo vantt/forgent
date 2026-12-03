@@ -449,10 +449,33 @@ mod tests {
             git_commit_at(&checkout).as_deref(),
             Some(&head.trim()[..12])
         );
+        // Reading the commit never creates the state root: a child process (the pin is process-wide, and other
+        // tests run beside this one) reads it with the root pinned to an absent path, and the path stays absent.
+        let absent = crate::test_scratch::scratch("version-absent-root").join("never-created");
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::commit_read_child_entry"])
+            .env(fgos_holder_lock::state_root::PINNED_ROOT_ENV, &absent)
+            .env("FGOS_TEST_COMMIT_CHILD", &checkout)
+            .output()
+            .expect("child runs");
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
+        assert!(!absent.exists(), "reading the commit created the state root");
         // A release install is no checkout: no commit, and nothing printed.
         let bare = crate::test_scratch::scratch("version-no-git");
         std::fs::write(bare.join("package.json"), "{\"version\":\"9.9.9\"}").unwrap();
         assert_eq!(git_commit_at(&bare), None);
+    }
+
+    /// The child half of the test above: a no-op unless the parent names a checkout.
+    #[test]
+    fn commit_read_child_entry() {
+        if let Some(checkout) = std::env::var_os("FGOS_TEST_COMMIT_CHILD") {
+            assert!(git_commit_at(Path::new(&checkout)).is_some());
+        }
     }
 
     #[tokio::test]

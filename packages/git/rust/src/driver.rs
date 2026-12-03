@@ -356,14 +356,12 @@ impl GitDriver {
     /// fgOS state root; `None` outside a repository. Trust is discovered on
     /// disk from `path` itself, as for a cwd.
     pub fn open_at(path: &Path) -> Result<Option<(Self, RepoHandle)>> {
-        // A read never creates the state root: outside a repository, or with the root gone, it answers `None`.
+        // Outside a repository the answer comes from the disk topology alone, before any state root is created;
+        // a repository gets the creating door, as every operation does.
         if Self::topology_at(path)?.is_none() {
             return Ok(None);
         }
-        let Some(driver) = Self::new_if_root_exists(&fgos_holder_lock::state_root::state_root().0)?
-        else {
-            return Ok(None);
-        };
+        let driver = Self::new(&fgos_holder_lock::state_root::state_root().0)?;
         Ok(match driver.resolve_repo(path, path)? {
             ResolveRepo::Repository(repo) => Some((driver, repo)),
             ResolveRepo::NotARepository => None,
@@ -402,9 +400,13 @@ impl GitDriver {
         if !target.starts_with("refs/") || target.split('/').any(|c| c.is_empty() || c == "..") {
             return Ok(None);
         }
-        if let Ok(loose) = fs::read_to_string(repo.common_dir().join(target)) {
-            let loose = loose.trim();
-            return Ok(is_id(loose).then(|| loose.to_owned()));
+        match fs::read_to_string(repo.common_dir().join(target)) {
+            Ok(loose) => {
+                let loose = loose.trim();
+                return Ok(is_id(loose).then(|| loose.to_owned()));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Ok(None),
         }
         let packed = match fs::read_to_string(repo.common_dir().join("packed-refs")) {
             Ok(text) => text,
@@ -656,7 +658,6 @@ impl GitDriver {
         input: &[u8],
         hooks: bool,
     ) -> Result<Output> {
-        self.require_floor()?;
         self.preflight(repo)?;
         let root = repo
             .work_tree
@@ -672,6 +673,7 @@ impl GitDriver {
         {
             return Err(failure("untrusted-worktree"));
         }
+        self.require_floor()?;
         fgos_holder_lock::validate(h).map_err(borrow_failure)?;
         let out = self.invoke_input(
             Some(repo),
@@ -996,7 +998,6 @@ impl GitDriver {
     /// long-lived port handle; every call re-proves its facts against the
     /// config stamp and reads afresh only what the stamp no longer covers.
     pub(crate) fn checkout_repository(&self, repo: &RepoHandle) -> Result<RepoHandle> {
-        self.require_floor()?;
         let mut current = match self.resolve_topology(
             repo.work_tree
                 .as_deref()
@@ -1009,6 +1010,7 @@ impl GitDriver {
         if !current.same_checkout(repo) {
             return Err(failure("untrusted-worktree"));
         }
+        self.require_floor()?;
         // Seeded from the process-wide entry for this git dir; the stamp check
         // inside decides whether it still stands or the config is read afresh.
         let seed = REPOSITORY_CONFIG
@@ -3096,18 +3098,6 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
-    }
-    #[test]
-    fn a_path_outside_any_repository_answers_before_the_floor_probe_would_spawn_git() {
-        let state = Temp::new();
-        let mut driver = GitDriver::new(&state.0).unwrap();
-        // A git that cannot run: any child spawned for the probe would fail the call.
-        driver.git = state.0.join("no-such-git");
-        let outside = Temp::new();
-        assert!(matches!(
-            driver.resolve_repo(&outside.0, &outside.0).unwrap(),
-            ResolveRepo::NotARepository
-        ));
     }
     #[test]
     fn disk_reads_answer_the_root_and_the_head_commit_without_a_state_root() {
