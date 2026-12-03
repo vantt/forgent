@@ -476,6 +476,13 @@ export const parseAccountPin = (value) => addon('parseAccountPin', { value: valu
 /** Whether this process runs inside a live herdr session. */
 export const detectHerdrPresent = () => addon('detectHerdrPresent');
 
+/** `$XDG_RUNTIME_DIR` when it is an absolute path, else null (`env` defaults to this process's environment). */
+export const userRuntimeDir = ({ env } = {}) => addon('userRuntimeDir', env ? { env } : {});
+/** The run supervisor's socket directory: `$XDG_RUNTIME_DIR/fgos`, else `/tmp/fgos-<uid>`; pure path resolution. */
+export const resolveRuntimeSocketDir = ({ env } = {}) => addon('resolveRuntimeSocketDir', env ? { env } : {});
+/** Publish `cancel-requested.json` for the attempt in `runDir` (once); true when a request is on disk afterwards. */
+export const requestCancel = (runDir, signal) => addon('requestCancel', { runDir, signal });
+
 // ---- outcomes, seats, the loop checks and the runner config rules ------------------------------------------
 
 let vocabularyOnce = null;

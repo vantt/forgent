@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "source": "src/run-supervisor/runtime-dir.mjs",
+  "source": "packages/run-supervisor/rust/src/controller/runtime_dir.rs",
   "resolve": [
     {
       "env": {

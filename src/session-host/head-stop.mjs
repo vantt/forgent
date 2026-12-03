@@ -11,7 +11,7 @@ import { readConfig } from '../config/facade.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 import { writeHandoff } from '../session-rotation/handoff-store.mjs';
 import { latestContextFraction } from '../session-rotation/rotate.mjs';
-import { requestCancel } from '../run-supervisor/cancel-registry.mjs';
+import { requestCancel } from '../native/execution-door.mjs';
 import { judge } from '../native/process-identity.mjs';
 import { createSessionHost } from './client.mjs';
 import { headRoleOf, identityHolder, lineageDirOf, readHeadPlacement, writeHeadPlacement } from './head-start.mjs';

@@ -14,6 +14,7 @@ use fgos_execution::run_facts::Verdict;
 use fgos_execution::run_unit_contract::{ErrorTag, RunUnitError};
 use fgos_execution::runner_config::fgos_dir_from_root;
 use fgos_execution::unit::Refusal;
+use fgos_run_supervisor::controller::{cancel, runtime_dir};
 use napi::{Error, Result, Status};
 use napi_derive::napi;
 use serde_json::{json, Map, Value};
@@ -502,6 +503,49 @@ pub fn parse_account_pin(request: Value) -> Result<Value> {
 pub fn herdr_present() -> Result<bool> {
     check()?;
     Ok(machine_reads::herdr_present())
+}
+
+// ---- the run supervisor's runtime directory and cancel request --------------------------------------------
+
+/// How a runtime-directory read looks up the environment: the request's `env` map when it has one, else this
+/// process's environment.
+fn env_lookup(request: &Value) -> impl Fn(&str) -> Option<String> + '_ {
+    move |name| match request.get("env").filter(|v| v.is_object()) {
+        Some(env) => env.get(name).and_then(Value::as_str).map(String::from),
+        None => runtime_dir::process_env(name),
+    }
+}
+
+/// `userRuntimeDir({ env })`: `$XDG_RUNTIME_DIR` when it is an absolute path, else null.
+#[napi(namespace = "execution", js_name = "userRuntimeDir")]
+pub fn user_runtime_dir(request: Value) -> Result<Value> {
+    check()?;
+    let lookup = env_lookup(&request);
+    Ok(runtime_dir::user_runtime_dir(&lookup)
+        .map_or(Value::Null, |dir| json!(dir.to_string_lossy())))
+}
+
+/// `resolveRuntimeSocketDir({ env })`: `$XDG_RUNTIME_DIR/fgos`, else `/tmp/fgos-<uid>`; pure path resolution.
+#[napi(namespace = "execution", js_name = "resolveRuntimeSocketDir")]
+pub fn resolve_runtime_socket_dir(request: Value) -> Result<String> {
+    check()?;
+    let lookup = env_lookup(&request);
+    Ok(
+        runtime_dir::resolve_runtime_socket_dir(&lookup, runtime_dir::current_uid())
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// `requestCancel(runDir, signal)`: publish `cancel-requested.json` for one attempt (once); true when a request is
+/// on disk afterwards, false when the run directory has no envelope naming an attempt.
+#[napi(namespace = "execution", js_name = "requestCancel")]
+pub fn request_cancel(request: Value) -> Result<bool> {
+    check()?;
+    Ok(cancel::request_cancel(
+        &path_of(&request, "runDir")?,
+        text(&request, "signal")?,
+    ))
 }
 
 // ---- outcomes, seats and the loop checks ------------------------------------------------------------------
