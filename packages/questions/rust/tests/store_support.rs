@@ -162,7 +162,10 @@ impl Facts for TestFacts {
     }
 
     fn checkout_head(&self, _root: &Path) -> Result<(String, String), String> {
-        Ok(("work".into(), "abcdef0123456789abcdef0123456789abcdef01".into()))
+        Ok((
+            "work".into(),
+            "abcdef0123456789abcdef0123456789abcdef01".into(),
+        ))
     }
 
     fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {

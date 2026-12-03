@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::OnceLock;
 
+use super::portfolio::question_ports::IdentityCaller;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -21,7 +22,6 @@ use fgos_host_runtime::{
     ProviderOutcome, VerbAnswer,
 };
 use fgos_identity::shared::EntryLog;
-use super::portfolio::question_ports::IdentityCaller;
 use fgos_questions::caller::CallerSource;
 use fgos_questions::record::STREAM;
 use fgos_questions::store::{LogOpener, LoggedEvent, Question, QuestionLog, State};
@@ -1082,10 +1082,8 @@ mod tests {
     }
 
     fn scratch(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "fgos-host-facts-{label}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("fgos-host-facts-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

@@ -194,10 +194,7 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
         ],
         "",
     )?;
-    let to = input
-        .get("to")
-        .map(|to| recipient(facts, to))
-        .transpose()?;
+    let to = input.get("to").map(|to| recipient(facts, to)).transpose()?;
     let mut missing = Vec::new();
     let stage = required(input, "stage", "", &mut missing)?;
     let reference = required(input, "ref", "", &mut missing)?;
@@ -381,9 +378,7 @@ pub fn recipient(facts: &dyn Facts, value: &Value) -> Result<Recipient, Refusal>
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     };
     let valid = match &recipient {
-        Recipient::Role { reference } => {
-            facts.role_problem(reference).is_none()
-        }
+        Recipient::Role { reference } => facts.role_problem(reference).is_none(),
         Recipient::Party { reference } => reference.split_once(':').is_some_and(|(scheme, id)| {
             slug(scheme)
                 && !id.is_empty()
