@@ -1,7 +1,7 @@
 ---
 id: p-5tpnkvzorq
 title: Stop the herdr-transport crate root from calling the config crate
-status: done
+status: proposed
 priority: P3
 area: herdr-transport
 created: 2026-12-02
