@@ -35,9 +35,37 @@ fn floor_record(key: &serde_json::Value, v: &GitFloorVerdict) -> serde_json::Val
     })
 }
 
-/// The recorded verdict when its key equals `key` exactly; anything
+/// Most verdicts the record keeps; the oldest key is dropped first.
+const FLOOR_RECORD_KEYS: usize = 8;
+
+/// The whole record file: one verdict per key.
+fn floor_file(entries: &[serde_json::Value]) -> serde_json::Value {
+    serde_json::json!({ "verdicts": entries })
+}
+
+/// The entries of the record file; anything unreadable or foreign is empty.
+fn read_floor_entries(path: &Path) -> Vec<serde_json::Value> {
+    read_floor_file(path)
+        .and_then(|file| match file.get("verdicts")? {
+            serde_json::Value::Array(entries) => Some(entries.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The recorded verdict whose key equals `key` exactly; anything
 /// unreadable, foreign or different is no record.
 fn read_floor_record(path: &Path, key: &serde_json::Value) -> Option<GitFloorVerdict> {
+    let file = read_floor_file(path)?;
+    let record = file
+        .get("verdicts")?
+        .as_array()?
+        .iter()
+        .find(|entry| entry.get("key") == Some(key))?;
+    parse_floor_entry(record)
+}
+
+fn read_floor_file(path: &Path) -> Option<serde_json::Value> {
     #[cfg(unix)]
     let file = {
         use std::os::unix::fs::OpenOptionsExt;
@@ -51,10 +79,10 @@ fn read_floor_record(path: &Path, key: &serde_json::Value) -> Option<GitFloorVer
     let file = fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     file.take(64 * 1024).read_to_end(&mut bytes).ok()?;
-    let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    if record.get("key")? != key {
-        return None;
-    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn parse_floor_entry(record: &serde_json::Value) -> Option<GitFloorVerdict> {
     let text = |v: &serde_json::Value| v.as_str().map(str::to_owned);
     let probes = record
         .get("probes")?
@@ -1555,10 +1583,15 @@ impl GitDriver {
         // Temp scratch can have different execution/mount permissions. Its answer belongs only to this process.
         if let Some(key) = key.filter(|_| persistent) {
             // A record that cannot be written only costs the next process a probe.
+            let mut entries = read_floor_entries(&self.state_root.join(FLOOR_RECORD));
+            entries.retain(|entry| entry.get("key") != Some(key));
+            entries.push(floor_record(key, verdict));
+            let excess = entries.len().saturating_sub(FLOOR_RECORD_KEYS);
+            entries.drain(..excess);
             let _ = fgos_durable_file::replace_durably(
                 &self.state_root,
                 FLOOR_RECORD,
-                floor_record(key, verdict).to_string().as_bytes(),
+                floor_file(&entries).to_string().as_bytes(),
             );
         }
     }
@@ -1602,8 +1635,6 @@ impl GitDriver {
         let configs = ConfigStamp::read(configs).ok()?;
         Some(serde_json::json!({
             "v": 2,
-            "hostVersion": env!("CARGO_PKG_VERSION"),
-            "probeCode": crate::wal::canonical_digest(&include_str!("driver.rs")).ok()?,
             "path": std::env::var_os("PATH").map(|p| p.to_string_lossy().into_owned()),
             "git": self.git,
             "binary": binary.files,
@@ -3215,7 +3246,11 @@ mod tests {
             .collect(),
         };
         let path = t.0.join(FLOOR_RECORD);
-        fs::write(&path, floor_record(&key, &verdict).to_string()).unwrap();
+        fs::write(
+            &path,
+            floor_file(&[floor_record(&key, &verdict)]).to_string(),
+        )
+        .unwrap();
         let read = read_floor_record(&path, &key).expect("same key reuses the record");
         assert!(read.supported && read.probes.len() == 4 && read.version == "2.53.0");
         // Any change in what the probes depend on is a different key.
@@ -3225,21 +3260,21 @@ mod tests {
         // A record whose verdict disagrees with its own probes is ignored.
         let mut lying = floor_record(&key, &verdict);
         lying["probes"][0]["passed"] = serde_json::json!(false);
-        fs::write(&path, lying.to_string()).unwrap();
+        fs::write(&path, floor_file(&[lying]).to_string()).unwrap();
         assert!(read_floor_record(&path, &key).is_none());
         // Passing an incomplete or different probe set cannot certify the floor.
         for name in ["different-probe", "hook-suppression"] {
             let mut incomplete = floor_record(&key, &verdict);
             incomplete["probes"] =
                 serde_json::json!([{"name": name, "passed": true, "evidence": "e"}]);
-            fs::write(&path, incomplete.to_string()).unwrap();
+            fs::write(&path, floor_file(&[incomplete]).to_string()).unwrap();
             assert!(read_floor_record(&path, &key).is_none());
         }
         // A symlink is never followed.
         fs::remove_file(&path).unwrap();
         fs::write(
             t.0.join("elsewhere"),
-            floor_record(&key, &verdict).to_string(),
+            floor_file(&[floor_record(&key, &verdict)]).to_string(),
         )
         .unwrap();
         #[cfg(unix)]
@@ -3249,13 +3284,55 @@ mod tests {
         }
     }
     #[test]
-    fn floor_key_names_the_git_binary_and_config_identities() {
+    fn two_floor_keys_coexist_and_a_build_stamp_change_alone_reuses_the_verdict() {
+        let t = Temp::new();
+        let driver = GitDriver::new(&t.0).unwrap();
+        let key = driver.floor_key().expect("floor key");
+        let verdict = GitFloorVerdict {
+            version: "2.53.0".into(),
+            minimum: "2.53.0".into(),
+            supported: true,
+            probes: [
+                "hook-suppression",
+                "no-lazy-fetch",
+                "update-ref-no-deref",
+                "hook-run",
+            ]
+            .into_iter()
+            .map(|name| FloorProbe {
+                name: name.into(),
+                passed: true,
+                evidence: "e".into(),
+            })
+            .collect(),
+        };
+        let mut other = key.clone();
+        other["binary"] = serde_json::json!(["another build of git"]);
+        driver.record_floor(Some(&key), &verdict, true);
+        driver.record_floor(Some(&other), &verdict, true);
+        let path = t.0.join(FLOOR_RECORD);
+        assert!(read_floor_record(&path, &key).is_some());
+        assert!(read_floor_record(&path, &other).is_some());
+        // Writing a key again replaces its verdict; it never duplicates it.
+        driver.record_floor(Some(&key), &verdict, true);
+        assert_eq!(read_floor_entries(&path).len(), 2);
+        // The key carries no host build stamp, so a new build computes the same key.
+        assert_eq!(driver.floor_key().unwrap(), key);
+        // The record stays bounded.
+        for n in 0..(FLOOR_RECORD_KEYS + 3) {
+            let mut k = key.clone();
+            k["binary"] = serde_json::json!([format!("build-{n}")]);
+            driver.record_floor(Some(&k), &verdict, true);
+        }
+        assert_eq!(read_floor_entries(&path).len(), FLOOR_RECORD_KEYS);
+    }
+    #[test]
+    fn floor_key_names_the_git_binary_and_config_identities_and_no_build_stamp() {
         let t = Temp::new();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
         assert_eq!(key["git"], serde_json::json!(driver.git));
-        assert_eq!(key["hostVersion"], env!("CARGO_PKG_VERSION"));
-        assert!(key["probeCode"].as_str().is_some_and(|s| s.len() == 64));
+        assert!(key.get("hostVersion").is_none() && key.get("probeCode").is_none());
         assert_eq!(key["path"], std::env::var("PATH").unwrap());
         assert!(
             key["binary"][0].is_string(),
