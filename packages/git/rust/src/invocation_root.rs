@@ -212,7 +212,7 @@ pub fn resolve_invocation_root_with(
                 // A linked worktree of a project is that project: its store lives in the main checkout and the
                 // Git common directory, whose streams are written from here, so it is answered as a read is.
                 None if policy == RootPolicy::CallerTreeLocking
-                    && !linked_worktree_of_project(&facts) =>
+                    && !linked_worktree_of_project(&facts, home.as_deref()) =>
                 {
                     Err(Refusal::no_project_here(cwd))
                 }
@@ -270,10 +270,10 @@ fn main_of(facts: &RepoFacts) -> Option<PathBuf> {
 }
 
 /// True when the checkout is a linked worktree whose main checkout carries a project store.
-fn linked_worktree_of_project(facts: &RepoFacts) -> bool {
+fn linked_worktree_of_project(facts: &RepoFacts, home: Option<&Path>) -> bool {
     match (main_of(facts), top_of(facts)) {
         (Some(main), Some(top)) => {
-            main != top && nearest_store_root(&main, Some(&main), None).is_some()
+            main != top && nearest_store_root(&main, Some(&main), home).is_some()
         }
         _ => false,
     }
@@ -773,5 +773,29 @@ mod tests {
                 "{policy:?}: {refusal:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_linked_worktree_of_a_repository_whose_main_checkout_is_home_is_refused() {
+        let base = std::env::temp_dir().join(format!("fgos-root-home-main-{}", std::process::id()));
+        let home = base.join("home");
+        let wt = base.join("wt");
+        std::fs::create_dir_all(home.join(".fgos")).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        let facts = RepoFacts::Repository {
+            work_tree: Some(wt.clone()),
+            trusted_main: Some(home.clone()),
+        };
+        let result = resolve_invocation_root_with(
+            &RootRequest {
+                cwd: &wt,
+                dir: None,
+                policy: RootPolicy::CallerTreeLocking,
+                home: Some(&home),
+            },
+            &|_| Ok(facts.clone()),
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(result.unwrap_err().fault_class, "no-project-here");
     }
 }
