@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tier 4 closes: trust edits take their lock, the gate's limits measure what they say, a dead runner's ticket settles when read, the mailbox takes head facts from Identity, one assignment-layout door sits at T4, the run-supervisor Node twins retire, and the tier-4 model rows say what the code is"
 description: "Step 5, tier 4, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T4-agent-runtime components (run-supervisor, launch-gate, agent-mailbox) that no other plan owns, re-checked on main 2026-12-03 at cc491b3018. Phases 1-4 share no file with running tiers 2 and 3; phases 5-9 hold on them."
-status: ready
+status: running
 priority: P2
 blockedBy: []
-base: cc491b3018b153a8adb4ce534e095a27b139f0cc
+base: 01e4084f92c740b0b027db20ed9ecc53ec129042
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-4.md
@@ -102,6 +102,8 @@ footprint:
   - plans/backlog/p-uojivokdqy-*.md
   - plans/backlog/p-ldgg5up76w-*.md
   - plans/backlog/p-o6iyixwaeo-*.md
+lead: head:lead-forgent-261203-1159-tier-4-b567c
+host: fg-server2-jdp2bv
 ---
 
 # Tier 4 closes: locked trust edits, honest gate limits, settled tickets, Identity head facts, one layout door, no Node twins
