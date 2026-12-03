@@ -1,7 +1,7 @@
 ---
 id: p-koivzbpenm
 title: "`fgos-config` test targets do not build for `x86_64-pc-windows-msvc` (config, priority low; needs OPC review)"
-status: proposed
+status: done
 priority: P3
 area: config
 created: 2026-11-21
@@ -18,3 +18,5 @@ The `fgos-config` test targets build for msvc (the Unix-only test code is cfg-ga
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Done by plan 261202-1059 phase 1 (main f634af16a8).

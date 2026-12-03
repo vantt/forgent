@@ -1,7 +1,7 @@
 ---
 id: p-mlfz6seyx3
 title: Split the holder-lock hot guard into its rule and its file adapter
-status: proposed
+status: done
 priority: P3
 area: holder-lock
 created: 2026-12-02
@@ -19,3 +19,5 @@ src/holder-lock/hot-guard.mjs loses its held hexagon exception; the hexagon repo
 # Notes
 
 Files listed under holder-lock in plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md.
+
+2026-12-03: Done by plan 261202-1059 phase 4 (main da922d81a6).

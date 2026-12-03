@@ -1,7 +1,7 @@
 ---
 id: p-n22bigucgp
 title: Two rules decide the user's home directory (one door, priority medium)
-status: proposed
+status: done
 priority: P2
 area: holder-lock
 created: 2026-11-21
@@ -18,3 +18,5 @@ One home rule in the lowest crate both already depend on, taking `OsString` and 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Done by plan 261202-1059 phase 3 (main c5a08f33c3).

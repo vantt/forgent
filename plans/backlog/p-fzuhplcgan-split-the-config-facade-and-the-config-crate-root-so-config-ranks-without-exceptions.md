@@ -19,3 +19,5 @@ src/config/facade.mjs loses its held hexagon exception and packages/config/rust/
 # Notes
 
 Files listed under config in plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md.
+
+2026-12-03: Code split done in plan 261202-1059; the crate-root T2 exception remains for the optional fgos-git Cargo edge; owner question q-o3phawkaug.

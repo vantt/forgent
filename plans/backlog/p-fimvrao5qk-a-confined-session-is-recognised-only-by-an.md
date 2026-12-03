@@ -18,3 +18,5 @@ The confined fact comes from the operating system (a namespace or process-tree f
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Rust and the Node facade decide confinement from the OS fact since plan 261202-1059 phase 7 (cc37ae81bb); still open for src/session-host/head-request.mjs:36 and bin/fgos.mjs:3284, which read FGOS_CONFINED directly.

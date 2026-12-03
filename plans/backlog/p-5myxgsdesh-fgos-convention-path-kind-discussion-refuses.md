@@ -1,7 +1,7 @@
 ---
 id: p-5myxgsdesh
 title: "`fgos convention path --kind discussion` refuses every slug, and the discussion rule points at the wrong directory (convention, priority medium; source: owner via Miu, reported by the orchestration-skeleton shaper, 2026-11-21)"
-status: proposed
+status: done
 priority: P2
 area: convention
 created: 2026-11-21
@@ -18,3 +18,5 @@ created: 2026-11-21
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Done by plan 261202-1059 phase 5 (main 423e133532).

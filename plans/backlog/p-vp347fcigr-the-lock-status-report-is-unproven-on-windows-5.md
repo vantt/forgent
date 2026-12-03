@@ -1,7 +1,7 @@
 ---
 id: p-vp347fcigr
 title: "The lock-status report is unproven on Windows: 5 of its unit tests fail there (holder-lock, priority medium; source: lead:WINCUSTODY, 2026-11-21 21:20)"
-status: proposed
+status: done
 priority: P2
 area: holder-lock
 created: 2026-11-21
@@ -18,3 +18,5 @@ The unit tests in `packages/holder-lock/rust/src/status.rs` had never run on Win
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Fixed in plan 261202-1059 (phases 2, 3); the five lock-status tests passed on windows-latest in https://github.com/vantt/forgent/actions/runs/47007674632/job/143917068755, step 'holder-lock unit tests (the whole lib ...)', which runs the whole `fgos-holder-lock --lib`.

@@ -1,7 +1,7 @@
 ---
 id: p-gikx34d7bh
 title: "The `retiredBy` of 12 door rows must name exactly one owner: a plan, a phase or a backlog row (component-authority, priority high; source: owner via the manual supervisor, 2026-11-24)"
-status: proposed
+status: done
 priority: P1
 area: component-authority
 created: 2026-11-24
@@ -32,3 +32,5 @@ The planner of plan `261124-1026-harden-next-round` takes this into its phase 0 
 # Notes
 
 The planner of the skeleton plan is already off, so this goes through the normal route.
+
+2026-12-03: Done by plan 261202-1059 phase 6 (main e074c87c91); owner of the installation-shim row named in 423e133532.

@@ -18,3 +18,5 @@ The test picks the holder's entry file by name or content, never by listing orde
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Fixed in plan 261202-1059 (phases 2, 3); the lock-status tests pass on windows-latest in https://github.com/vantt/forgent/actions/runs/47007674632/job/143917068755; the directory test is not yet proven on Windows because focused tests (windows-latest) fails at its release build.

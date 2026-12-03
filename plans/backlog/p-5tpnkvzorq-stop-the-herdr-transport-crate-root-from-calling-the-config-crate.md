@@ -19,3 +19,5 @@ packages/herdr-fgos-common/rust/src/lib.rs no longer needs its stack T2-workspac
 # Notes
 
 Files listed under herdr-transport in plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md.
+
+2026-12-03: Code split done in plan 261202-1059; the crate-root T2 exception remains for the optional fgos-git Cargo edge; owner question q-o3phawkaug.
