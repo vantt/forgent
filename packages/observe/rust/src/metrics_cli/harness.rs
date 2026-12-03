@@ -5,7 +5,7 @@
 use crate::case_journal;
 use crate::contract::{Observation, ObservationSource, ObserveRequest, RecordSource, Window};
 use crate::metrics_cli::parse_flags;
-use crate::metrics_cli::runs::{runs_section, settled_runs};
+use crate::metrics_cli::runs::{runs_section, settled_runs, HeldRuns};
 use crate::metrics_cli::RecordEnvironment;
 use crate::scorecard::{
     compute_case, compute_faults, compute_tokens, compute_work, CommitsSection, RunsSection,
@@ -91,19 +91,24 @@ pub fn dispatch_harness(
     let runs_sec = if is_plain_or_cook {
         Some(json!("n/a (harness plain/cook-plan)"))
     } else {
-        // The definitions `metrics runs` runs; a source that already failed above is not reported twice.
-        let section = runs_section(
-            req,
-            record_environment,
-            &window,
-            &["executor", "adapter", "role"],
-        )
-        .unwrap_or_else(|e| {
-            if !runs_unreadable {
-                warnings.push(format!("runs source error: {e}"));
-            }
+        // The definitions `metrics runs` runs, over the runs read above (the run directories are scanned once);
+        // a source that already failed above is not reported twice.
+        let held = HeldRuns(&runs);
+        let section = if runs_unreadable {
             RunsSection::default()
-        });
+        } else {
+            runs_section(
+                req,
+                record_environment,
+                &[&held],
+                &window,
+                &["executor", "adapter", "role"],
+            )
+            .unwrap_or_else(|e| {
+                warnings.push(format!("runs source error: {e}"));
+                RunsSection::default()
+            })
+        };
         Some(serde_json::to_value(section).map_err(|e| e.to_string())?)
     };
 

@@ -16,6 +16,7 @@ use super::time::{
 use crate::contract::{RecordSource, Window};
 use crate::record::registry::Registry;
 use crate::record::types::Record;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
@@ -308,7 +309,47 @@ fn unmeasured(reason: String) -> QueryResult {
     }
 }
 
+/// What the sources returned for one window, kept so queries run together read each source once.
+#[derive(Default)]
+struct SourceReads {
+    held: RefCell<HashMap<(usize, Option<String>, Option<String>), Result<Vec<Record>, String>>>,
+}
+
+impl SourceReads {
+    fn read(
+        &self,
+        at: usize,
+        source: &dyn RecordSource,
+        root: &Path,
+        window: &Window,
+    ) -> Result<Vec<Record>, String> {
+        self.held
+            .borrow_mut()
+            .entry((at, window.since.clone(), window.until.clone()))
+            .or_insert_with(|| {
+                source
+                    .records(root, window)
+                    .map_err(|e| format!("{}: {e}", source.source_id()))
+            })
+            .clone()
+    }
+}
+
 pub fn run(query: &Query, ctx: &QueryContext) -> Result<QueryResult, QueryError> {
+    run_with(query, ctx, &SourceReads::default())
+}
+
+/// Runs the queries in order over one shared read: a source is read once per window, however many queries need it.
+pub fn run_all(queries: &[Query], ctx: &QueryContext) -> Vec<Result<QueryResult, QueryError>> {
+    let reads = SourceReads::default();
+    queries.iter().map(|q| run_with(q, ctx, &reads)).collect()
+}
+
+fn run_with(
+    query: &Query,
+    ctx: &QueryContext,
+    reads: &SourceReads,
+) -> Result<QueryResult, QueryError> {
     if query.kind.is_empty() {
         return Err(QueryError::NoKind);
     }
@@ -415,27 +456,26 @@ pub fn run(query: &Query, ctx: &QueryContext) -> Result<QueryResult, QueryError>
     // Read the sources that serve a needed kind. A window can narrow the read only when nothing looks outside it.
     let narrow =
         query.join.is_empty() && query.without.is_empty() && query.window_on == WindowOn::Ts;
+    // Sources compare stamps as text, and a whole-second stamp ("...:00Z") sorts after the same second written with
+    // milliseconds ("...:00.000Z"). So `since` is the second's start with milliseconds, which no stamp of that second
+    // sorts before, and `until` is the next whole second, which every stamp up to `until` sorts before. The read may
+    // then hold a few records outside the window; the filter below drops them.
     let window = if narrow {
         Window {
             since: since.map(format_instant),
-            until: until.map(format_instant),
+            until: until.map(|u| format_instant(u.div_euclid(1_000).saturating_add(1) * 1_000)),
         }
     } else {
         Window::default()
     };
     let mut records: Vec<Record> = Vec::new();
-    for source in ctx.sources {
+    for (at, source) in ctx.sources.iter().enumerate() {
         if !source.kinds().iter().any(|k| needed.contains(k)) {
             continue;
         }
-        match source.records(ctx.root, &window) {
+        match reads.read(at, *source, ctx.root, &window) {
             Ok(found) => records.extend(found),
-            Err(e) => {
-                return Ok(unmeasured(format!(
-                    "source-failed: {}: {e}",
-                    source.source_id()
-                )))
-            }
+            Err(e) => return Ok(unmeasured(format!("source-failed: {e}"))),
         }
     }
     let mut seen = HashSet::new();

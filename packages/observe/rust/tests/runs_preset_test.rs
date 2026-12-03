@@ -8,25 +8,11 @@ use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, 
 use fgos_observe::{ObserveRequest, RecordSource, SourceError, Window};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
-const KINDS: &str = r#"{
-  "contract": "observe-kinds.v1",
-  "attrs": {
-    "fgos.executor.id": { "type": "string" },
-    "fgos.run.adapter": { "type": "string" },
-    "fgos.run.role": { "type": "string" },
-    "fgos.run.verdict": { "type": "string" },
-    "fgos.run.category": { "type": "string" }
-  },
-  "measures": {},
-  "kinds": {
-    "fgos.run.settled": {
-      "subjects": ["run"],
-      "attrs": ["fgos.executor.id", "fgos.run.adapter", "fgos.run.role", "fgos.run.verdict", "fgos.run.category"],
-      "measures": []
-    }
-  }
-}"#;
+/// The run owner's real declaration, as the composition root embeds it.
+const KINDS: &str = include_str!("../../../run-result/rust/observe-kinds.json");
 
 fn run(id: &str, ts: &str, attrs: &[(&str, &str)]) -> Record {
     Record {
@@ -52,7 +38,8 @@ fn run(id: &str, ts: &str, attrs: &[(&str, &str)]) -> Record {
     }
 }
 
-struct Runs(Vec<Record>);
+/// The run owner's source; it counts its reads.
+struct Runs(Vec<Record>, Arc<AtomicUsize>);
 
 impl RecordSource for Runs {
     fn source_id(&self) -> &'static str {
@@ -62,6 +49,7 @@ impl RecordSource for Runs {
         &["fgos.run.settled"]
     }
     fn records(&self, _: &Path, w: &Window) -> Result<Vec<Record>, SourceError> {
+        self.1.fetch_add(1, Ordering::SeqCst);
         Ok(self
             .0
             .iter()
@@ -74,7 +62,7 @@ impl RecordSource for Runs {
     }
 }
 
-struct Env(Vec<Record>);
+struct Env(Vec<Record>, Arc<AtomicUsize>);
 
 impl RecordEnvironment for Env {
     fn embedded_declarations(&self) -> Vec<EmbeddedDeclaration> {
@@ -87,7 +75,7 @@ impl RecordEnvironment for Env {
         None
     }
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>> {
-        vec![Box::new(Runs(self.0.clone()))]
+        vec![Box::new(Runs(self.0.clone(), self.1.clone()))]
     }
     fn config_number(&self, _: &Path, _: &str) -> Result<Option<f64>, String> {
         Ok(None)
@@ -190,7 +178,34 @@ fn answer(args: &[&str]) -> Value {
         root: "/no-such-runs-preset-root".into(),
         stdin: None,
     };
-    dispatch_runs(&req, &Env(fixture())).unwrap()
+    dispatch_runs(&req, &Env(fixture(), Arc::default())).unwrap()
+}
+
+#[test]
+fn the_runs_verb_reads_the_run_source_once_and_never_opens_the_record_store() {
+    // A root with a record store that cannot be read: opening it would fail the verb.
+    let root = std::env::temp_dir().join(format!("fgos-runs-preset-{}", std::process::id()));
+    std::fs::create_dir_all(root.join(".fgos/observe")).unwrap();
+    std::fs::write(
+        root.join(".fgos/observe/records"),
+        "not a directory of shards",
+    )
+    .unwrap();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let req = ObserveRequest {
+        operation: "observe.metrics".into(),
+        sub: "runs".into(),
+        args: vec![],
+        root: root.clone(),
+        stdin: None,
+    };
+    let started = std::time::Instant::now();
+    let out = dispatch_runs(&req, &Env(fixture(), reads.clone())).unwrap();
+    eprintln!("metrics runs over the fixture: {:?}", started.elapsed());
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(out["total"], 10);
+    // 5 pivots x 3 definitions, one read of the source.
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
 }
 
 fn buckets(
@@ -242,6 +257,11 @@ fn the_runs_preset_answers_the_status_buckets_the_verb_always_answered() {
     assert_eq!(
         answer(&["--by", "role"]),
         json!({ "implementer": implementer, "reviewer": reviewer })
+    );
+    // `--json` is accepted and changes nothing.
+    assert_eq!(
+        answer(&["--json", "--by", "role"]),
+        answer(&["--by", "role"])
     );
     assert_eq!(
         answer(&["--since", "2026-09-02T00:00:00Z"]),

@@ -38,11 +38,12 @@ struct RunRecords;
 
 #[cfg(unix)]
 impl fgos_observe::metrics_cli::RecordEnvironment for RunRecords {
+    /// The run owner's own kind declaration: the definitions need its names, nothing else.
     fn embedded_declarations(&self) -> Vec<fgos_observe::record::registry::EmbeddedDeclaration> {
-        panic!("this verb must not read records")
+        vec![fgos_run_result::RUN_DECLARATION]
     }
     fn payload_root(&self) -> Option<PathBuf> {
-        panic!("this verb must not read records")
+        None
     }
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>> {
         vec![Box::new(RunResultSource::new())]
