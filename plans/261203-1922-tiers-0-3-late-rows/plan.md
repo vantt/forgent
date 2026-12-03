@@ -63,6 +63,10 @@ footprint:
   - packages/distribution/rust/src/lib.rs
   - packages/run-supervisor/rust/src/head_request.rs
   - packages/run-supervisor/rust/src/attempt_step.rs
+  - apps/fgos/src/wiring/seat_binding.rs
+  - apps/fgos/src/wiring/uninstall.rs
+  - apps/fgos/src/wiring/session_rotation_hook.rs
+  - apps/fgos/src/wiring/unit_run_host/execution.rs
 lead: head:lead-forgent-261203-1922-tiers-2c99a
 host: fg-server2-jdp2bv
 ---
@@ -156,7 +160,7 @@ re-checked on main at `8ef0d8e597`:
 | 3 | [CI fetches pkm-core before cargo on every OS](phase-03-ci-fetches-pkm-core-first.md) | - | .github/workflows/process-containment.yml, .github/workflows/holder-lock-cross-platform.yml | 1 | draft |
 | 4 | [src/git refuses under a hot lock through one door](phase-04-git-hot-lock-refusal-one-door.md) | - | src/git/worktree.mjs, src/git/refs.mjs, src/git/scoped-commit.mjs, src/git/sync.mjs, src/git/restore.mjs, src/git/inspect.mjs, src/git/index.mjs, src/git/remote.mjs, src/git/recovery.mjs, src/git/land.mjs, test/git/inspect.test.mjs | 1 | draft |
 | 5 | [The holder-lock status test passes inside a session](phase-05-holder-lock-test-inside-a-session.md) | - | packages/holder-lock/rust/src/status.rs | 1 | draft |
-| 6 | [apps/fgos uses the tier-1 doors](phase-06-apps-fgos-tier-1-doors.md) | - | apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/doctor/confinement.rs, apps/fgos/src/wiring/dispatch_subs/probes.rs | 1 | draft |
+| 6 | [apps/fgos uses the tier-1 doors](phase-06-apps-fgos-tier-1-doors.md) | - | apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/doctor/confinement.rs, apps/fgos/src/wiring/dispatch_subs/probes.rs, `apps/fgos/src/wiring/seat_binding.rs`, `apps/fgos/src/wiring/uninstall.rs`, `apps/fgos/src/wiring/session_rotation_hook.rs`, `apps/fgos/src/wiring/unit_run_host/execution.rs` | 1 | draft |
 | 7 | [The event-store gate items get their measurements](phase-07-event-store-gate-measurements.md) | - | scripts/event-store/v-spawn-bench.mjs, docs/platform/event-store/spec.md | 1 | draft |
 | 8 | [Integrate, gate, close the rows](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261203-1922-tiers-0-3-late-rows/reports/**, plans/backlog/p-ad5kajxfdq-*.md, plans/backlog/p-l4xjlagbko-*.md, plans/backlog/p-3tokhhkr3t-*.md, plans/backlog/p-23svpbx35t-*.md, plans/backlog/p-bf524ylx3o-*.md, plans/backlog/p-eizmugbkd7-*.md, plans/backlog/p-rjuyelsins-*.md, plans/backlog/p-uph42aohh5-*.md, plans/backlog/p-4cwsrjwf5f-*.md, plans/backlog/p-ban7xykmtf-*.md, plans/backlog/p-ychq22hffn-*.md | 2 | draft |
 
