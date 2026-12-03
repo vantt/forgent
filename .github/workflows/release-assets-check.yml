@@ -212,7 +212,7 @@ jobs:
       - name: LockFileEx across duplicated and inherited handles
         run: cargo test --release -p fgos-holder-lock --test windows_lockfileex -- --nocapture
 
-      - name: holder-lock unit tests (the whole lib: fence tombstone, quiesce scan, lock status)
+      - name: "holder-lock unit tests (the whole lib: fence tombstone, quiesce scan, lock status)"
         run: cargo test --release -p fgos-holder-lock --lib
 
       - name: A linked worktree is trusted and paths reach git in the plain spelling
