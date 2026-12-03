@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 2 closes: Git reads never create or spawn, the root door refuses a non-project, land and undo go through their doors, the journal is kept short, the one-door scanner tells the truth, and the node addon leaves the git package"
 description: "Step 4, tier 2, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T2-workspace components (git, terminal-control, session-rotation) that no other plan owns, re-checked on main 2026-12-03 at cd88008fe4, plus the option-A debt row p-rx55njw5fq (git) and the git node-addon move opened at 261127-1247's close."
-status: draft
+status: ready
 priority: P2
 blockedBy:
   - 261202-1059-tier-1-identity-config-holder-lock-one-door
