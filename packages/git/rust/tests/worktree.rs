@@ -755,6 +755,75 @@ mod wal_backed {
     }
 
     #[test]
+    fn delivery_is_proven_by_tree_content_under_another_hash_and_the_refusal_names_what_it_compared(
+    ) {
+        let f = Fixture::new();
+        let oid = |text: &str| Oid::parse(text, f.repo.object_format()).unwrap();
+        let worker = |name: &str| {
+            let path = f.root.join(name);
+            f.driver
+                .create_worktree(
+                    &f.repo,
+                    vec![],
+                    &WorktreeCreate {
+                        path: path.clone(),
+                        branch: None,
+                        base: f.tip.clone(),
+                        session_id: None,
+                    },
+                    "fixture",
+                    &format!("create-{name}"),
+                )
+                .unwrap();
+            fs::write(path.join(name), name).unwrap();
+            git(&path, &["add", name]);
+            git(&path, &["commit", "-qm", name]);
+            let tip = git(&path, &["rev-parse", "HEAD"]);
+            (path, tip)
+        };
+        let remove = |path: &Path, tip: &str, delivered: &str, id: &str| {
+            f.driver.remove_worktree(
+                &f.repo,
+                vec![],
+                path,
+                &WorktreeDelivery {
+                    expected_tip: oid(tip),
+                    delivered_to: oid(delivered),
+                    evidence_digest: "a".repeat(64),
+                },
+                "fixture",
+                id,
+                IgnoredBytes::Preserve,
+            )
+        };
+        // A land under another hash: same tree, a different commit that does not descend from the tip.
+        let (landed_path, landed_tip) = worker("landed");
+        let rewritten = git(
+            &f.path,
+            &[
+                "commit-tree",
+                &format!("{landed_tip}^{{tree}}"),
+                "-p",
+                f.tip.as_str(),
+                "-m",
+                "landed elsewhere",
+            ],
+        );
+        git(&f.path, &["branch", "delivered", &rewritten]);
+        remove(&landed_path, &landed_tip, &rewritten, "by-content").unwrap();
+        assert!(!landed_path.exists());
+        // Content on no commit reachable from the target stays refused, naming what was compared.
+        let (kept_path, kept_tip) = worker("kept");
+        let error = remove(&kept_path, &kept_tip, &rewritten, "unproven").unwrap_err();
+        let tree = git(&f.path, &["rev-parse", &format!("{kept_tip}^{{tree}}")]);
+        assert!(error.cause.starts_with("worktree-delivery-unproven"));
+        for named in [kept_tip.as_str(), tree.as_str(), rewritten.as_str()] {
+            assert!(error.cause.contains(named), "{named} in {}", error.cause);
+        }
+        assert!(kept_path.exists());
+    }
+
+    #[test]
     fn discarding_ignored_bytes_removes_only_them_then_the_worktree_and_reports_count_and_bytes() {
         let f = Fixture::new();
         f.ignore_fixture_patterns();

@@ -1565,6 +1565,31 @@ impl GitDriver {
             .collect::<Result<Vec<_>>>()?;
         page(entries, &bytes, cursor, max)
     }
+    /// The tracked paths whose index entry carries the skip-worktree bit (`ls-files -v` tag `S`, or
+    /// `s` when also marked assume-unchanged), in `tracked_paths` order. Git reads the index, not the
+    /// working file, for these, so a write onto one is invisible to `status`.
+    pub fn skip_worktree_paths(
+        &self,
+        repo: &RepoHandle,
+        cursor: Option<InspectCursor>,
+        max: usize,
+    ) -> Result<InspectPage<Vec<u8>>> {
+        let bytes = self.checked(
+            repo,
+            &["ls-files", "-v", "-z", "--cached", "--full-name"],
+            Policy::Inspect,
+        )?;
+        let mut entries = vec![];
+        for record in records(&bytes)? {
+            if record.len() < 3 || record[1] != b' ' {
+                return Err(failure("invalid-ls-files-protocol"));
+            }
+            if matches!(record[0], b'S' | b's') {
+                entries.push(record[2..].to_vec());
+            }
+        }
+        page(entries, &bytes, cursor, max)
+    }
     /// All commits reachable from `tip` that are not reachable from `base` (`base..tip`).
     pub fn commits_between(&self, repo: &RepoHandle, base: &Oid, tip: &Oid) -> Result<Vec<Oid>> {
         self.require_commit(repo, base)?;
