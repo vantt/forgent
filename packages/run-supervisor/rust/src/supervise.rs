@@ -349,7 +349,7 @@ const HELLO_LIMIT: Duration = Duration::from_secs(15);
 const GATE_STOP_SLACK: Duration = Duration::from_secs(5);
 
 /// What the watch needs from the envelope.
-struct Watch {
+pub struct Watch {
     attempt_id: String,
     digest: String,
     run_dir: PathBuf,
@@ -367,7 +367,7 @@ struct Watch {
 }
 
 impl Watch {
-    fn from(envelope: &Value, run_dir: &Path) -> Result<Watch, String> {
+    pub fn from(envelope: &Value, run_dir: &Path) -> Result<Watch, String> {
         let text = |v: &Value, what: &str| {
             v.as_str()
                 .map(String::from)
@@ -432,7 +432,7 @@ impl Watch {
     }
 
     /// Take `unused` back from the soft deadline: the envelope counted a whole lane wait the seat did not spend.
-    fn give_back(&mut self, unused: Duration) {
+    pub fn give_back(&mut self, unused: Duration) {
         // The gate reads the hard ceiling from the sealed envelope; it takes the same wait off it.
         crate::gate::record_unused_wait(&self.run_dir, &self.attempt_id, unused);
         if let Some((_, at)) = self.soft_at.as_mut() {
@@ -1108,44 +1108,6 @@ fn request_stop(watch: &Watch, go: &mut os::Go, gate: &facts::ProcTuple, cause: 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn pi_stream_fixture() -> Vec<u8> {
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pi-stream-sample.jsonl"))
-            .unwrap()
-    }
-
-    /// Meter a capture holding `deltas` repeats of the fixture's streamed lines plus `real` bytes of other output.
-    fn metered(tag: &str, deltas: usize, real: usize) -> (u64, u64) {
-        let dir = std::env::temp_dir().join(format!("fgos-meter-{tag}-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let stdout = dir.join("stdout.log");
-        let mut bytes = pi_stream_fixture();
-        let delta_line: Vec<u8> = pi_stream_fixture()
-            .split_inclusive(|b| *b == b'\n')
-            .find(|l| is_stream_delta_line(l))
-            .unwrap()
-            .to_vec();
-        for _ in 0..deltas {
-            bytes.extend_from_slice(&delta_line);
-        }
-        bytes.extend(std::iter::repeat(b'x').take(real));
-        fs::write(&stdout, &bytes).unwrap();
-        let captures = [stdout, dir.join("stderr.log")];
-        let measured = OutputMeter::default().measure(&captures);
-        let _ = fs::remove_dir_all(&dir);
-        (bytes.len() as u64, measured)
-    }
-
-    #[test]
-    fn streamed_delta_lines_do_not_count_toward_the_output_limit_real_output_does() {
-        let limit = 10_000;
-        // Thousands of streamed fragments, a little real output: raw size is far over the limit, real output is not.
-        let (raw, real) = metered("deltas", 200, 100);
-        assert!(raw > limit * 5 && real < limit, "raw {raw}, measured {real}");
-        // Real output past the limit still counts, whatever the stream holds.
-        let (_, real) = metered("real", 200, 20_000);
-        assert!(real > limit, "measured {real}");
-    }
 
     #[test]
     fn outcome_follows_the_receipt_contract() {

@@ -394,3 +394,105 @@ fn a_seat_gives_back_the_lane_wait_it_did_not_spend() {
         "a session takes no lane"
     );
 }
+
+// The hard ceiling the envelope seals counts the whole lane wait as spent; a run that waited less gets a
+// ceiling that adds only the wait it spent.
+#[test]
+fn the_hard_ceiling_adds_only_the_lane_wait_spent() {
+    let sealed = Some(("boot".to_string(), 100_000_000_000u64));
+    let armed = json!({"lanes": {"ceiling": 2, "waitMs": 60_000}});
+    // Waited 20 s of a 60 s budget: 40 s come off, so the ceiling holds only the 20 s spent.
+    let unused = lanes::unused_wait(&armed, Duration::from_secs(20));
+    assert_eq!(unused, Duration::from_secs(40));
+    assert_eq!(
+        fgos_run_supervisor::gate::ceiling_after_unused_wait(sealed.clone(), unused),
+        Some(("boot".to_string(), 60_000_000_000))
+    );
+    // Waited the whole budget: unchanged.
+    let none = lanes::unused_wait(&armed, Duration::from_secs(60));
+    assert_eq!(
+        fgos_run_supervisor::gate::ceiling_after_unused_wait(sealed.clone(), none),
+        sealed
+    );
+}
+
+// The real chain: the supervisor's watch gives the unused wait back (it writes `lane-wait-unused.json`
+// because the wait is unknown when launch seals the hard ceiling), and the gate's config load reads it
+// for that run directory and attempt.
+#[test]
+fn the_gate_loads_a_hard_ceiling_lowered_by_exactly_the_wait_the_supervisor_gave_back() {
+    let run = SupRun::new_with(
+        "lane-ceiling-chain",
+        &RunOpts::agent(500),
+        with_lanes(json!(2), 60_000),
+    );
+    let envelope: Value = serde_json::from_slice(&std::fs::read(&run.envelope).unwrap()).unwrap();
+    let sealed = fgos_run_supervisor::gate::load_config(&run.envelope)
+        .unwrap()
+        .ceiling
+        .expect("the envelope seals a hard ceiling");
+
+    let unused = lanes::unused_wait(&envelope, Duration::from_secs(20));
+    assert_eq!(unused, Duration::from_secs(40));
+    let mut watch = fgos_run_supervisor::supervise::Watch::from(&envelope, &run.dir).unwrap();
+    watch.give_back(unused);
+    assert!(run.path("lane-wait-unused.json").exists());
+
+    let loaded = fgos_run_supervisor::gate::load_config(&run.envelope)
+        .unwrap()
+        .ceiling
+        .unwrap();
+    assert_eq!(loaded.0, sealed.0);
+    assert_eq!(loaded.1, sealed.1 - 40_000_000_000);
+
+    // A record for another attempt lowers nothing.
+    std::fs::write(
+        run.path("lane-wait-unused.json"),
+        json!({"attemptId": "someone-else", "unusedMs": 40_000}).to_string(),
+    )
+    .unwrap();
+    let other = fgos_run_supervisor::gate::load_config(&run.envelope).unwrap();
+    assert_eq!(other.ceiling, Some(sealed));
+}
+
+/// A run whose agent streams like pi: the fixture's lines, `deltas` more thinking_delta lines, `real` bytes of
+/// ordinary output. The byte limit is 10 000.
+fn pi_stream_run(name: &str, deltas: u64, real: u64) -> (SupRun, Value) {
+    let mut opts = RunOpts::agent(0);
+    opts.cli = "pi".into();
+    // No namespace needed: the output check belongs to the supervisor, not the containment driver.
+    opts.preferred = "linux-pgroup".into();
+    opts.max_output = Some(10_000);
+    let sample = fixture("pi-stream-sample.jsonl");
+    let agent = fixture("pi-stream-agent.mjs");
+    let (deltas, real) = (deltas.to_string(), real.to_string());
+    let mut run = SupRun::new_with(name, &opts, |envelope| {
+        envelope["launch"]["args"] = json!([
+            agent,
+            "--sample",
+            sample,
+            "--deltas",
+            deltas,
+            "--real-bytes",
+            real
+        ]);
+    });
+    let (code, line) = finish(run.start(), Duration::from_secs(60));
+    assert_eq!(code, 0, "{line} {}", run.log());
+    (run, line)
+}
+
+#[test]
+fn streamed_delta_lines_do_not_stop_a_run_but_real_output_past_the_limit_does() {
+    // Far more streamed bytes than the limit, a little real output: the run is not stopped.
+    let (run, line) = pi_stream_run("pi-deltas", 2_000, 100);
+    let printed = std::fs::metadata(&run.stdout).unwrap().len();
+    assert!(printed > 50_000, "the stream is well past the limit: {printed} bytes");
+    assert_ne!(line["outcome"], "output-limit", "{line}");
+    assert!(run.json("stop-requested.json").is_none());
+
+    // The same stream with real output past the limit is stopped.
+    let (run, line) = pi_stream_run("pi-real", 2_000, 20_000);
+    assert_eq!(line["outcome"], "output-limit", "{line} {}", run.log());
+    assert_eq!(run.json("stop-requested.json").unwrap()["cause"], "output-limit");
+}

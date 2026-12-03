@@ -127,7 +127,7 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 /// What the gate reads from the envelope.
-pub(crate) struct Config {
+pub struct Config {
     pub(crate) attempt_id: String,
     pub(crate) digest: String,
     pub(crate) run_dir: std::path::PathBuf,
@@ -141,7 +141,7 @@ pub(crate) struct Config {
     pub(crate) side_file: std::path::PathBuf,
     pub(crate) preferred: String,
     /// `(bootId, CLOCK_BOOTTIME ns)` of the hard ceiling.
-    pub(crate) ceiling: Option<(String, u64)>,
+    pub ceiling: Option<(String, u64)>,
     pub(crate) grace: Duration,
     /// The current boot, read once.
     pub(crate) boot_id: Option<String>,
@@ -164,7 +164,7 @@ pub(crate) struct Stop {
     pub(crate) cause: String,
 }
 
-pub(crate) fn load_config(path: &Path) -> Result<Config, String> {
+pub fn load_config(path: &Path) -> Result<Config, String> {
     let value = envelope::read_verified(path)?;
     let claimed = value["digest"].as_str().ok_or("envelope has no digest")?;
     let text_of = |v: &Value, what: &str| {
@@ -390,7 +390,7 @@ fn recorded_unused_wait(run_dir: &Path, attempt_id: &str, cap_ms: u64) -> Durati
 }
 
 /// The ceiling `deadlines.hardCeiling` seals, less the lane wait the seat did not spend.
-pub(crate) fn ceiling_after_unused_wait(
+pub fn ceiling_after_unused_wait(
     sealed: Option<(String, u64)>,
     unused: Duration,
 ) -> Option<(String, u64)> {
@@ -492,28 +492,6 @@ fn write_in_place(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_hard_ceiling_adds_only_the_lane_wait_spent() {
-        let sealed = Some(("boot".to_string(), 100_000_000_000u64));
-        let budget = Duration::from_secs(60);
-        // Waited 20 s of a 60 s budget: 40 s come off, so the ceiling holds only the 20 s spent.
-        let unused = crate::lanes::unused_wait(
-            &json!({"lanes": {"ceiling": 2, "waitMs": 60_000}}),
-            Duration::from_secs(20),
-        );
-        assert_eq!(unused, Duration::from_secs(40));
-        assert_eq!(
-            ceiling_after_unused_wait(sealed.clone(), unused),
-            Some(("boot".to_string(), 60_000_000_000))
-        );
-        // Waited the whole budget: unchanged.
-        let none = crate::lanes::unused_wait(
-            &json!({"lanes": {"ceiling": 2, "waitMs": 60_000}}),
-            budget,
-        );
-        assert_eq!(ceiling_after_unused_wait(sealed.clone(), none), sealed);
-    }
 
     #[test]
     fn the_recorded_unused_wait_is_bound_to_its_attempt_and_capped_by_the_sealed_wait() {
