@@ -17,3 +17,5 @@ The four names are replaced by more specific ones (the full name of the owning f
 
 # Notes
 
+2026-12-03: Done by plan 261202-1059 phase 6 (main e074c87c91).
+

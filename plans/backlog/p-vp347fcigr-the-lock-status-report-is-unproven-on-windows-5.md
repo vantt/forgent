@@ -18,3 +18,5 @@ The unit tests in `packages/holder-lock/rust/src/status.rs` had never run on Win
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Fixed in plan 261202-1059 (phases 2, 3); the five lock-status tests passed on windows-latest in https://github.com/vantt/forgent/actions/runs/47007674632/job/143917068755, step 'holder-lock unit tests (the whole lib ...)', which runs the whole `fgos-holder-lock --lib`.

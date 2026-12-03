@@ -18,3 +18,5 @@ The `fgos-config` test targets build for msvc (the Unix-only test code is cfg-ga
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Done by plan 261202-1059 phase 1 (main f634af16a8).

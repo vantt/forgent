@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "4806d745fcecd42d8c3fdeff840a1deec54d318aed78f0680abb2d526818013b",
+  "payloadDigest": "8c33be62cec70c358871b3f0b76f063a4e14b126b3f0c701e8821ae1ed434db1",
   "files": {
     ".agents/skills/_shared/capability-catalog.md": "84c821bf6d815ab67be4026875a6917f505fa10044be8415352b989c8135ea17",
     ".agents/skills/_shared/capability-matching.md": "a7028bed08d01abe9bf4828f6c88f68710d5b8244da2512acbd68c1df0f2dd32",
@@ -966,7 +966,7 @@
     "packages/identity/rust/src/signing.rs": "65a7416bd747708cd5994b485017f982b723fa2534d0532a847661f04cbac173",
     "packages/identity/rust/src/text.rs": "fb2e8ed8e9afbd63b8a074db59073d01d31ccffce59a538860133e799dd01440",
     "packages/identity/rust/tests/attempt_writer_id.rs": "4379502e1aef260e9f08c09e892b9dfe4a741528751aea8c340e76aadaf55b81",
-    "packages/identity/rust/tests/confined_from_os.rs": "8767759e90cf56fda3574a60720f2b904cfa8f46fbfd3b445d4e74510c0653bc",
+    "packages/identity/rust/tests/confined_from_os.rs": "147eadb84e836285272f66f695fc63208e3da5961590c90e0e6406f6322fc71f",
     "packages/identity/rust/tests/directory.rs": "7b70a60a6d9c98eb7e20f831e16203231db2214fb13db780b3fa1459d4445319",
     "packages/identity/rust/tests/golden.rs": "e503e6c463c347d6de9de8bfb1f43faaefc860cbb2729e92558f551af494606b",
     "packages/identity/rust/tests/machine.rs": "8198639cd6b66d41b7976e8ae68835530c79b25db1f84f1a235609fc59c3d4c7",
@@ -3730,7 +3730,7 @@
     },
     {
       "path": "packages/identity/rust/tests/confined_from_os.rs",
-      "line": 45,
+      "line": 49,
       "spawn": "Command::new",
       "binary": "? wrapper.iter() of probe_command",
       "class": "rust-test"

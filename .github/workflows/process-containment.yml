@@ -53,6 +53,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: cargo clippy -p fgos-process -p fgos-holder-lock --all-targets -- -D warnings
+      # fgos-identity links a crate that fetches the private pkm git dependency.
+      - uses: ./.github/actions/pkm-build-env
+        if: runner.os == 'Linux'
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
       - name: Confined class is read from the OS (runs, not skips, with bwrap set up)
         if: runner.os == 'Linux'
         shell: bash

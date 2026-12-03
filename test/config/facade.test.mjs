@@ -62,6 +62,9 @@ test('the global directory is read per call from the environment, and the class 
 
 test('the global directory is .fgos under the home of the environment now, and an unset or blank home is refused by id', () => {
   const home = process.env.HOME;
+  // The test runner points USERPROFILE at its sandbox home, and the one home rule falls back to it when HOME is blank.
+  const profile = process.env.USERPROFILE;
+  delete process.env.USERPROFILE;
   try {
     process.env.HOME = '/home/first';
     assert.equal(globalFgosDir(), '/home/first/.fgos');
@@ -73,7 +76,10 @@ test('the global directory is .fgos under the home of the environment now, and a
     }
     delete process.env.HOME;
     assert.throws(() => globalFgosDir(), (err) => err.code === 'config-io', 'there is no passwd fallback');
-  } finally { process.env.HOME = home; }
+  } finally {
+    process.env.HOME = home;
+    if (profile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = profile;
+  }
 });
 
 test('a broken file throws one error type naming file, line, column and path and never an input value', () => {

@@ -18,3 +18,5 @@ An Identity read never writes; the cache is refreshed only by a named write path
 # Notes
 
 Raised by the Keeper lead (plan 261122-0056) as out of its plan scope in help event 3ad2caf1cb1c3171; recorded by the supervisor.
+
+2026-12-03: Done by plan 261202-1059 phase 2 (main 78bf137ff4).

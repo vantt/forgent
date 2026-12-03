@@ -18,3 +18,5 @@ Once phase 8 lands, `rg -n spawnWithLocks src test` shows no caller. The functio
 # Notes
 
 Found by the lead of plan 261122-2108 during the phase 8 review. Act only after phase 8 lands.
+
+2026-12-03: Done by plan 261202-1059 phase 4 (main da922d81a6).

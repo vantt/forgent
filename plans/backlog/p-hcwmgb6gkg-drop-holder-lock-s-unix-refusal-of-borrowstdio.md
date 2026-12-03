@@ -18,3 +18,5 @@ One refusal less; borrowers can redirect output; one owning proof.
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Done by plan 261202-1059 phase 3 (main c5a08f33c3).

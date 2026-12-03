@@ -18,3 +18,5 @@ created: 2026-11-21
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+2026-12-03: Done by plan 261202-1059 phase 5 (main 423e133532).
