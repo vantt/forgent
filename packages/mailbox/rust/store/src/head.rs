@@ -156,6 +156,22 @@ pub fn head_position<'a>(
     }
 }
 
+/// The head's own two characters, when its CLI names it: the tail of a name the
+/// CLI derived (`nameSource: derived`, such as `forgent-session-3a`), and none
+/// for a name the user chose (`/rename`). The one own-suffix rule of the
+/// system: the Claude head finder hands what it reads here, and the host wiring
+/// derives the suffix of an Identity record's CLI session here too
+/// (`apps/fgos/src/wiring/mailbox_identity.rs`), so a head's name has one
+/// source. The core still judges the text (`names::allocate` drops what is not
+/// two lowercase alphanumerics).
+pub fn own_suffix(name: Option<&str>, name_source: Option<&str>) -> Option<String> {
+    (name_source == Some("derived"))
+        .then_some(name)
+        .flatten()
+        .and_then(|name| name.rsplit_once('-'))
+        .map(|(_, suffix)| suffix.to_string())
+}
+
 /// The caller check (spec §6.1): the record at the head position of an
 /// ancestry read just before the drain is the head the finder found, both
 /// complete. A topology and pid-reuse guard, not a guard against

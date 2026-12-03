@@ -243,7 +243,9 @@ pub fn register_confined_head(
         key: key.clone(),
         cli,
         project: project.to_string(),
-        own_suffix: own_suffix_of(listed.ids.as_ref().and_then(|ids| ids.cli_session.as_ref())),
+        own_suffix: listed.ids.as_ref().and_then(|ids| ids.cli_session.as_ref()).and_then(
+            |cli| fgos_mailbox::head::own_suffix(cli.name.as_deref(), cli.name_source.as_deref()),
+        ),
         head: fgos_mailbox::head::head_text(&head),
     };
     // A head the record already holds under this very process costs one read and no lock.
@@ -298,18 +300,6 @@ pub fn register_confined_head(
         };
         let _ = refresh_ids(state_root, &listed.id, &listed.handle, &ids);
     }
-}
-
-/// The suffix a Claude Code session's derived name ends with, which the head
-/// adapter hands the core as the head's own short-name suffix
-/// (`adapters::claude_head::find_head`); none for a name the user chose.
-fn own_suffix_of(cli: Option<&CliSessionIds>) -> Option<String> {
-    let cli = cli?;
-    (cli.name_source.as_deref() == Some("derived"))
-        .then_some(cli.name.as_deref())
-        .flatten()
-        .and_then(|name| name.rsplit_once('-'))
-        .map(|(_, suffix)| suffix.to_string())
 }
 
 /// The Identity entry that holds `key` as its CLI session, and the agent

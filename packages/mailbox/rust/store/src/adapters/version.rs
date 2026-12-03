@@ -1,6 +1,7 @@
 //! The recipient's CLI version (spec §4.1): Claude Code
-//! records it in its session file, keyed by the head's pid, and a head whose
-//! file the caller cannot see — a confined head
+//! records it in its session file, keyed by the head's pid and read through
+//! Identity's one reader of that file, and a head whose file the caller cannot
+//! see — a confined head
 //! has its own config directory and its own pid namespace — names it by the
 //! executable it runs, a versioned binary under `versions/`; Codex records
 //! none, so the installed `codex --version` is asked, with a bound on how
@@ -8,11 +9,10 @@
 //! mailbox delivery report, the mailbox typed wake and `fgos session type`
 //! all read the version here.
 use crate::head::record_of_head_text;
-use crate::record::read_regular_capped;
+use fgos_identity::cli_dirs::read_claude_session_capped;
 use fgos_mailbox_core::Cli;
 use fgos_process::facts::{judge_here, view_of, ScanFilter, Verdict};
 use fgos_process::spawn::{run_bounded_command, Outcome};
-use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -45,13 +45,16 @@ pub fn recipient_version(cli: &Cli, head: &str, sources: &VersionSources) -> Opt
 }
 
 /// Claude Code's version for the head `head`: what its session file records,
-/// else what the executable of the head process itself names.
+/// read through Identity's one reader of that file, else what the executable of
+/// the head process itself names.
 fn claude_version(head: &str, sources: &VersionSources) -> Option<String> {
-    sources
-        .claude_sessions
-        .as_deref()
-        .and_then(|sessions| claude_session_version(sessions, head, sources.max_read_bytes))
-        .or_else(|| claude_process_version(head))
+    let recorded = sources.claude_sessions.as_deref().and_then(|sessions| {
+        let pid = record_of_head_text(head).pid?.0;
+        read_claude_session_capped(sessions, pid, sources.max_read_bytes)
+            .ok()?
+            .version
+    });
+    recorded.or_else(|| claude_process_version(head))
 }
 
 /// agy's installed version, bounded like Codex's; an unrecognised output stays unknown.
@@ -104,17 +107,6 @@ fn plain_version(text: &str) -> bool {
         && parts
             .iter()
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// `version` of the session file of the head whose process record is
-/// `head`, when that file names the same pid.
-pub fn claude_session_version(sessions: &Path, head: &str, cap: u64) -> Option<String> {
-    let pid = record_of_head_text(head).pid?.0;
-    let bytes = read_regular_capped(&sessions.join(format!("{pid}.json")), cap).ok()?;
-    let doc: Value = serde_json::from_slice(&bytes).ok()?;
-    (doc["pid"].as_u64() == Some(u64::from(pid)))
-        .then(|| doc["version"].as_str().map(String::from))
-        .flatten()
 }
 
 /// The version `program --version` prints as `codex-cli <version>`, run

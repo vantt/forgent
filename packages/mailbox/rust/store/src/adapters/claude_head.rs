@@ -1,12 +1,13 @@
 //! The Claude Code head finder (spec §5.1, §6.1 shell duties): from the
 //! hook entry's ancestry to the head's facts. Claude Code keeps
 //! `<sessions dir>/<pid>.json` for its own process while its hooks run
-//! (pid, `sessionId`, `procStart`, a derived `name`, its messaging socket),
-//! read by Identity's one parser of that file (`cli_dirs::claude_session`);
-//! the head is the process at the topology's head position whose session
-//! file names that pid and the caller's writer key. The head record always
-//! comes from process facts, never from fields of the file; the file's
-//! session (name, socket) is passed on for the head's Identity record.
+//! (pid, `sessionId`, `procStart`, a derived `name`, its messaging socket, its
+//! version), read once by Identity's one reader of that file
+//! (`cli_dirs::read_claude_session_capped`); the head is the process at the
+//! topology's head position whose session file names that pid and the caller's
+//! writer key. The head record always comes from process facts, never from
+//! fields of the file; the file's session (name, socket, version) is passed on
+//! for the head's Identity record and its delivery report.
 //!
 //! The sessions directory is a parameter: the entry passes
 //! `<config dir>/sessions`, the config directory coming from session
@@ -27,15 +28,12 @@
 //! a tool of the head started (it inherits the head's environment) is never
 //! taken for the head.
 use crate::adapters::{payload_head, AdapterFacts};
-use crate::head::{head_position, is_complete, Ancestry, NoHead};
+use crate::head::{head_position, is_complete, own_suffix, Ancestry, NoHead};
 use crate::hook::{HeadFacts, HookCallLimits};
-use crate::record::read_regular_capped;
-use fgos_identity::cli_dirs::claude_session;
+use fgos_identity::cli_dirs::{read_claude_session_capped, NoSessionFile};
 use fgos_identity::proc_tree::os_process_tree;
 use fgos_identity::resolve::HeadRef;
 use fgos_mailbox_core::WriterKey;
-use serde_json::Value;
-use std::io;
 use std::path::Path;
 
 /// The head of the calling Claude Code session.
@@ -51,11 +49,15 @@ pub fn find_head(
         return Err(NoHead::WrongTopology);
     }
     let pid = record.pid.ok_or(NoHead::WrongTopology)?.0;
-    let file = read_session_file(&sessions_dir.join(format!("{pid}.json")), hook)?;
-    let session = claude_session(&file).ok_or(NoHead::Unreadable)?;
-    if session.pid != Some(pid) {
-        return Err(NoHead::OtherProcess);
-    }
+    // Identity's one reader of the file, which also tells a missing file (a
+    // confined head's) from an unreadable one.
+    let session = read_claude_session_capped(sessions_dir, pid, hook.max_read_bytes).map_err(
+        |why| match why {
+            NoSessionFile::Missing => NoHead::NoSessionFile,
+            NoSessionFile::Unreadable => NoHead::Unreadable,
+            NoSessionFile::OtherProcess => NoHead::OtherProcess,
+        },
+    )?;
     if session.session_id.as_deref() != Some(writer.as_str()) {
         return Err(NoHead::OtherSession);
     }
@@ -64,14 +66,9 @@ pub fn find_head(
     if session.proc_start.as_deref() != record.start_time.as_deref() {
         return Err(NoHead::StartTimeMismatch);
     }
-    let own_suffix = (session.name_source.as_deref() == Some("derived"))
-        .then_some(session.name.as_deref())
-        .flatten()
-        .and_then(|name| name.rsplit_once('-'))
-        .map(|(_, suffix)| suffix.to_string());
     Ok(HeadFacts {
         record: record.clone(),
-        own_suffix,
+        own_suffix: own_suffix(session.name.as_deref(), session.name_source.as_deref()),
         cli_session: Some(session),
     })
 }
@@ -97,15 +94,4 @@ pub fn find_confined_head(
         return Err(NoHead::WrongTopology);
     }
     Ok(head)
-}
-
-fn read_session_file(path: &Path, hook: &HookCallLimits) -> Result<Value, NoHead> {
-    let bytes = read_regular_capped(path, hook.max_read_bytes).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => NoHead::NoSessionFile,
-        _ => NoHead::Unreadable,
-    })?;
-    match serde_json::from_slice(&bytes) {
-        Ok(value @ Value::Object(_)) => Ok(value),
-        _ => Err(NoHead::Unreadable),
-    }
 }
