@@ -19,7 +19,11 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 const SEED_TRIES: usize = 3;
-const SEED_LOCK_WAIT_MS: u64 = 30_000;
+/// How long one edit of a shared trust store waits for the machine's `agent-trust-store` lock, and so the one
+/// bound every caller sees; a longer wait means something is stuck, and the caller is better told than held.
+const STORE_LOCK_WAIT_MS: u64 = 30_000;
+/// Registry name of that lock (`packages/holder-lock/contracts/lock-registry.v1.json`).
+const STORE_LOCK_NAME: &str = "agent-trust-store";
 const MAX_PROJECT_FILE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_HOOK_TIMEOUT_SEC: i64 = 600;
 const MATCHERLESS_EVENTS: [&str; 2] = ["user_prompt_submit", "stop"];
@@ -692,6 +696,52 @@ fn invalid_path(label: &str, value: &str, key: &str, prefix: &str) -> TrustStore
     .with(key, value)
 }
 
+/// Run one edit of a shared trust store while holding the machine's `agent-trust-store` lock: the one door every
+/// edit takes, so two fgOS runs editing one store at the same time can never drop each other's entry. A lock that
+/// is not free within [`STORE_LOCK_WAIT_MS`], or cannot be taken at all, is refused `store-busy` naming `what`
+/// and the project path it was for. `body` runs with the lock held; the lock is released when it returns.
+fn with_store_lock<T>(
+    what: &str,
+    project_path: &str,
+    body: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let root = lock_root();
+    let busy = |why: String| {
+        TrustStoreError::new("store-busy", format!("{what} for \"{project_path}\" {why}"))
+            .with("projectPath", project_path)
+    };
+    fs::create_dir_all(&root)
+        .map_err(|err| busy(format!("could not take the trust-store lock: {err}.")))?;
+    let resource = Resource::new(STORE_LOCK_NAME, root.join("agent-trust-store.lock"));
+    let handle = match fgos_holder_lock::acquire(
+        &resource,
+        Mode::Ex,
+        Wait::Ms(STORE_LOCK_WAIT_MS),
+        DEFAULT_KILL_WAIT_MS,
+    ) {
+        Acquire::Acquired(handle) => handle,
+        Acquire::Held { reason, .. } => {
+            return Err(busy(format!(
+                "waited {STORE_LOCK_WAIT_MS}ms for the trust-store lock ({}).",
+                reason.as_str()
+            )))
+        }
+        Acquire::Timeout { .. } => {
+            return Err(busy(format!(
+                "waited {STORE_LOCK_WAIT_MS}ms for the trust-store lock (timeout)."
+            )))
+        }
+        Acquire::Unavailable { detail, .. } => {
+            return Err(busy(format!(
+                "could not take the trust-store lock: {detail}."
+            )))
+        }
+    };
+    let outcome = body();
+    let _ = fgos_holder_lock::release(handle);
+    outcome
+}
+
 /// Record trust for `project_path`, derived from an already-trusted `repo_root`, and read it back before
 /// returning (an entry lost in between is added again, at most `SEED_TRIES` times, then `trust-not-kept`).
 /// Add-only. Takes the machine's `agent-trust-store` lock. Returns whether this call wrote the entry.
@@ -708,44 +758,9 @@ pub fn seed_trust(store_path: &Path, project_path: &str, repo_root: &str) -> Res
     if !is_absolute(repo_root) {
         return Err(invalid_path("repoRoot", repo_root, "repoRoot", prefix));
     }
-    let root = lock_root();
-    let busy = |why: String| {
-        TrustStoreError::new(
-            "store-busy",
-            format!("trust seed for \"{project_path}\" {why}"),
-        )
-        .with("projectPath", project_path)
-    };
-    fs::create_dir_all(&root)
-        .map_err(|err| busy(format!("could not take the trust-store lock: {err}.")))?;
-    let resource = Resource::new("agent-trust-store", root.join("agent-trust-store.lock"));
-    let handle = match fgos_holder_lock::acquire(
-        &resource,
-        Mode::Ex,
-        Wait::Ms(SEED_LOCK_WAIT_MS),
-        DEFAULT_KILL_WAIT_MS,
-    ) {
-        Acquire::Acquired(handle) => handle,
-        Acquire::Held { reason, .. } => {
-            return Err(busy(format!(
-                "waited {SEED_LOCK_WAIT_MS}ms for the trust-store lock ({}).",
-                reason.as_str()
-            )))
-        }
-        Acquire::Timeout { .. } => {
-            return Err(busy(format!(
-                "waited {SEED_LOCK_WAIT_MS}ms for the trust-store lock (timeout)."
-            )))
-        }
-        Acquire::Unavailable { detail, .. } => {
-            return Err(busy(format!(
-                "could not take the trust-store lock: {detail}."
-            )))
-        }
-    };
-    let outcome = seed_trust_locked(store_path, project_path, repo_root);
-    let _ = fgos_holder_lock::release(handle);
-    outcome
+    with_store_lock("trust seed", project_path, || {
+        seed_trust_locked(store_path, project_path, repo_root)
+    })
 }
 
 fn seed_trust_locked(store_path: &Path, project_path: &str, repo_root: &str) -> Result<bool> {
@@ -962,6 +977,17 @@ pub fn seed_codex_trust(
             format!("seedCodexTrust: repoRoot must be absolute, got \"{repo_root}\"."),
         ));
     }
+    with_store_lock("codex trust seed", project_path, || {
+        seed_codex_trust_locked(config_path, project_path, repo_root, root_config_path)
+    })
+}
+
+fn seed_codex_trust_locked(
+    config_path: &Path,
+    project_path: &str,
+    repo_root: &str,
+    root_config_path: Option<&Path>,
+) -> Result<bool> {
     let root_store = root_config_path.unwrap_or(config_path);
     if read_codex_trust(config_path, project_path)? == Some(true) {
         return Ok(false);
@@ -994,6 +1020,12 @@ pub fn seed_codex_trust(
 
 /// Drop one workspace's codex trust entry. Returns whether anything was there.
 pub fn remove_codex_trust(config_path: &Path, project_path: &str) -> Result<bool> {
+    with_store_lock("codex trust removal", project_path, || {
+        remove_codex_trust_locked(config_path, project_path)
+    })
+}
+
+fn remove_codex_trust_locked(config_path: &Path, project_path: &str) -> Result<bool> {
     if read_codex_trust(config_path, project_path)?.is_none() {
         return Ok(false);
     }
@@ -1384,6 +1416,17 @@ pub fn seed_agy_trust(
     if !is_absolute(repo_root) {
         return Err(invalid_path("repoRoot", repo_root, "repoRoot", prefix));
     }
+    with_store_lock("agy trust seed", project_path, || {
+        seed_agy_trust_locked(settings_path, project_path, repo_root, root_settings_path)
+    })
+}
+
+fn seed_agy_trust_locked(
+    settings_path: &Path,
+    project_path: &str,
+    repo_root: &str,
+    root_settings_path: Option<&Path>,
+) -> Result<bool> {
     let mut store = read_agy_store(settings_path)?;
     let trusted = trusted_workspaces(&store);
     let root_store = root_settings_path.unwrap_or(settings_path);
@@ -1416,6 +1459,12 @@ pub fn seed_agy_trust(
 
 /// Drop one workspace's agy trust entry. Returns whether anything was there.
 pub fn remove_agy_trust(settings_path: &Path, project_path: &str) -> Result<bool> {
+    with_store_lock("agy trust removal", project_path, || {
+        remove_agy_trust_locked(settings_path, project_path)
+    })
+}
+
+fn remove_agy_trust_locked(settings_path: &Path, project_path: &str) -> Result<bool> {
     let mut store = read_agy_store(settings_path)?;
     let mut list = match store.get("trustedWorkspaces") {
         Some(Json::Arr(list)) => list.clone(),
