@@ -1,6 +1,6 @@
 # Phase 10: Tier-3 model rows and specs
 
-Parked: shares `components.yaml`, `test/architecture.test.mjs` and the session-host spec with tier-2 phases 7 and 13; lifts: 261203-0800-tier-2-git-terminal-rotation-one-door
+Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until 261203-0800 is `done`; it shares `components.yaml`, `test/architecture.test.mjs` and the session-host spec with tier-2 phases 7 and 13.
 
 Capability: `code:implement`. Wave 3, after phases 1-9 (it removes exceptions the code no longer needs). The lead lifts
 it, with a land that sets the row to `ready`, once `261203-0800` is `done`. Rows: `p-mt5ckaxxjk` (model part),

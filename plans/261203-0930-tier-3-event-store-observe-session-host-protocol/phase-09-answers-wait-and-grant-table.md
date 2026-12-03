@@ -1,6 +1,6 @@
 # Phase 9: Owner answers wait; the grant table is a pure table
 
-Parked: shares `head-start.mjs`, `head-request.mjs`, `test/session-host/` and `head-request.v1.json` with tier-2 phase 7; lifts: 261203-0800-tier-2-git-terminal-rotation-one-door
+Lifted 2026-12-03 by lead:SUPERVISOR: tier-2 phase 7 (the only overlap: `head-start.mjs`, `head-request.mjs`, `test/session-host/`, `head-request.v1.json`) landed at ae4a82feb2.
 
 Capability: `code:implement`. Wave 2, after phase 5 (`wiring/questions.rs`). The lead lifts it, with a land that sets
 the row to `ready`, once tier-2 phase 7 has landed. Rows: `p-nhbmjkc4nu`, `p-lbjm77jek7` (the `head-grants.mjs`
