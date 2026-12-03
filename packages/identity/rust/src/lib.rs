@@ -49,7 +49,7 @@ pub use mint::{claim_counter, claim_sequence, release_sequence, Claim, MAX_CLAIM
 pub use mint::{random, Kind, RandomKind, SequenceKind, KIND_NAMES, RANDOM_CHARS};
 #[cfg(feature = "directory")]
 pub use pins::{Pin, PinState, Recorded};
-pub use proc_tree::{os_process_tree, ProcStat, ProcessTree};
+pub use proc_tree::{confined_by_os, os_process_tree, ProcStat, ProcessTree};
 #[cfg(feature = "directory")]
 pub use project::{project_info, project_init, ProjectInfo, ProjectMinted};
 #[cfg(feature = "provider")]

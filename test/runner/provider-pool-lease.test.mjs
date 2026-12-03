@@ -20,6 +20,7 @@ import {
 } from '../../src/runner/dispatch/provider-capacity.mjs';
 import { deriveLegacyInventory, legacyStateKey, readLlmAccounts } from '../../src/runner/dispatch/llm-accounts.mjs';
 import { loadRunnerConfigForDir } from '../../src/native/execution-door.mjs';
+import { readMachineAccounts } from '../../src/config/facade.mjs';
 import { seedFileLocalBwrapRegistry } from './confinement-registry-fixture.helper.mjs';
 import { writeAccountsFile as writeAccountsFileIn, writeProjectConfig } from '../helpers/config-fixture.mjs';
 
@@ -122,7 +123,7 @@ test('a store no invocation declares files for leaves that CLI out of the accoun
   assert.deepEqual(unusable.map((u) => `${u.pool}/${u.account}/${u.cli}`), ['openrouter/or-a/agy']);
 
   const runtimeDir = mkRuntimeDir();
-  const refused = acquireNamedAccountLease({ runnerConfig: runner, provider: 'openrouter', accountId: 'or-a', runId: 'run1', runtimeDir, cli: 'agy' });
+  const refused = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: runner, provider: 'openrouter', accountId: 'or-a', runId: 'run1', runtimeDir, cli: 'agy' });
   assert.equal(refused.status, 'refused');
   assert.equal(refused.reason, LEASE_CONFLICT_REASON);
   assert.match(refused.detail, /holds no "agy" login store/);
@@ -134,7 +135,7 @@ test('a store no invocation declares files for leaves that CLI out of the accoun
 test('a lease receipt is audited against the provider record: the lease it granted agrees, any other account, time or assignment differs', () => {
   const runner = config({ openrouter: { ...openrouter } });
   const runtimeDir = mkRuntimeDir();
-  const selected = acquireNamedAccountLease({ runnerConfig: runner, provider: 'openrouter', accountId: 'or-b', assignmentId: 'unit-run-1/producer/1', runId: 'run1', runtimeDir, cli: 'pi' });
+  const selected = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: runner, provider: 'openrouter', accountId: 'or-b', assignmentId: 'unit-run-1/producer/1', runId: 'run1', runtimeDir, cli: 'pi' });
   const audit = (receipt, assignmentId = 'unit-run-1/producer/1') => auditLeaseReceipt(receipt, { assignmentId, runtimeDir });
 
   assert.equal(audit(selected.leaseReceipt), null);
@@ -146,7 +147,7 @@ test('a lease receipt is audited against the provider record: the lease it grant
 test('an assignment the provider record holds a lease for fails the audit when its receipt is missing or unreadable; one with no lease and no receipt passes', () => {
   const runner = config({ openrouter: { ...openrouter } });
   const runtimeDir = mkRuntimeDir();
-  acquireNamedAccountLease({ runnerConfig: runner, provider: 'openrouter', accountId: 'or-b', assignmentId: 'unit-run-1/producer/1', runId: 'run1', runtimeDir, cli: 'pi' });
+  acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: runner, provider: 'openrouter', accountId: 'or-b', assignmentId: 'unit-run-1/producer/1', runId: 'run1', runtimeDir, cli: 'pi' });
 
   assert.match(auditLeaseReceipt(null, { assignmentId: 'unit-run-1/producer/1', runtimeDir }), /names a lease for this assignment \(openrouter\), the attempt has no readable receipt/);
   assert.equal(auditLeaseReceipt(null, { assignmentId: 'unit-run-1/reviewer/1', runtimeDir }), null);
@@ -155,9 +156,9 @@ test('an assignment the provider record holds a lease for fails the audit when i
 test('a disabled account is refused by the lease and shown by inspect', () => {
   const runner = config({ openrouter: { ...openrouter, 'or-a': { ...openrouter['or-a'], disabled: true } } });
   const runtimeDir = mkRuntimeDir();
-  const refused = acquireNamedAccountLease({ runnerConfig: runner, provider: 'openrouter', accountId: 'or-a', runId: 'run0', runtimeDir, cli: 'pi' });
+  const refused = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: runner, provider: 'openrouter', accountId: 'or-a', runId: 'run0', runtimeDir, cli: 'pi' });
   assert.equal(refused.reason, LEASE_CONFLICT_REASON);
-  const selected = acquireNamedAccountLease({ runnerConfig: runner, provider: 'openrouter', accountId: 'or-b', runId: 'run1', runtimeDir, cli: 'pi' });
+  const selected = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: runner, provider: 'openrouter', accountId: 'or-b', runId: 'run1', runtimeDir, cli: 'pi' });
   assert.equal(selected.accountId, 'or-b');
   assert.equal(inspectProviderCapacity({ runnerConfig: runner, runtimeDir }).providers.openrouter.accounts['or-a'].disabled, true);
 });
@@ -170,11 +171,11 @@ test('pools keep separate leases and quarantine: quarantining one pool leaves an
   const runtimeDir = mkRuntimeDir();
   quarantineProviderAccount({ provider: 'openrouter', accountId: 'main', reasonCode: 'auth-token', quarantineKind: 'manual-clear', runtimeDir });
 
-  const blocked = acquireNamedAccountLease({ runnerConfig: runner, provider: 'openrouter', accountId: 'main', runId: 'run1', runtimeDir });
+  const blocked = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: runner, provider: 'openrouter', accountId: 'main', runId: 'run1', runtimeDir });
   assert.equal(blocked.status, 'refused');
   assert.equal(blocked.reason, LEASE_CONFLICT_REASON);
 
-  const free = acquireNamedAccountLease({ runnerConfig: runner, provider: 'deepseek', accountId: 'main', runId: 'run2', runtimeDir });
+  const free = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: runner, provider: 'deepseek', accountId: 'main', runId: 'run2', runtimeDir });
   assert.equal(free.status, 'selected');
   assert.equal(free.accountId, 'main');
 
@@ -188,17 +189,17 @@ test('pools keep separate leases and quarantine: quarantining one pool leaves an
 test('the pool openai keeps its legacy state key, so a lease taken before the config gained an account is the same account', () => {
   const runtimeDir = mkRuntimeDir();
   const oldConfig = config({ openai: { tetnu: { credentialStore: { codex: '/srv/codex/tetnu' } } } });
-  const first = acquireNamedAccountLease({ runnerConfig: oldConfig, provider: 'openai-codex', accountId: 'tetnu', assignmentId: 'asgn', runId: 'run1', runtimeDir });
+  const first = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: oldConfig, provider: 'openai-codex', accountId: 'tetnu', assignmentId: 'asgn', runId: 'run1', runtimeDir });
   assert.equal(first.accountId, 'tetnu');
   quarantineProviderAccount({ provider: 'openai-codex', accountId: 'tetnu', reasonCode: 'quota-limit', until: '2999-01-01T00:00:00.000Z', runtimeDir });
 
   const newConfig = config({ openai: { tetnu: { credentialStore: { codex: '/srv/codex/tetnu' } }, spare: { credentialStore: { codex: '/srv/codex/spare' } } } });
   assert.equal(
-    acquireNamedAccountLease({ runnerConfig: newConfig, provider: 'openai-codex', accountId: 'tetnu', assignmentId: 'other', runId: 'run2', runtimeDir }).reason,
+    acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: newConfig, provider: 'openai-codex', accountId: 'tetnu', assignmentId: 'other', runId: 'run2', runtimeDir }).reason,
     LEASE_CONFLICT_REASON,
     'the quarantine written before the config gained spare still applies to tetnu',
   );
-  const second = acquireNamedAccountLease({ runnerConfig: newConfig, provider: 'openai-codex', accountId: 'spare', assignmentId: 'other', runId: 'run3', runtimeDir });
+  const second = acquireNamedAccountLease({ sessionClass: 'unconfined', runnerConfig: newConfig, provider: 'openai-codex', accountId: 'spare', assignmentId: 'other', runId: 'run3', runtimeDir });
   assert.equal(second.accountId, 'spare');
   const state = JSON.parse(fs.readFileSync(providerCapacityStatePaths(runtimeDir).statePath, 'utf8'));
   assert.deepEqual(Object.keys(state.providers), ['openai-codex']);
@@ -211,7 +212,13 @@ test('a digits-only account id is refused, naming the reason', () => {
   assert.deepEqual(Object.keys(pools.openrouter.accounts), ['ok']);
 });
 
-test('the declared account order survives the merge of the global config into a loaded project config', () => {
+test('the declared account order survives the merge of the global config into a loaded project config', (t) => {
+  // loadRunnerConfigForDir takes no class, so a process under the fgOS gate (always confined) cannot reach the accounts layer here.
+  if (readMachineAccounts({ globalDir: os.tmpdir() }).state === 'unavailable-confined') {
+    t.skip('running under the fgOS gate');
+    process.stderr.write('skip: the declared account order survives the merge of the global config into a loaded project config: running under the fgOS gate\n');
+    return;
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-pool-order-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-pool-order-home-'));
   fs.mkdirSync(path.join(dir, '.fgos'), { recursive: true });

@@ -63,16 +63,10 @@ function runnerConfig() {
 }
 
 test('a confined session is refused the lease by name instead of reading as an unmanaged provider', () => {
-  const previous = process.env.FGOS_CONFINED;
-  process.env.FGOS_CONFINED = '1';
-  try {
-    assert.throws(
-      () => acquireNamedAccountLease({ accountId: 'a', runnerConfig: {}, provider: 'openai-codex', runId: 'run_confined_01', runtimeDir: mkTempDir() }),
-      (err) => err.code === 'config-accounts-unavailable-confined',
-    );
-  } finally {
-    if (previous === undefined) delete process.env.FGOS_CONFINED; else process.env.FGOS_CONFINED = previous;
-  }
+  assert.throws(
+    () => acquireNamedAccountLease({ accountId: 'a', runnerConfig: {}, provider: 'openai-codex', runId: 'run_confined_01', runtimeDir: mkTempDir(), sessionClass: 'confined' }),
+    (err) => err.code === 'config-accounts-unavailable-confined',
+  );
 });
 
 test('lease acquire/release uses runId and does not reclaim by elapsed time alone', () => {

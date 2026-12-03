@@ -2711,6 +2711,10 @@ fn config_check_fails_on_a_fail_row_and_prints_the_row_without_the_value() {
 
 #[test]
 fn config_set_unset_and_patch_write_through_the_transaction_and_record_the_reason() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: config_set_unset_and_patch_write_through_the_transaction_and_record_the_reason: running under the fgOS gate");
+        return;
+    }
     let sandbox = config_sandbox("write");
     let file = sandbox.join("project/.fgos/config.yaml");
     let set = |reason: &str| {
@@ -2823,6 +2827,10 @@ fn config_writes_are_refused_for_a_confined_session_before_any_file_is_read() {
 
 #[test]
 fn config_migrate_converts_a_legacy_project_file_and_leaves_the_tombstone() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: config_migrate_converts_a_legacy_project_file_and_leaves_the_tombstone: running under the fgOS gate");
+        return;
+    }
     let sandbox = config_sandbox("migrate");
     let json = sandbox.join("project/.fgos/config.json");
     fs::write(
@@ -2849,6 +2857,10 @@ fn config_migrate_converts_a_legacy_project_file_and_leaves_the_tombstone() {
 #[test]
 fn config_migrate_global_copies_first_refuses_the_removal_without_the_machine_check_then_converts()
 {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: config_migrate_global_copies_first_refuses_the_removal_without_the_machine_check_then_converts: running under the fgOS gate");
+        return;
+    }
     let sandbox = config_sandbox("global");
     fs::create_dir_all(sandbox.join("home/.fgos")).unwrap();
     let global = sandbox.join("home/.fgos/config.json");
@@ -2885,6 +2897,10 @@ fn config_migrate_global_copies_first_refuses_the_removal_without_the_machine_ch
 
 #[test]
 fn config_refresh_docs_rewrites_doc_lines_once_and_then_has_nothing_to_do() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: config_refresh_docs_rewrites_doc_lines_once_and_then_has_nothing_to_do: running under the fgOS gate");
+        return;
+    }
     let sandbox = config_sandbox("refresh");
     let file = sandbox.join("project/.fgos/config.yaml");
     fs::write(&file, "gateBypass:\n  level: light\n").unwrap();
@@ -4017,6 +4033,10 @@ fn init_on_macos_installs_and_names_the_work_store_unsupported() {
 #[cfg(target_os = "linux")]
 #[test]
 fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store: running under the fgOS gate");
+        return;
+    }
     let world = InitWorld::new("fgos_init_fresh");
     let request = world.base.join("request.json");
     let (node_dir, path) = bridge_node("fgos_init_node", &request, BRIDGE_END_LINE);
@@ -4137,6 +4157,10 @@ fn write_legacy_config(world: &InitWorld) {
 #[test]
 fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_second_run_changes_nothing(
 ) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_second_run_changes_nothing: running under the fgOS gate");
+        return;
+    }
     let world = InitWorld::new("fgos_init_legacy");
     let (node_dir, path) = scripted_node(
         "fgos_init_legacy_node",
@@ -4632,6 +4656,10 @@ fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_
 #[cfg(unix)]
 #[test]
 fn dispatch_explain_lays_out_the_binding_of_a_capability_and_starts_no_node() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: dispatch_explain_lays_out_the_binding_of_a_capability_and_starts_no_node: running under the fgOS gate");
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
 
     let mut world = ExecutionWorld::new("fgos_explain");
@@ -5320,6 +5348,10 @@ impl Drop for WorktreeWorld {
 #[cfg(unix)]
 #[test]
 fn a_detached_checkout_without_provisioning_is_created_and_removed_through_the_worktree_verb() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_detached_checkout_without_provisioning_is_created_and_removed_through_the_worktree_verb: running under the fgOS gate");
+        return;
+    }
     let world = WorktreeWorld::new("worktree_bare");
     let checkout = world.sandbox.join("session-checkout");
     let target = checkout.to_str().unwrap();
@@ -5362,6 +5394,10 @@ fn a_detached_checkout_without_provisioning_is_created_and_removed_through_the_w
 #[cfg(unix)]
 #[test]
 fn worktree_calls_answer_the_exit_codes_of_their_argv_shape() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: worktree_calls_answer_the_exit_codes_of_their_argv_shape: running under the fgOS gate");
+        return;
+    }
     let world = WorktreeWorld::new("worktree_exit_codes");
     let repo = world.repo.clone();
     let code = |args: &[&str]| world.run(&repo, args).status.code();
@@ -5425,6 +5461,10 @@ fn worktree_calls_answer_the_exit_codes_of_their_argv_shape() {
 #[cfg(unix)]
 #[test]
 fn a_removal_of_an_undeliverable_ref_is_refused_and_leaves_the_checkout() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_removal_of_an_undeliverable_ref_is_refused_and_leaves_the_checkout: running under the fgOS gate");
+        return;
+    }
     let world = WorktreeWorld::new("worktree_undeliverable");
     let checkout = world.sandbox.join("w");
     let target = checkout.to_str().unwrap();

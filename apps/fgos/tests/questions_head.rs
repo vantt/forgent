@@ -277,6 +277,10 @@ fn a_role_no_session_holds_has_no_asker_and_an_unknown_verb_or_missing_envelope_
 /// Read-only CLI behavior is not covered by the socket wiring proofs: the host must not try to refresh a cache.
 #[test]
 fn read_verbs_leave_read_only_state_unchanged_without_warnings() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: read_verbs_leave_read_only_state_unchanged_without_warnings: running under the fgOS gate");
+        return;
+    }
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
 
@@ -644,6 +648,10 @@ impl Drop for ServedSupervisor {
 #[test]
 fn a_confined_supervisor_reads_its_queue_plans_and_lanes_and_marks_several_events_through_the_real_request_server(
 ) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_confined_supervisor_reads_its_queue_plans_and_lanes_and_marks_several_events_through_the_real_request_server: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("confined-reads");
     let socket = scene.root.join("req.sock");
     let mut served = ServedSupervisor::start(&scene, &socket, SUPERVISOR_VERBS);

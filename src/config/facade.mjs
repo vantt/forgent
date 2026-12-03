@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { fromDoorJson, nativeDoor } from '../native/door.mjs';
 
-/** The variable a confined launch sets to `1` in every worker; the crate's `CONFINED_MARKER` and the launch driver name the same one. */
+/** The variable a confined launch sets to `1` in every worker; the crate's `CONFINED_MARKER` and the launch driver name the same one. The OS fact only raises the class (the fgOS gate as pid 1 is confined); otherwise this marker decides. */
 export const CONFINED_MARKER_ENV = 'FGOS_CONFINED';
 
 /** Ids the door itself reports: a request that breaks the entry's contract, an operating-system error, a main checkout that could not be established, a caught panic. None says anything about a config file. */
@@ -29,7 +29,14 @@ export const isConfigRefusal = (err) => err instanceof ConfigDoorError && !DOOR_
 const PLATFORM_UNSUPPORTED = 'config-platform-unsupported';
 let platformWarned = false;
 
-const sessionClass = () => (process.env[CONFINED_MARKER_ENV] === '1' ? 'confined' : 'unconfined');
+/**
+ * The session class: one door call, the crate's decision. On Linux the operating system's fact decides (the machine's own
+ * PID namespace is unconfined; a namespace whose pid 1 is the fgOS gate is confined, and a worker cannot unset that);
+ * the marker is the named fallback where no such fact exists (another platform, a container's namespace, an unreadable read).
+ */
+function sessionClass() {
+  return door('sessionClass', {});
+}
 
 /** The variables the home directory comes from; the crate decides which one counts on this platform. */
 const HOME_KEYS = ['HOME', 'USERPROFILE'];

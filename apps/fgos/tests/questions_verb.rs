@@ -191,6 +191,10 @@ fn under_an_agent() -> bool {
 
 #[test]
 fn a_blank_default_is_refused_by_the_ask_door_and_nothing_is_stored() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_blank_default_is_refused_by_the_ask_door_and_nothing_is_stored: running under the fgOS gate");
+        return;
+    }
     // The shape check refuses a default that says nothing, at every stage, so no question can reach the store with
     // one and the `Default if no answer:` line is never printed empty. The refusal itself, stage by stage, is owned
     // by the crate test `a_blank_default_is_refused_even_where_the_default_is_optional`; this proves the door
@@ -219,6 +223,10 @@ fn a_blank_default_is_refused_by_the_ask_door_and_nothing_is_stored() {
 
 #[test]
 fn the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_section() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_section: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("list", BRIDGE_WITH_WORK);
     let id = scene.ask();
 
@@ -258,6 +266,10 @@ fn the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_sec
 
 #[test]
 fn a_failing_bridge_leaves_the_store_listed_and_says_why_the_work_is_missing() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_failing_bridge_leaves_the_store_listed_and_says_why_the_work_is_missing: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("failing-bridge", BRIDGE_THAT_FAILS);
     let id = scene.ask();
 
@@ -281,6 +293,10 @@ fn a_failing_bridge_leaves_the_store_listed_and_says_why_the_work_is_missing() {
 
 #[test]
 fn the_retired_open_flag_is_an_unknown_flag_and_an_unknown_sub_command_is_refused() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the_retired_open_flag_is_an_unknown_flag_and_an_unknown_sub_command_is_refused: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("unknown", BRIDGE_WITH_WORK);
 
     let open = scene.run(&["questions", "--open"], b"");

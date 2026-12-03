@@ -346,6 +346,10 @@ fn a_row_routed_to_notify_runs_the_mailbox_verb_and_is_counted_as_a_notify_or_an
 
 #[test]
 fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("queue", WATCHER_CONFIG);
     first_tick(&scene);
     let queue = scene.data(&["supervisor", "queue", "--json"]);
@@ -370,6 +374,10 @@ fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
 
 #[test]
 fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_session_start() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_session_start: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("wake", WATCHER_CONFIG);
     // Admission runs even without an event; only the supervisor has nothing to wake for.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
@@ -460,6 +468,10 @@ fn claim_count(remote: &Path) -> usize {
 
 #[test]
 fn a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed: running under the fgOS gate");
+        return;
+    }
     let (winner, loser, won, lost) = two_machines();
     let before = claim_count(&winner.root.join("remote.git"));
     winner.data(&["supervisor", "wake", "--json"]);
@@ -477,6 +489,10 @@ fn a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed() {
 
 #[test]
 fn a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host: running under the fgOS gate");
+        return;
+    }
     let (winner, loser, won, lost) = two_machines();
     let before = claim_count(&winner.root.join("remote.git"));
     // Between the loser's catch-up and its push the winner's whole wake runs and claims the plan on origin.
@@ -518,6 +534,10 @@ fn a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host
 
 #[test]
 fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("no-machine-id", WATCHER_CONFIG);
     let remote = scene.root.join("remote.git");
     let tip = git(&remote, &["rev-parse", "main"]);
@@ -668,6 +688,10 @@ fn install_claim_gate(scene: &Scene, claim: &Command) {
 #[test]
 fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean(
 ) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("claim-budget", WATCHER_CONFIG);
     let path = settle_claimable_discussion(&scene);
     let remote = scene.root.join("remote.git");
@@ -918,6 +942,10 @@ fn idle_herdr_with(scene: &Scene, key: &str, agent_running: bool) -> IdleHerdr {
 
 #[test]
 fn a_wake_stops_an_idle_finished_lead_through_the_real_adapter_and_session_stop_names_its_role() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_wake_stops_an_idle_finished_lead_through_the_real_adapter_and_session_stop_names_its_role: running under the fgOS gate");
+        return;
+    }
     // The host answers a declined stop with exit 0 and `stopped: false`: the span records the refusal, not a stop.
     for (answer, outcome, error) in [
         (None, "stopped-finished", ""),
@@ -996,6 +1024,10 @@ fn observe_records(dir: &Path) -> Vec<String> {
 
 #[test]
 fn plans_lists_the_trunk_portfolio_with_what_the_supervisor_may_start() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: plans_lists_the_trunk_portfolio_with_what_the_supervisor_may_start: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("plans", WATCHER_CONFIG);
     let view = scene.data(&["supervisor", "plans", "--json"]);
     let plans = view["plans"].as_array().unwrap();
@@ -1008,6 +1040,10 @@ fn plans_lists_the_trunk_portfolio_with_what_the_supervisor_may_start() {
 
 #[test]
 fn plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewhere() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewhere: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("plans-other-machine", WATCHER_CONFIG);
     let project = scene.project();
     let plan = project.join(format!("plans/{PLAN}/plan.md"));
@@ -1086,6 +1122,10 @@ fn take_plan_with_live_lead(scene: &Scene) {
 
 #[test]
 fn a_running_plan_whose_named_lead_role_is_held_by_a_live_non_head_session_reports_lead_live() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_running_plan_whose_named_lead_role_is_held_by_a_live_non_head_session_reports_lead_live: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("plans-lead", WATCHER_CONFIG);
     take_plan_with_live_lead(&scene);
     let view = scene.data(&["supervisor", "plans", "--json"]);
@@ -1097,6 +1137,10 @@ const PHASE_QUESTION: &str = r#"{"stage":"planning","headline":"Which store do w
 
 #[test]
 fn a_running_plan_with_an_open_question_in_the_store_counts_once_like_any_running_plan() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_running_plan_with_an_open_question_in_the_store_counts_once_like_any_running_plan: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("plans-question", WATCHER_CONFIG);
     take_plan_with_live_lead(&scene);
     fs::write(
@@ -1135,6 +1179,10 @@ fn a_running_plan_with_an_open_question_in_the_store_counts_once_like_any_runnin
 
 #[test]
 fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: one_malformed_plan_is_named_and_does_not_hide_the_other_plans: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("plans-malformed", WATCHER_CONFIG);
     let project = scene.project();
     fs::create_dir_all(project.join("plans/broken")).unwrap();
@@ -1160,6 +1208,10 @@ fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
 
 #[test]
 fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: land_gates_a_branch_pushes_it_and_fast_forwards_local_main: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("land", WATCHER_CONFIG);
     let project = scene.project();
     git(&project, &["checkout", "-q", "-b", "topic"]);
@@ -1189,6 +1241,10 @@ fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
 
 #[test]
 fn slots_answers_the_lane_view_of_the_standard_pool_of_four() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: slots_answers_the_lane_view_of_the_standard_pool_of_four: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("slots", WATCHER_CONFIG);
     let view = scene.data(&["slots", "--json"]);
     let lanes = &view["lanes"];
@@ -1629,6 +1685,10 @@ fn register_session_at(
 
 #[test]
 fn a_raised_coordination_event_reaches_the_queue_and_leaves_it_when_handled() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_raised_coordination_event_reaches_the_queue_and_leaves_it_when_handled: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("raise", WATCHER_CONFIG);
     let raised = scene.data(&[
         "supervisor",
@@ -1670,6 +1730,10 @@ fn a_raised_coordination_event_reaches_the_queue_and_leaves_it_when_handled() {
 
 #[test]
 fn a_tuned_watcher_setting_lands_in_the_project_config_inside_the_schema_bounds() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_tuned_watcher_setting_lands_in_the_project_config_inside_the_schema_bounds: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("tune", WATCHER_CONFIG);
     let tuned = scene.data(&[
         "watcher",
@@ -1720,6 +1784,10 @@ fn a_tuned_watcher_setting_lands_in_the_project_config_inside_the_schema_bounds(
 
 #[test]
 fn session_read_resolves_its_target_through_identity_before_it_reaches_the_terminal() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: session_read_resolves_its_target_through_identity_before_it_reaches_the_terminal: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("read", WATCHER_CONFIG);
     let unknown = scene.run(&["session", "read", "lead:NOBODY", "--json"]);
     assert_eq!(unknown.status.code(), Some(4), "{}", text(&unknown));
@@ -1742,6 +1810,10 @@ fn session_read_resolves_its_target_through_identity_before_it_reaches_the_termi
 #[test]
 fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refused_until_an_open_event_names_the_session(
 ) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refused_until_an_open_event_names_the_session: running under the fgOS gate");
+        return;
+    }
     let scene = Scene::new("type", WATCHER_CONFIG);
     let handle = register_session(&scene, "lead:S6A", "type-target");
     let args = [

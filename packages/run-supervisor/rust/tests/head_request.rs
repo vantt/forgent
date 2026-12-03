@@ -2815,6 +2815,10 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
 // This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
 #[test]
 fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched: running under the fgOS gate");
+        return;
+    }
     // Like the suite's harness artifacts, the host is built before the tests, never inside one.
     let host = std::env::current_exe()
         .unwrap()

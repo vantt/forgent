@@ -46,7 +46,7 @@ test('a __proto__ key is refused by the profile and no prototype changes', () =>
   assert.equal(Object.prototype.polluted, undefined);
 });
 
-test('the global directory and the session class are read per call, never frozen at import', () => {
+test('the global directory is read per call from the environment, and the class a caller passes decides whether the accounts layer is shown', () => {
   const [one, two] = [fixture(), fixture()];
   lay(path.join(one.global, 'config.yaml'), '# @fgos:v1\ngateway:\n  port: 5001\n');
   lay(path.join(two.global, 'config.yaml'), '# @fgos:v1\ngateway:\n  port: 5002\n');
@@ -56,10 +56,8 @@ test('the global directory and the session class are read per call, never frozen
     assert.deepEqual([port(one), port(two), port(one)], [5001, 5002, 5001]);
   } finally { process.env.HOME = home; }
   lay(path.join(one.global, 'private/accounts.yaml'), 'runner:\n  llmAccounts:\n    main:\n      acc1: {login: ~/.one}\n');
-  assert.equal(readMachineConfig({ globalDir: one.global, sections: [] }).accounts, 'present');
-  process.env[CONFINED_MARKER_ENV] = '1';
-  try { assert.equal(readMachineConfig({ globalDir: one.global, sections: [] }).accounts, 'unavailable-confined'); } finally { delete process.env[CONFINED_MARKER_ENV]; }
-  assert.equal(readMachineConfig({ globalDir: one.global, class: 'confined', sections: [] }).accounts, 'unavailable-confined', 'an argument overrides the marker');
+  assert.equal(readMachineConfig({ globalDir: one.global, class: 'unconfined', sections: [] }).accounts, 'present');
+  assert.equal(readMachineConfig({ globalDir: one.global, class: 'confined', sections: [] }).accounts, 'unavailable-confined', 'a confined class hides the accounts');
 });
 
 test('the global directory is .fgos under the home of the environment now, and an unset or blank home is refused by id', () => {
