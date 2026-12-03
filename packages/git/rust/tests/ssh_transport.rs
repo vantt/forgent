@@ -1,10 +1,9 @@
 //! Remote transfers over ssh, scp form and `ssh://` form, through a fake `ssh` that serves a local
 //! bare repository.
 //!
-//! This is its own test binary because the fake `ssh` must be first on `PATH` before the process's
-//! first driver call: the selected git executable and the floor verdict are process-wide and
-//! computed from `PATH`, and no other test binary changes `PATH`. The cases share the fake's call
-//! log, so they run one at a time.
+//! This is its own test binary because the fake `ssh` is found through the driver's environment and
+//! the cases share the fake's call log, so they run one at a time. Each driver takes its Git program
+//! and floor verdict per driver, not from the process.
 #![cfg(target_os = "linux")]
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
@@ -106,10 +105,18 @@ esac
         let ssh = dir.join("ssh");
         fs::write(&ssh, script).unwrap();
         fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
-        let old = std::env::var_os("PATH").unwrap_or_default();
-        let mut paths = vec![dir.clone()];
-        paths.extend(std::env::split_paths(&old));
-        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+        // The driver's Git finds `ssh` through its own PATH, so the Git the driver runs is a wrapper
+        // that puts the fake ahead of it for that child only; no process environment changes.
+        let git = dir.join("git");
+        fs::write(
+            &git,
+            format!(
+                "#!/bin/sh\nPATH='{}':\"$PATH\" exec '{real_git}' \"$@\"\n",
+                dir.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
         // SAFETY: registers a plain function that only removes the directory created above.
         assert_eq!(unsafe { atexit(remove_fake) }, 0);
         log
@@ -172,7 +179,10 @@ impl Fixture {
             r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
         )
         .unwrap();
-        let driver = GitDriver::new(&root).unwrap();
+        let driver = GitDriver::new(&root)
+            .unwrap()
+            .with_git_program(&fake_ssh().with_file_name("git"))
+            .unwrap();
         let repo = match driver.resolve_repo(&path, &path).unwrap() {
             ResolveRepo::Repository(r) => r,
             _ => panic!("repo is not a repository"),

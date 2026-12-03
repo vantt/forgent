@@ -13,8 +13,8 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 static LOGGING_GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// Puts a `git` that records `<cwd> <argv>` ahead of the real one on PATH, once, before any
-/// driver exists: the driver picks its git from PATH the first time one is created.
+/// Writes a `git` that records `<cwd> <argv>` and runs the real one, once; each fixture driver is given it
+/// through `with_git_program`.
 fn logging_git_log() -> &'static Path {
     LOGGING_GIT.get_or_init(|| {
         let dir = std::env::temp_dir().join(format!("fgos-sequence-git-{}", std::process::id()));
@@ -37,11 +37,6 @@ fn logging_git_log() -> &'static Path {
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut paths = vec![dir.clone()];
-        paths.extend(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        ));
-        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
         log
     })
 }
@@ -78,7 +73,10 @@ impl Fixture {
         fs::create_dir(&root).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
         git(&root, &["init", "-q", "--bare", "origin.git"]);
-        let driver = GitDriver::new(&root).unwrap();
+        let driver = GitDriver::new(&root)
+            .unwrap()
+            .with_git_program(&logging_git_log().with_file_name("git"))
+            .unwrap();
         Self { root, driver }
     }
 

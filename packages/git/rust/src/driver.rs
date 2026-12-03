@@ -19,9 +19,10 @@ const STDERR_LIMIT: usize = 64 * 1024;
 /// get the holder-lock ceiling for them (holder-lock spec, run_borrowed: 64 MiB), never a cut.
 const BORROWED_STDERR_LIMIT: usize = 64 * 1024 * 1024;
 static SERIAL: AtomicU64 = AtomicU64::new(0);
-static GIT: OnceLock<Option<PathBuf>> = OnceLock::new();
-// One selected executable and one floor result, including failures, per process.
-static FLOOR: OnceLock<Result<GitFloorVerdict>> = OnceLock::new();
+// One floor result, including failures, per Git program per process: a driver with another program is probed
+// on its own.
+static FLOORS: Mutex<BTreeMap<PathBuf, &'static OnceLock<Result<GitFloorVerdict>>>> =
+    Mutex::new(BTreeMap::new());
 /// The recorded floor verdict, in the driver's trusted state root.
 const FLOOR_RECORD: &str = "git-floor-verdict.json";
 
@@ -212,6 +213,33 @@ fn child_failure(cause: &'static str, path: &'static str) -> OperationError {
         ..failure(cause)
     }
 }
+/// Where one invocation's time went. A `git-timeout` carries it so the step that ran out of time reads from one
+/// failure: `prepare` (hook and policy checks before any spawn), `spawn` (containment create and child start) and
+/// `run` (the child, from start until it exited or was stopped). A borrowed run has no separate spawn step: the
+/// holder spawns inside its own run, so its whole call is `run`.
+#[derive(Clone, Copy, Default)]
+struct StepTimes {
+    prepare: Duration,
+    spawn: Duration,
+    run: Duration,
+}
+impl StepTimes {
+    fn stamp(self, mut e: OperationError, step: &'static str) -> OperationError {
+        let steps = serde_json::json!({
+            "step": step,
+            "prepare_ms": self.prepare.as_millis() as u64,
+            "spawn_ms": self.spawn.as_millis() as u64,
+            "run_ms": self.run.as_millis() as u64,
+        });
+        let mut detail = match e.detail.take().map(|d| *d) {
+            Some(serde_json::Value::Object(map)) => map,
+            _ => serde_json::Map::new(),
+        };
+        detail.insert("steps".into(), steps);
+        e.detail = Some(Box::new(serde_json::Value::Object(detail)));
+        e
+    }
+}
 fn borrow_failure(e: fgos_holder_lock::BorrowError) -> OperationError {
     use fgos_holder_lock::BorrowError::{Deadline, OutputLimit};
     match e {
@@ -274,7 +302,9 @@ impl Scrubbed {
 pub struct GitDriver {
     state_root: PathBuf,
     hooks: PathBuf,
-    git: PathBuf,
+    /// This driver's Git program; `None` when the build-time `PATH` lookup found none, which refuses
+    /// `git-unavailable` at first use unless `with_git_program` names one.
+    git: Option<PathBuf>,
     containment: Box<dyn ContainmentDriver>,
     /// The executable that serves the holder-lock helper roles (the Windows borrow job keeper). `None` means this
     /// process's own executable, resolved when a borrowed child is spawned; a caller whose own executable serves no
@@ -331,16 +361,13 @@ impl GitDriver {
             secure_driver_directory(&hooks, 0o500, false)?;
         }
         check_hooks(&hooks)?;
-        let git = GIT
-            .get_or_init(|| {
-                let path = std::env::var_os("PATH")
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                fgos_process::spawn::resolve_program_in("git", &path, ".EXE", cfg!(windows), true)
-                    .and_then(|p| fs::canonicalize(p).ok())
-            })
-            .clone()
-            .ok_or_else(|| failure("git-unavailable"))?;
+        let git = {
+            let path = std::env::var_os("PATH")
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            fgos_process::spawn::resolve_program_in("git", &path, ".EXE", cfg!(windows), true)
+                .and_then(|p| fs::canonicalize(p).ok())
+        };
         Ok(Self {
             state_root,
             hooks,
@@ -356,6 +383,15 @@ impl GitDriver {
         self.helper = Some(helper);
         self
     }
+    /// This driver runs `git` instead of the `PATH` lookup made when it was built. The program is
+    /// canonicalized like the default one; a path that does not resolve is `git-unavailable`.
+    pub fn with_git_program(mut self, git: &Path) -> Result<Self> {
+        self.git = Some(fs::canonicalize(git).map_err(|_| failure("git-unavailable"))?);
+        Ok(self)
+    }
+    fn git_program(&self) -> Result<&PathBuf> {
+        self.git.as_ref().ok_or_else(|| failure("git-unavailable"))
+    }
     fn borrow_helper(&self) -> Result<fgos_holder_lock::HelperExe> {
         match &self.helper {
             Some(helper) => Ok(helper.clone()),
@@ -365,7 +401,13 @@ impl GitDriver {
     }
 
     pub fn git_floor_verdict(&self) -> Result<&GitFloorVerdict> {
-        match FLOOR.get_or_init(|| self.recorded_floor()) {
+        let cell = {
+            let mut floors = FLOORS.lock().unwrap_or_else(|e| e.into_inner());
+            *floors
+                .entry(self.git_program()?.clone())
+                .or_insert_with(|| Box::leak(Box::new(OnceLock::new())))
+        };
+        match cell.get_or_init(|| self.recorded_floor()) {
             Ok(verdict) => Ok(verdict),
             Err(error) => {
                 // Floor probes cannot publish or carry an operation receipt.
@@ -781,7 +823,7 @@ impl GitDriver {
         loan: Option<&dyn BorrowedSpawn>,
     ) -> Result<Vec<PathBuf>> {
         let environment = (
-            self.git.clone(),
+            self.git_program()?.clone(),
             (
                 std::env::var_os("HOME"),
                 std::env::var_os("XDG_CONFIG_HOME"),
@@ -1252,8 +1294,9 @@ impl GitDriver {
         timeout: Duration,
         input: &[u8],
     ) -> Result<Output> {
+        let entered = Instant::now();
         check_hooks(&self.hooks)?;
-        let mut argv = vec![text_path(&self.git)?];
+        let mut argv = vec![text_path(self.git_program()?)?];
         argv.extend(
             [
                 "--no-replace-objects",
@@ -1350,7 +1393,7 @@ impl GitDriver {
                 let quote = |s: &str| format!("'{}'", s.replace('\'', "'\"'\"'"));
                 let command = format!(
                     "{} -c {} {}",
-                    quote(&text_path(&self.git)?),
+                    quote(&text_path(self.git_program()?)?),
                     quote(&format!("core.hooksPath={}", text_path(&self.hooks)?)),
                     service
                 );
@@ -1404,25 +1447,40 @@ impl GitDriver {
             // the check below learns the configuration.
             let watch = args.first() != Some(&"config")
                 && repo.is_some_and(|r| self.user_code_may_run(r, policy).unwrap_or(true));
-            let result = loan.run_borrowed(
-                &fgos_holder_lock::BorrowSpec {
-                    argv,
-                    cwd: Some(plain_path(cwd)),
-                    env: env.0,
-                    clear_env: true,
-                    stdio: fgos_holder_lock::BorrowStdio::Null,
-                },
-                &fgos_holder_lock::BorrowIo {
-                    stdin: input.to_vec(),
-                    stdout_limit: limit,
-                    stderr_limit: BORROWED_STDERR_LIMIT,
-                    deadline: Instant::now()
-                        .checked_add(timeout)
-                        .ok_or_else(|| failure("invalid-git-deadline"))?,
-                },
-                watch,
-                &self.borrow_helper()?,
-            )?;
+            let prepared = entered.elapsed();
+            let ran = Instant::now();
+            let result = loan
+                .run_borrowed(
+                    &fgos_holder_lock::BorrowSpec {
+                        argv,
+                        cwd: Some(plain_path(cwd)),
+                        env: env.0,
+                        clear_env: true,
+                        stdio: fgos_holder_lock::BorrowStdio::Null,
+                    },
+                    &fgos_holder_lock::BorrowIo {
+                        stdin: input.to_vec(),
+                        stdout_limit: limit,
+                        stderr_limit: BORROWED_STDERR_LIMIT,
+                        deadline: Instant::now()
+                            .checked_add(timeout)
+                            .ok_or_else(|| failure("invalid-git-deadline"))?,
+                    },
+                    watch,
+                    &self.borrow_helper()?,
+                )
+                .map_err(|e| {
+                    if e.cause == "git-timeout" {
+                        let times = StepTimes {
+                            prepare: prepared,
+                            run: ran.elapsed(),
+                            ..Default::default()
+                        };
+                        times.stamp(e, "run")
+                    } else {
+                        e
+                    }
+                })?;
             // The effect stays recorded for recovery; a failed run already
             // reports failure, never plain success.
             if result.outcome.exit == Some(0) && !result.escaped.is_empty() {
@@ -1470,6 +1528,8 @@ impl GitDriver {
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
         );
+        let prepared = entered.elapsed();
+        let spawn_began = Instant::now();
         let mut domain = self
             .containment
             .create(&id)
@@ -1488,6 +1548,7 @@ impl GitDriver {
         let err = capture(stderr_r, STDERR_LIMIT, overflow.clone());
         #[cfg(unix)]
         let exit_fd = fgos_process::control::exit_descriptor(spawned.child.id());
+        let spawn_took = spawn_began.elapsed();
         let start = Instant::now();
         let mut stopped = None;
         let status = loop {
@@ -1547,7 +1608,17 @@ impl GitDriver {
                 .map_err(io)?,
         );
         if let Some(cause) = stopped {
-            return Err(child_failure(cause, "contained"));
+            let err = child_failure(cause, "contained");
+            return Err(if cause == "git-timeout" {
+                StepTimes {
+                    prepare: prepared,
+                    spawn: spawn_took,
+                    run: start.elapsed(),
+                }
+                .stamp(err, "run")
+            } else {
+                err
+            });
         }
         if overflow.load(Ordering::Relaxed) {
             return Err(child_failure("git-output-limit", "contained"));
@@ -1642,12 +1713,12 @@ impl GitDriver {
         if before != ConfigStamp::read(before.paths.clone()).ok()? {
             return None;
         }
-        let binary = ConfigStamp::read(vec![self.git.clone()]).ok()?;
+        let binary = ConfigStamp::read(vec![self.git.clone()?]).ok()?;
         let configs = ConfigStamp::read(configs).ok()?;
         Some(serde_json::json!({
             "v": 2,
             "path": std::env::var_os("PATH").map(|p| p.to_string_lossy().into_owned()),
-            "git": self.git,
+            "git": self.git.as_ref()?,
             "binary": binary.files,
             "contract": crate::wal::canonical_digest(&include_str!("../../contracts/git-floor.v1.json")).ok()?,
             "home": home,
@@ -3123,12 +3194,11 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new() -> Self {
-            let p = std::env::temp_dir().join(format!(
-                "fgos-git-driver-{}-{}",
-                std::process::id(),
+            // Under the guarded scratch root, so no store above TMPDIR becomes the project a fixture's walk finds.
+            let p = crate::invocation_root::test_support::scratch(&format!(
+                "git-driver-{}",
                 SERIAL.fetch_add(1, Ordering::Relaxed)
             ));
-            fs::create_dir(&p).unwrap();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -3141,6 +3211,64 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+    /// A Git that stalls in its run step refuses by name within its deadline and says the stall was the run, not the
+    /// prepare or spawn steps; a Git that answers in time finishes. Both drivers take their Git program per driver.
+    #[cfg(unix)]
+    #[test]
+    fn a_stalled_git_run_refuses_git_timeout_naming_the_run_step_with_every_step_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = Temp::new();
+        let dir = Temp::new();
+        let slow = dir.0.join("slow-git");
+        fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
+        fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+        let driver = GitDriver::new(&state.0)
+            .unwrap()
+            .with_git_program(&slow)
+            .unwrap();
+        let began = Instant::now();
+        let err = driver
+            .invoke(
+                None,
+                &dir.0,
+                &["--version"],
+                Policy::Inspect,
+                None,
+                true,
+                100,
+                Duration::from_millis(300),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, "git-timeout");
+        assert!(
+            began.elapsed() < Duration::from_secs(4),
+            "refused only after the stall ended"
+        );
+        let steps = &err.detail.unwrap()["steps"];
+        assert_eq!(steps["step"], "run");
+        assert!(steps["run_ms"].as_u64().unwrap() >= 300, "{steps}");
+        assert!(steps["spawn_ms"].as_u64().unwrap() < 300, "{steps}");
+        assert!(steps["prepare_ms"].as_u64().unwrap() < 300, "{steps}");
+        let fast = driver_with_real_git(&state.0);
+        let ok = fast
+            .invoke(
+                None,
+                &dir.0,
+                &["--version"],
+                Policy::Inspect,
+                None,
+                true,
+                1000,
+                Duration::from_secs(30),
+            )
+            .unwrap();
+        assert!(ok.success);
+    }
+    #[cfg(unix)]
+    fn driver_with_real_git(state: &Path) -> GitDriver {
+        GitDriver::new(state).unwrap()
     }
     #[test]
     fn disk_reads_answer_the_root_and_the_head_commit_without_a_state_root() {
@@ -3380,7 +3508,7 @@ mod tests {
         let t = Temp::new();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
-        assert_eq!(key["git"], serde_json::json!(driver.git));
+        assert_eq!(key["git"], serde_json::json!(driver.git_program().unwrap()));
         assert!(key.get("hostVersion").is_none() && key.get("probeCode").is_none());
         assert_eq!(key["path"], std::env::var("PATH").unwrap());
         assert!(
@@ -3441,7 +3569,7 @@ mod tests {
             format!(
                 "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
                 log.display(),
-                driver.git.display()
+                driver.git_program().unwrap().display()
             ),
         )
         .unwrap();
@@ -3450,7 +3578,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        driver.git = script;
+        driver.git = Some(script);
         log
     }
     /// (config listings, format reads) spawned so far.
@@ -3514,9 +3642,10 @@ mod tests {
         let logs = Temp::new();
         git(&dir.0, &["init", "-q"]);
         let mut driver = GitDriver::new(&state.0).unwrap();
-        // The floor probe lists config itself; settle it before counting.
-        driver.require_floor().unwrap();
         let log = log_git_children(&mut driver, &logs.0);
+        // The floor probe of the logging program lists config itself; settle it before counting.
+        driver.require_floor().unwrap();
+        fs::write(&log, "").unwrap();
         let repo = resolve(&driver, &dir.0);
         let proven = fact_reads(&log);
         assert_eq!(
@@ -3954,7 +4083,7 @@ mod tests {
             format!(
                 "#!/bin/sh\nGIT_CONFIG_GLOBAL='{}' exec '{}' \"$@\"\n",
                 global.display(),
-                driver.git.display()
+                driver.git_program().unwrap().display()
             ),
         )
         .unwrap();
@@ -3963,7 +4092,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        driver.git = script;
+        driver.git = Some(script);
         let repo = resolve(&driver, &dir.0);
         driver
             .checked(&repo, &["status", "--porcelain=v1", "-z"], Policy::Inspect)
@@ -4505,7 +4634,13 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(err.cause, "git-timeout");
-        assert_eq!(err.detail.unwrap()["path"], "contained");
+        let detail = err.detail.unwrap();
+        assert_eq!(detail["path"], "contained");
+        // A read that runs out of time names the step and every step's time, so one failure says where it went.
+        assert_eq!(detail["steps"]["step"], "run");
+        for key in ["prepare_ms", "spawn_ms", "run_ms"] {
+            assert!(detail["steps"][key].is_u64(), "{key} missing: {detail}");
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -4609,11 +4744,35 @@ mod tests {
         ]);
     }
     #[test]
-    fn floor_is_shared_across_concurrent_driver_instances() {
+    fn floor_is_shared_across_drivers_of_one_program_and_separate_per_program() {
         let first_state = Temp::new();
         let second_state = Temp::new();
         let first = GitDriver::new(&first_state.0).unwrap();
         let second = GitDriver::new(&second_state.0).unwrap();
+        let other_state = Temp::new();
+        let other_dir = Temp::new();
+        let real = first.git_program().unwrap().clone();
+        let copy = other_dir.0.join("git-copy");
+        fs::write(
+            &copy,
+            format!("#!/bin/sh\nexec '{}' \"$@\"\n", real.display()),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&copy, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let other = GitDriver::new(&other_state.0)
+            .unwrap()
+            .with_git_program(&copy)
+            .unwrap();
+        let other_addr = other.git_floor_verdict().unwrap() as *const _ as usize;
+        let first_addr = first.git_floor_verdict().unwrap() as *const _ as usize;
+        assert_ne!(
+            other_addr, first_addr,
+            "a driver with another Git program gets its own verdict"
+        );
         let (a, b) = std::thread::scope(|scope| {
             let a = scope.spawn(move || first.git_floor_verdict().unwrap() as *const _ as usize);
             let b = scope.spawn(move || second.git_floor_verdict().unwrap() as *const _ as usize);

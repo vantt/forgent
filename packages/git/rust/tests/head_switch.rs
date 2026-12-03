@@ -42,7 +42,7 @@ fn a_head_switched_between_the_two_reads_is_refused_not_paired() {
     git(&repo, &["branch", "b"]);
     commit("two");
 
-    // A git on PATH that, once, points HEAD at branch `b` just before `rev-parse` reads it.
+    // A git wrapper, taken by the driver through `with_git_program`, that, once, points HEAD at branch `b` just before `rev-parse` reads it.
     let real = String::from_utf8(
         Command::new("sh")
             .args(["-c", "command -v git"])
@@ -66,11 +66,10 @@ fn a_head_switched_between_the_two_reads_is_refused_not_paired() {
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    let mut paths = vec![bin];
-    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
-    std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
-
-    let driver = GitDriver::new(&root).unwrap();
+    let driver = GitDriver::new(&root)
+        .unwrap()
+        .with_git_program(&script)
+        .unwrap();
     let handle = match driver.resolve_repo(&repo, &repo).unwrap() {
         ResolveRepo::Repository(r) => r,
         _ => panic!(),

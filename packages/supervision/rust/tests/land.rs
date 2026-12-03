@@ -50,7 +50,10 @@ struct Env {
 impl Env {
     fn open(temp: &Path) -> Self {
         let main = temp.join("repo");
-        let driver = GitDriver::new(&temp.join("state")).unwrap();
+        let driver = GitDriver::new(&temp.join("state"))
+            .unwrap()
+            .with_git_program(install_git_shim())
+            .unwrap();
         let repo = match driver.resolve_repo(&main, &main).unwrap() {
             ResolveRepo::Repository(r) => r,
             _ => panic!("not a repository"),
@@ -80,7 +83,6 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::PermissionsExt;
-        install_git_shim();
         let temp = std::env::temp_dir().join(format!(
             "fgos-sup-land-{}-{}",
             std::process::id(),
@@ -1554,18 +1556,19 @@ fn a_paths_land_whose_push_is_rejected_undoes_its_commit_and_lands_on_the_retry(
 }
 
 /// Loses the answer of the next push to the fixture remote, the way a dropped connection does. The
-/// Git door runs the `git` found first on PATH when the process first resolves it, so a shim ahead
-/// of it is the transport: `after` sends the push and answers nothing, `before` sends nothing and
+/// fixture driver runs a shim `git` (see `install_git_shim`) as its transport: `after` sends the push and answers nothing, `before` sends nothing and
 /// answers nothing, `unreadable` sends the push and then cannot read the remote at all. The shim
 /// passes every other call, and every fixture without a mode file, straight to the real git.
 fn lose_push_answer(f: &Fixture, mode: &str) {
     fs::write(f.temp.join("fault-mode"), mode).unwrap();
 }
 
-fn install_git_shim() {
+/// Writes the fault-injecting `git` once and returns its path; every driver in this file is given it through
+/// `with_git_program`, so no test changes the process environment.
+fn install_git_shim() -> &'static Path {
     use std::os::unix::fs::PermissionsExt;
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
+    static SHIM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    SHIM.get_or_init(|| {
         let path = std::env::var("PATH").unwrap_or_default();
         let real = path
             .split(':')
@@ -1597,8 +1600,8 @@ exec REAL "$@"
         let shim = dir.join("git");
         fs::write(&shim, script).unwrap();
         fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("PATH", format!("{}:{path}", dir.display()));
-    });
+        shim
+    })
 }
 
 /// Owns the unknown push outcome of a branch land: the remote holds the candidate, so the land
