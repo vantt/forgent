@@ -134,3 +134,23 @@ Runner facts learned (for a backlog row at close): a unit whose worker dies or b
 a later unit's round commits only bytes it changes, so finished edits need a restore unit (refused by policy
 `pre-existing-dirt-vanished`, but it restores) and a re-apply unit. `fgos run --writes` refuses a literal path that a
 footprint glob covers (`changelog.d/261203-0800-*.md`); passing the glob works.
+
+## Phase 12 — landed at a81fe5e24b
+
+`fgos git compact [--restore-archive]` (a subcommand of `git`) drains finished Worktree and Refs chains and moves
+ledger entries older than 30 days into `fgos/git/compacted-archive`; `fgos git status` lists each retained chain's
+cause; doctor shows ledger entries, KiB and days left with a counts-only read. Footprint widened (criterion 13) by
+`apps/fgos/src/main.rs`, `src/cli/command-registry.mjs` and the two host-runtime contracts. 1 000-chain drain: 5.0 s
+and 8.4 s (debug); worktree add 264-329 ms with the backlog, 29-176 ms after; the test compares medians of 5 adds.
+
+| Finding | Disposition |
+|---|---|
+| Archiving an entry whose operation directory exists wedged all admission | accepted, fixed 35867816df, test made the real shape 12e7fc097b |
+| Restore could hide a live chain under a reused id; moves could overwrite | accepted, fixed 35867816df and 12e7fc097b (re-check after link, no-replace link+unlink) |
+| An interrupted move never finished on re-run | accepted, fixed 12e7fc097b |
+| Doctor inspected every retained chain | accepted, fixed 12e7fc097b (counts-only read) |
+| Move-record name collision, wrong error kind, weak replay assertion, single-sample latency | accepted, fixed 35867816df |
+| A same-id chain started during a lock-free `--restore-archive` can still be hidden | deferred: needs a manual rollback step racing a same-id replay; named debt |
+| `same_entry` follows symlinks | deferred: both directories are fgOS-owned; theoretical |
+| Git spec still says Worktree/Refs chains are never compacted | moved to phase 13 (owns the git spec) |
+| `test/rust-host/parity-cases/git.cases.mjs` named in the phase does not exist | rejected: no such file on main; the routes and manifest tests cover the selector |
