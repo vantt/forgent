@@ -1,8 +1,12 @@
 // Data only. Consumers retain ownership of their contracts and rebuild code.
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { OWN_PAYLOAD_ROOT } from '../util/payload-root.mjs';
+import { createRequire } from 'node:module';
+
+// The module loader reads the shipped manifest (it sits in the same payload tree), so this module does no file work.
+// require() of JSON works on every supported Node; the import-attribute syntax does not.
+const require = createRequire(import.meta.url);
 
 function invalid(detail) {
   return Object.assign(new Error(`event-store-consumer-registry: ${detail}`), { code: 'event-store-consumer-registry' });
@@ -16,8 +20,13 @@ let cached;
 /** Read the shipped manifest once; importing a consumer never registers it. */
 export function consumers() {
   if (cached) return cached;
-  const manifest = JSON.parse(fs.readFileSync(path.join(OWN_PAYLOAD_ROOT, 'packages/event-store/contracts/consumers.v1.json'), 'utf8'));
-  if (manifest.v !== 1 || !Array.isArray(manifest.consumers)) throw invalid('unsupported manifest');
+  let manifest;
+  try {
+    manifest = require('../../packages/event-store/contracts/consumers.v1.json');
+  } catch (error) {
+    throw invalid(`unreadable manifest: ${error.message}`);
+  }
+  if (manifest?.v !== 1 || !Array.isArray(manifest.consumers)) throw invalid('unsupported manifest');
   const ids = new Set();
   const files = new Set();
   const caches = new Set();
