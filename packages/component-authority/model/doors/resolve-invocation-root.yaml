@@ -13,7 +13,7 @@ patterns:
 allowed:
   - path: packages/git/rust/src/invocation_root.rs
     count: 6
-  - path: packages/git/node-addon/src/git.rs
+  - path: packages/execution/node-addon/src/git.rs
     count: 1
     reason: the addon entry that carries the door to Node; it decides nothing
 debt:

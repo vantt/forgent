@@ -212,7 +212,7 @@ error. The referee takes `truncated` as a fact and emits the blocking `facts-tru
 
 **Why the crate leaves `git/`.** `fgos-write-scope` sat under `packages/git/` until plan phase 2 moved it (landed); three components use it:
 Git (`packages/git/rust/src/land.rs:286`, `scoped_commit.rs`), the Node addon
-(`packages/git/node-addon/src/git/write_scope.rs`) and the supervisor
+(`packages/execution/node-addon/src/git/write_scope.rs`) and the supervisor
 (`packages/supervision/rust/src/land.rs:463`, `Cargo.toml:10`). It has had no spec of its own and no row in
 `component-boundary.md`. The git spec already asked for a leaf: RUL84 (one write-scope matcher) says the lowest shared write-scope
 leaf owns grammar, matcher and expansion, "may initially be a leaf module of the Git package but imports no

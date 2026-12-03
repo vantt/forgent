@@ -305,16 +305,9 @@
   paths:
     - src/git/
     - packages/git/rust/
-    - packages/git/node-addon/
     - packages/git/
-  exceptions:
-    - path: packages/git/node-addon/src/lib.rs
-      hexagon: entry
-      reason: "napi-rs module root that exposes the native crates to Node callers; it is the boundary file where Node calls enter native code, so it is an entry point"
-    - path: packages/git/node-addon/
-      orchestration-ring: dispatcher
-      stack: T5-execution
-      reason: "the native addon bundles the execution crate with the git crates, so it calls a dispatcher; the addon mixes roles in the git package and is not split: a backlog row is opened at the plan's close to move it out"
+    - scripts/git-one-door-scan.mjs
+    - scripts/lib/git-spawn-match.mjs
   owns:
     - git repository operations
     - worktree allocation and removal
@@ -776,7 +769,7 @@
   mustNotOwn:
     - work lifecycle writes
     - identity minting
-  spec: docs/platform/runner/spec.md
+  spec: docs/platform/session-host/spec.md
   status: live
 - id: learning-docs-registry
   canonical: learning-docs-registry
@@ -942,6 +935,9 @@
       hexagon: kernel
       orchestration-ring: none
       reason: "reader of the legacy seat record used by the outcome vocabulary; it plays no orchestration role, so it sits at none and every ring may read it"
+    - path: packages/execution/node-addon/src/lib.rs
+      hexagon: entry
+      reason: "napi-rs module root that exposes the native crates to Node callers; it is the boundary file where Node calls enter native code, so it is an entry point"
     - path: src/runner/execution/outcome.mjs
       hexagon: kernel
       orchestration-ring: none
@@ -1422,7 +1418,7 @@
     - json parsing outside canonical form
   spec: docs/platform/component-boundary.md
   status: live
-  reason: HEAD code supports the door allowing packages/canonical-json/rust and git/node-addon/src/canonical_json.rs (per doors/canonical-json-bytes.json).
+  reason: HEAD code supports the door allowing packages/canonical-json/rust and execution/node-addon/src/canonical_json.rs (per doors/canonical-json-bytes.json).
 - id: yaml-document
   canonical: yaml-document
   aliases:

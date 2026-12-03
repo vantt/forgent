@@ -3,7 +3,7 @@ members = [
     "packages/write-scope",
     "packages/graph/rust",
     "packages/resource-referee/rust",
-    "packages/git/node-addon",
+    "packages/execution/node-addon",
     "packages/canonical-json/rust",
     "packages/event-store/rust",
     "packages/durable-file/rust",

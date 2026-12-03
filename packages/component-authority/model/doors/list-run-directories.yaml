@@ -16,7 +16,7 @@ allowed:
   - path: packages/execution/rust/src/assignment_layout.rs
     count: 2
     reason: the Rust owner of the assignment layout walk (port of assignment-layout.mjs on packages/execution/contracts/assignment/layout.json and corpus.json); every engine reader of the assignment tree asks it, and the addon carries it to Node
-  - path: packages/git/node-addon/src/execution.rs
+  - path: packages/execution/node-addon/src/execution.rs
     count: 1
     reason: carries assignment_layout::list_assignment_runs of fgos-execution to Node under its Node name (the addon's execution namespace); it walks nothing itself
 debt:

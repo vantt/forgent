@@ -66,7 +66,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `execution-core` | — | Single authority for how a Unit runs (mechanism, posture, gates) through run door. | `docs/platform/runner/spec.md` | `src/runner/execution/`, `packages/execution/engine/`, `packages/execution/rust/`, `packages/execution/` |
 | `executor-model` | `execution-core` | Authority for what an executor entry means and facts derived from it. | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/`, `packages/execution/rust/src/executor_model.rs` |
 | `fgos-gateway` | — | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard. | `docs/platform/herdr-web-dashboard/spec.md` | `apps/fgos-gateway/` |
-| `git` | — | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` | `src/git/`, `packages/git/rust/`, `packages/git/node-addon/`, `packages/git/` |
+| `git` | — | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` | `src/git/`, `packages/git/rust/`, `packages/git/`, `scripts/git-one-door-scan.mjs`, `scripts/lib/git-spawn-match.mjs` |
 | `graph` | — | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` | `packages/graph/` |
 | `group-thinking` | — | Versioned group-thinking protocol pack definitions and skill for structured multi-agent deliberation. | `docs/platform/component-boundary.md` | `.agents/skills/fgos-group-thinking/` |
 | `herdr-transport` | — | The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads work-item rows by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` | `packages/herdr-fgos-common/rust/` |
@@ -88,7 +88,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `seat-binding` | — | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/`, `packages/seat-binding/` |
 | `secrets` | — | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` | `packages/secrets/` |
 | `session-host` | — | Authority for placing an agent session, worker or head: start, alive, front, retire. | `docs/platform/session-host/spec.md` | `src/session-host/`, `packages/session-host/` |
-| `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/runner/spec.md` | `src/session-rotation/` |
+| `session-rotation` | — | Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` | `src/session-rotation/` |
 | `supervision` | — | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` | `src/portfolio/`, `packages/supervision/`, `packages/portfolio/` |
 | `terminal-control` | — | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` | `src/terminal-control/`, `packages/terminal-control/rust/`, `packages/terminal-control/` |
 | `work-state` | — | Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/spec.md` | `src/state/`, `src/intake/`, `src/evolve/`, `packages/work-state/` |

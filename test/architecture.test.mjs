@@ -1761,7 +1761,7 @@ export function checkDoors(rows, files, namedDebt = NAMED_DOOR_DEBT) {
 // The door row "the Node addon never links the Execution engine" sees only Rust code; the dependency that would pull
 // the engine (and, by feature unification, the whole run supervisor) into the Node process lives in Cargo.toml.
 test('the Node addon depends on fgos-execution and the run supervisor\'s lease part, never on the Execution engine', () => {
-  const toml = fs.readFileSync(path.join(root, 'packages/git/node-addon/Cargo.toml'), 'utf8');
+  const toml = fs.readFileSync(path.join(root, 'packages/execution/node-addon/Cargo.toml'), 'utf8');
   assert.doesNotMatch(toml, /^\s*fgos-execution-engine\s*=/m, 'the addon links fgos-execution-engine');
   assert.match(toml, /^fgos-run-supervisor = \{[^}]*default-features = false, features = \["lease"\] \}$/m, 'the run supervisor is linked with its lease part only');
 });
@@ -1800,13 +1800,13 @@ function pathDependencyClosure(crateDir) {
 }
 
 test('no crate the Node addon links, directly or through another crate, is the Execution engine', () => {
-  const closure = pathDependencyClosure('packages/git/node-addon');
+  const closure = pathDependencyClosure('packages/execution/node-addon');
   assert.ok(closure.has('packages/execution/rust') && closure.has('packages/run-supervisor/rust'), 'the walk reaches the crates the addon links');
   assert.ok(!closure.has('packages/execution/engine'), `the addon reaches fgos-execution-engine through: ${[...closure].join(', ')}`);
 });
 
 test('neither the Node addon nor fgctl links the documentation crate, so pkm and ONNX Runtime stay out of both', () => {
-  for (const crate of ['packages/git/node-addon', 'apps/fgctl']) {
+  for (const crate of ['packages/execution/node-addon', 'apps/fgctl']) {
     const closure = pathDependencyClosure(crate);
     assert.ok(closure.size > 1, `the walk reaches the crates ${crate} links`);
     assert.ok(!closure.has('packages/documentation/rust'), `${crate} reaches fgos-documentation through: ${[...closure].join(', ')}`);
@@ -2507,7 +2507,7 @@ test('door row for making, provisioning and removing a checkout catches each cal
   ];
   for (const [file, text] of passed) assert.deepEqual(outsideDoor(job, file, text), [], text);
   const row = doorRow(job);
-  const owners = ['packages/execution/checkout/src/work_create.rs', 'apps/fgos/src/wiring/worktree.rs', 'packages/git/node-addon/src/checkout.rs'];
+  const owners = ['packages/execution/checkout/src/work_create.rs', 'apps/fgos/src/wiring/worktree.rs', 'packages/execution/node-addon/src/checkout.rs'];
   for (const owner of owners) {
     assert.deepEqual(doorHits(row, owner, 'let made = fgos_checkout::create(&request)?;\ndriver.create_worktree(&main, held, &request, &writer, id)?;\n'), [], owner);
   }

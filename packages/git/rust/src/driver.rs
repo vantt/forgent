@@ -3909,7 +3909,7 @@ mod tests {
                 }
             }
         }
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../node-addon/src");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../execution/node-addon/src");
         let mut files = Vec::new();
         rust_files(&root, &mut files);
         let getters = [
