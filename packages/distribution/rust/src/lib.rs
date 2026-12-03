@@ -239,10 +239,12 @@ use fgos_host_runtime::activation::ready_activation;
 
 /// The executable host inside the project's activated release, checked against the state release root.
 pub fn activated_host_bin(project_root: &Path) -> Option<PathBuf> {
-    fgos_host_runtime::activation::activated_host_bin(
-        project_root,
-        &fgos_holder_lock::state_root::release_root(),
-    )
+    activated_host_bin_in(project_root, &fgos_holder_lock::state_root::release_root())
+}
+
+/// Like [`activated_host_bin`], checked against an explicit release root instead of the state one.
+pub fn activated_host_bin_in(project_root: &Path, release_root: &Path) -> Option<PathBuf> {
+    fgos_host_runtime::activation::activated_host_bin(project_root, release_root)
 }
 
 /// The activation record relative to a project root, with forward slashes.

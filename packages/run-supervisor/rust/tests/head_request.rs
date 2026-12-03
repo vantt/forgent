@@ -390,17 +390,22 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
                 fs::create_dir_all(&installation).unwrap();
                 fs::write(
                     installation.join("activation.json"),
-                    json!({"status":"ready", "releasePath":project.join("state/releases/one")}).to_string(),
+                    json!({"status":"ready", "releasePath":project.join("state/releases/one")})
+                        .to_string(),
                 )
                 .unwrap();
                 if !dev {
-                    cfg.host_bin = project.join("state/releases/one/bin/fgos").to_string_lossy().into_owned();
+                    cfg.host_bin = project
+                        .join("state/releases/one/bin/fgos")
+                        .to_string_lossy()
+                        .into_owned();
                 }
-                cfg.request_host_bin = Some(fgos_run_supervisor::head_request::request_host_bin_in(
-                    &project,
-                    &cfg.host_bin,
-                    &project.join("state/releases"),
-                ));
+                cfg.request_host_bin =
+                    Some(fgos_run_supervisor::head_request::request_host_bin_in(
+                        &project,
+                        &cfg.host_bin,
+                        &project.join("state/releases"),
+                    ));
                 cfg
             },
         );
@@ -411,7 +416,8 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
         let record = server.dir.join(".fgos/installation/activation.json");
         fs::write(
             &record,
-            json!({"status":"ready", "releasePath":server.dir.join("state/releases/two")}).to_string(),
+            json!({"status":"ready", "releasePath":server.dir.join("state/releases/two")})
+                .to_string(),
         )
         .unwrap();
         assert_eq!(
@@ -420,7 +426,8 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
         );
         for bad in [
             "not json".to_string(),
-            json!({"status":"ready", "releasePath":server.dir.join("state/releases/gone")}).to_string(),
+            json!({"status":"ready", "releasePath":server.dir.join("state/releases/gone")})
+                .to_string(),
         ] {
             fs::write(&record, bad).unwrap();
             assert_eq!(
