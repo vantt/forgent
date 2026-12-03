@@ -119,7 +119,9 @@ function scanCopy(probe) {
 
 test('a spawn whose program is a joined shim path is one entry named by the last segment, not one per directory', () => {
   const { sites, classes } = scanCopy('rust-joined-shim');
-  assert.deepEqual(sites, []);
+  // A closure over a directory list that also names a fallback is several programs, not one joined path:
+  // the `git` it can find is still reported.
+  assert.deepEqual(sites.map((s) => [s.line, s.binary, s.family]), [[23, 'git', 'rust']]);
   assert.deepEqual(classes.map((c) => [c.class, c.binary, c.resolvedAt]), [['argv-runner', 'fgos', 'packages/demo/rust/src/lib.rs:18']]);
 });
 

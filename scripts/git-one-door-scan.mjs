@@ -1911,7 +1911,10 @@ function rustModel(name, source, root) {
     if (path.length && /(?:\.join|PathBuf::from|Path::new)\([^()]*\)\s*(?:\)\s*)*$/.test(expr)) {
       // A joined path is one program: its last segment, when that is a literal.
       const leaf = evalRust(path.at(-1), index, depth + 1);
-      if (path.length > 1 && leaf.length && leaf.every((v) => v.lit !== undefined)) return leaf.map((v) => ({ lit: v.lit.split('/').pop() }));
+      // Only a single receiver followed by `.join(..)` calls is one joined path; any other expression
+      // holding several segments (a closure, a fallback) names each of them.
+      const singleChain = /^(?:(?:\w+::)*\w+\s*\([^()]*\)|[a-z_]\w*)(?:\s*\.join\([^()]*\))+$/i.test(expr);
+      if (singleChain && path.length > 1 && leaf.length && leaf.every((v) => v.lit !== undefined)) return leaf.map((v) => ({ lit: v.lit.split('/').pop() }));
     }
     if (path.length && /(?:\.join|PathBuf::from|Path::new)\([^()]*\)\s*(?:\)\s*)*$/.test(expr)) return path.flatMap((p) => evalRust(p, index, depth + 1)).map((v) => (v.lit !== undefined ? { lit: v.lit.split('/').pop() } : v));
     // A field of a parameter or of `self` (`spec.argv[0]`, `self.config.executable_path`, `config.bin()`):

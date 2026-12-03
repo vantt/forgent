@@ -81,19 +81,23 @@ test('the census check reads all staged blobs through one cat-file child and see
   const { git, write, writeCensus, repo } = fixture(t);
   const files = {};
   for (let i = 0; i < 6; i++) { write(`src/m${i}.mjs`, `export const m = ${i};\n`); files[`src/m${i}.mjs`] = digest(`export const m = ${i};\n`); }
+  write('src/m spaced.mjs', 'export const s = 1;\n');
+  files['src/m spaced.mjs'] = digest('export const s = 1;\n');
   writeCensus({ 'src/door.mjs': digest('export const a = 1;\n'), ...files });
   git('add', '.'); git('commit', '-q', '--no-verify', '-m', 'more');
 
   for (let i = 0; i < 5; i++) write(`src/m${i}.mjs`, `export const m = ${i + 10};\n`);
+  write('src/m spaced.mjs', 'export const s = 2;\n');
   fs.rmSync(path.join(repo, 'src/m5.mjs'));
   git('add', '-A', 'src');
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'git-log-'));
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const log = path.join(bin, 'cat-file.log');
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$1" in cat-file) echo "$*" >> '${log}';; esac\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$1" in cat-file) echo "$*" >> '${log}';; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
   const result = spawnSync(process.execPath, [HOOK], { cwd: repo, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /src\/m4\.mjs, and 1 more\)/);
+  assert.match(result.stderr, /src\/m spaced\.mjs, src\/m0\.mjs.*and 2 more\)/);
   assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cat-file --batch']);
 });
 
