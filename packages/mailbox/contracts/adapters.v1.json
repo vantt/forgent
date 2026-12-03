@@ -38,7 +38,7 @@
   "typedNudges": {
     "claude": {
       "channel": "typed",
-      "versions": ["2.1.332"],
+      "versions": ["2.1.332", "2.1.334"],
       "source": "packages/agent-protocol/contracts/fixtures/terminal/claude/: composer vectors; typed only through session-host's idle, empty and dialog-free gate"
     },
     "codex": {
