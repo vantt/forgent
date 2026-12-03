@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "a1dbb7d2a3e6e55542f19ca1942a501018629e67ffccc3a8051d915e5cab4543",
+  "payloadDigest": "3a7a2513ee5ba15e6077f0923647ecf48be92ce9b7b538c3ccef642fb42d8534",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1458,7 +1458,7 @@
     "src/convention/identifier-rules.mjs": "f3b0fed979b522c53be7c6b756b49425723121a587fe056b1bf616deef81b615",
     "src/convention/seat-id.mjs": "034caeb689c869e09acc0a3cd748757742c3f36b2eb331ddd0302515c25b0f83",
     "src/event-store/config.mjs": "e7edfd4464d84ac17b23023f3251cc9bb02c6302a28fa84e23d7330a72ac643c",
-    "src/event-store/consumers.mjs": "68155859dc4f7de73ea0d34e72b06381fc0a8cd557542711da91356d6b084639",
+    "src/event-store/consumers.mjs": "6abfce5cd72bd2e14d9edc364e7f25ace6ad76dc3bdddc9bd2a7b747cdaafb04",
     "src/event-store/index.mjs": "c2af3fb3e121a67a672bb61d0b8b831aae094b9386f28cb4950d90e374a1adbb",
     "src/event-store/maintenance.mjs": "b454fcad0045292112abceb28729fea67d90e179c1d9c9e9ed1ea14dd928d084",
     "src/event-store/native.mjs": "133d25efef11ec1ab265fa694ecd2321789b220c0cffcdf9ed8a26ba399a0756",
