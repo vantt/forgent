@@ -4,14 +4,9 @@ severity: low
 patterns:
   - (?:from\s+|import\(\s*)['"](?:[^'"]*(?:runner/(?:dispatch|execution)|run-supervisor)/|\./(?:dispatch|execution)/)[^'"]*['"]
 allowed:
-  - path: src/runner/dispatch/**
-    reason: the Node closure itself; its live files are facades or twins owned by S6b, S7 or the mailbox lane re-measure
   - path: src/session-host/head-start.mjs
-    count: 5
-    reason: "S7: the session head start binds through the bind facade and reads the account state overlay from the Node provider capacity module, which has no door yet; the rotation executor now lives here too, so it also asks the Node cancel registry and reads the provider capacity paths and quarantine from the same module (lazily)"
-  - path: src/session-host/head-stop.mjs
-    count: 1
-    reason: "plan 261122-0118 tail: head stop asks the Node cancel registry until it awaits the host cancel op"
+    count: 4
+    reason: "S7: the session head start binds through the bind facade and reads the account state overlay from the Node provider capacity module, which has no door yet; the rotation executor now lives here too, so it also reads the provider capacity paths and quarantine from the same module (lazily)"
   - path: src/setup/seat-binding-checks.mjs
     count: 1
     reason: "doctor row seat-binding-dry-bind, bridge:S6b: binds through the bind facade"
