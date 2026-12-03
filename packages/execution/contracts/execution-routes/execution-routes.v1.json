@@ -17,7 +17,7 @@
       "result": "the run-unit-result document: { ok: true, result } or { ok: false, error } (the door rethrows the error's class)"
     },
     "launch-session": {
-      "payload": { "binding": "object: bind()'s answer for the head seat (executor, invocation?, model, tier, reasoningEffort?, leaseAccount?, pool?)", "runnerConfig": "object: the project's runner config (the default executor is applied by the host)", "key": "string: the head key; .fgos/assignments/<key>/runs/01 is the attempt directory, used once", "role": "string: head:<persona>-<name>", "grant": { "verbs": "string[]", "writes": "string[]", "mailbox": "boolean?", "peers": "boolean?" }, "opening": "string: typed verbatim into the pane", "ceilingMs": "number: the session's hard ceiling, positive", "env": "object<string,string>?: added to the agent's launch environment", "projectRoot": "string", "workdir": "string?: absolute path of a registered linked worktree of the project the attempt runs in; projectRoot when absent", "beside": "string|null: the live key of the session whose tab the new one opens next to", "display": "{ id, title }|null", "opts": "{ providerCapacityRuntimeDir? }?" },
+      "payload": { "binding": "object: bind()'s answer for the head seat (executor, invocation?, model, tier, reasoningEffort?, leaseAccount?, pool?)", "runnerConfig": "object: the project's runner config (the default executor is applied by the host)", "key": "string: the head key; .fgos/assignments/<key>/runs/01 is the attempt directory, used once", "role": "string: head:<persona>-<name>", "grant": { "writes": "string[]", "mailbox": "boolean?", "peers": "boolean?" }, "opening": "string: typed verbatim into the pane", "ceilingMs": "number: the session's hard ceiling, positive", "env": "object<string,string>?: added to the agent's launch environment", "projectRoot": "string", "workdir": "string?: absolute path of a registered linked worktree of the project the attempt runs in; projectRoot when absent", "beside": "string|null: the live key of the session whose tab the new one opens next to", "display": "{ id, title }|null", "opts": "{ providerCapacityRuntimeDir? }?" },
       "result": { "placement": "{ host: 'terminal', key }: key is the attempt id", "runDir": "string", "attemptId": "string", "refused": "{ code, message, ...extra }: instead of the three fields above when the launch was refused (head-key-used, lease-refused with refusal, launch-unknown with launchState, or the code of the step that refused); the door rethrows it as an error carrying those fields" },
       "implementation": "launchSessionAttempt (src/runner/dispatch/session-attempt.mjs): engine transport_round::session_attempt over the host's AttemptDriver (apps/fgos/src/wiring/unit_run_host/session_attempt.rs); returns once the supervisor bound the attempt, never waits for the session to end (last at `85760c6f2`)"
     },
@@ -53,6 +53,19 @@
     "tool-abilities": {
       "payload": { "runnerConfig": "object: the runner section", "capabilities": "[string]", "repoRoot": "string, optional" },
       "result": { "unserved": "{ <capability>: <registered name> }: each capability a tool executor declares whose every tool is missing or cannot be probed; labels and served tool abilities are left out" }
+    },
+    "bind-head-seat": {
+      "payload": { "ask": "object: the seat's ask", "runnerConfig": "object: the runner section", "session": "{ headless?, hasNativeAgent?, postureAtLaunch?, pathEnv?, herdrPresent? }?", "runtimeDir": "string?: the lease state directory; the machine's when absent" },
+      "result": { "binding": "bind()'s answer, a refusal in it as { refused: { reason, detail, fix? } }; a bypass invocation may be bound, as only a head is", "error": "{ name, code?, message }: instead of binding, a failure of the model; the door rethrows it" },
+      "implementation": "the bind facade of fgos-execution-engine planning::bind_facade with head_launch set, over the live lease overlay of the account state; a lease state that cannot be read binds from the config alone"
+    },
+    "provider-capacity-paths": {
+      "payload": { "runtimeDir": "string?: the machine's when absent" },
+      "result": { "runtimeDir": "string", "statePath": "string", "auditPath": "string" }
+    },
+    "quarantine-account": {
+      "payload": { "provider": "string", "accountId": "string", "reasonCode": "string", "until": "string?: ISO time", "resetKnown": "boolean?", "kind": "string?: temporary by default", "detail": "any?", "runtimeDir": "string?: the machine's when absent" },
+      "result": { "quarantine": "the quarantine written into the account's lease state, under the state lock" }
     }
   }
 }

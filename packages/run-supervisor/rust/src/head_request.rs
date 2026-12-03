@@ -322,10 +322,10 @@ impl HeadRequests {
         *self.gate.lock().unwrap_or_else(|e| e.into_inner()) = Some(head);
     }
 
-    /// The socket path and the server an envelope asks for. `None`: no session, or a role with no verbs (no socket
-    /// at all). Identity is asked, under `state_root`, through the attempt's writer id, the one `register_session`
-    /// registered. An envelope that names verbs without a socket path, a path without verbs, or no step to take the
-    /// environment from is `envelope-invalid`.
+    /// The socket path and the server an envelope asks for. `None`: no session, or a persona the head permission
+    /// table does not know (a custom agent started by hand gets no socket and no error). Identity is asked, under
+    /// `state_root`, through the attempt's writer id, the one `register_session` registered. An envelope with a
+    /// socket path but no step to take the environment from, or a malformed field, is `envelope-invalid`.
     pub fn from_envelope(
         envelope: &Value,
         run_dir: &Path,
@@ -352,14 +352,14 @@ impl HeadRequests {
             _ => return Err(invalid("session.writes is not an array")),
         };
         let role = text(&session["role"], "session.role")?;
-        let persona = session["persona"]
+        let Some(persona) = session["persona"]
             .as_str()
             .map(String::from)
             .or_else(|| fgos_session_host::permissions::persona_of_role(&role).map(String::from))
             .filter(|persona| fgos_session_host::permissions::knows(persona))
-            .ok_or_else(|| {
-                invalid("session.persona names no persona of the head permission table")
-            })?;
+        else {
+            return Ok(None);
+        };
         let writer_id = text(&envelope["identity"]["writerId"], "identity.writerId")?;
         let state_root = state_root.to_path_buf();
         let gate: Arc<Mutex<Option<HeadRef>>> = Arc::new(Mutex::new(None));

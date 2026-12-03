@@ -3416,9 +3416,17 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
         .is_none(),
         "no socket path, no socket"
     );
-    invalid(
-        build(&|e| e["session"]["role"] = json!("head:nobody-x")),
-        "head permission table",
+    assert!(
+        build(&|e| e["session"]["role"] = json!("head:nobody-x"))
+            .unwrap()
+            .is_none(),
+        "a persona outside the head permission table gets no server and no error"
+    );
+    assert!(
+        build(&|e| e["session"]["persona"] = json!("custom-agent"))
+            .unwrap()
+            .is_none(),
+        "an explicit persona the table does not know gets no server either"
     );
     for root in [Value::Null, json!("relative/project"), json!(42), json!("")] {
         assert!(

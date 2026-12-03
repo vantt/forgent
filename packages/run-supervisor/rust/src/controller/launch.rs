@@ -355,7 +355,7 @@ pub struct EnvelopeInput<'a> {
     pub identity: Option<&'a Value>,
     pub terminal: Option<&'a TerminalInput>,
     pub extra_steps: &'a [String],
-    /// `{role, verbs, writes, requestSocketPath?}` (terminal only): makes it a session attempt.
+    /// `{role, writes, requestSocketPath?}` (terminal only): makes it a session attempt.
     pub session: Option<&'a Value>,
     pub ceiling_ms: Option<u64>,
     /// `{ceiling, waitMs}` from [`lane_transport`]; absent for any other attempt.

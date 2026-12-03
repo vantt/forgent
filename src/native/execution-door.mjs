@@ -662,3 +662,45 @@ export async function unservedToolAbilitiesOf(runnerConfig, capabilities, { repo
   const { unserved } = await executionOp('tool-abilities', { runnerConfig: runnerConfig ?? {}, capabilities: asked, ...(repoRoot ? { repoRoot } : {}) }, { cwd: repoRoot });
   return unserved;
 }
+
+// ---- a head's seat and the lease state it leases from ------------------------------------------------------
+
+/**
+ * The binding of a head's seat over the live lease state (`bind-head-seat`): `bind()`'s answer, a refusal in it as
+ * `{ refused }`. A bypass invocation may be bound, as only a head is. A failure of the model is rethrown
+ * (`RunnerConfigError` by its name).
+ */
+export async function bindHeadSeatInHost(runnerConfig, ask, session, { runtimeDir } = {}) {
+  const { binding, error } = await executionOp('bind-head-seat', {
+    ask: ask ?? {},
+    runnerConfig: runnerConfig ?? {},
+    session: session ?? {},
+    ...(runtimeDir ? { runtimeDir } : {}),
+  });
+  if (error) {
+    if (error.name === 'RunnerConfigError') throw new RunnerConfigError(error.message, { code: error.code ?? undefined });
+    throw Object.assign(error.name === 'RangeError' ? new RangeError(error.message) : new Error(error.message), error.code ? { code: error.code } : {});
+  }
+  return binding;
+}
+
+/** Where the lease state lives (`provider-capacity-paths`): `{ runtimeDir, statePath, auditPath }`. */
+export const providerCapacityStatePathsInHost = (runtimeDir) => executionOp('provider-capacity-paths', runtimeDir ? { runtimeDir } : {});
+
+/**
+ * Quarantine an account in the lease state (`quarantine-account`), under the state lock: `{ provider, accountId,
+ * reasonCode, until?, resetKnown?, quarantineKind?, detail?, runtimeDir? }`. Returns the quarantine written.
+ */
+export async function quarantineAccountInHost({ provider, accountId, reasonCode, until, resetKnown, quarantineKind, detail, runtimeDir } = {}) {
+  const { quarantine } = await executionOp('quarantine-account', {
+    provider,
+    accountId,
+    reasonCode,
+    ...(typeof until === 'string' ? { until } : {}),
+    ...(typeof resetKnown === 'boolean' ? { resetKnown } : {}),
+    ...(typeof quarantineKind === 'string' ? { kind: quarantineKind } : {}),
+    ...(detail !== undefined && detail !== null ? { detail } : {}),
+    ...(runtimeDir ? { runtimeDir } : {}),
+  });
+  return quarantine;
+}

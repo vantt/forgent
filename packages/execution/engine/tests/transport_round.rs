@@ -291,7 +291,6 @@ fn a_heads_requirement_names_each_grant_it_has_and_the_posture_it_starts_from() 
         .unwrap()
     {
         let grant = HeadGrant {
-            verbs: strs(&case["in"]["verbs"]),
             writes: strs(&case["in"]["writes"]),
             mailbox: case["in"]["mailbox"].as_bool().unwrap(),
             peers: case["in"]["peers"].as_bool().unwrap(),
@@ -308,17 +307,13 @@ fn a_coordinator_head_grant_resolves_through_the_launch_resolver_port_in_the_mai
     use fgos_execution_engine::confinement::policy::control_delivery;
     // The coordinator grants of the head grant table: the secretary and the supervisor both write the portfolio
     // and its backlog items, and both read the mailbox record and the peer sessions.
-    for (persona, verbs) in [
-        ("secretary", "session start"),
-        ("supervisor", "supervisor done"),
-    ] {
+    for persona in ["secretary", "supervisor"] {
         let root = scratch(&format!("coordinator-grant-{persona}"));
         std::fs::create_dir_all(root.join("plans/backlog")).unwrap();
         let fgos_dir = root.join(".fgos");
         let run_dir = fgos_dir.join(format!("assignments/head-{persona}-p-1/runs/01"));
         std::fs::create_dir_all(&run_dir).unwrap();
         let grant = HeadGrant {
-            verbs: vec![verbs.into()],
             writes: vec!["plans".into(), "plans/backlog/*".into()],
             mailbox: true,
             peers: true,
@@ -562,7 +557,6 @@ fn a_kept_transcript_is_copied_into_the_private_homes_session_folder_and_a_bad_h
 fn a_session_attempt_runs_its_steps_in_order_and_closes_the_attempt_when_it_is_bound() {
     let dir = scratch("session-ok");
     let grant = HeadGrant {
-        verbs: vec!["note".into()],
         writes: vec!["docs".into()],
         mailbox: true,
         peers: false,
@@ -590,9 +584,7 @@ fn a_session_attempt_runs_its_steps_in_order_and_closes_the_attempt_when_it_is_b
     assert_eq!(seat.dispatch_batch_key, "cmd_1_aabbccdd");
     assert_eq!(seat.session["gen"], 2);
     assert_eq!(seat.session["persona"], "planner");
-    let socket = seat
-        .request_socket
-        .expect("a grant with verbs gets a request socket");
+    let socket = seat.request_socket;
     assert_eq!(
         seat.session["requestSocketPath"],
         json!(socket.to_string_lossy())
@@ -602,17 +594,6 @@ fn a_session_attempt_runs_its_steps_in_order_and_closes_the_attempt_when_it_is_b
         socket.to_string_lossy()
     );
     assert_eq!(seat.confinement_requirement, requirement_of(&grant));
-}
-
-#[test]
-fn a_grant_with_no_verbs_gets_no_request_socket() {
-    let dir = scratch("session-nosocket");
-    let grant = HeadGrant::default();
-    let mut driver = Driver::default();
-    launch_session_attempt(&mut driver, &launch(&dir, &grant, BTreeMap::new())).unwrap();
-    let seat = driver.seat.unwrap();
-    assert!(seat.request_socket.is_none() && seat.session.get("requestSocketPath").is_none());
-    assert!(!seat.launch_env.contains_key(HEAD_REQUEST_SOCKET_ENV));
 }
 
 #[test]
@@ -1818,17 +1799,17 @@ fn a_prepared_attempt_is_handed_over_with_its_lock_and_a_stub_agent_settles_on_t
 
     // 3. The handover lends the held lock to the supervisor and the controller drops its handle: a lent handle only
     // closes, so nothing waits on the child (an unlent copy would settle only after the kill wait).
-    let handing = std::time::Instant::now();
     let attempt_lock = locks.attempt.take().unwrap();
     let handover = attempt_lock.lend().expect("the attempt lock is lent");
     let mut started = start_supervisor(&envelope, &[&handover], &Map::new(), &Map::new())
         .expect("supervisor started");
     drop(handover);
     drop(attempt_lock);
-    let handed = handing.elapsed();
+    // The stub supervisor exits only after `controller-released` is written below, so the handover returned while
+    // the supervisor was still running: it did not wait for the child.
     assert!(
-        handed < std::time::Duration::from_millis(fgos_holder_lock::DEFAULT_KILL_WAIT_MS / 4),
-        "the handover waited on the supervisor: {handed:?}"
+        started.child.try_wait().unwrap().is_none(),
+        "the handover returned only after the supervisor had exited"
     );
     assert_eq!(
         wait_for_binding(&rig.run_dir, &mut started.child, 10_000),

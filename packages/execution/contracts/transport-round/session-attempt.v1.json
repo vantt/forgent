@@ -3,7 +3,6 @@
   "grants": [
     {
       "in": {
-        "verbs": [],
         "writes": [],
         "mailbox": false,
         "peers": false
@@ -44,7 +43,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [],
         "mailbox": false,
         "peers": true
@@ -91,7 +89,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [],
         "mailbox": true,
         "peers": false
@@ -138,7 +135,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [],
         "mailbox": true,
         "peers": true
@@ -191,7 +187,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [
           "a/b",
           "c"
@@ -245,7 +240,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [
           "a/b",
           "c"
@@ -305,7 +299,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [
           "a/b",
           "c"
@@ -365,7 +358,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [
           "a/b",
           "c"
@@ -431,7 +423,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [
           "plans",
           "plans/backlog/*"
@@ -496,7 +487,6 @@
     },
     {
       "in": {
-        "verbs": [],
         "writes": [
           "plans/discussions/*",
           "x/y",

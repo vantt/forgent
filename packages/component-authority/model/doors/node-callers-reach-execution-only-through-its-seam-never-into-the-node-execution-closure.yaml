@@ -4,9 +4,6 @@ severity: low
 patterns:
   - (?:from\s+|import\(\s*)['"](?:[^'"]*(?:runner/(?:dispatch|execution)|run-supervisor)/|\./(?:dispatch|execution)/)[^'"]*['"]
 allowed:
-  - path: src/session-host/head-start.mjs
-    count: 4
-    reason: "S7: the session head start binds through the bind facade and reads the account state overlay from the Node provider capacity module, which has no door yet; the rotation executor now lives here too, so it also reads the provider capacity paths and quarantine from the same module (lazily)"
   - path: src/setup/seat-binding-checks.mjs
     count: 1
     reason: "doctor row seat-binding-dry-bind, bridge:S6b: binds through the bind facade"

@@ -1953,7 +1953,8 @@ test('door check: a seat composition or a second call of the ranking function ou
 test('door check: a new importer of the Node bind facade fails, each named caller passes, and a dynamic import counts', () => {
   const row = execRow('the Node bind facade has only its named callers');
   const callers = row.allowed.map((e) => e.path);
-  assert.ok(callers.includes('src/runner/loop.mjs') && callers.includes('src/session-host/head-start.mjs'));
+  assert.ok(callers.includes('src/runner/loop.mjs'));
+  assert.ok(!callers.includes('src/session-host/head-start.mjs'));
   assert.ok(!callers.includes('src/runner/dispatch/plan.mjs'));
   for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|doctor row)/, `${e.path} names its owner step`);
   for (const text of ["import { bind } from '../runner/execution/bind.mjs';\n", "const m = await import('../runner/execution/bind.mjs');\n", "import { bind } from './bind.mjs';\n"]) {

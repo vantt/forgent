@@ -35,6 +35,13 @@
 //!   `{ seat }`, or `{ error }` for a failure of the model.
 //! * `tool-abilities`: `{ runnerConfig, capabilities, repoRoot? }`: the capabilities naming a tool ability no tool
 //!   is present to serve. Result `{ unserved: { <capability>: <name> } }`.
+//! * `bind-head-seat`: `{ ask, runnerConfig, session?, runtimeDir? }`: the binding of a head's seat over the live
+//!   lease state (the config alone when the state cannot be read); a bypass invocation may be bound, as only a head
+//!   is. Result `{ binding }` (which may carry `refused`), or `{ error: { name, code?, message } }`.
+//! * `provider-capacity-paths`: `{ runtimeDir? }`: where the lease state lives. Result
+//!   `{ runtimeDir, statePath, auditPath }`.
+//! * `quarantine-account`: `{ provider, accountId, reasonCode, until?, resetKnown?, kind?, runtimeDir? }`: quarantine
+//!   an account in the lease state, under its lock. Result `{ quarantine }`.
 //!
 //! A `run-unit` process is the unit run's controller for its caller, which keeps stdin open until it read the
 //! answer. Once the request arrived, end of stdin means the caller is gone. Where the attempt's locks were lent to
@@ -74,7 +81,7 @@ pub const EXIT_VERSION_MISMATCH: i32 = 3;
 pub const EXIT_INVALID_REQUEST: i32 = 65;
 
 /// The operations this route serves, in the contract's order.
-pub const OPS: [&str; 10] = [
+pub const OPS: [&str; 13] = [
     "run-unit",
     "launch-session",
     "custody",
@@ -85,6 +92,9 @@ pub const OPS: [&str; 10] = [
     "stale-runs",
     "purpose-seat",
     "tool-abilities",
+    "bind-head-seat",
+    "provider-capacity-paths",
+    "quarantine-account",
 ];
 
 /// Run the route with the args after `execution`; returns the exit code.
@@ -238,6 +248,9 @@ pub fn run(
         "stale-runs" => stale_runs(&request),
         "purpose-seat" => purpose_seat_op(&request),
         "tool-abilities" => tool_abilities(&request),
+        "bind-head-seat" => bind_head_seat(&request),
+        "provider-capacity-paths" => provider_capacity_paths(&request),
+        "quarantine-account" => quarantine_account(&request),
         _ => cancel(&request),
     };
     match answered {
@@ -584,6 +597,91 @@ fn tool_abilities(request: &Value) -> Result<Value, String> {
     Ok(json!({ "unserved": unserved }))
 }
 
+/// The account store at the request's `runtimeDir`, else the machine's. `f` runs over it.
+fn with_accounts<T>(
+    request: &Value,
+    lock_root: PathBuf,
+    f: impl FnOnce(&fgos_execution_engine::accounts::Accounts<'_>) -> T,
+) -> Result<T, String> {
+    let host = fgos_execution_engine::accounts::SystemHost::new();
+    let store =
+        super::unit_run_host::accounts::accounts_at(runtime_dir_of(request), lock_root, &host)?;
+    Ok(f(&store))
+}
+
+fn runtime_dir_of(request: &Value) -> Option<&Path> {
+    request
+        .get("runtimeDir")
+        .and_then(Value::as_str)
+        .filter(|dir| !dir.is_empty())
+        .map(Path::new)
+}
+
+/// The binding of a head's seat (`bind(ask, ctx, { headLaunch: true })`) over the live lease state. An unreadable
+/// lease state binds from the config alone; nothing invents a fallback. A refusal of the model is `error`.
+fn bind_head_seat(request: &Value) -> Result<Value, String> {
+    let ask = request
+        .get("ask")
+        .filter(|ask| ask.is_object())
+        .ok_or("ask must be an object")?;
+    let runner = runner_of(request)?;
+    let session = request.get("session").unwrap_or(&Value::Null);
+    let bound =
+        super::unit_run_host::accounts::bind_head(ask, runner, session, runtime_dir_of(request));
+    Ok(match bound {
+        Ok(binding) => json!({ "binding": binding }),
+        Err(error) => json!({
+            "error": { "name": error.name, "code": error.code, "message": error.message },
+        }),
+    })
+}
+
+/// Where the lease state lives (`providerCapacityStatePaths`): the state file and the audit log beside it.
+fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
+    with_accounts(request, fgos_holder_lock::lock_root(), |accounts| {
+        let (state, audit) =
+            fgos_execution_engine::accounts::state::state_paths(&accounts.runtime_dir);
+        json!({
+            "runtimeDir": accounts.runtime_dir,
+            "statePath": state,
+            "auditPath": audit,
+        })
+    })
+}
+
+/// Quarantine an account in the lease state (`quarantineProviderAccount`), under the state lock.
+fn quarantine_account(request: &Value) -> Result<Value, String> {
+    quarantine_account_under(request, fgos_holder_lock::lock_root())
+}
+
+fn quarantine_account_under(request: &Value, lock_root: PathBuf) -> Result<Value, String> {
+    use fgos_execution_engine::accounts::state::QuarantineSet;
+    let provider = text(request, "provider")?;
+    let account_id = text(request, "accountId")?;
+    let reason_code = text(request, "reasonCode")?;
+    let optional = |key: &str| -> Result<Option<&str>, String> {
+        match request.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(value)) => Ok(Some(value.as_str())),
+            Some(_) => Err(format!("{key} must be a string")),
+        }
+    };
+    let quarantine = QuarantineSet {
+        provider,
+        account_id,
+        reason_code,
+        kind: optional("kind")?.unwrap_or("temporary"),
+        until: optional("until")?,
+        reset_known: request.get("resetKnown").and_then(Value::as_bool),
+        detail: request.get("detail").filter(|d| !d.is_null()).cloned(),
+    };
+    with_accounts(request, lock_root, |accounts| {
+        accounts.quarantine_account(&quarantine)
+    })?
+    .map(|quarantine| json!({ "quarantine": quarantine }))
+    .map_err(|e| e.to_string())
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -646,5 +744,42 @@ mod caller_line_tests {
             1,
             "the request arrived, then stdin ended"
         );
+    }
+}
+
+#[cfg(test)]
+mod lease_state_op_tests {
+    use super::*;
+
+    #[test]
+    fn the_lease_state_paths_and_a_quarantine_written_through_the_route_name_the_same_state_file() {
+        let dir = std::env::temp_dir().join(format!("fgos-lease-ops-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime_dir = dir.to_string_lossy().into_owned();
+
+        let paths = provider_capacity_paths(&json!({ "runtimeDir": runtime_dir })).unwrap();
+        let state_path = PathBuf::from(paths["statePath"].as_str().unwrap());
+        assert_eq!(state_path, dir.join("state.json"));
+        assert_eq!(paths["auditPath"], json!(dir.join("audit.jsonl")));
+
+        let written = quarantine_account_under(
+            &json!({
+                "provider": "alpha", "accountId": "a1", "reasonCode": "quota-limit",
+                "until": "2999-01-01T00:00:00.000Z", "resetKnown": true, "runtimeDir": runtime_dir,
+            }),
+            dir.join("locks"),
+        )
+        .unwrap();
+        assert_eq!(written["quarantine"]["reasonCode"], "quota-limit");
+        let state: Value =
+            serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+        assert_eq!(
+            state["providers"]["alpha"]["accounts"]["a1"]["quarantine"]["until"],
+            "2999-01-01T00:00:00.000Z"
+        );
+
+        assert!(quarantine_account(&json!({ "provider": "alpha" })).is_err());
+        assert!(bind_head_seat(&json!({ "runnerConfig": {} })).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

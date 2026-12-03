@@ -165,22 +165,7 @@ impl SessionRequest {
             }
         };
         // The grant is the cage size (writes, mailbox, peers); what the persona may ask is the permission table's.
-        // The engine still gates the request socket on a non-empty verb list, so the table's allowed rows of the
-        // head's persona stand in until the engine reads the persona itself.
-        let persona = optional(request, "env")
-            .and_then(|env| env.get("FGOS_HEAD_PERSONA"))
-            .and_then(Value::as_str)
-            .or_else(|| {
-                request
-                    .get("role")
-                    .and_then(Value::as_str)
-                    .and_then(fgos_session_host::permissions::persona_of_role)
-            })
-            .filter(|persona| fgos_session_host::permissions::personas().contains(persona));
         let grant = HeadGrant {
-            verbs: persona
-                .map(fgos_session_host::permissions::allowed_verbs)
-                .unwrap_or_default(),
             writes: strings(grant.get("writes"), "grant.writes")?,
             mailbox: flag("mailbox")?,
             peers: flag("peers")?,
@@ -572,10 +557,7 @@ impl AttemptDriver for HostSessionDriver<'_> {
             .iter()
             .map(|(k, v)| (k.clone(), json!(v)))
             .collect();
-        let request_socket = seat
-            .request_socket
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned());
+        let request_socket = seat.request_socket.to_string_lossy().into_owned();
         let retain = crate::wiring::doctor::terminal::project_retain_failed_pane_ms(root);
         let input = SeatInput {
             cfg: &self.cfg,
@@ -608,7 +590,7 @@ impl AttemptDriver for HostSessionDriver<'_> {
             display: seat.display.as_ref(),
             beside: seat.beside.as_deref(),
             ceiling_ms: Some(seat.ceiling_ms),
-            request_socket: request_socket.as_deref(),
+            request_socket: Some(request_socket.as_str()),
             retain_failed_pane_ms: Some(retain),
             depth: self.exec.dispatch_depth() as u64,
         };
