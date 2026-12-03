@@ -155,3 +155,14 @@ test('a branch discussion that does not belong to the head name is refused land-
   assert.equal(discussionOfHead('/nowhere', 'shaper', dir, ports).dir, dir);
   assert.throws(() => discussionOfHead('/nowhere', 'shaper', 'proj-another-topic', ports), { code: 'land-branch-not-own' });
 });
+
+test('a shaper whose name is a unique prefix of its discussion topic lands its own branch, and never another shaper\'s', () => {
+  const own = 'ds-abcdefghij-branch-only';
+  const other = 'ds-klmnopqrst-branch-else';
+  const readDiscussion = () => null;
+  const both = (branch) => ({ handle: 'proj', branch: `discussion/${branch}`, listDiscussionDirs: () => [own, other], readDiscussion });
+  assert.equal(discussionOfHead('/nowhere', 'shaper', 'proj-branch-o', both(own)).dir, own);
+  assert.equal(discussionOfHead('/nowhere', 'shaper', 'proj-ds-abcdef', both(own)).dir, own);
+  assert.throws(() => discussionOfHead('/nowhere', 'shaper', 'proj-branch-o', both(other)), { code: 'land-branch-not-own' });
+  assert.throws(() => discussionOfHead('/nowhere', 'shaper', 'proj-branch', both(own)), { code: 'task-ambiguous' });
+});
