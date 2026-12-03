@@ -422,22 +422,43 @@ fn try_again_at(line: &str, lowered: &str) -> Option<String> {
     .then(|| line[start..start + LEAD.len() + hours.len() + 1 + 2 + kept + 2].to_string())
 }
 
+/// A run-together duration such as `123h4m5s`: one or more `<digits><unit>` pairs, each unit in `units`.
+fn compact_duration(word: &str, units: &[&str]) -> bool {
+    let mut rest = word;
+    loop {
+        let after_digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        if after_digits.len() == rest.len() {
+            return false;
+        }
+        let unit_end = after_digits
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(after_digits.len());
+        if !units.contains(&&after_digits[..unit_end]) {
+            return false;
+        }
+        rest = &after_digits[unit_end..];
+        if rest.is_empty() {
+            return true;
+        }
+    }
+}
+
 fn reset_in(line: &str, lowered: &str) -> Option<String> {
     const UNITS: [&str; 17] = [
         "d", "day", "days", "h", "hr", "hrs", "hour", "hours", "m", "min", "mins", "minute",
         "minutes", "s", "sec", "secs", "seconds",
     ];
-    let (start, lead) = ["resets in ", "reset in "]
+    let (start, lead) = ["resets in ", "reset in ", "resets after ", "reset after "]
         .iter()
         .find_map(|lead| lowered.find(lead).map(|at| (at, lead.len())))?;
     let mut cursor = start + lead;
     let mut end = None;
     for token in lowered[cursor..].split(' ') {
-        let word = token.trim_end_matches(['.', ',', ';', ')']);
+        let word = token.trim_end_matches(['.', ',', ';', ')', '"', '}', ']']);
         let letters = word.trim_start_matches(|c: char| c.is_ascii_digit());
         let has_digits = letters.len() < word.len();
         let accepted = if has_digits {
-            letters.is_empty() || UNITS.contains(&letters)
+            letters.is_empty() || UNITS.contains(&letters) || compact_duration(word, &UNITS)
         } else {
             word == "and" || UNITS.contains(&word)
         };

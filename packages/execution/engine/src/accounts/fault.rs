@@ -5,10 +5,12 @@ use serde_json::{json, Map, Value};
 
 /// A quota quarantine always ends: when no wait or reset is named, the account is held out for an hour.
 pub const DEFAULT_QUOTA_QUARANTINE_TTL_MS: i64 = 60 * 60 * 1000;
-/// The longest a quota stop holds an account out, so a forged wait cannot lock an account for years.
-pub const MAX_QUOTA_QUARANTINE_MS: i64 = 24 * 60 * 60 * 1000;
+/// The longest a quota stop holds an account out: the longest provider quota window seen is a week, and a forged
+/// wait must not lock an account for years.
+pub const MAX_QUOTA_QUARANTINE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// `resets? in <n><h|m|s>...`, case-insensitive: the window in milliseconds, `None` when none is named.
+/// `resets? in|after <n><d|h|m|s>...`, case-insensitive: the window in milliseconds, `None` when none is named.
+/// A unit is one letter (`2h`, `123h4m5s`) or `day`/`days`; Gemini words its reset as `reset after 123h4m5s`.
 pub fn parse_quota_reset_window_ms(text: &str) -> Option<i64> {
     let lower = text.to_lowercase();
     let bytes = lower.as_bytes();
@@ -20,10 +22,18 @@ pub fn parse_quota_reset_window_ms(text: &str) -> Option<i64> {
             at += 1;
         }
         let spaces = lower[at..].len() - lower[at..].trim_start().len();
-        if spaces == 0 || !lower[at + spaces..].starts_with("in") {
+        let lead = &lower[at + spaces..];
+        let lead_len = if lead.starts_with("in") {
+            2
+        } else if lead.starts_with("after") {
+            5
+        } else {
+            continue;
+        };
+        if spaces == 0 {
             continue;
         }
-        at += spaces + 2;
+        at += spaces + lead_len;
         let spaces = lower[at..].len() - lower[at..].trim_start().len();
         if spaces == 0 {
             continue;
@@ -43,24 +53,29 @@ pub fn parse_quota_reset_window_ms(text: &str) -> Option<i64> {
             let amount: i64 = lower[cursor..cursor + digits].parse().ok()?;
             let mut after = cursor + digits;
             after += lower[after..].len() - lower[after..].trim_start().len();
+            let word = ["days", "day"]
+                .into_iter()
+                .find(|w| lower[after..].starts_with(w));
+            let width = word.map_or(1, str::len);
             let Some(unit) = bytes
                 .get(after)
                 .copied()
-                .filter(|u| matches!(u, b'h' | b'm' | b's'))
+                .filter(|u| word.is_some() || matches!(u, b'd' | b'h' | b'm' | b's'))
             else {
                 break;
             };
-            if bytes.get(after + 1).is_some_and(u8::is_ascii_lowercase) {
+            if bytes.get(after + width).is_some_and(u8::is_ascii_lowercase) {
                 break;
             }
             total += amount
                 * match unit {
+                    b'd' => 86_400_000,
                     b'h' => 3_600_000,
                     b'm' => 60_000,
                     _ => 1000,
                 };
             matched = true;
-            cursor = after + 1;
+            cursor = after + width;
             cursor += lower[cursor..].len() - lower[cursor..].trim_start().len();
         }
         if matched {

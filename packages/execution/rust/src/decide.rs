@@ -203,6 +203,40 @@ pub struct CrateBinder<'a> {
 
 impl SeatBinder for CrateBinder<'_> {
     fn bind_work_seat(&self, runner: &Value, ask: &WorkSeatAsk) -> Result<BoundSeat, BindFailure> {
+        bind_work_seat_over(self.machine, self.now, None, runner, ask)
+    }
+}
+
+/// [`CrateBinder`] that also reads the lease state's account overlay (`{ <pool key>: { <account>: {
+/// quarantinedUntil, .. } } }`, as the account state reader answers it), so an executor whose every account is
+/// quarantined is passed over, and `decide` answers the refusal the bind gives, which names the quarantine.
+pub struct QuarantineAwareBinder<'a> {
+    pub machine: &'a dyn Machine,
+    /// Epoch milliseconds.
+    pub now: u64,
+    pub account_state: &'a Value,
+}
+
+impl SeatBinder for QuarantineAwareBinder<'_> {
+    fn bind_work_seat(&self, runner: &Value, ask: &WorkSeatAsk) -> Result<BoundSeat, BindFailure> {
+        bind_work_seat_over(
+            self.machine,
+            self.now,
+            Some(self.account_state),
+            runner,
+            ask,
+        )
+    }
+}
+
+fn bind_work_seat_over(
+    machine: &dyn Machine,
+    now: u64,
+    account_state: Option<&Value>,
+    runner: &Value,
+    ask: &WorkSeatAsk,
+) -> Result<BoundSeat, BindFailure> {
+    {
         let mut unit = ask.unit.clone();
         unit["writes"] = json!([]);
         let request = json!({
@@ -224,10 +258,10 @@ impl SeatBinder for CrateBinder<'_> {
                     posture_at_launch: true,
                 },
                 walk: &walk,
-                account_state: None,
+                account_state,
             },
-            self.machine,
-            self.now,
+            machine,
+            now,
         )
         .map_err(BindFailure::Failed)?;
         let bound = match bypass_outside_head_refusal(&bound, runner) {
