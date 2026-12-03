@@ -2,17 +2,18 @@ job: compose Git status and recovery
 kind: door
 severity: low
 patterns:
-  - fn (?:read_git_status|recover_git_operations)\b
+  - fn (?:read_git_status|recover_git_operations|compact_git_journal)\b
 names:
   - read_git_status
   - recover_git_operations
+  - compact_git_journal
 allowed:
   - path: packages/git/rust/src/incidents.rs
-    count: 2
+    count: 3
   - path: apps/fgos/src/wiring/git_incidents.rs
-    count: 4
+    count: 6
     reason: calls the door
   - path: apps/fgos/src/wiring/init.rs
     count: 1
     reason: calls the door
-reason: the open Git incidents of a repository (journal, pending and retained operations, worktree findings, native locks, a merge in progress) and the recovery pass are composed once, in fgos-git, for the host verbs `git status|recover` and for `fgos init`; the row catches a second definition by name only, not a copy under another name
+reason: the open Git incidents of a repository (journal, pending and retained operations, worktree findings, native locks, a merge in progress), the recovery pass and the journal's housekeeping (draining finished Worktree and Refs chains, archiving old ledger entries) are composed once, in fgos-git, for the host verbs `git status|recover|compact` and for `fgos init`; the row catches a second definition by name only, not a copy under another name

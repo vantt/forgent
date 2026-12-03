@@ -151,6 +151,10 @@ pub fn project_cli_invocation(
             ContractRef::from_static("git.recover.request", "1.0.0"),
             Box::new(crate::wiring::git_incidents::project_git_request(args)),
         ),
+        crate::wiring::git_incidents::COMPACT_OPERATION_ID => (
+            ContractRef::from_static("git.compact.request", "1.0.0"),
+            Box::new(crate::wiring::git_incidents::project_git_request(args)),
+        ),
         crate::wiring::lock_status::OPERATION_ID => (
             ContractRef::from_static("holder-lock.status.request", "1.0.0"),
             Box::new(crate::wiring::lock_status::project_lock_status_request(
@@ -265,7 +269,7 @@ pub fn project_cli_invocation(
 /// operation; `identity` fans out over three (`identity.writer` bare,
 /// `identity.read`, `identity.write`) and `mailbox` over five
 /// (`mailbox.send`, `mailbox.inbox`, `mailbox.inbox.claim` with `--claim`,
-/// `mailbox.list`, `mailbox.status`) and `git` over two (`git.status`, `git.recover`),
+/// `mailbox.list`, `mailbox.status`) and `git` over three (`git.status`, `git.recover`, `git.compact`),
 /// and `dispatch` over one operation per sub-command (`dispatch.decide`, `dispatch.explain`, and the Run, runtime and
 /// probe operations of `wiring::dispatch_subs`), and the arguments decide which.
 pub fn native_operation_id(

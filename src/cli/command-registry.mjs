@@ -3138,13 +3138,14 @@ export const COMMAND_REGISTRY = [
   },
   withSubcommands({
     name: 'git',
-    invoke: 'fgos git <status|recover>',
-    description: 'Open Git incidents of this repository. `status` reads every one (journal, pending and retained operations, worktree findings, native locks, a merge in progress) and changes nothing; `recover` settles interrupted Land, ScopedCommit and remote-transfer operations under their own locks and never deletes worktrees, locks or refs (`fgos init` runs the same recovery).',
+    invoke: 'fgos git <status|recover|compact>',
+    description: 'Open Git incidents of this repository. `status` reads every one (journal, pending and retained operations, worktree findings, native locks, a merge in progress) and changes nothing; `recover` settles interrupted Land, ScopedCommit and remote-transfer operations under their own locks and never deletes worktrees, locks or refs (`fgos init` runs the same recovery); `compact` keeps the journal short by compacting finished Worktree and Refs chains and archiving ledger entries older than 30 days.',
     subcommands: {
       status: { description: 'Read every open Git incident. Top-level keys: repository, journal, pendingOperations, retainedLand, worktrees, nativeLocks, mergeInProgress. A part that cannot be read answers { error } in place.', examples: ['fgos git status --json'], parameters: { type: 'object', properties: {}, required: [] } },
       recover: { description: 'Recover interrupted Land, ScopedCommit and remote-transfer operations; an attempted chain is recovered only by the writer that started it. Also releases the candidate checkout of every finished Land started by the calling writer. Answers recovered, freed, kept and message, and for a merge in progress the fgos main-checkout-reset command to run (never run for you).', examples: ['fgos git recover --json', 'fgos git recover --confirm-writer-dead <writer-id> --json'], parameters: { type: 'object', properties: { 'confirm-writer-dead': { type: 'array', items: { type: 'string' }, description: 'Repeatable, owner only: a writer id you know is dead; its interrupted operations are recovered as if that writer had started the recovery.' } }, required: [] } },
+      compact: { description: 'Compact finished Worktree and Refs operation chains (a worktree create stays while its checkout or registration exists) and move ledger entries older than 30 days into an archive the journal scan never reads, recording the move. Answers drained, archived and message. With --restore-archive it moves the archived entries back and does nothing else.', examples: ['fgos git compact --json', 'fgos git compact --restore-archive --json'], parameters: { type: 'object', properties: { 'restore-archive': { type: 'boolean', description: 'Move every archived ledger entry back to the scanned ledger and do nothing else.' } }, required: [] } },
     },
-    examples: ['fgos git status --json', 'fgos git recover --json'],
+    examples: ['fgos git status --json', 'fgos git recover --json', 'fgos git compact --json'],
     touchesState: false,
     store: 'none',
     externalEffect: false,

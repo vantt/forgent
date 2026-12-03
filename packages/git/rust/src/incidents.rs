@@ -64,8 +64,73 @@ pub struct JournalFacts {
     pub ledger_capacity_warning: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ledger_bytes: Option<u64>,
+    /// When the oldest ledger entry was written, and from its growth the days left before a scan reaches its bound.
+    pub ledger_oldest_at_ms: Option<u64>,
+    pub ledger_days_left: Option<u64>,
     pub oldest_unresolved: Option<OldestUnresolved>,
     pub errors: Vec<String>,
+    /// Each finished chain still on disk, oldest first. Status lists them; the doctor row only counts them.
+    #[serde(skip)]
+    pub chains: Vec<RetainedChain>,
+}
+
+/// A finished operation chain still on disk, with the journal's own reason it is still there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetainedChain {
+    pub operation_id: String,
+    pub kind: String,
+    pub cause: String,
+    pub last_written_at_ms: Option<u64>,
+}
+
+/// The name of a serde enum value: its variant, whether the value is a bare string or a tagged object.
+fn variant_name(value: &impl Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(Value::String(name)) => name,
+        // An internally tagged value carries its variant as a string under its tag; an externally tagged one is
+        // an object keyed by the variant.
+        Ok(Value::Object(map)) => ["kind", "phase", "type"]
+            .iter()
+            .find_map(|tag| map.get(*tag).and_then(Value::as_str).map(str::to_owned))
+            .or_else(|| map.keys().next().cloned())
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// Why a finished chain is still retained: what ended it, and whether its pin was released (a chain whose pin is
+/// released waits only for its door's compaction).
+fn retained_cause(chain: &wal::Chain) -> String {
+    let phase = variant_name(chain.last_state());
+    match chain.outcome() {
+        Some(outcome) if matches!(chain.last_state(), wal::Phase::PinReleased) => format!(
+            "finished {}, pin released, awaiting compaction",
+            variant_name(outcome)
+        ),
+        Some(outcome) => format!(
+            "finished {}, pin not released (last step {phase})",
+            variant_name(outcome)
+        ),
+        None => format!("unfinished at {phase}"),
+    }
+}
+
+/// The days left before a journal scan reaches its bound, from the ledger's own growth: entries over the age of the
+/// oldest one (at least a day). None when the ledger holds nothing to measure a rate from.
+pub fn ledger_days_left(
+    ledger_entries: usize,
+    in_flight: usize,
+    oldest_at_ms: Option<u64>,
+    now_ms: u64,
+) -> Option<u64> {
+    let age_days = (now_ms.saturating_sub(oldest_at_ms?) as f64 / 86_400_000.0).max(1.0);
+    if ledger_entries == 0 {
+        return None;
+    }
+    let per_day = ledger_entries as f64 / age_days;
+    let room = wal::WAL_SCAN_BOUND.saturating_sub(ledger_entries + in_flight);
+    Some((room as f64 / per_day) as u64)
 }
 
 /// The oldest operation still unresolved and when it was last written.
@@ -82,8 +147,19 @@ fn unix_millis(time: std::time::SystemTime) -> u128 {
         .as_millis()
 }
 
-/// The journal facts of `repo`, never initializing a journal and never acquiring a lock.
+/// The journal facts of `repo`, never initializing a journal and never acquiring a lock. Lists every retained
+/// chain with its cause: `fgos git status` reads it.
 pub fn journal_facts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
+    journal_facts_with(repo, true)
+}
+
+/// The same facts as counts only (ledger entries and bytes, retained count and bytes, oldest age): no retained
+/// chain is read, so a journal full of finished chains costs the doctor one scan.
+pub fn journal_counts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
+    journal_facts_with(repo, false)
+}
+
+fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts, FactError> {
     match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -97,15 +173,51 @@ pub fn journal_facts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
                 ledger_entries: 0,
                 ledger_capacity_warning: false,
                 ledger_bytes: None,
+                ledger_oldest_at_ms: None,
+                ledger_days_left: None,
                 oldest_unresolved: None,
                 errors: Vec::new(),
+                chains: Vec::new(),
             });
         }
         Err(error) => return Err(plain(error)),
     }
     let journal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem).map_err(plain)?;
     let scan = journal.scan(crate::wal::WAL_SCAN_BOUND).map_err(plain)?;
+    let now_ms = unix_millis(std::time::SystemTime::now()) as u64;
+    let ledger_oldest_at_ms = scan.oldest_ledger.map(|time| unix_millis(time) as u64);
+    let mut chains = Vec::new();
+    if per_chain && scan.retained_terminal > 0 && scan.complete {
+        // A chain that cannot be read already shows in the scan's errors.
+        for chain in journal
+            .retained(crate::wal::WAL_SCAN_BOUND)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|chain| chain.outcome().is_some())
+        {
+            let id = chain.last().operation_id.clone();
+            chains.push(RetainedChain {
+                kind: chain.intent().kind.name().to_owned(),
+                cause: retained_cause(&chain),
+                last_written_at_ms: journal
+                    .last_change(&id)
+                    .map(|time| unix_millis(time) as u64),
+                operation_id: id,
+            });
+        }
+        chains.sort_by(|a, b| {
+            (a.last_written_at_ms, &a.operation_id).cmp(&(b.last_written_at_ms, &b.operation_id))
+        });
+    }
     Ok(JournalFacts {
+        ledger_oldest_at_ms,
+        ledger_days_left: ledger_days_left(
+            scan.ledger_entries,
+            scan.retained_terminal + scan.unresolved,
+            ledger_oldest_at_ms,
+            now_ms,
+        ),
+        chains,
         initialized: true,
         complete: scan.complete,
         pending_count: scan.unresolved,
@@ -231,6 +343,10 @@ pub struct Retention {
     pub oldest_retained_at_ms: Option<u64>,
     pub retained_bytes: u64,
     pub ledger_capacity_warning: bool,
+    pub ledger_entries: usize,
+    pub ledger_days_left: Option<u64>,
+    /// Each retained chain with the journal's cause, oldest first.
+    pub chains: Vec<RetainedChain>,
 }
 
 /// The journal as a status reports it.
@@ -256,6 +372,9 @@ impl From<JournalFacts> for JournalSummary {
                 oldest_retained_at_ms: journal.oldest_retained_at_ms,
                 retained_bytes: journal.retained_bytes,
                 ledger_capacity_warning: journal.ledger_capacity_warning,
+                ledger_entries: journal.ledger_entries,
+                ledger_days_left: journal.ledger_days_left,
+                chains: journal.chains,
             },
         }
     }
@@ -483,6 +602,82 @@ pub struct GitRecovered {
     pub merge_in_progress: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
+}
+
+/// How long a ledger entry stays in the scanned directory before `compact` archives it (the owner's decision).
+pub const LEDGER_ARCHIVE_AFTER_DAYS: u64 = 30;
+
+/// What `compact` did. A request to restore the archive does nothing else.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCompacted {
+    pub drained: wal::Drained,
+    pub archived: wal::Archived,
+    pub message: String,
+}
+
+/// The one housekeeping door of the journal: compacts the finished Worktree and Refs chains (a worktree create
+/// stays while its checkout or registration exists), then archives ledger entries older than
+/// `LEDGER_ARCHIVE_AFTER_DAYS` out of the scanned directory. With `restore` it only moves the archive back. Run off
+/// the hot path: it needs the activation fence like every WAL writer, and takes no operation's locks.
+pub fn compact_git_journal(
+    state_root: &Path,
+    cwd: &Path,
+    now: std::time::SystemTime,
+    restore: bool,
+) -> Result<GitCompacted, FactError> {
+    let main = main_checkout_of(cwd);
+    let Some((driver, repo)) = open(state_root, cwd, &main, Door::Write)? else {
+        return Ok(GitCompacted {
+            drained: wal::Drained::default(),
+            archived: wal::Archived::default(),
+            message: "not a repository: nothing to compact".to_owned(),
+        });
+    };
+    let journal = Wal::open(&repo).map_err(plain)?;
+    if restore {
+        let archived = journal.restore_ledger_archive(now).map_err(plain)?;
+        return Ok(GitCompacted {
+            message: format!(
+                "restored {} archived ledger entr{} to the scanned ledger",
+                archived.moved,
+                if archived.moved == 1 { "y" } else { "ies" }
+            ),
+            drained: wal::Drained::default(),
+            archived,
+        });
+    }
+    let reader = crate::driver::WalReader {
+        driver: &driver,
+        repo: &repo,
+    };
+    let drained = journal
+        .compact_finished(&reader, &|chain| {
+            crate::worktree::worktree_chain_in_use(&repo, chain)
+        })
+        .map_err(plain)?;
+    let archived = journal
+        .archive_old_ledger(
+            now,
+            std::time::Duration::from_secs(LEDGER_ARCHIVE_AFTER_DAYS * 86_400),
+        )
+        .map_err(plain)?;
+    let mut message = format!(
+        "compacted {} finished Worktree/Refs chain(s); kept {} (checkout or registration still exists); {} refused; archived {} ledger entr{} older than {LEDGER_ARCHIVE_AFTER_DAYS} days",
+        drained.compacted.len(),
+        drained.kept.len(),
+        drained.skipped.len(),
+        archived.moved,
+        if archived.moved == 1 { "y" } else { "ies" },
+    );
+    if archived.moved > 0 {
+        message.push_str("; reverse with `fgos git compact --restore-archive`");
+    }
+    Ok(GitCompacted {
+        drained,
+        archived,
+        message,
+    })
 }
 
 fn kept_text(kept: &Kept) -> String {

@@ -786,6 +786,12 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "compact": [
+        "dir",
+        "json",
+        "help",
+        "restore-archive"
+      ],
       "recover": [
         "dir",
         "json",

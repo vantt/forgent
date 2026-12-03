@@ -916,6 +916,7 @@ impl GitDriver {
             expected: tip(old),
             next: tip(next),
         };
+        let replayed = intent.clone();
         let chain = match wal.begin(id, intent, &authority)? {
             Begin::Created(c) => c,
             Begin::Existing(c) => {
@@ -945,7 +946,28 @@ impl GitDriver {
                     _ => Err(recovery("operation-recovery-required")),
                 };
             }
-            Begin::Compacted(_) => return Err(recovery("operation-recovery-required")),
+            // A drained chain answers from its receipt, as a retained one does.
+            Begin::Compacted(c) => {
+                return match c.outcome().map_err(failure)? {
+                    Outcome::Success {
+                        observed,
+                        attribution,
+                    } => receipt(
+                        id,
+                        &replayed,
+                        expected(&observed, repo)?,
+                        attribution == wal::Attribution::ThisInvocationWonCas,
+                        if checkout {
+                            Checkout::Reconciled
+                        } else {
+                            Checkout::NotApplicable
+                        },
+                        Remote::NotRequested,
+                    ),
+                    Outcome::Loss { .. } => Err(stale("compare-and-swap-stale")),
+                    _ => Err(recovery("operation-recovery-required")),
+                };
+            }
         };
         if direct(self, repo, name)? != *old {
             wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;

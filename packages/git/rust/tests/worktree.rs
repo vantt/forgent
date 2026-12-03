@@ -1057,6 +1057,177 @@ mod wal_backed {
             "true"
         );
     }
+    fn add_worktree(f: &Fixture, name: &str) -> std::time::Duration {
+        let started = std::time::Instant::now();
+        f.driver
+            .create_worktree(
+                &f.repo,
+                vec![],
+                &WorktreeCreate {
+                    path: f.root.join(name),
+                    branch: None,
+                    base: f.tip.clone(),
+                    session_id: None,
+                },
+                "fixture",
+                name,
+            )
+            .unwrap();
+        started.elapsed()
+    }
+    #[test]
+    fn a_thousand_finished_refs_chains_drain_through_compact_and_worktree_add_is_no_slower() {
+        const FINISHED: usize = 1_000;
+        const ADDS: usize = 5;
+        struct Open;
+        impl wal::PublicationAuthority for Open {
+            fn validate_publication_borrow(&self, _: &Intent) -> wal::WalResult<()> {
+                Ok(())
+            }
+        }
+        let f = Fixture::new();
+        // A worktree that existed and was removed: its create chain no longer proves anything.
+        let gone = f.root.join("gone");
+        add_worktree(&f, "gone");
+        f.remove(&gone, "gone-remove", IgnoredBytes::Preserve)
+            .unwrap();
+        let live = f.root.join("live");
+        add_worktree(&f, "live");
+        let wal = Wal::open(&f.repo).unwrap();
+        // The finished backlog, written through the journal as `ensure_branch` leaves each chain.
+        for n in 0..FINISHED {
+            let next = Tip::Oid(f.tip.as_str().into());
+            let intent = Intent {
+                kind: OperationKind::RefUpdate { worktree: None },
+                request_digest: wal::canonical_digest(&n).unwrap(),
+                repo_identity: wal.repository_identity().into(),
+                resource_set: vec![format!("refs/heads/seed-{n}")],
+                authority_binding: "fixture".into(),
+                writer_identity: "fixture".into(),
+                object_format: f.repo.object_format(),
+                expected: Tip::Absent,
+                next: next.clone(),
+            };
+            let id = format!("seed-{n}");
+            let Begin::Created(chain) = wal.begin(&id, intent, &Open).unwrap() else {
+                panic!()
+            };
+            let chain = wal.append(&chain, Phase::Prepared).unwrap();
+            let chain = wal
+                .append(
+                    &chain,
+                    Phase::TargetAttempt {
+                        prior_target_attempt: None,
+                        expected: Tip::Absent,
+                        next: next.clone(),
+                    },
+                )
+                .unwrap();
+            let chain = wal
+                .append(
+                    &chain,
+                    Phase::Outcome(wal::Outcome::Success {
+                        observed: next.clone(),
+                        attribution: wal::Attribution::ThisInvocationWonCas,
+                    }),
+                )
+                .unwrap();
+            let chain = wal
+                .append(
+                    &chain,
+                    Phase::PinReleaseAttempt {
+                        prior_target_attempt: None,
+                        expected: next,
+                        next: Tip::Absent,
+                    },
+                )
+                .unwrap();
+            wal.append(&chain, Phase::PinReleased).unwrap();
+        }
+        let real = RefName::parse("refs/heads/real").unwrap();
+        let first = f
+            .driver
+            .ensure_branch(&f.repo, vec![], &real, &f.tip, "fixture", "real-ref")
+            .unwrap();
+        // gone create, gone remove, real-ref and the live create, besides the seeded backlog.
+        let scan = wal.scan(wal::WAL_SCAN_BOUND).unwrap();
+        assert_eq!(scan.retained_terminal, FINISHED + 4);
+        let median = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            samples[samples.len() / 2]
+        };
+        let with_backlog = median(
+            (0..ADDS)
+                .map(|n| add_worktree(&f, &format!("with-backlog-{n}")))
+                .collect(),
+        );
+        let started = std::time::Instant::now();
+        let drained = fgos_git::incidents::compact_git_journal(
+            &f.root,
+            &f.path,
+            std::time::SystemTime::now(),
+            false,
+        )
+        .unwrap();
+        let drain = started.elapsed();
+        let after_drain = median(
+            (0..ADDS)
+                .map(|n| add_worktree(&f, &format!("after-drain-{n}")))
+                .collect(),
+        );
+        eprintln!(
+            "drain of {FINISHED} finished chains: {drain:?}; worktree add with the backlog {with_backlog:?}, after the drain {after_drain:?}"
+        );
+        assert!(drained.drained.skipped.is_empty(), "{:?}", drained.drained);
+        assert_eq!(drained.drained.compacted.len(), FINISHED + 3);
+        // A create stays while its checkout exists: prune proves ownership from it.
+        let mut kept = drained.drained.kept.clone();
+        kept.sort();
+        let mut expected_kept: Vec<String> =
+            (0..ADDS).map(|n| format!("with-backlog-{n}")).collect();
+        expected_kept.push("live".into());
+        expected_kept.sort();
+        assert_eq!(kept, expected_kept);
+        assert!(live.exists());
+        let after = wal.scan(wal::WAL_SCAN_BOUND).unwrap();
+        assert_eq!(after.ledger_entries, FINISHED + 3);
+        // Only the create chains added after the drain and the kept creates remain on disk.
+        assert_eq!(after.retained_terminal, 1 + 2 * ADDS);
+        // Draining does not slow the hot path: with fewer retained chains the add costs no more than with the
+        // backlog (the slack absorbs scheduler noise on a loaded machine).
+        assert!(
+            after_drain <= with_backlog + std::time::Duration::from_millis(250),
+            "add after the drain {after_drain:?} vs with the backlog {with_backlog:?}"
+        );
+        // A same-id replay of a drained Refs chain answers from its receipt, never as a new operation.
+        f.driver
+            .ensure_branch(&f.repo, vec![], &real, &f.tip, "fixture", "real-ref")
+            .unwrap();
+        let replayed = wal.scan(wal::WAL_SCAN_BOUND).unwrap();
+        assert_eq!(replayed.retained_terminal, after.retained_terminal);
+        assert_eq!(replayed.ledger_entries, after.ledger_entries);
+        assert_eq!(first.operation_id, "real-ref");
+        // A drained Worktree id replays as recovery-required, never as a second create.
+        let again = f.driver.create_worktree(
+            &f.repo,
+            vec![],
+            &WorktreeCreate {
+                path: gone,
+                branch: None,
+                base: f.tip.clone(),
+                session_id: None,
+            },
+            "fixture",
+            "gone",
+        );
+        let again = again.unwrap_err();
+        assert!(
+            again.code == ResultCode::RecoveryRequired,
+            "{:?} {}",
+            again.code,
+            again.cause
+        );
+    }
 }
 
 mod topology {
