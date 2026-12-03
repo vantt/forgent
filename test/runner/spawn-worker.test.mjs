@@ -23,7 +23,7 @@ import { confinedRunnerConfig, persistRunnerConfig, unitRuns, countWorkerRuns } 
 import { seedFileLocalBwrapRegistry } from './confinement-registry-fixture.helper.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
-import { capabilityServedBy, tasteServedBy, writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
+import { capabilityServedBy, writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -117,8 +117,7 @@ test('spawnWorker runs the item worker as a Unit run in its worktree: tier -> mo
 
 test('spawnWorker reports the template its prompt was rendered from, for the executing step and for discovery', async () => {
   const echo = writeScript(scriptDir(), 'echo', ECHO);
-  // The discovery seat's role taste is restated over the mounted executors: the shipped taste pins claude-cli-bwrap.
-  const fx = fixture(baseConfig([echo, '{prompt}'], tasteServedBy(['fgos-coding-implement', 'fgos-coding-discovering'])));
+  const fx = fixture(baseConfig([echo, '{prompt}']));
 
   const executing = await fx.run(sampleWork());
   assert.equal(executing.templateName, 'worker-prompt-skill-pointer.txt');
