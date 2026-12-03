@@ -195,10 +195,7 @@
   exceptions:
     - path: packages/config/rust/src/lib.rs
       stack: T2-workspace
-      reason: "the config crate root calls the git crate for its host provider, which is a workspace-tier capability, so its stack is T2-workspace; the same crate root also holds the config namespace entry, which is a different role"
-    - path: src/config/facade.mjs
-      hexagon: kernel
-      reason: "the Node facade over the native config namespace: the one module that reads or writes a config file from Node (file work, each function one door call plus marshalling); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the config row in reports/measure-layerings-after.md"
+      reason: "the config crate still lists the git crate as an optional path dependency (feature host-provider, used by src/provider.rs), and the stack rule reads that Cargo edge, and the module edge to provider.rs, on the crate root file; the root holds no fgos_git use, so this goes when the provider module leaves the crate"
   owns:
     - "configuration files, schemas, and effective config snapshot"
     - config facade src/config/facade.mjs
@@ -342,10 +339,7 @@
     - src/holder-lock/
     - packages/holder-lock/rust/
     - packages/holder-lock/
-  exceptions:
-    - path: src/holder-lock/hot-guard.mjs
-      hexagon: kernel
-      reason: "shared critical-section depth and child-process guard that stops spawns inside a critical section; the value is held at kernel because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the holder-lock row in reports/measure-layerings-after.md"
+  exceptions: []
   owns:
     - kernel locks and lock scopes
     - main checkout mutex
@@ -382,10 +376,7 @@
       reason: resolves OS and CLI data and state directories for identity storage
     - path: packages/identity/rust/src/lib.rs
       stack: T2-workspace
-      reason: "the identity crate root builds the directory feature on the git crate, which is a workspace-tier capability, so its stack is T2-workspace; the same crate root also holds the minting and verification entry, which is a different role"
-    - path: src/identity/directory-store.mjs
-      hexagon: kernel
-      reason: "the identity consumer of the Event Store: the shared directory of other machines' sessions, read and cached on disk (file work; its fold and signature check belong to the Rust crate); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the identity row in reports/measure-layerings-after.md"
+      reason: "the identity crate still lists the git crate as an optional path dependency (feature directory, used by src/project.rs and src/mint.rs), and the stack rule reads that Cargo edge, and the module edges to those modules, on the crate root file; the root holds no fgos_git use, so this goes when the git-calling modules leave the crate"
   owns:
     - writer identity minting and verification
     - machine and project id minting
@@ -1567,8 +1558,8 @@
   aliases:
     - Herdr transport
     - vận chuyển herdr
-  meaning: "Default transport for out-of-process runs, pane execution liveness, and herdr dashboard plugin."
-  summary: "Provides the Herdr transport client, pane liveness checks, and dashboard plugin protocol."
+  meaning: "The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads work-item rows by running fgos JSON verbs and reads the dashboard's own toggles from effective config."
+  summary: "Runs fgos JSON verbs (triage, doing, need-answer, merge list) and parses their rows behind a work-item source port, and reads the herdr dashboard settings through the config crate."
   hexagon: infra
   stack: T1-identity
   orchestration-ring: none
@@ -1577,9 +1568,9 @@
   exceptions:
     - path: packages/herdr-fgos-common/rust/src/lib.rs
       stack: T2-workspace
-      reason: "the herdr crate calls the config crate, which now stands at the workspace tier because it calls the git crate; a real upward dependency kept as a named exception; the same crate holds the transport adapter and its configuration reading, which are different roles"
+      reason: "the crate depends on the config crate, whose root stands at the workspace tier while it lists the git crate as an optional dependency; the crate itself calls no git, so this goes when the config root loses its exception"
   owns:
-    - "herdr transport, pane liveness, and dashboard plugin adapter"
+    - "the work-dashboard reader over fgos JSON verbs: the work-item source port, row types and dashboard settings, used by herdr-dashboard and apps/fgos-gateway"
   mustNotOwn:
     - assignment lifecycle decisions
   spec: docs/platform/herdr-web-dashboard/spec.md
