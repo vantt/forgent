@@ -1122,6 +1122,17 @@ fn settle_dirt(
     in_scope: InScope,
     claim_status: &str,
 ) -> (Value, Value) {
+    settle_dirt_with_claim(passing, snapshot_state, in_scope, claim_status, None)
+}
+
+/// `claim_text`, when given, is written as the claim bytes exactly as they are.
+fn settle_dirt_with_claim(
+    passing: bool,
+    snapshot_state: Snapshots,
+    in_scope: InScope,
+    claim_status: &str,
+    claim_text: Option<&str>,
+) -> (Value, Value) {
     let root = scratch("pre-existing-dirt");
     let run_dir = root.join("run");
     std::fs::create_dir_all(run_dir.join("outbox")).unwrap();
@@ -1146,7 +1157,7 @@ fn settle_dirt(
     }
     std::fs::write(
         run_dir.join("outbox/result-1.json"),
-        serde_json::to_string(&claim).unwrap(),
+        claim_text.map_or_else(|| serde_json::to_string(&claim).unwrap(), str::to_string),
     )
     .unwrap();
     let before_hash = fgos_execution::handoff::sha256_hex(b"inherited");
@@ -1237,6 +1248,56 @@ fn disposition_of(evidence: &Value, path: &str) -> Value {
         .find(|d| d["path"] == path)
         .unwrap()["disposition"]
         .clone()
+}
+
+#[test]
+fn the_settled_result_keeps_the_inherited_files_settlement_judged() {
+    let (evidence, result) = settle_dirt(true, Snapshots::Recorded, InScope::Edited, "done");
+    assert_eq!(
+        result["evidence"]["preExistingDirt"], evidence["preExistingDirt"],
+        "{result:#}"
+    );
+    let kept = result["evidence"]["preExistingDirt"].as_array().unwrap();
+    let a = kept.iter().find(|d| d["path"] == "src/a.rs").unwrap();
+    assert_eq!(a["disposition"]["kind"], "commit");
+    assert!(a["afterHash"].as_str().is_some_and(|h| !h.is_empty()));
+}
+
+const RAW_NEWLINE_CLAIM: &str = "{\"contract\": {\"id\": \"agent-result-claim\", \"version\": 2}, \"status\": \"done\",\n\"summary\": \"did it\nin two lines\", \"evidenceRefs\": [\"report-1.md\"]}";
+
+#[test]
+fn a_claim_with_a_raw_newline_in_a_string_is_repaired_logged_and_the_round_kept() {
+    let (evidence, result) = settle_dirt_with_claim(
+        true,
+        Snapshots::Recorded,
+        InScope::Edited,
+        "done",
+        Some(RAW_NEWLINE_CLAIM),
+    );
+    assert_eq!(result["agentClaim"]["summary"], "did it\nin two lines");
+    assert_ne!(result["classification"]["policy"]["disposition"], "refuse");
+    let repairs = result["evidence"]["claimRepairs"].as_array().unwrap();
+    assert_eq!(repairs.len(), 1, "{repairs:?}");
+    assert_eq!(repairs[0]["line"], json!(2));
+    assert_eq!(repairs[0]["code"], json!(10));
+    assert_eq!(evidence["claimRepairs"], result["evidence"]["claimRepairs"]);
+}
+
+#[test]
+fn a_truly_malformed_claim_still_refuses_the_round() {
+    let (_, result) = settle_dirt_with_claim(
+        true,
+        Snapshots::Recorded,
+        InScope::Edited,
+        "done",
+        Some("{\"status\": \"done\", \"summary\": "),
+    );
+    assert_eq!(result["agentClaim"], Value::Null, "{result:#}");
+    assert_eq!(
+        result["classification"]["policy"]["code"],
+        "invalid-agent-result-claim"
+    );
+    assert!(result["evidence"].get("claimRepairs").is_none());
 }
 
 #[test]

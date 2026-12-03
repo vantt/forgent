@@ -744,6 +744,9 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
     if !pre_existing_dirt.is_empty() {
         evidence_data.insert("preExistingDirt".into(), json!(pre_existing_dirt));
     }
+    if !artifacts.claim_repairs.is_empty() {
+        evidence_data.insert("claimRepairs".into(), json!(artifacts.claim_repairs));
+    }
     write_file(
         &run_dir.join("evidence.json"),
         &pretty(&Value::Object(evidence_data)),
@@ -898,14 +901,19 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         artifacts.agent_claim.clone().unwrap_or(Value::Null),
     );
     put("claimInvalid", json!(artifacts.claim_invalid));
-    put(
-        "evidence",
-        json!({
-            "gitBefore": input.git_before, "gitAfter": git_after, "gitBeforeSource": input.git_before_source,
-            "changedFiles": changed.changed_files, "mutatedDirtyBeforeFiles": mutated_dirty_before,
-            "attribution": attribution, "artifacts": artifacts.worker_artifact_paths, "tests": [],
-        }),
-    );
+    let mut result_evidence = json!({
+        "gitBefore": input.git_before, "gitAfter": git_after, "gitBeforeSource": input.git_before_source,
+        "changedFiles": changed.changed_files, "mutatedDirtyBeforeFiles": mutated_dirty_before,
+        "attribution": attribution, "artifacts": artifacts.worker_artifact_paths, "tests": [],
+    });
+    // The takeover of inherited work reads `preExistingDirt` from the settled result, not from evidence.json.
+    if !pre_existing_dirt.is_empty() {
+        result_evidence["preExistingDirt"] = json!(pre_existing_dirt);
+    }
+    if !artifacts.claim_repairs.is_empty() {
+        result_evidence["claimRepairs"] = json!(artifacts.claim_repairs);
+    }
+    put("evidence", result_evidence);
     let run_result = normalize_run_result_v3(&Value::Object(result_input), input.settled_at);
 
     let run_id = run_meta
