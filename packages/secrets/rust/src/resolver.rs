@@ -118,6 +118,21 @@ impl<'a> Resolver<'a> {
                 consumer: consumer.to_owned(),
             });
         }
+        self.lookup(name)
+    }
+
+    /// Resolve a declared secret for no consumer in particular: what redaction needs, since a secret is masked
+    /// wherever it appears, not only where a consumer may receive it.
+    pub(crate) fn resolve_unrestricted(&self, name: &str) -> Result<Resolved, ResolveError> {
+        if self.registry.get(name).is_none() {
+            return Err(ResolveError::NotDeclared {
+                name: name.to_owned(),
+            });
+        }
+        self.lookup(name)
+    }
+
+    fn lookup(&self, name: &str) -> Result<Resolved, ResolveError> {
         let mut searched = Vec::new();
         for origin in &self.order {
             match origin {

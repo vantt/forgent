@@ -71,6 +71,31 @@ impl Registry {
         Ok(Self { declarations: map })
     }
 
+    /// The registry of the `secrets.declarations` config map (secret name to its fields, the shape of
+    /// `core/config-schema/secrets.schema.yaml`): the one place a config value becomes declarations. An entry that
+    /// is not an object, carries an unknown field, or breaks a `Registry::new` rule is left out and its name
+    /// returned in the second element, so a strict caller can refuse and a masking caller can go on.
+    pub fn from_config_map(map: &serde_json::Value) -> (Self, Vec<String>) {
+        let mut kept = Vec::new();
+        let mut skipped = Vec::new();
+        let Some(entries) = map.as_object() else {
+            return (Self::default(), skipped);
+        };
+        for (name, entry) in entries {
+            let parsed = entry.as_object().and_then(|fields| {
+                let mut fields = fields.clone();
+                fields.insert("name".into(), name.clone().into());
+                serde_json::from_value::<Declaration>(fields.into()).ok()
+            });
+            match parsed.filter(|d| Self::new(vec![d.clone()]).is_ok()) {
+                Some(d) => kept.push(d),
+                None => skipped.push(name.clone()),
+            }
+        }
+        // Each kept entry passed `new` alone and map keys are unique, so the whole list cannot fail.
+        (Self::new(kept).unwrap_or_default(), skipped)
+    }
+
     pub fn get(&self, name: &str) -> Option<&Declaration> {
         self.declarations.get(name)
     }

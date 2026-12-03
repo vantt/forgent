@@ -8,6 +8,8 @@ mod declaration;
 mod expand;
 #[cfg(unix)]
 mod file_source;
+#[cfg(feature = "project-config")]
+mod project;
 mod redaction;
 mod resolver;
 mod source;
@@ -16,6 +18,8 @@ pub use declaration::{Declaration, Registry, RegistryError};
 pub use expand::{ExpandError, Expansion};
 #[cfg(unix)]
 pub use file_source::FileSource;
-pub use redaction::RedactionSet;
+#[cfg(feature = "project-config")]
+pub use project::{project_redaction, project_redaction_with};
+pub use redaction::{redaction_for, RedactionSet, MASK};
 pub use resolver::{Origin, ResolveError, Resolved, Resolver, Searched};
 pub use source::{CheckFailure, Lookup, SecretSource, SecretValue};

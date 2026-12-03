@@ -878,6 +878,7 @@ dependencies = [
  "fgos-process",
  "fgos-run-result",
  "fgos-run-supervisor",
+ "fgos-secrets",
  "fgos-session-host",
  "fgos-write-scope",
  "fgos-yaml-doc",
@@ -986,6 +987,7 @@ dependencies = [
 name = "fgos-secrets"
 version = "0.2.0"
 dependencies = [
+ "fgos-config",
  "libc",
  "serde",
  "serde_json",

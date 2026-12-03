@@ -15,7 +15,7 @@ import { createLockScope } from '../../src/holder-lock/lock-scope.mjs';
 const built = ensureGitAddon();
 const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
 const addon = loadNativeAddon(loaderOptions);
-function fixture(t) {
+function fixture(t, beforeOpen = () => {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-es-facade-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const repo = path.join(temp, 'repo');
@@ -29,6 +29,7 @@ function fixture(t) {
   fs.writeFileSync(path.join(repo, '.fgos/locks/activation.lock/TOMBSTONE'), JSON.stringify({ lock: 'activation', by: 'fgos git', at: 'fixture' }));
   const contracts = path.join(temp, 'contract.json');
   fs.writeFileSync(contracts, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
+  beforeOpen({ temp, repo });
   const resolved = addon.resolveEventStore(repo, stateRoot, repo);
   const store = openStore(resolved, resolved.machineId, [contracts], loaderOptions);
   return { temp, repo, git, hot, store, stateRoot, resolved, contracts };
@@ -51,12 +52,18 @@ test('real facade append, full read, seal, and published read retain the same en
   assert.equal(store.sealAll(['project'], [50])[0].segments, 0);
 });
 
-test('a declared secret value in a payload is masked in the stored and returned event through the real facade', { skip: process.platform !== 'linux' }, t => {
-  const { store } = fixture(t);
+test('a secret the project declares, with its value only in the project secrets file, is masked in the stored and returned event through the real facade', { skip: process.platform !== 'linux' }, t => {
   const fake = 'fake-credential-for-facade-0001';
-  process.env.FGOS_FACADE_FAKE_SECRET = fake;
-  process.env.FGOS_SECRETS_DECLARED = 'FGOS_FACADE_FAKE_SECRET';
-  t.after(() => { delete process.env.FGOS_FACADE_FAKE_SECRET; delete process.env.FGOS_SECRETS_DECLARED; });
+  const home = process.env.HOME;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const { store } = fixture(t, ({ temp, repo }) => {
+    const globalDir = path.join(temp, 'home', '.fgos');
+    fs.mkdirSync(globalDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(globalDir, 'config.yaml'), 'secrets:\n  declarations:\n    FACADE_PROBE_KEY:\n      source: file\n      consumers: [probe]\n', { mode: 0o600 });
+    fs.writeFileSync(path.join(repo, '.fgos', 'secrets.local.env'), `FACADE_PROBE_KEY=${fake}\n`, { mode: 0o600 });
+    process.env.HOME = path.join(temp, 'home');
+  });
+  assert.equal(process.env.FACADE_PROBE_KEY, undefined, 'the value was never exported');
   const result = store.append('project', [{ ...event, payload: { n: 1, text: `failed with ${fake}` } }], {}, 'fixture', []);
   const read = store.read({ streams: ['project'] }, []);
   assert.ok(!JSON.stringify(result.events).includes(fake), 'returned event carries a declared secret');

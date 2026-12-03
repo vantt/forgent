@@ -642,8 +642,9 @@ fn repeated_verified_reads_still_detect_changed_bytes_and_authority() {
     assert_eq!(r.append(1).ack.first_seq, 3);
 }
 #[test]
-fn declared_secret_values_are_masked_before_hash_and_store_and_unmasked_append_keeps_bytes() {
-    use fgos_event_store::append::{append_masked, append_unmasked, EventInput};
+fn declared_secret_values_are_masked_in_values_and_keys_before_hash_and_store_without_losing_a_key()
+{
+    use fgos_event_store::append::{append_masked, EventInput};
     use fgos_secrets::{RedactionSet, SecretValue};
     const FAKE: &str = "fake-credential-for-test-0001";
     let mut set = RedactionSet::new();
@@ -651,7 +652,8 @@ fn declared_secret_values_are_masked_before_hash_and_store_and_unmasked_append_k
     let events = [EventInput {
         event_type: "work.add".into(),
         schema_version: 1,
-        payload: json!({"title": format!("auth {FAKE} failed"), "n": [FAKE, 1]}),
+        payload: json!({"title": format!("auth {FAKE} failed"), "n": [FAKE, 1],
+            FAKE: "keyed by a secret", "[redacted]": "already named like the mask"}),
         ts: "2026-10-18T05:00:00.000Z".into(),
     }];
     let cursor = Positions::new();
@@ -668,7 +670,6 @@ fn declared_secret_values_are_masked_before_hash_and_store_and_unmasked_append_k
             held_ranks: &[60],
         },
         &set,
-        &OsFileSystem,
     )
     .unwrap();
     let stored = read_own(&r.layout, &a.ack.origin, &r.stream).unwrap();
@@ -685,20 +686,81 @@ fn declared_secret_values_are_masked_before_hash_and_store_and_unmasked_append_k
     );
     assert_eq!(stored.events[0].h, stored.events[0].compute_hash().unwrap());
     assert_eq!(a.ack.h[0], stored.events[0].h);
-    let r2 = Repo::new();
-    let b = append_unmasked(
-        &r2.layout,
-        &r2.registry,
+    // Both keys survive: the one that was a secret and the one that already read like the mask.
+    let payload = stored.events[0].payload.as_object().unwrap();
+    assert_eq!(payload.len(), 4);
+    let mut clashing = [&payload["[redacted]"], &payload["[redacted]#2"]];
+    clashing.sort_by_key(|v| v.as_str().unwrap().to_owned());
+    assert_eq!(
+        clashing,
+        [
+            &json!("already named like the mask"),
+            &json!("keyed by a secret")
+        ]
+    );
+}
+#[test]
+fn a_store_written_before_masking_replays_unchanged_and_new_appends_leave_it_alone() {
+    use fgos_event_store::append::{append_masked, EventInput};
+    use fgos_secrets::{RedactionSet, SecretValue};
+    const FAKE: &str = "fake-credential-for-test-0002";
+    let events = [EventInput {
+        event_type: "work.add".into(),
+        schema_version: 1,
+        payload: json!({"title": format!("written before masking: {FAKE}")}),
+        ts: "2026-10-18T05:00:00.000Z".into(),
+    }];
+    let r = Repo::new();
+    // The unmasked path is the one every earlier writer used.
+    let before = fgos_event_store::append::append(
+        &r.layout,
+        &r.registry,
         AppendRequest {
-            stream: &r2.stream,
+            stream: &r.stream,
             events: &events,
-            cursor: &cursor,
+            cursor: &Positions::new(),
             writer: "writer-one",
             machine: "test-aa2345",
             held_ranks: &[60],
         },
     )
     .unwrap();
-    assert!(serde_json::to_string(&b.events).unwrap().contains(FAKE));
-    assert_ne!(a.ack.h, b.ack.h);
+    let stored_before = read_own(&r.layout, &before.ack.origin, &r.stream).unwrap();
+    // Masking is now on for the same store: the older event still replays byte for byte and verifies.
+    let mut set = RedactionSet::new();
+    set.add("EXAMPLE_TOKEN", &SecretValue::new(FAKE));
+    let own = format!("{}:project", before.ack.origin);
+    let after = append_masked(
+        &r.layout,
+        &r.registry,
+        AppendRequest {
+            stream: &r.stream,
+            events: &events,
+            cursor: &Positions::from([(own, 1)]),
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+        &set,
+    )
+    .unwrap();
+    let replayed = read_own(&r.layout, &after.ack.origin, &r.stream).unwrap();
+    assert_eq!(replayed.events.len(), 2);
+    assert_eq!(
+        serde_json::to_value(&replayed.events[0]).unwrap(),
+        serde_json::to_value(&stored_before.events[0]).unwrap()
+    );
+    assert_eq!(replayed.events[0].h, before.ack.h[0]);
+    assert_eq!(
+        replayed.events[0].h,
+        replayed.events[0].compute_hash().unwrap()
+    );
+    assert!(replayed.events[0].payload["title"]
+        .as_str()
+        .unwrap()
+        .contains(FAKE));
+    assert!(!replayed.events[1].payload["title"]
+        .as_str()
+        .unwrap()
+        .contains(FAKE));
 }

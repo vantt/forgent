@@ -498,17 +498,28 @@ fn origin() -> Origin {
     }
 }
 
-const SENSITIVE_KEYS: &[&str] = &[
-    "token",
-    "password",
-    "passwd",
-    "secret",
-    "apikey",
-    "api_key",
-    "api-key",
-    "authorization",
-    "credential",
-];
+/// Key segments whose value is a credential when the segment ends with one of them (`token`, `access_token`,
+/// `clientsecret`); `max_tokens` and `secretary` do not end with one.
+const SENSITIVE_SEGMENT_ENDINGS: &[&str] = &["token", "password", "passwd", "secret", "apikey"];
+/// Key segments that are a credential only as a whole (`credential` must not hit `credentialSource`).
+const SENSITIVE_SEGMENTS: &[&str] = &["authorization", "credential", "credentials"];
+
+/// True when the key of a `key=value` pair names a credential: one of its segments (split on anything that is not
+/// a letter or digit) is a sensitive word, or `api` stands right before `key`.
+fn sensitive_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    let segments: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
+    segments.iter().enumerate().any(|(i, segment)| {
+        SENSITIVE_SEGMENTS.contains(segment)
+            || SENSITIVE_SEGMENT_ENDINGS
+                .iter()
+                .any(|ending| segment.ends_with(ending))
+            || (*segment == "api" && segments.get(i + 1) == Some(&"key"))
+    })
+}
 const TOKEN_PREFIXES: &[&str] = &[
     "sk-",
     "ghp_",
@@ -519,7 +530,7 @@ const TOKEN_PREFIXES: &[&str] = &[
     "xoxp-",
     "akia",
 ];
-const MASK: &str = "[redacted]";
+use fgos_secrets::MASK;
 
 /// Masks credential patterns inside one whitespace-free word: userinfo of a URL, the value of a sensitive
 /// `key=value` pair, and a well-known token prefix.
@@ -535,13 +546,7 @@ fn redact_word(word: &str) -> String {
     let parts: Vec<String> = word
         .split('&')
         .map(|part| match part.split_once('=') {
-            Some((key, _))
-                if SENSITIVE_KEYS
-                    .iter()
-                    .any(|k| key.to_ascii_lowercase().contains(k)) =>
-            {
-                format!("{key}={MASK}")
-            }
+            Some((key, _)) if sensitive_key(key) => format!("{key}={MASK}"),
             _ => part.to_owned(),
         })
         .collect();
@@ -555,26 +560,14 @@ fn redact_word(word: &str) -> String {
     word
 }
 
-/// Declared secrets this process holds: the names listed in `FGOS_SECRETS_DECLARED` (the same list the event
-/// store masks with), resolved from the environment.
-fn declared_redaction() -> fgos_secrets::RedactionSet {
-    let mut set = fgos_secrets::RedactionSet::new();
-    let Ok(names) = std::env::var("FGOS_SECRETS_DECLARED") else {
-        return set;
-    };
-    for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-        if let Ok(value) = std::env::var(name) {
-            set.add(name, &fgos_secrets::SecretValue::new(value));
-        }
-    }
-    set
-}
-
-/// Masks credential patterns in free text (error output, remote URLs) and every declared secret value.
-fn redact_detail(text: &str) -> String {
-    let masked = declared_redaction().mask(text);
+/// Masks credential patterns in free text (error output, remote URLs) and every secret of `declared` (the
+/// project's declared secrets, `fgos_secrets::project_redaction`). `Bearer` marks a credential word wherever it
+/// stands; `Basic` only right after `Authorization:`, since the word is also plain English.
+fn redact_detail(text: &str, declared: &fgos_secrets::RedactionSet) -> String {
+    let masked = declared.mask(text);
     let mut out = String::with_capacity(masked.len());
     let mut after_scheme = false;
+    let mut previous = "";
     for piece in masked.split_inclusive(char::is_whitespace) {
         let word = piece.trim_end();
         let space = &piece[word.len()..];
@@ -584,8 +577,10 @@ fn redact_detail(text: &str) -> String {
             out.push_str(&redact_word(word));
         }
         if !word.is_empty() {
-            after_scheme =
-                word.eq_ignore_ascii_case("bearer") || word.eq_ignore_ascii_case("basic");
+            after_scheme = word.eq_ignore_ascii_case("bearer")
+                || (word.eq_ignore_ascii_case("basic")
+                    && previous.eq_ignore_ascii_case("authorization:"));
+            previous = word;
         }
         out.push_str(space);
     }
@@ -594,8 +589,11 @@ fn redact_detail(text: &str) -> String {
 
 /// The detail as stored: credential patterns and declared secret values masked, trimmed and cut at the record's
 /// byte cap on a character boundary, stamped with the rules that did it. An empty detail is no detail.
-fn stamped_detail(detail: &str) -> (Option<String>, Option<Redaction>) {
-    let redacted = redact_detail(detail);
+fn stamped_detail(
+    detail: &str,
+    declared: &fgos_secrets::RedactionSet,
+) -> (Option<String>, Option<Redaction>) {
+    let redacted = redact_detail(detail, declared);
     let mut text = redacted.trim();
     if text.is_empty() {
         return (None, None);
@@ -706,7 +704,7 @@ pub fn record(root: &Path, input: FrictionInput) -> Result<Value, String> {
         eprintln!("fgos: warning: friction {warning}");
     }
 
-    let (detail, redaction) = stamped_detail(&input.detail);
+    let (detail, redaction) = stamped_detail(&input.detail, &fgos_secrets::project_redaction(root));
     let mut attrs = BTreeMap::from([
         (LAYER_ATTR.to_owned(), text_attr(&input.layer)),
         (CLASS_ATTR.to_owned(), text_attr(&input.error_class)),
@@ -773,7 +771,12 @@ fn utc_stamp(millis: i64) -> Result<String, String> {
 }
 
 /// The v2 record of one old shard line, or why the line cannot become one.
-fn migrated_record(event: &Value, shard: &str, line: usize) -> Result<Record, String> {
+fn migrated_record(
+    event: &Value,
+    shard: &str,
+    line: usize,
+    declared: &fgos_secrets::RedactionSet,
+) -> Result<Record, String> {
     let text = |name: &str| event.get(name).and_then(Value::as_str);
     let resolved = event.get("type").and_then(Value::as_str) == Some("friction-resolved");
     let subject = event.get("subject");
@@ -824,7 +827,7 @@ fn migrated_record(event: &Value, shard: &str, line: usize) -> Result<Record, St
         if let Some(attempts) = event.get("attempts").and_then(Value::as_u64) {
             measures.insert(ATTEMPTS_MEASURE.to_owned(), attempts.into());
         }
-        (detail, redaction) = stamped_detail(text("detail").unwrap_or_default());
+        (detail, redaction) = stamped_detail(text("detail").unwrap_or_default(), declared);
         RECORDED_KIND
     };
     Ok(Record {
@@ -950,6 +953,7 @@ pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
     let (existing, before) = stored_friction(root)?;
     let old = shard::read_store(root, STORE, UnsafeShard::Fail).map_err(|e| e.to_string())?;
 
+    let declared = fgos_secrets::project_redaction(root);
     let mut counts = MigrationCounts::default();
     let mut records = Vec::new();
     let mut places = Vec::new();
@@ -964,7 +968,7 @@ pub fn migrate_to_records(root: &Path) -> Result<Value, String> {
             }
         }
         let place = format!("{shard}:{line}");
-        let record = match migrated_record(value, shard, *line) {
+        let record = match migrated_record(value, shard, *line, &declared) {
             Ok(record) => record,
             Err(reason) => {
                 counts.unusable.push(format!("{place}: {reason}"));
@@ -1358,7 +1362,7 @@ mod tests {
             "push failed for https://{USER}:{PASS}@example.invalid/org/repo.git: 401 \
              Authorization: Bearer {BEARER} while GET /x?api_key={KEY}&page=2 used {PREFIXED}"
         );
-        let (stored, stamp) = stamped_detail(&text);
+        let (stored, stamp) = stamped_detail(&text, &fgos_secrets::RedactionSet::new());
         let stored = stored.unwrap();
         for value in [USER, PASS, KEY, BEARER, PREFIXED] {
             assert!(!stored.contains(value), "a credential survived in detail");
@@ -1367,6 +1371,65 @@ mod tests {
         assert!(stored.contains("page=2"));
         assert_eq!(stamp.unwrap().rev, DETAIL_REDACTION_REV);
         assert!(DETAIL_REDACTION_REV.contains("redact"));
+    }
+
+    #[test]
+    fn a_friction_detail_masks_a_declared_secret_value_through_the_secrets_redaction_set() {
+        const VALUE: &str = "fake-declared-value-0005";
+        let mut declared = fgos_secrets::RedactionSet::new();
+        declared.add("EXAMPLE_TOKEN", &fgos_secrets::SecretValue::new(VALUE));
+        let (stored, _) = stamped_detail(
+            &format!("call failed with {VALUE} twice {VALUE}"),
+            &declared,
+        );
+        let stored = stored.unwrap();
+        assert!(!stored.contains(VALUE));
+        assert!(stored.contains(fgos_secrets::MASK));
+    }
+
+    #[test]
+    fn a_friction_key_is_a_credential_by_whole_segment_not_by_substring() {
+        for key in [
+            "token",
+            "access_token",
+            "accessToken".to_lowercase().as_str(),
+            "password",
+            "client-secret",
+            "api_key",
+            "api-key",
+            "apikey",
+            "authorization",
+            "credential",
+        ] {
+            assert!(sensitive_key(key), "{key} should name a credential");
+        }
+        for key in [
+            "max_tokens",
+            "input_tokens",
+            "secretary",
+            "credentialSource",
+            "monkey",
+            "page",
+        ] {
+            assert!(!sensitive_key(key), "{key} should not name a credential");
+        }
+        let none = fgos_secrets::RedactionSet::new();
+        let (stored, _) = stamped_detail("limit max_tokens=4096 and input_tokens=12 used", &none);
+        assert_eq!(
+            stored.unwrap(),
+            "limit max_tokens=4096 and input_tokens=12 used"
+        );
+    }
+
+    #[test]
+    fn basic_is_a_credential_scheme_only_after_authorization() {
+        let none = fgos_secrets::RedactionSet::new();
+        let (plain, _) = stamped_detail("the basic usage fails with a basic error", &none);
+        assert_eq!(plain.unwrap(), "the basic usage fails with a basic error");
+        let (header, _) = stamped_detail("sent Authorization: Basic ZmFrZTpmYWtl done", &none);
+        let header = header.unwrap();
+        assert!(!header.contains("ZmFrZTpmYWtl"));
+        assert!(header.ends_with("done"));
     }
 
     #[test]

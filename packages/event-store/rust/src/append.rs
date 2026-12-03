@@ -10,7 +10,7 @@ use crate::{
     registry::Registry,
 };
 use fgos_identity::machine::valid_machine_id;
-use fgos_secrets::{RedactionSet, SecretValue};
+use fgos_secrets::RedactionSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -175,60 +175,55 @@ pub(crate) fn prepare_stream(
         .map_err(io("sync_dir", &paths.root))?;
     Ok(paths)
 }
-/// Names of the declared secrets, comma separated, whose values the process environment carries.
-pub const DECLARED_SECRETS_ENV: &str = "FGOS_SECRETS_DECLARED";
-/// Declared secrets this process holds, resolved from the environment. A name without a value adds nothing.
-pub fn declared_redaction() -> RedactionSet {
-    let mut set = RedactionSet::new();
-    let Ok(names) = std::env::var(DECLARED_SECRETS_ENV) else {
-        return set;
-    };
-    for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-        if let Ok(value) = std::env::var(name) {
-            set.add(name, &SecretValue::new(value));
-        }
-    }
-    set
-}
+/// A copy of `value` with every declared secret masked out of its string values and object keys. Two keys that
+/// mask to the same text both stay: the later one takes a `#2`, `#3` ... suffix, so no value is lost.
 fn mask_value(value: &Value, set: &RedactionSet) -> Value {
     match value {
         Value::String(s) => Value::String(set.mask(s)),
         Value::Array(items) => Value::Array(items.iter().map(|v| mask_value(v, set)).collect()),
-        Value::Object(map) => Value::Object(
-            map.iter()
-                .map(|(k, v)| (set.mask(k), mask_value(v, set)))
-                .collect(),
-        ),
+        Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (key, v) in map {
+                let mut masked = set.mask(key);
+                let mut n = 2;
+                while out.contains_key(&masked) {
+                    masked = format!("{}#{n}", set.mask(key));
+                    n += 1;
+                }
+                out.insert(masked, mask_value(v, set));
+            }
+            Value::Object(out)
+        }
         other => other.clone(),
     }
 }
-/// Append with declared secret values masked out of every payload before it is hashed and stored.
+/// Append with the secrets of `redaction` masked out of every payload before it is validated, hashed and stored.
+/// The door a writer of a store uses; the set is built once per opened store (`fgos_secrets::project_redaction`).
+pub fn append_masked(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+    redaction: &RedactionSet,
+) -> Result<AppendResult, Error> {
+    append_core(layout, registry, request, Some(redaction), &OsFileSystem)
+}
+/// Append payload bytes exactly as given, for a payload that carries no caller text (promote). Crate-private so
+/// that no writer outside this crate can step around masking.
+pub(crate) fn append_unmasked(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+) -> Result<AppendResult, Error> {
+    append_core(layout, registry, request, None, &OsFileSystem)
+}
+/// Append with no masking. Left for the harnesses that call `append` and `append_with_fs` (the latter injects
+/// file-system faults); a writer of a store uses [`append_masked`].
 pub fn append(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
 ) -> Result<AppendResult, Error> {
-    append_masked(
-        layout,
-        registry,
-        request,
-        &declared_redaction(),
-        &OsFileSystem,
-    )
-}
-/// Append payload bytes exactly as given, for a payload that carries no caller text (promote).
-pub fn append_unmasked(
-    layout: &Layout,
-    registry: &Registry,
-    request: AppendRequest<'_>,
-) -> Result<AppendResult, Error> {
-    append_masked(
-        layout,
-        registry,
-        request,
-        &RedactionSet::new(),
-        &OsFileSystem,
-    )
+    append_core(layout, registry, request, None, &OsFileSystem)
 }
 pub fn append_with_fs(
     layout: &Layout,
@@ -236,14 +231,14 @@ pub fn append_with_fs(
     request: AppendRequest<'_>,
     fs: &dyn FileSystem,
 ) -> Result<AppendResult, Error> {
-    append_masked(layout, registry, request, &declared_redaction(), fs)
+    append_core(layout, registry, request, None, fs)
 }
-/// The one append door; `redaction` decides what is masked.
-pub fn append_masked(
+/// The one append path; `redaction` `None` stores payloads as given.
+fn append_core(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
-    redaction: &RedactionSet,
+    redaction: Option<&RedactionSet>,
     fs: &dyn FileSystem,
 ) -> Result<AppendResult, Error> {
     // Resolve writer/machine outside the gate in the adapter. This boundary
@@ -252,6 +247,8 @@ pub fn append_masked(
     {
         return Err(invalid("nonempty batch, writer and valid machine required"));
     }
+    // The payload that is checked is the one that is hashed and stored: masking can lengthen a string.
+    let mut payloads = Vec::with_capacity(request.events.len());
     for input in request.events {
         registry.validate(
             &input.event_type,
@@ -261,7 +258,12 @@ pub fn append_masked(
         if !valid_timestamp(&input.ts) {
             return Err(invalid("invalid timestamp"));
         }
-        line(&input.payload)?;
+        let payload = match redaction {
+            Some(set) => mask_value(&input.payload, set),
+            None => input.payload.clone(),
+        };
+        line(&payload)?;
+        payloads.push(payload);
     }
     for (key, seq) in request.cursor {
         // Validate cursor keys and safe counters using the envelope authority.
@@ -311,7 +313,7 @@ pub fn append_masked(
             ts: input.ts.clone(),
             src: request.writer.into(),
             schema_version: input.schema_version,
-            payload: mask_value(&input.payload, redaction),
+            payload: payloads[index].clone(),
             h: String::new(),
         };
         event.h = event.compute_hash()?;
