@@ -423,14 +423,16 @@
   stack: T4-agent-runtime
   orchestration-ring: none
   paths:
-    - src/run-supervisor/
     - packages/run-supervisor/rust/
     - packages/run-supervisor/
+    - docs/platform/run-supervisor/
   exceptions: []
   owns:
     - attempt supervision and receipts
     - adopt door and cleanup
     - attempt timeout enforcement
+    - head request socket (a confined head's route to host verbs, head_request.rs)
+    - run directory listing (assignment_layout.rs)
   mustNotOwn:
     - terminal pane control
     - provider selection
@@ -1314,6 +1316,9 @@
   orchestration-ring: none
   paths:
     - packages/run-supervisor/rust/src/gate/
+    - packages/run-supervisor/rust/src/gate.rs
+    - packages/run-supervisor/rust/src/go_pipe.rs
+    - packages/run-supervisor/rust/src/go_channel.rs
   exceptions: []
   owns:
     - "agent process gate, env scrub application, and hard ceiling enforcement"
@@ -1357,6 +1362,7 @@
   orchestration-ring: none
   paths:
     - packages/mailbox/
+    - docs/platform/agent-mailbox/
   exceptions:
     - path: packages/mailbox/rust/store/
       hexagon: infra
