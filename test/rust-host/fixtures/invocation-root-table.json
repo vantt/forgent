@@ -14,7 +14,9 @@
     { "mkdir": "outside/solo/.fgos" },
     { "mkdir": "home/proj/vendor/inner" },
     { "git": ["home/proj/vendor/inner", "init", "-q", "-b", "main"] },
-    { "mkdir": "home/plain" }
+    { "mkdir": "home/plain" },
+    { "mkdir": "outside/repo" },
+    { "git": ["outside/repo", "init", "-q", "-b", "main"] }
   ],
   "rows": [
     { "name": "main root", "cwd": "home/proj", "project": "home/proj", "main": "home/proj" },
@@ -34,7 +36,8 @@
     { "name": "caller-tree-locking: a project found is answered as a read would", "cwd": "home/proj/docs", "policy": "caller-tree-locking", "root": "home/proj", "found": true },
     { "name": "caller-tree-locking: a directory outside any project is refused as no project here", "cwd": "outside/plain", "policy": "caller-tree-locking", "faultClass": "no-project-here", "refusal": "no project here" },
     { "name": "caller-tree-locking: a plain directory below home never takes the global .fgos of home", "cwd": "home/plain", "policy": "caller-tree-locking", "faultClass": "no-project-here", "refusal": "no project here" },
-    { "name": "caller-tree-locking: a linked worktree that carries no store is refused", "cwd": "home/wt", "policy": "caller-tree-locking", "faultClass": "no-project-here", "refusal": "no project here" },
+    { "name": "caller-tree-locking: a linked worktree of a project is answered as a read would answer it", "cwd": "home/wt", "policy": "caller-tree-locking", "root": "home/wt", "found": false },
+    { "name": "caller-tree-locking: a repository with no project is refused as no project here", "cwd": "outside/repo", "policy": "caller-tree-locking", "faultClass": "no-project-here", "refusal": "no project here" },
     { "name": "caller-tree-locking: --dir is taken as given, as a read would", "cwd": "home/proj", "policy": "caller-tree-locking", "dir": "outside/plain", "dirIsRelativeToBase": true, "root": "outside/plain", "found": false },
     { "name": "main-checkout: from a linked worktree the main root", "cwd": "home/wt", "policy": "main-checkout", "root": "home/proj", "found": true },
     { "name": "main-checkout: --dir names another project and is taken as given", "cwd": "home/proj", "policy": "main-checkout", "dir": "outside/solo", "dirIsRelativeToBase": true, "root": "outside/solo", "found": true },

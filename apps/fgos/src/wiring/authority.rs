@@ -247,8 +247,9 @@ pub fn model_dir(root: &Path) -> Result<PathBuf, String> {
     let found = resolve_invocation_root(&RootRequest {
         cwd: root,
         dir: Some(dir),
-        // `dir` names the project, so this only resolves where its model lives (a read); the writer of the model
-        // is the caller's verb, which the root door judges under its own intent.
+        // `authority` declares store none, so the root door never applies its locking policy to it; `dir` names the
+        // project here and this only resolves where its model lives. What guards `authority declare` against a
+        // directory with no project is the host's `project_root` refusal (the door's `no project here`).
         policy: RootPolicy::CallerTree,
         home: None,
     })

@@ -31,7 +31,8 @@ impl Refusal {
             message: message.into(),
         }
     }
-    fn no_project_here(cwd: &Path) -> Self {
+    /// The one refusal of a caller that would create or lock state where no project is found.
+    pub fn no_project_here(cwd: &Path) -> Self {
         Self::new(
             NO_PROJECT_HERE,
             format!(
@@ -208,7 +209,11 @@ pub fn resolve_invocation_root_with(
                 .map(|h| realpath_or_self(&resolve(h)));
             match nearest_store_root(&here, top.as_deref(), home.as_deref()) {
                 Some(found) => Ok(answer(&found, true)),
-                None if policy == RootPolicy::CallerTreeLocking => {
+                // A linked worktree of a project is that project: its store lives in the main checkout and the
+                // Git common directory, whose streams are written from here, so it is answered as a read is.
+                None if policy == RootPolicy::CallerTreeLocking
+                    && !linked_worktree_of_project(&facts) =>
+                {
                     Err(Refusal::no_project_here(cwd))
                 }
                 None => Ok(answer(&top.unwrap_or_else(|| resolve(cwd)), false)),
@@ -261,6 +266,16 @@ fn main_of(facts: &RepoFacts) -> Option<PathBuf> {
             ..
         } => Some(realpath_or_self(main)),
         _ => None,
+    }
+}
+
+/// True when the checkout is a linked worktree whose main checkout carries a project store.
+fn linked_worktree_of_project(facts: &RepoFacts) -> bool {
+    match (main_of(facts), top_of(facts)) {
+        (Some(main), Some(top)) => {
+            main != top && nearest_store_root(&main, Some(&main), None).is_some()
+        }
+        _ => false,
     }
 }
 

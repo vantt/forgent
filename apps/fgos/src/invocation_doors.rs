@@ -14,7 +14,9 @@
 use crate::legacy_exec::RECURSION_GUARD_VAR;
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
 use fgos_event_store::lifecycle::{self, Policy, Request, Timers};
-use fgos_git::invocation_root::{resolve_invocation_root, InvocationRoot, RootPolicy, RootRequest};
+use fgos_git::invocation_root::{
+    resolve_invocation_root, InvocationRoot, Refusal, RootPolicy, RootRequest,
+};
 use fgos_git::store_admission::{admit_store_access, AdmitRequest, StoreMode};
 use fgos_observe::invocation_fault::{record, FaultInput};
 use std::ffi::OsString;
@@ -536,10 +538,8 @@ fn project_root(
     if root.found {
         return Ok(root.root.clone());
     }
-    Err(format!(
-        "not inside an fgOS project: no .fgos directory above {} (the home directory's .fgos is the machine's global directory, never a project store) -- run the command inside a project, pass --dir <project root>, or run 'fgctl init' in the project [not-in-project]",
-        cwd.display()
-    ))
+    // The door's own refusal, so a verb that declares no store and one that mutates a store say it identically.
+    Err(Refusal::no_project_here(cwd).message)
 }
 
 #[cfg(test)]
@@ -575,9 +575,26 @@ mod tests {
         }
     }
 
+    /// The first temporary directory with no `.fgos` at or above it, so a store above `TMPDIR` cannot become the
+    /// project a scratch tree's walk finds.
+    fn guarded_temp_root() -> PathBuf {
+        [
+            std::env::temp_dir(),
+            PathBuf::from("/tmp"),
+            PathBuf::from("/var/tmp"),
+        ]
+        .into_iter()
+        .find(|dir| {
+            dir.canonicalize()
+                .map(|real| !real.ancestors().any(|up| up.join(".fgos").is_dir()))
+                .unwrap_or(false)
+        })
+        .expect("no temporary directory without a .fgos above it for the scratch trees")
+    }
+
     fn scratch() -> PathBuf {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = guarded_temp_root().join(format!(
             "fgos-doors-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
@@ -761,6 +778,44 @@ mod tests {
         doors.leave(&entered, &finished());
         assert!(lifecycle.calls.borrow().is_empty());
         assert!(records(&base.join("main/.fgos")).is_empty());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_verb_that_mutates_its_store_is_refused_outside_any_project_while_a_reader_and_a_linked_worktree_are_not(
+    ) {
+        let base = scratch();
+        repository(&base, false);
+        let plain = base.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        let argv = args(&[]);
+        let call = Call::new(&argv);
+        let lifecycle = Recorder::new(true);
+        let writer = route(serde_json::json!({"store": "open", "mutates_store": true}));
+        let refused = doors(&writer, &call, &argv, &plain, true, &lifecycle)
+            .enter()
+            .unwrap_err();
+        assert!(
+            refused.message.starts_with("no project here"),
+            "{}",
+            refused.message
+        );
+        assert!(refused.recorded.is_none(), "{:?}", refused.recorded);
+        assert!(lifecycle.calls.borrow().is_empty());
+        assert!(!plain.join(".fgos").exists());
+        assert!(records(&plain.join(".fgos")).is_empty());
+        // The same store mode that only reads is answered where it is, and creates nothing.
+        let reader = route(serde_json::json!({"store": "open"}));
+        let entered = doors(&reader, &call, &argv, &plain, false, &lifecycle)
+            .enter()
+            .expect("a reader is not refused outside a project");
+        assert!(!entered.root.found);
+        assert!(!plain.join(".fgos").exists());
+        // A linked worktree of a project is that project for the writer too.
+        let entered = doors(&writer, &call, &argv, &base.join("wt"), false, &lifecycle)
+            .enter()
+            .expect("a linked worktree of a project is not refused");
+        assert!(!entered.root.found);
         std::fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1118,7 +1173,7 @@ mod tests {
         };
         let err = project_root(None, &none, &home.join("work/repo"), Some(&home)).unwrap_err();
         assert!(
-            err.starts_with("not inside an fgOS project") && err.contains("fgctl init"),
+            err.starts_with("no project here") && err.contains("fgctl init"),
             "{err}"
         );
         let err =
