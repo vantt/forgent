@@ -415,7 +415,10 @@ test('buildTestEnv passes on only the OS, toolchain and suite variables of the s
     // An enclosing node --test, the host's pinned state root, a herdr pane and an agent CLI's session.
     NODE_TEST_CONTEXT: 'child-v8', FGOS_STATE_ROOT: '/real/state/fgos', FGOS_STATE_HOME: '/real/state',
     HERDR_ENV: '1', HERDR_SOCKET_PATH: '/run/herdr.sock', FGOS_HERDR_BIN: '/usr/bin/herdr', CLAUDE_CODE_SESSION_ID: 's1', CODEX_THREAD_ID: 't1',
+    // A caller's Git repository selection would send every fixture's git at the real checkout.
+    GIT_DIR: '/real/.git', GIT_WORK_TREE: '/real', GIT_INDEX_FILE: '/real/.git/index',
   });
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) assert.equal(key in env, false, key);
   for (const key of ['PATH', 'HOME', 'LC_ALL', 'CARGO_TARGET_DIR', 'RUSTUP_HOME', 'FGOS_TEST_KEEP_TMP', 'SystemRoot']) assert.ok(key in env, key);
   for (const key of ['NODE_TEST_CONTEXT', 'FGOS_STATE_ROOT', 'FGOS_STATE_HOME', 'HERDR_ENV', 'HERDR_SOCKET_PATH', 'FGOS_HERDR_BIN', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) assert.equal(key in env, false, key);
 });

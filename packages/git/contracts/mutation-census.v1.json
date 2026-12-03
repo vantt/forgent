@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "96080271991c4f880186aadb08bea0033b51dedc3ce385dbd0026f10e444eba9",
+  "payloadDigest": "17250a8cad6a64d080fdc54624f9e7c2cad282d9dd13f2b7cbf2eb99228cc961",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1414,7 +1414,7 @@
     "scripts/lib/sandbox-git.mjs": "c45bc75afc8e5666e13d70f9ea65c6ff4e79243aeca7bae5046d4ea3e914088f",
     "scripts/lib/test-file-cpu.mjs": "f54eb34a6f6f01607c123fbeb04d1a8be61805c7fe687f7887a0adac2068e4a7",
     "scripts/lib/test-file-watchdog.mjs": "3d7922b6c5f2ecc8fa6ca528e4f84ed99ee766ae31a624d77a7878547d2f787d",
-    "scripts/lib/test-git-config-guard.mjs": "e9bc333d889985d94b847fd80fbfed7e6dcfa1e9b2ffffc97a14e7be326153d1",
+    "scripts/lib/test-git-config-guard.mjs": "6a00f9c92c54eb11fb35ca67250e3cf05a199376e86e9b7fa160caed5be506e2",
     "scripts/lib/test-shards.mjs": "040e5c6eb57759c52db91e3afe74cad04693a12a4d7da8ac66139f357f711976",
     "scripts/list-doc-anchors.mjs": "fe4d901d266dc9d93e8a405051b618210f17808cc10f29663d48ad55a13e253f",
     "scripts/main-checkout-delete-guard-hook.mjs": "1441b87ef8661132314d89ec1d534a6049cfcf2bc088ca789e5a50fd68ec02be",
