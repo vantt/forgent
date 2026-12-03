@@ -48,7 +48,7 @@ layerings:
       - name: T7-domain
         meaning: "Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities"
       - name: T6-workflow
-        meaning: Workflow
+        meaning: "Workflow: guide schema, case ledger, reservations, admission and propose"
       - name: T5-execution
         meaning: "Execution: Execution Core, Dispatch Transport, Seat Binding, Agent Confinement, Run Result, Executor Model"
       - name: T4-agent-runtime
