@@ -641,3 +641,64 @@ fn repeated_verified_reads_still_detect_changed_bytes_and_authority() {
     assert!(fgos_event_store::open_read::decode(&torn, &a.ack.origin, &r.stream, true).is_err());
     assert_eq!(r.append(1).ack.first_seq, 3);
 }
+#[test]
+fn declared_secret_values_are_masked_before_hash_and_store_and_unmasked_append_keeps_bytes() {
+    use fgos_event_store::append::{append_masked, append_unmasked, EventInput};
+    use fgos_secrets::{RedactionSet, SecretValue};
+    const FAKE: &str = "fake-credential-for-test-0001";
+    let mut set = RedactionSet::new();
+    set.add("EXAMPLE_TOKEN", &SecretValue::new(FAKE));
+    let events = [EventInput {
+        event_type: "work.add".into(),
+        schema_version: 1,
+        payload: json!({"title": format!("auth {FAKE} failed"), "n": [FAKE, 1]}),
+        ts: "2026-10-18T05:00:00.000Z".into(),
+    }];
+    let cursor = Positions::new();
+    let r = Repo::new();
+    let a = append_masked(
+        &r.layout,
+        &r.registry,
+        AppendRequest {
+            stream: &r.stream,
+            events: &events,
+            cursor: &cursor,
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+        &set,
+        &OsFileSystem,
+    )
+    .unwrap();
+    let stored = read_own(&r.layout, &a.ack.origin, &r.stream).unwrap();
+    assert!(
+        !serde_json::to_string(&stored.events)
+            .unwrap()
+            .contains(FAKE),
+        "stored events carry a declared secret"
+    );
+    assert!(!serde_json::to_string(&a.events).unwrap().contains(FAKE));
+    assert_eq!(
+        stored.events[0].payload["title"],
+        json!("auth [redacted] failed")
+    );
+    assert_eq!(stored.events[0].h, stored.events[0].compute_hash().unwrap());
+    assert_eq!(a.ack.h[0], stored.events[0].h);
+    let r2 = Repo::new();
+    let b = append_unmasked(
+        &r2.layout,
+        &r2.registry,
+        AppendRequest {
+            stream: &r2.stream,
+            events: &events,
+            cursor: &cursor,
+            writer: "writer-one",
+            machine: "test-aa2345",
+            held_ranks: &[60],
+        },
+    )
+    .unwrap();
+    assert!(serde_json::to_string(&b.events).unwrap().contains(FAKE));
+    assert_ne!(a.ack.h, b.ack.h);
+}

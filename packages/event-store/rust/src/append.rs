@@ -10,6 +10,7 @@ use crate::{
     registry::Registry,
 };
 use fgos_identity::machine::valid_machine_id;
+use fgos_secrets::{RedactionSet, SecretValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -174,17 +175,75 @@ pub(crate) fn prepare_stream(
         .map_err(io("sync_dir", &paths.root))?;
     Ok(paths)
 }
+/// Names of the declared secrets, comma separated, whose values the process environment carries.
+pub const DECLARED_SECRETS_ENV: &str = "FGOS_SECRETS_DECLARED";
+/// Declared secrets this process holds, resolved from the environment. A name without a value adds nothing.
+pub fn declared_redaction() -> RedactionSet {
+    let mut set = RedactionSet::new();
+    let Ok(names) = std::env::var(DECLARED_SECRETS_ENV) else {
+        return set;
+    };
+    for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        if let Ok(value) = std::env::var(name) {
+            set.add(name, &SecretValue::new(value));
+        }
+    }
+    set
+}
+fn mask_value(value: &Value, set: &RedactionSet) -> Value {
+    match value {
+        Value::String(s) => Value::String(set.mask(s)),
+        Value::Array(items) => Value::Array(items.iter().map(|v| mask_value(v, set)).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| (set.mask(k), mask_value(v, set)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+/// Append with declared secret values masked out of every payload before it is hashed and stored.
 pub fn append(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
 ) -> Result<AppendResult, Error> {
-    append_with_fs(layout, registry, request, &OsFileSystem)
+    append_masked(
+        layout,
+        registry,
+        request,
+        &declared_redaction(),
+        &OsFileSystem,
+    )
+}
+/// Append payload bytes exactly as given, for a payload that carries no caller text (promote).
+pub fn append_unmasked(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+) -> Result<AppendResult, Error> {
+    append_masked(
+        layout,
+        registry,
+        request,
+        &RedactionSet::new(),
+        &OsFileSystem,
+    )
 }
 pub fn append_with_fs(
     layout: &Layout,
     registry: &Registry,
     request: AppendRequest<'_>,
+    fs: &dyn FileSystem,
+) -> Result<AppendResult, Error> {
+    append_masked(layout, registry, request, &declared_redaction(), fs)
+}
+/// The one append door; `redaction` decides what is masked.
+pub fn append_masked(
+    layout: &Layout,
+    registry: &Registry,
+    request: AppendRequest<'_>,
+    redaction: &RedactionSet,
     fs: &dyn FileSystem,
 ) -> Result<AppendResult, Error> {
     // Resolve writer/machine outside the gate in the adapter. This boundary
@@ -252,7 +311,7 @@ pub fn append_with_fs(
             ts: input.ts.clone(),
             src: request.writer.into(),
             schema_version: input.schema_version,
-            payload: input.payload.clone(),
+            payload: mask_value(&input.payload, redaction),
             h: String::new(),
         };
         event.h = event.compute_hash()?;

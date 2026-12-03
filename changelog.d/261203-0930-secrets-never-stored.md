@@ -1,0 +1,1 @@
+Event payloads are stored with declared secret values masked, and a friction `--detail` is stored with credential patterns (URL userinfo, `token=`/`password=` pairs, bearer and well-known token prefixes) and declared secret values masked; its stamp is now `friction-detail-redact.v1`. `.fgos/observe/records/` is ignored by git.

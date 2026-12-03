@@ -51,6 +51,20 @@ test('real facade append, full read, seal, and published read retain the same en
   assert.equal(store.sealAll(['project'], [50])[0].segments, 0);
 });
 
+test('a declared secret value in a payload is masked in the stored and returned event through the real facade', { skip: process.platform !== 'linux' }, t => {
+  const { store } = fixture(t);
+  const fake = 'fake-credential-for-facade-0001';
+  process.env.FGOS_FACADE_FAKE_SECRET = fake;
+  process.env.FGOS_SECRETS_DECLARED = 'FGOS_FACADE_FAKE_SECRET';
+  t.after(() => { delete process.env.FGOS_FACADE_FAKE_SECRET; delete process.env.FGOS_SECRETS_DECLARED; });
+  const result = store.append('project', [{ ...event, payload: { n: 1, text: `failed with ${fake}` } }], {}, 'fixture', []);
+  const read = store.read({ streams: ['project'] }, []);
+  assert.ok(!JSON.stringify(result.events).includes(fake), 'returned event carries a declared secret');
+  assert.ok(!JSON.stringify(read.events).includes(fake), 'stored event carries a declared secret');
+  assert.equal(read.events[0].payload.text, 'failed with [redacted]');
+  assert.equal(read.events[0].h, result.events[0].h);
+});
+
 test('seal-like operations require held ranks and reject ranks 58 and 80 before native work', { skip: process.platform !== 'linux' }, t => {
   const { store } = fixture(t);
   for (const invoke of [r => store.seal('project', r), r => store.sealAll(['project'], r), r => store.sealIfDue('project', 60, r), r => store.read({ streams: ['project'] }, r), r => store.status(r)]) {

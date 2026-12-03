@@ -84,7 +84,7 @@ pub const REF_KINDS: &[&str] = &[
 ];
 
 const STORE: &str = "friction";
-const DETAIL_REDACTION_REV: &str = "friction-detail-cap.v1";
+const DETAIL_REDACTION_REV: &str = "friction-detail-redact.v1";
 const RECORD_ORIGIN: &str = "fgos friction record";
 const LEGACY_ORIGIN: &str = "legacy-friction-shard";
 
@@ -498,10 +498,105 @@ fn origin() -> Origin {
     }
 }
 
-/// The detail as stored: trimmed and cut at the record's byte cap on a character boundary, stamped with the rule
-/// that did it. An empty detail is no detail.
+const SENSITIVE_KEYS: &[&str] = &[
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "apikey",
+    "api_key",
+    "api-key",
+    "authorization",
+    "credential",
+];
+const TOKEN_PREFIXES: &[&str] = &[
+    "sk-",
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "github_pat_",
+    "xoxb-",
+    "xoxp-",
+    "akia",
+];
+const MASK: &str = "[redacted]";
+
+/// Masks credential patterns inside one whitespace-free word: userinfo of a URL, the value of a sensitive
+/// `key=value` pair, and a well-known token prefix.
+fn redact_word(word: &str) -> String {
+    let mut word = word.to_owned();
+    if let Some(at) = word.find("://") {
+        let rest = at + 3;
+        let end = word[rest..].find('/').map_or(word.len(), |i| rest + i);
+        if let Some(sep) = word[rest..end].rfind('@') {
+            word.replace_range(rest..rest + sep, MASK);
+        }
+    }
+    let parts: Vec<String> = word
+        .split('&')
+        .map(|part| match part.split_once('=') {
+            Some((key, _))
+                if SENSITIVE_KEYS
+                    .iter()
+                    .any(|k| key.to_ascii_lowercase().contains(k)) =>
+            {
+                format!("{key}={MASK}")
+            }
+            _ => part.to_owned(),
+        })
+        .collect();
+    let word = parts.join("&");
+    let lower = word
+        .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+        .to_ascii_lowercase();
+    if word.len() >= 16 && TOKEN_PREFIXES.iter().any(|p| lower.starts_with(p)) {
+        return MASK.to_owned();
+    }
+    word
+}
+
+/// Declared secrets this process holds: the names listed in `FGOS_SECRETS_DECLARED` (the same list the event
+/// store masks with), resolved from the environment.
+fn declared_redaction() -> fgos_secrets::RedactionSet {
+    let mut set = fgos_secrets::RedactionSet::new();
+    let Ok(names) = std::env::var("FGOS_SECRETS_DECLARED") else {
+        return set;
+    };
+    for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        if let Ok(value) = std::env::var(name) {
+            set.add(name, &fgos_secrets::SecretValue::new(value));
+        }
+    }
+    set
+}
+
+/// Masks credential patterns in free text (error output, remote URLs) and every declared secret value.
+fn redact_detail(text: &str) -> String {
+    let masked = declared_redaction().mask(text);
+    let mut out = String::with_capacity(masked.len());
+    let mut after_scheme = false;
+    for piece in masked.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
+        let space = &piece[word.len()..];
+        if after_scheme && !word.is_empty() {
+            out.push_str(MASK);
+        } else {
+            out.push_str(&redact_word(word));
+        }
+        if !word.is_empty() {
+            after_scheme =
+                word.eq_ignore_ascii_case("bearer") || word.eq_ignore_ascii_case("basic");
+        }
+        out.push_str(space);
+    }
+    out
+}
+
+/// The detail as stored: credential patterns and declared secret values masked, trimmed and cut at the record's
+/// byte cap on a character boundary, stamped with the rules that did it. An empty detail is no detail.
 fn stamped_detail(detail: &str) -> (Option<String>, Option<Redaction>) {
-    let mut text = detail.trim();
+    let redacted = redact_detail(detail);
+    let mut text = redacted.trim();
     if text.is_empty() {
         return (None, None);
     }
@@ -1251,6 +1346,28 @@ pub fn rank_by_bucket(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_friction_detail_with_credentials_in_urls_and_error_text_is_stored_masked_and_stamped() {
+        const USER: &str = "fakeuser";
+        const PASS: &str = "fakepass-0001";
+        const KEY: &str = "fake-key-value-0002";
+        const BEARER: &str = "fake-bearer-0003";
+        const PREFIXED: &str = "ghp_fakefakefakefake0004";
+        let text = format!(
+            "push failed for https://{USER}:{PASS}@example.invalid/org/repo.git: 401 \
+             Authorization: Bearer {BEARER} while GET /x?api_key={KEY}&page=2 used {PREFIXED}"
+        );
+        let (stored, stamp) = stamped_detail(&text);
+        let stored = stored.unwrap();
+        for value in [USER, PASS, KEY, BEARER, PREFIXED] {
+            assert!(!stored.contains(value), "a credential survived in detail");
+        }
+        assert!(stored.contains("example.invalid/org/repo.git"));
+        assert!(stored.contains("page=2"));
+        assert_eq!(stamp.unwrap().rev, DETAIL_REDACTION_REV);
+        assert!(DETAIL_REDACTION_REV.contains("redact"));
+    }
 
     #[test]
     fn test_friction_record_resolve_lifecycle() {
