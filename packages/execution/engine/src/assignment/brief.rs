@@ -114,6 +114,11 @@ pub fn deadline_text(
 // What a claim's instructions need to know about the assignment is the claim contract's reading.
 pub use crate::run_result::claim::claim_context_of;
 
+/// The claim instructions for an assignment: the one place they are rendered, shared by the prompt and the brief.
+pub fn claim_instructions_of(assignment: &Value) -> String {
+    render_agent_result_claim_instructions(&claim_context_of(assignment))
+}
+
 fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
@@ -343,12 +348,11 @@ pub fn render_brief(
         Some(name) => serde_json::to_string(name).unwrap_or_default(),
         None => "null".to_string(),
     };
-    let context = claim_context_of(
+    let instructions = claim_instructions_of(
         contract
             .and_then(|c| c.get("assignment"))
             .unwrap_or(&Value::Null),
     );
-    let instructions = render_agent_result_claim_instructions(&context);
     let deadline_block = match &deadline {
         Some(deadline) => format!(
             "\n\nYour time for this round ends at {deadline}. The moment the report is saved, write the\nresult file; improve the report afterwards only if time remains (the round may be read\nas soon as the result file exists). A round whose result file is missing when time runs\nout is scored as not finished, however complete the report is."

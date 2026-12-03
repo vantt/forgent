@@ -382,6 +382,40 @@ fn a_prompt_names_a_template_it_cannot_render_instead_of_dropping_it() {
 }
 
 #[test]
+fn a_prompt_naming_a_task_spec_refuses_an_assignment_with_no_domain() {
+    let assignment = json!({ "assignmentId": "asgn_x_001", "taskSpec": "implement" });
+    let refusal = render_assignment_prompt(&assignment, &PromptOptions::default(), &NoPromptSeams)
+        .unwrap_err();
+    assert!(
+        refusal.message.contains("\"domain\""),
+        "{}",
+        refusal.message
+    );
+}
+
+#[test]
+fn a_brief_states_the_claim_instructions_once_even_when_the_prompt_carries_them() {
+    let assignment = json!({ "assignmentId": "asgn_x_001", "role": "producer" });
+    let prompt = render_assignment_prompt(
+        &json!({ "assignmentId": "asgn_x_001", "role": "producer" }),
+        &PromptOptions {
+            run_dir: Some("/r".into()),
+            ..PromptOptions::default()
+        },
+        &NoPromptSeams,
+    )
+    .unwrap();
+    let contract = json!({
+        "mutation": "mutating",
+        "assignment": assignment,
+        "resultClaim": { "path": "/r/outbox/result-1.json" },
+    });
+    let brief = render_brief(&prompt, 1, "/r", None, Some(&contract), 0, &|_| 0);
+    let marker = "Nothing in this claim is proof";
+    assert_eq!(brief.matches(marker).count(), 1, "{brief}");
+}
+
+#[test]
 fn read_only_is_what_the_stamped_mutation_says() {
     let v = vector("prompt.json");
     for case in cases(&v, "readOnly") {

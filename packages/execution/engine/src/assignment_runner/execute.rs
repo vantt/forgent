@@ -460,6 +460,19 @@ pub fn execute_assignment(
             text(&effective_assignment, "operation").unwrap_or_default()
         )));
     }
+    let checked_capability = match compiled_plan
+        .get("capability")
+        .and_then(Value::as_str)
+        .filter(|c| !c.trim().is_empty())
+    {
+        Some(c) => c.to_string(),
+        None => {
+            return Err(config_error(format!(
+                "dispatch decide returned no capability for operation \"{}\"; a capability is required and has no default",
+                text(&effective_assignment, "operation").unwrap_or_default()
+            )))
+        }
+    };
     let effective_policy = compiled_plan.get("policy").cloned().unwrap_or(Value::Null);
 
     // One confinement path: an Assignment bound by bind() carries its posture, and that posture alone picks the
@@ -729,6 +742,7 @@ pub fn execute_assignment(
         &effective_assignment,
         &effective_mutation,
         &compiled_plan,
+        &checked_capability,
         &effective_policy,
         &confinement_requirement,
         posture_binding.as_ref(),
@@ -765,6 +779,7 @@ fn run_admitted(
     assignment: &Value,
     effective_mutation: &str,
     compiled_plan: &Value,
+    checked_capability: &str,
     effective_policy: &Value,
     confinement_requirement: &Value,
     posture_binding: Option<&Value>,
@@ -1080,10 +1095,7 @@ fn run_admitted(
         prompt: &prompt,
         timeout_ms,
         settings: &settings,
-        capability: compiled_plan
-            .get("capability")
-            .and_then(Value::as_str)
-            .unwrap_or("code:implement"),
+        capability: checked_capability,
         assignment_launch_context: &launch_context,
         provider_capacity: provider_capacity.as_ref(),
         provider_capacity_evidence: leased.evidence.as_ref(),
