@@ -102,6 +102,7 @@ footprint:
   - plans/backlog/p-uojivokdqy-*.md
   - plans/backlog/p-ldgg5up76w-*.md
   - plans/backlog/p-o6iyixwaeo-*.md
+  - packages/execution/engine/tests/settlement.rs
 lead: head:lead-forgent-261203-1159-tier-4-b567c
 host: fg-server2-jdp2bv
 ---
@@ -224,7 +225,7 @@ Left out on purpose, each with its reason:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Trust edits take their lock](phase-01-trust-edits-take-the-lock.md) | - | packages/run-supervisor/rust/src/controller/trust_store.rs, packages/run-supervisor/rust/tests/controller_trust_store.rs | 1 | draft |
+| 1 | [Trust edits take their lock](phase-01-trust-edits-take-the-lock.md) | - | packages/run-supervisor/rust/src/controller/trust_store.rs, packages/run-supervisor/rust/tests/controller_trust_store.rs, `packages/execution/engine/tests/settlement.rs` | 1 | draft |
 | 2 | [The gate's limits measure what they say](phase-02-gate-limits-measure-what-they-say.md) | - | packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/src/supervise.rs, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/src/gate.rs, packages/run-supervisor/contracts/controller/launch.v1.json, packages/run-supervisor/rust/tests/lanes.rs, packages/run-supervisor/rust/tests/controller_launch.rs, packages/run-supervisor/rust/tests/gate_ceiling.rs, packages/run-supervisor/rust/tests/supervise_lifecycle.rs, packages/run-supervisor/rust/tests/fixtures/** | 1 | draft |
 | 3 | [An ack watch names its recipient](phase-03-ack-watch-names-its-recipient.md) | - | packages/mailbox/rust/core/src/ack.rs, packages/mailbox/rust/core/src/notices.rs, packages/mailbox/rust/core/src/policy.rs, packages/mailbox/rust/core/src/sweep.rs, packages/mailbox/rust/core/src/frame.rs, packages/mailbox/rust/core/tests/remote.rs, packages/mailbox/rust/core/tests/snapshot.rs | 1 | draft |
 | 4 | [The mailbox takes head facts from Identity](phase-04-mailbox-head-facts-from-identity.md) | - | packages/mailbox/rust/store/src/adapters/claude_head.rs, packages/mailbox/rust/store/src/adapters/version.rs, packages/mailbox/rust/store/src/head.rs, packages/mailbox/rust/store/src/hook/resolve.rs, packages/mailbox/rust/store/tests/head_finder.rs, packages/mailbox/rust/store/tests/head.rs, packages/mailbox/rust/store/tests/verbs.rs, apps/fgos/src/wiring/mailbox_identity.rs, packages/identity/rust/src/cli_dirs.rs | 1 | draft |
