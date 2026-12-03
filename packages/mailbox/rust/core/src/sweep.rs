@@ -196,6 +196,7 @@ fn refused_facts(header: &crate::envelope::Header, reason: RefusalReason) -> Not
         from: header.from.clone(),
         from_generation: header.from_generation,
         to: header.to.clone(),
+        to_label: None,
         about: header.id.clone(),
         reason: reason.into(),
     }

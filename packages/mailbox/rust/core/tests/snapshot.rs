@@ -319,3 +319,22 @@ fn a_state_holding_a_flagged_message_and_its_watch_survives_a_json_round_trip() 
     assert_eq!(restored, pair.state);
     assert_eq!(restored.ack_watches().next().unwrap().id, id);
 }
+
+#[test]
+fn a_watch_and_a_notice_written_without_a_recipient_label_still_read() {
+    let mut pair = common::Pair::new(t(0));
+    let mut req = plain("a", common::B_NAME, "please read");
+    req.need_ack = Some(600);
+    pair.try_send(req, t(1)).unwrap();
+    pair.deliver("b", t(2));
+    pair.sweep(common::Pair::after(t(2), 600));
+    assert!(pair.state.notices().next().is_some());
+
+    let text = serde_json::to_string(&pair.state).unwrap();
+    assert!(!text.contains("to_label"), "{text}");
+    let restored: MailboxState = serde_json::from_str(&text).unwrap();
+
+    assert_eq!(restored, pair.state);
+    assert_eq!(restored.ack_watches().next().unwrap().to_label, None);
+    assert_eq!(restored.notices().next().unwrap().to_label, None);
+}

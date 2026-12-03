@@ -80,6 +80,10 @@ pub struct Notice {
     pub about: MessageId,
     /// The recipient of that message.
     pub about_to: WriterKey,
+    /// How the sender named that recipient, when it is on another machine;
+    /// a record written without it reads as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_label: Option<String>,
     pub created_at: Timestamp,
     pub state: NoticeState,
 }
@@ -104,6 +108,7 @@ pub(crate) struct NoticeAbout {
     pub from: WriterKey,
     pub from_generation: Option<Generation>,
     pub to: WriterKey,
+    pub to_label: Option<String>,
     pub about: MessageId,
     pub reason: NoticeReason,
 }
@@ -158,6 +163,7 @@ impl MailboxState {
             reason: refused.reason,
             about: refused.about,
             about_to: refused.to.clone(),
+            to_label: refused.to_label.clone(),
             created_at: now,
             state: NoticeState::Recorded,
         });

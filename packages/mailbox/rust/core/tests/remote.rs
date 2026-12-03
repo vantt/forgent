@@ -435,6 +435,7 @@ fn a_remote_watch_never_goes_overdue_from_a_stale_fetch_and_goes_overdue_once_af
     };
     assert_eq!(watch(&pair).to_machine.as_deref(), Some("peer-machine"));
     assert_eq!(watch(&pair).due, t(600));
+    assert_eq!(watch(&pair).to_label.as_deref(), Some("peer@peer-machine"));
     let told =
         |pair: &Pair| -> Vec<NoticeReason> { pair.state.notices().map(|n| n.reason).collect() };
     let judge = |pair: &mut Pair, fetch: u64, now: u64, offers: &[RemoteOffer]| {
@@ -460,6 +461,10 @@ fn a_remote_watch_never_goes_overdue_from_a_stale_fetch_and_goes_overdue_once_af
     judge(&mut pair, 1_000, 10_000, &[]);
     judge(&mut pair, 2_000, 10_000, &[]);
     assert_eq!(told(&pair), vec![NoticeReason::AckNotOffered]);
+    assert_eq!(
+        pair.state.notices().next().unwrap().to_label.as_deref(),
+        Some("peer@peer-machine")
+    );
 
     // The recipient's machine reports the offer at 1500 s: the deadline restarts there, and a
     // fetch from before the new deadline plus skew still says nothing.
