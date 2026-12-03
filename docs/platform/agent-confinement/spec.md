@@ -359,7 +359,7 @@ Attestation `prepared` được ghi trước adapter call. Cleanup chạy trong
 `finally`; partial prepare cũng phải cung cấp cleanup handle như quy định ở
 §6.5. Cleanup failure không được biến execution chưa rõ thành thành công, và
 không được che mất execution result đã có. Nếu Authority crash sau khi prepare,
-run record giữ phase cuối cùng và adopt kết thúc attempt còn dở (`sweepAttempts` ở `src/run-supervisor/client.mjs` là cửa duy nhất: đầu mỗi `fgos run`, đầu vòng runner, `fgos doctor --fix`). (retired; last at `85760c6f2`)
+run record giữ phase cuối cùng và adopt kết thúc attempt còn dở (`sweepAttempts` là cửa duy nhất, nay nằm ở `packages/run-supervisor/rust/src/controller/`: đầu mỗi `fgos run`, đầu vòng runner, `fgos doctor --fix`). (retired; last at `85760c6f2`)
 
 **Home thuộc về attempt, không thuộc về tiến trình (2026-10-18, thay luật binding 2026-10-15).** Authority không còn `bind`/`markLaunched`/`retain` và marker không còn trường `paneId`, `terminalKey`, `herdrEndpoint`, `herdrSession`, `binderPid`, `binderStartTime`, `boundAt`, `launchedAt`, `retainedAt`; finalizer chỉ chấp nhận `credentialKept` là thay đổi sau prepare, mọi thay đổi khác là `ownership-marker-mismatch`. Pane do terminal-control giữ theo khoá, không liên quan tới việc home còn hay mất. Một lượt chạy herdr-spawn luôn là attempt của run supervisor: yêu cầu không mang `attemptId` bị từ chối với `attempt-required` và file herdr-launch-command không còn nơi ghi. Dispatch ngoài cửa assignment (không có attempt) vẫn ghi marker bản 1 (`pid`) và tự dọn home khi settle; nếu process của nó chết thì không sweep nào phán home đó: `fgos doctor` (`confinement-orphaned-resources-reaped`) nêu tên và chỉ `--fix` tường minh của chủ máy mới dọn (theo pid).
 
@@ -536,7 +536,9 @@ mục đó. Danh sách là dữ liệu của contract, không phải code của 
   đúng thứ tự của nó: `$XDG_RUNTIME_DIR` khi là đường dẫn tuyệt đối, nếu không thì
   `$CLAUDE_CODE_TMPDIR`, nếu không thì thư mục tạm `TMPDIR`/`TMP`/`TEMP`/`/tmp`; hàm
   `resolveClaudeSocketBase`, đọc runtime dir qua đúng một cửa `userRuntimeDir` của
-  `src/run-supervisor/runtime-dir.mjs`, cửa mà `resolveRuntimeSocketDir` cũng dùng). Claude Code
+  `userRuntimeDir` của addon đồng bộ trong `src/native/execution-door.mjs`, bọc
+  `packages/run-supervisor/rust/src/controller/runtime_dir.rs`, cửa mà `resolveRuntimeSocketDir`
+  cũng dùng). Claude Code
   giữ ở đây một control socket cho mỗi phiên đang mở (`<pid>.sock`). Đo trên Claude Code 2.1.309: một
   tiến trình cùng user ghi byte thô vào socket đó, không `from_mode`, thì một phiên ở chế độ
   permission mặc định và không có `crossSessionInbound` nhận lời ghi như tin nhắn vai user, không
