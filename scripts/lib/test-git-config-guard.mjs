@@ -26,8 +26,8 @@ const GLOBAL_SCOPE_FLAGS = new Set(['--global', '--system']);
 // Options before the subcommand that consume the next argv element.
 const VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--super-prefix', '--config-env']);
 
-/** `git config` writes found in one argv: `{ dirs: string[], globalScope: boolean }` per write, else null. */
-export function parseGitConfigWrite(args) {
+/** The directory options before the subcommand and the subcommand's index: `{ dirs, i }`. */
+function leadingOptions(args) {
   const dirs = [];
   let i = 0;
   for (; i < args.length; i += 1) {
@@ -39,6 +39,18 @@ export function parseGitConfigWrite(args) {
     if (arg.startsWith('-')) continue;
     break;
   }
+  return { dirs, i };
+}
+
+/** `git worktree add` found in one argv: `{ dirs: string[] }`, else null. */
+export function parseGitWorktreeAdd(args) {
+  const { dirs, i } = leadingOptions(args);
+  return String(args[i]) === 'worktree' && String(args[i + 1]) === 'add' ? { dirs } : null;
+}
+
+/** `git config` writes found in one argv: `{ dirs: string[], globalScope: boolean }` per write, else null. */
+export function parseGitConfigWrite(args) {
+  const { dirs, i } = leadingOptions(args);
   if (String(args[i]) !== 'config') return null;
   const rest = args.slice(i + 1).map(String);
   if (rest.some((a) => READ_FLAGS.has(a) || a.startsWith('--get'))) return null;
@@ -91,11 +103,12 @@ export function createGitConfigGuard({ protectedCommonDir, tempRoots = defaultTe
   }
 
   /** Throws when the argv (run from `cwd`) would write config into the protected checkout. */
-  return function assertNotProtected(args, cwd) {
-    const write = parseGitConfigWrite(args);
+  return function assertNotProtected(args, cwd, spawnEnv) {
+    const worktreeAdd = parseGitWorktreeAdd(args);
+    const write = worktreeAdd ?? parseGitConfigWrite(args);
     if (!write) return;
     const label = `git ${args.map(String).join(' ')}`;
-    if (write.globalScope) {
+    if (!worktreeAdd && write.globalScope) {
       if (!globalConfigIsDisposable()) {
         throw new Error(`refusing "${label}": a test must not write the machine's own git config; run it with HOME or GIT_CONFIG_GLOBAL inside a temporary directory`);
       }
@@ -103,6 +116,9 @@ export function createGitConfigGuard({ protectedCommonDir, tempRoots = defaultTe
     }
     let dir = path.resolve(cwd || process.cwd());
     for (const next of write.dirs) dir = path.resolve(dir, next);
+    // GIT_DIR in the child's environment outranks -C and cwd: it is the repository git acts on.
+    const envGitDir = (spawnEnv ?? env).GIT_DIR;
+    if (envGitDir) dir = path.resolve(path.resolve(cwd || process.cwd()), envGitDir);
     if (commonDirOf(dir) === protectedDir) {
       throw new Error(`refusing "${label}" in ${dir}: it resolves to the checkout running the suite (${protectedDir}); a fixture must pass an explicit cwd inside its own temporary repository`);
     }
@@ -120,22 +136,26 @@ export function installGitConfigGuard(cp, assertNotProtected) {
     const opts = Array.isArray(maybeArgs) ? maybeOpts : maybeArgs;
     return opts && typeof opts === 'object' && opts.cwd != null ? String(opts.cwd) : undefined;
   };
+  const optsEnv = (maybeArgs, maybeOpts) => {
+    const opts = Array.isArray(maybeArgs) ? maybeOpts : maybeArgs;
+    return opts && typeof opts === 'object' && opts.env ? opts.env : undefined;
+  };
   const isGit = (file) => path.basename(String(file)) === 'git' || path.basename(String(file)) === 'git.exe';
   for (const name of ['execFileSync', 'execFile', 'spawnSync', 'spawn']) {
     const original = cp[name];
     cp[name] = function guardedGitSpawn(file, maybeArgs, maybeOpts, ...rest) {
-      if (isGit(file) && Array.isArray(maybeArgs)) assertNotProtected(maybeArgs, optsCwd(maybeArgs, maybeOpts));
+      if (isGit(file) && Array.isArray(maybeArgs)) assertNotProtected(maybeArgs, optsCwd(maybeArgs, maybeOpts), optsEnv(maybeArgs, maybeOpts));
       return original.call(this, file, maybeArgs, maybeOpts, ...rest);
     };
-    keepPromisify(cp[name], original, (file, args, opts) => { if (isGit(file) && Array.isArray(args)) assertNotProtected(args, optsCwd(args, opts)); });
+    keepPromisify(cp[name], original, (file, args, opts) => { if (isGit(file) && Array.isArray(args)) assertNotProtected(args, optsCwd(args, opts), optsEnv(args, opts)); });
   }
   for (const name of ['execSync', 'exec']) {
     const original = cp[name];
     cp[name] = function guardedShell(command, maybeOpts, ...rest) {
-      for (const segment of shellGitConfigSegments(command)) assertNotProtected(segment, optsCwd(maybeOpts));
+      for (const segment of shellGitConfigSegments(command)) assertNotProtected(segment, optsCwd(maybeOpts), optsEnv(maybeOpts));
       return original.call(this, command, maybeOpts, ...rest);
     };
-    keepPromisify(cp[name], original, (command, opts) => { for (const segment of shellGitConfigSegments(command)) assertNotProtected(segment, optsCwd(opts)); });
+    keepPromisify(cp[name], original, (command, opts) => { for (const segment of shellGitConfigSegments(command)) assertNotProtected(segment, optsCwd(opts), optsEnv(opts)); });
   }
 }
 
