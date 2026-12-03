@@ -2439,6 +2439,82 @@ mod run_loop {
         peer.join().unwrap();
     }
 
+    /// The walk state the legality recompute rebuilds for the second attempt of a round-1 seat whose fallback was `kind`.
+    fn recomputed_walk(kind: &str) -> Value {
+        let first = json!({ "executor": "member-one", "invocation": "cli", "transport": "process",
+            "provider": "openrouter", "pool": "openrouter" });
+        let second = if kind == "next-candidate" {
+            json!({ "executor": "member-two", "invocation": "cli", "transport": "process",
+                "provider": "anthropic", "pool": "anthropic" })
+        } else {
+            first.clone()
+        };
+        let unit = json!({ "bindings": { "producer/1": [
+            { "assignmentId": "u/producer/1", "binding": first, "outcome": "provider-limit",
+              "boundAt": "2026-11-19T00:00:00.000Z" },
+            { "assignmentId": "u/producer/1-fb1", "binding": second,
+              "fallbackFrom": { "kind": kind }, "boundAt": "2026-11-19T00:00:01.000Z" },
+        ] } });
+        fgos_execution_engine::accounts::rotation::walk_state_of(
+            &unit,
+            "producer",
+            "1",
+            "u/producer/1-fb1",
+        )
+    }
+
+    #[test]
+    fn a_lost_brief_rebind_replays_with_the_continuity_it_was_bound_with() {
+        let walk = recomputed_walk("brief-not-delivered");
+        assert_eq!(walk["continuity"]["executor"], "member-one", "{walk:#}");
+    }
+
+    #[test]
+    fn an_account_rotation_replays_with_the_continuity_it_was_bound_with() {
+        let walk = recomputed_walk("account-rotation");
+        assert_eq!(walk["continuity"]["executor"], "member-one", "{walk:#}");
+    }
+
+    #[test]
+    fn a_step_to_the_next_candidate_replays_without_continuity_and_with_the_tried_one() {
+        let walk = recomputed_walk("next-candidate");
+        assert!(walk.get("continuity").is_none(), "{walk:#}");
+        assert_eq!(walk["tried"].as_array().map(Vec::len), Some(1), "{walk:#}");
+    }
+
+    #[test]
+    fn a_read_only_review_seat_that_exited_clean_with_an_outbox_claim_settles_and_passes() {
+        let repo = Repo::new();
+        let runtime_dir = repo.temp.join("runtime-review");
+        let locks_dir = repo.temp.join("locks-review");
+        let repo_temp = repo.temp.clone();
+        let host: Host<'_, Port> = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(move |seat| {
+                settle_attempt_in_unit(
+                    &repo_temp,
+                    seat,
+                    &runtime_dir,
+                    &locks_dir,
+                    Some(json!({
+                        "contract": { "id": "agent-result-claim", "version": 2 },
+                        "status": "done",
+                        "summary": "reviewed, no findings"
+                    })),
+                    None,
+                )
+            }),
+        );
+        let result = run_unit(&host.options(reading_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let record = record_of(&repo, &result);
+        let attempt = &record["bindings"]["producer/1"][0];
+        assert_eq!(attempt["outcome"], "pass", "{attempt:#}");
+        assert!(attempt["runId"].is_string(), "{attempt:#}");
+    }
+
     fn settle_attempt_in_unit(
         temp_dir: &Path,
         seat: &SeatDispatch<'_>,
@@ -2513,14 +2589,25 @@ mod run_loop {
         .unwrap();
         fs::write(
             run_dir.join("assignment.json"),
-            serde_json::to_string_pretty(&json!({
-                "assignmentId": seat.assignment_id,
-                "workId": "w-1",
-                "role": "producer",
-                "operation": "edit",
-                "mutation": "mutates-repo",
-                "writes": ["b.txt"],
-            }))
+            serde_json::to_string_pretty(&if seat.read_only {
+                json!({
+                    "assignmentId": seat.assignment_id,
+                    "workId": "w-1",
+                    "role": "producer",
+                    "operation": "review",
+                    "mutation": "read-only",
+                    "writes": [],
+                })
+            } else {
+                json!({
+                    "assignmentId": seat.assignment_id,
+                    "workId": "w-1",
+                    "role": "producer",
+                    "operation": "edit",
+                    "mutation": "mutates-repo",
+                    "writes": ["b.txt"],
+                })
+            })
             .unwrap(),
         )
         .unwrap();
@@ -2584,13 +2671,17 @@ mod run_loop {
         receipt.insert("outcome".into(), json!("exited"));
         receipt.insert(
             "gateExit".into(),
-            json!({ "exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z" }),
+            json!({ "exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z", "stoppedBy": "agent" }),
         );
+        receipt.insert("outboxPresent".into(), json!(claim.is_some()));
         if let Some(reason) = receipt_reason {
             receipt.insert("reason".into(), json!(reason));
         }
         if let Some(claim) = claim {
             fs::write(outbox_dir.join("result-1.json"), claim.to_string()).unwrap();
+            if seat.read_only {
+                fs::write(outbox_dir.join("report-1.md"), "# review\n\nNo findings.\n").unwrap();
+            }
             receipt.insert("outboxResult".into(), json!("result-1.json"));
         }
         fs::write(

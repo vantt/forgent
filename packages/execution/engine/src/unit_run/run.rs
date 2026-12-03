@@ -2639,14 +2639,12 @@ fn uuid() -> Res<String> {
         .map_err(|e| RunUnitError::other("random-unavailable", e.to_string()))
 }
 
-/// Whether an attempt's worker never started: its launch failed (a model refused, a binary missing) and the
-/// supervisor left no receipt, which is a different signal from a worker stopped after it began.
+/// Whether an attempt's worker never started: the executor's own launch failed (a model refused, a binary
+/// missing) and the supervisor left no receipt, which is a different signal from a worker stopped after it began.
+/// A generic infrastructure failure is not the executor's, so it never walks the candidates.
 fn launch_failed(run_result: &Value, receipt: Option<&Value>) -> bool {
-    if receipt.is_some() {
-        return false;
-    }
-    text(run_result.pointer("/classification/failure/code")) == Some("provider-spawn-error")
-        || text(run_result.pointer("/classification/outcome/reason")) == Some("infra-exec-failed")
+    receipt.is_none()
+        && text(run_result.pointer("/classification/failure/code")) == Some("provider-spawn-error")
 }
 
 /// Why a unit that ended on infrastructure did: the first reason that applies, from the run's own facts.

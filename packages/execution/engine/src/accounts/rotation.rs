@@ -237,8 +237,19 @@ pub fn walk_state_of(unit: &Value, seat: &str, round: &str, assignment_id: &str)
         "failedAccounts": failed,
         "excludePools": credential_fault_pools(unit, Some(bound_at.unwrap_or(i64::MIN))),
     });
-    if let Some(kept) = kept {
-        out["continuity"] = kept;
+    // An earlier round's binding is kept; else a rebind that stays on the same candidate (a lost brief or an
+    // account rotation) keeps the identity of the attempt it left, which the bind it replays was handed.
+    let carried = kept.or_else(|| {
+        let i = at.filter(|i| *i > 0)?;
+        let a = attempts?;
+        let kind = a[i].pointer("/fallbackFrom/kind").and_then(Value::as_str)?;
+        if !matches!(kind, "brief-not-delivered" | "account-rotation") {
+            return None;
+        }
+        a[i - 1].get("binding").filter(|b| truthy(b)).cloned()
+    });
+    if let Some(carried) = carried {
+        out["continuity"] = carried;
     }
     out
 }
