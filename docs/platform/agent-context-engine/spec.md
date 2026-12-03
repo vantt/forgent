@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one store of every fgOS rule: its schema, checks, compiled effective set and contracts
 Design status: Accepted
-Implementation: Not built (contracts and vectors only)
+Implementation: Built: `packages/agent-context-engine/rust` (crate fgos-agent-context-engine), wired in `apps/fgos/src/wiring/context_engine.rs`
 Canonical: Yes
 Owner: Agent-context-engine component (tier 3)
 Source: packages/agent-context-engine

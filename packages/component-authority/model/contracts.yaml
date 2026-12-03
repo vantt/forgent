@@ -646,7 +646,7 @@
 - id: event-store/batch-commit.v1.schema
   canonical: event-store/batch-commit.v1.schema
   aliases: []
-  meaning: Machine-readable contract file batch-commit.v1.schema.json owned under packages/event-store/contracts/. Provider event-store via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file batch-commit.v1.schema.json owned under packages/event-store/contracts/. Provider event-store via package.
   provider: event-store
   consumers: []
   path: packages/event-store/contracts/batch-commit.v1.schema.json
@@ -656,7 +656,7 @@
 - id: event-store/consumers.v1
   canonical: event-store/consumers.v1
   aliases: []
-  meaning: Machine-readable contract file consumers.v1.json owned under packages/event-store/contracts/. Provider event-store via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file consumers.v1.json owned under packages/event-store/contracts/. Provider event-store via package.
   provider: event-store
   consumers: []
   path: packages/event-store/contracts/consumers.v1.json
@@ -666,7 +666,7 @@
 - id: event-store/envelope.v4.schema
   canonical: event-store/envelope.v4.schema
   aliases: []
-  meaning: Machine-readable contract file envelope.v4.schema.json owned under packages/event-store/contracts/. Provider event-store via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file envelope.v4.schema.json owned under packages/event-store/contracts/. Provider event-store via package.
   provider: event-store
   consumers: []
   path: packages/event-store/contracts/envelope.v4.schema.json
@@ -676,7 +676,7 @@
 - id: event-store/result-codes.v1
   canonical: event-store/result-codes.v1
   aliases: []
-  meaning: Machine-readable contract file result-codes.v1.json owned under packages/event-store/contracts/. Provider event-store via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file result-codes.v1.json owned under packages/event-store/contracts/. Provider event-store via package.
   provider: event-store
   consumers: []
   path: packages/event-store/contracts/result-codes.v1.json
@@ -686,7 +686,7 @@
 - id: event-store/seal.v1.schema
   canonical: event-store/seal.v1.schema
   aliases: []
-  meaning: Machine-readable contract file seal.v1.schema.json owned under packages/event-store/contracts/. Provider event-store via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file seal.v1.schema.json owned under packages/event-store/contracts/. Provider event-store via package.
   provider: event-store
   consumers: []
   path: packages/event-store/contracts/seal.v1.schema.json
@@ -696,7 +696,7 @@
 - id: event-store/stream-registry.schema.v1
   canonical: event-store/stream-registry.schema.v1
   aliases: []
-  meaning: Machine-readable contract file stream-registry.schema.v1.json owned under packages/event-store/contracts/. Provider event-store via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file stream-registry.schema.v1.json owned under packages/event-store/contracts/. Provider event-store via package.
   provider: event-store
   consumers: []
   path: packages/event-store/contracts/stream-registry.schema.v1.json
@@ -1150,7 +1150,7 @@
 - id: observe/observe-names
   canonical: observe/observe-names
   aliases: []
-  meaning: Machine-readable contract file observe-names.json owned under packages/observe/contracts/. Provider observe via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file observe-names.json owned under packages/observe/contracts/. Provider observe via package.
   provider: observe
   consumers:
     - host-surface
@@ -1162,7 +1162,7 @@
 - id: observe/observe.eval.v1
   canonical: observe/observe.eval.v1
   aliases: []
-  meaning: Machine-readable contract file observe.eval.v1.json owned under packages/observe/contracts/. Provider observe via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file observe.eval.v1.json owned under packages/observe/contracts/. Provider observe via package.
   provider: observe
   consumers:
     - host-surface
@@ -1174,7 +1174,7 @@
 - id: observe/observe.friction.v1
   canonical: observe/observe.friction.v1
   aliases: []
-  meaning: Machine-readable contract file observe.friction.v1.json owned under packages/observe/contracts/. Provider observe via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file observe.friction.v1.json owned under packages/observe/contracts/. Provider observe via package.
   provider: observe
   consumers:
     - host-surface
@@ -1186,7 +1186,7 @@
 - id: observe/observe.observation.v1
   canonical: observe/observe.observation.v1
   aliases: []
-  meaning: Machine-readable contract file observe.observation.v1.json owned under packages/observe/contracts/. Provider observe via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file observe.observation.v1.json owned under packages/observe/contracts/. Provider observe via package.
   provider: observe
   consumers:
     - host-surface
@@ -1198,7 +1198,7 @@
 - id: observe/observe.record.v2
   canonical: observe/observe.record.v2
   aliases: []
-  meaning: Machine-readable contract file observe.record.v2.json owned under packages/observe/contracts/. Provider observe via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file observe.record.v2.json owned under packages/observe/contracts/. Provider observe via package.
   provider: observe
   consumers:
     - host-surface
@@ -1546,7 +1546,7 @@
 - id: session-host/head-permissions.v1
   canonical: session-host/head-permissions.v1
   aliases: []
-  meaning: Machine-readable contract file head-permissions.v1.json owned under packages/session-host/contracts/. The permission table of a head session as data (persona and verb prefix decided allow, ask or deny), compiled into and read only by the session-host crate. Provider session-host via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file head-permissions.v1.json owned under packages/session-host/contracts/. The permission table of a head session as data (persona and verb prefix decided allow, ask or deny), compiled into and read only by the session-host crate. Provider session-host via package.
   provider: session-host
   consumers: []
   path: packages/session-host/contracts/head-permissions.v1.json
@@ -1555,7 +1555,7 @@
 - id: session-host/host-port.v1
   canonical: session-host/host-port.v1
   aliases: []
-  meaning: Machine-readable contract file host-port.v1.json owned under packages/session-host/contracts/. Provider session-host via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file host-port.v1.json owned under packages/session-host/contracts/. Provider session-host via package.
   provider: session-host
   port:
     kind: driven
@@ -1568,7 +1568,7 @@
 - id: session-host/rotation-files.v1
   canonical: session-host/rotation-files.v1
   aliases: []
-  meaning: Machine-readable contract file rotation-files.v1.json owned under packages/session-host/contracts/. Provider session-host via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file rotation-files.v1.json owned under packages/session-host/contracts/. Provider session-host via package.
   provider: session-host
   consumers: []
   path: packages/session-host/contracts/rotation-files.v1.json
