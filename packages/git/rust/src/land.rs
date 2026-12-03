@@ -589,6 +589,7 @@ impl GitDriver {
             &candidate_operation,
         )?;
         let candidate_path = worktree.path.clone();
+        let began = std::cell::Cell::new(false);
         let prepared = (|| -> Result<()> {
             let candidate_repo =
                 match self.resolve_repo(&worktree.path, repo.trusted_main_root())? {
@@ -685,6 +686,11 @@ impl GitDriver {
             if candidate_repo.git_dir().join("MERGE_HEAD").exists() {
                 self.land_text(&candidate_repo, &session.slot, &["merge", "--quit"], &[])?;
             }
+            // The candidate commit exists but no chain names it yet: a failure here is a
+            // prepare failure that discards the candidate through the no-chain path.
+            filesystem
+                .checkpoint("land-candidate-committed")
+                .map_err(failure)?;
             let view = LandCandidate {
                 worktree: worktree.path,
                 source: req.source.clone(),
@@ -734,6 +740,7 @@ impl GitDriver {
                 Begin::Created(c) => c,
                 _ => return Err(recovery("land-recovery-required")),
             };
+            began.set(true);
             filesystem.checkpoint("land-intent").map_err(failure)?;
             let admin = crate::refs::acquire_worktree_admin(
                 repo,
@@ -771,7 +778,16 @@ impl GitDriver {
                 // The candidate is the door's own scratch: a failed prepare removes it, ignored
                 // bytes included, while the merge slot is still held. A refusal here keeps the
                 // checkout and says so next to the primary error, which stays first.
-                let note = match self.remove_failed_candidate(repo, &session, &candidate_path, id) {
+                // Before the chain exists nothing names the candidate commit, so the removal's
+                // delivery proof needs the checkout back on the target it started from.
+                let rewind = (!began.get()).then_some(req.target.as_str());
+                let note = match self.remove_failed_candidate(
+                    repo,
+                    &session,
+                    &candidate_path,
+                    id,
+                    rewind,
+                ) {
                     Ok(()) => format!("Land candidate removed from {}\n", candidate_path.display()),
                     Err(e) => format!(
                         "Land candidate retained at {} (worktree operation {}): {}\n",
@@ -794,7 +810,23 @@ impl GitDriver {
         session: &LandSession,
         path: &std::path::Path,
         id: &str,
+        rewind_to: Option<&str>,
     ) -> Result<()> {
+        if let Some(target) = rewind_to {
+            let at = self.worktree_handle(repo, path)?.tip;
+            if at.as_str() != target {
+                let checkout = match self.resolve_repo(path, repo.trusted_main_root())? {
+                    ResolveRepo::Repository(r) => self.checkout_repository(&r)?,
+                    _ => return Err(recovery("land-candidate-missing")),
+                };
+                self.land_text(
+                    &checkout,
+                    &session.slot,
+                    &["reset", "-q", "--hard", target],
+                    &[],
+                )?;
+            }
+        }
         let handle = self.worktree_handle(repo, path)?;
         let proof = WorktreeDelivery {
             expected_tip: handle.tip.clone(),
@@ -1248,33 +1280,7 @@ impl GitDriver {
     /// non-fast-forward move, a dirty path the move changes, a stale `expected_old` and any
     /// active chain on the ref. Its chain carries the catch-up binding, so an interrupted one
     /// is recovered under the main-checkout authority (`recover_main_checkout_catch_up`).
-    /// A never-dead wrapper of `catch_up_main_checkout_settling`; it remains only for `tests/pending_op_liveness.rs`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn catch_up_main_checkout<F: wal::FileSystem>(
-        &self,
-        repo: &RepoHandle,
-        held: Vec<BorrowedHandle<'_>>,
-        target: &RefName,
-        expected_old: &Oid,
-        remote_tracking: &RefName,
-        writer: &str,
-        id: &str,
-        filesystem: &F,
-    ) -> Result<Receipt> {
-        self.catch_up_main_checkout_settling(
-            repo,
-            held,
-            target,
-            expected_old,
-            remote_tracking,
-            writer,
-            id,
-            filesystem,
-            &|_| false,
-        )
-    }
-
-    /// `catch_up_main_checkout` that also settles a pending Land chain on the ref whose writer
+    /// It also settles a pending Land chain on the ref whose writer
     /// `writer_is_dead` proves gone, the same settle `recover` gives it, then goes on. A chain of a
     /// writer not proven dead, or one the settle cannot finish, still refuses with its own code.
     /// The settle runs under the destination's merge slot: `held` lends the one the caller holds,
