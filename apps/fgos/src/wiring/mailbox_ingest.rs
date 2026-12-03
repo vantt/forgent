@@ -234,9 +234,7 @@ fn handle_of(main: &Path, root: &Path, writer: &str, full_id: &str) -> Option<St
     let log = StoreLogDoor
         .open_stream(main, writer, shared::STREAM)
         .ok()??;
-    let (events, fetched_at) = log.read().ok()?;
-    let cache = shared::read_cache(&shared::cache_path(main));
-    let view = shared::fold(root, &events, fetched_at, cache.as_ref());
+    let view = shared::read_view(root, main, log.as_ref()).ok()?;
     view.resolve(full_id).ok().map(|listed| listed.handle)
 }
 

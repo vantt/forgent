@@ -141,8 +141,11 @@ fn runner_of(process_cwd: &Path, root: &Path) -> Result<Value, CategorisedRefusa
     Ok(runner)
 }
 
+/// The person's home under the one home rule holder-lock owns: the higher-precedence variable, then its Windows
+/// fallback, a blank value counting as unset.
 fn home_dir() -> Option<String> {
-    std::env::var("HOME").ok().filter(|home| !home.is_empty())
+    fgos_config::machine::home_dir(|key| std::env::var(key).ok())
+        .map(|home| home.to_string_lossy().into_owned())
 }
 
 // ---- what a run left ----------------------------------------------------------------------------------------

@@ -926,9 +926,10 @@ fn fix_credential_copies() -> (bool, String) {
         Err(message) => return (false, format!("skipped -- {message}")),
     };
     let inventory = read_inventory().ok();
-    let home_dir = std::env::var(machine::HOME_VAR)
-        .ok()
-        .filter(|h| !h.is_empty());
+    // The person's home under the one home rule holder-lock owns (the higher-precedence variable, then its Windows
+    // fallback, a blank value counting as unset), as the text the store judgement takes.
+    let home_dir = machine::home_dir(|key| std::env::var(key).ok())
+        .map(|home| home.to_string_lossy().into_owned());
     let host = AccountsHost::new();
     let accounts = Accounts::from_environment(&host).ok();
     let accounts_locks = accounts.as_ref().map(AccountsLocks);

@@ -497,6 +497,12 @@ fn countdown(secs: u64) -> String {
     }
 }
 
+/// The person's home under the one home rule, as text.
+fn home_text() -> Option<String> {
+    fgos_config::machine::home_dir(|key| std::env::var(key).ok())
+        .map(|home| home.to_string_lossy().into_owned())
+}
+
 /// The working directory with the home folder written as `~`, as ak shows it.
 fn tilde(dir: &str, home: Option<&str>) -> String {
     match home.filter(|h| !h.is_empty()) {
@@ -650,7 +656,7 @@ fn status_line(head_role: Option<&str>, payload: &Value) -> Option<String> {
         .pointer("/workspace/current_dir")
         .or_else(|| payload.get("cwd"))
         .and_then(Value::as_str);
-    let dir = cwd.map(|d| tilde(d, std::env::var("HOME").ok().as_deref()));
+    let dir = cwd.map(|d| tilde(d, home_text().as_deref()));
     let branch = cwd.and_then(|d| git_branch(Path::new(d)));
     let now_secs = now_ms() / 1000;
     let window = |label: &'static str, pct: Option<f64>, key: &str| {

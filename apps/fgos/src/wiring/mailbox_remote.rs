@@ -108,9 +108,7 @@ fn resolve(
         return Ok(None);
     };
     let (project, _) = project::project_at(root, main)?;
-    let (events, fetched_at) = log.read()?;
-    let cache = shared::read_cache(&shared::cache_path(main));
-    let mut view = shared::fold(root, &events, fetched_at, cache.as_ref());
+    let mut view = shared::read_view(root, main, log.as_ref())?;
     view.retain_project(&project.id);
     Ok(Some(view.resolve(to).and_then(|listed| {
         let remote = listed.remote.ok_or_else(|| Refusal {
