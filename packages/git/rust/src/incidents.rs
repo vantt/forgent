@@ -147,8 +147,19 @@ fn unix_millis(time: std::time::SystemTime) -> u128 {
         .as_millis()
 }
 
-/// The journal facts of `repo`, never initializing a journal and never acquiring a lock.
+/// The journal facts of `repo`, never initializing a journal and never acquiring a lock. Lists every retained
+/// chain with its cause: `fgos git status` reads it.
 pub fn journal_facts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
+    journal_facts_with(repo, true)
+}
+
+/// The same facts as counts only (ledger entries and bytes, retained count and bytes, oldest age): no retained
+/// chain is read, so a journal full of finished chains costs the doctor one scan.
+pub fn journal_counts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
+    journal_facts_with(repo, false)
+}
+
+fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts, FactError> {
     match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -176,7 +187,7 @@ pub fn journal_facts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
     let now_ms = unix_millis(std::time::SystemTime::now()) as u64;
     let ledger_oldest_at_ms = scan.oldest_ledger.map(|time| unix_millis(time) as u64);
     let mut chains = Vec::new();
-    if scan.retained_terminal > 0 && scan.complete {
+    if per_chain && scan.retained_terminal > 0 && scan.complete {
         // A chain that cannot be read already shows in the scan's errors.
         for chain in journal
             .retained(crate::wal::WAL_SCAN_BOUND)

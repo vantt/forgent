@@ -3354,8 +3354,9 @@ pub struct ArchiveMove {
 #[serde(rename_all = "camelCase")]
 pub struct Archived {
     pub moved: usize,
-    /// Entries left where they are because they do not read back as a valid ledger entry, or a restore would
-    /// overwrite a ledger entry of the same id.
+    /// Entries left where they are: they do not read back as a valid ledger entry, or the id has an operation
+    /// directory (`operation-directory-present`), or the destination already holds a different entry of the same
+    /// id (`destination-entry-exists`, `ledger-entry-exists`).
     pub left: Vec<DrainSkip>,
     /// The record of the move, or none when nothing moved.
     pub record: Option<String>,
@@ -3401,8 +3402,8 @@ impl<F: FileSystem> Wal<F> {
     }
 
     /// Moves every ledger entry last written before `now - max_age` into the archive directory, which the scan
-    /// never reads. Nothing is deleted or rewritten: an entry keeps its bytes and its name, a move is one rename,
-    /// and the move is recorded before the first rename so an interrupted pass names what it meant to move.
+    /// never reads. Nothing is deleted or rewritten: an entry keeps its bytes and its name, a move is a hard link then an unlink (a re-run finishes one that stopped between them),
+    /// and the move is recorded before the first link so an interrupted pass names what it meant to move.
     /// `restore_ledger_archive` reverses it. An id in the archive no longer answers a same-id replay.
     pub fn archive_old_ledger(
         &self,
@@ -3470,7 +3471,9 @@ impl<F: FileSystem> Wal<F> {
                             operation_id: id,
                             cause: "operation-directory-present".into(),
                         });
-                    } else if self.ledger.path().join(&id).exists() {
+                    } else if self.ledger.path().join(&id).exists()
+                        && !same_entry(&from.join(&id), &self.ledger.path().join(&id))
+                    {
                         archived.left.push(DrainSkip {
                             operation_id: id,
                             cause: "ledger-entry-exists".into(),
@@ -3523,17 +3526,33 @@ impl<F: FileSystem> Wal<F> {
             )))
         })?;
         for id in &ids {
+            let (source, destination) = (from.join(id), to.join(id));
             // Hard-link then unlink: unlike rename, a racing entry under the same id is never overwritten.
-            match fs::hard_link(from.join(id), to.join(id)) {
+            match fs::hard_link(&source, &destination) {
                 Ok(()) => {
-                    fs::remove_file(from.join(id))?;
+                    if direction == "restore" && self.root.path().join(id).exists() {
+                        // A chain took the id after the listing: the restored entry would hide it.
+                        fs::remove_file(&destination)?;
+                        archived.left.push(DrainSkip {
+                            operation_id: id.clone(),
+                            cause: "operation-directory-present".into(),
+                        });
+                        continue;
+                    }
+                    fs::remove_file(&source)?;
                     archived.moved += 1;
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    archived.left.push(DrainSkip {
-                        operation_id: id.clone(),
-                        cause: "destination-entry-exists".into(),
-                    });
+                    if same_entry(&source, &destination) {
+                        // An earlier pass stopped between the link and the unlink.
+                        fs::remove_file(&source)?;
+                        archived.moved += 1;
+                    } else {
+                        archived.left.push(DrainSkip {
+                            operation_id: id.clone(),
+                            cause: "destination-entry-exists".into(),
+                        });
+                    }
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -3541,6 +3560,17 @@ impl<F: FileSystem> Wal<F> {
         fgos_durable_file::sync_directories(&[from, to])?;
         archived.record = Some(moves.join(name).to_string_lossy().into_owned());
         Ok(())
+    }
+}
+/// Whether two paths are one entry: the same file, or two files with equal bytes.
+fn same_entry(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(x), Ok(y)) => {
+            (x.dev() == y.dev() && x.ino() == y.ino())
+                || (x.len() == y.len() && fs::read(a).ok() == fs::read(b).ok())
+        }
+        _ => false,
     }
 }
 #[derive(Debug)]
@@ -4805,8 +4835,14 @@ mod tests {
                 .set_modified(long_ago)
                 .unwrap();
         }
-        // A compaction that crashed after installing the entry: a directory without record 0.
+        // A compaction that crashed after installing the entry: a directory holding record 1 but no record 0.
+        success(&w, &attempted(&w, "donor"));
         fs::create_dir(w.root.path().join("leftover")).unwrap();
+        fs::copy(
+            w.root.path().join("donor").join(record_name(1)),
+            w.root.path().join("leftover").join(record_name(1)),
+        )
+        .unwrap();
         let day30 = std::time::Duration::from_secs(30 * 86_400);
         let archived = w
             .archive_old_ledger(std::time::SystemTime::now(), day30)
@@ -4827,7 +4863,40 @@ mod tests {
         assert_eq!(restored.left[0].cause, "operation-directory-present");
         assert!(w.compacted("reused").unwrap().is_none());
         let retained = w.retained(WAL_SCAN_BOUND).unwrap();
-        assert_eq!(retained.len(), 1, "the live chain stays visible");
+        assert!(
+            retained.iter().any(|c| c.last().operation_id == "reused"),
+            "the live chain stays visible"
+        );
+    }
+    #[test]
+    fn an_interrupted_ledger_move_finishes_on_a_re_run_in_both_directions() {
+        let t = Temp::new();
+        let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        compacted_chain(&w, "half");
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
+        fs::File::open(w.ledger.path().join("half"))
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+        let archive = w.archive_root().join(LEDGER_ARCHIVE_ENTRIES);
+        fs::create_dir_all(&archive).unwrap();
+        // The crash between the link and the unlink: the entry is in both places.
+        fs::hard_link(w.ledger.path().join("half"), archive.join("half")).unwrap();
+        let day30 = std::time::Duration::from_secs(30 * 86_400);
+        let archived = w
+            .archive_old_ledger(std::time::SystemTime::now(), day30)
+            .unwrap();
+        assert_eq!((archived.moved, archived.left.len()), (1, 0));
+        assert!(!w.ledger.path().join("half").exists());
+        assert!(archive.join("half").exists());
+        // The same crash on the way back.
+        fs::hard_link(archive.join("half"), w.ledger.path().join("half")).unwrap();
+        let restored = w
+            .restore_ledger_archive(std::time::SystemTime::now())
+            .unwrap();
+        assert_eq!((restored.moved, restored.left.len()), (1, 0));
+        assert!(w.ledger.path().join("half").exists());
+        assert!(!archive.join("half").exists());
     }
     fn git(path: &Path, args: &[&str], input: Option<&[u8]>) -> Vec<u8> {
         use std::io::Write;

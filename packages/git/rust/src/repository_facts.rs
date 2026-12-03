@@ -1,7 +1,7 @@
 //! The facts of one repository the doctor's Git rows judge, read without writing anything: the Git floor, the
 //! layout, the journal, the activation fence, native locks, untrusted transport settings, reserved legacy refs and
 //! the fetch mappings. The host's doctor reads the typed value.
-use crate::incidents::{journal_facts, native_lock_names, FactError, JournalFacts};
+use crate::incidents::{journal_counts, native_lock_names, FactError, JournalFacts};
 use crate::repository_config::obsolete_legacy_fetch_mapping;
 use crate::wal;
 use crate::{plain_path, GitDriver, GitFloorVerdict, Inspect, RefPrefix, RepoHandle, ResolveRepo};
@@ -85,7 +85,7 @@ pub fn inspect_repository(
         ResolveRepo::NotARepository => return Ok(Inspection::NotARepository { floor }),
     };
     let activation_fence = wal::require_activation_fence(&repo).is_ok();
-    let journal = journal_facts(&repo)?;
+    let journal = journal_counts(&repo)?;
     let obsolete = obsolete_legacy_fetch_mapping(remote)?;
     let mappings = driver.configured_fetch_refspecs(&repo, remote)?;
     Ok(Inspection::Repository(Box::new(RepositoryFacts {
