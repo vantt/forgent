@@ -33,9 +33,6 @@ fn logging_git() -> &'static Path {
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut paths = vec![dir];
-        paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
         log
     })
 }
@@ -117,7 +114,10 @@ impl Fixture {
         commit("two");
         let second = git(&repo, &["rev-parse", "HEAD"]);
         git(&repo, &["update-ref", "refs/fgos/events/m1", &first]);
-        let driver = GitDriver::new(&root).unwrap();
+        let driver = GitDriver::new(&root)
+            .unwrap()
+            .with_git_program(&logging_git().with_file_name("git"))
+            .unwrap();
         let handle = match driver.resolve_repo(&repo, &repo).unwrap() {
             ResolveRepo::Repository(r) => r,
             _ => panic!(),

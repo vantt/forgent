@@ -212,6 +212,33 @@ fn child_failure(cause: &'static str, path: &'static str) -> OperationError {
         ..failure(cause)
     }
 }
+/// Where one invocation's time went. A `git-timeout` carries it so the step that ran out of time reads from one
+/// failure: `prepare` (hook and policy checks before any spawn), `spawn` (containment create and child start) and
+/// `run` (the child, from start until it exited or was stopped). A borrowed run has no separate spawn step: the
+/// holder spawns inside its own run, so its whole call is `run`.
+#[derive(Clone, Copy, Default)]
+struct StepTimes {
+    prepare: Duration,
+    spawn: Duration,
+    run: Duration,
+}
+impl StepTimes {
+    fn stamp(self, mut e: OperationError, step: &'static str) -> OperationError {
+        let steps = serde_json::json!({
+            "step": step,
+            "prepare_ms": self.prepare.as_millis() as u64,
+            "spawn_ms": self.spawn.as_millis() as u64,
+            "run_ms": self.run.as_millis() as u64,
+        });
+        let mut detail = match e.detail.take().map(|d| *d) {
+            Some(serde_json::Value::Object(map)) => map,
+            _ => serde_json::Map::new(),
+        };
+        detail.insert("steps".into(), steps);
+        e.detail = Some(Box::new(serde_json::Value::Object(detail)));
+        e
+    }
+}
 fn borrow_failure(e: fgos_holder_lock::BorrowError) -> OperationError {
     use fgos_holder_lock::BorrowError::{Deadline, OutputLimit};
     match e {
@@ -355,6 +382,12 @@ impl GitDriver {
     pub fn with_helper(mut self, helper: fgos_holder_lock::HelperExe) -> Self {
         self.helper = Some(helper);
         self
+    }
+    /// This driver runs `git` instead of the `PATH` lookup the process caches by default. The program is
+    /// canonicalized like the default one; a path that does not resolve is `git-unavailable`.
+    pub fn with_git_program(mut self, git: &Path) -> Result<Self> {
+        self.git = fs::canonicalize(git).map_err(|_| failure("git-unavailable"))?;
+        Ok(self)
     }
     fn borrow_helper(&self) -> Result<fgos_holder_lock::HelperExe> {
         match &self.helper {
@@ -1252,6 +1285,7 @@ impl GitDriver {
         timeout: Duration,
         input: &[u8],
     ) -> Result<Output> {
+        let entered = Instant::now();
         check_hooks(&self.hooks)?;
         let mut argv = vec![text_path(&self.git)?];
         argv.extend(
@@ -1404,25 +1438,40 @@ impl GitDriver {
             // the check below learns the configuration.
             let watch = args.first() != Some(&"config")
                 && repo.is_some_and(|r| self.user_code_may_run(r, policy).unwrap_or(true));
-            let result = loan.run_borrowed(
-                &fgos_holder_lock::BorrowSpec {
-                    argv,
-                    cwd: Some(plain_path(cwd)),
-                    env: env.0,
-                    clear_env: true,
-                    stdio: fgos_holder_lock::BorrowStdio::Null,
-                },
-                &fgos_holder_lock::BorrowIo {
-                    stdin: input.to_vec(),
-                    stdout_limit: limit,
-                    stderr_limit: BORROWED_STDERR_LIMIT,
-                    deadline: Instant::now()
-                        .checked_add(timeout)
-                        .ok_or_else(|| failure("invalid-git-deadline"))?,
-                },
-                watch,
-                &self.borrow_helper()?,
-            )?;
+            let prepared = entered.elapsed();
+            let ran = Instant::now();
+            let result = loan
+                .run_borrowed(
+                    &fgos_holder_lock::BorrowSpec {
+                        argv,
+                        cwd: Some(plain_path(cwd)),
+                        env: env.0,
+                        clear_env: true,
+                        stdio: fgos_holder_lock::BorrowStdio::Null,
+                    },
+                    &fgos_holder_lock::BorrowIo {
+                        stdin: input.to_vec(),
+                        stdout_limit: limit,
+                        stderr_limit: BORROWED_STDERR_LIMIT,
+                        deadline: Instant::now()
+                            .checked_add(timeout)
+                            .ok_or_else(|| failure("invalid-git-deadline"))?,
+                    },
+                    watch,
+                    &self.borrow_helper()?,
+                )
+                .map_err(|e| {
+                    if e.cause == "git-timeout" {
+                        let times = StepTimes {
+                            prepare: prepared,
+                            run: ran.elapsed(),
+                            ..Default::default()
+                        };
+                        times.stamp(e, "run")
+                    } else {
+                        e
+                    }
+                })?;
             // The effect stays recorded for recovery; a failed run already
             // reports failure, never plain success.
             if result.outcome.exit == Some(0) && !result.escaped.is_empty() {
@@ -1470,6 +1519,8 @@ impl GitDriver {
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
         );
+        let prepared = entered.elapsed();
+        let spawn_began = Instant::now();
         let mut domain = self
             .containment
             .create(&id)
@@ -1488,6 +1539,7 @@ impl GitDriver {
         let err = capture(stderr_r, STDERR_LIMIT, overflow.clone());
         #[cfg(unix)]
         let exit_fd = fgos_process::control::exit_descriptor(spawned.child.id());
+        let spawn_took = spawn_began.elapsed();
         let start = Instant::now();
         let mut stopped = None;
         let status = loop {
@@ -1547,7 +1599,17 @@ impl GitDriver {
                 .map_err(io)?,
         );
         if let Some(cause) = stopped {
-            return Err(child_failure(cause, "contained"));
+            let err = child_failure(cause, "contained");
+            return Err(if cause == "git-timeout" {
+                StepTimes {
+                    prepare: prepared,
+                    spawn: spawn_took,
+                    run: start.elapsed(),
+                }
+                .stamp(err, "run")
+            } else {
+                err
+            });
         }
         if overflow.load(Ordering::Relaxed) {
             return Err(child_failure("git-output-limit", "contained"));
@@ -3123,12 +3185,11 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new() -> Self {
-            let p = std::env::temp_dir().join(format!(
-                "fgos-git-driver-{}-{}",
-                std::process::id(),
+            // Under the guarded scratch root, so no store above TMPDIR becomes the project a fixture's walk finds.
+            let p = crate::invocation_root::test_support::scratch(&format!(
+                "git-driver-{}",
                 SERIAL.fetch_add(1, Ordering::Relaxed)
             ));
-            fs::create_dir(&p).unwrap();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -3141,6 +3202,64 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+    /// A Git that stalls in its run step refuses by name within its deadline and says the stall was the run, not the
+    /// prepare or spawn steps; a Git that answers in time finishes. Both drivers take their Git program per driver.
+    #[cfg(unix)]
+    #[test]
+    fn a_stalled_git_run_refuses_git_timeout_naming_the_run_step_with_every_step_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = Temp::new();
+        let dir = Temp::new();
+        let slow = dir.0.join("slow-git");
+        fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
+        fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+        let driver = GitDriver::new(&state.0)
+            .unwrap()
+            .with_git_program(&slow)
+            .unwrap();
+        let began = Instant::now();
+        let err = driver
+            .invoke(
+                None,
+                &dir.0,
+                &["--version"],
+                Policy::Inspect,
+                None,
+                true,
+                100,
+                Duration::from_millis(300),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, "git-timeout");
+        assert!(
+            began.elapsed() < Duration::from_secs(4),
+            "refused only after the stall ended"
+        );
+        let steps = &err.detail.unwrap()["steps"];
+        assert_eq!(steps["step"], "run");
+        assert!(steps["run_ms"].as_u64().unwrap() >= 300, "{steps}");
+        assert!(steps["spawn_ms"].as_u64().unwrap() < 300, "{steps}");
+        assert!(steps["prepare_ms"].as_u64().unwrap() < 300, "{steps}");
+        let fast = driver_with_real_git(&state.0);
+        let ok = fast
+            .invoke(
+                None,
+                &dir.0,
+                &["--version"],
+                Policy::Inspect,
+                None,
+                true,
+                1000,
+                Duration::from_secs(30),
+            )
+            .unwrap();
+        assert!(ok.success);
+    }
+    #[cfg(unix)]
+    fn driver_with_real_git(state: &Path) -> GitDriver {
+        GitDriver::new(state).unwrap()
     }
     #[test]
     fn disk_reads_answer_the_root_and_the_head_commit_without_a_state_root() {
@@ -4505,7 +4624,13 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(err.cause, "git-timeout");
-        assert_eq!(err.detail.unwrap()["path"], "contained");
+        let detail = err.detail.unwrap();
+        assert_eq!(detail["path"], "contained");
+        // A read that runs out of time names the step and every step's time, so one failure says where it went.
+        assert_eq!(detail["steps"]["step"], "run");
+        for key in ["prepare_ms", "spawn_ms", "run_ms"] {
+            assert!(detail["steps"][key].is_u64(), "{key} missing: {detail}");
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

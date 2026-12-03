@@ -8,8 +8,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT: AtomicU64 = AtomicU64::new(0);
 static LOGGING_GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-/// Puts a `git` that records `<argv>` ahead of the real one on PATH, once, before any driver
-/// exists: the driver picks its git from PATH the first time one is created, for the process.
+/// Writes a `git` that records `<argv>` and runs the real one, once; the driver is given it through
+/// `with_git_program`.
 fn logging_git_log() -> &'static Path {
     LOGGING_GIT.get_or_init(|| {
         use std::os::unix::fs::PermissionsExt;
@@ -33,11 +33,6 @@ fn logging_git_log() -> &'static Path {
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut paths = vec![dir.clone()];
-        paths.extend(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        ));
-        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
         log
     })
 }
@@ -180,7 +175,10 @@ fn a_publication_and_its_release_run_only_the_git_children_whose_answers_are_not
     let t = Temp::new();
     let root = t.0.join("repo");
     init(&root, "sha256", "files");
-    let driver = GitDriver::new(&t.0).unwrap();
+    let driver = GitDriver::new(&t.0)
+        .unwrap()
+        .with_git_program(&logging_git_log().with_file_name("git"))
+        .unwrap();
     let repo = resolve(&driver, &root);
     let mut h = handle(&t.0.join("seal.lock"));
     let port = PublicationPort::new(&driver, authority(&repo, &mut h));

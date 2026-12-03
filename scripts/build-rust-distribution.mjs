@@ -221,9 +221,35 @@ export function runnerShimContent(form) {
 }
 
 /**
- * Stages the release tree into outDir.
+ * Stages the release tree into outDir. A failed run removes what it staged: outDir was absent or empty when
+ * the call began (a non-empty one is refused untouched), so everything in it at failure is this call's, and
+ * the next attempt starts from the same virgin directory the first one did.
  */
-export function buildRustDistribution({
+export function buildRustDistribution(options = {}) {
+  const { outDir } = options;
+  if (!outDir) {
+    return stageReleaseTree(options);
+  }
+  const resolvedOut = path.resolve(outDir);
+  const virgin = !fs.existsSync(resolvedOut) || fs.readdirSync(resolvedOut).length === 0;
+  const existed = fs.existsSync(resolvedOut);
+  try {
+    return stageReleaseTree(options);
+  } catch (err) {
+    if (virgin && fs.existsSync(resolvedOut)) {
+      if (existed) {
+        for (const entry of fs.readdirSync(resolvedOut)) {
+          fs.rmSync(path.join(resolvedOut, entry), { recursive: true, force: true });
+        }
+      } else {
+        fs.rmSync(resolvedOut, { recursive: true, force: true });
+      }
+    }
+    throw err;
+  }
+}
+
+function stageReleaseTree({
   outDir,
   repoRoot = REPO_ROOT,
   releaseVersion = null,

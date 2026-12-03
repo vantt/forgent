@@ -106,10 +106,18 @@ esac
         let ssh = dir.join("ssh");
         fs::write(&ssh, script).unwrap();
         fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
-        let old = std::env::var_os("PATH").unwrap_or_default();
-        let mut paths = vec![dir.clone()];
-        paths.extend(std::env::split_paths(&old));
-        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+        // The driver's Git finds `ssh` through its own PATH, so the Git the driver runs is a wrapper
+        // that puts the fake ahead of it for that child only; no process environment changes.
+        let git = dir.join("git");
+        fs::write(
+            &git,
+            format!(
+                "#!/bin/sh\nPATH='{}':\"$PATH\" exec '{real_git}' \"$@\"\n",
+                dir.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
         // SAFETY: registers a plain function that only removes the directory created above.
         assert_eq!(unsafe { atexit(remove_fake) }, 0);
         log
@@ -172,7 +180,10 @@ impl Fixture {
             r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
         )
         .unwrap();
-        let driver = GitDriver::new(&root).unwrap();
+        let driver = GitDriver::new(&root)
+            .unwrap()
+            .with_git_program(&fake_ssh().with_file_name("git"))
+            .unwrap();
         let repo = match driver.resolve_repo(&path, &path).unwrap() {
             ResolveRepo::Repository(r) => r,
             _ => panic!("repo is not a repository"),
