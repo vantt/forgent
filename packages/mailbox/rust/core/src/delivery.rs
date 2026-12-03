@@ -589,6 +589,7 @@ impl MailboxState {
                     from_generation,
                     to: header.to.clone(),
                     to_machine: None,
+                    to_label: None,
                     reply_by_sec,
                     due: now.plus_secs(reply_by_sec),
                     offered_at: None,
@@ -869,7 +870,10 @@ impl MailboxState {
             what: ClaimedWhat::Notice(NoticeFacts {
                 reason: notice.reason,
                 about: notice.about.clone(),
-                about_to: self.sender_label(&notice.about_to),
+                about_to: match &notice.to_label {
+                    Some(label) => label.clone(),
+                    None => self.sender_label(&notice.about_to),
+                },
             }),
             ack_within_sec: None,
         }
