@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "fa7264c39f3cab928b6fa23137b1b98bddacf121be7c653c427019ba1cb02005",
+  "payloadDigest": "1fda359f60d46f3bdb51778a968995b8dc1b02521337fbf477c803e7be007e3f",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -264,7 +264,7 @@
     "packages/agent-protocol/rust/src/outcome.rs": "65ce7057bb4e1670a1db4891a8d1a5a131424b3bbbcafe2f595f04069853ec93",
     "packages/agent-protocol/rust/src/port.rs": "e7114a49dc37bffd9e5cbaae36b4a8a7f22be5892d8062d4c63f96d09d402e43",
     "packages/agent-protocol/rust/src/terminal/agy.rs": "0e28a30b2695c59d1aaed0291e3d335f6a2ab48e074653c34d6c149aeb0c1078",
-    "packages/agent-protocol/rust/src/terminal/claude.rs": "682c4d7dd91867beef793fab00ccaa5102d503f43850e74d75afca166351a5ae",
+    "packages/agent-protocol/rust/src/terminal/claude.rs": "fe3d9f0004f62394b9ca35f8326e1f0fd8f1efa34fd026823c3e1f1dd819344b",
     "packages/agent-protocol/rust/src/terminal/codex.rs": "37fe0ae02699c30d19fec9af7234701fa02402886ddeb77ccab83e5ff721263a",
     "packages/agent-protocol/rust/src/terminal/common.rs": "6a1576115d5b9a796af99a33f4669183a176b22558c9a42b1e3dd4803facd532",
     "packages/agent-protocol/rust/src/terminal/mod.rs": "94e5a011165aab36aabae00d5833dc3a7b4f6c1a4c0cd4c92e360d3d6d45f74f",
