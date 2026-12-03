@@ -154,6 +154,8 @@ footprint:
   - core/skills/fgos-lead/SKILL.md
   - changelog.d/261203-0950-worktree-delivery-by-content.md
   - src/cli/command-registry.mjs
+  - packages/host-runtime/contracts/command-routes.json
+  - test/rust-host/fixtures/store-declaration-vectors.json
 lead: head:lead-forgent-261203-0800-tier-2-5bc15
 host: fg-server2-jdp2bv
 ---
@@ -324,7 +326,7 @@ D1, D5 and D6 are still open; D3 and D4 are fixed on main (git and terminal-cont
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Git reads never create or spawn](phase-01-reads-never-create-or-spawn.md) | - | packages/git/rust/src/driver.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, packages/identity/rust/src/project.rs, packages/identity/rust/tests/**, packages/config/rust/src/provider.rs, packages/config/rust/tests/**, packages/distribution/rust/src/lib.rs | 1 | done |
-| 2 | [The root door refuses a non-project](phase-02-root-door-refuses-a-non-project.md) | - | packages/git/rust/src/invocation_root.rs, test/rust-host/fixtures/invocation-root-table.json, apps/fgos/src/invocation_doors.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/src/wiring/lock_status.rs, packages/work-state/rust/src/lib.rs, apps/fgos/tests/cli_tests.rs, `packages/component-authority/model/doors/resolve-invocation-root.yaml`, `docs/platform/git/spec.md`, `changelog.d/261203-0800-no-project-here.md`, `changelog.d/261203-0945-no-project-here.md`, `test/rust-host/invocation-root-table.test.mjs`, `src/cli/command-registry.mjs` | 1 | draft |
+| 2 | [The root door refuses a non-project](phase-02-root-door-refuses-a-non-project.md) | - | packages/git/rust/src/invocation_root.rs, test/rust-host/fixtures/invocation-root-table.json, apps/fgos/src/invocation_doors.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/src/wiring/lock_status.rs, packages/work-state/rust/src/lib.rs, apps/fgos/tests/cli_tests.rs, `packages/component-authority/model/doors/resolve-invocation-root.yaml`, `docs/platform/git/spec.md`, `changelog.d/261203-0800-no-project-here.md`, `changelog.d/261203-0945-no-project-here.md`, `test/rust-host/invocation-root-table.test.mjs`, `src/cli/command-registry.mjs`, `packages/host-runtime/contracts/command-routes.json`, `test/rust-host/fixtures/store-declaration-vectors.json` | 1 | draft |
 | 3 | [Land's prepare window owned; wrapper gone](phase-03-land-prepare-window.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/pending_op_liveness.rs | 1 | done |
 | 4 | [Worktree delivery by content; Inspect sees skip-worktree](phase-04-worktree-delivery-and-skip-worktree.md) | - | packages/git/rust/src/worktree.rs, packages/git/rust/src/inspect.rs, packages/git/rust/tests/worktree.rs, packages/git/rust/tests/inspect.rs, `src/setup/instruction-projections.mjs`, `test/setup/instruction-projections.test.mjs`, `packages/git/contracts/ports.v1.json`, `apps/fgos/src/wiring/supervision.rs`, `docs/platform/supervision/spec.md`, `core/skills/fgos-lead/SKILL.md`, `changelog.d/261203-0950-worktree-delivery-by-content.md` | 1 | draft |
 | 5 | [The one-door scanner tells the truth](phase-05-one-door-scanner.md) | - | scripts/git-one-door-scan.mjs, scripts/lib/git-spawn-match.mjs, test/fixtures/git-one-door/**, test/git/one-door.test.mjs, test/scripts/git-one-door-declarations.test.mjs, .githooks/pre-commit, test/githooks/census-drift.test.mjs | 1 | done |
