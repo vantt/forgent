@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use fgos_questions::caller::{Caller, CallerSource};
+use fgos_questions::facts::Facts;
 use fgos_questions::store::{LoggedEvent, QuestionLog};
 use fgos_questions::usecase::Questions;
 use fgos_questions::Refusal;
@@ -130,6 +131,49 @@ pub fn checkout() -> Checkout {
     Checkout { root, cache }
 }
 
+/// In-crate fake of the `Facts` port: a fixed clock, counted ids, the role shapes the Identity rule accepts
+/// (`lead:`, `work:` or `head:` and a name; a head name is lower case) and a fixed branch and commit.
+pub struct TestFacts;
+
+pub static FACTS: TestFacts = TestFacts;
+static MINTED: AtomicU32 = AtomicU32::new(0);
+
+impl Facts for TestFacts {
+    fn now(&self) -> String {
+        "2026-11-18T10:00:00.000Z".into()
+    }
+
+    fn mint_question_id(&self) -> Result<String, String> {
+        Ok(format!("q-t{}", MINTED.fetch_add(1, Ordering::SeqCst)))
+    }
+
+    fn role_problem(&self, role: &str) -> Option<&'static str> {
+        let name = ["lead:", "work:", "head:"]
+            .iter()
+            .find_map(|prefix| role.strip_prefix(prefix).map(|name| (*prefix, name)));
+        let valid = name.is_some_and(|(prefix, name)| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                && (prefix != "head:" || !name.bytes().any(|b| b.is_ascii_uppercase()))
+        });
+        (!valid).then_some("invalid-identifier")
+    }
+
+    fn checkout_head(&self, _root: &Path) -> Result<(String, String), String> {
+        Ok((
+            "work".into(),
+            "abcdef0123456789abcdef0123456789abcdef01".into(),
+        ))
+    }
+
+    fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(file), bytes).map_err(|e| e.to_string())
+    }
+}
+
 pub fn wired<'a>(
     log: &'a dyn QuestionLog,
     who: &'a Fixed,
@@ -138,6 +182,7 @@ pub fn wired<'a>(
     Questions {
         log,
         caller: who,
+        facts: &FACTS,
         checkout: &checkout.root,
         cache_dir: &checkout.cache,
     }

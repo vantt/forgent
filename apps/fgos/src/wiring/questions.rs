@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::OnceLock;
 
+use super::portfolio::question_ports::IdentityCaller;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -21,7 +22,7 @@ use fgos_host_runtime::{
     ProviderOutcome, VerbAnswer,
 };
 use fgos_identity::shared::EntryLog;
-use fgos_questions::caller::{CallerSource, IdentityCaller};
+use fgos_questions::caller::CallerSource;
 use fgos_questions::record::STREAM;
 use fgos_questions::store::{LogOpener, LoggedEvent, Question, QuestionLog, State};
 use fgos_questions::usecase::{shown_label, shown_options, Done, Questions, ShownOption, Which};
@@ -718,6 +719,7 @@ pub fn answer(
     let questions = Questions {
         log,
         caller,
+        facts: &HostFacts,
         checkout,
         cache_dir: &cache_dir,
     };
@@ -1020,9 +1022,113 @@ impl OperationProvider for QuestionsProvider {
     }
 }
 
+/// The clock, id mint, role rule, checkout head and durable view write the verbs need, from Identity, Git and the
+/// durable-file primitive.
+pub struct HostFacts;
+
+impl fgos_questions::facts::Facts for HostFacts {
+    fn now(&self) -> String {
+        fgos_identity::text::iso_utc_now()
+    }
+
+    fn mint_question_id(&self) -> Result<String, String> {
+        fgos_identity::random(fgos_identity::RandomKind::Question).map_err(|e| e.to_string())
+    }
+
+    fn role_problem(&self, role: &str) -> Option<&'static str> {
+        fgos_identity::directory::role_problem(role)
+    }
+
+    fn checkout_head(&self, root: &Path) -> Result<(String, String), String> {
+        use fgos_git::{GitDriver, HeadFact, Inspect};
+        let fault = |e: &dyn std::fmt::Debug| format!("the checkout cannot be read: {e:?}");
+        let (driver, repo) = GitDriver::open_at(root)
+            .map_err(|e| fault(&e))?
+            .ok_or_else(|| format!("{} is not in a repository", root.display()))?;
+        match driver.resolve_head(&repo).map_err(|e| fault(&e))? {
+            HeadFact::Attached { target, commit } => {
+                let name = target.as_str();
+                Ok((
+                    name.strip_prefix("refs/heads/").unwrap_or(name).to_owned(),
+                    commit.as_str().to_owned(),
+                ))
+            }
+            HeadFact::Detached { commit } => Ok(("HEAD".to_owned(), commit.as_str().to_owned())),
+            HeadFact::Unborn { .. } => Err("the checkout has no commit yet".to_owned()),
+        }
+    }
+
+    fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        fgos_durable_file::replace_durably(dir, file, bytes)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fgos_questions::facts::Facts;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    fn scratch(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("fgos-host-facts-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_checkout_head_maps_a_real_repository_to_branch_and_commit_or_a_worded_error() {
+        let state = scratch("state");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        std::env::set_var("FGOS_STATE_ROOT", &state);
+
+        let outside = scratch("outside");
+        let err = HostFacts.checkout_head(&outside).unwrap_err();
+        assert!(err.contains("not in a repository"), "{err}");
+
+        let repo = scratch("repo");
+        git(&repo, &["init", "-q", "-b", "work"]);
+        let err = HostFacts.checkout_head(&repo).unwrap_err();
+        assert!(err.contains("no commit yet"), "{err}");
+
+        std::fs::write(repo.join("a.txt"), "a").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        let commit = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+
+        assert_eq!(
+            HostFacts.checkout_head(&repo).unwrap(),
+            ("work".to_owned(), commit.clone())
+        );
+
+        git(&repo, &["checkout", "-q", "--detach"]);
+        assert_eq!(
+            HostFacts.checkout_head(&repo).unwrap(),
+            ("HEAD".to_owned(), commit)
+        );
+    }
 
     #[test]
     fn a_refusal_exits_with_the_category_its_code_has_in_the_contract() {

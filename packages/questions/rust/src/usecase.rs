@@ -3,6 +3,7 @@
 //! writes. Reads render the stream's fold without changing any file.
 
 use crate::caller::{Caller, CallerSource};
+use crate::facts::Facts;
 use crate::notifier::{Notifier, OwnerMailbox};
 use crate::record::{
     Acked, AnswerPayload, Answered, Asked, Asker, Cancelled, DeliveryPending, QuestionOption,
@@ -12,8 +13,6 @@ use crate::refcheck;
 use crate::refusal::Refusal;
 use crate::shape;
 use crate::store::{fold, Fold, Question, QuestionLog, State};
-use fgos_identity::text::iso_utc_now;
-use fgos_identity::{random, RandomKind};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -129,6 +128,8 @@ pub fn resolve_option<'a>(
 pub struct Questions<'a> {
     pub log: &'a dyn QuestionLog,
     pub caller: &'a dyn CallerSource,
+    /// The clock, id mint, role rule and checkout head.
+    pub facts: &'a dyn Facts,
     /// The caller's own checkout root: a ref is checked here.
     pub checkout: &'a Path,
     /// `.fgos/cache` of the project.
@@ -249,13 +250,7 @@ impl Questions<'_> {
             Ok(bytes) => bytes,
             Err(e) => return Some(format!("{VIEW_FILE}: {e}")),
         };
-        let write = std::fs::create_dir_all(self.cache_dir)
-            .map_err(|e| e.to_string())
-            .and_then(|()| {
-                fgos_durable_file::replace_durably(self.cache_dir, VIEW_FILE, &bytes)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
-            });
+        let write = self.facts.replace_file(self.cache_dir, VIEW_FILE, &bytes);
         write.err().map(|e| format!("{VIEW_FILE}: {e}"))
     }
 
@@ -300,8 +295,8 @@ impl Questions<'_> {
     ) -> Result<Done<String>, Refusal> {
         platform()?;
         let caller = self.caller.caller()?;
-        let checked = shape::check(input)?;
-        let origin = refcheck::check(self.checkout, &checked.reference)?;
+        let checked = shape::check(self.facts, input)?;
+        let origin = refcheck::check(self.facts, self.checkout, &checked.reference)?;
         let fold = self.read()?;
         if let Some(old) = &checked.supersedes {
             let question = fold.get(old).ok_or_else(|| unknown(old))?;
@@ -312,9 +307,11 @@ impl Questions<'_> {
                 return Err(not_asker(old));
             }
         }
-        let id = random(RandomKind::Question)
+        let id = self
+            .facts
+            .mint_question_id()
             .map_err(|e| io_refusal(format!("minting a question id: {e}")))?;
-        let now = iso_utc_now();
+        let now = self.facts.now();
         let asked = Asked {
             id: id.clone(),
             to: checked.to,
@@ -431,7 +428,7 @@ impl Questions<'_> {
                 text: text.map(str::to_owned),
                 by: OWNER.to_owned(),
                 via: source.map(str::to_owned),
-                answered_at: iso_utc_now(),
+                answered_at: self.facts.now(),
                 answerer: None,
                 channel: None,
                 untrusted: false,
@@ -479,7 +476,7 @@ impl Questions<'_> {
                 text: text.map(str::to_owned),
                 by: answerer.reference().to_owned(),
                 via: None,
-                answered_at: iso_utc_now(),
+                answered_at: self.facts.now(),
                 answerer: Some(answerer.clone()),
                 channel: Some(channel.to_owned()),
                 untrusted: true,
@@ -505,7 +502,7 @@ impl Questions<'_> {
             &Acked {
                 id: id.to_owned(),
                 by: caller.handle,
-                at: iso_utc_now(),
+                at: self.facts.now(),
             },
         )?;
         self.finish(())
@@ -536,7 +533,7 @@ impl Questions<'_> {
                 id: id.to_owned(),
                 by: caller.handle,
                 reason: reason.to_owned(),
-                at: iso_utc_now(),
+                at: self.facts.now(),
             },
         )?;
         self.finish(())

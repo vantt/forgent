@@ -1,6 +1,7 @@
 //! The shape check of `ask --input`. Every limit is read from `questions-input.v1.json` (embedded), which is
 //! the rule authority; characters are counted, not bytes. A violation names the field and the rule.
 
+use crate::facts::Facts;
 use crate::record::{Parts, QuestionOption, Recipient, Scope};
 use crate::refusal::Refusal;
 use serde_json::Value;
@@ -177,7 +178,7 @@ fn option_of(value: &Value, index: usize, limits: &Limits) -> Result<QuestionOpt
 
 /// Checks `input` against `questions-input.v1.json`. `parts-incomplete` for an absent required part or a
 /// value of the wrong type; `question-unclear` naming the field and the rule for a measurable rule broken.
-pub fn check(input: &Value) -> Result<AskInput, Refusal> {
+pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
     let limits = limits();
     deny_unknown(
         input,
@@ -193,7 +194,7 @@ pub fn check(input: &Value) -> Result<AskInput, Refusal> {
         ],
         "",
     )?;
-    let to = input.get("to").map(recipient).transpose()?;
+    let to = input.get("to").map(|to| recipient(facts, to)).transpose()?;
     let mut missing = Vec::new();
     let stage = required(input, "stage", "", &mut missing)?;
     let reference = required(input, "ref", "", &mut missing)?;
@@ -364,7 +365,7 @@ pub fn check(input: &Value) -> Result<AskInput, Refusal> {
 
 /// Parse a logical address. Identity owns its qualified role aliases; unqualified
 /// human-workflow roles (such as `approver`) are lower-case slugs, not display names.
-pub fn recipient(value: &Value) -> Result<Recipient, Refusal> {
+pub fn recipient(facts: &dyn Facts, value: &Value) -> Result<Recipient, Refusal> {
     let recipient: Recipient = serde_json::from_value(value.clone()).map_err(|_| {
         Refusal::new(
             "recipient-invalid",
@@ -377,9 +378,7 @@ pub fn recipient(value: &Value) -> Result<Recipient, Refusal> {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     };
     let valid = match &recipient {
-        Recipient::Role { reference } => {
-            fgos_identity::directory::role_problem(reference).is_none()
-        }
+        Recipient::Role { reference } => facts.role_problem(reference).is_none(),
         Recipient::Party { reference } => reference.split_once(':').is_some_and(|(scheme, id)| {
             slug(scheme)
                 && !id.is_empty()

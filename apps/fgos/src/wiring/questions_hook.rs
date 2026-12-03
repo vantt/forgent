@@ -15,8 +15,9 @@
 //!   followed by a forced turn after the notice has been given once. The payload and the output shape come from the
 //!   mailbox's adapter of the CLI. A Codex hook process carries no session variable, so the caller is the thread
 //!   the payload names (`CODEX_THREAD_ID`), the key a Codex tool process holds.
+use super::portfolio::question_ports::{IdentityCaller, PayloadKeyCaller};
 use fgos_mailbox::hook::{Adapter, HookEvent};
-use fgos_questions::caller::{Caller, CallerSource, IdentityCaller, PayloadKeyCaller};
+use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::usecase::VIEW_FILE;
 use serde_json::Value;
 use std::ffi::OsString;

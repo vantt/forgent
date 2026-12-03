@@ -919,14 +919,9 @@ name = "fgos-questions"
 version = "0.2.0"
 dependencies = [
  "fgos-convention",
- "fgos-durable-file",
  "fgos-event-store",
  "fgos-git",
  "fgos-holder-lock",
- "fgos-host-runtime",
- "fgos-identity",
- "fgos-observe",
- "fgos-process",
  "serde",
  "serde_json",
 ]
