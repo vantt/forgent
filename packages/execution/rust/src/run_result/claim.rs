@@ -43,6 +43,60 @@ pub fn claim_field_rules() -> Vec<ClaimFieldRule> {
     ]
 }
 
+/// One control character found raw inside a JSON string of a claim and escaped for parsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimRepair {
+    /// 1-based line and column (in bytes) of the character in the stored claim.
+    pub line: usize,
+    pub column: usize,
+    /// The character's code point.
+    pub code: u8,
+}
+
+/// The one repair a claim parse allows: control characters (below U+0020) written raw inside JSON strings are
+/// escaped. Returns the escaped copy and where each repair was made, or `None` when nothing needed repair. The
+/// stored bytes are never rewritten; the caller parses the copy. Any other fault stays a fault.
+pub fn repair_claim_control_chars(bytes: &[u8]) -> Option<(Vec<u8>, Vec<ClaimRepair>)> {
+    let mut out = Vec::with_capacity(bytes.len() + 8);
+    let mut repairs = Vec::new();
+    let (mut in_string, mut escaped) = (false, false);
+    let (mut line, mut column) = (1usize, 0usize);
+    for &b in bytes {
+        column += 1;
+        if in_string && !escaped && b < 0x20 {
+            repairs.push(ClaimRepair {
+                line,
+                column,
+                code: b,
+            });
+            match b {
+                b'\n' => out.extend_from_slice(b"\\n"),
+                b'\r' => out.extend_from_slice(b"\\r"),
+                b'\t' => out.extend_from_slice(b"\\t"),
+                _ => out.extend_from_slice(format!("\\u{b:04x}").as_bytes()),
+            }
+        } else {
+            out.push(b);
+        }
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+        } else if b == b'"' {
+            in_string = true;
+        }
+        if b == b'\n' {
+            line += 1;
+            column = 0;
+        }
+    }
+    (!repairs.is_empty()).then_some((out, repairs))
+}
+
 /// The report that goes with a claim: `result-<N>.json` pairs with `report-<N>.md` beside it (the agent protocol's names).
 pub fn claim_report_path(claim_path: &str) -> String {
     let (dir, base) = match claim_path.rfind('/') {

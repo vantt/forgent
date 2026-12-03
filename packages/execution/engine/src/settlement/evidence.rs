@@ -399,6 +399,8 @@ pub struct WorkerArtifacts {
     pub agent_claim: Option<Value>,
     pub claim_invalid: bool,
     pub claim_sha256: Option<String>,
+    /// Each control character the claim parse escaped (`{path, line, column, code}`); the stored claim is unchanged.
+    pub claim_repairs: Vec<Value>,
     pub worker_artifacts: Vec<Value>,
     pub settle_reports: Vec<Value>,
     pub worker_artifact_paths: Vec<String>,
@@ -427,12 +429,22 @@ pub fn read_worker_artifacts(
     let mut agent_claim = None;
     let mut claim_invalid = false;
     let mut claim_sha256 = None;
+    let mut claim_repairs: Vec<Value> = Vec::new();
     if result_exists {
         let path = result_path.as_ref().expect("checked above");
         let parsed = read_agent_file(path, MAX_AGENT_FILE_BYTES)
             .ok()
             .and_then(|bytes| {
-                let value: Value = serde_json::from_slice(&bytes).ok()?;
+                if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                    return Some((value, bytes));
+                }
+                let (fixed, repairs) =
+                    crate::run_result::claim::repair_claim_control_chars(&bytes)?;
+                let value: Value = serde_json::from_slice(&fixed).ok()?;
+                claim_repairs = repairs
+                    .iter()
+                    .map(|r| json!({"path": relative(root, path), "line": r.line, "column": r.column, "code": r.code}))
+                    .collect();
                 Some((value, bytes))
             });
         match parsed {
@@ -481,6 +493,7 @@ pub fn read_worker_artifacts(
         agent_claim,
         claim_invalid,
         claim_sha256,
+        claim_repairs,
         worker_artifacts,
         settle_reports,
         worker_artifact_paths,

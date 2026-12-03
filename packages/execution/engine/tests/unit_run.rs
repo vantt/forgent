@@ -1765,23 +1765,122 @@ mod run_loop {
         fs::write(repo.tree.join("b.txt"), "inherited\n").unwrap();
     }
 
-    /// The agent of a unit that finds `b.txt` dirty and finishes it. The stub host runs no settlement, so the
-    /// run result carries what settlement records for such a file: the `commit` disposition and the sha256 of the
-    /// bytes it judged (hashed by the same helper settlement uses).
+    /// The agent of a unit that finds `b.txt` dirty and finishes it. The stub host runs no process, so the round is
+    /// settled here by the real settlement over the checkout: the run result is what settlement wrote to
+    /// `result.json`, `preExistingDirt` included, never a hand-built shape.
     fn producer_finishes_inherited_b(seat: &SeatDispatch<'_>) -> Value {
+        use fgos_execution_engine::settlement::{
+            settle_run_outcome, FaultRecordInput, ProviderFaultSink, SettleInput, SettlementGit,
+            SettlementPorts,
+        };
+        struct NoGit;
+        impl SettlementGit for NoGit {
+            fn head(&self, _: &Path) -> Option<String> {
+                None
+            }
+            fn status_files(&self, _: &Path) -> Vec<String> {
+                Vec::new()
+            }
+            fn committed_diff_files(&self, _: &Path, _: &str, _: &str) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        struct NoFaults;
+        impl ProviderFaultSink for NoFaults {
+            fn record(&self, _: &FaultRecordInput<'_>, _: Option<&Path>) -> Option<Value> {
+                None
+            }
+        }
+        use fgos_run_supervisor::controller::lease::{
+            acquire_run_control, build_run_control_holder, AcquireOptions, AcquireOutcome,
+        };
         let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
         fs::write(tree.join("b.txt"), "b\n").unwrap();
-        let after =
-            fgos_execution_engine::settlement::evidence::current_content_hash(&tree, "b.txt")
-                .unwrap();
-        // Settlement lists an inherited file only under `preExistingDirt`, never in `changedFiles`.
-        let mut result = passed(&[]);
-        result["evidence"]["preExistingDirt"] = json!([{
-            "path": "b.txt",
-            "afterHash": after,
-            "disposition": { "kind": "commit" },
-        }]);
-        result
+        let run_dir = tree.join("../settled-run");
+        fs::create_dir_all(run_dir.join("outbox")).unwrap();
+        fs::write(
+            run_dir.join("outbox/result-1.json"),
+            json!({ "contract": { "id": "agent-result-claim", "version": 2 }, "status": "done",
+                "summary": "feat(x): add b" })
+            .to_string(),
+        )
+        .unwrap();
+        let run_meta = json!({ "runId": "run-1", "assignmentId": "asgn", "workId": "w-1", "status": "running" });
+        fs::write(run_dir.join("run.json"), run_meta.to_string()).unwrap();
+        let AcquireOutcome::Acquired {
+            control_epoch,
+            control_token,
+        } = acquire_run_control(
+            &run_dir,
+            &AcquireOptions {
+                holder: build_run_control_holder("unit-run-test"),
+                purpose: Some("recorder".into()),
+                ..AcquireOptions::default()
+            },
+        )
+        .unwrap()
+        else {
+            panic!("run control not acquired");
+        };
+        let assignment = json!({ "assignmentId": "asgn", "role": "producer", "operation": "edit",
+            "mutation": "mutates-repo", "writes": ["b.txt"] });
+        let dirty = vec!["b.txt".to_string()];
+        let mut snapshots = std::collections::BTreeMap::new();
+        snapshots.insert(
+            "b.txt".to_string(),
+            (
+                true,
+                Some(fgos_execution::handoff::sha256_hex(b"inherited\n")),
+            ),
+        );
+        let claim = run_dir.join("outbox/result-1.json");
+        let ports = SettlementPorts {
+            git: &NoGit,
+            faults: &NoFaults,
+        };
+        let input = SettleInput {
+            run_dir: &run_dir,
+            run_meta: &run_meta,
+            assignment: &assignment,
+            control_epoch,
+            control_token: &control_token,
+            exit_code: Some(0),
+            signal: None,
+            is_timeout: false,
+            duration_ms: None,
+            settled_at: "2026-12-04T00:00:00.000Z",
+            stdout_text: "",
+            stderr_text: "",
+            effective_cwd: &tree,
+            git_before: None,
+            git_before_source: "pre-launch",
+            git_after: None,
+            dirty_before: &dirty,
+            dirty_after: Some(&dirty),
+            dirty_before_snapshots: Some(&snapshots),
+            input_digests: None,
+            resolved_executor_id: None,
+            effective_policy: None,
+            executor_redirected: false,
+            reasoning_effort: None,
+            model_warnings: &[],
+            provider_capacity_selection: None,
+            provider_capacity_evidence: None,
+            execution_error: None,
+            launch_command_id: None,
+            adapter_outcome: None,
+            provider_stop_cause: None,
+            provider_signal: None,
+            agent_result_path: Some(Some(claim.as_path())),
+            attestation: None,
+            dispatch_warnings: &[],
+            adapter: "cli-spawn",
+            repo_root: Some(&tree),
+            cwd: Some(&tree),
+            provider_capacity_runtime_dir: None,
+            update_run_json: None,
+        };
+        settle_run_outcome(&ports, &input).unwrap().run_result
     }
 
     fn admitted_port() -> Port {
