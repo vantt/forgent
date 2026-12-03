@@ -290,8 +290,8 @@ impl<'a> FamilySource<'a> {
 /// The provider family: the key of `modelPolicies`, `tierFallback`, pools and the deny list. A declared vendor
 /// wins over the CLI harness that runs it; with no source the family is inferred from `command`, and an entry
 /// that names nothing is `claude`. `openai-codex` and `codex` are `openai`, `glm` is `z-ai`, `agy` is `gemini`;
-/// any other value is itself, trimmed and lower-cased. A command given as a path is not reduced to its program
-/// (a kept difference, see the contract's section 11).
+/// any other value is itself, trimmed and lower-cased. A command given as a path is reduced to its program name
+/// (`/usr/bin/codex` is `openai`).
 pub fn family_of(source: FamilySource<'_>, command: Option<&str>) -> String {
     let normalize = |text: Option<&str>| text.map(|t| t.trim().to_lowercase()).unwrap_or_default();
     let (declared, is_entry) = match source {
@@ -305,7 +305,10 @@ pub fn family_of(source: FamilySource<'_>, command: Option<&str>) -> String {
             (normalize(named), true)
         }
     };
-    let key = [declared, normalize(command)]
+    let program = command
+        .map(|c| normalize(Some(basename(c.trim()))))
+        .unwrap_or_default();
+    let key = [declared, program]
         .into_iter()
         .find(|text| !text.is_empty())
         .unwrap_or_else(|| {

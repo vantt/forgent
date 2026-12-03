@@ -124,3 +124,34 @@ fn every_bind_vector_has_the_answer_the_contract_records() {
         wrong.join("\n")
     );
 }
+
+#[test]
+fn explain_and_bind_agree_on_the_family_of_an_entry_that_names_no_provider() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../contracts/bind.v1.json");
+    let contract: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut vector = contract["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["fact"] == "explain" && v["args"]["capability"] == "code:review")
+        .expect("an explain vector for code:review")
+        .clone();
+    vector["runner"]["executors"]["openai"]
+        .as_object_mut()
+        .unwrap()
+        .remove("providerModel");
+    let machine = machine_of(&vector);
+    let args = &vector["args"];
+    let explained = explain_capability(
+        &vector["runner"],
+        "code:review",
+        None,
+        &session_of(args),
+        None,
+        &machine,
+        now_of(args),
+    )
+    .expect("explain answers");
+    assert_eq!(explained["family"], json!("openai"));
+    assert_eq!(explained["walk"][0]["family"], json!("openai"));
+}

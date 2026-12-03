@@ -6,8 +6,8 @@
 use crate::accounts::{account_view, legacy_state_key, read_llm_accounts, Problem};
 use crate::bind::{bind_step, binding_identity, BindRequest, BindSession};
 use crate::executor_model::{
-    array_of, credential_store_of, executors_of, family_of, present, str_of, FamilySource,
-    ModelError, NULL,
+    array_of, credential_store_of, executor_family, executors_of, family_of, present, str_of,
+    FamilySource, ModelError, NULL,
 };
 use crate::ports::Machine;
 use fgos_seat_binding::rank::{account_unready, Unready};
@@ -140,10 +140,8 @@ fn or_null(value: &Value, key: &str) -> Value {
 /// The family of an executor of the config, as an entry names it; null when the config has no such executor.
 fn entry_family(runner: &Value, executor: Option<&str>) -> Value {
     executor
-        .and_then(|id| executors_of(runner)?.get(id))
-        .map_or(Value::Null, |entry| {
-            json!(family_of(FamilySource::from_json(Some(entry)), None))
-        })
+        .filter(|id| executors_of(runner).is_some_and(|all| all.get(*id).is_some()))
+        .map_or(Value::Null, |id| json!(executor_family(runner, id)))
 }
 
 /// `fgos dispatch explain`: why a capability lands where it does. It binds the capability's producer seat exactly
@@ -287,7 +285,10 @@ pub fn explain_capability(
             let step_entry = executor
                 .and_then(|id| executors_of(runner)?.get(id))
                 .unwrap_or(&empty);
-            let step_family = family_of(FamilySource::Entry(step_entry), None);
+            let step_family = match executor.filter(|_| step_entry != &empty) {
+                Some(id) => executor_family(runner, id),
+                None => family_of(FamilySource::Entry(step_entry), None),
+            };
             json!({
                 "position": position,
                 "family": step_family,
