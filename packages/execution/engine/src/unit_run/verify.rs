@@ -137,6 +137,80 @@ pub fn run_verify(command: &str, cwd: &std::path::Path, timeout: Duration) -> Ve
     )
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// UTF-16 code unit order, the order the workflow side sorts subject paths in.
+fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+fn walk_subject_files(abs: &std::path::Path, rel: &str, out: &mut Vec<String>) -> std::io::Result<()> {
+    let meta = match std::fs::symlink_metadata(abs) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if meta.is_dir() {
+        if rel == ".fgos" || rel.ends_with("/.fgos") {
+            return Ok(());
+        }
+        let mut names: Vec<String> = std::fs::read_dir(abs)?
+            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, _>>()?;
+        names.sort_by(|a, b| utf16_order(a, b));
+        for name in names {
+            let child = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            walk_subject_files(&abs.join(&name), &child, out)?;
+        }
+    } else if meta.is_file() {
+        out.push(rel.to_string());
+    }
+    Ok(())
+}
+
+/// The digest of the tree a delivery milestone's verify ran on: the files under the paths the Unit may write
+/// (`.fgos` never counts; a path with nothing under it counts as empty), as `sha256:<hex>`. The same subject
+/// rule as the workflow's `digestSubject({ tree })`. `None` when the scope is empty or names a pattern in the
+/// middle of a path (no single subject) or a file cannot be read, so the digest stays unknown.
+pub fn tested_tree_digest(write_scope: &[String], root: &std::path::Path) -> Option<String> {
+    let mut paths: Vec<String> = write_scope
+        .iter()
+        .map(|w| {
+            w.strip_suffix("/**")
+                .or_else(|| w.strip_suffix("/*"))
+                .unwrap_or(w)
+                .to_string()
+        })
+        .collect();
+    if paths.is_empty()
+        || paths
+            .iter()
+            .any(|w| w.contains(['*', '?', '[', ']', '{', '}']))
+    {
+        return None;
+    }
+    paths.sort_by(|a, b| utf16_order(a, b));
+    let mut entries: Vec<Value> = Vec::new();
+    for entry in &paths {
+        let mut found = Vec::new();
+        walk_subject_files(&root.join(entry), entry.trim_end_matches('/'), &mut found).ok()?;
+        for rel in &found {
+            let bytes = std::fs::read(root.join(rel)).ok()?;
+            entries.push(json!([rel, sha256_hex(&bytes)]));
+        }
+        if found.is_empty() {
+            entries.push(json!([entry, Value::Null]));
+        }
+    }
+    let text = serde_json::to_string(&entries).ok()?;
+    Some(format!("sha256:{}", sha256_hex(text.as_bytes())))
+}
+
 /// The Execution outcome of a verify answer: a verdict is its own outcome, an infrastructure failure is
 /// `execution-failure`, so a run that stops on it is rerun by `resume`.
 pub fn outcome_of_verify(verified: &Verified) -> &'static str {

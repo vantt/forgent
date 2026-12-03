@@ -54,7 +54,7 @@ use super::sync::{
     effective_write_scope, owes_sync_only_pass, refused_sync_outcome, sync_brief, sync_only_pass,
     sync_summary,
 };
-use super::verify::{answer_of_verify, Verdict};
+use super::verify::{answer_of_verify, tested_tree_digest, Verdict};
 use crate::accounts::rotation::{credential_fault_pools, failed_accounts_of, kept_binding_of};
 use crate::planning::bind_facade::{ask_for, AskOptions, SeatRequest};
 
@@ -976,6 +976,24 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 Ok(Value::Object(out))
             })
             .collect::<Res<_>>()?;
+        // The verify result of the round the run ends in carries the digest of the tree it tested.
+        let tested_digest = self
+            .verify_facts
+            .as_ref()
+            .and_then(|f| f.get("testedDigest"))
+            .filter(|d| d.is_string())
+            .cloned();
+        let attempts: Vec<Value> = attempts
+            .into_iter()
+            .map(|mut attempt| {
+                if let (Some(digest), true) = (&tested_digest, attempt.get("seat").and_then(Value::as_str) == Some(VERIFY_SEAT)) {
+                    if round_of(&attempt) == self.verify_round {
+                        attempt["testedDigest"] = digest.clone();
+                    }
+                }
+                attempt
+            })
+            .collect();
         let started_value = started["value"] == json!(true);
         let final_outcome = if started_value {
             ruled.clone()
@@ -2593,7 +2611,7 @@ fn run_attempt<H: UnitRunHost + Sync>(
 /// The deterministic check a round ends with, bounded by `runner.timeoutMs`, under the Unit's custody; it runs
 /// outside the run's lock, beside the checkers of its round.
 fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> Res<Value> {
-    let (command, worktree, timeout, custody) = {
+    let (command, worktree, timeout, custody, write_scope) = {
         let guard = lock(shared);
         assert_not_cancelled(host)?;
         let runner = guard.ctx.snapshot_runner();
@@ -2605,9 +2623,15 @@ fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> R
             guard.ctx.worktree(),
             runner.get("timeoutMs").and_then(Value::as_u64),
             guard.ctx.custody,
+            effective_write_scope(&guard.ctx.record)
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect::<Vec<_>>(),
         )
     };
     let verified = host.verify(&command, &worktree, timeout, custody);
+    // The digest of the tree the check just ran on, so a later edit cannot pass for what was tested.
+    let tested_digest = tested_tree_digest(&write_scope, &worktree);
     let outcome = match &verified.verdict {
         Verdict::Pass => "pass",
         Verdict::Findings => "findings",
@@ -2622,6 +2646,7 @@ fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> R
         "durationMs": verified.duration_ms,
         "how": verified.how,
         "outputDigest": verified.output_digest,
+        "testedDigest": tested_digest,
     }));
     Ok(answer_of_verify(
         &verified,

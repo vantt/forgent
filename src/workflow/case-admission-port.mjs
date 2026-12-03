@@ -18,7 +18,7 @@ import { appendWorkflowEvent, readWorkflowEvents } from './store.mjs';
 import { tryAcquireAdvanceLock } from './case-lock.mjs';
 import { applySettle, drainCaseInbox, settleRecord, writeSettlePending } from './case-runtime.mjs';
 import { isDeliveryMilestone, projectCase, readCaseProjection, receiptsFromEvaluations } from './case-projection.mjs';
-import { digestSubject, digestUnitRunReports } from './ref-digests.mjs';
+import { digestUnitRunReports } from './ref-digests.mjs';
 import { admitProposal, newReservationId, recheckReservation } from './case-admission.mjs';
 import { bindingsDir, bindWorktree, ensureBindingsSentinel, readBinding, SENTINEL_NAME } from './case-bindings.mjs';
 import { workflowCheckout } from './unit-handoff.mjs';
@@ -56,12 +56,14 @@ export function activityUnitOf({ mainRoot, caseId, activity }) {
  * Only a pass or a findings outcome proposes anything, and a digest that cannot be read proposes nothing,
  * so that milestone stays unreached. Whether a proposal is accepted stays the projection's decision.
  * A Playbook case achieves its milestones at step completion and proposes none here.
+ *
+ * A delivery milestone's digest is the one the harness verify recorded for the tree it tested; the port copies
+ * it and computes none, so an edit after verify leaves the receipt on the tested digest and the milestone stale.
+ * A result without it (an older one, or a verify that could not read its subject) leaves the digest unknown.
  */
-function testedPathsDigest(reservation, mainRoot) {
-  // A write scope is a path or `<path>/**`; a pattern in the middle of a path names no single subject.
-  const paths = (reservation.writes ?? []).map((w) => w.replace(/\/\*\*?$/, ''));
-  if (paths.length === 0 || paths.some((w) => /[*?[\]{}]/.test(w))) return null;
-  return digestSubject({ tree: paths }, reservation.worktree ?? mainRoot);
+function testedPathsDigest(evaluations) {
+  const tested = (evaluations ?? []).filter((e) => e?.kind === 'verify' && e.passed && typeof e.testedDigest === 'string');
+  return tested.length > 0 ? tested[tested.length - 1].testedDigest : null;
 }
 
 function proposedAchievements({ mainRoot, projection, reservation, result }) {
@@ -78,7 +80,7 @@ function proposedAchievements({ mainRoot, projection, reservation, result }) {
   const receipts = [];
   for (const milestone of produces) {
     const delivery = isDeliveryMilestone(projection.guide, milestone);
-    const subjectDigest = delivery ? testedPathsDigest(reservation, mainRoot) : reports();
+    const subjectDigest = delivery ? testedPathsDigest(result.evaluations) : reports();
     if (subjectDigest === null) continue;
     achieved.push({ milestone, subjectDigest });
     if (delivery) receipts.push(...receiptsFromEvaluations({ unitRunId: result.unitRunId ?? null, evaluations: result.evaluations, milestone, subjectDigest }));
