@@ -1,7 +1,7 @@
 ---
 id: p-5igcekysul
 title: The mailbox resolves an agent head on its own, beside Identity (mailbox and identity, priority medium; found 2026-11-17 in `docs/discussions/secretary-miu/DISCUSSION.md`, needs OPC review)
-status: proposed
+status: done
 priority: P2
 area: agent-mailbox
 created: 2026-11-17

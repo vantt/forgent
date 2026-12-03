@@ -1,7 +1,7 @@
 ---
 id: p-l46j4fsbcd
 title: "Flaky run-supervisor head-request test under a full suite (run-supervisor, priority medium; source: lead:S6A, 2026-11-19)"
-status: proposed
+status: done
 priority: P2
 area: run-supervisor
 created: 2026-11-19

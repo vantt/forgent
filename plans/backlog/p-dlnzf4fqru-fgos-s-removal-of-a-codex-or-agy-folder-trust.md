@@ -1,7 +1,7 @@
 ---
 id: p-dlnzf4fqru
 title: fgOS's removal of a codex or agy folder-trust entry, and its codex trust seed, rewrite the person's store without the machine's trust-store lock
-status: proposed
+status: done
 priority: P2
 area: run-supervisor
 created: 2026-11-09

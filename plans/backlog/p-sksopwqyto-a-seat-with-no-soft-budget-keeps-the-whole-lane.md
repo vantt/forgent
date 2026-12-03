@@ -1,7 +1,7 @@
 ---
 id: p-sksopwqyto
 title: A seat with no soft budget keeps the whole lane wait on its hard ceiling (run supervisor, priority low; follow-up of the lane-wait fix, main 2dbabb340)
-status: proposed
+status: done
 priority: P3
 area: run-supervisor
 created: 2026-11-21

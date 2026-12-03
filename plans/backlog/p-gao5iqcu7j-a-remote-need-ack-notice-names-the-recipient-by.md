@@ -1,7 +1,7 @@
 ---
 id: p-gao5iqcu7j
 title: A remote need-ack notice names the recipient by an unregistered label, not its handle (mailbox, priority low)
-status: proposed
+status: done
 priority: P3
 area: agent-mailbox
 created: 2026-11-21

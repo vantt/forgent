@@ -1,7 +1,7 @@
 ---
 id: p-3jtwwzchjl
 title: "The runner's output limit counts each streamed pi event as output, so a deepseek seat through pi is stopped while still thinking (runner, priority P1; source: lead of plan 261125-1631 via the help queue, 2026-11-26)"
-status: proposed
+status: done
 priority: P1
 area: run-supervisor
 created: 2026-11-26

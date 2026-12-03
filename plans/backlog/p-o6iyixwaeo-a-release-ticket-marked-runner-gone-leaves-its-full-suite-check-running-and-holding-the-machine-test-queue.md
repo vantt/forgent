@@ -1,7 +1,7 @@
 ---
 id: p-o6iyixwaeo
 title: A release ticket marked runner-gone leaves its full-suite check running and holding the machine test queue
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-12-03

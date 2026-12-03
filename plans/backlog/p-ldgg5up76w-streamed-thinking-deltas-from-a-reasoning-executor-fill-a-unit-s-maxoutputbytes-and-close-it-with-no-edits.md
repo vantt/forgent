@@ -1,7 +1,7 @@
 ---
 id: p-ldgg5up76w
 title: Streamed thinking deltas from a reasoning executor fill a unit's maxOutputBytes and close it with no edits
-status: proposed
+status: done
 priority: P2
 area: runner
 created: 2026-12-02

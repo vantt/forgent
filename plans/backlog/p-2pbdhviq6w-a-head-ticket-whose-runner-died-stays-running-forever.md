@@ -1,7 +1,7 @@
 ---
 id: p-2pbdhviq6w
 title: "A head ticket whose runner process died stays `running` forever, so a lead waiting on it never wakes (run-supervisor, priority P2; source: supervisor wake, 2026-11-29)"
-status: proposed
+status: done
 priority: P2
 area: run-supervisor
 created: 2026-11-29
