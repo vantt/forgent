@@ -228,6 +228,8 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | attempt supervision and receipts | `run-supervisor` | `docs/platform/run-supervisor/spec.md` |
 | adopt door and cleanup | `run-supervisor` | `docs/platform/run-supervisor/spec.md` |
 | attempt timeout enforcement | `run-supervisor` | `docs/platform/run-supervisor/spec.md` |
+| head request socket (a confined head's route to host verbs, head_request.rs) | `run-supervisor` | `docs/platform/run-supervisor/spec.md` |
+| run directory listing (assignment_layout.rs) | `run-supervisor` | `docs/platform/run-supervisor/spec.md` |
 | runner paths and repo locks | `runner` | `docs/platform/runner/spec.md` |
 | agent definitions and rigor rules | `runner` | `docs/platform/runner/spec.md` |
 | Ready-work selection | `runner` | `docs/platform/runner/spec.md` |

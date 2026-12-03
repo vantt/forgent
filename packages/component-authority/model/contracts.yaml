@@ -1332,7 +1332,7 @@
 - id: run-supervisor/adopting.v1
   canonical: run-supervisor/adopting.v1
   aliases: []
-  meaning: Machine-readable contract file adopting.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file adopting.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/adopting.v1.json
@@ -1343,7 +1343,7 @@
 - id: run-supervisor/attempt-intent.v1
   canonical: run-supervisor/attempt-intent.v1
   aliases: []
-  meaning: Machine-readable contract file attempt-intent.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file attempt-intent.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/attempt-intent.v1.json
@@ -1354,7 +1354,7 @@
 - id: run-supervisor/cancel-requested.v1
   canonical: run-supervisor/cancel-requested.v1
   aliases: []
-  meaning: Machine-readable contract file cancel-requested.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file cancel-requested.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/cancel-requested.v1.json
@@ -1365,7 +1365,7 @@
 - id: run-supervisor/closed.v1
   canonical: run-supervisor/closed.v1
   aliases: []
-  meaning: Machine-readable contract file closed.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file closed.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/closed.v1.json
@@ -1376,7 +1376,7 @@
 - id: run-supervisor/envelope.v3
   canonical: run-supervisor/envelope.v3
   aliases: []
-  meaning: Machine-readable contract file envelope.v3.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file envelope.v3.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/envelope.v3.json
@@ -1387,7 +1387,7 @@
 - id: run-supervisor/gate-exit.v1
   canonical: run-supervisor/gate-exit.v1
   aliases: []
-  meaning: Machine-readable contract file gate-exit.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file gate-exit.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/gate-exit.v1.json
@@ -1398,7 +1398,7 @@
 - id: run-supervisor/gate-go.v1
   canonical: run-supervisor/gate-go.v1
   aliases: []
-  meaning: Machine-readable contract file gate-go.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file gate-go.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/gate-go.v1.json
@@ -1409,7 +1409,7 @@
 - id: run-supervisor/head-request.v1
   canonical: run-supervisor/head-request.v1
   aliases: []
-  meaning: Machine-readable contract file head-request.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file head-request.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/head-request.v1.json
@@ -1420,7 +1420,7 @@
 - id: run-supervisor/home-marker.v2
   canonical: run-supervisor/home-marker.v2
   aliases: []
-  meaning: Machine-readable contract file home-marker.v2.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file home-marker.v2.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/home-marker.v2.json
@@ -1431,7 +1431,7 @@
 - id: run-supervisor/internal-route.run-supervisor.v1
   canonical: run-supervisor/internal-route.run-supervisor.v1
   aliases: []
-  meaning: Machine-readable contract file internal-route.run-supervisor.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file internal-route.run-supervisor.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/internal-route.run-supervisor.v1.json
@@ -1442,7 +1442,7 @@
 - id: run-supervisor/receipt.v1
   canonical: run-supervisor/receipt.v1
   aliases: []
-  meaning: Machine-readable contract file receipt.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file receipt.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/receipt.v1.json
@@ -1453,7 +1453,7 @@
 - id: run-supervisor/recover-actions.v1
   canonical: run-supervisor/recover-actions.v1
   aliases: []
-  meaning: Machine-readable contract file recover-actions.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file recover-actions.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/recover-actions.v1.json
@@ -1464,7 +1464,7 @@
 - id: run-supervisor/step-receipt.v1
   canonical: run-supervisor/step-receipt.v1
   aliases: []
-  meaning: Machine-readable contract file step-receipt.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file step-receipt.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/step-receipt.v1.json
@@ -1475,7 +1475,7 @@
 - id: run-supervisor/stop-requested.v1
   canonical: run-supervisor/stop-requested.v1
   aliases: []
-  meaning: Machine-readable contract file stop-requested.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file stop-requested.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/stop-requested.v1.json
@@ -1486,7 +1486,7 @@
 - id: run-supervisor/supervisor-binding.v1
   canonical: run-supervisor/supervisor-binding.v1
   aliases: []
-  meaning: Machine-readable contract file supervisor-binding.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file supervisor-binding.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/supervisor-binding.v1.json
@@ -1497,7 +1497,7 @@
 - id: run-supervisor/unit-state.v1
   canonical: run-supervisor/unit-state.v1
   aliases: []
-  meaning: Machine-readable contract file unit-state.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file unit-state.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/unit-state.v1.json
@@ -1508,7 +1508,7 @@
 - id: run-supervisor/worker-env-allowlist.v1
   canonical: run-supervisor/worker-env-allowlist.v1
   aliases: []
-  meaning: Machine-readable contract file worker-env-allowlist.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package (component path prefix did not cover this file).
+  meaning: Machine-readable contract file worker-env-allowlist.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
   provider: run-supervisor
   consumers: []
   path: packages/run-supervisor/contracts/worker-env-allowlist.v1.json

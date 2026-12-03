@@ -16,8 +16,6 @@ allowed:
     count: 6
   - path: packages/mailbox/rust/store/examples/mailbox-record-cost.rs
     count: 2
-  - path: src/run-supervisor/runtime-dir.mjs
-    count: 2
   - path: src/runner/dispatch/confinement/drivers/bwrap.mjs
     count: 2
   - path: packages/execution/engine/src/confinement/driver/bwrap.rs

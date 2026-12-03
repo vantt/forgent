@@ -18,7 +18,7 @@ import { commandCli, credentialStoreOf, expandCredentialHome, providerCapacityFo
 import { DEFAULT_SEAT_TIMEOUT_MS, resolveConfinementResources, isInsideRoot, requestIsBlind } from '../resources.mjs';
 import { assertAttestationStoreIsolated } from '../attestation-store.mjs';
 import { MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE } from '../workspace-paths.mjs';
-import { resolveRuntimeSocketDir } from '../../../../run-supervisor/runtime-dir.mjs';
+import { resolveRuntimeSocketDir } from '../../../../native/execution-door.mjs';
 import { computeSha256Digest } from '../../../../native/proof-helpers.mjs';
 
 export const BWRAP_DRIVER_TYPE = 'bwrap';

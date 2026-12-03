@@ -47,7 +47,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | --- | --- | --- | --- | --- |
 | `agent-confinement` | — | Single authority for agent isolation, container boundaries, and sandboxing. | `docs/platform/agent-confinement/spec.md` | `docs/platform/agent-confinement/` |
 | `agent-context-engine` | — | One checked store of every fgOS rule: the rule schema, the when: key registry, composition and write-time checks; it hands the start-context component one effective rule set with a digest. | `docs/platform/agent-context-engine/spec.md` | `packages/agent-context-engine/`, `docs/platform/agent-context-engine/` |
-| `agent-mailbox` | — | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` | `packages/mailbox/` |
+| `agent-mailbox` | — | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` | `packages/mailbox/`, `docs/platform/agent-mailbox/` |
 | `agent-protocol` | — | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` | `packages/agent-protocol/`, `docs/platform/agent-protocol/` |
 | `agent-start-context` | — | The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. | `docs/platform/agent-start-context/spec.md` | `packages/agent-start-context/`, `docs/platform/agent-start-context/` |
 | `canonical-json` | — | Authority for canonical JSON bytes per RFC 8785. | `docs/platform/component-boundary.md` | `packages/canonical-json/` |
@@ -74,7 +74,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `host-runtime` | — | The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` | `packages/host-runtime/` |
 | `host-surface` | — | CLI entrypoints, top-level verbs, argument parsing, and command execution. | `docs/platform/README.md` | `bin/`, `src/cli/`, `src/verbs/`, `apps/fgos/`, `apps/fgctl/` |
 | `identity` | — | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` | `src/identity/`, `packages/identity/rust/`, `packages/identity/` |
-| `launch-gate` | `run-supervisor` | Process root of the agent inside containment domain, owns IO, GO signal, and ceiling. | `docs/platform/run-supervisor/spec.md` | `packages/run-supervisor/rust/src/gate/` |
+| `launch-gate` | `run-supervisor` | Process root of the agent inside containment domain, owns IO, GO signal, and ceiling. | `docs/platform/run-supervisor/spec.md` | `packages/run-supervisor/rust/src/gate/`, `packages/run-supervisor/rust/src/gate.rs`, `packages/run-supervisor/rust/src/go_pipe.rs`, `packages/run-supervisor/rust/src/go_channel.rs` |
 | `learning-docs-registry` | — | Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals. | `docs/platform/work-state/contracts/knowledge-registry.md` | `src/report/` |
 | `observe` | — | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. | `docs/platform/observe/spec.md` | `src/observe/`, `packages/observe/rust/`, `packages/observe/`, `docs/platform/observe/` |
 | `packaging-distribution` | — | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` | `src/setup/`, `packages/distribution/` |
@@ -83,7 +83,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `questions` | — | One authority for questions a session sends to owner: asked, stored, answered, received. | `docs/platform/questions/spec.md` | `packages/questions/`, `docs/platform/questions/` |
 | `resource-referee` | — | Applying ruleset data to facts about units and resource claims. | `docs/platform/resource-referee/spec.md` | `packages/resource-referee/` |
 | `run-result` | — | Evidence and confidence boundary for assignment run results. | `docs/platform/runner/spec.md` | `packages/run-result/` |
-| `run-supervisor` | — | Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door. | `docs/platform/run-supervisor/spec.md` | `src/run-supervisor/`, `packages/run-supervisor/rust/`, `packages/run-supervisor/` |
+| `run-supervisor` | — | Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door. | `docs/platform/run-supervisor/spec.md` | `packages/run-supervisor/rust/`, `packages/run-supervisor/`, `docs/platform/run-supervisor/` |
 | `runner` | — | Top-level runner orchestration, paths, locks, rigor, and agent definitions. | `docs/platform/runner/spec.md` | `src/runner/`, `docs/platform/runner/` |
 | `seat-binding` | — | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/`, `packages/seat-binding/` |
 | `secrets` | — | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` | `packages/secrets/` |

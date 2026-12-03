@@ -17,7 +17,6 @@ import { fileURLToPath } from 'node:url';
 import { nativeDoor, replaceDurably } from '../native/door.mjs';
 import { createSessionHost, readLastAssistantMessage } from './client.mjs';
 import { judge, selfRecord } from '../native/process-identity.mjs';
-import { requestCancel } from '../run-supervisor/cancel-registry.mjs';
 import { writeHandoff } from '../session-rotation/handoff-store.mjs';
 import { NO_ROTATION_REASON, ROTATION_REASONS, MAX_LIST, MAX_TEXT, checkMeasure, checkStopFacts, executorVerdict, fail, hostSaysLoggedOut, incident, readJson, rotationIdLine, takeLock, writeJson } from '../session-rotation/rotate.mjs';
 import { requestHeadRestoreRole } from './head-request-client.mjs';
@@ -27,7 +26,7 @@ import { inspectEntries, inspectPath } from '../util/git-paths.mjs';
 import { installationDir, resolveActiveHostBin, routeEnv } from '../util/host-bin-path.mjs';
 import { readyActivation } from '../util/spawn-detached-fgos.mjs';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
-import { listAssignmentRuns, loadRunnerConfigForDir, seatSessionDir } from '../native/execution-door.mjs';
+import { listAssignmentRuns, loadRunnerConfigForDir, requestCancel, seatSessionDir } from '../native/execution-door.mjs';
 import { readConfig } from '../config/facade.mjs';
 
 const PERSONA_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;

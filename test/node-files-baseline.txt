@@ -216,8 +216,6 @@ src/runner/work-dispatch.mjs
 src/runner/worker-log.mjs
 src/runner/worktree.mjs
 src/runner/write-queue.mjs
-src/run-supervisor/cancel-registry.mjs
-src/run-supervisor/runtime-dir.mjs
 src/seat-binding/client.mjs
 src/session-host/client.mjs
 src/session-host/head-grants.mjs

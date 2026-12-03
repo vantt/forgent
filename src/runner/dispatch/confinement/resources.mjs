@@ -18,7 +18,7 @@ import { resolveConfinementTempRoot } from './cleanup.mjs';
 import { MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE, validateWorkspacePaths } from './workspace-paths.mjs';
 import { resolveLock } from '../../../holder-lock/registry.mjs';
 import { createGitInspect, gitPortOptions } from '../../../git/inspect.mjs';
-import { userRuntimeDir } from '../../../run-supervisor/runtime-dir.mjs';
+import { userRuntimeDir } from '../../../native/execution-door.mjs';
 import { machineLoginStores } from '../llm-accounts.mjs';
 
 /**
