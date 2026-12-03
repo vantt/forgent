@@ -1,6 +1,9 @@
 # Phase 4: Runs and discussions are query presets
 
-Parked: criterion 4 cannot be met as written (the query engine cannot express `metrics discussions`; `compute_runs` is shared with the scorecard harness and a run-result test), owner asked A/B/C, default A (runs only) when tier 2 is done; lifts: q-bn2kcga2px
+Decided 2026-12-03 (owner, q-bn2kcga2px, option A): `metrics runs` becomes a definition under `core/observe/` with only a thin
+bucket pivot left in the verb, and the scorecard harness reads the same definition; `metrics discussions` keeps its
+own code, because the query engine cannot express its per-unit stance, quorum and median output. Row `p-aq4i5usrzn`
+stays open for the discussions part with that reason. Criterion 4 is met for runs only.
 
 Capability: `code:implement`. Wave 2, after phase 3 (both rewrite the case-journal readers). Row: `p-aq4i5usrzn`.
 
