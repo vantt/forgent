@@ -10,7 +10,6 @@ import { once } from 'node:events';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
 import { createGitScopedCommit, createGitSync } from '../../src/git/index.mjs';
-import { loadNativeAddon } from '../../src/git/native.mjs';
 const built = ensureGitAddon();
 const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
 const pause = () => new Promise(resolve => setTimeout(resolve, 10));
@@ -68,22 +67,14 @@ for (const mode of ['commit', 'sync']) for (const rejected of [false,true]) {
         const baseline = JSON.parse(fs.readFileSync(path.join(temp, 'baseline.json')));
         const port = createGitScopedCommit(config, loader);
         assert.throws(() => port.commit({ operationId: 'death', baseline, request }, [holder]), /commit-attempt-recovery-required/);
-        // Git recovery runs from the main checkout's port, as the door builds it (Rust takes the linked checkout's custody,
-        // proved busy or gone in scoped_commit_sync.rs): the worker process was SIGKILLed, so another writer's recovery
-        // proves it dead from its recorded process facts and settles the chain without replaying it (custody free afterwards).
-        const fromMain = { ...config, repoPath: repo };
+        // The worker process was SIGKILLed: custody is free once the controller lets go, and the port's own recovery
+        // settles the chain without replaying it. Another writer's dead-writer settlement is proved in Rust.
         holder.release();
-        const recover = (writer) => loadNativeAddon(loader).recoverGitOperations(config.stateRoot, linked, writer);
-        const settled = recover('doctor');
-        assert.deepEqual(settled.recovered, ['death'], settled.message);
-        assert.match(settled.message, /recovered interrupted Git operations: death \(recovered by doctor for dead writer fixture\)/);
-        const again = recover(fromMain.writer);
-        assert.deepEqual(again.recovered, [], again.message);
         const free = acquireSync(createLockScope(), 'dispatch-cwd', params);
         assert.equal(free.result, 'acquired');
         holder = free.handle;
         const outcome=port.recover({operationId:'death'},[holder]);
-        if(rejected)assert.equal(outcome.cause,'recovered by doctor; commit-effect-unknown');
+        if(rejected)assert.equal(outcome.cause,'commit-effect-unknown');
         else {assert.equal(outcome.observed, observed);assert.equal(port.commit({operationId:'death',baseline,request},[holder]).oid,observed);}
       } else {
         const port = createGitSync(config, loader);

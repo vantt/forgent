@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3a7a2513ee5ba15e6077f0923647ecf48be92ce9b7b538c3ccef642fb42d8534",
+  "payloadDigest": "758693b6ef4d83e22285243946a3c82de9754139fb8fcb827e880bb4e66a2857",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -739,7 +739,7 @@
     "packages/git/node-addon/src/durable_file.rs": "92d33582a588824a105683b230a694f3b103657b1b1520fc0b86bac079c490e1",
     "packages/git/node-addon/src/event_store.rs": "89d6b6d33fcbc89b86b699ee38c2f346afd7fe7d220c6896344e5898313ec9c9",
     "packages/git/node-addon/src/execution.rs": "492a078f39785c87f80bada860e48745b3bda04b38de5f343e7a27a0761ece0a",
-    "packages/git/node-addon/src/git.rs": "cfbe5eea5ceb21c1c63667c50ecd4fc0eb4ab376f005e0899f510a1474556bf4",
+    "packages/git/node-addon/src/git.rs": "ac150c6731d4256f2da093d7863af8a0268f459170624225552d82548637805a",
     "packages/git/node-addon/src/git/config.rs": "a4f4d6497b6c1f9b3110101b7e39d773ac9a4fab05c096cac8ba6adb31c5648f",
     "packages/git/node-addon/src/git/handover.rs": "7df66e505c41a90315bcaa389491059922e76689265efbd725b177cd3a62eb9f",
     "packages/git/node-addon/src/git/inspect.rs": "2bcf968c2dc4b472f653bd81723101f3861d47521169113add28e7e86f44d789",
@@ -754,7 +754,7 @@
     "packages/git/node-addon/src/git/write_scope.rs": "fa8956e77cbc2f016edb5b15e8db88e3892894bf43e8bfb6ad8efb58829fd602",
     "packages/git/node-addon/src/graph.rs": "88c3b729a7c39d699fa4fc2bb495794c341046d79ac10b83c2881d373dd9f2bc",
     "packages/git/node-addon/src/holder_lock.rs": "496200de4515802c05f6a21f80d34bd2af6b4dd211d28985a045937f7b6ae73f",
-    "packages/git/node-addon/src/lib.rs": "ac3c63ce30ad12d0ae396926f9f0317302b7766976d4eb791f3e2c660fa417f9",
+    "packages/git/node-addon/src/lib.rs": "bcad1ba38a2f36b7fc317b97412987182315774ccea33131aaba770589d212db",
     "packages/git/node-addon/src/marshal.rs": "d96a5fa11942e38fb1678bf3408bdf34417fc59ce877685130e89849bea2c7aa",
     "packages/git/node-addon/src/process.rs": "6a78fdb49cd420eb8f5b4fe91f53817cdb1ffe4be6083a123eede47b26d149b1",
     "packages/git/node-addon/src/run_result.rs": "a4093e19e532908c14ba918e92e1d6fc6821fb304b2d5b7ae7008aebf739821a",
@@ -1374,7 +1374,7 @@
     "scripts/git-addon.mjs": "f004d096788be529a044c9185ce884559a4c9d91db0958523fff500371d55016",
     "scripts/git/e1-power-cut.mjs": "73da033846ea409abd7a8b36827aaf0a2caa6e6cd822878b5d332c536169ec9d",
     "scripts/git/e1-power-cut.sh": "be0500b7f99580694cf1ca7418c17ddf6bd70583f3a06686aaab923118e2d1fa",
-    "scripts/git/e3-bench.mjs": "db3da9415dbcda6b2556347d62bf4b612504f63f66f294521fd1bc2262e1af51",
+    "scripts/git/e3-bench.mjs": "9b0b686f4bb766ac1de9af36c8671f301898e7e84305ae9613a37f7b3cd094a9",
     "scripts/git/p-release-checks.sh": "9050a3ca165096828d08f39c0cab884affeee4164dbc63beb78c6943854891b7",
     "scripts/git/p-space-resource.mjs": "31e12327e2782a769a341cb6819f7e1e24d63e78de732c1ad210e430433aad06",
     "scripts/git/p-space.sh": "ab11ec0d8fc8c5a0c32f0dcc1aa08d26c39356db710a4e395513f87af78decd3",
@@ -4452,127 +4452,134 @@
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 104,
+      "line": 109,
       "spawn": "loadNativeAddon -> src/git/native.mjs:11",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 106,
+      "line": 111,
       "spawn": "createGitPublication -> src/git/index.mjs:9",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 116,
+      "line": 121,
       "spawn": "createGitPublication -> src/git/index.mjs:9",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 148,
+      "line": 153,
       "spawn": "createGitPublication -> src/git/index.mjs:9",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 286,
-      "spawn": "typedOperationRows -> scripts/git/e3-bench.mjs:299",
+      "line": 291,
+      "spawn": "typedOperationRows -> scripts/git/e3-bench.mjs:304",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 538,
-      "spawn": "checkoutInspect -> scripts/git/e3-bench.mjs:48",
+      "line": 543,
+      "spawn": "checkoutInspect -> scripts/git/e3-bench.mjs:53",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 540,
+      "line": 545,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 542,
-      "spawn": "typedOperationRows -> scripts/git/e3-bench.mjs:299",
+      "line": 547,
+      "spawn": "typedOperationRows -> scripts/git/e3-bench.mjs:304",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 556,
+      "line": 561,
       "spawn": "createGitPublication -> src/git/index.mjs:9",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 573,
+      "line": 578,
       "spawn": "createGitScopedCommit -> src/git/scoped-commit.mjs:7",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 677,
+      "line": 682,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 718,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
+      "line": 722,
+      "spawn": "walJournal -> scripts/git/e3-bench.mjs:50",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 730,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
+      "line": 732,
+      "spawn": "walJournal -> scripts/git/e3-bench.mjs:50",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 748,
-      "spawn": "rollback -> scripts/git/e3-bench.mjs:823",
+      "line": 744,
+      "spawn": "walJournal -> scripts/git/e3-bench.mjs:50",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 748,
-      "spawn": "rollback -> scripts/git/e3-bench.mjs:792",
+      "line": 749,
+      "spawn": "rollback -> scripts/git/e3-bench.mjs:832",
+      "binary": "(configuration file data)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/git/e3-bench.mjs",
+      "line": 749,
+      "spawn": "rollback -> scripts/git/e3-bench.mjs:793",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 849,
-      "spawn": "rollback -> scripts/git/e3-bench.mjs:823",
+      "line": 848,
+      "spawn": "rollback -> scripts/git/e3-bench.mjs:832",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 864,
+      "line": 863,
       "spawn": "createGitPublication -> src/git/index.mjs:9",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 879,
-      "spawn": "rollbackOnly -> scripts/git/e3-bench.mjs:849",
+      "line": 878,
+      "spawn": "rollbackOnly -> scripts/git/e3-bench.mjs:848",
       "binary": "(command-line arguments)",
       "class": "configured-binary"
     },
@@ -4634,7 +4641,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        "scripts/git/e3-bench.mjs:459"
+        "scripts/git/e3-bench.mjs:464"
       ],
       "class": "sandbox-door"
     },
