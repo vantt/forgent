@@ -223,57 +223,6 @@ fn refused(refusal: fgos_git::invocation_root::Refusal) -> Value {
     json!({"refused": {"faultClass": refusal.fault_class, "message": refusal.message}})
 }
 
-/// A fact that could not be read as the addon's error: a driver refusal keeps every field, a plain failure its text.
-pub(crate) fn fact_error(error: incidents::FactError) -> napi::Error {
-    match error {
-        incidents::FactError::Operation(e) => operation(e),
-        incidents::FactError::Plain(text) => crate::error(text),
-    }
-}
-
-/// Every open Git incident of the repository `cwd` sits in; read-only. `{notARepository}` outside a repository,
-/// and a part that cannot be read answers `{ error }` in place.
-#[allow(dead_code)] // exported through N-API
-#[napi]
-pub fn read_git_status(state_root: String, cwd: String) -> Result<Value> {
-    check()?;
-    serde_json::to_value(incidents::read_git_status(
-        Path::new(&state_root),
-        Path::new(&cwd),
-    ))
-    .map_err(error)
-}
-
-/// Recovers every interrupted Land, ScopedCommit and remote transfer of the repository `cwd` sits in:
-/// `{ recovered, kept, message }`, plus the merge pointer when a merge is pending. `writer` is the caller's writer;
-/// without one it is this process's own identity for the main checkout's `.fgos`.
-#[allow(dead_code)] // exported through N-API
-#[napi]
-pub fn recover_git_operations(
-    state_root: String,
-    cwd: String,
-    writer: Option<String>,
-) -> Result<Value> {
-    check()?;
-    let writer_for = |_: &Path| {
-        writer
-            .clone()
-            .unwrap_or_else(|| fgos_identity::resolve_current().id.to_string())
-    };
-    let root = Path::new(&state_root);
-    let writer_is_dead = |writer: &str| {
-        fgos_identity::directory::session_proven_dead(
-            root,
-            writer,
-            &fgos_process::facts::judge_here,
-        )
-    };
-    let recovered =
-        incidents::recover_git_operations(root, Path::new(&cwd), &writer_for, &writer_is_dead)
-            .map_err(fact_error)?;
-    serde_json::to_value(recovered).map_err(error)
-}
-
 /// Which project, and which `.fgos`, an invocation acts on: `{root, fgosDir, found}`, or `{refused}`.
 /// Request: `{cwd, dir?, policy, home?, facts?}`; the policy and every refusal text live in `fgos-git`.
 #[allow(dead_code)] // exported through N-API

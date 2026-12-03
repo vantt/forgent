@@ -439,10 +439,8 @@ test('a failing post-land drift detection is reported beside a landed merge, nev
   assert.equal(execGit(cwd, ['show', 'main:produced.txt']), 'ok\n', 'the branch landed on main');
 });
 
-test('an unclassified failure while publishing claims no abandoned result: the land reports its effect unknown and fgos git recover settles it through Land recovery', async () => {
+test('an unclassified failure while publishing claims no abandoned result: the land reports its effect unknown and names fgos git recover', async () => {
   const { landRunnerItem } = await import('../../src/runner/merge.mjs');
-  const { loadNativeAddon } = await import('../../src/git/native.mjs');
-  const { resolveStateRoot } = await import('../../src/holder-lock/state-root.mjs');
   const { cwd } = await approvableRootRepo('tsk-publish-unknown');
   const mainBefore = execGit(cwd, ['rev-parse', 'main']).trim();
   // The verify edits a tracked file of the candidate, so publication refuses.
@@ -451,9 +449,7 @@ test('an unclassified failure while publishing claims no abandoned result: the l
   assert.equal(err?.code, 'land-effect-unknown', String(err?.stack ?? err));
   assert.match(err.message, /fgos git recover/);
   assert.equal(execGit(cwd, ['rev-parse', 'main']).trim(), mainBefore);
-  const fixed = loadNativeAddon().recoverGitOperations(resolveStateRoot().stateRoot, cwd, null);
-  assert.deepEqual(fixed.recovered, [err.operationId], fixed.message);
-  assert.match(fixed.message, new RegExp(`recovered interrupted Git operations: ${err.operationId}`));
+  assert.ok(err.operationId, 'the failure names the Land operation that recovery settles');
 });
 
 test('approve releases the published Land candidate once Work has recorded the delivery', async () => {

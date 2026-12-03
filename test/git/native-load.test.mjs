@@ -275,6 +275,8 @@ test('umask 002 driver directories are created safely, repaired by the driver pr
     const addon = require(process.argv[1]);
     const root = process.argv[2];
     const mode = p => fs.statSync(p).mode & 0o777;
+    // A repository read through the inspect port loads the driver on the state root; a refusal comes back as { error }.
+    const read = (state, repo) => { try { new addon.GitInspect(state, repo, repo, false).call('resolveRepo', {}); return {}; } catch (e) { return { error: e.message }; } };
     const fresh = path.join(root, 'fresh');
     assert.equal(process.umask(), 0o002);
     assert.equal(addon.prepareGitDriverDirectories(fresh), true);
@@ -291,7 +293,7 @@ test('umask 002 driver directories are created safely, repaired by the driver pr
     assert.equal(mode(old), 0o755);
     assert.equal(mode(path.join(old, 'git-empty-hooks')), 0o500);
     // A read through the driver writes its floor record into the prepared state root.
-    addon.readGitStatus(old, root);
+    read(old, root);
     assert.equal(mode(root), 0o700);
     const {execFileSync} = require('node:child_process');
     const repo = path.join(root, 'repo');
@@ -304,7 +306,7 @@ test('umask 002 driver directories are created safely, repaired by the driver pr
     assert.equal(addon.prepareGitDriverDirectories(link), false);
     process.env.FGOS_STATE_ROOT = link;
     // A symlinked state root is canonicalised and accepted by the driver.
-    assert.equal(addon.readGitStatus(link, repo).journal.error, undefined);
+    assert.equal(read(link, repo).error, undefined);
     fs.chmodSync(old, 0o775);
     assert.equal(addon.prepareGitDriverDirectories(link), true);
     assert.equal(mode(old), 0o755);
@@ -321,7 +323,7 @@ test('umask 002 driver directories are created safely, repaired by the driver pr
     fs.unlinkSync(path.join(hooks, 'foreign'));
     fs.chmodSync(hooks, 0o000);
     if (process.getuid() !== 0) {
-      assert.match(addon.readGitStatus(old, repo).journal.error, /restore owner read.search.*doctor --fix/);
+      assert.match(read(old, repo).error, /restore owner read.search.*doctor --fix/);
       assert.throws(() => addon.prepareGitDriverDirectories(old), error => error.message.includes(hooks) && /restore owner read.search.*doctor --fix/.test(error.message));
     }
     fs.chmodSync(hooks, 0o700);
@@ -337,7 +339,7 @@ test('umask 002 driver directories are created safely, repaired by the driver pr
     fs.mkdirSync(custom, {mode:0o700});
     process.env.FGOS_STATE_ROOT = custom;
     // A custom 0700 state root is accepted by the driver.
-    assert.equal(addon.readGitStatus(custom, repo).journal.error, undefined);
+    assert.equal(read(custom, repo).error, undefined);
     fs.copyFileSync(path.join(old, 'git-floor-verdict.json'), path.join(custom, 'git-floor-verdict.json'));
     fs.chmodSync(custom, 0o775);
     assert.equal(addon.prepareGitDriverDirectories(custom), true);
