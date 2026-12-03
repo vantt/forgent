@@ -850,20 +850,10 @@
         }
       },
       "result": {
-        "ok": {
-          "command": "node",
-          "args": [
-            "/opt/stub-agent/agent.mjs"
-          ],
-          "credentialStore": null,
-          "governance": {
-            "providerFamily": "node",
-            "egress": {
-              "kind": "cross-provider",
-              "target": "node",
-              "content": "repo-content"
-            }
-          }
+        "error": {
+          "name": "RunnerConfigError",
+          "code": null,
+          "message": "executor \"claude\" has no \"invocations\" entry with \"id\": \"claude-cli-bwrap\" dispatchable via \"cli\" (has: node-cli:cli)."
         }
       }
     },

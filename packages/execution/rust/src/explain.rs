@@ -6,8 +6,7 @@
 use crate::accounts::{account_view, legacy_state_key, read_llm_accounts, Problem};
 use crate::bind::{bind_step, binding_identity, BindRequest, BindSession};
 use crate::executor_model::{
-    array_of, credential_store_of, executor_family, executors_of, family_of, present, str_of,
-    FamilySource, ModelError, NULL,
+    array_of, credential_store_of, executor_family, executors_of, present, str_of, ModelError, NULL,
 };
 use crate::ports::Machine;
 use fgos_seat_binding::rank::{account_unready, Unready};
@@ -281,14 +280,7 @@ pub fn explain_capability(
         .enumerate()
         .map(|(position, step)| {
             let executor = str_of(step, "executor");
-            let empty = json!({});
-            let step_entry = executor
-                .and_then(|id| executors_of(runner)?.get(id))
-                .unwrap_or(&empty);
-            let step_family = match executor.filter(|_| step_entry != &empty) {
-                Some(id) => executor_family(runner, id),
-                None => family_of(FamilySource::Entry(step_entry), None),
-            };
+            let step_family = executor_family(runner, executor.unwrap_or_default());
             json!({
                 "position": position,
                 "family": step_family,

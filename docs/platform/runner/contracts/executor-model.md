@@ -195,6 +195,11 @@ in `tried`, and stops at a refusal or at an identity it already visited. The ide
 walk (in lease order, each usable or not with the reason, plus the `problems` of the inventory) and the crate's
 `explanation` lines. A refused bind answers `{ ask, refused, explanation }`.
 
+`explain` reads every family, the walk steps' included, through the same derivation as the bind (`executor_family`),
+so an entry that declares no `providerModel` reads as its CLI's family in both. A command given as a path reduces to
+its program name (`/usr/bin/codex` is `openai`). The mounted default's fallback accepts only the mounted entry's own
+invocation id; any other id is refused as an unknown invocation.
+
 The seat-config digest is `sha256:` of the canonical JSON of the slice of the runner config seat choice reads
 (`defaults`, `maxTier`, `tierFallback`, `modelPolicies` and the per-capability taste), read back from its JSON text so
 that the digest is over the bytes the crate receives. The slice keys `tierFallback` and `modelPolicies` by family name
@@ -264,12 +269,8 @@ own file.
 
 ## 11. Observed differences and open questions
 
-1. `dispatch explain` reads the family through the same derivation as the bind (`executor_family`), so an entry that
-   declares no `providerModel` reads as its CLI's family in both. A command given as a path reduces to its program
-   name (`/usr/bin/codex` is `openai`). The mounted default's fallback accepts only the mounted entry's own invocation
-   id; any other id is refused as an unknown invocation.
-3. Only retired pattern keys carry a `config-*` code among the semantic rules (section 4.2), so a config that breaks any
+1. Only retired pattern keys carry a `config-*` code among the semantic rules (section 4.2), so a config that breaks any
    other rule is refused by `decide` but allowed by the hook, whose header comment says a config refusal blocks. Whether
    semantic refusals should carry a `config-*` code is the owner's call; the port keeps today's behaviour.
-4. An id-less first `cli` invocation that declares a backend carries the posture without a name (`unnamedCarries`), and
+2. An id-less first `cli` invocation that declares a backend carries the posture without a name (`unnamedCarries`), and
    is left out of the launch view.

@@ -140,6 +140,7 @@ fn explain_and_bind_agree_on_the_family_of_an_entry_that_names_no_provider() {
         .as_object_mut()
         .unwrap()
         .remove("providerModel");
+    vector["runner"]["executors"]["openai"]["invocations"][0]["command"] = json!("/usr/bin/codex");
     let machine = machine_of(&vector);
     let args = &vector["args"];
     let explained = explain_capability(
@@ -152,6 +153,26 @@ fn explain_and_bind_agree_on_the_family_of_an_entry_that_names_no_provider() {
         now_of(args),
     )
     .expect("explain answers");
-    assert_eq!(explained["family"], json!("openai"));
-    assert_eq!(explained["walk"][0]["family"], json!("openai"));
+    let ask = json!({
+        "unit": { "id": "u1", "capability": "code:review" },
+        "seat": "reviewer", "role": "reviewer",
+        "posture": { "readOnly": true, "writer": false, "forceOutOfProcess": false, "stance": false, "verdict": false },
+        "raiseAuthorized": false, "readOnly": true, "independentOf": [], "overrides": []
+    });
+    let bound = bind(
+        &BindRequest {
+            ask: &ask,
+            runner: &vector["runner"],
+            session: session_of(args),
+            walk: &NULL,
+            account_state: None,
+        },
+        &machine,
+        now_of(args),
+    )
+    .expect("bind answers");
+    assert!(bound.get("refused").is_none(), "bind refused: {bound}");
+    assert_eq!(bound["family"], json!("openai"));
+    assert_eq!(explained["family"], bound["family"]);
+    assert_eq!(explained["walk"][0]["family"], bound["family"]);
 }
