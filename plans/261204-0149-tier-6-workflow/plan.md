@@ -41,6 +41,8 @@ footprint:
   - src/util/domain-dirs.mjs
   - test/util/domain-dirs.test.mjs
   - test/workflow/case-verbs.test.mjs
+  - apps/fgos/src/wiring/execution_routes.rs
+  - packages/execution/rust/src/loops/verify.rs
 lead: head:lead-forgent-261204-0149-tier-6-1195b
 host: fg-server2-jdp2bv
 ---
@@ -133,7 +135,7 @@ scan's domain-leak defect D1. Left out on purpose, each with its reason:
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Propose takes its domain from the guide](phase-01-propose-domain-from-guide.md) | - | src/workflow/propose-classify.mjs, src/workflow/propose.mjs, test/workflow/propose-classify.test.mjs, test/workflow/propose.test.mjs, `test/workflow/propose-validate.test.mjs`, `src/util/domain-dirs.mjs`, `test/util/domain-dirs.test.mjs` | 1 | ready |
-| 2 | [The tested digest travels from verify to the receipt](phase-02-tested-digest-to-receipt.md) | - | packages/execution/engine/src/unit_run/verify.rs, packages/execution/engine/src/unit_run/run.rs, packages/execution/rust/src/outcome/mod.rs, packages/execution/engine/tests/unit_run.rs, src/workflow/case-admission-port.mjs, src/workflow/case-projection.mjs, test/workflow/case-admission-port.test.mjs, `test/workflow/case-verbs.test.mjs` | 1 | ready |
+| 2 | [The tested digest travels from verify to the receipt](phase-02-tested-digest-to-receipt.md) | - | packages/execution/engine/src/unit_run/verify.rs, packages/execution/engine/src/unit_run/run.rs, packages/execution/rust/src/outcome/mod.rs, packages/execution/engine/tests/unit_run.rs, src/workflow/case-admission-port.mjs, src/workflow/case-projection.mjs, test/workflow/case-admission-port.test.mjs, `test/workflow/case-verbs.test.mjs`, `apps/fgos/src/wiring/execution_routes.rs`, `packages/execution/rust/src/loops/verify.rs` | 1 | ready |
 | 3 | [The case-close prune test has its proof](phase-03-prune-test-proof.md) | - | src/workflow/case-close.mjs, test/workflow/case-close.test.mjs | 1 | done |
 | 4 | [The workflow model row says what the code is](phase-04-model-row-and-docs.md) | 1, 2, 3 | packages/component-authority/model/components.yaml, packages/component-authority/model/layers.yaml, docs/platform/component-boundary.md, docs/platform/workflow/spec.md | 2 | ready |
 | 5 | [Integrate, gate, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261204-0149-tier-6-workflow/reports/**, plans/backlog/p-5w4uk2axh5-*.md, plans/backlog/p-xtwobjzl2i-*.md, plans/backlog/p-tgzw6xmsru-*.md | 3 | draft |
