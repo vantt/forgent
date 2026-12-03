@@ -1,7 +1,7 @@
 // head-request-client.mjs -- the client end of a head session's request socket, and nothing else.
 //
 // A leaf: the request socket's frame codec, the one `requestHead` call and its verbs. `head-request.mjs` (the
-// supervisor's route entry and the per-verb branches) and `rotate.mjs` (which asks the old head's supervisor to restore
+// supervisor's route entry and the per-verb branches) and `head-start.mjs` (whose rotation executor asks the old head's supervisor to restore
 // its role) both import it, so neither imports the other.
 
 import crypto from 'node:crypto';
