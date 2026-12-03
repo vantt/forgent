@@ -676,6 +676,11 @@ impl GitDriver {
                 &args,
                 req.message.as_bytes(),
             )?;
+            // The merge is still staged here: a failure before the ref moves is a prepare failure
+            // whose no-chain path rewinds the checkout to the target.
+            filesystem
+                .checkpoint("land-before-candidate-ref")
+                .map_err(failure)?;
             // Materialize the exact immutable candidate for consumer verification.
             self.land_text(
                 &candidate_repo,
@@ -813,19 +818,16 @@ impl GitDriver {
         rewind_to: Option<&str>,
     ) -> Result<()> {
         if let Some(target) = rewind_to {
-            let at = self.worktree_handle(repo, path)?.tip;
-            if at.as_str() != target {
-                let checkout = match self.resolve_repo(path, repo.trusted_main_root())? {
-                    ResolveRepo::Repository(r) => self.checkout_repository(&r)?,
-                    _ => return Err(recovery("land-candidate-missing")),
-                };
-                self.land_text(
-                    &checkout,
-                    &session.slot,
-                    &["reset", "-q", "--hard", target],
-                    &[],
-                )?;
-            }
+            let checkout = match self.resolve_repo(path, repo.trusted_main_root())? {
+                ResolveRepo::Repository(r) => self.checkout_repository(&r)?,
+                _ => return Err(recovery("land-candidate-missing")),
+            };
+            self.land_text(
+                &checkout,
+                &session.slot,
+                &["reset", "-q", "--hard", target],
+                &[],
+            )?;
         }
         let handle = self.worktree_handle(repo, path)?;
         let proof = WorktreeDelivery {

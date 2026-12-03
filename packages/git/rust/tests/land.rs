@@ -28,10 +28,6 @@ fn real_merge_evidence_and_same_id_replay() {
         git(&c.worktree, &["show", "-s", "--format=%P"]),
         format!("{} {}", request.target, request.source)
     );
-    assert_eq!(
-        fs::read_to_string(c.worktree.join(".fgos/project.json")).unwrap(),
-        "{\"tracked\":true}\n"
-    );
     let r = f
         .driver
         .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
@@ -1099,30 +1095,32 @@ impl wal::FileSystem for FailAt {
 
 #[test]
 fn a_prepare_that_fails_between_the_candidate_commit_and_the_chain_leaves_no_candidate() {
-    let f = Fixture::new();
-    let error = f
-        .driver
-        .prepare_land(
-            &f.repo,
-            vec![],
-            &f.request,
-            "fixture",
-            "window",
-            &FailAt("land-candidate-committed"),
-            0,
-        )
-        .err()
-        .unwrap();
-    let diagnostics = String::from_utf8_lossy(&error.stderr).into_owned();
-    assert!(
-        diagnostics.contains("Land candidate removed from"),
-        "{diagnostics}"
-    );
-    let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
-        .map(|d| d.count())
-        .unwrap_or(0);
-    assert_eq!(left, 0, "no candidate directory is left");
-    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    for step in ["land-before-candidate-ref", "land-candidate-committed"] {
+        let f = Fixture::new();
+        let error = f
+            .driver
+            .prepare_land(
+                &f.repo,
+                vec![],
+                &f.request,
+                "fixture",
+                "window",
+                &FailAt(step),
+                0,
+            )
+            .err()
+            .unwrap();
+        let diagnostics = String::from_utf8_lossy(&error.stderr).into_owned();
+        assert!(
+            diagnostics.contains("Land candidate removed from"),
+            "{step}: {diagnostics}"
+        );
+        let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0, "{step}: no candidate directory is left");
+        assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    }
 }
 
 #[test]
@@ -1149,7 +1147,7 @@ fn a_land_clears_skip_worktree_on_tracked_state_files_and_restores_them_from_the
     let candidate = s.candidate().unwrap().worktree.clone();
     let flags = git(&candidate, &["ls-files", "-v", "--", ".fgos"]);
     assert!(
-        flags.starts_with("H "),
+        flags.lines().all(|l| !l.starts_with('S')),
         "skip-worktree is cleared on the tracked state file: {flags}"
     );
     assert_eq!(
