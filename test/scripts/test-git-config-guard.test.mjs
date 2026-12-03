@@ -163,3 +163,61 @@ test('util.promisify still resolves { stdout, stderr } through a guarded exec an
   assert.throws(() => promisify(fake.execFile)('git', ['config', 'user.name', 'Test'], { cwd: repo.root }), /refusing/);
   assert.throws(() => promisify(fake.exec)('git config user.name Test', { cwd: repo.root }), /refusing/);
 });
+
+test('a git call aimed at the protected repository is refused whatever way it selects it, and ordinary temp-repo calls pass', () => {
+  const repo = protectedRepo();
+  const guard = guardFor(repo);
+  const other = tempDir('fgos-guard-other-');
+  git(other, 'init', '-q');
+  const linkedGitDir = path.join(repo.common, 'worktrees', fs.readdirSync(path.join(repo.common, 'worktrees'))[0]);
+  const refused = [
+    ['init with a linked-worktree GIT_DIR', ['-C', other, 'init', '-q'], other, { GIT_DIR: linkedGitDir }],
+    ['init with the real .git as GIT_DIR', ['init', '-q'], other, { GIT_DIR: repo.common }],
+    ['worktree add with a linked-worktree GIT_DIR', ['-C', other, 'worktree', 'add', 'x'], other, { GIT_DIR: linkedGitDir }],
+    ['--git-dir naming the real repository, -C elsewhere', [`--git-dir=${repo.common}`, '-C', other, 'config', 'core.bare', 'true'], other, {}],
+    ['--git-dir as a separate argument', ['--git-dir', repo.common, 'config', 'core.bare', 'true'], other, {}],
+    ['-C real with --work-tree elsewhere', ['-C', repo.root, `--work-tree=${other}`, 'config', 'core.bare', 'true'], other, {}],
+    ['relative GIT_DIR resolved after -C', ['-C', repo.root, 'config', 'core.bare', 'true'], other, { GIT_DIR: '.git' }],
+    ['--git-dir beats a harmless GIT_DIR', [`--git-dir=${repo.common}`, 'config', 'core.bare', 'true'], other, { GIT_DIR: path.join(other, '.git') }],
+    ['GIT_COMMON_DIR naming the real repository', ['-C', other, 'worktree', 'add', 'x'], other, { GIT_COMMON_DIR: repo.common }],
+    ['--type bool is not a read', ['-C', repo.root, 'config', '--type', 'bool', 'core.bare', 'true'], other, {}],
+    ['config --file into the real config', ['-C', other, 'config', '--file', path.join(repo.common, 'config'), 'core.bare', 'true'], other, {}],
+    ['config -f into the real config', ['config', '-f', path.join(repo.common, 'config'), 'core.bare', 'true'], other, {}],
+    ['config --file=<relative> from inside the real repository', ['config', '--file=.git/config', 'core.bare', 'true'], repo.root, {}],
+    ['options with a missing value cannot be resolved', ['-C'], other, {}],
+  ];
+  for (const [name, args, cwd, childEnv] of refused) assert.throws(() => guard(args, cwd, childEnv), /refusing/, name);
+  if (process.getuid?.() !== 0) {
+    const broken = tempDir('fgos-guard-broken-');
+    fs.writeFileSync(path.join(broken, '.git'), 'gitdir: elsewhere');
+    fs.chmodSync(path.join(broken, '.git'), 0);
+    assert.throws(() => guard(['config', 'user.name', 'T'], broken, {}), /cannot be resolved/, 'an unreadable repository layout fails closed');
+  }
+
+  const allowed = [
+    ['init in a temp dir', ['init', '-q'], other, {}],
+    ['config write in a temp repo', ['config', 'core.bare', 'false'], other, {}],
+    ['worktree add in a temp repo', ['worktree', 'add', 'x'], other, {}],
+    ['--git-dir naming the temp repo beats a GIT_DIR naming the real one', [`--git-dir=${path.join(other, '.git')}`, 'config', 'core.bare', 'false'], other, { GIT_DIR: repo.common }],
+    ['config --file in a temp dir', ['config', '--file', path.join(other, 'extra.cfg'), 'a.b', 'c'], repo.root, {}],
+    ['a read with the real GIT_DIR', ['status'], other, { GIT_DIR: repo.common }],
+    ['a config read with the real GIT_DIR', ['config', '--get', 'core.bare'], other, { GIT_DIR: repo.common }],
+    ['worktree list with the real GIT_DIR', ['worktree', 'list'], other, { GIT_DIR: repo.common }],
+  ];
+  for (const [name, args, cwd, childEnv] of allowed) assert.doesNotThrow(() => guard(args, cwd, childEnv), name);
+});
+
+test('the preload deletes the repository-selecting variables from the process environment', () => {
+  const checkout = tempDir('fgos-guard-env-');
+  git(checkout, 'init', '-q');
+  fs.mkdirSync(path.join(checkout, 'scripts', 'lib'), { recursive: true });
+  const guardCopy = path.join(checkout, 'scripts', 'lib', 'test-git-config-guard.mjs');
+  fs.copyFileSync(GUARD_SOURCE, guardCopy);
+  fs.copyFileSync(path.join(path.dirname(GUARD_SOURCE), 'git-dir-layout.mjs'), path.join(checkout, 'scripts', 'lib', 'git-dir-layout.mjs'));
+  const env = { ...process.env, GIT_DIR: '/x/.git', GIT_WORK_TREE: '/x', GIT_COMMON_DIR: '/x/.git', GIT_INDEX_FILE: '/x/.git/index' };
+  delete env.NODE_TEST_CONTEXT;
+  const show = 'process.stdout.write(JSON.stringify(Object.keys(process.env).filter((k) => ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"].includes(k))))';
+  const run = spawnSync(process.execPath, ['--import', pathToFileURL(guardCopy).href, '-e', show], { cwd: checkout, env, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), []);
+});

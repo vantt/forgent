@@ -423,27 +423,6 @@ test('buildTestEnv passes on only the OS, toolchain and suite variables of the s
   for (const key of ['NODE_TEST_CONTEXT', 'FGOS_STATE_ROOT', 'FGOS_STATE_HOME', 'HERDR_ENV', 'HERDR_SOCKET_PATH', 'FGOS_HERDR_BIN', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) assert.equal(key in env, false, key);
 });
 
-test('the test git guard refuses worktree add, a core.bare write and any git run with GIT_DIR naming the real repository', async () => {
-  const { createGitConfigGuard } = await import('../../scripts/lib/test-git-config-guard.mjs');
-  const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-guard-real-')));
-  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-guard-other-')));
-  try {
-    for (const dir of [real, other]) execFileSync('git', ['init', '-q'], { cwd: dir, env: { PATH: process.env.PATH, HOME: os.tmpdir() } });
-    const guard = createGitConfigGuard({ protectedCommonDir: path.join(real, '.git'), env: {} });
-    assert.throws(() => guard(['worktree', 'add', '-qb', 'b', path.join(other, 'wt')], real), /refusing/);
-    assert.throws(() => guard(['-C', real, 'worktree', 'add', 'x'], other), /refusing/);
-    assert.throws(() => guard(['config', 'core.bare', 'true'], real), /refusing/);
-    assert.throws(() => guard(['-C', other, 'config', 'core.bare', 'true'], other, { GIT_DIR: path.join(real, '.git') }), /refusing/);
-    assert.throws(() => guard(['-C', other, 'worktree', 'add', 'x'], other, { GIT_DIR: path.join(real, '.git') }), /refusing/);
-    guard(['worktree', 'add', 'x'], other);
-    guard(['config', 'core.bare', 'false'], other);
-    guard(['worktree', 'list'], real);
-  } finally {
-    fs.rmSync(real, { recursive: true, force: true });
-    fs.rmSync(other, { recursive: true, force: true });
-  }
-});
-
 test('buildTestEnv points the claude CLI at a missing binary unless the caller names one, so no test reaches the real claude', () => {
   assert.equal(buildTestEnv({ PATH: '/usr/bin' }).FGOS_CLAUDE_COMMAND, '/nonexistent/fgos-test-claude-binary');
   assert.equal(buildTestEnv({ PATH: '/usr/bin', FGOS_CLAUDE_COMMAND: '/fixture/claude' }).FGOS_CLAUDE_COMMAND, '/fixture/claude');
