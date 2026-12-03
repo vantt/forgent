@@ -12,7 +12,7 @@ Source: packages/session-host/rust, src/session-host/client.mjs, src/session-rot
 Contracts: packages/session-host/contracts/
 Provenance: First committed on branch sec/p01 (2026-11-17)
 Writer type: Human + agent coauthor
-Last reviewed: 2026-11-27
+Last reviewed: 2026-12-03
 Canonical for: the placement port (open, launch, alive, front, retire) for worker and head sessions, and the head rotation executor
 Use this when: Placing an agent session, adding a host adapter, or changing how a head session is rotated
 Do not use this for: Run state, deadlines, containment (run supervisor); which pane (Terminal Control); who a session is (Identity)
@@ -201,6 +201,8 @@ A confined head reaches every verb below through its one request socket (`head-r
 | `config patch` | supervisor (`GRANTS`: supervisor only) | Not tickets: the route child runs `fgos config patch <file> --project-only --json` through `hostBin` outside the sandbox; a relative patch-file path is read from the project root. The host stays the only authority on which file a key lives in, and `--project-only` ensures every edit targets the project config file. |
 
 The host verbs' answers are read as one document first (`--json` prints it indented) and line by line only when that fails; a refusal the host prints on stderr as `fgos: <message> [<code>]` keeps its code as the verb's `verb-failed` detail.
+
+A herdr `send-text` over an existing draft was not captured in tier-3 phase 6 (no throwaway head on fg-server2), so that path is unmeasured and stays open as debt of the tier-3 plan's criterion 7.
 
 A plan is read by one reader, `planOfHead` (`src/session-host/head-plan.mjs`): a `lead-*` or `planner-*` head name is the project handle cut to the prefix limit, `-`, and a prefix of one plan directory that is not `done` or `withdrawn` (`plan-not-found`, `plan-ambiguous`; the limits live in `plan-vocabulary.v1.json`), and its `footprint` is read from `plan.md` at the trunk tip, never from the working file. The project handle is the Identity one (`handle` of `.fgos/project.json`, what `fgos identity project` reports), never the checkout folder's name.
 

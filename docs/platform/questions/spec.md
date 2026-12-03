@@ -5,10 +5,10 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority for the questions a session sends to the owner: how one is asked, stored, answered, received and cancelled, and where the owner sees them all
 Design status: Settled in plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md (OQ-D1..D7, 2026-11-18); planned in plans/261118-1159-owner-question-store (QP-1..QP-23)
-Implementation: Spec and contracts only (plan phase 1). No crate, verb, hook or route exists yet
+Implementation: Built: `packages/questions/rust` (crate fgos-questions, a domain crate that reaches infrastructure only through its ports), wired in `apps/fgos/src/wiring/questions.rs` and `apps/fgos/src/wiring/questions_hook.rs`; verbs `fgos questions` (list), `show`, `ask`, `answer`, `ack`, `cancel`; a head's `answer` under a held Event Store lock waits on a `lock-busy` ticket (`packages/run-supervisor/rust/src/head_request.rs`)
 Canonical: Yes for the scope below, from the day the plan lands
-Owner: Questions component (proposed)
-Source (planned): packages/questions/rust (crate fgos-questions)
+Owner: Questions component
+Source: packages/questions/rust (crate fgos-questions)
 Contracts: packages/questions/contracts/ and packages/questions/rust/observe-kinds.json
 Provenance: plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md and plans/261118-1159-owner-question-store/plan.md at 4f8243230 (2026-11-18)
 Writer type: Agent draft writer
