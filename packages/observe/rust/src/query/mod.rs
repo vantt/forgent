@@ -18,7 +18,7 @@ mod result;
 mod time;
 
 pub use error::QueryError;
-pub use exec::{run, QueryContext};
+pub use exec::{run, run_all, QueryContext};
 pub use model::{
     Agg, Anchor, Bucket, Cmp, Cond, Factor, Filter, Having, Join, LatestPer, Op, Operand, Query,
     RefSel, WindowOn, Within, Without,

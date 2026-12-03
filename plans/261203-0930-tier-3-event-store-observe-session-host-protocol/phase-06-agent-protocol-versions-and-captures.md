@@ -1,5 +1,10 @@
 # Phase 6: Agent-protocol follows the CLI versions in use
 
+Decided 2026-12-03 (owner, q-zd64mhteqa, option A: named debt if the screen cannot be captured). The supervisor then staged
+and captured a real unsent multi-line draft, so the debt was not needed: the vector
+`draft-multiline-truncated-2.1.334.txt` and the classifier fix that reads a draft cut off by the `↑ N more` marker landed
+at 3bb09c1328. Step 3 is done; criterion 6 is met. Step 5 live proofs (criterion 7, debt-ok) stay named debt.
+
 Capability: `code:implement`. Wave 1, no dependencies. Rows: `p-ljatpf2sfr`, `p-lbmjxsrhaq`, `p-zvc3iilh5w`,
 `p-s3wbwcczts` (live pass only), `p-fgnwt6jtns` (capture only; phase 10 writes the spec line).
 

@@ -6,6 +6,7 @@
 
 use fgos_event_store::{
     append::{append, AppendRequest, EventInput},
+    errors::{Error as StoreError, ErrorCode},
     identity::StoreIdentity,
     layout::{Layout, StreamId},
     legacy_import::write_readiness,
@@ -178,6 +179,8 @@ impl StoreLog {
 }
 
 impl EntryLog for StoreLog {
+    /// A lock not obtained in time is refused under the store's own code rather than as a generic append
+    /// failure, before anything is appended, so a caller may wait and retry.
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal> {
         self.admit_write()?;
         // The event says it was written after everything this clone has folded (its `seen`),
@@ -204,7 +207,10 @@ impl EntryLog for StoreLog {
             },
         )
         .map(|_| ())
-        .map_err(|e| store_fault("event-store-append-failed", e))
+        .map_err(|e: StoreError| match e.code {
+            ErrorCode::EventStoreLockTimeout => store_fault("event-store-lock-timeout", e),
+            _ => store_fault("event-store-append-failed", e),
+        })
     }
 
     fn read(&self) -> Result<(Vec<RawEvent>, Option<String>), Refusal> {
