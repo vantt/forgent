@@ -104,7 +104,7 @@ fn second(temp: &Path) -> std::result::Result<(), OperationError> {
     };
     let old = Oid::parse(&git(&main, &["rev-parse", "trunk"]), repo.object_format()).unwrap();
     driver
-        .catch_up_main_checkout(
+        .catch_up_main_checkout_settling(
             &repo,
             vec![],
             &name("refs/heads/trunk"),
@@ -113,6 +113,7 @@ fn second(temp: &Path) -> std::result::Result<(), OperationError> {
             "other",
             "second",
             &wal::OsFileSystem,
+            &|_| false,
         )
         .map(|_| ())
 }
