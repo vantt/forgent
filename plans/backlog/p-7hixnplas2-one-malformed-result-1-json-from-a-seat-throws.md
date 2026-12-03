@@ -1,7 +1,7 @@
 ---
 id: p-7hixnplas2
 title: "One malformed `result-1.json` from a seat throws away the whole round (runner, priority medium; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)"
-status: proposed
+status: done
 priority: P2
 area: execution-core
 created: 2026-11-17
@@ -18,3 +18,5 @@ A result claim with a recoverable format fault is either repaired by a bounded, 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 51da293ce3: a claim with control characters inside JSON strings is repaired by one bounded rule, logged as claimRepairs in evidence and result, stored bytes untouched; any other fault still refuses. Proof tests/settlement.rs (raw newline kept, malformed refused).

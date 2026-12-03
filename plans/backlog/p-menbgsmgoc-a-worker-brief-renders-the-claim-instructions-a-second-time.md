@@ -1,7 +1,7 @@
 ---
 id: p-menbgsmgoc
 title: "A worker brief renders the claim instructions a second time instead of reusing the prompt's (execution, priority low; source: plan 261122-1946-agent-start-context phase 5, 2026-11-27)"
-status: proposed
+status: done
 priority: P3
 area: execution-core
 created: 2026-11-27
@@ -18,3 +18,5 @@ One call renders the claim instructions per round, the brief's text keeps its cu
 # Notes
 
 Row added in 9ca227365b without this section; the section was added so the backlog index builds.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in bbcf6ae51b: claim instructions come from one claim_instructions_of; the brief builder and runner take domain and capability from their caller and refuse by name when absent; proof tests/assignment.rs and tests/assignment_runner.rs.

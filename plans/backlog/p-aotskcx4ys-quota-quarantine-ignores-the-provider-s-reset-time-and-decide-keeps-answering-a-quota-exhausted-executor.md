@@ -1,7 +1,7 @@
 ---
 id: p-aotskcx4ys
 title: Quota quarantine ignores the provider's reset time, and decide keeps answering a quota-exhausted executor
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-12-03
@@ -19,3 +19,5 @@ A provider quota stop that names a reset time quarantines the account until that
 # Notes
 
 Evidence: .fgos/assignments/unit-run-1796267152648-74e895ad/producer/{1,1-fb1,1-fb2}/runs/01/provider-capacity-selection.json and result.json; supervision help event 80daeb5cad55fdbf. Related done rows: p-njgws5wsex (head seat ranking skips quarantined accounts), p-2gucjbaqev (live fallback pool explain).
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 2148440a8e: a quota stop naming a reset quarantines until that reset, capped at 7 days, one reset grammar (agent-protocol reset_window_ms, real Gemini 'Resets in 123h15m37s.' text); live decide, the seat-binding plan op and purpose-seat pass the lease overlay so a fully quarantined executor is skipped. Live effect waits for a release carrying 2148440a8e.

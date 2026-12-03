@@ -1,7 +1,7 @@
 ---
 id: p-mxscp3uijh
 title: Seat Binding declares `fgos-host-runtime` and never uses it, so every pure crate that depends on it pulls tokio (seat binding, priority low; needs OPC review)
-status: proposed
+status: done
 priority: P3
 area: seat-binding
 created: 2026-11-21
@@ -18,3 +18,5 @@ The dependency is removed from `fgos-seat-binding`, `cargo tree -p fgos-executio
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 13afba10c9, re-scoped: fgos-seat-binding no longer declares fgos-host-runtime. fgos-execution depends on host-runtime directly (packages/execution/rust/Cargo.toml:12), so 'no tokio in cargo tree -p fgos-execution' is out of this row's reach.

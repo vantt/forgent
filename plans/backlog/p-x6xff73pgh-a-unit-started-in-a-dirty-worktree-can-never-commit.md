@@ -1,7 +1,7 @@
 ---
 id: p-x6xff73pgh
 title: "A unit started in a worktree that already has uncommitted changes never commits: the runner credits the pre-launch changes to nobody and answers verdict-inconclusive (runner, priority P1; source: lead of plan 261122-0056 via the help queue, 2026-11-26; report `plans/261122-0056-orchestration-skeleton/reports/lead-261126-1653-wave-1-status.md`)"
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-11-26
@@ -18,3 +18,5 @@ A unit started over pre-existing uncommitted changes in its declared `writes` ei
 # Notes
 
 Raised by the Keeper lead (plan 261122-0056) as out of its plan scope in help event 3ad2caf1cb1c3171; recorded by the supervisor.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 51da293ce3: inherited in-scope edits the takeover marks `commit` are committed after a passing round (preExistingDirt now reaches the result); proof tests/unit_run.rs. Live confirmation waits for a release carrying 51da293ce3.

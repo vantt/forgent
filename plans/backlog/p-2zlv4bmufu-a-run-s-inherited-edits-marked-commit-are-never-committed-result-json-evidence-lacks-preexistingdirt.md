@@ -1,7 +1,7 @@
 ---
 id: p-2zlv4bmufu
 title: "A run's inherited edits marked commit are never committed: result.json evidence lacks preExistingDirt"
-status: proposed
+status: done
 priority: P1
 area: execution-core
 created: 2026-12-03
@@ -19,3 +19,5 @@ A passing unit whose settlement marks an inherited in-scope file commit commits 
 # Notes
 
 Workaround used: save the diff as a patch, re-apply it in a fresh worktree from the branch tip. Fix site is execution-core (T5): either project preExistingDirt into result.json evidence or have commit_pins read evidence.json.
+
+Full release gate green at f0681ab4c9 (release check c-89924-1796334194429), plan 261204-0028 tier 5. Landed in 51da293ce3: the settled result.json evidence carries preExistingDirt, so commit_pins commits inherited in-scope `commit` edits; proof tests/unit_run.rs (no hand-injected key) and tests/settlement.rs.
