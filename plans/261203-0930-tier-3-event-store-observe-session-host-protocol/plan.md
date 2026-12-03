@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tier 3 closes: event-store faults are typed and throttled, secrets never reach a stored event or a tracked friction line, observe journals use the record door, the questions crate reaches infra only through ports, agent-protocol follows the CLI versions in use, and the tier-3 model rows say what the code is"
 description: "Step 4, tier 3, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of the T3-event components (event-store, observe, session-host, questions, agent-protocol, agent-context-engine, agent-start-context) that no other plan owns, re-checked on main 2026-12-03 at 4f874f7c08. Phases 1-8 share no file with running tier 2 (261203-0800); phases 9 and 10 are parked on it."
-status: ready
+status: running
 priority: P2
 blockedBy: []
-base: 4f874f7c088d1b20e38814a18ab090e4acb44aff
+base: c312ae4209585595aa189e386f1f702984c77641
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-3.md
@@ -103,6 +103,8 @@ footprint:
   - plans/backlog/p-mt5ckaxxjk-*.md
   - plans/backlog/p-nhbmjkc4nu-*.md
   - plans/backlog/p-lbjm77jek7-*.md
+lead: head:lead-forgent-261203-0930-tier-3-aa554
+host: fg-server2-jdp2bv
 ---
 
 # Tier 3 closes: typed faults, no stored secrets, one record door, ports for questions, current CLI versions
