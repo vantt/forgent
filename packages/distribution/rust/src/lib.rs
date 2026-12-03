@@ -210,9 +210,8 @@ pub fn resolve_git_commit() -> Option<String> {
 /// abbreviation (whose length depends on the repository). `None` outside a checkout, as for a release install
 /// (which prints nothing about it).
 pub fn git_commit_at(root: &Path) -> Option<String> {
-    let (driver, repo) = fgos_git::GitDriver::open_at(root).ok()??;
-    let head = driver.resolve_commit_ref(&repo, "HEAD").ok()??;
-    Some(head.as_str()[..12].to_string())
+    let head = fgos_git::GitDriver::head_commit_at(root).ok()??;
+    Some(head[..12].to_string())
 }
 
 /// Resolves the sorted list of command verb selectors from embedded command-routes.json: every route is a verb.

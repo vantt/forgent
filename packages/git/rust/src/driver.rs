@@ -356,7 +356,14 @@ impl GitDriver {
     /// fgOS state root; `None` outside a repository. Trust is discovered on
     /// disk from `path` itself, as for a cwd.
     pub fn open_at(path: &Path) -> Result<Option<(Self, RepoHandle)>> {
-        let driver = Self::new(&fgos_holder_lock::state_root::state_root().0)?;
+        // A read never creates the state root: outside a repository, or with the root gone, it answers `None`.
+        if Self::topology_at(path)?.is_none() {
+            return Ok(None);
+        }
+        let Some(driver) = Self::new_if_root_exists(&fgos_holder_lock::state_root::state_root().0)?
+        else {
+            return Ok(None);
+        };
         Ok(match driver.resolve_repo(path, path)? {
             ResolveRepo::Repository(repo) => Some((driver, repo)),
             ResolveRepo::NotARepository => None,
@@ -367,7 +374,7 @@ impl GitDriver {
     /// disk-only topology check as every resolve and no Git: a caller that only
     /// needs the root never pays the config and format probes an operation needs.
     pub fn trusted_root_at(path: &Path) -> Result<Option<PathBuf>> {
-        Self::new(&fgos_holder_lock::state_root::state_root().0)?.trusted_root(path)
+        Ok(Self::topology_at(path)?.map(|repo| repo.trusted_main_root))
     }
     /// The checkout facts of `path` from the disk-only topology check, with no Git child, no config or format
     /// probe and no driver: the top level it sits in and the trusted main checkout. `None` outside a repository.
@@ -378,6 +385,38 @@ impl GitDriver {
             ResolveRepo::NotARepository => None,
         })
     }
+    /// The full commit id HEAD names for the checkout holding `path`, read from disk alone: the topology check,
+    /// then `HEAD`, the loose ref it names and `packed-refs`. No Git child, no driver and no state root. `None`
+    /// outside a repository, on an unborn branch, or when anything on disk is not a plain id or ref.
+    pub fn head_commit_at(path: &Path) -> Result<Option<String>> {
+        let Some(repo) = Self::topology_at(path)? else {
+            return Ok(None);
+        };
+        let is_id = |s: &str| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let head = fs::read_to_string(repo.git_dir().join("HEAD")).map_err(io)?;
+        let head = head.trim();
+        let Some(target) = head.strip_prefix("ref: ") else {
+            return Ok(is_id(head).then(|| head.to_owned()));
+        };
+        let target = target.trim();
+        if !target.starts_with("refs/") || target.split('/').any(|c| c.is_empty() || c == "..") {
+            return Ok(None);
+        }
+        if let Ok(loose) = fs::read_to_string(repo.common_dir().join(target)) {
+            let loose = loose.trim();
+            return Ok(is_id(loose).then(|| loose.to_owned()));
+        }
+        let packed = match fs::read_to_string(repo.common_dir().join("packed-refs")) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io(e)),
+        };
+        Ok(packed
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(id, name)| *name == target && is_id(id))
+            .map(|(id, _)| id.to_owned()))
+    }
     pub(crate) fn trusted_root(&self, path: &Path) -> Result<Option<PathBuf>> {
         Ok(match self.resolve_topology(path, path)? {
             ResolveRepo::Repository(repo) => Some(repo.trusted_main_root),
@@ -385,11 +424,12 @@ impl GitDriver {
         })
     }
     pub fn resolve_repo(&self, path: &Path, trusted_main: &Path) -> Result<ResolveRepo> {
-        self.require_floor()?;
+        // Topology is disk-only: a non-repository path answers before any Git child (the floor probe) runs.
         let mut repo = match self.resolve_topology(path, trusted_main)? {
             ResolveRepo::Repository(repo) => repo,
             other => return Ok(other),
         };
+        self.require_floor()?;
         self.read_repository_facts(&mut repo)?;
         Ok(ResolveRepo::Repository(repo))
     }
@@ -3056,6 +3096,50 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+    #[test]
+    fn a_path_outside_any_repository_answers_before_the_floor_probe_would_spawn_git() {
+        let state = Temp::new();
+        let mut driver = GitDriver::new(&state.0).unwrap();
+        // A git that cannot run: any child spawned for the probe would fail the call.
+        driver.git = state.0.join("no-such-git");
+        let outside = Temp::new();
+        assert!(matches!(
+            driver.resolve_repo(&outside.0, &outside.0).unwrap(),
+            ResolveRepo::NotARepository
+        ));
+    }
+    #[test]
+    fn disk_reads_answer_the_root_and_the_head_commit_without_a_state_root() {
+        let repo = Temp::new();
+        git(&repo.0, &["init", "-q", "--initial-branch=trunk"]);
+        git(&repo.0, &["config", "user.name", "T"]);
+        git(&repo.0, &["config", "user.email", "t@example.invalid"]);
+        assert_eq!(GitDriver::head_commit_at(&repo.0).unwrap(), None, "unborn");
+        fs::write(repo.0.join("f"), "x\n").unwrap();
+        git(&repo.0, &["add", "."]);
+        git(&repo.0, &["commit", "-qm", "c"]);
+        let want = String::from_utf8(git(&repo.0, &["rev-parse", "HEAD"])).unwrap();
+        assert_eq!(
+            GitDriver::head_commit_at(&repo.0).unwrap().as_deref(),
+            Some(want.trim())
+        );
+        // The same commit once the loose ref is packed.
+        git(&repo.0, &["pack-refs", "--all"]);
+        assert_eq!(
+            GitDriver::head_commit_at(&repo.0).unwrap().as_deref(),
+            Some(want.trim())
+        );
+        git(&repo.0, &["checkout", "-q", "--detach"]);
+        assert_eq!(
+            GitDriver::head_commit_at(&repo.0).unwrap().as_deref(),
+            Some(want.trim())
+        );
+        let root = GitDriver::trusted_root_at(&repo.0).unwrap().unwrap();
+        assert_eq!(root, fs::canonicalize(&repo.0).unwrap());
+        let outside = Temp::new();
+        assert_eq!(GitDriver::head_commit_at(&outside.0).unwrap(), None);
+        assert!(GitDriver::trusted_root_at(&outside.0).unwrap().is_none());
     }
     /// Existing record validation does not prove that a temp-filesystem verdict is never stored.
     #[cfg(unix)]

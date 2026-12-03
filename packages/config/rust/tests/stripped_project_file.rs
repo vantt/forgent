@@ -106,6 +106,11 @@ fn a_write_never_creates_a_project_file_the_index_tracks_and_the_working_copy_la
     std::env::set_var(fgos_holder_lock::state_root::PINNED_ROOT_ENV, &state);
     let project = stripped_repo(&dir);
     assert!(project_file_tracked(&project).unwrap());
+    // A read never creates the state root: with it gone the answer is `false` and the root stays gone.
+    fs::remove_dir_all(&state).unwrap();
+    assert!(!project_file_tracked(&project).unwrap());
+    assert!(!state.exists(), "a read must not create the state root");
+    fgos_holder_lock::state_root::create_state_root(&state).unwrap();
 
     // `set` through the provider, which computes the fact itself.
     let before = listing(&project);

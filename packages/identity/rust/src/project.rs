@@ -227,8 +227,19 @@ pub fn project_info(driver_dir: &Path, dir: &Path) -> Result<ProjectInfo, Refusa
 }
 
 /// [`project_info`] and the root of the main checkout it was read from.
-pub fn project_at(driver_dir: &Path, dir: &Path) -> Result<(ProjectInfo, PathBuf), Refusal> {
-    let (_, repo) = open_repository(driver_dir, dir)?;
+pub fn project_at(_driver_dir: &Path, dir: &Path) -> Result<(ProjectInfo, PathBuf), Refusal> {
+    // A read needs only the disk topology: no driver, so it never creates the state root.
+    let repo = GitDriver::topology_at(dir)
+        .map_err(|e| Refusal {
+            candidates: Vec::new(),
+            reason: "git-read-failed",
+            detail: e.cause,
+        })?
+        .ok_or_else(|| Refusal {
+            candidates: Vec::new(),
+            reason: "not-a-repository",
+            detail: format!("{} is not inside a git repository", dir.display()),
+        })?;
     let (root, _) = main_root(&repo)?;
     read(&root).map(|project| (ProjectInfo::from(project), root)).map_err(|e| match e {
         Error::Missing(_) => Refusal {

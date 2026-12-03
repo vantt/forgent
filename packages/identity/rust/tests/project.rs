@@ -270,3 +270,11 @@ fn the_main_root_answers_the_shared_root_table() {
 fn project_info_root(state: &Path, cwd: &Path) -> Option<PathBuf> {
     project::project_at(state, cwd).ok().map(|(_, root)| root)
 }
+
+#[test]
+fn reading_the_project_never_creates_the_driver_state_root() {
+    let w = world();
+    let gone = w.state.join("gone");
+    let _ = project_info(&gone, &w.a);
+    assert!(!gone.exists(), "a read must not create the state root");
+}

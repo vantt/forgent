@@ -323,7 +323,10 @@ fn open(
     cwd: &Path,
     main: &Path,
 ) -> Result<Option<(GitDriver, RepoHandle)>, FactError> {
-    let driver = GitDriver::new(state_root)?;
+    // A read never creates the state root: with it gone there is no driver and no repository to report.
+    let Some(driver) = GitDriver::new_if_root_exists(state_root)? else {
+        return Ok(None);
+    };
     Ok(match driver.resolve_repo(cwd, main)? {
         ResolveRepo::Repository(repo) => Some((driver, repo)),
         ResolveRepo::NotARepository => None,
