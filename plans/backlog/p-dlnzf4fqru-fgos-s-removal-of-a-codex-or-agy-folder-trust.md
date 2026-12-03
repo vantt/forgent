@@ -18,3 +18,5 @@ The codex and agy seeds and removals take the same lock as `seedTrust`, with the
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in 041f32a729: one `with_store_lock` door for every codex and agy trust seed and removal, refused `store-busy` while held; proof `controller_trust_store.rs`.

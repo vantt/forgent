@@ -18,3 +18,5 @@ The cause is proven (timing bound, shared resource or leaked child) and fixed so
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in cf0818ae22. Cause proven: the route child's group kill raced the runner's `setsid`, and a 0.3 s delay reproduced it every time. The test now answers only once the runner is in its own session; 20 runs in a row green, no retry.

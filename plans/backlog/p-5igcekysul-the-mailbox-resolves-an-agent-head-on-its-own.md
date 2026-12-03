@@ -18,3 +18,5 @@ Each head-related fact the mailbox uses is named as Identity's (consumed through
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in a72c5f7fd2: Identity reads the Claude session file once (no-follow, non-blocking, with its version); one own-suffix rule; `nudge.rs` reads the socket through Identity.

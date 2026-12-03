@@ -20,3 +20,5 @@ The output limit measures what a seat really emits (its final text and tool outp
 # Notes
 
 Raised by the lead of plan 261125-1631 on the help queue (event 7bce1664a5c30bb4); the lead reran the phase on claude meanwhile.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in 789da31df9: the output limit skips pi streamed delta lines and counts real output. Cause confirmed from `unit-run-1796304251278-c9891d10`: deepseek via pi, stopped `output-limit` at 8.8 MB with 78k reasoning tokens. Proof `tests/lanes.rs` with the recorded pi stream fixture.

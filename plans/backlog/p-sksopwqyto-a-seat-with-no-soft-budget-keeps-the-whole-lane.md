@@ -18,3 +18,5 @@ The hard ceiling counts only the lane wait really spent (an envelope field the g
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in 789da31df9: the gate lowers the sealed hard ceiling by the lane wait the supervisor gave back (`lane-wait-unused.json`); proof `tests/lanes.rs` `the_gate_loads_a_hard_ceiling_lowered_by_exactly_the_wait_the_supervisor_gave_back`.

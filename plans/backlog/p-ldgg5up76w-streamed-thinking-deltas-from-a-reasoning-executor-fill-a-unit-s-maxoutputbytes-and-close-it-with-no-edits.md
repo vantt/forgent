@@ -19,3 +19,5 @@ A code:implement unit bound to a reasoning executor that streams thinking deltas
 # Notes
 
 Reported by the 261202-1059 lead in supervisor help event 77b64b47f503fb8f (2026-12-03). Lead worked around it with a soft --provider claude preference. Also check why both gemini executors are quarantined at once.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in 789da31df9 with p-3jtwwzchjl (same cause); proof `streamed_delta_lines_do_not_stop_a_run_but_real_output_past_the_limit_does`.

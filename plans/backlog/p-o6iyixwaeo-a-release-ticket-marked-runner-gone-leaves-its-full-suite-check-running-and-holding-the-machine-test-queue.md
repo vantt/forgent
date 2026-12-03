@@ -19,3 +19,5 @@ When a release ticket's runner is gone, its check children are stopped (or the t
 # Notes
 
 Seen by supervisor-forgent wake 2026-12-03 13:51. Old ticket runner and suite shared session id 2924189; the new runner is its own session under the systemd user manager.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in cf0818ae22: settling a dead release ticket stops its check children through the process door (same boot and namespace only) and removes its release-check worktree; proof `request_result_on_a_dead_release_runner_stops_its_check_children_and_removes_its_checkout`.

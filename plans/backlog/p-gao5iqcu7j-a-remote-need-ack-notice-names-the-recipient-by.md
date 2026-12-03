@@ -18,3 +18,5 @@ After `send --need-ack` to a head on another machine (need-ack P5), the ack noti
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in 78f8aa646e: `AckWatch` and `Notice` carry an optional `to_label`; proofs `core/tests/remote.rs`, `snapshot.rs`.

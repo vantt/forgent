@@ -18,3 +18,5 @@ Both walks list run directories through the engine layout's one door, the hand-w
 # Notes
 
 Raised by the lead of plan 261122-2108 in supervisor event e80d75b71a5dc06d (2026-11-25). Not blocking that plan.
+
+Full release gate green at a85112d263 (release check c-93082-1796319197385). Landed in 131cbcc6d5: `assignment_layout` moved to fgos-run-supervisor; `adopt_scan` and run-result use it; hand walks deleted; door row names no debt.
