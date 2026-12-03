@@ -333,7 +333,7 @@ fn summary_source_never_rebuilds_results_and_does_not_double_count_runs() {
     let runs = RunResultSource::new()
         .records(&root.0, &Window::default())
         .unwrap();
-    assert_eq!(fgos_observe::scorecard::compute_runs(&runs).total, 1);
+    assert_eq!(runs.len(), 1);
     assert_eq!(root.metrics(&[])["totals"]["unitRuns"], 1);
 }
 

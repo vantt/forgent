@@ -50,7 +50,7 @@ pub struct RunStatusBuckets {
     pub unclassified: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct RunsSection {
     pub total: u64,
     pub unclassified_rate: f64,
@@ -179,62 +179,6 @@ pub fn compute_case(cw: &CaseWindow) -> (CaseSection, Vec<String>) {
         },
         warnings,
     )
-}
-
-/// Compute runs section (#4) from the run owner's `fgos.run.settled` records.
-pub fn compute_runs(runs: &[Record]) -> RunsSection {
-    let mut overall = RunStatusBuckets::default();
-    let mut by_executor: BTreeMap<String, RunStatusBuckets> = BTreeMap::new();
-    let mut by_adapter: BTreeMap<String, RunStatusBuckets> = BTreeMap::new();
-    let mut by_role: BTreeMap<String, RunStatusBuckets> = BTreeMap::new();
-
-    for run in runs.iter().filter(|run| run.kind == RUN_SETTLED_KIND) {
-        let executor = run_attr(run, "fgos.executor.id")
-            .unwrap_or("unknown")
-            .to_string();
-        let adapter = run_attr(run, "fgos.run.adapter").map(str::to_string);
-        let role = run_attr(run, "fgos.run.role").map(str::to_string);
-        let category = run_attr(run, "fgos.run.category");
-        let verdict = run_attr(run, "fgos.run.verdict").unwrap_or("");
-
-        let classify = |b: &mut RunStatusBuckets| {
-            b.total += 1;
-            match category {
-                Some("ok") => b.ok += 1,
-                Some("infra" | "corrupt") => b.exec_failed += 1,
-                Some("policy") => b.policy_refused += 1,
-                Some("blocked") => b.blocked += 1,
-                Some("provider") => b.provider_limited += 1,
-                Some("verdict") if verdict == "inconclusive" => b.inconclusive += 1,
-                Some("verdict") => b.verdict_fail += 1,
-                _ => b.unclassified += 1,
-            }
-        };
-
-        classify(&mut overall);
-        classify(by_executor.entry(executor).or_default());
-        if let Some(ad) = adapter {
-            classify(by_adapter.entry(ad).or_default());
-        }
-        if let Some(ro) = role {
-            classify(by_role.entry(ro).or_default());
-        }
-    }
-
-    let unclassified_rate = if overall.total > 0 {
-        (overall.unclassified as f64) / (overall.total as f64)
-    } else {
-        0.0
-    };
-
-    RunsSection {
-        total: overall.total,
-        unclassified_rate,
-        overall,
-        by_executor,
-        by_adapter,
-        by_role,
-    }
 }
 
 fn percentile(mut vals: Vec<f64>, p: f64) -> f64 {
@@ -633,86 +577,6 @@ mod tests {
             detail: None,
             redaction: None,
         }
-    }
-
-    #[test]
-    fn test_compute_runs() {
-        let run = |id: &str, attrs: &[(&str, &str)]| run_record(id, attrs, &[]);
-        let obs = vec![
-            run(
-                "r1",
-                &[
-                    ("fgos.executor.id", "claude"),
-                    ("fgos.run.adapter", "herdr-spawn"),
-                    ("fgos.run.role", "implementer"),
-                    ("fgos.run.category", "ok"),
-                ],
-            ),
-            run(
-                "r2",
-                &[
-                    ("fgos.executor.id", "claude"),
-                    ("fgos.run.adapter", "herdr-spawn"),
-                    ("fgos.run.category", "infra"),
-                ],
-            ),
-            run(
-                "r3",
-                &[
-                    ("fgos.executor.id", "agy"),
-                    ("fgos.run.category", "verdict"),
-                    ("fgos.run.verdict", "findings"),
-                ],
-            ),
-            run(
-                "r4",
-                &[("fgos.executor.id", "agy"), ("fgos.run.category", "policy")],
-            ),
-            run(
-                "r5",
-                &[
-                    ("fgos.executor.id", "claude"),
-                    ("fgos.run.category", "verdict"),
-                    ("fgos.run.verdict", "inconclusive"),
-                ],
-            ),
-            run(
-                "r6",
-                &[
-                    ("fgos.executor.id", "claude"),
-                    ("fgos.run.category", "blocked"),
-                ],
-            ),
-            run(
-                "r8",
-                &[
-                    ("fgos.executor.id", "claude"),
-                    ("fgos.run.category", "provider"),
-                ],
-            ),
-            // The producer always writes a category; a record without one is unclassified.
-            run(
-                "r7",
-                &[("fgos.executor.id", "claude"), ("fgos.run.verdict", "pass")],
-            ),
-        ];
-
-        let runs = compute_runs(&obs);
-        assert_eq!(runs.total, 8);
-        assert_eq!(runs.overall.ok, 1);
-        assert_eq!(runs.overall.exec_failed, 1);
-        assert_eq!(runs.overall.verdict_fail, 1);
-        assert_eq!(runs.overall.policy_refused, 1);
-        assert_eq!(runs.overall.inconclusive, 1);
-        assert_eq!(runs.overall.blocked, 1);
-        assert_eq!(runs.overall.provider_limited, 1);
-        assert_eq!(runs.overall.unclassified, 1);
-        assert!((runs.unclassified_rate - (1.0 / 8.0)).abs() < 1e-6);
-
-        assert_eq!(runs.by_executor.get("claude").unwrap().total, 6);
-        assert_eq!(runs.by_executor.get("agy").unwrap().total, 2);
-        assert_eq!(runs.by_adapter.get("herdr-spawn").unwrap().total, 2);
-        assert_eq!(runs.by_role.get("implementer").unwrap().total, 1);
     }
 
     #[test]

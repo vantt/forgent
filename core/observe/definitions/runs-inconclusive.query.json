@@ -1,0 +1,1 @@
+{"name":"runs-inconclusive","requires":["fgos.run.settled"],"query":{"kind":["fgos.run.settled"],"where":[{"field":"fgos.run.category","op":"eq","value":"verdict"},{"field":"fgos.run.verdict","op":"eq","value":"inconclusive"}],"agg":["count"]}}

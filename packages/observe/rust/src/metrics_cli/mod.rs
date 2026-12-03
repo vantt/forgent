@@ -99,9 +99,14 @@ pub fn dispatch(
             }))
         }
         "case" => case::dispatch_case(req),
-        "harness" => harness::dispatch_harness(req, sources, &record_environment.record_sources()),
+        "harness" => harness::dispatch_harness(
+            req,
+            sources,
+            &record_environment.record_sources(),
+            record_environment,
+        ),
         "faults" => faults::dispatch_faults(req),
-        "runs" => runs::dispatch_runs(req, &record_environment.record_sources()),
+        "runs" => runs::dispatch_runs(req, record_environment),
         "coverage" => coverage::dispatch_coverage(req, coverage_scanner),
         "discussions" => discussions::dispatch_discussions(req, unit_summary_scanner),
         "eval" => eval::dispatch_eval(req),
@@ -198,7 +203,6 @@ mod tests {
 
     #[test]
     fn every_verb_reads_flags_one_way_json_is_a_no_op_and_bad_input_is_named() {
-        assert!(run("runs", &["--json", "--by", "role"]).is_ok());
         assert!(run("case", &["list", "--json", "--open"]).is_ok());
         assert!(run("eval", &["list", "--harness", "plain", "--json"]).is_ok());
         assert_eq!(

@@ -1,0 +1,1 @@
+{"name":"runs-by-category","requires":["fgos.run.settled"],"query":{"kind":["fgos.run.settled"],"by":["fgos.run.category"],"agg":["count"]}}
