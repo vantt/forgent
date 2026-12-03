@@ -646,7 +646,8 @@ impl SeatPorts for HostExecution {
                 .collect();
         let now_iso = || fgos_identity::text::iso_utc_now();
         let discard = |_: &fgos_execution_engine::confinement::driver::Prepared| {};
-        let home = fgos_config::machine::home_dir(|key| std::env::var(key).ok()).unwrap_or_default();
+        let home =
+            fgos_config::machine::home_dir(|key| std::env::var(key).ok()).unwrap_or_default();
         let approvals = |trust: &Value, cwd: &str, repo_root: &str| {
             let store = trust.get("path").and_then(Value::as_str).map(Path::new);
             let claude_dir = std::env::var("CLAUDE_CONFIG_DIR").ok();
