@@ -247,8 +247,8 @@
     }
   },
   "busyTickets": {
-    "verbs": ["session write"],
-    "when": "only an explicit pre-effect lock-busy refusal; session write maps CatchUpRefusal::Busy to this code before installing content. A publish refusal after installation is never retried. questions answer is not retried: its route emits no lock-busy",
+    "verbs": ["session write", "questions answer"],
+    "when": "only an explicit pre-effect refusal; session write maps CatchUpRefusal::Busy to this code before installing content, and questions answer is retried when its route refuses event-store-lock-timeout (the event store lock was not obtained, nothing appended). A publish refusal after installation is never retried",
     "reply": {"ticket": "request id", "state": "running", "code": "lock-busy"},
     "ceiling": "fgos_holder_lock::BUSY_CEILING_MS (900000 ms), one retry budget; backoff doubles from 500 ms to 4000 ms",
     "ticket": "the existing .fgos/runtime/head-tickets/<role>/<id>.json layout, runner the supervisor's process identity, code lock-busy and message the latest holder detail while running; request result reads done with result or failed with code and message",

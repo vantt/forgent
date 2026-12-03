@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "758693b6ef4d83e22285243946a3c82de9754139fb8fcb827e880bb4e66a2857",
+  "payloadDigest": "8ca6808bb9a563ddd6cdcb2d3ff11a71375f15409ca0668daafba363093ec097",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -96,7 +96,7 @@
     "apps/fgos/src/wiring/observe_sources/plan_text.rs": "a71317e73180193a53d3e7f9b4b19ad18aef8c989a6e8981ba41108e1b1438c3",
     "apps/fgos/src/wiring/observe_sources/tests/mod.rs": "f4c938298f52c24132acbec8186c89a1115c922c234e0b07bb463f5aea231c22",
     "apps/fgos/src/wiring/portfolio.rs": "b91920eb62586aa8b67838ca8955f9a9fc7ddced185d5d1e27d5be81cee70533",
-    "apps/fgos/src/wiring/questions.rs": "340daccf04a1a8cc64de8ead753c4de16a22018dbb9acfe32c71a53a076289d2",
+    "apps/fgos/src/wiring/questions.rs": "725419fb54a2cca5667056d7be64685c3289fc2d636cc6adf05228e05c3b47de",
     "apps/fgos/src/wiring/questions_hook.rs": "4057833310d67c25cb508a2ee1dd46b334e23838df408b53058b22b29e98f304",
     "apps/fgos/src/wiring/questions_hook_unsupported.rs": "a95f0cf73750cc8878fb8ee62c0506e4f19473d8d8721e36eb274315370bf195",
     "apps/fgos/src/wiring/resource_check.rs": "fa59f009c992cace636dc30587a44b1083cbe81fcc403292fc9c13d8c33ab642",
@@ -143,7 +143,7 @@
     "apps/fgos/tests/mailbox_sync_child.rs": "047e70662085d6f91fa786c9000eb494711f610d37cd63a24f29dc884116763d",
     "apps/fgos/tests/migrate_portfolio.rs": "c79e26fa02b7130fd942874eeac8602dd31384691810e612e34bef08697a845d",
     "apps/fgos/tests/portfolio_check.rs": "106a3447f90c4957cebfabdb92faf9961c7e996c4b7056b6b3ec3aab1e9d773e",
-    "apps/fgos/tests/questions_head.rs": "2f3c441ff000fbecce1f7a89098f5e18202120d824f3b872fbc96a6694237aa8",
+    "apps/fgos/tests/questions_head.rs": "deb3988d2237842a54b6d102cb63ba67c3dc13bd42a9c9b195a1d51b7f0a057c",
     "apps/fgos/tests/questions_hook.rs": "0a7df1df2b161b36fb53e74d73c64cbd6b06df240cf2be73be8d8aac5459b61f",
     "apps/fgos/tests/questions_verb.rs": "fae5ca39cd8135f681a7793fcb57ba98470955e45428ec72989e70c720346ef1",
     "apps/fgos/tests/session_write_publish.rs": "33349ea17f5145f42d7b73138d7e6be69bc03f546c138dda4be2531cdd72afd6",
@@ -1155,7 +1155,7 @@
     "packages/run-supervisor/rust/src/go_channel.rs": "fdd459ac110097c4e8774499be3ffb859e5a486e2a6bb422dc65b0a6146595d4",
     "packages/run-supervisor/rust/src/go_pipe.rs": "0994684b54f1765799e4198c6e39ea2c8d83660ae1336cdac447ea1acd3681b0",
     "packages/run-supervisor/rust/src/head_client.rs": "ee0ceac9b2af86e221fc8a692bfa9e5a48a20f54e4142dd2ef74b5d53c3da74b",
-    "packages/run-supervisor/rust/src/head_request.rs": "26ba4335eaa338473ec95954999408b27f79882486cf66b15624a2abf07ae3ab",
+    "packages/run-supervisor/rust/src/head_request.rs": "9319221063bd013862eb19a6569c680590627dbff7471f2ce7d60f0acd768d8a",
     "packages/run-supervisor/rust/src/lanes.rs": "7d27ad3fb4b07c66d094bcb32503192479af23e24d05f1fdfd07108b67f2d5e2",
     "packages/run-supervisor/rust/src/lib.rs": "44257e02d2e99620aecb25b1b45824106f481b267b9a328e82d08adab62de269",
     "packages/run-supervisor/rust/src/publish.rs": "008072f32aa305e4f2feabe554455d9f7c680a4cd4aa912514e55ac922257a62",
@@ -1573,12 +1573,12 @@
     "src/runner/write-queue.mjs": "a816a82d6c4499cca921f2b105eaaafe646f1413ff202ce3f132c4b84ed7a2b3",
     "src/seat-binding/client.mjs": "421d4ae4b1605096d7646e29461be4eafbf6a990ef92fdcfe5e0756614496fd1",
     "src/session-host/client.mjs": "e49192345fa315a153ace4c3de0422351b0989bf20b663ae0a77b398767cd0eb",
-    "src/session-host/head-grants.mjs": "a556d5ba85d3e926695d641c15ed2c033d1a563af5bfa5e895b0d4f588771c4a",
+    "src/session-host/head-grants.mjs": "c9dcf727511449b14967c9ffda50ac799caeda7b41b72e20bf16f3566eab530b",
     "src/session-host/head-list.mjs": "7d40c690fb68a1f31cf5d4b557bf9a996af1588da87a2ba8830884ee3961cf41",
     "src/session-host/head-plan.mjs": "802398276558ee1727a865077108dc3ca90e91c3ae3bf1952ccc7683a738f974",
     "src/session-host/head-request-client.mjs": "1b524e0e3f0a846c8f30de7689dc7dc42cf2b05b32c0b61150cd118c67ba4e44",
-    "src/session-host/head-request.mjs": "c3a58b9e229072fe98a5daf12a47af88356a3e5c85695948ea4f723fc4e348fd",
-    "src/session-host/head-start.mjs": "7e0aa72551dda169973ada354e7c9ed1c0c0a995db0847010c55fbd276716beb",
+    "src/session-host/head-request.mjs": "11b8f1c38fd5d4e6348e10e6e5f6c3018574563f870a579657ce502e0132707f",
+    "src/session-host/head-start.mjs": "98b2575c5011f5e1209de17348cacd2c6ec49e4ad29e4fa235327570df0bb597",
     "src/session-host/head-stop.mjs": "9b8bb41613842d08268e2dc8b49a2db9d61686219dacbfb99d4a70c153e5d41c",
     "src/session-rotation/handoff-store.mjs": "a10197b2725021867f9de551e60f06a3a956d61a0b8311ff46a23b4587e25f8d",
     "src/session-rotation/rotate.mjs": "caa61a94e3c10b53c79530cc5fbf82c44e38451a42bda559f4b8a18b91cddcd7",
@@ -2321,14 +2321,14 @@
     },
     {
       "path": "apps/fgos/src/wiring/questions.rs",
-      "line": 1075,
+      "line": 1079,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/questions.rs",
-      "line": 1114,
+      "line": 1118,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -2697,7 +2697,7 @@
     },
     {
       "path": "apps/fgos/tests/questions_head.rs",
-      "line": 824,
+      "line": 855,
       "spawn": "Command::new",
       "binary": "? command",
       "class": "rust-test"
@@ -4071,14 +4071,14 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 2923,
-      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2182",
+      "line": 2936,
+      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2195",
       "binary": "(uncalled run)",
       "class": "uncalled-wrapper"
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 3668,
+      "line": 3684,
       "spawn": "Command::new",
       "binary": "? match cfg.request_host_bin.as_ref().map(|read| read()) { Some(Ok(host)) => host,",
       "siteId": "run_verb:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",

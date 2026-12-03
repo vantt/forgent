@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { replaceDurably } from '../native/door.mjs';
+import { nativeDoor, replaceDurably } from '../native/door.mjs';
 import { createSessionHost, readLastAssistantMessage } from './client.mjs';
 import { judge, selfRecord } from '../native/process-identity.mjs';
 import { requestCancel } from '../run-supervisor/cancel-registry.mjs';
@@ -337,9 +337,9 @@ export function nextHeadGeneration(projectRoot, persona, name) {
 }
 
 /** The persona names with the ones that hold a head grant first: the refusal message is cut, and these are the ones the caller wanted. */
-export function personasHeadsFirst(names) {
+export function personasHeadsFirst(names, table = nativeDoor().sessionHost) {
   const sorted = [...new Set(names)].sort();
-  const heads = headPersonas();
+  const heads = headPersonas(table);
   return [...sorted.filter((name) => heads.includes(name)), ...sorted.filter((name) => !heads.includes(name))];
 }
 
@@ -491,7 +491,7 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
   try {
     // The task is resolved here, before anything is launched or recorded (a start and a rotation take the same path). A lead writes only its plan directory, because the grant table reads no files.
     task = await (ports.taskOfHead ?? ((root, p, n) => taskOfHead(root, p, n, { planOfHead: ports.planOfHead })))(projectRoot, persona, name);
-    grant = grantOf(role, persona, { planDir: persona === 'lead' ? task.dir : null });
+    grant = grantOf(ports.table ?? nativeDoor().sessionHost, role, persona, { planDir: persona === 'lead' ? task.dir : null });
   } catch (err) { throw new HeadStartError(persona === 'lead' ? 'grant-invalid' : (err.code ?? 'task-not-found'), err.message); }
   // A planner of a discussion claims it on origin before anything is placed: a refusal places nothing.
   if (persona === 'planner' && task?.kind === 'discussion') {

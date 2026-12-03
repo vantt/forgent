@@ -75,6 +75,13 @@ pub const BIND_VERB: &str = "session bind session";
 /// path must be named by `envelope.session.writes` (exactly, or as a plain file directly beneath the directory of a
 /// `<dir>/*` entry, which may create it) and be a regular file reached without a symlink, and the new content is installed atomically through the durable-file door ([`install_granted`]), then published through [`WritePublisher`].
 pub const WRITE_VERB: &str = "session write";
+
+/// The owner-answer verb. Its route reports a held event-store lock as `event-store-lock-timeout` before anything is
+/// appended, so a head's answer waits on a ticket the way [`WRITE_VERB`] does.
+const ANSWER_VERB: &str = "questions answer";
+
+/// The code the questions route passes through when the event store's lock was not obtained in time.
+const STORE_LOCK_TIMEOUT: &str = "event-store-lock-timeout";
 /// The verb of a head committing paths of its own linked worktree: `{paths, message}`, every path inside
 /// `envelope.session.writes`; answered by the supervisor, one commit on the checked-out branch, nothing fetched or pushed.
 pub const SAVE_VERB: &str = "session save";
@@ -1583,7 +1590,9 @@ fn decide(
         let outcome = write_and_publish(cfg, &request.args, &mut expected_base);
         // The retry thread never contends with its own caller's slot.
         drop(_busy);
-        return wait_busy(cfg, busy, request, outcome, expected_base);
+        return wait_busy(cfg, busy, request, outcome, move |cfg, request| {
+            write_and_publish(cfg, &request.args, &mut expected_base)
+        });
     }
     if request.verb == SAVE_VERB {
         return save_paths(cfg, &request.args);
@@ -1598,6 +1607,10 @@ fn decide(
         return release_check(cfg, request);
     }
     let outcome = route_request(cfg, request);
+    if request.verb == ANSWER_VERB && busy_detail(&outcome).is_some() {
+        drop(_busy);
+        return wait_busy(cfg, busy, request, outcome, route_request);
+    }
     if let (Some(take), Outcome::Done(_)) = (moves, &outcome) {
         if let Err(why) = (cfg.take_role)(take) {
             (cfg.log)(&format!(
@@ -3256,19 +3269,22 @@ fn busy_detail(outcome: &Outcome) -> Option<&str> {
             code: "lock-busy",
             detail,
         } => detail.as_deref(),
+        Outcome::RouteRefused { code, message } if code == STORE_LOCK_TIMEOUT => {
+            Some(message.as_deref().unwrap_or(STORE_LOCK_TIMEOUT))
+        }
         _ => None,
     }
 }
 
-/// Reuse the release ticket layout. Only the pre-write catch-up of `session write` is retried here: the
-/// `questions answer` route has no pre-append `lock-busy` refusal (its refusal code is the last `[code]` of the
-/// question use case's message, `internal` for a store failure), and land and widen own a route ticket runner.
+/// Reuse the release ticket layout. Two refusals are retried here, both raised before any effect: the pre-write
+/// catch-up of `session write` and the held event-store lock of `questions answer`. Land and widen own a route
+/// ticket runner. `retry` runs the verb again once the slot is taken.
 fn wait_busy(
     cfg: &Arc<Config>,
     busy: &Arc<AtomicBool>,
     request: &Request,
     outcome: Outcome,
-    mut expected_base: Option<Option<String>>,
+    mut retry: impl FnMut(&Config, &Request) -> Outcome + Send + 'static,
 ) -> Outcome {
     let Some(detail) = busy_detail(&outcome) else {
         return outcome;
@@ -3337,7 +3353,7 @@ fn wait_busy(
                     }
                     let _slot = Busy(&busy);
                     outcome = match (cfg.holds_role)() {
-                        Ok(true) => write_and_publish(&cfg, &request.args, &mut expected_base),
+                        Ok(true) => retry(&cfg, &request),
                         _ => refused("role-not-held"),
                     };
                     if let Some(detail) = busy_detail(&outcome) {
