@@ -63,6 +63,7 @@ fn answer(
     let root = match resolve_invocation_root(&RootRequest {
         cwd: &request.cwd,
         dir: request.dir.as_deref(),
+        // A report only reads: where no project is found the lock status is of the Git top level, nothing is created.
         policy: RootPolicy::CallerTree,
         home: request.home.as_deref(),
     }) {

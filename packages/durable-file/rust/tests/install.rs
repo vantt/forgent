@@ -323,3 +323,32 @@ fn sweep_removes_only_this_crates_temporaries_and_tolerates_a_missing_directory(
         0
     );
 }
+
+#[test]
+fn a_sweep_never_fails_when_a_writer_renames_its_temporary_into_place_under_it() {
+    // A writer holding a different lock than the sweeper's renames its own temporary away between the
+    // sweep's listing and removal; that vanished name is skipped, so every sweep succeeds. The quiet-directory
+    // test above cannot observe the race. Many short-lived temporaries make the window hit on nearly every pass.
+    let dir = Dir::new();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let mut sweeps = 0u32;
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for n in 0..3000 {
+                let temp = dir.0.join(format!(".durable-file-9-{n}.tmp"));
+                fs::write(&temp, b"x").unwrap();
+                // The sweep may delete the temporary first (the writer-side race, not under test); retry then.
+                if fs::rename(&temp, dir.0.join(format!("record-{n}"))).is_err() {
+                    fs::write(dir.0.join(format!("record-{n}")), b"x").unwrap();
+                }
+            }
+            done.store(true, Ordering::SeqCst);
+        });
+        while !done.load(Ordering::SeqCst) {
+            fgos_durable_file::sweep_stale_temps(&dir.0).unwrap();
+            sweeps += 1;
+        }
+    });
+    assert!(sweeps > 0);
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 3000);
+}

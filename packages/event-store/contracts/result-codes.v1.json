@@ -30,6 +30,7 @@
     "lock-order-violation",
     "event-store-machine-id",
     "event-store-io",
+    "event-store-config-raced",
     "event-store-lock-dir-invalid",
     "event-store-lock-timeout",
     "event-store-remote-changed",

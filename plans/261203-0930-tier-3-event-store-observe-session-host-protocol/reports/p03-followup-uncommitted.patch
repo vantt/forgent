@@ -1,0 +1,151 @@
+diff --git a/apps/fgos/src/wiring/observe_declarations.rs b/apps/fgos/src/wiring/observe_declarations.rs
+index e3cc9295b4..104bed0faf 100644
+--- a/apps/fgos/src/wiring/observe_declarations.rs
++++ b/apps/fgos/src/wiring/observe_declarations.rs
+@@ -33,6 +33,8 @@ pub fn embedded_declarations() -> Vec<EmbeddedDeclaration> {
+     vec![
+         fgos_observe::record::store::HEALTH_DECLARATION,
+         fgos_observe::friction::FRICTION_DECLARATION,
++        fgos_observe::case_journal::CASE_DECLARATION,
++        fgos_observe::metrics_cli::snapshot::SNAPSHOT_DECLARATION,
+         fgos_observe::sources::transcript_records::TRANSCRIPT_DECLARATION,
+         fgos_run_result::RUN_DECLARATION,
+         super::observe_sources::SOURCES_DECLARATION,
+@@ -73,5 +75,14 @@ mod tests {
+         assert!(registry.kind("fgos.supervisor.wake").is_some());
+         assert!(registry.kind("fgos.discussion.status").is_some());
+         assert!(registry.kind("fgos.doc.locate").is_some());
++        assert!(registry
++            .kind(fgos_observe::case_journal::OPENED_KIND)
++            .is_some());
++        assert!(registry
++            .kind(fgos_observe::case_journal::CLOSED_KIND)
++            .is_some());
++        assert!(registry
++            .kind(fgos_observe::metrics_cli::snapshot::SNAPSHOT_KIND)
++            .is_some());
+     }
+ }
+diff --git a/packages/observe/rust/src/metrics_cli/entropy.rs b/packages/observe/rust/src/metrics_cli/entropy.rs
+index a81697e828..9f46554e31 100644
+--- a/packages/observe/rust/src/metrics_cli/entropy.rs
++++ b/packages/observe/rust/src/metrics_cli/entropy.rs
+@@ -2,13 +2,12 @@
+ //!
+ //! Subcommand: `fgos metrics entropy [--dir <root>]`
+ //!
+-//! Computes entropy score, explainable parts, and delta compared to the most recent snapshot in
+-//! `.fgos/observe/snapshots/*.jsonl`.
++//! Computes entropy score, explainable parts, and delta compared to the most recent snapshot record
++//! (`fgos.snapshot.recorded`), read through the record door.
+ 
+ use crate::contract::{ObserveRequest, WorkObservationSource};
+ use crate::metrics_cli::parse_flags;
+-use crate::shard;
+-use fgos_host_runtime::civil_time::parse_rfc3339_millis;
++use crate::metrics_cli::snapshot::read_last_snapshot;
+ use serde::{Deserialize, Serialize};
+ use serde_json::{json, Value};
+ use std::path::Path;
+@@ -92,27 +91,6 @@ pub fn calculate_entropy_score_and_parts(
+     })
+ }
+ 
+-/// The most recent snapshot by instant; an unreadable store is an error, a bad
+-/// line is named and skipped.
+-pub fn read_last_snapshot(root: &Path) -> Result<Option<Value>, String> {
+-    let store = shard::read_store(root, "snapshots", shard::UnsafeShard::Fail)
+-        .map_err(|e| e.to_string())?;
+-    shard::warn_skipped("snapshots", &store.invalid);
+-    Ok(store
+-        .records
+-        .into_iter()
+-        .filter_map(|record| {
+-            let millis = record
+-                .value
+-                .get("ts")
+-                .and_then(Value::as_str)
+-                .and_then(parse_rfc3339_millis)?;
+-            Some((millis, record.value))
+-        })
+-        .max_by_key(|(millis, _)| *millis)
+-        .map(|(_, value)| value))
+-}
+-
+ pub fn dispatch_entropy(
+     req: &ObserveRequest,
+     work_source: &dyn WorkObservationSource,
+diff --git a/packages/observe/rust/tests/entropy_trend_test.rs b/packages/observe/rust/tests/entropy_trend_test.rs
+new file mode 100644
+index 0000000000..c59139c829
+--- /dev/null
++++ b/packages/observe/rust/tests/entropy_trend_test.rs
+@@ -0,0 +1,68 @@
++//! `metrics entropy` reads its trend baseline from the last snapshot record, not from the old snapshot shards.
++
++use std::path::Path;
++use std::sync::atomic::{AtomicU64, Ordering};
++
++use fgos_observe::contract::{
++    ObserveRequest, SourceError, WorkEntropySignalsRecord, WorkObservationSource,
++    WorkOutcomesRecord,
++};
++use fgos_observe::metrics_cli::entropy::dispatch_entropy;
++use fgos_observe::metrics_cli::snapshot::dispatch_snapshot;
++
++struct Work(AtomicU64);
++
++impl WorkObservationSource for Work {
++    fn read_outcomes_report(
++        &self,
++        _root: &Path,
++        _filter_id: Option<&str>,
++    ) -> Result<WorkOutcomesRecord, SourceError> {
++        Ok(WorkOutcomesRecord {
++            outcomes: Vec::new(),
++            settlement: None,
++            learning: None,
++            missing_outcome_nag: None,
++        })
++    }
++
++    fn read_entropy_signals(&self, _root: &Path) -> Result<WorkEntropySignalsRecord, SourceError> {
++        Ok(WorkEntropySignalsRecord {
++            missing_actual: self.0.load(Ordering::SeqCst),
++            ..Default::default()
++        })
++    }
++}
++
++fn request(root: &Path, sub: &str) -> ObserveRequest {
++    ObserveRequest {
++        operation: "metrics".into(),
++        sub: sub.into(),
++        args: Vec::new(),
++        root: root.to_path_buf(),
++        stdin: None,
++    }
++}
++
++#[test]
++fn entropy_trend_is_the_delta_from_the_last_snapshot_record() {
++    let root = std::env::temp_dir().join(format!("fgos-entropy-trend-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&root);
++    std::fs::create_dir_all(root.join(".fgos/observe")).unwrap();
++    let work = Work(AtomicU64::new(1));
++
++    let before = dispatch_entropy(&request(&root, "entropy"), &work).unwrap();
++    assert_eq!(before["trend"]["baseline"], true, "{before}");
++
++    dispatch_snapshot(&request(&root, "snapshot"), &work).unwrap();
++    assert!(
++        !root.join(".fgos/observe/snapshots").exists(),
++        "the snapshot must not write the old shard store"
++    );
++    work.0.store(3, Ordering::SeqCst);
++
++    let after = dispatch_entropy(&request(&root, "entropy"), &work).unwrap();
++    assert_eq!(after["trend"]["baseline"], false, "{after}");
++    assert_eq!(after["trend"]["delta"], 10, "{after}");
++    let _ = std::fs::remove_dir_all(&root);
++}

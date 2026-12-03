@@ -438,7 +438,8 @@ pub fn is_own_temporary(name: &str) -> bool {
 /// Remove temporaries a killed or failed write left in `dir` (this crate keeps a
 /// failed temporary for diagnosis), then sync the directory when any was removed.
 /// Recovery only: the caller must exclude every live writer of `dir`. A missing
-/// `dir` has nothing to sweep. Returns how many temporaries were removed.
+/// `dir` has nothing to sweep, and a temporary a writer renames into place between the
+/// listing and the removal is skipped, not an error. Returns how many temporaries this call removed.
 pub fn sweep_stale_temps(dir: &Path) -> io::Result<usize> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -449,8 +450,14 @@ pub fn sweep_stale_temps(dir: &Path) -> io::Result<usize> {
     for entry in entries {
         let entry = entry?;
         if entry.file_name().to_str().is_some_and(is_own_temporary) {
-            fs::remove_file(entry.path())?;
-            removed += 1;
+            match fs::remove_file(entry.path()) {
+                Ok(()) => removed += 1,
+                // A writer that holds only its own lock (the seal lock, not the append lock the sweeping
+                // callers hold) renamed this temporary into place between our directory listing and this
+                // removal: the temporary is gone, which is what the sweep wanted.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     if removed > 0 {

@@ -2,7 +2,7 @@
 use crate::{
     append::Positions,
     envelope::{sha256, Envelope, Scope, Seal},
-    errors::{invalid, Error, ErrorCode},
+    errors::{invalid, is_config_race, Error, ErrorCode},
     layout::StreamId,
     open_read::decode,
 };
@@ -20,7 +20,12 @@ pub(crate) fn git_error(e: fgos_git::OperationError) -> Error {
     if !stderr.trim().is_empty() {
         detail.push_str(&format!(": {}", stderr.trim()));
     }
-    Error::new(ErrorCode::EventStoreIo, detail)
+    let code = if is_config_race(&e.cause) {
+        ErrorCode::EventStoreConfigRaced
+    } else {
+        ErrorCode::EventStoreIo
+    };
+    Error::new(code, detail)
 }
 pub fn blob(
     port: &dyn Inspect,
@@ -459,5 +464,22 @@ mod tests {
             error.detail,
             "Git: path-read-failed (exit 128): fatal: unable to read object"
         );
+        assert_eq!(error.code, crate::errors::ErrorCode::EventStoreIo);
+    }
+
+    #[test]
+    fn a_config_race_cause_is_its_own_typed_code_not_a_generic_io_failure() {
+        let error = git_error(OperationError {
+            code: ResultCode::Refused,
+            cause: crate::errors::CONFIG_CHANGED_DURING_READ.into(),
+            retryable: false,
+            operation_id: None,
+            receipt: None,
+            exit_code: None,
+            signal: None,
+            stderr: Vec::new(),
+            detail: None,
+        });
+        assert_eq!(error.code, crate::errors::ErrorCode::EventStoreConfigRaced);
     }
 }

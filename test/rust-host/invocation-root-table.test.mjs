@@ -48,6 +48,8 @@ test('the Node door carries every policy row of the shared table to the door and
     const dir = row.dir === undefined ? undefined : row.dirIsRelativeToBase ? at(row.dir) : row.dir;
     const ask = () => resolveInvocationRoot({ cwd: at(row.cwd), dir, policy: row.policy, home });
     if (row.refusal !== undefined) {
+      // The adapter maps every refusal to a validation error whatever its fault class (`faultClass` of a row is
+      // owned by the Rust door's test), so the text is what this reader observes.
       const expected = row.refusal.replaceAll('{base}', base);
       assert.throws(ask, (err) => err.category === 'validation' && err.message.includes(expected), row.name);
     } else {
