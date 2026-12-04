@@ -19,7 +19,6 @@ source:
   - p-ogziciqtrb
   - p-eiach6wsc2
   - p-c34xgdfike
-  - p-hzs2roh4y3
   - p-x27xexadzk
   - p-xdgjxoqluw
   - p-cufo443yoe
@@ -184,8 +183,8 @@ Left out on purpose, each with its reason:
 4. [core] `tests/land.rs` shows a plan close leaving a row open that the plan marks as staying open (or refusing and
    naming it), and deleting a fully merged phase branch while reporting an unmerged one; `cargo test -p
    fgos-supervision --test land` passes.
-5. [core] `test/scripts/plan-contract-check.test.mjs` shows an acked question counts as answered, a failed question
-   read is reported, and a ready plan citing a done row is flagged by name; `node --test
+5. [core] `test/scripts/plan-contract-check.test.mjs` shows a ready plan citing a done row is flagged by name (the
+   acked-question read, p-hzs2roh4y3, moved to tier 9 by owner q-jtbidjexpx A); `node --test
    test/scripts/plan-contract-check.test.mjs` passes.
 6. [core] `test/runner/work-unit-for.test.mjs` shows a step with no skill refused by name and the coding execute
    capability chosen from the registry; `rg -n "'fgos-coding-implement'" src/runner/work-compat.mjs` finds nothing;
