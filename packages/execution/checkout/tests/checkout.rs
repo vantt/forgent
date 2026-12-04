@@ -159,9 +159,7 @@ fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_land_target_and_st
     .unwrap();
     assert_eq!(
         build_target_of(&made.path),
-        f.repo
-            .join(fgos_git::LAND_CARGO_TARGET)
-            .to_string_lossy()
+        f.repo.join(fgos_git::LAND_CARGO_TARGET).to_string_lossy()
     );
     assert_eq!(git(&made.path, &["status", "--porcelain"]), "");
     let rec = record_of(&f, &made.path).unwrap();
@@ -183,9 +181,7 @@ fn a_tracked_cargo_config_gains_the_land_target_and_stays_clean() {
     let path = &created.handle.path;
     assert_eq!(
         build_target_of(path),
-        f.repo
-            .join(fgos_git::LAND_CARGO_TARGET)
-            .to_string_lossy()
+        f.repo.join(fgos_git::LAND_CARGO_TARGET).to_string_lossy()
     );
     assert!(fs::read_to_string(path.join(".cargo/config.toml"))
         .unwrap()
