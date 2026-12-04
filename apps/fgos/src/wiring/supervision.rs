@@ -4346,11 +4346,42 @@ pub fn confined_request(
     let id = format!(
         "{id_prefix}-{}-{}",
         std::process::id(),
-        super::questions::now_ms()
+        now_ms()
     );
-    super::questions::retry_busy(super::questions::BUSY_RETRIES, super::questions::BUSY_PAUSE, || {
+    retry_busy(BUSY_RETRIES, BUSY_PAUSE, || {
         request_head(&socket, verb, args, &id, REPLY_TIMEOUT)
     })
+}
+
+/// How many times a write is retried when the head's supervisor answers `busy`, and how long it waits between tries.
+#[cfg(unix)]
+pub const BUSY_RETRIES: u32 = 3;
+#[cfg(unix)]
+pub const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Runs `call` until it is not `busy`, at most `retries` more times, waiting `pause` between tries.
+#[cfg(unix)]
+pub fn retry_busy<T>(
+    retries: u32,
+    pause: std::time::Duration,
+    mut call: impl FnMut() -> Result<T, fgos_run_supervisor::head_client::ClientError>,
+) -> Result<T, fgos_run_supervisor::head_client::ClientError> {
+    let mut tried = 0;
+    loop {
+        match call() {
+            Err(error) if error.code == "busy" && tried < retries => {
+                tried += 1;
+                std::thread::sleep(pause);
+            }
+            other => return other,
+        }
+    }
+}
+
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 /// The request socket of this confined head, when it has one.
@@ -4657,6 +4688,46 @@ impl OperationProvider for SupervisionProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_busy_reply_is_retried_three_times_and_any_other_refusal_is_not() {
+        use fgos_run_supervisor::head_client::ClientError;
+        let busy = || ClientError {
+            code: "busy".into(),
+            detail: None,
+            message: None,
+        };
+        let mut calls = 0;
+        let out: Result<(), _> = retry_busy(BUSY_RETRIES, std::time::Duration::ZERO, || {
+            calls += 1;
+            Err(busy())
+        });
+        assert_eq!((calls, out.unwrap_err().code.as_str()), (4, "busy"));
+        let mut calls = 0;
+        let out = retry_busy(BUSY_RETRIES, std::time::Duration::ZERO, || {
+            calls += 1;
+            if calls < 3 {
+                Err(busy())
+            } else {
+                Ok(calls)
+            }
+        });
+        assert_eq!(out.unwrap(), 3);
+        let mut calls = 0;
+        let out: Result<(), _> = retry_busy(BUSY_RETRIES, std::time::Duration::ZERO, || {
+            calls += 1;
+            Err(ClientError {
+                code: "verb-not-granted".into(),
+                detail: None,
+                message: None,
+            })
+        });
+        assert_eq!(
+            (calls, out.unwrap_err().code.as_str()),
+            (1, "verb-not-granted")
+        );
+    }
 
     #[test]
     fn the_keepers_release_rotation_argv_only_uses_flags_session_rotate_declares() {

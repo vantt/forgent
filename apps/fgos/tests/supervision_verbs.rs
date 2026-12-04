@@ -2359,14 +2359,18 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
     }
     let scene = Scene::new("catch-up-race", WATCHER_CONFIG);
     let project = scene.project();
+    let started = scene.root.join("gate-started");
     fs::write(project.join("note.txt"), "note\n").unwrap();
     // The paths land holds the merge slot through a slow gate.
     fs::write(
         project.join(".fgos/config.yaml"),
-        WATCHER_CONFIG.replace("run: \"true\"", "run: \"sleep 5\""),
+        WATCHER_CONFIG.replace(
+            "run: \"true\"",
+            &format!("run: \"touch {}; sleep 5\"", started.display()),
+        ),
     )
     .unwrap();
-    let holder = scene
+    let mut holder = scene
         .command(&[
             "land",
             "--paths",
@@ -2379,8 +2383,15 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(2));
+    // The gate runs while the land holds the merge slot: wait for its marker instead of a fixed sleep.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !started.exists() {
+        assert!(std::time::Instant::now() < deadline, "the gate never started");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     let catch_up = scene.run(&["land", "--catch-up", "--json"]);
+    // A catch-up that succeeded did so only after the holder released the slot.
+    let holder_done = holder.try_wait().unwrap().is_some();
     let held = holder.wait_with_output().unwrap();
     for (name, out) in [("catch-up", &catch_up), ("paths land", &held)] {
         let all = text(out);
@@ -2390,10 +2401,21 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
         );
     }
     assert!(held.status.success(), "{}", text(&held));
-    // The catch-up either waited for the slot and then caught up, or refused by name.
+    // The catch-up either waited for the slot and then caught up, or refused busy by code; a ref race is a failure.
+    let all = text(&catch_up);
     assert!(
-        catch_up.status.success() || text(&catch_up).contains("land-"),
-        "{}",
-        text(&catch_up)
+        !all.contains("land-ref-drift"),
+        "the catch-up raced the paths land on a ref: {all}"
     );
+    if catch_up.status.success() {
+        assert!(
+            holder_done,
+            "the catch-up succeeded while the paths land still held the slot: {all}"
+        );
+    } else {
+        assert!(
+            all.contains("merge-slot-busy") || all.contains("lock-busy"),
+            "{all}"
+        );
+    }
 }
