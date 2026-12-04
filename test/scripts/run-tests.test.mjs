@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES } from '../../scripts/run-tests.mjs';
+import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -131,7 +131,8 @@ test('DEFAULT_TEST_ROOT resolves to <repo>/test', () => {
   assert.ok(fs.existsSync(DEFAULT_TEST_ROOT));
 });
 
-const GUARD_ARG = `--import=${pathToFileURL(GIT_CONFIG_GUARD_PATH).href}`;
+const REPORTER_ARG = `--test-reporter=${new URL('../../scripts/run-tests.mjs', import.meta.url).href}`;
+const GUARD_ARG =`--import=${pathToFileURL(GIT_CONFIG_GUARD_PATH).href}`;
 const SPY_ARG = `--import=${pathToFileURL(GIT_SPAWN_SPY_PATH).href}`;
 const WITNESS_ARG = `--import=${pathToFileURL(FGOS_WRITE_WITNESS_PATH).href}`;
 
@@ -143,7 +144,7 @@ test('buildTestArgv places forwarded flags before the full file list, both after
 });
 
 test('buildTestArgv with no forwarded args is just --test plus the files', () => {
-  assert.deepEqual(buildTestArgv(['x.test.mjs']), ['--test', GUARD_ARG, SPY_ARG, WITNESS_ARG, 'x.test.mjs']);
+  assert.deepEqual(buildTestArgv(['x.test.mjs']), ['--test', REPORTER_ARG, GUARD_ARG, SPY_ARG, WITNESS_ARG, 'x.test.mjs']);
 });
 
 // --- runTests: env merge, argv shape, zero-file refusal ---------------------
@@ -183,7 +184,7 @@ test('runTests spawns node --test with the discovered files as argv elements and
 
   assert.equal(result.status, 0);
   assert.equal(captured.execPath, '/fake/node');
-  assert.deepEqual(captured.argv, ['--test', GUARD_ARG, SPY_ARG, WITNESS_ARG, path.relative(root, f)]);
+  assert.deepEqual(captured.argv, ['--test', REPORTER_ARG, GUARD_ARG, SPY_ARG, WITNESS_ARG, path.relative(root, f)]);
   assert.equal(captured.opts.env.PATH, '/usr/bin');
   assert.equal('UNRELATED' in captured.opts.env, false);
 });
@@ -315,6 +316,47 @@ test('a real run measures its CPU and each test file\'s, counting the children a
   assert.deepEqual(Object.keys(fileCpu).sort(), ['busy.test.mjs', 'idle.test.mjs']);
   assert.ok(fileCpu['busy.test.mjs'] > fileCpu['idle.test.mjs'] + 0.1, JSON.stringify(fileCpu));
   assert.ok(cpuSeconds >= fileCpu['busy.test.mjs'] + fileCpu['idle.test.mjs']);
+});
+
+test('a test file that exits after its first case fails the run, naming the file and both counts', () => {
+  const root = tmpFixtureRoot();
+  write(root, 'cut.test.mjs', "import { test } from 'node:test';\ntest('one', () => {});\ntest('two', () => { process.exit(0); });\ntest('three', () => {});\n");
+  write(root, 'whole.test.mjs', "import { test } from 'node:test';\ntest('only', () => {});\n");
+  const scriptUrl = new URL('../../scripts/run-tests.mjs', import.meta.url).href;
+  const driver = path.join(root, 'drive.mjs');
+  fs.writeFileSync(
+    driver,
+    `import { runTests } from ${JSON.stringify(scriptUrl)};\n` +
+      `const { status, vanishedCases } = runTests({ root: ${JSON.stringify(root)}, cwd: ${JSON.stringify(root)}, stdio: 'ignore', log: () => {} });\n` +
+      'console.log(JSON.stringify({ status, vanishedCases }));\n',
+  );
+  const result = spawnSyncNode(driver);
+  const { status, vanishedCases } = JSON.parse(result.stdout.trim().split('\n').at(-1));
+  assert.notEqual(status, 0);
+  assert.equal(vanishedCases.length, 1);
+  assert.equal(vanishedCases[0].file, 'cut.test.mjs');
+  assert.equal(vanishedCases[0].declared, 3);
+  assert.ok(vanishedCases[0].reported < 3);
+});
+
+test('declaredTestCases counts statement-level and describe-level cases and calls a generated one dynamic', () => {
+  const head = "import { test, it, describe } from 'node:test';\n";
+  assert.deepEqual(declaredTestCases(`${head}test('a', () => {});\ntest.skip('b', () => {});\n// test('c', () => {});\nconst s = "test('d')";\n`), { declared: 2, dynamic: false });
+  assert.deepEqual(declaredTestCases(`${head}describe('g', () => {\n  it('a', () => {});\n  it('b', () => {});\n});\n`), { declared: 2, dynamic: false });
+  assert.deepEqual(declaredTestCases(`${head}for (const n of [1, 2]) {\n  test(String(n), () => {});\n}\ntest('x', () => {});\n`), { declared: 1, dynamic: true });
+  assert.deepEqual(declaredTestCases(`${head}[1, 2].forEach((n) => test(String(n), () => {}));\n`), { declared: 0, dynamic: true });
+  assert.deepEqual(declaredTestCases(`${head}test('a', async (t) => {\n  await t.test('sub', () => {});\n});\n`), { declared: 1, dynamic: false });
+  assert.deepEqual(declaredTestCases("test('a', () => {});\n"), { declared: 0, dynamic: true }, 'a file that does not import node:test declares nothing');
+});
+
+test('vanishedCases ignores a run filtered by name and a file with no recorded count log', () => {
+  const root = tmpFixtureRoot();
+  write(root, 'a.test.mjs', "import { test } from 'node:test';\ntest('x', () => {});\n");
+  const log = path.join(root, 'counts.json');
+  fs.writeFileSync(log, '{}');
+  assert.deepEqual(vanishedCases(['a.test.mjs'], root, log), [{ file: 'a.test.mjs', declared: 1, reported: 0 }]);
+  assert.deepEqual(vanishedCases(['a.test.mjs'], root, log, ['--test-name-pattern=y']), []);
+  assert.deepEqual(vanishedCases(['a.test.mjs'], root, path.join(root, 'missing.json')), []);
 });
 
 test('the script itself, spawned for real, refuses (non-zero, no crash) over an empty tree', () => {

@@ -25,6 +25,8 @@ import { CPU_LOG_ENV, readTestFileCpu, waitedCpuSeconds } from './lib/test-file-
 import { acquireFullSuiteQueue, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV } from './lib/full-suite-queue.mjs';
 import { configEntries, repositoryDirs, worktreeRegistrationsUnder } from './lib/git-dir-layout.mjs';
 import { pruneGoneCheckouts } from './lib/git-ports.mjs';
+import { lexSource } from './lib/js-source-lexer.mjs';
+import { spec as specReporter, tap as tapReporter } from 'node:test/reporters';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
 import { loadNativeAddon, nativeDoor } from '../src/native/door.mjs';
@@ -102,21 +104,112 @@ const WATCHDOG_TIMEOUTS_FILE = 'file-timeouts.jsonl';
 const GIT_SPAWN_SPY_FILE = 'git-spawn-spy.jsonl';
 const TEST_FILE_CPU_FILE = 'test-file-cpu.jsonl';
 const WRITE_WITNESS_FILE = 'write-witness.jsonl';
+const CASE_COUNT_FILE = 'case-counts.json';
 export const RUN_OWNER_MARKER = '.fgos-run-owner.json';
 export const RUNNER_OWN_FILES = Object.freeze([
-  RUN_OWNER_MARKER, WATCHDOG_LIMITS_FILE, WATCHDOG_TIMEOUTS_FILE, GIT_SPAWN_SPY_FILE, TEST_FILE_CPU_FILE, WRITE_WITNESS_FILE,
+  RUN_OWNER_MARKER, WATCHDOG_LIMITS_FILE, WATCHDOG_TIMEOUTS_FILE, GIT_SPAWN_SPY_FILE, TEST_FILE_CPU_FILE, WRITE_WITNESS_FILE, CASE_COUNT_FILE,
 ]);
 
 export const FGOS_WRITE_WITNESS_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'fgos-write-witness.mjs');
 export const FGOS_WRITE_WITNESS_LOG_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_LOG';
 export const FGOS_WRITE_WITNESS_DIR_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_DIR';
+export const CASE_COUNT_LOG_ENV = 'FGOS_TEST_CASE_COUNT_LOG';
+const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
+
+/**
+ * The reporter the runner loads into the `node --test` parent (this module's default export): it passes every
+ * event on to the reporter Node would have chosen, and counts each file's reported cases (test:pass / test:fail
+ * events that are not suites) into the log CASE_COUNT_LOG_ENV names, written when the run's events end.
+ */
+export default async function* caseCountReporter(source) {
+  const counts = {};
+  const counted = (async function* tee() {
+    for await (const event of source) {
+      if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
+        counts[event.data.file] = (counts[event.data.file] ?? 0) + 1;
+      }
+      yield event;
+    }
+  })();
+  try {
+    yield* (process.stdout.isTTY ? specReporter : tapReporter)(counted);
+  } finally {
+    const log = process.env[CASE_COUNT_LOG_ENV];
+    if (log) { try { fs.writeFileSync(log, JSON.stringify(counts)); } catch { /* no record: the check skips */ } }
+  }
+}
+
+const CASE_CALL = /^(\s*\.\s*(?:skip|only|todo))?\s*\(/;
+const CASE_FILTER_FLAGS = ['--test-name-pattern', '--test-skip-pattern', '--test-only'];
+
+/**
+ * The cases a test file declares with node:test, from the lexer's shape view (strings and comments blanked).
+ * A case is declared when a bare `test(` / `it(` sits at statement level of the file, or of a `describe(` /
+ * `suite(` callback: it runs whenever the file runs. Any other bare call (inside a loop, an `if`, a helper, a
+ * test body) makes the count dynamic: how many cases it yields is unknown, so the file is never failed for it.
+ * @returns {{ declared: number, dynamic: boolean }}
+ */
+export function declaredTestCases(source) {
+  const { code, shape } = lexSource(source);
+  if (!/from\s*['"]node:test['"]|require\(\s*['"]node:test['"]\s*\)/.test(code)) return { declared: 0, dynamic: true };
+  const frames = ['top'];
+  let declared = 0;
+  let dynamic = false;
+  let prev = null; // last significant character, or 'w' after a word
+  let i = 0;
+  while (i < shape.length) {
+    const c = shape[i];
+    if (/[A-Za-z_$]/.test(c)) {
+      let j = i + 1;
+      while (j < shape.length && /[\w$]/.test(shape[j])) j++;
+      const word = shape.slice(i, j);
+      const call = shape.slice(j).match(CASE_CALL);
+      if (!/[\w$.]/.test(shape[i - 1] ?? '') && call && ['test', 'it', 'describe', 'suite'].includes(word)) {
+        const isCase = word === 'test' || word === 'it';
+        if (isCase) {
+          const staticSite = ['top', 'describe-body'].includes(frames.at(-1)) && [null, ';', '}', '{'].includes(prev);
+          if (staticSite) declared++; else dynamic = true;
+        }
+        frames.push(isCase ? 'paren' : 'describe-args');
+        i = j + call[0].length; prev = '(';
+        continue;
+      }
+      prev = 'w'; i = j; continue;
+    }
+    if (c === '(' || c === '[') frames.push('paren');
+    else if (c === '{') frames.push(frames.at(-1) === 'describe-args' && (prev === '>' || prev === ')') ? 'describe-body' : 'brace');
+    else if ((c === ')' || c === ']' || c === '}') && frames.length > 1) frames.pop();
+    if (!/\s/.test(c)) prev = c;
+    i++;
+  }
+  return { declared, dynamic };
+}
+
+/** Test files whose reported case count is below their declared one: `[{ file, declared, reported }]`. */
+export function vanishedCases(files, cwd, countsLog, forwardedArgs = [], read = (f) => fs.readFileSync(f, 'utf8')) {
+  // A name or only filter, or a forwarded reporter that is not ours, legitimately reports fewer cases.
+  if (forwardedArgs.some((arg) => CASE_FILTER_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)) || arg.startsWith('--test-reporter'))) return [];
+  let counts;
+  try { counts = JSON.parse(read(countsLog)); } catch { return []; }
+  const vanished = [];
+  for (const file of files) {
+    let source;
+    try { source = read(path.resolve(cwd, file)); } catch { continue; }
+    const { declared, dynamic } = declaredTestCases(source);
+    const reported = counts[path.resolve(cwd, file)] ?? 0;
+    if (!dynamic && reported < declared) vanished.push({ file, declared, reported });
+  }
+  return vanished;
+}
 
 export function buildTestArgv(files, forwardedArgs = []) {
   // The guard is preloaded into every test file's process: a `git config` write that would land in
   // this checkout's own repository is refused there, before it can rewrite the owner's identity.
   // The spy records every `git` or hook spawn product code (src, bin, scripts) starts (one-door gate).
   // The witness records which `.fgos` paths the test processes write, so the leak check judges only those.
-  return ['--test', `--import=${pathToFileURL(GIT_CONFIG_GUARD_PATH).href}`, `--import=${pathToFileURL(GIT_SPAWN_SPY_PATH).href}`, `--import=${pathToFileURL(FGOS_WRITE_WITNESS_PATH).href}`, ...forwardedArgs, ...files];
+  // Our reporter stands in for Node's default one; a reporter the caller forwards keeps the run as asked.
+  const reporter = forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) ? [] : [`--test-reporter=${pathToFileURL(CASE_REPORTER_PATH).href}`];
+  return ['--test', ...reporter, `--import=${pathToFileURL(GIT_CONFIG_GUARD_PATH).href}`, `--import=${pathToFileURL(GIT_SPAWN_SPY_PATH).href}`, `--import=${pathToFileURL(FGOS_WRITE_WITNESS_PATH).href}`, ...forwardedArgs, ...files];
 }
 
 /** The product Git/hook spawns the spy recorded during a run, one entry per distinct site. */
@@ -641,6 +734,9 @@ export function runSelectedTests(files, {
   const witnessLog = path.join(path.dirname(spawnLog), WRITE_WITNESS_FILE);
   childEnv[FGOS_WRITE_WITNESS_LOG_ENV] = witnessLog;
   childEnv[FGOS_WRITE_WITNESS_DIR_ENV] = fgosDir;
+  const caseCountLog = path.join(path.dirname(spawnLog), CASE_COUNT_FILE);
+  childEnv[CASE_COUNT_LOG_ENV] = caseCountLog;
+  let vanished = [];
   let witness = null;
   let spawned = false;
   let spawnFailed = false;
@@ -675,6 +771,7 @@ export function runSelectedTests(files, {
     ({ strays: strayProcesses, refusals: strayRefusals } = stopStrays([runTemp, fixtureRoot], { env: childEnv, exclude: supervisor?.pid ? [supervisor.pid] : [], stop: stopInside }));
     // Read after the strays are stopped (a late write by a witnessed stray counts) and before the log's dir goes.
     if (spawned) witness = readFgosWriteWitness(witnessLog);
+    if (spawned && !spawnFailed) vanished = vanishedCases(relFiles, cwd, caseCountLog, forwardedArgs);
     if (fixtureRoot) {
       try {
         fs.rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3 });
@@ -706,6 +803,13 @@ export function runSelectedTests(files, {
       log(`  ${file}: timed out after ${Math.round(elapsedMs / 1000)}s (limit ${Math.round(limitMs / 1000)}s)`);
       for (const line of refused) log(`    the kill was refused, ${line}`);
     }
+    result.status = result.status !== 0 ? result.status : 1;
+  }
+
+  result.vanishedCases = vanished;
+  if (vanished.length) {
+    log('run-tests: ERROR: test file(s) reported fewer cases than they declare (the file stopped before its cases ran):');
+    for (const { file, declared, reported } of vanished) log(`  ${file}: declared ${declared}, reported ${reported}`);
     result.status = result.status !== 0 ? result.status : 1;
   }
 
