@@ -200,7 +200,7 @@ pub fn attach_parked(plan: &mut Plan, read: &dyn Fn(&str) -> Option<String>) {
         phase.parked = phase
             .file
             .as_deref()
-            .and_then(|f| read(f))
+            .and_then(read)
             .and_then(|t| read_parked(&t));
     }
 }
@@ -738,10 +738,9 @@ fn widen_text<S: AsRef<str>>(
         if !canon_phase_footprint
             .iter()
             .any(|existing| existing == canon)
+            && !phase_added.contains(canon)
         {
-            if !phase_added.contains(canon) {
-                phase_added.push(canon.clone());
-            }
+            phase_added.push(canon.clone());
         }
     }
 
@@ -967,8 +966,8 @@ fn update_phase_cell(
         .ok_or_else(|| WidenRefusal::RereadFailed("column id missing".to_owned()))?;
 
     let mut target_row_idx = None;
-    for row_idx in (i + 2)..j {
-        let row_cells = cells(raw_lines[row_idx]);
+    for (row_idx, raw_line) in raw_lines.iter().enumerate().take(j).skip(i + 2) {
+        let row_cells = cells(raw_line);
         if let Some(id_cell) = row_cells.get(id_col) {
             if plain(id_cell) == phase_id {
                 target_row_idx = Some(row_idx);

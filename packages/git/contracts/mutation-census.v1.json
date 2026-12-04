@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "c3af8382653513ba68a01f023a674e122506f9e38c7cbc4229ba64fd8e78f32f",
+  "payloadDigest": "605e88b96ea18934f4fac632b546bafb7d5c02cf70c4ed7b8346d5ee3ccab860",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1256,11 +1256,11 @@
     "packages/session-host/rust/tests/typed_wake.rs": "9010b366e20f55dd86201ac6cc7495c4b4ce040ace75fbd4195d0795cea81009",
     "packages/supervision/rust/src/discussion_source.rs": "6e0593e924f46877d552f0c59734cd8162cdfb42d4475c1d1a0dd4f8d75a801a",
     "packages/supervision/rust/src/keeper.rs": "65e0dbd5a17cb4977f6d6096a352bbe22073f61915295c74c82ccc576a7943bb",
-    "packages/supervision/rust/src/land.rs": "38f49f7308e60dd31272fee009cdc004e5e464d3d20623d647b288018baf7962",
+    "packages/supervision/rust/src/land.rs": "28cac7b1cd563dcb24e7cb46d656eaf7a779e92336f9f3b123be3d1f613f19d3",
     "packages/supervision/rust/src/lib.rs": "b5aa4b17c0de8962b4d4956020d31d590affb2774722f2d5cbe9cca6846b350b",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
     "packages/supervision/rust/src/pending.rs": "adf414568921f22a44d163628e5cae9f1f9f51a5ccc06d8a8cdf931828784e6c",
-    "packages/supervision/rust/src/portfolio.rs": "b607711ea25505dc817b1b6ea1046523cb36b0b2086c9fd8c18d9f64d34808ef",
+    "packages/supervision/rust/src/portfolio.rs": "f6dd7e5d41bc28a0ae2f03475f0f46b1a434473be0186165e6b2de942def2d6f",
     "packages/supervision/rust/src/queue.rs": "1105b6d5ad7e1517ac0b9d0df0b05e27f55fd8dbc7aa8db680490dd445c14ce7",
     "packages/supervision/rust/src/sources.rs": "5c47128d89d2ef6fa5c1caae548629728baa71838e6b7db6951f3025864759f0",
     "packages/supervision/rust/src/supervisor.rs": "6840f11f0ed3ce83f163f3713853c6fbfbec020881330f0085c5f6aa2a619037",
@@ -1269,9 +1269,9 @@
     "packages/supervision/rust/tests/definitions.rs": "ba2413d05a98f33081de86984f535b4a8541cc26406829f1f41bcc13025290fc",
     "packages/supervision/rust/tests/discussion_source.rs": "1f198be4b562846985bc059d2ab1d053af7adbeceba41148d2f2ccadc72c9c73",
     "packages/supervision/rust/tests/keeper.rs": "9faa1846d836ccef32d3e067d007430a06cd37e0c953d58d0b3acecf584342dc",
-    "packages/supervision/rust/tests/land.rs": "c0b3bdd4c3b9bb63bc4d64d3b9bd1ef0141ebbc4c84e21e4f89299ed2622cac5",
+    "packages/supervision/rust/tests/land.rs": "05ed5eaba79e364e1410b5d3f5cb09fe93745d94be1fdb88276dea9bea747c70",
     "packages/supervision/rust/tests/portfolio.rs": "e95e70499faf8a12f59c71da31a73465c0f82de95c49da8a7477db9bdff461b9",
-    "packages/supervision/rust/tests/queue.rs": "68c223b534961f756d9e99ad275dc243e49b206ff7508db7131692ecc28f9973",
+    "packages/supervision/rust/tests/queue.rs": "6f849f994389fd3f506943fca4dc41de72fc5a5b87341bcdd51289c9a9e10342",
     "packages/supervision/rust/tests/sources.rs": "c307f8bad404f5aa4e0429ceeb055f8338b5109e4275cd3d7afe4f7f8c2704c8",
     "packages/supervision/rust/tests/wake.rs": "4be0531b07d9c91b481e58de998ebdcefc314dcfbed3710649a9cb828267565a",
     "packages/supervision/rust/tests/watcher.rs": "0c33a71934b6ab1404786bd6d77ef826182c4df5ca7680910ec82fcb2ffaa213",
@@ -4320,7 +4320,7 @@
     },
     {
       "path": "packages/supervision/rust/src/land.rs",
-      "line": 293,
+      "line": 295,
       "spawn": "Command::new",
       "binary": "sh",
       "siteId": "run:cdc7c50ed5243f3814732be4be5d94a22428f659fdd491986300a2a75894d2dd",
@@ -4353,21 +4353,21 @@
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 18,
+      "line": 20,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 33,
+      "line": 35,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 419,
+      "line": 421,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
