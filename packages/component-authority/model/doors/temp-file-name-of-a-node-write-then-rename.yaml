@@ -11,8 +11,8 @@ allowed:
     count: 2
     reason: single-process tooling writing its own census file; no second thread shares the name
   - path: scripts/lib/git-addon-stage.mjs
-    count: 7
-    reason: single-process build tooling staging the addon, host and digest files; no second thread shares the name
+    count: 1
+    reason: single-process build tooling; the one site is the throwaway writability probe file (.probe-writable.<pid>.tmp) that is created and removed without a rename. The addon directory itself is staged in a private directory (a directory staging, another job) and published by one rename
   - path: scripts/run-rust-dev-host.mjs
     count: 1
     reason: single-process dev tooling materialising the dev host; no second thread shares the name

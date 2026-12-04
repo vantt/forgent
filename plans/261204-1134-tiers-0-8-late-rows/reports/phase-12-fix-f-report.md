@@ -18,3 +18,6 @@ New test "a published digest directory is never rewritten…": a second stage fr
 - The original failure was never shown directly; this removes the hypothesised cause.
 
 Status: DONE
+
+## Follow-up: door row count
+The door row "temp file name of a Node write-then-rename" now allows 1 match in scripts/lib/git-addon-stage.mjs (was 7); the one match is the writability probe file, not the private staging directory (its name has a random part and matches no pattern). `node scripts/run-tests.mjs test/architecture.test.mjs`: 102 pass, 0 fail.
