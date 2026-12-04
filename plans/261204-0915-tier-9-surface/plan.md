@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 9 closes: agent hooks, timers, fetch, init, doctor and the shell integration point at the activated release; the host keeps one door for confined calls and for moving main; the decision-citation helpers leave the scripts directory; the T9 model rows and specs say what the code is"
 description: "Step 10, tier 9 (T9-surface), of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of packaging-distribution, host-surface, fgos-gateway and learning-docs-registry that no other plan owns and that tests can prove offline, re-checked on main 2026-12-04 at cacfe5778c by three read-only scouts. Phases 1-9 share no file with running tier 7 or ready tier 8; phase 10 holds on tier-8 phase 7, phase 12 on tier-7 phase 3 and tier-8 phase 9."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: ba775933f9b9e800b77b6bbd6454655c8dce58ae
@@ -21,14 +21,12 @@ source:
   - p-abazvjazgt
   - p-33ldeduuhm
   - p-l23sjiury4
-  - p-d3vxsgz6to
   - p-7e41b0d3
   - p-fllz2aajji
   - p-qyngb673pm
   - p-eyzxyvsbhx
   - p-ces4w7vbsi
   - p-blcw4nn6pl
-  - p-k4tf5aerpc
 created: 2026-12-04
 footprint:
   - plans/261204-0915-tier-9-surface/**
@@ -163,7 +161,7 @@ read-only scouts. Their claims were spot-checked against the code before this pl
 `command-registry.mjs:1828`, `fgos-shell-integration.sh:101`).
 
 Rows this plan works on but does not close (each stays open with a named reason in the closing report, so they are not
-in `source`, which the land door closes on plan done): p-x2ta6ba5aj (its Done-when asks for 20 consecutive CI runs).
+in `source`, which the land door closes on plan done): p-x2ta6ba5aj (its Done-when asks for 20 consecutive CI runs), p-k4tf5aerpc (owner answer q-hpop5mji6y: the gc-test clause is debt, no process-table port) and p-d3vxsgz6to (item 1 remains: direct-leg probe rows can carry a null reason).
 
 Rows closed with evidence at close, no code: p-eyzxyvsbhx (`src/setup/agent-hooks.mjs` deleted in `4259868c5b`,
 `test/architecture.test.mjs` retired-row check). Two more are closed by the integration phase only if its recorded run
@@ -346,7 +344,7 @@ is in the model.
 | 10 | [The host keeps one door for confined calls and for moving main](phase-10-host-one-doors.md) | 7, 14 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/main.rs, apps/fgos/tests/questions_head.rs, apps/fgos/tests/supervision_verbs.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, core/skills/fgos-supervisor/SKILL.md, docs/platform/supervision/spec.md, `plugins/fgOS/skills/fgos-supervisor/SKILL.md` | 3 | done |
 | 11 | [The T9 specs say what the code is](phase-11-specs.md) | 1, 2, 3, 4, 5, 6, 10, 14 | docs/platform/packaging-distribution/spec.md, docs/platform/ui-spec/spec.md, docs/platform/herdr-web-dashboard/spec.md | 4 | done |
 | 12 | [The T9 model rows say what the code is](phase-12-model-rows.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs, docs/platform/README.md | 4 | done |
-| 13 | [Integrate, gate, close the rows](phase-13-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15 | plans/261204-0915-tier-9-surface/reports/**, changelog.d/**, plans/backlog/p-ato5756utm-*.md, plans/backlog/p-c7e90b52-*.md, plans/backlog/p-qqcf5lqqtn-*.md, plans/backlog/p-eya6aj5vkk-*.md, plans/backlog/p-g3erqtmmib-*.md, plans/backlog/p-i3ljk3empb-*.md, plans/backlog/p-riuh7xxdga-*.md, plans/backlog/p-ls4tuvflrd-*.md, plans/backlog/p-hrvbtwxhpi-*.md, plans/backlog/p-abazvjazgt-*.md, plans/backlog/p-33ldeduuhm-*.md, plans/backlog/p-l23sjiury4-*.md, plans/backlog/p-d3vxsgz6to-*.md, plans/backlog/p-7e41b0d3-*.md, plans/backlog/p-fllz2aajji-*.md, plans/backlog/p-qyngb673pm-*.md, plans/backlog/p-eyzxyvsbhx-*.md, plans/backlog/p-ces4w7vbsi-*.md, plans/backlog/p-blcw4nn6pl-*.md, plans/backlog/p-k4tf5aerpc-*.md, plans/backlog/p-x2ta6ba5aj-*.md, plans/backlog/p-cgf7ssy6ua-*.md, plans/backlog/p-5d2e1c9a-*.md, `test/setup/checks-doctor-config.test.mjs`, `test/setup/registrations.test.mjs`, `docs/how-to/install-fgos-in-a-project-and-use-doctor.md`, `apps/fgos/tests/cli_tests.rs`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md` | 5 | parked |
+| 13 | [Integrate, gate, close the rows](phase-13-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15 | plans/261204-0915-tier-9-surface/reports/**, changelog.d/**, plans/backlog/p-ato5756utm-*.md, plans/backlog/p-c7e90b52-*.md, plans/backlog/p-qqcf5lqqtn-*.md, plans/backlog/p-eya6aj5vkk-*.md, plans/backlog/p-g3erqtmmib-*.md, plans/backlog/p-i3ljk3empb-*.md, plans/backlog/p-riuh7xxdga-*.md, plans/backlog/p-ls4tuvflrd-*.md, plans/backlog/p-hrvbtwxhpi-*.md, plans/backlog/p-abazvjazgt-*.md, plans/backlog/p-33ldeduuhm-*.md, plans/backlog/p-l23sjiury4-*.md, plans/backlog/p-d3vxsgz6to-*.md, plans/backlog/p-7e41b0d3-*.md, plans/backlog/p-fllz2aajji-*.md, plans/backlog/p-qyngb673pm-*.md, plans/backlog/p-eyzxyvsbhx-*.md, plans/backlog/p-ces4w7vbsi-*.md, plans/backlog/p-blcw4nn6pl-*.md, plans/backlog/p-k4tf5aerpc-*.md, plans/backlog/p-x2ta6ba5aj-*.md, plans/backlog/p-cgf7ssy6ua-*.md, plans/backlog/p-5d2e1c9a-*.md, `test/setup/checks-doctor-config.test.mjs`, `test/setup/registrations.test.mjs`, `docs/how-to/install-fgos-in-a-project-and-use-doctor.md`, `apps/fgos/tests/cli_tests.rs`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md` | 5 | done |
 | 14 | [Closed-lane cargo targets are reaped through one verb; a dirty refusal keeps its name](phase-14-worktree-targets-and-dirty-refusal.md) | 7 | packages/distribution/rust/src/targets.rs, packages/distribution/rust/src/lib.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, apps/fgos/src/routing.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, `apps/fgos/src/wiring/supervision.rs`, `packages/host-runtime/contracts/command-routes.json` | 2 | done |
 | 15 | [The plan contract check sees acked questions](phase-15-contract-check-acked.md) | - | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs | 1 | done |
 
