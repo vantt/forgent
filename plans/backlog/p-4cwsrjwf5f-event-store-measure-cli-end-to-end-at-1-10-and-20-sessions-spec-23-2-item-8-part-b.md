@@ -1,7 +1,7 @@
 ---
 id: p-4cwsrjwf5f
 title: "Event store: measure CLI end to end at 1, 10 and 20 sessions (spec §23.2 item 8 part b)"
-status: done
+status: proposed
 priority: P3
 area: event-store
 created: 2026-12-03
