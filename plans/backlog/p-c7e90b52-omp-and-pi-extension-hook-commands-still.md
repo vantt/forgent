@@ -1,7 +1,7 @@
 ---
 id: p-c7e90b52
 title: OMP and Pi extension hook commands still resolve from the session cwd. The codex and agy hook files
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-11-21
@@ -18,3 +18,5 @@ OMP and Pi hook commands are written with the absolute shim path like the codex 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-0915-tier-9-surface phase 1, landed at e270e712b5 (2026-12-04). The generated OMP and Pi extension carries the shim as an absolute path (`GUARD_SHIM`) and blocks by name when it cannot answer instead of passing the guard through; proof `the_omp_and_pi_extension_reaches_the_shim_from_any_directory_and_blocks_by_name_when_it_cannot`, which runs the rendered hook from an unrelated directory.

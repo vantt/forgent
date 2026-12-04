@@ -1,7 +1,7 @@
 ---
 id: p-qqcf5lqqtn
 title: "`fgos doctor --fix` can install a persistent mailbox sync timer that runs a binary taken from the project tree"
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-11-21
@@ -18,3 +18,5 @@ The timer names only the release the machine store holds for the project's activ
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-0915-tier-9-surface phase 2, landed at bc6f71cb09 (2026-12-04). The timer's unit names the release the machine store holds for the project's activation through `activated_host_bin`, and a project whose activated host cannot be resolved is skipped by name instead of falling back to the tier-0 shim or the old `resolveFgosBin` tiers; the Node writer (`src/setup/managed-timer.mjs`) is already gone, so no second writer remains. One remainder is tracked as its own row (p-ah335xpqcj): `timer.rs` reads the activation's `releasePath` and does not yet apply the launcher's digest-under-state-root lookup.

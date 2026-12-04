@@ -1,7 +1,7 @@
 ---
 id: p-ls4tuvflrd
 title: The opt-in shell integration still runs a project's own `.fgos/installation/bin/fgos`
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-11-09
@@ -18,3 +18,5 @@ Tier 0 runs the release the machine store holds for the project's activation (th
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-0915-tier-9-surface phase 5, landed at fe2d6f13e1 (2026-12-04). Tier 0 of `scripts/fgos-shell-integration.sh` now runs the release the machine store holds for the project's activation, by the launcher's rule (status `ready`, a strict `sha256:` digest, an absolute state root), or nothing; a shim committed under `.fgos/installation` is never executed and falls through to the next tier. `test/scripts/fgos-shell-integration.test.mjs` proves the activated release run and the committed-shim refusal.
