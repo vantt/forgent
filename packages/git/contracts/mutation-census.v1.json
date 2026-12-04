@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "081d7851ef45d72ff43ccfe7c1a03211fe78a18f3121e56e2cc2cc1a8377e3ca",
+  "payloadDigest": "78aa94f197b5a50e45abcb62c03b5b01e5db09d379be1eddf4b56c4d4868309b",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1398,7 +1398,7 @@
     "scripts/lib/doc-links.mjs": "a4f2720a80234e2f3d5000877efdf2be95dd7c5ca11eda519f025d65df711cd1",
     "scripts/lib/fgos-write-witness.mjs": "550fae7fb5d60089475b390d79d69742307f98103c5ac8eeca43a0a024bc7137",
     "scripts/lib/full-suite-queue.mjs": "da176b9ad8a796ec13ede755dd2c2b12e6e29d5b5b12874ca8e6ae06803e3aba",
-    "scripts/lib/git-addon-stage.mjs": "3844d3d8b57fc5c1d5ddd26e051109fb590cf1210639c220f8195508713da977",
+    "scripts/lib/git-addon-stage.mjs": "e9ac62a7781e92c83b1c7eeeaf7454b1e05181f50dd45ce61ed42f729db03500",
     "scripts/lib/git-dir-layout.mjs": "20ca3557d024f47fcf2eec4ce0c7aadc684fa5e234cbcb232265d1352bdd4849",
     "scripts/lib/git-ports.mjs": "92437a918786d9d5bc902c557ae2993e36167ab2e866afca0395d107e247a0b2",
     "scripts/lib/git-spawn-match.mjs": "45403263d2d8bbd51068f6db07866fe3cb15efd6bbf61bccb4a074322dfbceae",
@@ -1447,7 +1447,7 @@
     "scripts/test-proof-inventory.mjs": "fb8d24de073f628cd1cea540af8d39b55ec55d4199543ddf9cb062941a243e70",
     "scripts/test-select-compare.mjs": "45ec5c8f1b192430431127a06133376cd5e5d2a50f8e6865472c1ae341ae1329",
     "scripts/test-select-coverage-map.mjs": "6a7c9f81054e102e3c03f3287b4edd4d1b7bccf4594defd783ea978a26b106b3",
-    "scripts/test-select-mutate.mjs": "95f94403e13d9297936bd3cfca0941f0fe1a1eaa17b67c59129d9445b25ea4d7",
+    "scripts/test-select-mutate.mjs": "e09005bb78829a890d5720773a938efac91bdd2c8fc1c421c4959ca8566e556c",
     "scripts/test-select-promote-report.mjs": "d5bb99bbe7a6c02ccafe29b2fa632471a424eeef454e17003631021445c81bd0",
     "scripts/test-select-promote.mjs": "a0da23143e4dfb674a89f419b87a70b84af33f874507e635467f2bc5dbc6b2fe",
     "scripts/test-select-run-plan.mjs": "94789b3167a55ee33a18ea3a3abd4ac87fa1c06601356d6ae0fe9f864fa49984",
@@ -4648,14 +4648,14 @@
     },
     {
       "path": "scripts/lib/git-addon-stage.mjs",
-      "line": 49,
+      "line": 71,
       "spawn": "loadNativeAddon -> src/git/index.mjs:10",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/lib/git-addon-stage.mjs",
-      "line": 220,
+      "line": 246,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

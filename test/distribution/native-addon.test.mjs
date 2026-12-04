@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
-import {ensureHostBin, ensureGitAddon as buildAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE} from '../../scripts/lib/git-addon-stage.mjs';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {ensureHostBin, ensureGitAddon as buildAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE, GIT_ADDON_KEEP_MS} from '../../scripts/lib/git-addon-stage.mjs';
 import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
 import {devHostManifest} from '../../scripts/lib/dev-host-manifest.mjs';
 import {pathToFileURL} from 'node:url';
@@ -370,4 +370,81 @@ if (process.argv[1] === 'fresh' || process.argv[1] === 'inherited') {
   } finally {
     fs.rmSync(temp, {recursive: true, force: true});
   }
+});
+
+// A small checkout whose only workspace member is a stub source file, built by a stub cargo that copies the suite's real bytes.
+function stubCheckout(temp, {cargoBody}) {
+  const repo = path.join(temp, 'checkout');
+  fs.mkdirSync(path.join(repo, 'apps/fgos/src'), {recursive: true});
+  fs.writeFileSync(path.join(repo, 'Cargo.toml'), '[workspace]\nmembers = [\n    "apps/fgos",\n]\n');
+  fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
+  fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() {}\n');
+  fs.symlinkSync(path.join(root, 'bin'), path.join(repo, 'bin'), 'dir');
+  fs.symlinkSync(path.join(root, 'src'), path.join(repo, 'src'), 'dir');
+  fs.symlinkSync(path.join(root, 'scripts'), path.join(repo, 'scripts'), 'dir');
+  fs.writeFileSync(path.join(temp, 'cargo'), `#!${process.execPath}\n${cargoBody}\n`, {mode: 0o755});
+  const ortCache = path.join(temp, 'cache');
+  seedVerifiedOrtCache({XDG_CACHE_HOME: ortCache});
+  const env = {...process.env, PATH: `${temp}${path.delimiter}${process.env.PATH}`, XDG_CACHE_HOME: ortCache, ADDON_TEST_BYTES: built.addon, HOST_TEST_BYTES: built.hostBin, CARGO_TARGET_DIR: path.join(temp, 'target')};
+  delete env.FGOS_HOST_BIN;
+  delete env.FGOS_ACTIVE_MANIFEST_PATH;
+  delete env.FGOS_ACTIVE_RELEASE_PATH;
+  return {repo, env};
+}
+const copyingCargo = `const fs=require('node:fs'),path=require('node:path');
+const output=path.join(process.env.CARGO_TARGET_DIR,'debug');fs.mkdirSync(output,{recursive:true});
+fs.copyFileSync(process.env.ADDON_TEST_BYTES,path.join(output,${JSON.stringify(nativeAddonLibraryName())}));
+fs.copyFileSync(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));fs.chmodSync(path.join(output,'fgos'),0o755);`;
+
+test('a rebuild lands in a new digest-keyed directory while the superseded one stays for a running suite', {skip: process.platform === 'win32'}, () => {
+  // The env test above stages one source state; only this one changes the sources between two stages.
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-rekey-'));
+  try {
+    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    const first = buildAddon({...env}, repo);
+    const firstDir = path.dirname(first.addon);
+    const firstBytes = fs.readFileSync(first.addon);
+    fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() { println!(); }\n');
+    const second = buildAddon({...env}, repo);
+    const secondDir = path.dirname(second.addon);
+    assert.notEqual(secondDir, firstDir, 'changed sources stage into a different directory');
+    assert.equal(secondDir, gitAddonDirectory(repo), 'the new directory is the one the current digest names');
+    assert.ok(fs.existsSync(first.addon) && fs.existsSync(first.manifest) && fs.existsSync(first.hostBin), 'the superseded directory is untouched');
+    assert.deepEqual(fs.readFileSync(first.addon), firstBytes);
+    // Once the superseded directory has sat unused past the keep window, the next stage prunes it.
+    const old = new Date(Date.now() - GIT_ADDON_KEEP_MS - 60_000);
+    fs.utimesSync(firstDir, old, old);
+    buildAddon({...env}, repo);
+    assert.equal(fs.existsSync(firstDir), false, 'an unused superseded directory is pruned at the next stage');
+    assert.ok(fs.existsSync(secondDir), 'the current directory stays');
+  } finally { fs.rmSync(temp, {recursive: true, force: true}); }
+});
+
+test('a failed host build carries its stderr on the error', {skip: process.platform === 'win32'}, () => {
+  // cargoBuildAddon's capture is proved elsewhere; the host build is a separate cargo call that used to inherit stderr.
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-host-stderr-'));
+  try {
+    const failing = "if (process.argv[2] === '--version') process.exit(0);\nprocess.stderr.write('error[E0432]: unresolved import host-marker\\n');\nprocess.exit(101);";
+    const {repo, env} = stubCheckout(temp, {cargoBody: failing});
+    assert.throws(() => ensureHostBin(env, repo), err => {
+      assert.match(err.stderr, /host-marker/);
+      assert.equal(err.status, 101);
+      return true;
+    });
+  } finally { fs.rmSync(temp, {recursive: true, force: true}); }
+});
+
+test('a script prints one build line before it builds the addon and none when it reuses it', {skip: process.platform === 'win32'}, () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-build-line-'));
+  try {
+    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    const probe = `import {ensureAddonForScript} from './scripts/lib/git-addon-stage.mjs'; ensureAddonForScript({...process.env}, ${JSON.stringify(repo)});`;
+    const run = () => spawnSync(process.execPath, ['--input-type=module', '-e', probe], {cwd: repo, env, encoding: 'utf8'});
+    const built1 = run();
+    assert.equal(built1.status, 0, built1.stderr);
+    assert.equal(built1.stderr.split('\n').filter(line => line.startsWith('git-addon: building')).length, 1, 'one build line on a build');
+    const reused = run();
+    assert.equal(reused.status, 0, reused.stderr);
+    assert.equal(reused.stderr, '', 'reuse is silent');
+  } finally { fs.rmSync(temp, {recursive: true, force: true}); }
 });
