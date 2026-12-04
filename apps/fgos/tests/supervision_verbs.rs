@@ -360,11 +360,11 @@ fn a_row_routed_to_notify_runs_the_mailbox_verb_and_is_counted_as_a_notify_or_an
     let scene = Scene::new("notify", &config);
     let report = first_tick(&scene);
     assert_eq!(report["raised"], 1, "{report}");
-    // The row's own action is a notify, which the real mailbox verb answers sent or refused; the wake that every
-    // tick with an unhandled event runs is not that action.
+    // The row's own action is a notify, answered sent or refused by the real mailbox verb; a notify kind never
+    // falls back to a supervisor wake.
     let notified = report["notifies"].as_u64().unwrap();
     assert!(notified <= 1, "{report}");
-    assert_eq!(report["wakes"], 1, "{report}");
+    assert_eq!(report["wakes"], 0, "{report}");
     if notified == 0 {
         assert!(report["errors"].as_u64().unwrap() >= 1, "{report}");
     }
@@ -404,7 +404,12 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         eprintln!("skip: wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_session_start: running under the fgOS gate");
         return;
     }
-    let scene = Scene::new("wake", WATCHER_CONFIG);
+    // The settled kind is routed to wake-supervisor so the tick has a reason to start the supervisor.
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  actions:\n    discussion-settled: wake-supervisor\n",
+    );
+    let scene = Scene::new("wake", &config);
     // Admission runs even without an event; only the supervisor has nothing to wake for.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(idle["outcome"], "nothing-unhandled", "{idle}");
