@@ -2321,3 +2321,107 @@ fn the_pace_row_is_not_judged_while_the_watcher_is_off_and_names_a_failed_read_w
     let row = row_text(&doctor_row(&on, "supervision-pace"));
     assert!(row.contains("warning"), "{row}");
 }
+
+#[test]
+fn land_catch_up_fast_forwards_the_main_checkout_to_origin_and_commits_nothing() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: land_catch_up_fast_forwards_the_main_checkout_to_origin_and_commits_nothing: running under the fgOS gate");
+        return;
+    }
+    let first = Scene::new("catch-up-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "catch-up-b", WATCHER_CONFIG);
+    let other = second.project();
+    fs::write(other.join("ahead.txt"), "ahead\n").unwrap();
+    git(&other, &["add", "ahead.txt"]);
+    git(&other, &["commit", "-q", "-m", "ahead"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    let remote_tip = git(
+        &first.root.join("remote.git"),
+        &["rev-parse", "refs/heads/main"],
+    );
+    let project = first.project();
+    let before = git(&project, &["rev-parse", "HEAD"]);
+    assert_ne!(before, remote_tip);
+    let answer = first.data(&["land", "--catch-up", "--json"]);
+    assert_eq!(answer["caughtUp"], true, "{answer}");
+    assert_eq!(git(&project, &["rev-parse", "HEAD"]), remote_tip);
+    // A catch-up takes no other argument.
+    let refused = first.run(&["land", "topic", "--catch-up", "--json"]);
+    assert!(!refused.status.success(), "{}", text(&refused));
+}
+
+#[test]
+fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_neither_fails_on_a_ref_write(
+) {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!(
+            "skip: a_land_catch_up_beside_a_paths_land_in_flight: running under the fgOS gate"
+        );
+        return;
+    }
+    let scene = Scene::new("catch-up-race", WATCHER_CONFIG);
+    let project = scene.project();
+    let started = scene.root.join("gate-started");
+    fs::write(project.join("note.txt"), "note\n").unwrap();
+    // The paths land holds the merge slot through a slow gate.
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace(
+            "run: \"true\"",
+            &format!("run: \"touch {}; sleep 5\"", started.display()),
+        ),
+    )
+    .unwrap();
+    let mut holder = scene
+        .command(&[
+            "land",
+            "--paths",
+            "note.txt",
+            "--message",
+            "docs: note",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The gate runs while the land holds the merge slot: wait for its marker instead of a fixed sleep.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !started.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the gate never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let catch_up_started = std::time::Instant::now();
+    let catch_up = scene.run(&["land", "--catch-up", "--json"]);
+    // A catch-up that succeeded did so only after the holder released the slot.
+    let catch_up_took = catch_up_started.elapsed();
+    let held = holder.wait_with_output().unwrap();
+    for (name, out) in [("catch-up", &catch_up), ("paths land", &held)] {
+        let all = text(out);
+        assert!(
+            !all.contains("cannot lock ref") && !all.contains("ref-write"),
+            "{name} failed on a ref write: {all}"
+        );
+    }
+    assert!(held.status.success(), "{}", text(&held));
+    // The catch-up either waited for the slot and then caught up, or refused busy by code; a ref race is a failure.
+    let all = text(&catch_up);
+    assert!(
+        !all.contains("land-ref-drift"),
+        "the catch-up raced the paths land on a ref: {all}"
+    );
+    if catch_up.status.success() {
+        assert!(
+            catch_up_took >= std::time::Duration::from_secs(3),
+            "the catch-up succeeded in {catch_up_took:?}, too soon for the paths land to have released the slot: {all}"
+        );
+    } else {
+        assert!(
+            all.contains("merge-slot-busy") || all.contains("lock-busy"),
+            "{all}"
+        );
+    }
+}

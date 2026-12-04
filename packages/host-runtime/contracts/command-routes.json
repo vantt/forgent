@@ -986,7 +986,8 @@
       "test",
       "footprint",
       "target",
-      "squash"
+      "squash",
+      "catch-up"
     ],
     "store": "open",
     "mutates_store": true

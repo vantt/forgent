@@ -15,6 +15,7 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 
 use super::portfolio::question_ports::IdentityCaller;
+pub(crate) use super::supervision::now_ms;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -342,12 +343,6 @@ fn age(asked_at: &str, now_ms: i64) -> String {
         s if s < 86_400 => format!("{}h", s / 3600),
         s => format!("{}d", s / 86_400),
     }
-}
-
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 /// The option the owner reads first, with the letter of its place on screen: the recommended one when there is
@@ -834,15 +829,6 @@ fn process_caller() -> IdentityCaller {
     }
 }
 
-/// The variable that names a head's request socket inside its sandbox.
-#[cfg(unix)]
-pub const HEAD_SOCKET_ENV: &str = "FGOS_HEAD_REQUEST_SOCKET";
-/// How many times a write is retried when the head's supervisor answers `busy`, and how long it waits between tries.
-#[cfg(unix)]
-pub const BUSY_RETRIES: u32 = 3;
-#[cfg(unix)]
-pub const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
-
 /// The head-request verb and arguments of a write sub-command: `ask` carries the parsed input and its flags, the
 /// others their own fields. The caller is never an argument; the supervisor's envelope names it.
 #[cfg(unix)]
@@ -903,39 +889,12 @@ fn head_text(verb: &Verb, data: &Value) -> String {
     }
 }
 
-/// Runs `call` until it is not `busy`, at most `retries` more times, waiting `pause` between tries.
+/// A write of a confined head: asked of its supervisor through the host's one confined arm, answered with the data
+/// the head route (`head_questions`) returned.
 #[cfg(unix)]
-pub fn retry_busy<T>(
-    retries: u32,
-    pause: std::time::Duration,
-    mut call: impl FnMut() -> Result<T, fgos_run_supervisor::head_client::ClientError>,
-) -> Result<T, fgos_run_supervisor::head_client::ClientError> {
-    let mut tried = 0;
-    loop {
-        match call() {
-            Err(error) if error.code == "busy" && tried < retries => {
-                tried += 1;
-                std::thread::sleep(pause);
-            }
-            other => return other,
-        }
-    }
-}
-
-/// A write of a confined head: asked of its supervisor over the request socket, answered with the data the head
-/// route (`head_questions`) returned.
-#[cfg(unix)]
-fn through_socket(
-    request: &QuestionsRequest,
-    socket: &Path,
-) -> Result<VerbAnswer, CategorisedRefusal> {
-    use fgos_run_supervisor::head_client::{request_head, REPLY_TIMEOUT};
+fn through_host_arm(request: &QuestionsRequest) -> Result<VerbAnswer, CategorisedRefusal> {
     let (verb, args) = head_call(request)?;
-    let id = format!("q-{}-{}", std::process::id(), now_ms());
-    let data = retry_busy(BUSY_RETRIES, BUSY_PAUSE, || {
-        request_head(socket, verb, &args, &id, REPLY_TIMEOUT)
-    })
-    .map_err(|e| {
+    let data = super::supervision::confined_request(verb, &args, "q").map_err(|e| {
         let text = e.explanation();
         refused(&Refusal::new(e.code, text))
     })?;
@@ -948,8 +907,8 @@ fn through_socket(
 fn run(request: &QuestionsRequest) -> Result<VerbAnswer, CategorisedRefusal> {
     #[cfg(unix)]
     if WRITE_SUBCOMMANDS.contains(&request.verb.sub()) {
-        if let Some(socket) = std::env::var_os(HEAD_SOCKET_ENV).filter(|s| !s.is_empty()) {
-            return through_socket(request, Path::new(&socket));
+        if super::supervision::head_socket().is_some() {
+            return through_host_arm(request);
         }
     }
     let caller = process_caller();
@@ -1283,45 +1242,5 @@ mod tests {
         assert_eq!(plan_priority(&dir, "plan:../x"), None);
         assert_eq!(plan_priority(&dir, "case:r1"), None);
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_busy_reply_is_retried_three_times_and_any_other_refusal_is_not() {
-        use fgos_run_supervisor::head_client::ClientError;
-        let busy = || ClientError {
-            code: "busy".into(),
-            detail: None,
-            message: None,
-        };
-        let mut calls = 0;
-        let out: Result<(), _> = retry_busy(BUSY_RETRIES, std::time::Duration::ZERO, || {
-            calls += 1;
-            Err(busy())
-        });
-        assert_eq!((calls, out.unwrap_err().code.as_str()), (4, "busy"));
-        let mut calls = 0;
-        let out = retry_busy(BUSY_RETRIES, std::time::Duration::ZERO, || {
-            calls += 1;
-            if calls < 3 {
-                Err(busy())
-            } else {
-                Ok(calls)
-            }
-        });
-        assert_eq!(out.unwrap(), 3);
-        let mut calls = 0;
-        let out: Result<(), _> = retry_busy(BUSY_RETRIES, std::time::Duration::ZERO, || {
-            calls += 1;
-            Err(ClientError {
-                code: "verb-not-granted".into(),
-                detail: None,
-                message: None,
-            })
-        });
-        assert_eq!(
-            (calls, out.unwrap_err().code.as_str()),
-            (1, "verb-not-granted")
-        );
     }
 }
