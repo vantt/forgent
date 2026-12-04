@@ -1014,6 +1014,7 @@ name = "fgos-supervision"
 version = "0.2.0"
 dependencies = [
  "fgos-convention",
+ "fgos-durable-file",
  "fgos-event-store",
  "fgos-git",
  "fgos-holder-lock",
