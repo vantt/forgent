@@ -1,5 +1,7 @@
 # Phase 2: The timer names only the activated release and refuses `$`
 
+Parked: code:implement binds deepseek-flash on this machine, which made no edit in 35 min on any wave-1 unit (gemini route has no herdr and no account; lane pool full at 9 units); lifts: q-ndntnkx57f
+
 Capability: `code:implement`. Wave 1. Rows: `p-qqcf5lqqtn` (what is left: the tier-0 shim preference), `p-eya6aj5vkk`
 (the Rust writer; the Node writer was deleted in `06800f2c02`).
 

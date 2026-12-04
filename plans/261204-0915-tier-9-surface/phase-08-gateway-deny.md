@@ -1,5 +1,7 @@
 # Phase 8: CI audits the gateway's dependencies
 
+Parked: code:implement binds deepseek-flash on this machine, which made no edit in 35 min on any wave-1 unit (gemini route has no herdr and no account; lane pool full at 9 units); lifts: q-ndntnkx57f
+
 Capability: `code:implement`. Wave 1. Row: `p-7e41b0d3`.
 
 ## Inputs

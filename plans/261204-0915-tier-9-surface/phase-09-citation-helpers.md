@@ -1,5 +1,7 @@
 # Phase 9: The decision-citation helpers leave the scripts directory
 
+Parked: code:implement binds deepseek-flash on this machine, which made no edit in 35 min on any wave-1 unit (gemini route has no herdr and no account; lane pool full at 9 units); lifts: q-ndntnkx57f
+
 Capability: `code:implement`. Wave 1. Scan defect D-T9-4 (p-t2dhvgxby5, the addon build line, moved to `261204-1134-tiers-0-8-late-rows` phase 9 with the other `git-addon-stage.mjs` fixes) (an upward import from work-state, T8,
 into an unowned script).
 

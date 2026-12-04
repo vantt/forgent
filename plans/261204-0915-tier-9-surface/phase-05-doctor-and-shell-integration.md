@@ -1,5 +1,7 @@
 # Phase 5: Doctor and the shell integration point at the activated release
 
+Parked: code:implement binds deepseek-flash on this machine, which made no edit in 35 min on any wave-1 unit (gemini route has no herdr and no account; lane pool full at 9 units); lifts: q-ndntnkx57f
+
 Capability: `code:implement`. Wave 1. Rows: `p-ls4tuvflrd`, `p-hrvbtwxhpi` (what is left: doctor reports a dead
 `source` line; the rc writer and its ephemeral-root rule went with setup in `12f8a187a`), `p-abazvjazgt`; scan defect
 D-T9-11.
