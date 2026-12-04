@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "0ab5b0f62c479b42c7a131f37a06b29ccc8c43b934159b7d1e5cd2eca96990b9",
+  "payloadDigest": "092829bb9c2402e5427ffddecf781956935556e985877db0b3c473d64b3007b7",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -137,7 +137,7 @@
     "apps/fgos/tests/cli_tests.rs": "0930d3f43bc3b237aa1f3aa016f8aaa39e66b77476566b1acd014b9c1e3018bf",
     "apps/fgos/tests/context_engine.rs": "d16462021b544c194ca070a3af2ad0a03cfeafda36fc63a70bd1ed9170197aa0",
     "apps/fgos/tests/doc_locate.rs": "96f6b44203e68a196cddac862580f335317265d316b111625c9736e8dbdeacc1",
-    "apps/fgos/tests/driving_definitions.rs": "fa31e9456150a2e8038d54916be5b2373b434cb3521a2d97afb02219815c20a5",
+    "apps/fgos/tests/driving_definitions.rs": "5d42c24188b642cf09b9996f35bb1ea6e03717405b74fb4c0bd236b5b9621004",
     "apps/fgos/tests/git_recover_confirm_dead.rs": "eda3d0c294942624905652da5d702a430d13906c47f3da2fba868b7ff8b60ba5",
     "apps/fgos/tests/internal_lock_routes.rs": "7d0b6e55a380bc1116efe28830c7f800d081f4eacdf7d17db67b068c61c22e0e",
     "apps/fgos/tests/mailbox_routes.rs": "7fc2d64db06f53f0e1098c0877fefce9641bdb3be29d29b4aed1862845e0079d",
@@ -210,7 +210,7 @@
     "core/skills/instruction-audit/scripts/instruction-audit.mjs": "d634de90f1b9835d00d13c059c2a439c18b4aa6fbd3a97fcc4763435845df490",
     "domains/coding/harness/enrich-and-validate-contract.mjs": "441fc0fab26f5231ef564df7d02c08a6ff3f1fc2c2b9af520c5784a268d45bf7",
     "domains/coding/skills/fgos-coding-discovering/SKILL.md": "4b2dbafa58915e4e77a8a168eeff2671e5d9a0b0b752ec2e00a8eab4e72a8362",
-    "domains/coding/skills/fgos-coding-driving/SKILL.md": "40fd302b42fd7933b8af504af34b0315121997bb2fb56da65a1def377af89d57",
+    "domains/coding/skills/fgos-coding-driving/SKILL.md": "45ceb6de85bd467197cfa0090a44e4e14c6a77efbd1f535a3c52aa26d0b0389d",
     "domains/coding/skills/fgos-coding-driving/references/caller-contract.md": "e24b2edec6a8c260be7be810537e324c9dcf2a8be322f42531644a719c7cc418",
     "domains/coding/skills/fgos-coding-driving/references/loop-mechanics.md": "f5deb86e001e95c87c3ab55772729978dc6d509b78cd930a9e123f50691554af",
     "domains/coding/skills/fgos-coding-driving/references/reclaim-and-role-graph.md": "47e1ad800ea1f15ed59e81ef3f12149015a218fe496c2909331fa25064e7dc16",
@@ -231,7 +231,7 @@
     "domains/coding/skills/fgos-coding-planning/references/split-and-child-specs.md": "4aa4ea1dd71b23a1d27b0f1ee7582b70f4934ddf2bc3b7960e8f1825b432d7a1",
     "domains/coding/skills/fgos-coding-planning/references/verify-sync-and-gap.md": "7ad546c77786cdad2c6577f75c8912c9a8ac6a2eb091ba483593fa9e42711aea",
     "domains/coding/skills/fgos-coding-shaping/SKILL.md": "dc6ddf085cc34f3b7c0e50868f97667d3538cdc220a48e42df31a93f89b7bf7d",
-    "domains/coding/skills/fgos-coding-validating/SKILL.md": "f5fcd7e34d0f4c32454f682aad8b41dad4ef1fedae72f4e69b153aac00398571",
+    "domains/coding/skills/fgos-coding-validating/SKILL.md": "3a857fd8280dfe19931f866e14e5da246d437e6a751394c0b83c38bb6557d212",
     "domains/coding/skills/fgos-coding-validating/references/bootstrap-and-reality-gate.md": "f4e9eafea0979351a847b456c2c658d806f5a98d558884d25e6bc8d7252f4221",
     "domains/coding/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md": "a6309b897ca51eed64c361807c084c32e03a33e8da26d89b5932513fe985dfc7",
     "domains/coding/skills/fgos-coding-validating/references/gate-tier-a-b-triggers.md": "186f7bb8f6fce1dc830dd9037f672dc41a06dff4806232a294e43d3c7bba4a55",
@@ -2575,7 +2575,7 @@
     },
     {
       "path": "apps/fgos/tests/driving_definitions.rs",
-      "line": 383,
+      "line": 422,
       "spawn": "Command::new",
       "binary": "? program",
       "class": "rust-test"

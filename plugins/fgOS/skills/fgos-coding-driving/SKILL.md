@@ -225,7 +225,9 @@ stage `<stage>` after invoking `<skill>`". Otherwise, go back to Step 1.
 
 Every stop above lands a closing report on the item first
 (`fgos report <id> --text ... --stop-reason ...`), then reports the same
-thing to the caller — see `references/reclaim-and-role-graph.md`.
+thing to the caller — see `references/reclaim-and-role-graph.md`. A stop
+for a plan's phase also lands its one scope-check record, in the same
+stop — see `## Scope check: one record per checked phase` below.
 
 ## Operation-aware loop
 
@@ -281,6 +283,8 @@ and the fan-out contract.
   second-or-later invocation within the same drive
 - treating the pane-labeling call as a gate, or reading a pane label back
   to decide anything
+- letting the scope-check record change, delay, or suppress a stop — it
+  is evidence written through a fail-open door, never a gate
 - reporting a stop to the caller without first landing the same closing
   report on the item, or letting that call's failure change, delay, or
   suppress the stop itself
@@ -292,6 +296,28 @@ Violating the letter of the rules is violating the spirit of the rules.
 ## Plan key and friction
 
 When the item being driven belongs to a plan, pass the plan key on every unit it starts: `fgos run ... --plan <plans/dir> --phase <phase-id>` and `fgos workflow start <preset> --plan <plans/dir> --phase <phase-id>`, so friction and run facts group by plan and phase. Friction met while driving is recorded per `../_shared/friction-capture.md`; recording never stops the loop.
+
+## Scope check: one record per checked phase
+
+The same plan key says when a driven phase's scope has to be recorded. The stop is the step that checks a phase's
+changed files against its footprint: the driver is the one session that knows the phase stopped, so the check lands
+there, once per checked phase, inside the same stop that lands the closing report. Read the phase's own footprint
+cell from the plan's phase table, compare it with the branch's changed files
+(`git diff --name-only origin/main...HEAD`, the list the land door judges), and write exactly one record through the
+Observe write door (`fgos metrics record`), `in-scope` when every changed path is inside the footprint cell and
+`out-of-scope` otherwise:
+
+```bash
+fgos metrics record --json - <<< '{"kind":"fgos.plan.scope.checked","subject":{"kind":"phase","id":"<phase-id>"},"refs":[{"kind":"plan","id":"<plans/dir>"}],"attrs":{"fgos.plan.scope.outcome":"in-scope"}}'
+```
+
+So driving measure 4 counts scope fidelity per plan, phase and outcome
+(`domains/coding/observe/definitions/m4-scope-fidelity.query.json`). The kind is declared by the coding domain itself
+(`domains/coding/observe/kinds/coding.json`), never by Observe.
+
+**The write is fail-open and never changes the step's result.** The door answers `written`, `duplicate`, `rejected`
+or `failed` and always exits `0`; a refused record is counted in the writer's health and is evidence to report, not a
+reason to retry, widen the footprint, or hold the stop. Never let this call delay or suppress the closing report.
 
 ## References
 

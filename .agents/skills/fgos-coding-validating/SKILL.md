@@ -136,6 +136,30 @@ NOT READY hands the item back to `fgos-coding-planning` with the matrix
 attached, never softened into a pass because the item already spent time
 here.
 
+Every defect this pass found — each failed matrix row, each missing or
+unproven Authority map row, each Unattended-run gap — is written to the
+plan's own record before the verdict is handed off, one record per
+defect, through the Observe write door (`fgos metrics record`), ref'd to
+the plan:
+
+```bash
+fgos metrics record --json - <<< '{"kind":"fgos.plan.defect.found","subject":{"kind":"plan","id":"<plans/dir>"},"attrs":{"fgos.plan.defect.class":"<defect-class>"}}'
+```
+
+`<defect-class>` is a short kebab-case name of the kind of defect
+(`feasibility-row-unproven`, `authority-map-row-missing`,
+`unattended-step-ungated`, …), so driving measure 5 counts defects per
+plan and class (`domains/coding/observe/definitions/m5-plan-defects.query.json`).
+The kind is declared by the coding domain itself
+(`domains/coding/observe/kinds/coding.json`), never by Observe.
+
+**The write is fail-open and never changes the verdict.** The door answers
+`written`, `duplicate`, `rejected` or `failed` and always exits `0`; a
+refused record is counted in the writer's health and belongs in the
+hand-off as a note, never a reason to retry or to hold the verdict back.
+A `READY` verdict with no defects found writes nothing — one record per
+defect, and none when there is none.
+
 ### Step 5: Leave execution alone
 Per the locked decision that Execute and its verify already have a
 working mechanical path, this skill does not design or re-plan any of
@@ -205,6 +229,8 @@ holds a live `doing` claim so `fgos return` does not refuse later.
   prose
 - softening a NOT READY into a pass because the item already spent time
   here
+- letting a defect record change, delay, or suppress the verdict — it is
+  evidence written through a fail-open door, never a gate
 - reopening a decision CONTEXT.md or plan.md already locked, instead of
   citing it
 - **logging the auto-approve `fgos decision` line without `--kind

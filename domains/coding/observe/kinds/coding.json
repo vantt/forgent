@@ -1,0 +1,17 @@
+{
+  "contract": "observe-kinds.v1",
+  "attrs": {
+    "fgos.plan.scope.outcome": { "type": "string", "values": ["in-scope", "out-of-scope"] },
+    "fgos.plan.defect.class": { "type": "string" }
+  },
+  "kinds": {
+    "fgos.plan.scope.checked": {
+      "subjects": ["plan", "phase"],
+      "attrs": ["fgos.plan.scope.outcome"]
+    },
+    "fgos.plan.defect.found": {
+      "subjects": ["plan"],
+      "attrs": ["fgos.plan.defect.class"]
+    }
+  }
+}
