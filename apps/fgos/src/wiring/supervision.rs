@@ -572,6 +572,17 @@ fn required_capacity(root: &Path, key: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("config-invalid:{key}"))
 }
 
+/// The admission order's `yymm` floor; its default lives only in the config standard.
+fn origin_floor(root: &Path) -> Result<Option<String>, String> {
+    let key = "supervisor.originFloor";
+    effective_value(root, key)
+        .map_err(|_| format!("config-unreadable:{key}"))?
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
+        .map(Some)
+        .ok_or_else(|| format!("config-invalid:{key}"))
+}
+
 fn config_strings(root: &Path, key: &str) -> Vec<String> {
     config_value(root, key)
         .and_then(|v| v.as_array().cloned())
@@ -725,7 +736,8 @@ impl HostPortfolio {
                 })),
             }
         }
-        portfolio::order(&mut plans);
+        let floor = origin_floor(&self.root)?;
+        portfolio::order(&mut plans, floor.as_deref());
         Ok((plans, refused))
     }
 
@@ -915,6 +927,10 @@ impl wake::Admission for HostAdmission {
         })
     }
 
+    fn origin_floor(&self) -> Result<Option<String>, String> {
+        origin_floor(&self.root)
+    }
+
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), String> {
         let main = fgos_git::main_checkout_root(&self.root)
             .map_err(|_| "land-root-unreadable".to_owned())?
@@ -932,7 +948,9 @@ impl wake::Admission for HostAdmission {
             &actor,
             ADMISSION_WAIT_MS,
             |original| {
-                if portfolio::read_plan(&plan.dir, original).map_err(|e| e.code())? != *plan {
+                if portfolio::read_plan(&plan.dir, original).map_err(|e| e.code())?
+                    != portfolio::without_parked(plan)
+                {
                     return Err("admission-plan-stale".to_owned());
                 }
                 let (driver, repo) = GitDriver::open_at(&main)

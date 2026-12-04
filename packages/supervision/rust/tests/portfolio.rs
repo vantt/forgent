@@ -115,9 +115,27 @@ fn order_sorts_by_priority_then_created_then_dir() {
         plan("a", "ready", "P2", "2026-11-02", &[], &[]),
         plan("d", "ready", "P2", "2026-11-01", &[], &[]),
     ];
-    order(&mut plans);
+    order(&mut plans, None);
     let dirs: Vec<&str> = plans.iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(dirs, ["c", "d", "a", "b"]);
+}
+
+#[test]
+fn at_one_priority_plans_from_the_origin_month_floor_on_come_first() {
+    let mut plans = vec![
+        plan("261020-old", "ready", "P2", "2026-10-20", &[], &[]),
+        plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
+        plan("261204-dec", "ready", "P2", "2026-12-04", &[], &[]),
+        plan("261001-top", "ready", "P1", "2026-10-01", &[], &[]),
+        plan("nodir", "ready", "P2", "2026-11-30", &[], &[]),
+    ];
+    order(&mut plans, Some("2611"));
+    let dirs: Vec<&str> = plans.iter().map(|p| p.dir.as_str()).collect();
+    assert_eq!(
+        dirs,
+        ["261001-top", "261102-nov", "nodir", "261204-dec", "261020-old"],
+        "priority first; at P2 the Nov and Dec plans (and the dir-less one, month from created) precede October"
+    );
 }
 
 #[test]

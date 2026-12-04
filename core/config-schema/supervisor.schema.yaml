@@ -9,3 +9,8 @@ properties:
     type: integer
     minimum: 1
     x-fgos-scope: both
+  originFloor:
+    description: "Origin-month floor of the admission order (the 2026-11-30 10:05 standing order): at one priority, ready plans whose origin month is at or after it are admitted first, then the rest in the usual order. The month is the plan directory's yymm prefix, or the yymm of `created` when the directory has none. Format: four digits, yymm."
+    type: string
+    pattern: "^[0-9]{4}$"
+    x-fgos-scope: both

@@ -353,8 +353,21 @@ fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// Orders plans by priority, then `created`, then directory name.
-pub fn order(plans: &mut [Plan]) {
+/// The plan's origin month as `yymm`: the directory's four-digit prefix, else the `yymm` of `created`
+/// (`YYYY-MM-DD`). `None` when neither names a month.
+fn origin_month(plan: &Plan) -> Option<String> {
+    let digits = |s: &str| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(prefix) = plan.dir.get(..4).filter(|p| digits(p)) {
+        return Some(prefix.to_owned());
+    }
+    let c = plan.created.as_bytes();
+    let ok = c.len() >= 7 && c[4] == b'-' && c[..4].iter().chain(&c[5..7]).all(u8::is_ascii_digit);
+    ok.then(|| format!("{}{}", &plan.created[2..4], &plan.created[5..7]))
+}
+
+/// Orders plans by priority; at one priority, plans whose origin month is at or after `origin_floor` (`yymm`)
+/// come first; then `created`, then directory name. `None` applies no floor.
+pub fn order(plans: &mut [Plan], origin_floor: Option<&str>) {
     let vocab = vocabulary();
     let rank = |p: &Plan| {
         vocab
@@ -363,12 +376,26 @@ pub fn order(plans: &mut [Plan]) {
             .position(|x| *x == p.priority)
             .unwrap_or(usize::MAX)
     };
+    let before_floor = |p: &Plan| {
+        origin_floor.is_some_and(|floor| origin_month(p).is_none_or(|m| m.as_str() < floor))
+    };
     plans.sort_by(|a, b| {
         rank(a)
             .cmp(&rank(b))
+            .then_with(|| before_floor(a).cmp(&before_floor(b)))
             .then_with(|| a.created.cmp(&b.created))
             .then_with(|| a.dir.cmp(&b.dir))
     });
+}
+
+/// The plan as `plan.md` alone states it: parked phases carry no park line. The same view on both sides of a
+/// compare means only a real change to `plan.md` differs.
+pub fn without_parked(plan: &Plan) -> Plan {
+    let mut bare = plan.clone();
+    for phase in &mut bare.phases {
+        phase.parked = None;
+    }
+    bare
 }
 
 /// Why a plan's own footprint cannot be compared: `footprint-empty` when it names no path,

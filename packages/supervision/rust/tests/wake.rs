@@ -1027,7 +1027,8 @@ fn a_failed_publication_never_starts_a_lead() {
         decisions(&f),
         vec![(
             "plan:alpha".into(),
-            "publish-failed:land-gate-failed".into()
+            "publish-failed:land-gate-failed item=plans/alpha/plan.md source=[] rule=land-gate-failed"
+                .into()
         )]
     );
     assert_eq!(
