@@ -13,6 +13,7 @@ Document type: Specification
 Audience: Maintainer, implementer, agent
 Purpose: Define the stated scope and preserve its source provenance and limits
 Design status: Accepted at atomic cutover
+Folded into: the `fgos-gateway` component (`apps/fgos-gateway/`), where `ui-spec` is an alias in the component model. The gateway is today a detached daemon that serves the REST API, the MCP `search` and `execute` tools and the embedded web dashboard bundle (`apps/fgos-gateway/web/`); this spec's screens are the dashboard's surface, and `docs/platform/herdr-web-dashboard/spec.md` is the spec that describes the gateway itself
 Implementation: Carriage only; current implementation truth is not certified
 Provenance: docs/ui-spec/00-overview.md at 111adc51fd047d99121fd9d076eb4794c87045a4
 Writer type: Agent draft writer
