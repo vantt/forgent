@@ -550,7 +550,17 @@ impl GitDriver {
                     Phase::Intent(_) | Phase::Prepared | Phase::LandVerified { .. }
                 )
             {
-                if prior.intent().writer_identity != writer {
+                // Another writer's chain is closed only when the process judge finds its writer dead
+                // (the one proof `recover` uses for a writer Identity does not know); alive or
+                // unknown keeps the refusal.
+                if prior.intent().writer_identity != writer
+                    && !crate::incidents::writer_proven_dead(
+                        repo.common_dir(),
+                        &prior.last().operation_id,
+                        &prior.intent().writer_identity,
+                        &|_| false,
+                    )
+                {
                     return Err(recovery("land-abandoned-writer-mismatch"));
                 }
                 session.slot.validate().map_err(failure)?;

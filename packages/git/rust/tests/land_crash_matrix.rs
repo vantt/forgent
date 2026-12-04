@@ -131,6 +131,7 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
         "Land crash matrix: {} deterministic SIGKILL points",
         boundaries.len()
     );
+    let mut closed_by_successor = 0;
     for stop in 1..=boundaries.len() {
         let (temp, mut req, reached, status) = child(stop, false);
         use std::os::unix::process::ExitStatusExt;
@@ -155,19 +156,39 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
         let staged = git(&main, &["ls-files", "--stage", "--", "c", "addition"]);
         let before = git(&main, &["rev-parse", "HEAD"]);
         if !attempted && chain.is_ok() {
-            let refused = driver
-                .prepare_land(
-                    &repo,
-                    vec![],
-                    &req,
-                    "successor",
-                    "successor-blocked",
-                    &wal::OsFileSystem,
-                    0,
-                )
-                .err()
-                .unwrap();
-            assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
+            // A writer the process judge proves dead has its pre-attempt chain closed by a
+            // different writer's prepare; before its writer record exists the writer is
+            // unknown and the refusal stays.
+            let proven_dead = wal::writer_process_dead(repo.common_dir(), "crash");
+            let successor = driver.prepare_land(
+                &repo,
+                vec![],
+                &req,
+                "successor",
+                "successor-blocked",
+                &wal::OsFileSystem,
+                0,
+            );
+            if proven_dead {
+                assert!(
+                    successor.is_ok(),
+                    "{}: {:?}",
+                    boundaries[stop - 1],
+                    successor.err()
+                );
+                drop(successor);
+                let closed = wal.inspect("crash").unwrap();
+                assert!(
+                    matches!(closed.outcome(), Some(wal::Outcome::AbandonedBeforeAttempt)),
+                    "{}: {:?}",
+                    boundaries[stop - 1],
+                    closed.outcome()
+                );
+                closed_by_successor += 1;
+            } else {
+                let refused = successor.err().unwrap();
+                assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
+            }
         }
         let result = driver.recover_land(
             &repo,
@@ -235,6 +256,10 @@ fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
         drop(s);
         fs::remove_dir_all(temp).unwrap();
     }
+    assert!(
+        closed_by_successor > 0,
+        "no boundary proved the dead writer's chain closed by a successor"
+    );
 }
 #[test]
 fn interrupted_read_tree_preserves_index_lock_and_current_files_without_owned_index_evidence() {
