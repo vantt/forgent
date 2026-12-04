@@ -978,6 +978,48 @@ mod wal_backed {
     }
 
     #[test]
+    fn marking_a_tracked_path_skip_worktree_hides_its_local_edit_and_refuses_an_untracked_one() {
+        let f = Fixture::new();
+        fs::create_dir(f.path.join("conf")).unwrap();
+        fs::write(f.path.join("conf/a.toml"), "one\n").unwrap();
+        git(&f.path, &["add", "conf/a.toml"]);
+        git(&f.path, &["commit", "-qm", "tracked conf"]);
+        let tip = Oid::parse(
+            &git(&f.path, &["rev-parse", "HEAD"]),
+            f.repo.object_format(),
+        )
+        .unwrap();
+        let path = f.root.join("marked");
+        f.driver
+            .create_worktree(
+                &f.repo,
+                vec![],
+                &WorktreeCreate {
+                    path: path.clone(),
+                    branch: None,
+                    base: tip,
+                    session_id: None,
+                },
+                "fixture",
+                "create-marked",
+            )
+            .unwrap();
+        let worker = match f.driver.resolve_repo(&path, &f.path).unwrap() {
+            ResolveRepo::Repository(r) => r,
+            _ => panic!("worker repo missing"),
+        };
+        f.driver
+            .mark_skip_worktree(&worker, vec![], &["conf/a.toml"])
+            .unwrap();
+        fs::write(path.join("conf/a.toml"), "edited\n").unwrap();
+        assert_eq!(git(&path, &["status", "--porcelain"]), "");
+        assert!(f
+            .driver
+            .mark_skip_worktree(&worker, vec![], &["missing.toml"])
+            .is_err());
+    }
+
+    #[test]
     fn discarding_refuses_a_worktree_with_tracked_or_untracked_changes_and_keeps_its_ignored_bytes()
     {
         for change in ["tracked", "untracked"] {

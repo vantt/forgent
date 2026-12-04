@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f1faadec0c7b25d4c4c5c08c03910ffba1c6cae4e522a8cd66da422d12faaa88",
+  "payloadDigest": "7fea663c9ff94548b88dc871dfc77012dd8646c4a6fc3ad2eed97ff34aa8f744",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -490,14 +490,14 @@
     "packages/execution/checkout/src/git.rs": "ea06db2877887ed8bdfac324e6dfa9cee8ca03a92dee958d15b8477673636641",
     "packages/execution/checkout/src/leftovers.rs": "bf82fa5dbe374f9d5e0183f8b2f3917875a9ec8e9d470f53f78673438ca57bba",
     "packages/execution/checkout/src/lib.rs": "fe7604c08bc4d7fd9485c3724730a498b8d63ba4b483a7a1929fc34ec512501a",
-    "packages/execution/checkout/src/orphan.rs": "34cd4493c4f8cfa2a5518e6192bca9659705b1eb11715de30e2b5830b659b07b",
-    "packages/execution/checkout/src/provision.rs": "d3fdf58df75ae627bf9a64bc573c4155bfc204e0576bd4253a2220bb43f2639c",
+    "packages/execution/checkout/src/orphan.rs": "7885c31dc22b87f9ecbf9e9be00faab510dbcfcac64cc6e987c9b1e063fa18c9",
+    "packages/execution/checkout/src/provision.rs": "2eeaa89b780d912f403a35b9602c0c78df48886724b99d926c8d172ca65d2be7",
     "packages/execution/checkout/src/record.rs": "63b62347de5c3550e86552737102d0dedb46f0a1fc7166b2a936105b865f212c",
     "packages/execution/checkout/src/remove.rs": "76f544ef931692d661dc6cc78269e598bd03d1e4743afc5baff1e3a58d36cadc",
     "packages/execution/checkout/src/resync.rs": "86de5275bb3306f25d87cb54f5a7e699867242842b43e750b27b511968483e2b",
     "packages/execution/checkout/src/work_create.rs": "ed8156234bca2a5368dd5e029d5754c4bb30bdafc3034301573e04d12b7efcb7",
     "packages/execution/checkout/src/work_remove.rs": "c2b74ed9d75f471f6ebb6ac90f011e0aa76216f5eefe5287e9bc134a182d7c4d",
-    "packages/execution/checkout/tests/checkout.rs": "392c33e2a89a19103b827b7f6e728c779234a096e6cac831d724e7e76f6a3731",
+    "packages/execution/checkout/tests/checkout.rs": "64ebc494ca7c3e0162ab3962f645bb2fcefc2ae7da0c81e6b1ae8f2b154f4682",
     "packages/execution/checkout/tests/common/mod.rs": "84c403517132b28f764de30b6295d56a6943ac4f7e20e64ee8869c66862f1501",
     "packages/execution/checkout/tests/record.rs": "0fa047122c00a3fa484013dad925a1f923677d2faee24c05f703c4444b7a3c42",
     "packages/execution/checkout/tests/work.rs": "4c0138800f95bab81290dba91d4b8f29bac556f424b72bc3e35eed351a0d9ee4",
@@ -788,7 +788,7 @@
     "packages/git/rust/src/wal.rs": "ecfd9df98e65c5acc26562b4836b10f6cc28cf968d7141b7f9556043ce638c82",
     "packages/git/rust/src/walk_changes.rs": "2d077c0e39807d5748c57a26f6be351d737cc43d8091f5c4ee2165e83f16cd61",
     "packages/git/rust/src/windows_fs.rs": "0be369dee01836c18fe3c601bf53ab37a68d2b682c2781c4b68fb1a337a0a7f3",
-    "packages/git/rust/src/worktree.rs": "46109d3c110f9392fc3e457e880ee1cfed5702314d92077168b7cfd8a6b3a4b6",
+    "packages/git/rust/src/worktree.rs": "fac5444d35a6c3d0686a2a64e5dd72ab4e7376c72cfa4ecd7154fd44125b9f62",
     "packages/git/rust/tests/borrow_deadline.rs": "b4c1ec240fee56120e0730d3f5a0c7a6a7d058b422c1c395b459a4bdc1c5d77f",
     "packages/git/rust/tests/contracts.rs": "f4f256512288378a2bf7b7baff306191b93c1997c389c5ae85d7e08918af3df7",
     "packages/git/rust/tests/head_in_listing.rs": "395b1827e018682b19a6b12809f94270695a9c6279019f84ae6252a50ee056d1",
@@ -814,7 +814,7 @@
     "packages/git/rust/tests/support/land.rs": "46bec8c0928eb4b53d6db71204661638b626b6dfe199d39f4890444c1b14ac07",
     "packages/git/rust/tests/support/signing.rs": "a083733ad39ab4d35f12a600b5cd90ac08c53ae35686ce66f22147b933bf634c",
     "packages/git/rust/tests/walk_changes.rs": "f975e1a54d6360760f2f3e0bd974290b56000d9d22876b3284f9049b91ac3782",
-    "packages/git/rust/tests/worktree.rs": "d1abcbc8afb723ae3f8e17ec6ce69bd6a60f7151ae1c2050aa189000921ff546",
+    "packages/git/rust/tests/worktree.rs": "18a8a296f3e6c5d1c563a49e8cf3458d9cc4276449ebf1898c8d34223dffc979",
     "packages/graph/rust/src/analysis.rs": "49bc76bdd2fc6106269f4bc7f54bd0eda16ec8c5e9c3184fc0664575b003b13a",
     "packages/graph/rust/src/input.rs": "053657252e7d83b7bfeeb0d73ba7d308ff27673fbc750b7ed47c743b3b3e5dce",
     "packages/graph/rust/src/lib.rs": "b9ef4ef6bf03be89d7f04473920b53794c5fb8fa417d53f5965882bf811a1f1a",
@@ -3309,7 +3309,7 @@
     },
     {
       "path": "packages/git/rust/src/worktree.rs",
-      "line": 2078,
+      "line": 2106,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3561,7 +3561,7 @@
     },
     {
       "path": "packages/git/rust/tests/worktree.rs",
-      "line": 1245,
+      "line": 1287,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
