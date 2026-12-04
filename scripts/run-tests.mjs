@@ -1007,13 +1007,39 @@ export function queueAfterStaging(options, {
  * stages the addon and host through `buildTestEnv`), without the full-suite queue. Paths resolve against
  * `cwd`; one that is not an existing file fails the run by name before anything spawns.
  */
-export function runChosenTests(paths, { cwd = REPO_ROOT, ...options } = {}) {
+export function runChosenTests(paths, { cwd = REPO_ROOT, artifacts = () => ensureReleaseArtifacts(process.env, REPO_ROOT), ...options } = {}) {
   const files = paths.map((file) => path.resolve(cwd, file));
   const missing = paths.filter((_, i) => !fs.existsSync(files[i]) || !fs.statSync(files[i]).isFile());
   if (missing.length > 0) {
     return { status: 1, files: [], message: `run-tests: no such test file: ${missing.join(', ')}` };
   }
+  // A release-tree test stages from the release artifacts, so a chosen run that names one builds them first
+  // (the full run does it in `queueAfterStaging`); a run naming only other tests builds nothing.
+  if (files.some((file) => readsReleaseOutputDir(file))) artifacts();
   return runSelectedTests(files, { cwd, ...options });
+}
+
+/** The module that defines `releaseOutputDir`; reaching it as a dependency alone does not make a file release-tree. */
+const RELEASE_OUTPUT_DIR_OWNER = path.join(REPO_ROOT, 'scripts', 'build-rust-distribution.mjs');
+
+/**
+ * A release-tree test is a test file that reads `releaseOutputDir` as code (an import binding or a call; the
+ * word inside a string or comment does not count), directly or through a relative module it imports,
+ * followed transitively. That read is the one place the set is defined.
+ */
+function readsReleaseOutputDir(file, seen = new Set()) {
+  const resolved = path.resolve(file);
+  if (seen.has(resolved) || resolved === RELEASE_OUTPUT_DIR_OWNER) return false;
+  seen.add(resolved);
+  let source;
+  try { source = fs.readFileSync(resolved, 'utf8'); } catch { return false; }
+  const { code, shape } = lexSource(source);
+  if (/\breleaseOutputDir\b/.test(shape)) return true;
+  for (const match of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    const target = path.resolve(path.dirname(resolved), match[1]);
+    if (/\.m?js$/.test(target) && readsReleaseOutputDir(target, seen)) return true;
+  }
+  return false;
 }
 
 if (isMainModule(import.meta.url)) {
