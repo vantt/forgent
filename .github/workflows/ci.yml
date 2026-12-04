@@ -429,6 +429,10 @@ jobs:
       - name: Audit locked dependencies
         run: cargo deny --config .github/cargo-deny.toml check advisories bans sources
 
+      # The gateway is excluded from the workspace and has its own lock, so the step above never sees it.
+      - name: Audit gateway locked dependencies
+        run: cargo deny --manifest-path apps/fgos-gateway/Cargo.toml --config .github/cargo-deny.toml check advisories bans sources
+
   # Packages through the same script release.yml uses, so this proof and a release can
   # never differ. Built on ubuntu-22.04 like the release asset (see release-assets.yml).
   external-consumer:
