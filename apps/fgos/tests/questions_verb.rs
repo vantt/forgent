@@ -393,3 +393,72 @@ fn a_question_is_asked_and_shown_through_the_binary_and_answered_and_acknowledge
     let doc: serde_json::Value = serde_json::from_slice(&all.stdout).unwrap();
     assert_eq!(doc["data"]["questions"][0]["state"], "acked");
 }
+
+/// Seals the question stream of the scene's project, so a read after it has certified history to checkpoint.
+fn seal_questions(scene: &Scene) {
+    use fgos_event_store::{
+        layout::{Layout, StreamId},
+        seal::{seal_checkpointed, SealRequest},
+    };
+    use fgos_git::{GitDriver, ResolveRepo};
+    let driver = GitDriver::new(&scene.root.join("state")).unwrap();
+    let repo = match driver
+        .resolve_repo(&scene.project(), &scene.project())
+        .unwrap()
+    {
+        ResolveRepo::Repository(repo) => repo,
+        _ => panic!("fixture repository"),
+    };
+    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
+    let stream = StreamId::parse("project:questions").unwrap();
+    seal_checkpointed(
+        &driver,
+        &repo,
+        SealRequest {
+            layout: &layout,
+            machine: "m-test",
+            stream: &stream,
+            held_ranks: &[],
+            hot_lock_depth: 0,
+            opportunistic: false,
+        },
+        &fgos_event_store::fsio::OsFileSystem,
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_read_after_a_checkpoint_folds_only_the_events_after_it() {
+    // A read that walks the sealed history from zero replaces the checkpoint file, one that continues from it
+    // leaves the file as it is; so a file that survives later reads (the inode is unchanged) proves they
+    // folded only the events after the checkpoint. The store's own rules for what a checkpoint may continue
+    // from are owned by the event-store crate; this proves the questions verbs use it.
+    let scene = Scene::new("checkpointed", BRIDGE_WITH_WORK);
+    let first = scene.ask();
+    // A read writes a checkpoint only for history the store has sealed; local-only entries are re-read cheaply.
+    seal_questions(&scene);
+    let shown = scene.run(&["questions", "show", &first], b"");
+    assert!(shown.status.success(), "show: {shown:?}");
+
+    let cache = scene.root.join("state/cache/questions");
+    let files: Vec<PathBuf> = fs::read_dir(&cache)
+        .unwrap_or_else(|e| panic!("no checkpoint under {cache:?}: {e}"))
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1, "one checkpoint for the clone: {files:?}");
+    use std::os::unix::fs::MetadataExt;
+    let inode = fs::metadata(&files[0]).unwrap().ino();
+
+    let again = scene.run(&["questions", "show", &first], b"");
+    assert!(again.status.success(), "show: {again:?}");
+    assert_eq!(fs::metadata(&files[0]).unwrap().ino(), inode);
+    // A question written after the checkpoint is read on top of it, and the one before it is still read.
+    let second = scene.ask();
+    let after = scene.run(&["questions", "show", &second], b"");
+    assert!(after.status.success(), "show: {after:?}");
+    assert!(text(&after).starts_with(&second), "{}", text(&after));
+    let before = scene.run(&["questions", "show", &first], b"");
+    assert!(before.status.success(), "show: {before:?}");
+    assert!(text(&before).starts_with(&first), "{}", text(&before));
+}
