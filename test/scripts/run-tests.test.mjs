@@ -349,17 +349,24 @@ test('a test file that exits after its first case fails the run, naming the file
   const driver = path.join(root, 'drive.mjs');
   fs.writeFileSync(
     driver,
-    `import { runTests } from ${JSON.stringify(scriptUrl)};\n` +
-      `const { status, vanishedCases } = runTests({ root: ${JSON.stringify(root)}, cwd: ${JSON.stringify(root)}, stdio: 'ignore', log: () => {} });\n` +
-      'console.log(JSON.stringify({ status, vanishedCases }));\n',
+    "import fs from 'node:fs';\n" +
+      `import { runTests } from ${JSON.stringify(scriptUrl)};\n` +
+      'const lines = [];\n' +
+      `const { status, vanishedCases } = runTests({ root: ${JSON.stringify(root)}, cwd: ${JSON.stringify(root)}, stdio: 'ignore', log: (m) => lines.push(m), env: { ...process.env, FGOS_TEST_KEEP_TMP: '1' } });\n` +
+      // The inner run keeps its temp dir (FGOS_TEST_KEEP_TMP) so the test can say whether its count log was written, and what it held.
+      "const keptDir = lines.map((l) => /kept this run's temp dir[^:]*: (.+)$/.exec(l)?.[1]).find(Boolean);\n" +
+      "const countLog = keptDir && fs.existsSync(`${keptDir}/case-counts.json`) ? fs.readFileSync(`${keptDir}/case-counts.json`, 'utf8') : null;\n" +
+      'if (keptDir) fs.rmSync(keptDir, { recursive: true, force: true });\n' +
+      'console.log(JSON.stringify({ status, vanishedCases, lines, keptDir, countLog }));\n',
   );
   const result = spawnSyncNode(driver);
-  const { status, vanishedCases } = JSON.parse(result.stdout.trim().split('\n').at(-1));
-  assert.notEqual(status, 0);
-  assert.equal(vanishedCases.length, 1);
-  assert.equal(vanishedCases[0].file, 'cut.test.mjs');
-  assert.equal(vanishedCases[0].declared, 3);
-  assert.ok(vanishedCases[0].reported < 3);
+  const { status, vanishedCases, lines, keptDir, countLog } = JSON.parse(result.stdout.trim().split('\n').at(-1));
+  const why = JSON.stringify({ status, vanishedCases, keptDir, countLog, lines, stderr: result.stderr }, null, 1);
+  assert.notEqual(status, 0, why);
+  assert.equal(vanishedCases.length, 1, why);
+  assert.equal(vanishedCases[0].file, 'cut.test.mjs', why);
+  assert.equal(vanishedCases[0].declared, 3, why);
+  assert.ok(vanishedCases[0].reported < 3, why);
 });
 
 test('declaredTestCases counts statement-level and describe-level cases and calls a generated one dynamic', () => {
