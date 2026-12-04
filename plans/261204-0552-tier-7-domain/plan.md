@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 7 closes: the coding domain writes scope-fidelity and plan-defect records, the domain registry and the unsure verdict have their owning proofs, and the T7 model rows say what the code is"
 description: "Step 8, tier 7, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of T7-domain (domain-components, domain-registry-loader, coding-domain, group-thinking) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at 4c22877841. Phases 1 and 2 share no file with running tier 6; phase 3 holds on tier-6 phase 4."
-status: running
+status: done
 priority: P2
 blockedBy: []
 base: 26a0adfc4c37d7e033773ec287c03dd75ed15f1b
@@ -137,7 +137,7 @@ its owning proofs. Left out on purpose, each with its reason:
 | 1 | [The coding domain writes scope-fidelity and plan-defect records](phase-01-driving-measures-m4-m5.md) | - | domains/coding/observe/kinds/**, domains/coding/observe/README.md, domains/coding/observe/definitions/m4-scope-fidelity.query.json, domains/coding/observe/definitions/m5-plan-defects.query.json, domains/coding/skills/fgos-coding-driving/SKILL.md, domains/coding/skills/fgos-coding-validating/SKILL.md, apps/fgos/tests/driving_definitions.rs, test/fixtures/observe/driving/** | 1 | done |
 | 2 | [The domain registry and the unsure verdict have their proofs](phase-02-registry-and-unsure-proofs.md) | - | test/state/domain-registry.test.mjs, core/skills/fgos-clarifying/SKILL.md, core/task-specs/fgos-clarifying.md | 1 | done |
 | 3 | [The T7 model rows say what the code is](phase-03-model-rows.md) | 1, 2 | packages/component-authority/model/components.yaml, packages/component-authority/model/layers.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs, docs/platform/component-boundary.md, `docs/platform/README.md`, `docs/platform/architecture-map.md`, `docs/platform/system-overview/spec.md` | 2 | done |
-| 4 | [Integrate, gate, close the rows](phase-04-integrate-and-gate.md) | 1, 2, 3 | plans/261204-0552-tier-7-domain/reports/**, plans/backlog/p-asahmbn2zs-*.md, plans/backlog/p-radcgp44uv-*.md, plans/backlog/p-pgmxt7n7hx-*.md | 3 | draft |
+| 4 | [Integrate, gate, close the rows](phase-04-integrate-and-gate.md) | 1, 2, 3 | plans/261204-0552-tier-7-domain/reports/**, plans/backlog/p-asahmbn2zs-*.md, plans/backlog/p-radcgp44uv-*.md, plans/backlog/p-pgmxt7n7hx-*.md | 3 | done |
 
 Phases 1 and 2 share no file and may run at once. Phase 3 follows them (it describes the final code). Waves state
 only what may run together; the lead starts no more phases at once than the machine's capacity allows (one release

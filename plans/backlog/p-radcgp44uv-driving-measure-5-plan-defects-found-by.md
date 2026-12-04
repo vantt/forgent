@@ -1,7 +1,7 @@
 ---
 id: p-radcgp44uv
 title: Driving measure 5 (plan defects found by validation) has no source (observe, coding driving; priority low; the owner chose one row per unmeasured driving measure)
-status: proposed
+status: done
 priority: P3
 area: coding-domain
 created: 2026-11-21

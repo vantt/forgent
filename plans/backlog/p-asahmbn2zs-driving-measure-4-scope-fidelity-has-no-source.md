@@ -1,7 +1,7 @@
 ---
 id: p-asahmbn2zs
 title: Driving measure 4 (scope fidelity) has no source (observe, coding driving; priority low; the owner chose one row per unmeasured driving measure)
-status: proposed
+status: done
 priority: P3
 area: coding-domain
 created: 2026-11-21
