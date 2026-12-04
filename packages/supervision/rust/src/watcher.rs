@@ -93,6 +93,12 @@ pub trait Definitions {
     fn dead_head_sockets(&self) -> Result<Vec<DeadHeadSocket>, String> {
         Ok(Vec::new())
     }
+    /// Whether a plan or discussion status commit reached the trunk after `since` (epoch seconds). The
+    /// tick asks it before an idle exit, so a change made on a quiet project makes the next tick a full
+    /// one instead of waiting out the idle interval. A source that cannot tell answers false.
+    fn status_changed_since(&self, _since: i64) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// A live head whose request socket has no listener. `since` names the episode and must be a value fixed
@@ -364,7 +370,21 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
     let idle_due = state
         .last_full_tick
         .is_none_or(|t| now - t >= settings.idle_interval_sec);
-    if !pace_active && !idle_due {
+    // An idle tick still checks for a status commit since the last tick, so a ready plan or settled
+    // discussion landed on a quiet project is seen by the next tick, not one idle interval later.
+    let status_changed = !pace_active
+        && !idle_due
+        && match ports
+            .definitions
+            .status_changed_since(state.last_tick.unwrap_or(now))
+        {
+            Ok(changed) => changed,
+            Err(_) => {
+                r.errors += 1;
+                false
+            }
+        };
+    if !pace_active && !idle_due && !status_changed {
         r.mode = Mode::Idle;
         r.interval = settings.idle_interval_sec;
         r.outcome = if r.errors > 0 {
@@ -534,9 +554,11 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         } else {
             match ports.queue.unhandled() {
                 Ok(open) => {
+                    // Only a kind whose action is `wake-supervisor` may wake here; a kind set to none,
+                    // notify or review has its own route, and a fallback wake would override it.
                     if let Some(oldest) = open
                         .iter()
-                        .find(|e| action(settings, &e.kind) != Action::StartReview)
+                        .find(|e| action(settings, &e.kind) == Action::WakeSupervisor)
                     {
                         wake(ports, &oldest.kind, &oldest.subject, &mut r);
                     }

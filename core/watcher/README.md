@@ -35,3 +35,23 @@ Plan subject ids and plan refs are `plans/<name>`, never the bare name.
 A lead is a head whose `fgos.head.role` starts `head:lead-` or `lead:` (`lead-ended`, `watcher-active`). `watcher-active` raises one row per running plan or live lead; no row means idle. `watcher-overdue` takes its factor from `watcher.overdueFactor`; `supervisor-idle-burn` tests only the newest tick at or before the wake.
 
 Plan changes read `fgos.plan.status` records: `fgos.plan.change` is `status` or `priority` and `fgos.plan.to` is the new value. A plan-history query walks git (30-80 s until the Git lane adds a walk door), so these definitions stay on the watcher's short window.
+
+## `session-no-result`
+
+`session-no-result` (`definitions/session-no-result.query.json`) counts every `fgos.run.settled` record per `subject.id`, with no filter on the verdict, and raises a row when one subject settled more than `watcher.sessionNoResultLimit` times. The subject is a run, and the shipped limit is 0, so every settled run raises one row, passing runs included. The event takes the default action unless `watcher.actions.session-no-result` says otherwise.
+
+- **True wake:** a run settled without a usable result and nothing has retried or replaced it. The supervisor reads the run and acts.
+- **False wake:** the run settled with a result (a pass is counted like any other settle); or it is the one settle of a run id, so there was nothing to retry; or the run's work has since ended for good (a plan done, a run abandoned). Nothing needs the supervisor.
+
+The unhandled-event fallback wakes only for kinds whose action is `wake-supervisor`. Set the action to `none` to silence this kind; the fallback no longer wakes the supervisor for it.
+
+A tick also turns full when a plan or discussion status commit reached the trunk since the last tick, but only where the source asks `Definitions::status_changed_since`. The production source (`QueryDefinitions` in `apps/fgos/src/wiring/supervision.rs`) does not override it, so in production a status commit on a quiet project still waits for the idle interval. `watcher-active` cannot carry it: Observe has no per-record age filter, so a status branch there would keep every done plan active for good.
+
+Re-measure after the release carrying this change is activated, over 24 hours, once for each of the two windows (before and after activation):
+
+```sh
+fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
+  --where fgos.supervisor.trigger=session-idle --agg count --since <start> --until <end>
+```
+
+Repeat without the `--where` for wakes per trigger, and count `session-no-result` events as true or false by the rule above.
