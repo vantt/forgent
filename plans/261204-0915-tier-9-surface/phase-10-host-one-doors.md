@@ -1,6 +1,6 @@
 # Phase 10: The host keeps one door for confined calls and for moving main
 
-Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-8 phases 6, 7 and 10 (`261204-0825`) have landed; tier-8 phases 1 and 7 write `apps/fgos/src/wiring/supervision.rs` and `apps/fgos/tests/supervision_verbs.rs`, phase 6 writes `core/skills/fgos-supervisor/SKILL.md` and phase 10 writes `docs/platform/supervision/spec.md`.
+Hold lifted 2026-12-04 19:3x: tier-8 phases 6, 7 (8f5fbf6671) and 10 (56cc2ec18e) are on main.
 
 Capability: `code:implement`. Wave 3, after phases 7 and 14 (all three write `command-registry.mjs` and the generated manifest).
 The lead lifts it, with a land that sets the row to `ready`, once tier-8 phases 6, 7 and 10 have landed. Rows: `p-fllz2aajji`
