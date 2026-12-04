@@ -19,3 +19,5 @@ A unit or phase worktree created through the worktree door builds into the same 
 # Notes
 
 Related: p-ces4w7vbsi (reap targets of closed lanes, proposed) and p-l54vuzupa5 (7 GB mutation checkout under each worktree target). Tier-9 plan 261204-0915 lists p-ces4w7vbsi under 'left out: owner pick', so placing both rows there needs the supervisor and a planner to amend that plan.
+
+Owner agreement 2026-12-04 11:32 (relayed by lead:SUPERVISOR): covers this row together with p-ces4w7vbsi, the disk-fix half; placement goes to the planner of ds-mqxkeqf44j.
