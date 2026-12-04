@@ -3532,7 +3532,7 @@ fn is_machine_code(text: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
-fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
+pub(super) fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
     if refusal.category != "unexpected" {
         refusal.category.to_string()
     } else if is_machine_code(&refusal.message) {
