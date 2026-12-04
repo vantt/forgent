@@ -3,6 +3,7 @@
 
 use crate::context::Context;
 use crate::record::realpath_or_self;
+use crate::remove::around_removal;
 use crate::work_remove::{remove_worktree, WorkRemove};
 use crate::{git, Error, Result};
 use fgos_git::{GitDriver, RepoHandle};
@@ -193,7 +194,9 @@ pub(crate) fn relocate_orphaned_checkout(
         .detail("orphanPath", orphan_text.clone())
         .detail("targetPath", target_text.clone())
     })?;
-    let moved = (|| -> Result<()> {
+    // What provisioning placed is set aside for the move and withdrawn with it, so the Git port judges only the
+    // checkout's own bytes; the moved checkout is provisioned afresh. A refusal puts it back.
+    let moved = around_removal(&driver, &ctx.repo_root, &ctx.state_root, &orphan, || {
         let tip = git::resolve_commit(&driver, &checkout, "HEAD")?;
         let lease = git::custody(&checkout, &orphan)?;
         let borrowed = git::borrow(&lease)?;
@@ -209,7 +212,7 @@ pub(crate) fn relocate_orphaned_checkout(
             )
             .map_err(Error::git)?;
         Ok(())
-    })();
+    });
     moved.map_err(|e| {
         Error::worktree(format!(
             "relocating checkout of \"{branch}\" from \"{orphan_text}\" to \"{target_text}\" failed: {}",
