@@ -1,6 +1,6 @@
 # Phase 3: The T7 model rows say what the code is
 
-Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-6 phase 4 (`261204-0149`, "The workflow model row says what the code is") has landed; it shares `components.yaml`, `layers.yaml` and `docs/platform/component-boundary.md`.
+Hold lifted 2026-12-04: tier-6 phase 4 landed and plan 261204-0149 closed (`44fb6a22d4`).
 
 Capability: `code:implement`. Wave 2, after phases 1 and 2. The lead lifts it, with a land that sets the row to
 `ready`, once tier-6 phase 4 has landed. Scan `scan-tier-7.md` "Model gaps".
