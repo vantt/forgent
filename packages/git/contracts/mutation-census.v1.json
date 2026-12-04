@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "a53a74275279d9937f3f71984cdb1bc0cd62a7c193da8e4a7273a90380d618a7",
+  "payloadDigest": "58a67fc621a8d39f48695339adb0e2a115787d5a0f921dfaeac9bf85b9431f75",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1570,7 +1570,7 @@
     "src/runner/rigor.mjs": "f85eabe784dd24de1e2431f16cccecd6634da8a6ca6be128dc9a87a3c91258c0",
     "src/runner/root-affinity.mjs": "0e074df4c61d29f60a2ce43fb62830ec2a2eaebe0e1998fec0cbacb4cd15e871",
     "src/runner/stray-writes.mjs": "dc597eac4e667dddeef96a8adba939ab301da9d3ed276b3021312bde93307f78",
-    "src/runner/work-compat.mjs": "ea23b7a028b033f09d2dbcd1455f521668fd9ba1ab2b44d909cd218a9503ec99",
+    "src/runner/work-compat.mjs": "77d3ed4b0557eb29485951590d3c03fe39d43e832a510d87a2ad68fb7968e0ff",
     "src/runner/work-dispatch.mjs": "9f973b94904915862a8efba37fe88226839b0117e1a88f03153a32701a0b60b7",
     "src/runner/worker-log.mjs": "c5b978ff9fa7533a62213c77cf7b6241d7b10e43d9fd5cf07f15209b7335a793",
     "src/runner/worktree.mjs": "b7d98ac86132195249b24af2e719f6612dbd124badebdf3b21f2d15364735545",

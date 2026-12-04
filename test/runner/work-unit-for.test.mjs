@@ -9,7 +9,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { workUnitFor, workRigorFor } from '../../src/runner/work-dispatch.mjs';
-import { buildPrompt } from '../../src/runner/work-compat.mjs';
+import { buildPrompt, workCapabilityHints } from '../../src/runner/work-compat.mjs';
+import { DOMAINS, skillForStep, stepForPhase } from '../../src/state/domain-registry.mjs';
 import { validateUnit, RunnerConfigError } from '../../src/native/execution-door.mjs';
 // Configs already name executors and capabilities; dead work-seat-config only layered default-executor/tierFallback.
 import { seedStubAgentClis } from '../helpers/agent-clis.mjs';
@@ -39,6 +40,68 @@ test('an executing item becomes a mutating solo Unit whose objective is the work
   assert.equal(pinInputs, undefined);
   assert.equal(worktree, '/wt/tsk-abc');
   validateUnit(unitData);
+});
+
+test('a step whose Workflow declares no skill refuses by name instead of pointing at skills/null', () => {
+  // `assembling` is not a step of the coding Workflow: `effectiveStep` passes an unknown
+  // `workflowStep` through `resolveStepAlias` unchanged, so no step declares a skill for it
+  // and the skill-pointer templates have nothing to point a session at. Before, `skillPath`
+  // rendered `.claude/skills/null/SKILL.md` and the worker was told to read a file that
+  // cannot exist.
+  assert.throws(
+    () => buildPrompt(item({ workflowStep: 'assembling' })),
+    (err) => {
+      assert.ok(err instanceof RunnerConfigError, 'the refusal is a config error, not a crash');
+      assert.match(err.message, /domain "coding"/);
+      assert.match(err.message, /step "assembling"/);
+      assert.match(err.message, /kind undefined/);
+      assert.doesNotMatch(err.message, /skills\/null/);
+      return true;
+    },
+  );
+});
+
+test('a Workflow step that declares no skill still renders the template that asks for none', () => {
+  // The refusal is the skill pointer's own need, not a demand every prompt makes: a domain
+  // whose template never names `{skillPath}` renders as before, with no skill resolved.
+  const prompt = buildPrompt(item({ domain: 'synthetic' }));
+  assert.ok(prompt.length > 0);
+  assert.doesNotMatch(prompt, /skills\/null/);
+});
+
+test('the coding execute capability follows the skill its Workflow declares for the execute step', () => {
+  // The execute-step capability is read off the registry, never a `fgos-coding-implement`
+  // literal in this module: the expected name comes from the Workflow itself here, so a
+  // Workflow that renames its execute skill moves this check with it.
+  const executeStep = stepForPhase(DOMAINS.coding, 'execute', 'feature');
+  const executeSkill = skillForStep(DOMAINS.coding, executeStep, 'feature');
+  assert.ok(executeSkill, 'the coding Workflow declares an execute skill');
+
+  const byStep = workCapabilityHints({ work: item(), stage: executeStep });
+  assert.equal(byStep.preferred, 'code:implement');
+  assert.equal(byStep.fallbackLabel, executeSkill);
+  assert.equal(workCapabilityHints({ work: item({ workflowStep: executeStep }) }).preferred, 'code:implement');
+  assert.equal(
+    workCapabilityHints({ work: item({ workflowStep: executeStep }), executorId: executeSkill }).preferred,
+    'code:implement',
+    'naming the Workflow execute skill reaches the same capability as naming the step',
+  );
+  // A stage the item is not at does not reach the capability through its executor id either.
+  assert.equal(
+    workCapabilityHints({ work: item(), stage: 'planning', executorId: executeSkill }).preferred,
+    null,
+    'the execute skill named as another step\'s executor is not read as the execute dispatch',
+  );
+});
+
+test('a non-execute step never claims the coding execute capability', () => {
+  const planning = workCapabilityHints({ work: item(), stage: 'planning', executorId: 'fgos-coding-planning' });
+  assert.equal(planning.preferred, null);
+  assert.ok(!planning.candidates.includes('code:implement'));
+  // A fixture domain whose execute step declares no skill reaches no `code:implement` either.
+  const synthetic = workCapabilityHints({ work: item({ domain: 'synthetic' }) });
+  assert.equal(synthetic.preferred, null);
+  assert.ok(!synthetic.candidates.includes('code:implement'));
 });
 
 test('a mutating Unit with declared expected files writes exactly those files', async () => {

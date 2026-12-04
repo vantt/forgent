@@ -10,8 +10,11 @@ import {
   DOMAINS, DEFAULT_DOMAIN, resolveDomainName, skillForStep, stepForPhase, effectiveStep, resolveWorkflow,
 } from '../state/domain-registry.mjs';
 import { stepById } from '../workflow/steps.mjs';
-import { selectTemplate, renderTemplate } from './prompt-templates.mjs';
-import { resolveCapabilityDetailsFromHints } from '../native/execution-door.mjs';
+import { selectTemplate, renderTemplate, loadTemplate } from './prompt-templates.mjs';
+import { RunnerConfigError, resolveCapabilityDetailsFromHints } from '../native/execution-door.mjs';
+
+/** The placeholder a worker-prompt template declares when it asks a session to load a skill. */
+const SKILL_PATH_PLACEHOLDER = '{skillPath}';
 
 /**
  * Executor identifier for a work item's dispatch (D3, tsk-62v): the skill name
@@ -42,7 +45,12 @@ export function workCapabilityHints({ work, stage, executorId } = {}) {
   const targetStep = stage ?? effectiveStep(work ?? {}, domainObj);
   const stepSkill = skillForStep(domainObj, targetStep, work?.kind);
   const stageSkill = stepSkill ?? (typeof executorId === 'string' ? executorId : null);
-  const isCodingExecute = domain === DEFAULT_DOMAIN && (targetStep === executeStep || stageSkill === 'fgos-coding-implement');
+  // The coding execute capability is keyed on the execute step of the domain's own
+  // Workflow — by its step id or by the skill the Workflow declares there — so a
+  // Workflow that renames that skill keeps this check in step with it.
+  const executeSkill = skillForStep(domainObj, executeStep, work?.kind);
+  const isCodingExecute = domain === DEFAULT_DOMAIN
+    && (targetStep === executeStep || (executeSkill !== null && stageSkill === executeSkill));
 
   const candidates = [];
   // Curated mapping: the execute step of the coding domain -> code:implement
@@ -50,7 +58,7 @@ export function workCapabilityHints({ work, stage, executorId } = {}) {
   // Phase of the step, e.g. executing -> execute
   const phase = stepById(resolveWorkflow(domainObj, work?.kind), targetStep)?.phase;
   if (phase) candidates.push(phase);
-  // The step itself, and its skill (e.g. fgos-coding-implement)
+  // The step itself, and the skill its Workflow declares there
   if (targetStep && typeof targetStep === 'string') candidates.push(targetStep);
   if (stageSkill && typeof stageSkill === 'string') candidates.push(stageSkill);
   // Work properties (kind, role)
@@ -79,6 +87,24 @@ export function resolveCapabilityIdentityDetails({ cfg, work, stage, executorId,
 
 export function resolveCapabilityIdentity(args = {}) {
   return resolveCapabilityIdentityDetails(args).capability;
+}
+
+/**
+ * The skill pointer a worker prompt renders for `domain`'s step: the skill the domain's
+ * own Workflow declares for that step (`steps[].skill`), never a literal, as the path a
+ * session reads. A step the domain does not have, or has without declaring a skill,
+ * refuses by name — domain, step and kind — instead of rendering `null` into the pointer.
+ */
+function skillPathForStep(domainName, domainObj, step, kind) {
+  const skill = skillForStep(domainObj, step, kind);
+  if (!skill) {
+    throw new RunnerConfigError(
+      `buildPrompt: domain "${domainName}" declares no skill for step ${JSON.stringify(step)} `
+      + `(kind ${JSON.stringify(kind)}): the domain does not have that step, or declares no skill `
+      + 'for it, so the worker prompt has no skill to point at.',
+    );
+  }
+  return `.claude/skills/${skill}/SKILL.md`;
 }
 
 /**
@@ -156,10 +182,14 @@ export function buildPrompt(work, feedback, stage) {
   const domainName = resolveDomainName(work.domain);
   const domainObj = DOMAINS[domainName];
   const targetStep = stage ?? effectiveStep(work, domainObj);
-  const skillName = skillForStep(domainObj, targetStep, work.kind);
-  const skillPath = `.claude/skills/${skillName}/SKILL.md`;
-
   const templateName = selectTemplate({ kind: work.kind, domain: work.domain, stage: targetStep });
+  // A skill pointer is the template's own need: only the templates that declare
+  // `{skillPath}` ask a session to load a skill, so only they can refuse. A domain whose
+  // Workflow declares no skill for this step still renders every other template.
+  const skillPath = loadTemplate(templateName).includes(SKILL_PATH_PLACEHOLDER)
+    ? skillPathForStep(domainName, domainObj, targetStep, work.kind)
+    : undefined;
+
   return renderTemplate(templateName, {
     title: work.title,
     kind: work.kind,
