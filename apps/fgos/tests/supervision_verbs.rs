@@ -467,6 +467,44 @@ fn claim_count(remote: &Path) -> usize {
 }
 
 #[test]
+fn a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("parked-admit", WATCHER_CONFIG);
+    let project = scene.project();
+    let plan_path = project.join(format!("plans/{PLAN}/plan.md"));
+    let mut text = fs::read_to_string(&plan_path).unwrap();
+    text.push_str("| 2 | [two](phase-02.md) | 1 | `src/**` | 2 | parked |\n");
+    fs::write(&plan_path, text).unwrap();
+    fs::write(
+        project.join(format!("plans/{PLAN}/phase-02.md")),
+        "# Phase 2\n\nParked: waits on the owner; lifts: q-abc123\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "park a phase"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+
+    // The parked phase's park line is attached to the plan the wake reads; the publish compares the same bare view.
+    scene.data(&["supervisor", "wake", "--json"]);
+    let admitted = git(
+        &scene.root.join("remote.git"),
+        &["show", &format!("main:plans/{PLAN}/plan.md")],
+    );
+    assert!(admitted.contains("status: running\n"), "{admitted}");
+    assert!(
+        !wake_errors(&scene)
+            .iter()
+            .any(|e| e.contains("admission-plan-stale")),
+        "a parked phase alone never makes the plan look changed: {:?}",
+        wake_errors(&scene)
+    );
+    // The edit-between-read-and-publish refusal keeps its owning proof in the stale-trunk test below.
+}
+
+#[test]
 fn a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed: running under the fgOS gate");
@@ -479,9 +517,10 @@ fn a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed() {
     loser.data(&["supervisor", "wake", "--json"]);
     let errors = wake_errors(&loser);
     assert!(
-        errors
-            .iter()
-            .any(|e| e == "publish-failed:admission-plan-stale"),
+        errors.iter().any(
+            |e| e.starts_with("publish-failed:admission-plan-stale item=plans/")
+                && e.ends_with("rule=admission-plan-stale")
+        ),
         "{errors:?}"
     );
     assert_loser_converged(&winner, &loser, &won, &lost, before);
@@ -524,9 +563,9 @@ fn a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host
     let errors = wake_errors(&loser);
     // Its catch-up found nothing new, so the claim was written and the land door refused it over the dirty file.
     assert!(
-        errors
-            .iter()
-            .any(|e| e == "publish-failed:main-checkout-dirty-overlap"),
+        errors.iter().any(|e| e
+            .starts_with("publish-failed:main-checkout-dirty-overlap item=plans/")
+            && e.ends_with("rule=main-checkout-dirty-overlap")),
         "the loser's publish is refused after its catch-up: {errors:?}"
     );
     assert_loser_converged(&winner, &loser, &won, &lost, before);

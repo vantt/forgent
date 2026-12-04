@@ -96,6 +96,10 @@ pub trait Admission {
     /// Publish running status and the lead role through the existing paths land door. A stale
     /// plan or failed publication refuses; the wake never starts a lead before this succeeds.
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), String>;
+    /// The `yymm` floor of the admission order, from the supervisor config; `None` applies no floor.
+    fn origin_floor(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 /// The last start attempt and the consecutive failures since the last success.
@@ -478,7 +482,20 @@ fn admit_ready(
     let Some(project) = ports.project.project() else {
         return false;
     };
-    order(&mut plans);
+    let floor = match ports.admission.origin_floor() {
+        Ok(floor) => floor,
+        Err(code) => {
+            ports.telemetry.emit(&WakeSpan {
+                name: "fgos.supervisor.wake",
+                subject: format!("plan:{}", plans.first().map_or("", |p| p.dir.as_str())),
+                trigger: trigger.trigger.to_owned(),
+                outcome: "nothing-admissible",
+                error: code,
+            });
+            return true;
+        }
+    };
+    order(&mut plans, floor.as_deref());
     let mut reserved_lanes = 0;
     for i in 0..plans.len() {
         if plans[i].status != "ready" {
@@ -539,7 +556,12 @@ fn admit_ready(
                 Err(code) => {
                     judgement = true;
                     publication_failed = true;
-                    format!("publish-failed:{code}")
+                    // The door's code leads; the item and the rule follow so a reader sees what was refused.
+                    format!(
+                        "publish-failed:{code} item=plans/{}/plan.md source=[{}] rule={code}",
+                        plans[i].dir,
+                        plans[i].source.join(",")
+                    )
                 }
                 Ok(()) => {
                     // Reserve the footprint and both budgets even if the host refuses the start.
