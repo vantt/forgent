@@ -6,6 +6,7 @@ pub mod discussion_source;
 pub mod keeper;
 pub mod land;
 pub mod notify;
+pub mod pending;
 pub mod portfolio;
 pub mod queue;
 pub mod sources;

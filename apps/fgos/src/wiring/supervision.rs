@@ -22,6 +22,7 @@ use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
 use fgos_supervision::land::{land, BacklogPort, LandCommand, LandPorts, ShellRunner};
 use fgos_supervision::notify::MailboxNotifier;
+use fgos_supervision::pending::{PendingStore, PendingWiden};
 use fgos_supervision::portfolio::{self, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
 use fgos_supervision::{keeper, sources, supervisor, wake, watcher};
@@ -46,7 +47,14 @@ pub const SLOTS_OPERATION_ID: &str = "slots.read";
 pub const WATCHER_SUBCOMMANDS: &[&str] = &["tick", "tune"];
 /// The sub-commands `fgos supervisor` serves.
 pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
-    "wake", "plans", "queue", "handled", "raise", "done", "widen",
+    "wake",
+    "plans",
+    "queue",
+    "handled",
+    "raise",
+    "done",
+    "widen",
+    "footprint",
 ];
 /// The sub-commands of `fgos session` the host serves itself; `start`, `rotate`, `stop` and `write` stay in the payload.
 pub const SESSION_SUBCOMMANDS: &[&str] = &["read", "type"];
@@ -119,6 +127,8 @@ pub enum Verb {
     Raise(RaiseCommand),
     Done,
     Widen(WidenCommand),
+    /// `supervisor footprint <plan-dir>`: the plan's effective footprint (`plan.md` plus pending widens).
+    Footprint(String),
     Land(LandCommand),
     Slots,
     Tune(TuneCommand),
@@ -172,9 +182,11 @@ impl SupervisionRequest {
             | Verb::Tune(_)
             | Verb::Widen(_)
             | Verb::SessionType { .. } => SUPERVISOR_WRITE_OPERATION_ID,
-            Verb::Plans | Verb::Queue | Verb::Done | Verb::SessionRead { .. } => {
-                SUPERVISOR_READ_OPERATION_ID
-            }
+            Verb::Plans
+            | Verb::Queue
+            | Verb::Done
+            | Verb::Footprint(_)
+            | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
             Verb::Land(_) => LAND_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
         }
@@ -265,6 +277,20 @@ pub fn project_request(
             Some("plans") => Verb::Plans,
             Some("queue") => Verb::Queue,
             Some("done") => Verb::Done,
+            Some("footprint") => {
+                let args = call.arguments();
+                match args.as_slice() {
+                    [dir] if !dir.is_empty() && !dir.contains('/') && dir != "." && dir != ".." => {
+                        Verb::Footprint(dir.clone())
+                    }
+                    _ => {
+                        return Err(refused(
+                            "bad-args",
+                            "supervisor footprint takes exactly one <plan-dir> segment",
+                        ))
+                    }
+                }
+            }
             Some("handled") => {
                 let ids = call.arguments();
                 if ids.is_empty() {
@@ -484,6 +510,7 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
         footprint: (!footprint.is_empty()).then_some(footprint),
         target: call.value("target").map_err(validation)?,
         squash: call.switch("squash").map_err(validation)?,
+        pending_widens: Vec::new(),
     })
 }
 
@@ -731,6 +758,11 @@ impl HostPortfolio {
             };
             match portfolio::read_plan(dir, &text) {
                 Ok(mut plan) => {
+                    // Admission overlap and every other reader of a plan's footprint see the effective one.
+                    plan.footprint = portfolio::effective_footprint(
+                        &plan.footprint,
+                        &pending_store(&self.root).read(dir)?,
+                    );
                     self.attach_parked_at(&driver, &repo, &tip, &mut plan);
                     plans.push(plan);
                 }
@@ -3617,8 +3649,19 @@ fn run_land(
         }),
         worktree_removal: Some(&remove_worktree),
     };
-    let landed =
-        land(command, &config, &ports).map_err(|why| refused(&why.code, why.detail_with_note()))?;
+    // The widens waiting for their phase ride into the plan.md this land commits; they are cleared only once
+    // the land is published, so a refused land leaves them where every footprint reader still finds them.
+    let store = pending_store(&main);
+    let mut command = command.clone();
+    command.pending_widens = store
+        .read_all()
+        .map_err(|e| refused("pending-widen-unreadable", e))?;
+    let landed = land(&command, &config, &ports)
+        .map_err(|why| refused(&why.code, why.detail_with_note()))?;
+    for plan in &landed.widens_settled {
+        // The land is published; a clear that fails leaves an entry the next land finds already covered.
+        let _ = store.clear(&plan.dir, &plan.widens);
+    }
     let mut outcome_json = json!({
         "mainSha": landed.main_sha,
         "landedPaths": landed.landed_paths,
@@ -3645,6 +3688,16 @@ fn run_land(
     }
     if let Some(kept) = &landed.branch_kept {
         outcome_json["branchKept"] = json!(kept);
+    }
+    if !landed.widens_settled.is_empty() {
+        outcome_json["widensSettled"] = json!(landed
+            .widens_settled
+            .iter()
+            .map(|p| json!({ "plan": p.dir, "widens": p.widens.len() }))
+            .collect::<Vec<_>>());
+    }
+    if !landed.widens_dropped.is_empty() {
+        outcome_json["widensDropped"] = json!(landed.widens_dropped);
     }
     Ok(outcome_json)
 }
@@ -3707,16 +3760,27 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         Err(e) => return Err(refused("admission-path-unreadable", e)),
     };
 
-    let widened =
-        portfolio::widened_text(&original, &command.phase, &command.paths, command.criterion)
-            .map_err(|why| refused(why.code(), why))?;
+    // A widen waits as a pending record until its phase lands, so the text it is judged against is the plan
+    // with the widens already waiting written in: a path they cover is `unchanged`, as it would be once landed.
+    let store = pending_store(&main);
+    let waiting = store
+        .read(&command.dir)
+        .map_err(|e| refused("pending-widen-unreadable", e))?;
+    let with_waiting = portfolio::text_with_pending(&original, &waiting).text;
+    let widened = portfolio::widened_text(
+        &with_waiting,
+        &command.phase,
+        &command.paths,
+        command.criterion,
+    )
+    .map_err(|why| refused(why.code(), why))?;
 
     let host = HostPortfolio { root: main.clone() };
     let (all_plans, _) = host
         .read_with_refusals()
         .map_err(|e| refused("portfolio-unreadable", e))?;
 
-    let candidate_text = widened.text.as_deref().unwrap_or(&original);
+    let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
     let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
         .map_err(|why| refused(why.code(), why))?;
     let overlaps = portfolio::active_overlaps(&candidate_plan, &all_plans);
@@ -3725,50 +3789,21 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         .map(|(p, paths)| json!({ "plan": p, "paths": paths }))
         .collect::<Vec<_>>();
 
-    let commit = if let Some(new_text) = &widened.text {
-        let dir = file
-            .parent()
-            .ok_or_else(|| refused("admission-path-unreadable", "no parent dir"))?;
-        fgos_durable_file::replace_durably(dir, "plan.md", new_text.as_bytes())
-            .map_err(|e| refused("admission-write-failed", e.to_string()))?;
-
-        let message = format!(
-            "plan({}): widen phase {} footprint by {} for criterion {}: {}",
-            command.dir,
-            command.phase,
-            widened.added.join(", "),
-            command.criterion,
-            widened.criterion_text
-        );
-        let land_cmd = LandCommand {
-            target: None,
-            paths: Some(vec![path.clone()]),
-            message,
-            ..LandCommand::default()
-        };
-        // Keep run_land publishing route because publish hardcodes its commit message. The slot wait stays at the
-        // pre-ticket 30 s: the plan edit above is uncommitted, so it must not wait to the ceiling in the main checkout.
-        match run_land(&main, &land_cmd, 30_000) {
-            Ok(data) => {
-                // Refresh the trunk reader's remote-tracking ref; a refresh failure cannot undo the landed commit.
-                let _ = (publisher.catch_up)(&main, &actor);
-                data["mainSha"].as_str().map(str::to_owned)
-            }
-            Err(why) => {
-                if (publisher.path_clean)(&main, &path).is_ok_and(|clean| !clean)
-                    && std::fs::read_to_string(&file).is_ok_and(|t| t == *new_text)
-                {
-                    fgos_durable_file::replace_durably(dir, "plan.md", original.as_bytes())
-                        .map_err(|e| {
-                            refused("admission-restore-failed", format!("{}: {e}", why.message))
-                        })?;
-                }
-                return Err(why);
-            }
-        }
-    } else {
-        None
-    };
+    // No plan commit: the widened paths are recorded once, where every footprint reader on this machine finds them,
+    // and the phase's own land writes them into plan.md inside its commit.
+    let pending = !widened.added.is_empty();
+    if pending {
+        store
+            .record(
+                &command.dir,
+                &PendingWiden {
+                    phase: command.phase.clone(),
+                    paths: widened.added.clone(),
+                    criterion: command.criterion,
+                },
+            )
+            .map_err(|e| refused("pending-widen-write-failed", e))?;
+    }
 
     Ok(json!({
         "plan": command.dir,
@@ -3777,8 +3812,45 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         "added": widened.added,
         "unchanged": widened.unchanged,
         "overlaps": overlaps_json,
-        "commit": commit.map(Value::String).unwrap_or(Value::Null),
+        "pending": pending,
+        "commit": Value::Null,
     }))
+}
+
+/// `supervisor footprint`: a plan's effective footprint, the one a lead's land and run are held to. The plan comes
+/// from the trunk tip and the pending widens from the store, joined by `portfolio::effective_footprint` in the
+/// portfolio reader, so this answer is never computed twice.
+fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()
+    .map_err(|e| refused("portfolio-unreadable", e))?;
+    let plan = plans.iter().find(|p| p.dir == dir).ok_or_else(|| {
+        refused(
+            "plan-not-found",
+            format!("{dir}: no readable plan at the trunk tip"),
+        )
+    })?;
+    let pending = pending_store(root)
+        .read(dir)
+        .map_err(|e| refused("pending-widen-unreadable", e))?;
+    Ok(json!({
+        "plan": dir,
+        "footprint": plan.footprint,
+        "pending": pending.iter().map(|w| json!({
+            "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// The pending-widen store of the project this root belongs to: the main checkout's, shared by every worktree.
+fn pending_store(root: &Path) -> PendingStore {
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    PendingStore::under(&main)
 }
 
 /// `land.gates` and `land.regenerate`, read once as the one config value `land`.
@@ -4429,9 +4501,9 @@ pub fn answer(
         }
         Verb::Widen(command) => {
             let data = run_widen(root, command)?;
-            let text = if let Some(sha) = data["commit"].as_str() {
+            let text = if data["pending"].as_bool() == Some(true) {
                 format!(
-                    "widened {}: {} added (commit {})",
+                    "widened {}: {} added (pending until the phase lands)",
                     command.dir,
                     data["added"]
                         .as_array()
@@ -4440,12 +4512,24 @@ pub fn answer(
                             .filter_map(|v| v.as_str())
                             .collect::<Vec<_>>()
                             .join(", "))
-                        .unwrap_or_default(),
-                    sha
+                        .unwrap_or_default()
                 )
             } else {
                 format!("unchanged {}", command.dir)
             };
+            Ok(done(data, text))
+        }
+        Verb::Footprint(dir) => {
+            let data = run_footprint(root, dir)?;
+            let text = data["footprint"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
             Ok(done(data, text))
         }
         Verb::Slots => {

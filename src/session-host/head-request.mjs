@@ -180,7 +180,20 @@ const scopeFor = (p, footprint) => {
   }
 };
 
-const planOfCaller = (envelope, projectRoot, ports) => (ports.planOf ?? ((root, persona, name) => planOfHead(root, persona, name, ports.plan ?? {})))(projectRoot, personaOf(envelope), envelope.session.name);
+/**
+ * The caller's plan: `{ dir, footprint }`. The footprint a land or a run is held to is the plan's effective one, which the
+ * Rust host answers (`supervisor footprint`: `plan.md` at the trunk tip plus the widens waiting for their phase's land); it
+ * is never joined here. `ports.planOf` replaces the whole read in a test.
+ */
+const planOfCaller = async (envelope, projectRoot, ports) => {
+  if (ports.planOf) return ports.planOf(projectRoot, personaOf(envelope), envelope.session.name);
+  const plan = await planOfHead(projectRoot, personaOf(envelope), envelope.session.name, ports.plan ?? {});
+  const answer = hostCall({ envelope, projectRoot, argv: ['supervisor', 'footprint', plan.dir, '--json'] }, ports);
+  if (!Array.isArray(answer?.footprint) || !answer.footprint.every((entry) => typeof entry === 'string')) {
+    throw Object.assign(new Error(`the host answered no footprint for plan ${plan.dir}`), { code: 'host-output-unreadable' });
+  }
+  return { ...plan, footprint: answer.footprint };
+};
 const discussionOfCaller = (envelope, projectRoot, ports, branch) => (ports.discussionOf ?? ((root, persona, name, onBranch) => discussionOfHead(root, persona, name, { ...(ports.discussion ?? ports.plan ?? {}), ...(onBranch === undefined ? {} : { branch: onBranch }) })))(projectRoot, personaOf(envelope), envelope.session.name, branch);
 
 function hostBinOf(envelope) {

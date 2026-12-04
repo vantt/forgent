@@ -4,6 +4,8 @@
 
 use std::sync::OnceLock;
 
+use crate::pending::PendingWiden;
+
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
 
 const VOCABULARY_JSON: &str = include_str!("../../contracts/plan-vocabulary.v1.json");
@@ -805,6 +807,56 @@ pub fn widened_text<S: AsRef<str>>(
         unchanged,
         criterion_text,
     })
+}
+
+/// A plan's effective footprint: the `plan.md` footprint plus the paths of its pending widens that the footprint
+/// does not already cover. This is the one place the two are joined; admission overlap, the plans view, the
+/// footprint a lead's land and run are held to, and the footprint the phase's land writes back all read it.
+pub fn effective_footprint(plan_footprint: &[String], pending: &[PendingWiden]) -> Vec<String> {
+    let mut footprint = plan_footprint.to_vec();
+    for path in pending.iter().flat_map(|w| &w.paths) {
+        let canon = fgos_write_scope::canonicalize(path).unwrap_or_else(|_| path.clone());
+        let covered = fgos_write_scope::matches(canon.as_bytes(), &footprint).unwrap_or(false);
+        if !covered {
+            footprint.push(canon);
+        }
+    }
+    footprint
+}
+
+/// The outcome of applying pending widens to a plan text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingApplied {
+    /// The plan text with every applicable widen written into the frontmatter and the phase row.
+    pub text: String,
+    /// The widens whose paths are now in `text` (they are settled once the text is published).
+    pub applied: Vec<PendingWiden>,
+    /// The widens `text` cannot take any more (the plan or phase ended, the criterion is gone): each with the
+    /// refusal code. They are settled with the rest, because they can never apply.
+    pub dropped: Vec<(PendingWiden, &'static str)>,
+}
+
+/// Writes the pending widens of one plan into its text, oldest first, through the same edit a direct widen makes.
+pub fn text_with_pending(text: &str, pending: &[PendingWiden]) -> PendingApplied {
+    let mut current = text.to_owned();
+    let mut applied = Vec::new();
+    let mut dropped = Vec::new();
+    for widen in pending {
+        match widened_text(&current, &widen.phase, &widen.paths, widen.criterion) {
+            Ok(widened) => {
+                if let Some(next) = widened.text {
+                    current = next;
+                }
+                applied.push(widen.clone());
+            }
+            Err(why) => dropped.push((widen.clone(), why.code())),
+        }
+    }
+    PendingApplied {
+        text: current,
+        applied,
+        dropped,
+    }
 }
 
 fn find_acceptance_criterion(body: &str, criterion: u32) -> Result<String, WidenRefusal> {

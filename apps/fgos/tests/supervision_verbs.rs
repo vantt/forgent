@@ -1346,7 +1346,7 @@ fn slots_answers_the_lane_view_of_the_standard_pool_of_four() {
 }
 
 #[test]
-fn supervisor_widen_lands_both_copies_on_a_running_plan() {
+fn supervisor_widens_of_one_phase_wait_as_pending_footprint_without_a_main_commit() {
     let scene = Scene::new("widen-running", WATCHER_CONFIG);
     let project = scene.project();
     let plan_path = project.join(format!("plans/{PLAN}/plan.md"));
@@ -1380,6 +1380,7 @@ lead: lead:S6A\n\
         &["commit", "-q", "-m", "plan running with criteria"],
     );
     git(&project, &["push", "-q", "origin", "main"]);
+    let commits_before = git(&project, &["rev-list", "--count", "main"]);
 
     let data = scene.data(&[
         "supervisor",
@@ -1406,38 +1407,66 @@ lead: lead:S6A\n\
     );
     assert_eq!(data["unchanged"], serde_json::json!([]), "{data}");
     assert_eq!(data["overlaps"], serde_json::json!([]), "{data}");
-    assert!(data["commit"].is_string(), "{data}");
+    assert!(data["commit"].is_null(), "{data}");
+    assert_eq!(data["pending"], true, "{data}");
 
-    let commit_sha = data["commit"].as_str().unwrap();
-    let remote_tip = git(
-        &scene.root.join("remote.git"),
-        &["rev-parse", "refs/heads/main"],
-    );
-    assert_eq!(commit_sha, remote_tip);
+    // A second widen of the same phase adds its own path and covers the first's as unchanged.
+    let second = scene.data(&[
+        "supervisor",
+        "widen",
+        PLAN,
+        "--phase",
+        "1",
+        "--path",
+        "tests/other_path.rs",
+        "--path",
+        "tests/third_path.rs",
+        "--criterion",
+        "1",
+        "--json",
+    ]);
     assert_eq!(
-        git(&project, &["rev-parse", "refs/remotes/origin/main"]),
-        git(&project, &["rev-parse", "main"]),
-        "the trunk reader must see the landed widened plan"
+        second["added"],
+        serde_json::json!(["tests/third_path.rs"]),
+        "{second}"
+    );
+    assert_eq!(
+        second["unchanged"],
+        serde_json::json!(["tests/other_path.rs"]),
+        "{second}"
     );
 
-    let committed_plan = git(&project, &["show", "main:plans/260101-0000-demo/plan.md"]);
-    assert!(
-        committed_plan.contains("- tests/new_path.rs")
-            && committed_plan.contains("- tests/other_path.rs"),
-        "frontmatter footprint must contain both paths: {committed_plan}"
+    // Neither widen made a main commit: the tip, the remote and plan.md are as they were.
+    assert_eq!(
+        git(&project, &["rev-list", "--count", "main"]),
+        commits_before,
+        "a widen makes no main commit"
     );
-    assert!(
-        committed_plan.contains("`src/**`, `tests/new_path.rs`, `tests/other_path.rs`"),
-        "phase table row must contain tests/new_path.rs: {committed_plan}"
-    );
-
-    let last_msg = git(&project, &["log", "-1", "--pretty=%B"]);
-    assert!(
-        last_msg.starts_with(
-            "plan(260101-0000-demo): widen phase 1 footprint by tests/new_path.rs, tests/other_path.rs for criterion 2:"
+    assert_eq!(
+        git(
+            &scene.root.join("remote.git"),
+            &["rev-parse", "refs/heads/main"]
         ),
-        "commit message must match format: {last_msg}"
+        git(&project, &["rev-parse", "main"])
     );
+    assert_eq!(
+        git(&project, &["show", "main:plans/260101-0000-demo/plan.md"]),
+        content.trim_end()
+    );
+
+    // Every footprint reader asks the host for the one effective footprint.
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(
+        footprint["footprint"],
+        serde_json::json!([
+            "src/**",
+            "tests/new_path.rs",
+            "tests/other_path.rs",
+            "tests/third_path.rs"
+        ]),
+        "{footprint}"
+    );
+    assert_eq!(footprint["pending"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -1511,7 +1540,7 @@ lead: lead:S6B\n\
         "--json",
     ]);
 
-    assert!(data["commit"].is_string(), "{data}");
+    assert!(data["commit"].is_null(), "{data}");
     assert_eq!(
         data["added"],
         serde_json::json!(["shared/file.rs"]),
@@ -1528,9 +1557,13 @@ lead: lead:S6B\n\
         "{data}"
     );
 
-    let committed_plan = git(&project, &["show", "main:plans/260101-0000-demo/plan.md"]);
-    assert!(committed_plan.contains("- shared/file.rs"));
-    assert!(committed_plan.contains("`src/**`, `shared/file.rs`"));
+    // The widened path waits as pending; the peer's admission sees it through the effective footprint.
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(
+        footprint["footprint"],
+        serde_json::json!(["src/**", "shared/file.rs"]),
+        "{footprint}"
+    );
 }
 
 #[test]
