@@ -202,6 +202,15 @@ impl ProcTable for PlatformTable<'_> {
     }
 }
 
+/// The id the Linux reader writes when it cannot read its pid namespace link.
+pub const UNREADABLE_PID_NS: &str = "unknown";
+
+/// Whether two pid namespace ids name the same namespace. An unreadable id
+/// names nothing, so it is never the same as another unreadable one.
+pub(crate) fn same_pid_ns(a: &str, b: &str) -> bool {
+    a == b && a != UNREADABLE_PID_NS
+}
+
 /// Judge `record` as `observer`, looking pids up in `procs`.
 ///
 /// Order of the checks (each vector in the contract file pins one row):
@@ -219,7 +228,7 @@ pub fn judge(record: &Record, observer: &Observer, procs: &dyn ProcTable) -> Ver
         }
     }
     match &record.pid_ns {
-        Some(pid_ns) if pid_ns != &observer.pid_ns => {
+        Some(pid_ns) if !same_pid_ns(pid_ns, &observer.pid_ns) => {
             return match &record.anchor {
                 Some(anchor) if judge(anchor, observer, procs) == Verdict::Dead => Verdict::Dead,
                 _ => Verdict::Unknown,

@@ -61,6 +61,15 @@
       "note": "pid 12 does not exist in the observer's table but lives in another namespace: never judged dead"
     },
     {
+      "name": "both-pidns-unreadable",
+      "row": "t1.other-host-or-pidns",
+      "observer": { "host": "h1", "bootId": "b1", "pidNs": "unknown", "inInitPidNs": false },
+      "record": { "host": "h1", "bootId": "b1", "pidNs": "unknown", "pid": 4242, "startTime": "100" },
+      "world": { "proc": { "state": "S", "startTime": "100", "startTimeReadable": true } },
+      "expect": "unknown",
+      "note": "two unreadable namespaces name nothing, so they are never the same namespace"
+    },
+    {
       "name": "boot-id-differs",
       "row": "t1.boot-id-differs",
       "observer": { "host": "h1", "bootId": "b2", "pidNs": "pidns:[1]", "inInitPidNs": true },
