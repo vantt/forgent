@@ -1648,8 +1648,8 @@ export const COMMAND_REGISTRY = [
   }),
   {
     name: 'land',
-    invoke: 'fgos land <branch> | fgos land --paths <a,b> --message <text>',
-    description: 'Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. The configured gates (`land.gates`) run first and a project with none refuses `land-gate-missing`; every --test path must pass. A lead\'s paths land passes --footprint (from its plan, set by the request route, never by a person) and a changed footprint is refused `footprint-change-refused`. From inside a confined head the call goes through its request socket.',
+    invoke: 'fgos land <branch> | fgos land --paths <a,b> --message <text> | fgos land --catch-up',
+    description: 'Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. The configured gates (`land.gates`) run first and a project with none refuses `land-gate-missing`; every --test path must pass. A lead\'s paths land passes --footprint (from its plan, set by the request route, never by a person) and a changed footprint is refused `footprint-change-refused`. `--catch-up` takes no branch and no other flag: under the target\'s merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket.',
     parameters: {
       type: 'object',
       properties: {
@@ -1660,11 +1660,12 @@ export const COMMAND_REGISTRY = [
         footprint: { type: 'string', description: 'The plan footprint a lead is held to (comma list); set by the request route.' },
         target: { type: 'string', description: 'The branch to land on (default the trunk).' },
         squash: { type: 'boolean', description: 'Squash a branch into one commit instead of fast-forwarding.' },
+        'catch-up': { type: 'boolean', description: 'Fast-forward the main checkout to origin under the merge slot instead of landing; takes no other argument.' },
       },
       positional: ['branch'],
       required: [],
     },
-    examples: ['fgos land plan-x', 'fgos land --paths plans/backlog/<id>-<slug>.md --message "docs: backlog item" --test test/x.test.mjs'],
+    examples: ['fgos land plan-x', 'fgos land --catch-up', 'fgos land --paths plans/backlog/<id>-<slug>.md --message "docs: backlog item" --test test/x.test.mjs'],
     touchesState: true,
     store: 'open',
     mutatesStore: true,

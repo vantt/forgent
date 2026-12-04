@@ -834,9 +834,6 @@ fn process_caller() -> IdentityCaller {
     }
 }
 
-/// The variable that names a head's request socket inside its sandbox.
-#[cfg(unix)]
-pub const HEAD_SOCKET_ENV: &str = "FGOS_HEAD_REQUEST_SOCKET";
 /// How many times a write is retried when the head's supervisor answers `busy`, and how long it waits between tries.
 #[cfg(unix)]
 pub const BUSY_RETRIES: u32 = 3;
@@ -922,20 +919,12 @@ pub fn retry_busy<T>(
     }
 }
 
-/// A write of a confined head: asked of its supervisor over the request socket, answered with the data the head
-/// route (`head_questions`) returned.
+/// A write of a confined head: asked of its supervisor through the host's one confined arm, answered with the data
+/// the head route (`head_questions`) returned.
 #[cfg(unix)]
-fn through_socket(
-    request: &QuestionsRequest,
-    socket: &Path,
-) -> Result<VerbAnswer, CategorisedRefusal> {
-    use fgos_run_supervisor::head_client::{request_head, REPLY_TIMEOUT};
+fn through_host_arm(request: &QuestionsRequest) -> Result<VerbAnswer, CategorisedRefusal> {
     let (verb, args) = head_call(request)?;
-    let id = format!("q-{}-{}", std::process::id(), now_ms());
-    let data = retry_busy(BUSY_RETRIES, BUSY_PAUSE, || {
-        request_head(socket, verb, &args, &id, REPLY_TIMEOUT)
-    })
-    .map_err(|e| {
+    let data = super::supervision::confined_request(verb, &args, "q").map_err(|e| {
         let text = e.explanation();
         refused(&Refusal::new(e.code, text))
     })?;
@@ -948,8 +937,8 @@ fn through_socket(
 fn run(request: &QuestionsRequest) -> Result<VerbAnswer, CategorisedRefusal> {
     #[cfg(unix)]
     if WRITE_SUBCOMMANDS.contains(&request.verb.sub()) {
-        if let Some(socket) = std::env::var_os(HEAD_SOCKET_ENV).filter(|s| !s.is_empty()) {
-            return through_socket(request, Path::new(&socket));
+        if super::supervision::head_socket().is_some() {
+            return through_host_arm(request);
         }
     }
     let caller = process_caller();

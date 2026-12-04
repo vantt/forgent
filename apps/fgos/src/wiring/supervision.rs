@@ -130,6 +130,8 @@ pub enum Verb {
     /// `supervisor footprint <plan-dir>`: the plan's effective footprint (`plan.md` plus pending widens).
     Footprint(String),
     Land(LandCommand),
+    /// `land --catch-up`: the main checkout's fast-forward to origin alone, under the merge slot.
+    LandCatchUp,
     Slots,
     Tune(TuneCommand),
     SessionRead {
@@ -187,7 +189,7 @@ impl SupervisionRequest {
             | Verb::Done
             | Verb::Footprint(_)
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
-            Verb::Land(_) => LAND_OPERATION_ID,
+            Verb::Land(_) | Verb::LandCatchUp => LAND_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
         }
     }
@@ -306,6 +308,14 @@ pub fn project_request(
                 )))
             }
         },
+        "land" if call.switch("catch-up").map_err(validation)? => {
+            if call.flag_outside(&["catch-up", "json"]).is_some()
+                || !call.flags().positional.is_empty()
+            {
+                return Err(validation("land --catch-up takes no other argument"));
+            }
+            Verb::LandCatchUp
+        }
         "land" => Verb::Land(land_command(&call)?),
         _ if operation == SLOTS_OPERATION_ID => Verb::Slots,
         other => return Err(validation(format!("no supervision verb named {other}"))),
@@ -3706,6 +3716,26 @@ fn run_land(
     Ok(outcome_json)
 }
 
+/// `land --catch-up`: the one catch-up composition (`session_write_publish`) for the checked-out branch of the main
+/// checkout, waiting for the merge slot to the ceiling. A checkout ahead of its target is `land-target-ahead`.
+fn run_land_catch_up(root: &Path) -> Result<(), CategorisedRefusal> {
+    let main = fgos_git::main_checkout_root(root)
+        .map_err(|e| refused("land-root-unreadable", e.cause))?
+        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
+    super::session_write_publish::catch_up_main_within(
+        &main,
+        &writer(),
+        fgos_holder_lock::BUSY_CEILING_MS,
+    )
+    .map_err(|e| match e {
+        fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(detail) => {
+            refused("land-target-ahead", detail)
+        }
+        fgos_run_supervisor::route::CatchUpRefusal::Busy { code, detail } => refused(&code, detail),
+        fgos_run_supervisor::route::CatchUpRefusal::Refused(why) => refused(&why.code, why.detail),
+    })
+}
+
 fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRefusal> {
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
@@ -4259,7 +4289,6 @@ fn records_on_stdin() -> Result<Value, String> {
 /// socket's refusal code. Returns the process exit status. The reply is the supervisor's: this decides nothing.
 #[cfg(unix)]
 pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 {
-    use fgos_run_supervisor::head_client::{request_head, REPLY_TIMEOUT};
     let refuse = |code: &str, detail: &str| {
         eprintln!("fgos: {detail} [{code}]");
         println!("{}", json!({"ok": false, "code": code, "detail": detail}));
@@ -4286,26 +4315,50 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
             Err(detail) => return refuse("bad-args", &detail),
         }
     }
-    let Some(socket) = std::env::var_os(HEAD_SOCKET_ENV).filter(|s| !s.is_empty()) else {
-        return refuse(
-            "request-socket-unavailable",
-            &format!("{HEAD_SOCKET_ENV} is not set: this session has no request socket"),
-        );
-    };
-    let id = format!("c-{}-{}", std::process::id(), super::questions::now_ms());
-    match request_head(
-        Path::new(&socket),
-        call.verb,
-        &call.args,
-        &id,
-        REPLY_TIMEOUT,
-    ) {
+    match confined_request(call.verb, &call.args, "c") {
         Ok(data) => {
             println!("{data}");
             fgos_host_runtime::exit_codes::ok()
         }
         Err(error) => refuse(&error.code, &error.explanation()),
     }
+}
+
+/// The host's one confined arm: asks the head's own supervisor `verb` over the request socket (the variable
+/// [`HEAD_SOCKET_ENV`] names), retrying a `busy` answer, and returns the reply's data or the socket's refusal. The
+/// request id starts with `id_prefix`.
+#[cfg(unix)]
+pub fn confined_request(
+    verb: &str,
+    args: &Value,
+    id_prefix: &str,
+) -> Result<Value, fgos_run_supervisor::head_client::ClientError> {
+    use fgos_run_supervisor::head_client::{request_head, ClientError, REPLY_TIMEOUT};
+    let Some(socket) = head_socket() else {
+        return Err(ClientError {
+            code: "request-socket-unavailable".to_owned(),
+            detail: Some(format!(
+                "{HEAD_SOCKET_ENV} is not set: this session has no request socket"
+            )),
+            message: None,
+        });
+    };
+    let id = format!(
+        "{id_prefix}-{}-{}",
+        std::process::id(),
+        super::questions::now_ms()
+    );
+    super::questions::retry_busy(super::questions::BUSY_RETRIES, super::questions::BUSY_PAUSE, || {
+        request_head(&socket, verb, args, &id, REPLY_TIMEOUT)
+    })
+}
+
+/// The request socket of this confined head, when it has one.
+#[cfg(unix)]
+pub fn head_socket() -> Option<std::path::PathBuf> {
+    std::env::var_os(HEAD_SOCKET_ENV)
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4504,6 +4557,10 @@ pub fn answer(
             let data = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS)?;
             let text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             Ok(done(data, text))
+        }
+        Verb::LandCatchUp => {
+            run_land_catch_up(root)?;
+            Ok(done(json!({ "caughtUp": true }), "caught up".to_owned()))
         }
         Verb::Widen(command) => {
             let data = run_widen(root, command)?;

@@ -241,7 +241,9 @@ past `secretary.help.staleMinutes` makes the secretary take the work over.
 ## Never
 
 - Edit portfolio files outside `fgos land --paths`, `fgos session write` and `fgos backlog add` (which opens a row and
-  nothing else); land a branch; review a diff; type into a pane of a session no event names as stuck.
+  nothing else); move the main checkout with a raw `git merge --ff-only` or `git pull` (use `fgos land --catch-up`: it
+  fast-forwards the checkout to origin under the merge slot, so it never races a land in flight, and answers
+  `land-target-ahead` when the checkout is ahead); land a branch; review a diff; type into a pane of a session no event names as stuck.
 - Ask the owner except through `fgos questions ask`, in the five-part form of `core/skills/_shared/owner-communication.md#decision-question`,
   batched (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2),
   only after its three questions.
