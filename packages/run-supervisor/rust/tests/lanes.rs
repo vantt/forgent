@@ -458,19 +458,22 @@ fn the_gate_loads_a_hard_ceiling_lowered_by_exactly_the_wait_the_supervisor_gave
 /// A run whose agent streams like pi: the fixture's lines, `deltas` more thinking_delta lines, `real` bytes of
 /// ordinary output. The byte limit is 10 000.
 fn pi_stream_run(name: &str, deltas: u64, real: u64) -> (SupRun, Value) {
+    pi_stream_run_with(name, &fixture("pi-stream-sample.jsonl"), deltas, real)
+}
+
+fn pi_stream_run_with(name: &str, sample: &str, deltas: u64, real: u64) -> (SupRun, Value) {
     let mut opts = RunOpts::agent(0);
     opts.cli = "pi".into();
     // No namespace needed: the output check belongs to the supervisor, not the containment driver.
     opts.preferred = "linux-pgroup".into();
     opts.max_output = Some(10_000);
-    let sample = fixture("pi-stream-sample.jsonl");
     let agent = fixture("pi-stream-agent.mjs");
     let (deltas, real) = (deltas.to_string(), real.to_string());
     let mut run = SupRun::new_with(name, &opts, |envelope| {
         envelope["launch"]["args"] = json!([
             agent,
             "--sample",
-            sample,
+            sample.to_string(),
             "--deltas",
             deltas,
             "--real-bytes",
@@ -484,7 +487,10 @@ fn pi_stream_run(name: &str, deltas: u64, real: u64) -> (SupRun, Value) {
 
 #[test]
 fn streamed_delta_lines_do_not_stop_a_run_but_real_output_past_the_limit_does() {
-    // Far more streamed bytes than the limit, a little real output: the run is not stopped.
+    // Far more streamed bytes than the limit, a little real output: the run is not stopped. The sample also holds
+    // each completed-event shape pi repeats (message_start, thinking_end, tool_execution_update, a tool result's
+    // message_end, turn_end, agent_end), each carrying a copy of text another line holds once: together they pass
+    // the limit, and they must not count.
     let (run, line) = pi_stream_run("pi-deltas", 2_000, 100);
     let printed = std::fs::metadata(&run.stdout).unwrap().len();
     assert!(
@@ -501,4 +507,50 @@ fn streamed_delta_lines_do_not_stop_a_run_but_real_output_past_the_limit_does() 
         run.json("stop-requested.json").unwrap()["cause"],
         "output-limit"
     );
+}
+
+#[test]
+fn completed_pi_events_with_real_content_still_count_and_stop_the_run() {
+    // Plain text is not enough to prove the meter keeps JSON lines that carry content: an over-limit assistant
+    // message_end and a tool_execution_end each stop the run on their own, with no real output printed.
+    let delta = r#"{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"d"}}"#;
+    let big = "q".repeat(12_000);
+    let cases = [
+        (
+            "assistant-message-end",
+            format!(
+                r#"{{"type":"message_end","message":{{"role":"assistant","content":[{{"type":"text","text":"{big}"}}]}}}}"#
+            ),
+        ),
+        (
+            "tool-execution-end",
+            format!(
+                r#"{{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{{"content":[{{"type":"text","text":"{big}"}}]}}}}"#
+            ),
+        ),
+    ];
+    for (name, counted) in cases {
+        let sample = std::env::temp_dir().join(format!(
+            "fgos-pi-sample-{}-{name}.jsonl",
+            std::process::id()
+        ));
+        std::fs::write(&sample, format!("{delta}\n{counted}\n")).unwrap();
+        let (run, line) = pi_stream_run_with(
+            &format!("pi-counted-{name}"),
+            sample.to_str().unwrap(),
+            0,
+            0,
+        );
+        let _ = std::fs::remove_file(&sample);
+        assert_eq!(
+            line["outcome"],
+            "output-limit",
+            "{name}: {line} {}",
+            run.log()
+        );
+        assert_eq!(
+            run.json("stop-requested.json").unwrap()["cause"],
+            "output-limit"
+        );
+    }
 }

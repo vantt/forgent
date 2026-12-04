@@ -21,6 +21,15 @@ fn failure(family: &str, code: &str) -> Value {
     json!({"family": family, "code": code})
 }
 
+fn failure_with_cause(family: &str, code: &str, cause: &str) -> Value {
+    json!({"family": family, "code": code, "cause": cause})
+}
+
+/// Whether a failure override is the settlement's stop for the size of the agent's output.
+fn is_output_limit_stop(over: &Value) -> bool {
+    over.get("cause").and_then(Value::as_str) == Some("output-limit")
+}
+
 /// Construct a Run Result v3 from the facts of a settled run. `input` carries the same fields the Node writer took
 /// (`runId`, `runtime`, `agentClaim`, `evidence`, the overrides, ...); an absent field and an explicit `null` read
 /// as they did there. `now` (an ISO 8601 UTC timestamp) stands in for `settledAt` when the facts carry none.
@@ -71,7 +80,13 @@ pub fn normalize_run_result_v3(input: &Value, now: &str) -> Value {
 
     // 2. Failure classification
     let failure_value = if let Some(over) = arg("failureOverride").filter(|v| truthy(Some(v))) {
-        over.clone()
+        if is_output_limit_stop(over) {
+            // The supervisor ended the agent for the size of its output: a machine resource limit no person can
+            // answer, so it is an infrastructure failure that names the limit, never a blocked outcome.
+            failure_with_cause("resource", "output-limit", "output-limit")
+        } else {
+            over.clone()
+        }
     } else if exec_status == "completed" {
         Value::Null
     } else if is_timeout || exit_code == Some(124.0) {

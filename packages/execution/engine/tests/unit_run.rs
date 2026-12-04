@@ -1075,11 +1075,122 @@ mod run_loop_vectors {
                 attempt_no: case["attemptNo"].as_u64().unwrap() as usize,
                 brief_not_delivered: case["briefNotDelivered"] == json!(true),
                 not_started: case["notStarted"] == json!(true),
+                ended_without_report: case["endedWithoutReport"] == json!(true),
+                pool_full: case["poolFull"] == json!(true),
                 rotation: rotation.as_ref(),
                 changed: case.get("changed"),
             });
             assert_eq!(got, case["answer"], "{}", case["name"]);
         }
+    }
+
+    /// Rows the Node recorder never had: the answers added for a full machine lane pool and for a started seat
+    /// that ended without a report. Each row is one decision of `answer_provider_limit`.
+    #[test]
+    fn a_full_lane_pool_stops_and_a_seat_ended_without_report_walks_to_the_next_candidate() {
+        let bound =
+            json!({ "executor": "pi", "invocation": "cli", "transport": "stdio", "pool": "p1" });
+        let pinned = json!({
+            "executor": "pi", "invocation": "cli", "transport": "stdio", "pool": "p1",
+            "account": { "pool": "p1", "id": "a1" }
+        });
+        let rotation = Rotation {
+            pool: "p1".into(),
+            total: 2,
+            healthy: 2,
+        };
+        let result = json!({});
+        let changed_paths = json!({ "paths": ["a.txt"] });
+        // (name, bound, pool_full, ended_without_report, rotation, changed) -> the answer's top-level key and,
+        // for a stop or walk, what distinguishes it.
+        let rows: [(&str, &Value, bool, bool, Option<&Rotation>, Option<&Value>); 5] = [
+            (
+                "pool full stops with a lane-pool-full refusal",
+                &bound,
+                true,
+                false,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "pool full outranks an ended-without-report ending",
+                &bound,
+                true,
+                true,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "ended without report walks and skips account rotation",
+                &bound,
+                false,
+                true,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "ended without report on a pinned account stops as pinned",
+                &pinned,
+                false,
+                true,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "ended without report after a worktree change is never re-run",
+                &bound,
+                false,
+                true,
+                Some(&rotation),
+                Some(&changed_paths),
+            ),
+        ];
+        let answers: Vec<Value> = rows
+            .iter()
+            .map(|(_, bound, pool_full, ended, rotation, changed)| {
+                answer_provider_limit(&LimitAsk {
+                    result: &result,
+                    bound,
+                    attempts: &[],
+                    attempt_no: 0,
+                    brief_not_delivered: false,
+                    not_started: false,
+                    ended_without_report: *ended,
+                    pool_full: *pool_full,
+                    rotation: *rotation,
+                    changed: *changed,
+                })
+            })
+            .collect();
+        for index in [0, 1] {
+            assert_eq!(
+                answers[index]["stop"]["fallbackExhausted"]["reason"], "lane-pool-full",
+                "{}",
+                rows[index].0
+            );
+        }
+        assert!(answers[2]["walk"]["step"].is_object(), "{}", rows[2].0);
+        assert!(
+            answers[2]["walk"].get("rotation").is_none(),
+            "{}",
+            rows[2].0
+        );
+        assert_eq!(
+            answers[3]["stop"]["fallbackExhausted"]["reason"], "account-pinned",
+            "{}",
+            rows[3].0
+        );
+        let partial = answers[4].to_string();
+        assert!(
+            partial.contains("partial-writes"),
+            "{}: {partial}",
+            rows[4].0
+        );
+        assert!(
+            partial.contains("it ended without a report"),
+            "{}: {partial}",
+            rows[4].0
+        );
     }
 
     #[test]
@@ -1463,6 +1574,9 @@ mod run_loop {
         /// What every bind reports having read; `None` is a bind that read no account state.
         account_read: Option<AccountRead>,
         bind_fn: Option<Box<Binder>>,
+        /// Whether an attempt's directory is findable, so the receipt the agent closure wrote under
+        /// `<assignment dir>/runs/01` is read back.
+        receipts: bool,
     }
 
     fn passed(changed: &[&str]) -> Value {
@@ -1491,6 +1605,7 @@ mod run_loop {
                 created: Mutex::default(),
                 account_read: None,
                 bind_fn: None,
+                receipts: false,
             }
         }
 
@@ -1616,8 +1731,15 @@ mod run_loop {
         fn adopt_state(&self, _: &Path) -> String {
             "closed".into()
         }
-        fn current_attempt(&self, _: &Path, _: &str) -> Result<Option<AttemptRef>, RunUnitError> {
-            Ok(None)
+        fn current_attempt(
+            &self,
+            assignments_dir: &Path,
+            assignment_id: &str,
+        ) -> Result<Option<AttemptRef>, RunUnitError> {
+            Ok(self.receipts.then(|| AttemptRef {
+                dir: assignments_dir.join(assignment_id).join("runs/01"),
+                run_id: format!("run-{assignment_id}"),
+            }))
         }
         fn pinned_accounts_usable(
             &self,
@@ -3071,6 +3193,220 @@ mod run_loop {
         assert_eq!(attempts[0]["binding"]["executor"], "member-one");
         assert_eq!(attempts[1]["binding"]["executor"], "member-two");
         assert_eq!(attempts[1]["outcome"], "pass");
+    }
+
+    /// A seat that started, then ended with no report: `family`/`code` is why (a soft deadline, a missing claim).
+    fn started_without_report(seat: &SeatDispatch<'_>, family: &str, code: &str) -> Value {
+        write_receipt(
+            seat,
+            json!({ "outcome": "exited", "gateExit": { "exitCode": 143, "stoppedBy": "soft-deadline" } }),
+        );
+        json!({
+            "classification": {
+                "execution": { "status": "failed", "exitCode": 143 },
+                "assessment": { "verdict": "not-applicable" },
+                "failure": { "family": family, "code": code },
+                "outcome": { "category": "infra", "reason": "infra-exec-failed" },
+            },
+            "evidence": { "changedFiles": [] },
+        })
+    }
+
+    /// The receipt the supervisor published for the attempt, where the unit run reads it back.
+    fn write_receipt(seat: &SeatDispatch<'_>, receipt: Value) {
+        let dir = seat.assignment_dir.join("runs/01");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("receipt.json"), receipt.to_string()).unwrap();
+    }
+
+    fn second_member_finishes(
+        repo_temp: PathBuf,
+        runtime_dir: PathBuf,
+        locks_dir: PathBuf,
+    ) -> impl Fn(&SeatDispatch<'_>) -> Value + Send + Sync + 'static {
+        move |seat| {
+            let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+            fs::write(tree.join("b.txt"), "done\n").unwrap();
+            settle_attempt_in_unit(
+                &repo_temp,
+                seat,
+                &runtime_dir,
+                &locks_dir,
+                Some(json!({
+                    "contract": { "id": "agent-result-claim", "version": 2 },
+                    "status": "done",
+                    "summary": "feat(x): second member finished b"
+                })),
+                None,
+            )
+        }
+    }
+
+    #[test]
+    fn a_started_seat_that_timed_out_or_left_no_report_is_followed_by_the_next_member() {
+        for (family, code) in [("resource", "execution-timeout"), ("unknown", "no-report")] {
+            let repo = Repo::new();
+            let finish = second_member_finishes(
+                repo.temp.clone(),
+                repo.temp.join(format!("runtime-{code}")),
+                repo.temp.join(format!("locks-{code}")),
+            );
+            let host = Host {
+                receipts: true,
+                ..two_member_host(
+                    &repo,
+                    move |seat| started_without_report(seat, family, code),
+                    finish,
+                )
+            };
+            let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+            assert_eq!(result["outcome"], "pass", "{code}: {result:#}");
+            let dispatched = host.dispatched.lock().unwrap().clone();
+            assert!(dispatched[0].ends_with("/producer/1"), "{dispatched:?}");
+            assert!(dispatched[1].ends_with("/producer/1-fb1"), "{dispatched:?}");
+            let record = record_of(&repo, &result);
+            let attempts = &record["bindings"]["producer/1"];
+            assert_eq!(
+                attempts[0]["endedWithoutReport"], true,
+                "{code}: {attempts:#}"
+            );
+            assert_eq!(attempts[1]["binding"]["executor"], "member-two");
+            assert_eq!(attempts[1]["outcome"], "pass");
+        }
+    }
+
+    #[test]
+    fn a_started_seat_that_timed_out_after_writing_is_not_followed_by_another_member() {
+        let repo = Repo::new();
+        let host = Host {
+            receipts: true,
+            ..two_member_host(
+                &repo,
+                |seat| {
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("b.txt"), "partial\n").unwrap();
+                    started_without_report(seat, "resource", "execution-timeout")
+                },
+                |_| {
+                    panic!(
+                        "a seat that changed the worktree is never run again on top of that work"
+                    )
+                },
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_ne!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(
+            result["results"][0]["fallbackExhausted"]["reason"], "partial-writes",
+            "{result:#}"
+        );
+        assert_eq!(host.dispatched.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_started_seat_on_a_pinned_account_that_timed_out_is_not_moved_to_another_member() {
+        let repo = Repo::new();
+        let host = Host {
+            receipts: true,
+            bind_fn: Some(Box::new(|_, _| {
+                json!({ "executor": "member-one", "invocation": "cli", "transport": "process",
+                    "provider": "openrouter", "pool": "openrouter",
+                    "account": { "pool": "openrouter", "id": "pinned" } })
+            })),
+            ..Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|seat| started_without_report(seat, "resource", "execution-timeout")),
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_ne!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(
+            result["results"][0]["fallbackExhausted"]["reason"], "account-pinned",
+            "{result:#}"
+        );
+        assert_eq!(host.dispatched.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_seat_refused_for_a_full_lane_pool_ends_without_waiting_on_the_same_pool_again() {
+        let repo = Repo::new();
+        let host = Host {
+            receipts: true,
+            ..two_member_host(
+                &repo,
+                |seat| {
+                    write_receipt(
+                        seat,
+                        json!({ "outcome": "abandoned-not-started", "reason": "start-refused:lane-pool-full" }),
+                    );
+                    json!({
+                        "classification": {
+                            "execution": { "status": "failed", "exitCode": null },
+                            "assessment": { "verdict": "not-applicable" },
+                            "failure": { "family": "unknown", "code": "lost-supervisor" },
+                            "outcome": { "category": "infra", "reason": "infra-exec-failed" },
+                        },
+                        "evidence": { "changedFiles": [] },
+                    })
+                },
+                |_| panic!("a full pool is not waited on again, by the same member or another"),
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_ne!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(
+            result["results"][0]["fallbackExhausted"]["reason"], "lane-pool-full",
+            "{result:#}"
+        );
+        assert_eq!(host.dispatched.lock().unwrap().len(), 1);
+        let record = record_of(&repo, &result);
+        let attempt = &record["bindings"]["producer/1"][0];
+        assert_eq!(attempt["poolFull"], true, "{attempt:#}");
+        // The brief truly never reached an agent, so the case's dispatch is still handed back.
+        assert_eq!(attempt["briefNotDelivered"], true, "{attempt:#}");
+    }
+
+    #[test]
+    fn a_lost_brief_is_still_launched_once_more_on_the_same_member() {
+        let repo = Repo::new();
+        let finish = second_member_finishes(
+            repo.temp.clone(),
+            repo.temp.join("runtime-lost-brief"),
+            repo.temp.join("locks-lost-brief"),
+        );
+        let host = Host {
+            receipts: true,
+            ..two_member_host(
+                &repo,
+                |seat| {
+                    write_receipt(
+                        seat,
+                        json!({ "outcome": "abandoned-before-brief", "reason": "terminal:foreground-not-agent" }),
+                    );
+                    json!({
+                        "classification": {
+                            "execution": { "status": "failed", "exitCode": null },
+                            "assessment": { "verdict": "not-applicable" },
+                            "failure": { "family": "unknown", "code": "lost-supervisor" },
+                            "outcome": { "category": "infra", "reason": "infra-exec-failed" },
+                        },
+                        "evidence": { "changedFiles": [] },
+                    })
+                },
+                finish,
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let record = record_of(&repo, &result);
+        let attempts = &record["bindings"]["producer/1"];
+        assert_eq!(attempts[0]["briefNotDelivered"], true, "{attempts:#}");
+        assert_eq!(
+            attempts[1]["binding"]["executor"], "member-one",
+            "{attempts:#}"
+        );
     }
 
     #[test]

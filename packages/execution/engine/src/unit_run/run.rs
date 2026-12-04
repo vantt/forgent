@@ -1547,14 +1547,22 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
     ) -> Res<Next> {
         let attempts = self.attempts(&role.key);
         let outcome = text(result.get("outcome")).unwrap_or_default().to_string();
-        let brief_not_delivered = outcome != "provider-limit"
-            && outcome != "pass"
-            && attempts.get(n).and_then(|a| a.get("briefNotDelivered")) == Some(&json!(true));
-        let not_started = outcome != "provider-limit"
-            && outcome != "pass"
+        let flagged = |flag: &str| {
+            outcome != "provider-limit"
+                && outcome != "pass"
+                && attempts.get(n).and_then(|a| a.get(flag)) == Some(&json!(true))
+        };
+        let pool_full = flagged("poolFull");
+        let brief_not_delivered = !pool_full && flagged("briefNotDelivered");
+        let not_started = !pool_full && !brief_not_delivered && flagged("notStarted");
+        let ended_without_report =
+            !pool_full && !brief_not_delivered && !not_started && flagged("endedWithoutReport");
+        if outcome != "provider-limit"
+            && !pool_full
             && !brief_not_delivered
-            && attempts.get(n).and_then(|a| a.get("notStarted")) == Some(&json!(true));
-        if outcome != "provider-limit" && !brief_not_delivered && !not_started {
+            && !not_started
+            && !ended_without_report
+        {
             return Ok(Next::Done(result));
         }
         let lease_conflict = is_lease_conflict(result.get("runResult"));
@@ -1564,9 +1572,15 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             let changed =
                 self.writes_since_launch(attempts.get(n).and_then(|a| a.get("writeBaseline")));
             let rotation = match text(bound.get("pool")).filter(|p| !p.is_empty()) {
-                Some(pool) if !brief_not_delivered && !not_started => self
-                    .host
-                    .account_rotation(&self.with_accounts(&self.snapshot_runner())?, pool),
+                Some(pool)
+                    if !pool_full
+                        && !brief_not_delivered
+                        && !not_started
+                        && !ended_without_report =>
+                {
+                    self.host
+                        .account_rotation(&self.with_accounts(&self.snapshot_runner())?, pool)
+                }
                 _ => None,
             };
             (changed, rotation)
@@ -1578,6 +1592,8 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             attempt_no: n,
             brief_not_delivered,
             not_started,
+            ended_without_report,
+            pool_full,
             rotation: rotation.as_ref(),
             changed: changed.as_ref(),
         });
@@ -1984,9 +2000,16 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             == Some("credential");
         let lease_conflict = is_lease_conflict(Some(&run_result));
         let not_started = outcome != "pass" && launch_failed(&run_result, receipt_file.as_ref());
+        let pool_full = outcome != "pass" && lane_pool_refused(receipt_file.as_ref());
+        let ended_without_report = outcome != "pass"
+            && !never_reached
+            && !not_started
+            && ended_without_report(&run_result);
         {
             let attempt = self.attempt_mut(&role.key, n);
             attempt["outcome"] = json!(outcome);
+            set_flag(attempt, "poolFull", pool_full);
+            set_flag(attempt, "endedWithoutReport", ended_without_report);
             if not_started {
                 attempt["notStarted"] = json!(true);
             } else if let Some(o) = attempt.as_object_mut() {
@@ -2676,6 +2699,30 @@ fn uuid() -> Res<String> {
 fn launch_failed(run_result: &Value, receipt: Option<&Value>) -> bool {
     receipt.is_none()
         && text(run_result.pointer("/classification/failure/code")) == Some("provider-spawn-error")
+}
+
+/// Whether the supervisor refused to start the attempt because every lane of the machine's worker pool was held
+/// after the whole wait. Another launch waits on the same pool, so it is no reason to try again.
+fn lane_pool_refused(receipt: Option<&Value>) -> bool {
+    receipt.is_some_and(|r| text(r.get("reason")) == Some("start-refused:lane-pool-full"))
+}
+
+/// Whether a started seat ended without its report for a reason of its own (it ran past its deadline, or exited
+/// with no claim), not because a provider refused it. Another candidate may do the work.
+fn ended_without_report(run_result: &Value) -> bool {
+    matches!(
+        text(run_result.pointer("/classification/failure/code")),
+        Some("execution-timeout" | "no-report")
+    )
+}
+
+/// Sets `flag` on the attempt, or removes it, so a replayed attempt never keeps a flag an earlier launch set.
+fn set_flag(attempt: &mut Value, flag: &str, on: bool) {
+    if on {
+        attempt[flag] = json!(true);
+    } else if let Some(o) = attempt.as_object_mut() {
+        o.shift_remove(flag);
+    }
 }
 
 /// Why a unit that ended on infrastructure did: the first reason that applies, from the run's own facts.

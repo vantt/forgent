@@ -1694,4 +1694,21 @@ fn an_output_limit_stop_settles_with_the_limit_named_as_its_cause() {
         Some(&json!("output-limit")),
         "{result}"
     );
+    // The stop is a machine resource limit, not a question a person must answer: it settles as an infrastructure
+    // failure that names the limit, never as a blocked outcome.
+    assert_eq!(
+        result.pointer("/classification/failure/family"),
+        Some(&json!("resource")),
+        "{result}"
+    );
+    assert_eq!(
+        result.pointer("/classification/failure/code"),
+        Some(&json!("output-limit")),
+        "{result}"
+    );
+    assert_eq!(
+        result.pointer("/classification/outcome/category"),
+        Some(&json!("infra")),
+        "{result}"
+    );
 }
