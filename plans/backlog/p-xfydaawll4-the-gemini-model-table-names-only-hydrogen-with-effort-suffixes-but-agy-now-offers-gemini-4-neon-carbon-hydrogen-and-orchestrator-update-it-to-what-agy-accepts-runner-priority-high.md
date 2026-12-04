@@ -19,3 +19,5 @@ The exact model ids agy accepts are read from agy itself and recorded; the gemin
 # Notes
 
 Owner supplied the four names on 2026-12-04 in chat; exact ids, their order of strength and what Orchestrator is for are not yet known. The config change is the owner's to confirm. Related: q-ndntnkx57f (tier-9 wave 1 cannot run on the live route).
+
+Owner test 2026-12-04 13:5x with account tetcu72: `agy --model gemini-4-hydrogen-high -p "say ok"` and `agy --model gemini-4-hydrogen --effort high -p "say ok"` both answered ok. So the suffixed name in the table is still accepted (or agy accepts an unknown name without complaint; not distinguished), and a stale model name is not shown to be the cause of the failed tier-9 route. What remains: place Neon, Carbon and Orchestrator in the tier ladder, and decide whether to move effort to the effort flag.
