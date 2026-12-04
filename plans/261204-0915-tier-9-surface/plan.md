@@ -279,6 +279,10 @@ Left out on purpose, each with its reason:
     -p fgos worktree` pass.
 16. [debt-ok] The first `--reap` on this machine and the disk it frees. Debt-ok: it runs after the release carrying
     phase 14 is activated; the closing report records it or names the wait.
+17. [core] p-hzs2roh4y3's done-when, owner-approved scope widening (q-jtbidjexpx, answer A, 2026-12-04): the plan
+    contract check reads answered and acked questions through a flag the host accepts, a failed read is reported
+    instead of swallowed, and `node --test test/scripts/plan-contract-check.test.mjs` shows an acked question counts
+    as answered. Only `scripts/plan-contract-check.mjs` and its test are added; the tier-9 lead lands the fix.
 
 ## Non-goals
 
