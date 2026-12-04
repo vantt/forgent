@@ -4443,8 +4443,7 @@ fn head_write_whose_path_state_cannot_be_read_is_refused_by_name_and_writes_noth
 }
 
 #[test]
-fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_leaves_the_file_written(
-) {
+fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_puts_the_file_back() {
     let publish = Publish {
         commit: Err(refusal("land-remote-diverged", "remote moved")),
         ..Publish::default()
@@ -4462,7 +4461,7 @@ fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_leav
     );
     assert_eq!(
         fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
-        "new\n"
+        "old\n"
     );
 }
 
@@ -4651,6 +4650,73 @@ fn head_write_whose_publish_is_refused_busy_puts_the_file_back_so_the_next_write
         fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
         "old\n",
         "a publish refused before committing leaves the file as it was"
+    );
+}
+
+#[test]
+fn head_write_whose_publish_is_refused_for_a_recovery_code_puts_an_existing_file_back_byte_identical(
+) {
+    let refused = Publish {
+        commit: Err(PublishRefusal {
+            code: "resource-recovery-required".into(),
+            detail: "run fgos recover".into(),
+        }),
+        ..Publish::default()
+    };
+    let served = write_served("write-publish-recovery", &refused);
+    let reply = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "content": "new\n"}),
+    );
+    assert_eq!(
+        reply["data"]["publish"]["refusal"], "resource-recovery-required",
+        "{reply}"
+    );
+    assert_eq!(
+        fs::read(served.dir.join("docs/backlog.md")).unwrap(),
+        b"old\n",
+        "the refusal leaves the file byte-identical"
+    );
+}
+
+#[test]
+fn head_write_whose_publish_is_refused_after_head_already_holds_the_written_bytes_leaves_the_file_as_written(
+) {
+    let refused = Publish {
+        commit: Err(refusal(
+            "land-remote-diverged",
+            "push failed after the commit",
+        )),
+        ..Publish::default()
+    };
+    let served = write_served("write-publish-after-commit", &refused);
+    // The checkout's HEAD holds "new\n" at the path, as it does once the write's commit sits on local main.
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(&served.dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    fs::write(served.dir.join("docs/backlog.md"), "new\n").unwrap();
+    git(&["add", "docs/backlog.md"]);
+    git(&["commit", "-q", "-m", "committed write"]);
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+    let reply = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "content": "new\n"}),
+    );
+    assert_eq!(
+        reply["data"]["publish"]["refusal"], "land-remote-diverged",
+        "{reply}"
+    );
+    assert_eq!(
+        fs::read(served.dir.join("docs/backlog.md")).unwrap(),
+        b"new\n",
+        "a file HEAD already holds is not reverted"
     );
 }
 
