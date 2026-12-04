@@ -28,3 +28,10 @@ Status: DONE_WITH_CONCERNS
 - `core/skills/fgos-supervisor/SKILL.md` line 68 still says `publish-failed:<code>`. It is the prefix and stays true, but it omits the item and rule detail. That file is phase 6's and outside this scope, so the gap is named here.
 - Phase 7's reports say the keeper-skip decision record (`:skipped:`) is proven by reading only; I described it from the code, not from a test.
 - Phase 1's report says it did not prove the `a_row_routed_to_notify...` failure was pre-existing; I did not re-run it.
+
+## Review fixes
+
+- Admission order reads floor, priority, created, dir (`portfolio::order`).
+- Widen settling: a recorded widen applies without re-checks; dropped only when its phase row is gone or the frontmatter is unreadable.
+- Parked phases: admission compares with `without_parked`; `admission-plan-stale` only for a real `plan.md` edit.
+- Tick fallback skips non-wake kinds; `fgos-supervisor` SKILL.md matches the publish-failed record.
