@@ -13,11 +13,11 @@ Source row: p-4pvvm7mrig (owner request 2026-12-04, opened by the secretary). Tr
 
 ## 1. Trạng thái hiện tại
 
-Round 2 (2026-12-04). The owner chose **A** (D1): agent shell tool calls run under one pinned shell, **bash**
-(D2), not the user's login shell, with a short always-loaded rule. q-l3o3liskl6 was answered in chat and then
-cancelled in the store; the answer lives in D1. Still open, and none of it needs the owner yet: P1 (how each CLI other
-than Claude Code pins its shell; the planner's facts phase can settle it), P5 (the lint tool for tracked scripts),
-P9 (bash 3.2 on macOS) and P7 (Windows non-bash CLIs, leaning named debt). Next round: settle P5 and P9, then fill §7.
+Round 3 (2026-12-04). D1 (pin the agent shell) and D2 (bash, not sh) are settled. This round proposes P5 (how
+tracked scripts are checked) and P9 (which bash the rule targets) and fills §7. **Who waits on whom:** the shaper
+waits only for the owner to object to P5 or P9. On the owner's next message without an objection, P5 and P9 become
+D3 and D4 and the discussion is settled and handed to the planner. P1 (the pin for each CLI other than Claude Code)
+and P7 (Windows CLIs that run only PowerShell) stay open for the planner; neither blocks the hand-off.
 
 ## 2. Mục tiêu & đề bài
 
@@ -39,10 +39,10 @@ word-splitting case at minimum.
 | P2 | The zsh traps are real on this machine | clear | Reproduced, §5 2026-12-04 entry: word-split (zsh 1 iteration vs bash 3), no-match glob abort, 1-based arrays. The `nomatch` trap also hit this session's own `grep --include=*.rs` (unquoted glob). |
 | P3 | An existing door already reads agent shell text | clear | `fgos hook main-checkout-delete-guard` is a PreToolUse hook on claude `Bash`, codex `^(Bash\|shell\|exec_command\|local_shell)$` and agy `run_command` (`packages/distribution/contracts/agent-hooks.v1.json`). It carries a 505-line shell tokenizer (`src/git/main-checkout-delete-guard.mjs`: and-lists, heredocs, `-c` operands, substitutions). A shell-trap check could reuse that tokenizer instead of adding a second parser. RUL104/L10: grow through this door, never beside it. |
 | P4 | Tracked shell scripts | clear | 47 tracked `.sh`/`.ps1` files. Live ones: `install.sh`, `scripts/*.sh` (with `#!/bin/sh` or `#!/usr/bin/env bash` shebangs), `packages/distribution/rust/src/launcher.sh`, `plugins/fgOS/skills/terminal*/*.sh`, test fixtures, `scripts/install.ps1`, `scripts/ci-external-consumer.ps1`. About 20 are historical proofs under `docs/` and `plans/`. `.githooks/pre-commit` is `node`, not shell. |
-| P5 | Lint tool for tracked scripts | open | `shellcheck` is not installed here and is not in `package.json` or CI. shellcheck covers sh/bash/dash/ksh but **not zsh or fish**; PowerShell needs PSScriptAnalyzer. Sub-question: does a scripts-only lint need a new dev dependency (decision question) or a narrow repo check in `npm test` (shebang present, named shell, no zsh-only file)? |
+| P5 | How tracked scripts are checked | **proposed (round 3), becomes D3 if the owner does not object** | Scope: live tracked `.sh` files, i.e. everything outside `docs/` and `plans/` (those are frozen proof records). (a) A node test in `npm test`, placed in the test file that owns repo-file rules (planner picks it, principle 8), checks that every in-scope script has a shebang naming `sh` or `bash`, and that no script needs zsh or fish. It runs everywhere and needs no new tool. (b) `shellcheck`, using the dialect each shebang names, as one step in `.github/workflows/ci.yml`. The GitHub ubuntu runner ships it preinstalled; nothing in CI uses it today. A local `npm test` neither runs shellcheck nor skips anything: the shellcheck step belongs to CI, so there is no skip switch (L5 q5). zsh and fish scripts need no linter, because by D2 none may exist. `.ps1` files stay out of scope (P7). |
 | P6 | Where the root fix lives (rule + door) | **settled: D1** (owner, q-l3o3liskl6 answered A in chat) | Options A/B/C in §5, Round 1. |
 | P7 | Windows / PowerShell scope | open, low | p-ffz65fjo6u: the Windows runtime is not supported yet, and agent seats there have no confinement. Provisional: the research covers PowerShell; the door targets POSIX shells now and names the PowerShell row as named debt. Reversal trigger: Windows agent seats ship before this lands. Claude Code on Windows already runs its Bash tool in Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`), with a separate PowerShell tool; the other CLIs on Windows are unverified. Minimal Linux images without bash: the pin fails loudly through a doctor row, with no silent fallback. |
-| P9 | Pinned agent shell: `sh` or `bash`, and which bash | bash settled (D2); bash version still open | `/bin/sh -> dash` here; dash refuses arrays and `[[`; macOS `sh` is bash in POSIX mode. macOS ships bash 3.2: either the rule targets 3.2 or the pin prefers a newer bash on PATH. Reversal trigger: a supported CLI can pin only `sh`. |
+| P9 | Which bash the rule targets | **proposed (round 3), becomes D4 if the owner does not object** | The rule's floor is bash 3.2, which macOS always ships, so a snippet that runs on Linux bash 5 also runs on a Mac: no `mapfile`/`readarray`, no associative arrays, no `${v,,}`. The word-split fix (arrays, `while read`, quoting) works in 3.2. The pin is the absolute path of the `bash` that fgOS resolves on PATH when it writes the settings (Homebrew bash wins when it comes first), and the doctor row reports the path and version. So nothing is guessed when a command runs. |
 | P8 | Snippets in skills and instructions | clear (none found) | `rg 'for x in $VAR'` over `core/`, `domains/`, `plugins/fgOS/skills`, `docs/how-to`: no hits. The trap comes from improvised agent commands, not from copied guidance. |
 
 ## 4. Quyết định đã chốt
@@ -99,6 +99,11 @@ word-splitting case at minimum.
 - **2026-12-04, owner (chat):** "A" (answers Q1, q-l3o3liskl6). Recorded as D1 and D2; q-l3o3liskl6 cancelled in the
   store with that reason, since the shaper cannot answer it. Round 2 scout: the codex 0.166 binary carries
   `allow_login_shell`, `shell_environment_policy` and `powershell_shell_version`; omp has `shellPath`/`getShellConfig`.
+- **2026-12-04, owner (chat):** "làm tiếp đi, chúng ta đang thảo luận và anh không rõ em đang đợi chờ hoặc anh phải
+  đợi chờ gì từ em". From now on, §1 and every reply say who waits on whom.
+- **2026-12-04, round 3 (shaper).** Scout: no shellcheck anywhere in `.github/workflows` (only `ci-setup-bwrap.sh`
+  appears); `npm test` is `node scripts/run-tests.mjs`. Proposed P5 (node shebang check + CI shellcheck) and P9
+  (bash 3.2 floor, absolute-path pin, doctor row reports version). §7 filled.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -132,5 +137,33 @@ flowchart LR
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-_Filled once §6 settles. Candidates:_ `#task-trap-research`, `#task-agent-shell-door`, `#task-agent-shell-rule`,
-`#task-tracked-script-check`.
+### Trap research report {#task-trap-research}
+- Goal: one catalogue of the traps that bite agent-written commands in zsh, bash (incl. 3.2), sh/dash, fish,
+  PowerShell and Git Bash on Windows, as the backlog row lists them. Each trap gets a one-line repro and repo evidence:
+  the §5 repros, the shaper's own `--include=*.rs` failure, the live scripts in P4.
+- §6 item 4. D-IDs: D2. Sibling: feeds `#task-agent-shell-rule`.
+- Verify: the report exists in the plan's reports dir and each trap row has a repro command and its output.
+
+### Pin the agent shell to bash {#task-agent-shell-door}
+- Goal: where fgOS writes agent CLI project settings (the agent-hooks table, `packages/distribution`), also pin the
+  shell tool to the absolute bash path: `CLAUDE_CODE_SHELL` for Claude Code, plus the matching setting for each of
+  codex, omp, pi and agy that has one (P1, facts phase). Add a doctor row in `doctor-registry.v1.json` that reports a
+  missing pin or a missing bash, with path and version, and never falls back silently. A CLI that cannot pin gets the
+  trap-check fallback in the existing PreToolUse shell door, for that CLI only.
+- §6 items 1 and 5. D-IDs: D1, D2, P9. Sibling: the rule names what this pins.
+- Verify (draft): with `SHELL=/usr/bin/zsh`, a Claude Code shell tool call through the generated settings runs
+  `IDS="a b c"; n=0; for i in $IDS; do n=$((n+1)); done; echo $n` and prints `3`; the agent-hooks golden
+  vectors include the pin row; `fgos doctor --json` shows the row ok.
+
+### Always-loaded shell rule {#task-agent-shell-rule}
+- Goal: a few lines in `core/instructions/`: "your shell tool runs bash (3.2 floor); pass lists as arrays or one per
+  line; quote every expansion; quote globs you do not mean to expand". It also covers the fallback CLI and points
+  to the report.
+- §6 item 2. D-IDs: D1, P9.
+- Verify: the effective-instructions build includes the unit; the instruction test that owns that build passes.
+
+### Tracked-script check {#task-tracked-script-check}
+- Goal: P5 (a) and (b). Fix the live scripts the check flags in the same change.
+- §6 item 3. D-IDs: D2, P5.
+- Verify: `npm test` passes with the shebang check; the CI shellcheck step is green on the in-scope list; a planted
+  `#!/bin/sh` file using `[[` fails both.
