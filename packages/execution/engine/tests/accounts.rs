@@ -1535,6 +1535,43 @@ fn a_quarantine_of_another_cause_is_untouched_by_a_passing_probe_or_a_new_login(
 }
 
 #[test]
+fn a_known_reset_quota_quarantine_stays_held_while_the_login_is_older_and_the_probe_fails() {
+    let root = scratch("quota-still-failing");
+    let runtime = root.join("runtime");
+    // The login store was written before the quota stop began, and the provider named its reset: the account
+    // really is out of quota, so neither the read nor a failing probe may hand it out again.
+    let dir = provider_account_dir(&runtime, "p", "a").unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("auth.json"), "{}").unwrap();
+    let later = FixedHost::new(ms_from_iso("2999-01-01T00:00:00.000Z").unwrap());
+    let accounts = Accounts::new(&runtime, root.join("locks"), &later);
+    quarantine_of(
+        &accounts,
+        "quota-limit",
+        "temporary",
+        Some("2999-06-01T00:00:00.000Z"),
+    );
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "an older login store clears nothing"
+    );
+    probe_rows(&accounts, false, 1_000_000);
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "a failing probe keeps a known-reset quota stop"
+    );
+    let seen = accounts.inspect_provider_capacity(&one_account_inventory(), Some("p"), Some("a"));
+    assert_ne!(
+        seen["providers"]["p"]["accounts"]["a"]["healthy"],
+        json!(true),
+        "{seen}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_new_login_clears_a_quota_limit_quarantine_in_the_read_and_the_inspection() {
     let root = scratch("relogin-quota");
     let runtime = root.join("runtime");

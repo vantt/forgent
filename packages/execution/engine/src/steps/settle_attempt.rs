@@ -162,7 +162,8 @@ pub fn provider_stop_of(receipt: &Value, claimed: bool) -> Option<ProviderStop> 
         return None;
     }
     // The supervisor ended the agent for the size of its output: a stop that names its limit, which no other
-    // account or candidate would change (so it is a wait, not a provider limit).
+    // account or candidate would change (so it is not a provider limit). The run result writer settles it as a
+    // resource failure carrying the cause; it is a machine limit, never a person to wait for.
     if receipt.get("outcome").and_then(Value::as_str) == Some("output-limit") {
         return Some(ProviderStop {
             adapter_outcome: "blocked",

@@ -5,7 +5,10 @@
 //! - A lease that could not take the named account (nothing ran): `{ rebind }` from a fresh account view, unless the
 //!   account was pinned or lost more than [`MAX_LEASE_CONFLICTS`] times in a row (`{ stop }`).
 //! - A writing seat that changed the worktree (`changed`) is never run again on top of that work.
+//! - A full machine lane pool (`pool_full`): `{ stop }` at once; a retry or another candidate waits on the same pool.
 //! - A lost brief: `{ rebind }` on the same candidate, at most [`MAX_BRIEF_RETRIES`] times per round.
+//! - A started seat that ran past its deadline or left no report (`ended_without_report`): `{ walk }` to the next
+//!   candidate, never another account of the same one.
 //! - A pinned account is never answered with another account or executor.
 //! - Else `{ walk }`: another account of the same candidate first (`rotation`), then the next candidate (`step`);
 //!   `faultPool` names a pool whose login failed.
@@ -87,6 +90,13 @@ pub struct LimitAsk<'a> {
     /// The worker never started (its launch failed): another account of the same candidate fails the same way,
     /// so the walk goes straight to the next candidate.
     pub not_started: bool,
+    /// The worker started and then ran past its deadline or exited with no report: another account of the same
+    /// candidate would be as slow, so the walk goes straight to the next candidate, and only when the seat
+    /// changed nothing.
+    pub ended_without_report: bool,
+    /// The supervisor refused to start the worker because every lane of the machine's pool was held after the
+    /// whole wait: nothing about the candidate failed, and another launch waits on the same pool.
+    pub pool_full: bool,
     /// What rotation in the binding's pool has to work with (`inspect_account_rotation`).
     pub rotation: Option<&'a Rotation>,
     /// What the writing seat changed since its launch: `{ paths, headMoved }` or `{ error }`.
@@ -105,6 +115,12 @@ pub fn answer_provider_limit(ask: &LimitAsk<'_>) -> Value {
             js_text(bound.pointer("/account/id"))
         )
     });
+    if ask.pool_full {
+        return json!({ "stop": { "fallbackExhausted": {
+            "from": from, "reason": "lane-pool-full",
+            "detail": "every lane of this machine's worker pool was held for the whole wait; the seat was not started, and another launch would wait on the same pool: retry when a lane is free",
+        } } });
+    }
     if is_lease_conflict(ask.result.get("runResult")) {
         if let Some(pinned) = &pinned_account {
             return json!({ "stop": { "fallbackExhausted": {
@@ -173,6 +189,8 @@ pub fn answer_provider_limit(ask: &LimitAsk<'_>) -> Value {
         "its brief was lost"
     } else if ask.not_started {
         "its launch failed"
+    } else if ask.ended_without_report {
+        "it ended without a report"
     } else {
         "its provider limit"
     };
@@ -242,7 +260,10 @@ pub fn answer_provider_limit(ask: &LimitAsk<'_>) -> Value {
         .and_then(Value::as_str)
         == Some("credential");
     let mut walk = Map::new();
-    if !ask.not_started && may_rotate_account(ask.rotation, rotations_spent) {
+    if !ask.not_started
+        && !ask.ended_without_report
+        && may_rotate_account(ask.rotation, rotations_spent)
+    {
         walk.insert(
             "rotation".into(),
             json!({

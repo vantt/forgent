@@ -452,10 +452,11 @@ impl Watch {
     }
 }
 
-/// The attempt's real output: capture bytes less the lines an agent CLI streams as `*_delta` updates. Those
-/// lines repeat content the finished message carries again (pi streams every thinking, text and tool-call
-/// fragment as its own `message_update` line), so a long reasoning stream would fill the byte limit with no
-/// work done. Every other line counts, a partial line included.
+/// The attempt's real output: capture bytes less the lines an agent CLI repeats (`is_repeated_line`): the
+/// `*_delta` updates (pi streams every thinking, text and tool-call fragment as its own `message_update` line) and
+/// the completed-event snapshots that carry a copy of content another line holds once, so a long reasoning stream
+/// or a long exploration would fill the byte limit with no new output. Every other line counts, a partial line
+/// included.
 #[derive(Default)]
 struct OutputMeter {
     files: [MeterFile; 2],
@@ -473,19 +474,39 @@ struct MeterFile {
 /// A line longer than this is not a stream update: it counts as output and is not held in memory.
 const MAX_PENDING_LINE: usize = 1024 * 1024;
 
-fn is_stream_delta_line(line: &[u8]) -> bool {
-    const HEAD: &[u8] = b"{\"type\":\"message_update\"";
-    const KEY: &[u8] = b"\"assistantMessageEvent\":{\"type\":\"";
-    if !line.starts_with(HEAD) {
-        return false;
-    }
-    let Some(at) = line.windows(KEY.len()).position(|w| w == KEY) else {
+/// Whether a line only repeats content another line of the stream carries once. pi streams a message as `*_delta`
+/// fragments, then again as the `*_end` event of its block; `message_start`, `turn_end` and `agent_end` snapshot
+/// messages whose `message_end` already came; `tool_execution_update` carries the tool's output so far and a tool
+/// result's `message_end` the output `tool_execution_end` carries. What counts is the assistant's `message_end` and
+/// each `tool_execution_end`: the completed text and tool output, once.
+fn is_repeated_line(line: &[u8]) -> bool {
+    const TYPE: &[u8] = b"{\"type\":\"";
+    const UPDATE_KEY: &[u8] = b"\"assistantMessageEvent\":{\"type\":\"";
+    const TOOL_RESULT: &[u8] = b"\"role\":\"toolResult\"";
+    let Some(rest) = line.strip_prefix(TYPE) else {
         return false;
     };
-    let rest = &line[at + KEY.len()..];
-    rest.iter()
-        .position(|b| *b == b'"')
-        .is_some_and(|end| rest[..end].ends_with(b"_delta"))
+    let Some(end) = rest.iter().position(|b| *b == b'"') else {
+        return false;
+    };
+    match &rest[..end] {
+        b"message_start" | b"turn_end" | b"agent_end" | b"tool_execution_update" => true,
+        b"message_end" => {
+            // The role opens the message, so it is found near the head of the line.
+            let head = &line[..line.len().min(160)];
+            head.windows(TOOL_RESULT.len()).any(|w| w == TOOL_RESULT)
+        }
+        b"message_update" => {
+            let Some(at) = line.windows(UPDATE_KEY.len()).position(|w| w == UPDATE_KEY) else {
+                return false;
+            };
+            let sub = &line[at + UPDATE_KEY.len()..];
+            sub.iter()
+                .position(|b| *b == b'"')
+                .is_some_and(|end| sub[..end].ends_with(b"_delta") || sub[..end].ends_with(b"_end"))
+        }
+        _ => false,
+    }
 }
 
 impl MeterFile {
@@ -509,7 +530,7 @@ impl MeterFile {
             for piece in chunk[..n].split_inclusive(|b| *b == b'\n') {
                 self.pending.extend_from_slice(piece);
                 if piece.ends_with(b"\n") {
-                    if is_stream_delta_line(&self.pending) {
+                    if is_repeated_line(&self.pending) {
                         self.streamed += self.pending.len() as u64;
                     }
                     self.pending.clear();

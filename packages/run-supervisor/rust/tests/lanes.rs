@@ -484,7 +484,10 @@ fn pi_stream_run(name: &str, deltas: u64, real: u64) -> (SupRun, Value) {
 
 #[test]
 fn streamed_delta_lines_do_not_stop_a_run_but_real_output_past_the_limit_does() {
-    // Far more streamed bytes than the limit, a little real output: the run is not stopped.
+    // Far more streamed bytes than the limit, a little real output: the run is not stopped. The sample also holds
+    // each completed-event shape pi repeats (message_start, thinking_end, tool_execution_update, a tool result's
+    // message_end, turn_end, agent_end), each carrying a copy of text another line holds once: together they pass
+    // the limit, and they must not count.
     let (run, line) = pi_stream_run("pi-deltas", 2_000, 100);
     let printed = std::fs::metadata(&run.stdout).unwrap().len();
     assert!(
