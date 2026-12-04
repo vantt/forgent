@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "20da54897f1ceae55dae8694a177b8350fb838c6b75daf99eee827a225703799",
+  "payloadDigest": "081d7851ef45d72ff43ccfe7c1a03211fe78a18f3121e56e2cc2cc1a8377e3ca",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -511,7 +511,7 @@
     "packages/execution/engine/src/accounts/pin.rs": "8ae048515922d3ab574ae20d7e2f7a4401922ea154d1cc2b08b262bf414f92d7",
     "packages/execution/engine/src/accounts/rotation.rs": "6581d3d2c8731098deed0083989f7f2f0d92fb9b52c000e15bac2fd7bc1f37c9",
     "packages/execution/engine/src/accounts/session_probe.rs": "ef2ef8152409f985660860607adc3f6f49cfc8a41faba67e250abb6543712920",
-    "packages/execution/engine/src/accounts/state.rs": "9a213a40887f1aa17b3a7d135e62321c4396c87ae973ae22d4ec505031ae4a18",
+    "packages/execution/engine/src/accounts/state.rs": "67016780c9612a382501e63b14247e7c3a4ab81266b7df7f1d168e3393ed195e",
     "packages/execution/engine/src/accounts/time.rs": "d448a71cc36f9cf29a821f43894977cf8b1507d5941913fc02facad2a1d50cc1",
     "packages/execution/engine/src/assignment/brief.rs": "583c045aa7059ae4c3662bfa6c261c4752490ea36b59563470c73d0158760763",
     "packages/execution/engine/src/assignment/builder.rs": "cb7c66dc6b7e4b6a0d0d32f9a292dc6f042cd88f059bbdf40d48071f9d7a6baa",
@@ -637,7 +637,7 @@
     "packages/execution/engine/src/unit_run/start.rs": "a75977a41460483c5e8d9c01497ad64d20f7e8d544ec0107a4736fc9c0802211",
     "packages/execution/engine/src/unit_run/sync.rs": "9cdc0dda6b41f1ccc6bc35214f6c62dbe9fe72fd5eb2a468206ebb07ba0aa580",
     "packages/execution/engine/src/unit_run/verify.rs": "e3ccc0287f2170c78caca9a7a4925e3b1e17d596bb4917222bcdd09e61a3bac7",
-    "packages/execution/engine/tests/accounts.rs": "db7ada2a3759809561bb3d80e94f3c1bdf84591f65996f1ad68e6e1ba6ea0c4a",
+    "packages/execution/engine/tests/accounts.rs": "4b736237bdc01dcbcc8a281d5889029c7bf05cb7fe9622813fbec1875cbf5e0c",
     "packages/execution/engine/tests/assignment.rs": "0982e1bf4b30dd507b4d57fcd89ef5cb6ae2d7938b982349e5e8b1919d093aa3",
     "packages/execution/engine/tests/assignment_runner.rs": "0baf0a0cecb1cc7b8245ace4faa74826e21338ebe53433f60c867c13287ac6cc",
     "packages/execution/engine/tests/confinement_cleanup.rs": "f96c022169c95b360cfffbb00ba798043cec7211bb91f4a5ea0ea3f0d0113666",
