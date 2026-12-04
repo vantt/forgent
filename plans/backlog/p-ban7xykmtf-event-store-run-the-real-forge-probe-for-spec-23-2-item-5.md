@@ -1,7 +1,7 @@
 ---
 id: p-ban7xykmtf
 title: "Event store: run the real-forge probe for spec §23.2 item 5"
-status: done
+status: proposed
 priority: P3
 area: event-store
 created: 2026-12-03
