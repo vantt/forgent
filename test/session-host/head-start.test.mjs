@@ -356,6 +356,36 @@ test('a head launch merges statusLine and promptSuggestionEnabled=false into an 
   fs.rmSync(projectRoot, { recursive: true, force: true });
 });
 
+test('a head launch merges statusLine and promptSuggestionEnabled=false into an inline --settings=<json> argument', async () => {
+  const projectRoot = scratch();
+  const { calls, ports } = fakes();
+  ports.runnerConfig = () => ({
+    executors: {
+      claude: {
+        command: 'claude',
+        invocations: [
+          { id: 'claude-pane', command: 'claude', args: [`--settings=${JSON.stringify({ enabledMcpjsonServers: ['test'] })}`] },
+        ],
+      },
+    },
+  });
+  ports.bind = ({ key }) => ({ executor: 'claude', invocation: 'claude-pane', key });
+  await startHeadSession({ persona: 'planner', name: 'probe', projectRoot }, ports);
+  const invocation = calls.launch[0].runnerConfig.executors.claude.invocations[0];
+  assert.strictEqual(invocation.args.length, 1);
+  assert.ok(invocation.args[0].startsWith('--settings='));
+  const merged = JSON.parse(invocation.args[0].slice('--settings='.length));
+  assert.deepEqual(merged, {
+    enabledMcpjsonServers: ['test'],
+    promptSuggestionEnabled: false,
+    statusLine: {
+      type: 'command',
+      command: 'fgos hook session-rotation --event status-line',
+    },
+  });
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+});
+
 test('a head launch leaves an existing non-JSON --settings value unchanged and does not add statusLine', async () => {
   const projectRoot = scratch();
   const { calls, ports } = fakes();
