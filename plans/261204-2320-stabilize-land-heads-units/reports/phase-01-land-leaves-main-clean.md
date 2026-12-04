@@ -18,6 +18,19 @@ ignored the receipt. The new stat-only test fails with the refresh removed and p
 ## Verify
 `cargo test -p fgos-git --test land` 31 passed; `cargo test -p fgos-supervision --test land` 123 passed.
 
+## Review fixes
+- `checkout_warning` now also names the landed paths the main checkout may still hold (the candidate's changed
+  paths), still one sentence ending in `fgos git recover`.
+- The warning is now shown: `apps/fgos/src/wiring/supervision.rs` sets JSON `checkoutWarning` next to
+  `pushRecordWarning`, and the text line of a land appends `warning: <text>`. No existing wiring proof covers
+  `pushRecordWarning` (none found in apps/ or packages/), so none was added; the supervision test owns the field.
+- Step 1 retry: the incident land records live in the git common dir `/home/vantt/projects/forgent/.git` (and the
+  main checkout's event store). Listing it was refused by the sandbox ("may only list files in the allowed working
+  directories"), so tier-0 p06-r3 and tier-9 p08 `ee9b296be5` checkout state remain unread; the cause stays
+  established by reproduction.
+- Verify: `cargo test -p fgos-git --test land` 31 passed; `cargo test -p fgos-supervision --test land` 123 passed;
+  `cargo build -p fgos` ok.
+
 ## Notes
 - The pendingStoreCollision and observe-only crash-recovery branches still skip `read-tree`; out of this phase's steps.
 - The warning is carried on `LandOutcome`; the renderer in other crates/Node was not touched (outside write scope), so

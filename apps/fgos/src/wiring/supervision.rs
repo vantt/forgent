@@ -3726,6 +3726,9 @@ fn run_land(
     if let Some(warning) = &landed.push_record_warning {
         outcome_json["pushRecordWarning"] = json!(warning);
     }
+    if let Some(warning) = &landed.checkout_warning {
+        outcome_json["checkoutWarning"] = json!(warning);
+    }
     if let Some(note) = &landed.retained_note {
         outcome_json["retainedNote"] = json!(note);
     }
@@ -4618,7 +4621,10 @@ pub fn answer(
         }
         Verb::Land(command) => {
             let data = run_land(root, command, fgos_holder_lock::BUSY_CEILING_MS)?;
-            let text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
+            let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
+            if let Some(warning) = data["checkoutWarning"].as_str() {
+                text.push_str(&format!("\nwarning: {warning}"));
+            }
             Ok(done(data, text))
         }
         Verb::LandCatchUp => {

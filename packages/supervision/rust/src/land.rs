@@ -1889,8 +1889,9 @@ impl Lander<'_> {
         let checkout_warning = matches!(receipt.checkout, Checkout::RecoveryRequired).then(|| {
             format!(
                 "the land is delivered, but the main checkout did not end equal to {}: its index and \
-                 files may still hold the landed paths staged or stale; run `fgos git recover` to repair it",
-                candidate.candidate
+                 files may still hold the landed paths staged or stale ({}); run `fgos git recover` to repair it",
+                candidate.candidate,
+                changed.join(", ")
             )
         });
         if let Some((session, id)) = live.take() {
