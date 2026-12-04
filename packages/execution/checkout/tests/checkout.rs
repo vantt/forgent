@@ -142,6 +142,33 @@ fn worktrees_made_through_the_door_build_into_the_one_land_target_and_stay_clean
 }
 
 #[test]
+fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_land_target_and_stays_clean() {
+    let f = Fixture::new();
+    let made = fgos_checkout::create_worktree(&fgos_checkout::WorkCreate {
+        ctx: fgos_checkout::Context {
+            repo_root: f.repo.clone(),
+            state_root: f.state.clone(),
+            writer: "fixture".into(),
+        },
+        id: "u1".into(),
+        worktree_dir: Some(f.root.join("wt")),
+        base_ref: None,
+        start_sha: None,
+        wait_ms: Some(0),
+    })
+    .unwrap();
+    assert_eq!(
+        build_target_of(&made.path),
+        f.repo
+            .join(fgos_git::LAND_CARGO_TARGET)
+            .to_string_lossy()
+    );
+    assert_eq!(git(&made.path, &["status", "--porcelain"]), "");
+    let rec = record_of(&f, &made.path).unwrap();
+    assert!(rec.placed.iter().any(|p| p.path() == ".cargo/config.toml"));
+}
+
+#[test]
 fn a_tracked_cargo_config_gains_the_land_target_and_stays_clean() {
     let f = Fixture::new();
     fs::create_dir_all(f.repo.join(".cargo")).unwrap();
