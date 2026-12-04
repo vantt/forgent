@@ -47,6 +47,10 @@ pub struct Reaped {
 }
 
 fn lanes_in(dir: &Path, suffix: &str) -> Vec<(PathBuf, String)> {
+    // A symlinked root points outside the worktrees directory; never walk or reap through it.
+    if std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Vec::new();
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -133,6 +137,10 @@ pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -
 
 /// Whether a process holds `dir`: a descriptor on the directory itself or on a cargo build lock under it. A process
 /// list this platform cannot read counts as in use.
+///
+/// A point-in-time process snapshot may authorize the deletion because the deletion is guarded and cheap to get
+/// wrong: `cargo clean` refuses a directory without `CACHEDIR.TAG`, so it cannot remove a directory that is not a
+/// cargo target, and a reap that races a build that starts afterwards costs only a rebuild.
 #[cfg(unix)]
 pub fn in_use_by_process(dir: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;

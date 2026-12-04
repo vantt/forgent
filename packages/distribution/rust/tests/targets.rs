@@ -88,6 +88,35 @@ fn the_land_target_is_kept_even_when_no_build_runs() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_target_with_an_open_cargo_lock_is_kept_as_in_use_through_the_process_facts() {
+    let (_root, worktrees, land) = layout();
+    let lock_dir = worktrees.join("targets/closed-lane/debug");
+    std::fs::create_dir_all(&lock_dir).unwrap();
+    let _held = std::fs::File::create(lock_dir.join(".cargo-lock")).unwrap();
+    let targets = list(
+        &worktrees,
+        &land,
+        &[],
+        &fgos_distribution::targets::in_use_by_process,
+    );
+    let done = reap(targets, &|_| Ok(()));
+    assert_eq!(outcome_of(&done, "closed-lane"), &Outcome::Kept("in-use"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_targets_root_is_not_followed() {
+    let (root, worktrees, land) = layout();
+    let outside = root.0.join("outside");
+    std::fs::create_dir_all(outside.join("stray-lane")).unwrap();
+    std::fs::remove_dir_all(worktrees.join("targets")).unwrap();
+    std::os::unix::fs::symlink(&outside, worktrees.join("targets")).unwrap();
+    let targets = list(&worktrees, &land, &[], &|_| false);
+    assert!(targets.iter().all(|t| !t.dir.ends_with("stray-lane")));
+}
+
 #[test]
 fn a_failed_clean_is_reported_not_swallowed() {
     let (_root, worktrees, land) = layout();

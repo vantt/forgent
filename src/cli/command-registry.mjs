@@ -163,7 +163,7 @@ export const COMMAND_REGISTRY = [
       parameters: { type: 'object', properties: { path: { type: 'string' }, 'delivered-to': { type: 'string' }, 'discard-ignored': { type: 'boolean' } }, positional: ['path'], required: ['path', 'delivered-to'] },
       examples: ['fgos worktree remove ../worker --delivered-to main', 'fgos worktree remove ../worker --delivered-to main --discard-ignored'],
     }, targets: {
-      description: 'List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one\'s lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept.',
+      description: 'List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one\'s lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept. The `<worktrees>/devhost-target` directory is reaped the same way when no build holds it.',
       parameters: { type: 'object', properties: { reap: { type: 'boolean', description: 'Remove the targets of closed lanes that no process uses.' } } },
       examples: ['fgos worktree targets', 'fgos worktree targets --reap'],
     } },

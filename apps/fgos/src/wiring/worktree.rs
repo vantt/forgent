@@ -250,33 +250,6 @@ impl Context {
     }
 }
 
-/// Whether `text` is a machine code: lowercase letters, digits, `-` and `_`.
-fn is_machine_code(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-}
-
-/// The short machine code a worktree-removal refusal carries: its category when it has a named one, else the
-/// leading code of its message (`worktree-dirty-preserved`, with or without a `: detail`), else `unexpected`.
-pub fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
-    if refusal.category != "unexpected" {
-        refusal.category.to_string()
-    } else if is_machine_code(&refusal.message) {
-        refusal.message.clone()
-    } else if let Some(code) = refusal
-        .message
-        .split_once(": ")
-        .map(|(code, _)| code)
-        .filter(|code| is_machine_code(code))
-    {
-        code.to_owned()
-    } else {
-        refusal.category.to_string()
-    }
-}
-
 /// The refusal a caller sees for a failed checkout operation: a hold that stayed with another process is the
 /// `lock-timeout` category. Every other failure is the one no category names, and its message leads with the
 /// machine code the land path reports for the same refusal (`worktree-dirty-preserved: <sentence>`), so a caller
@@ -286,7 +259,7 @@ fn refusal_of(error: Error) -> CategorisedRefusal {
         ErrorKind::LockHeld => CategorisedRefusal::new("lock-timeout", error.message),
         _ => {
             let refusal = CategorisedRefusal::unexpected(error.message);
-            let code = worktree_removal_refusal_code(&refusal);
+            let code = super::supervision::worktree_removal_refusal_code(&refusal);
             if code != "unexpected" && refusal.message == code {
                 CategorisedRefusal::unexpected(format!(
                     "{code}: the worktree operation was refused; no checkout state changed"
@@ -344,6 +317,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     }
     let clean = |dir: &Path| -> Result<(), String> {
         let output = std::process::Command::new("cargo")
+            .current_dir(&main)
             .arg("clean")
             .arg("--target-dir")
             .arg(dir)
@@ -532,7 +506,7 @@ mod tests {
             refusal.message
         );
         assert_eq!(
-            worktree_removal_refusal_code(&refusal),
+            super::super::supervision::worktree_removal_refusal_code(&refusal),
             "worktree-dirty-preserved"
         );
     }
@@ -553,6 +527,9 @@ mod tests {
             refusal.message,
             "setting aside .env: No such file or directory"
         );
-        assert_eq!(worktree_removal_refusal_code(&refusal), "unexpected");
+        assert_eq!(
+            super::super::supervision::worktree_removal_refusal_code(&refusal),
+            "unexpected"
+        );
     }
 }
