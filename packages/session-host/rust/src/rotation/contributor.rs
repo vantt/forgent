@@ -45,10 +45,8 @@ impl Contributor for HandoffContributor {
 mod tests {
     use super::*;
 
-    fn lineage(tag: &str, handoff: Option<&str>) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rot-contributor-{}-{tag}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+    fn lineage(tag: &str, handoff: Option<&str>) -> super::super::TestDir {
+        let d = super::super::TestDir::new("rot-contributor", tag);
         if let Some(text) = handoff {
             std::fs::write(d.join("261127-0500-abcd1234.md"), text).unwrap();
             std::fs::write(d.join("latest.json"), "{\"file\":\"261127-0500-abcd1234.md\",\"session\":\"s\",\"rotate\":\"soft\",\"writtenAt\":\"2026-11-27T00:00:00.000Z\"}\n").unwrap();
@@ -66,8 +64,9 @@ mod tests {
     #[test]
     fn a_rotation_successor_gets_its_lineage_handoff_and_a_fresh_start_or_an_empty_lineage_gets_none(
     ) {
+        let with_dir = lineage("with", Some("# Handoff\nbody\n"));
         let with = HandoffContributor {
-            lineage: lineage("with", Some("# Handoff\nbody\n")),
+            lineage: with_dir.to_path_buf(),
             project_root: None,
         };
         let wait = Duration::from_secs(1);
@@ -76,8 +75,9 @@ mod tests {
             Ok(Some("# Handoff\nbody\n".to_owned()))
         );
         assert_eq!(with.contribute(&facts("start"), wait), Ok(None));
+        let without_dir = lineage("without", None);
         let without = HandoffContributor {
-            lineage: lineage("without", None),
+            lineage: without_dir.to_path_buf(),
             project_root: None,
         };
         assert_eq!(without.contribute(&facts("rotate"), wait), Ok(None));

@@ -45,6 +45,12 @@ fn case(name: &str, settle: &str) -> Case {
     }
 }
 
+impl Drop for Case {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
 impl Case {
     fn receipt(&self, outcome: &str, outbox_present: bool) {
         fs::write(self.dir.join("receipt.json"), json!({"v": 1, "outcome": outcome, "outboxPresent": outbox_present, "gateExit": {"stoppedBy": match outcome { "exited" => "agent", "cancelled" => "cancel", "timeout" => "soft-deadline", "output-limit" => "output-limit", _ => "unknown" }}, "captureDigests": {"stdout": format!("sha256:{}", "0".repeat(64)), "stderr": format!("sha256:{}", "0".repeat(64))}}).to_string()).unwrap();
