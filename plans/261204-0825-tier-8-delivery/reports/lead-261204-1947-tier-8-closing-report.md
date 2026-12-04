@@ -42,6 +42,17 @@ Rerun at tip `2c4e1554b8` (main `b1d36f9511`, after the supervisor's view render
   comparison (base unresolvable through the git addon). It passed in the first run, and nothing it reads changed
   between the two tips; treated as an environment flake and watched in the next rerun.
 
+Second rerun at tip `034f016d76` (main with tier 9's assertion fix `3556e493fb`; ticket `c-14862-1796392349936`,
+28 minutes): red, again outside tier 8's code. `runShadow` passed (the flake above is confirmed).
+
+- `cargo test --workspace`: `apps/fgos/tests/authority.rs` again; views `component-boundary`, `readme-owner-table`
+  and `architecture-map-contracts` differ from the model because tier 9 phase 12 (`23724dc059`, `5d56dcf01a`, landed
+  `fdf11b751a`) changed `components.yaml`/`contracts.yaml` after the render `32ed34717a` without rendering. Needs
+  `fgos authority render` by the supervisor once more.
+- `npm test`: every case of `test/rust-host/fgctl-upgrade.test.mjs` failed in its shared fixture: `fgctl init` refused
+  `git-predecessor-writer-live: process scan incomplete` on a process caught starting with an empty argv (pid 2854249).
+  A machine-state race, not a code change; watched in the next rerun.
+
 ## Rows
 
 Closed by this plan (in `source`, closed by the plan close): p-qo6dsjzbfu, p-24daj7rjgg, p-tr2u3bdlce, p-xpeg4jshiu,
@@ -106,4 +117,4 @@ itself, silently; hit five times here), p-grigol6jzj (workspace clippy red on fg
 
 ## Unresolved
 
-- The release check is red on tier 9's doctor assertion (and one suspected flake); the plan closes only after a green rerun.
+- The release check is red on model views tier 9 phase 12 left unrendered (and one suspected race in `fgctl-upgrade.test.mjs`); the plan closes only after a green rerun.
