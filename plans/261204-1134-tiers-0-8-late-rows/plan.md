@@ -107,6 +107,7 @@ footprint:
   - .fgos/config.yaml
   - packages/execution/checkout/src/provision.rs
   - packages/execution/checkout/src/work_create.rs
+  - scripts/test-select-mutate.mjs
 lead: head:lead-forgent-261204-1134-tiers-f3bc3
 host: fg-server2-jdp2bv
 ---
@@ -310,7 +311,7 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | 6 | [Plan close lands its leftover report files](phase-06-plan-close-lands-leftover-reports.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | draft |
 | 7 | [Tests leave no temp dirs and the suite says so](phase-07-tests-leave-no-temp-dirs.md) | - | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, packages/run-supervisor/rust/tests/support/herdr.rs, packages/run-supervisor/rust/tests/release_slot_step.rs, packages/run-supervisor/rust/src/head_client.rs, packages/event-store/rust/tests/read_head_children.rs, apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/src/wiring/session_rotation_hook.rs, packages/session-host/rust/src/rotation/** | 1 | ready |
 | 8 | [A test file whose cases vanish fails](phase-08-vanished-cases-fail.md) | 7 | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs | 2 | ready |
-| 9 | [The staged addon is never rebuilt under a running suite](phase-09-addon-staging.md) | - | scripts/lib/git-addon-stage.mjs, test/distribution/native-addon.test.mjs | 1 | ready |
+| 9 | [The staged addon is never rebuilt under a running suite](phase-09-addon-staging.md) | - | scripts/lib/git-addon-stage.mjs, test/distribution/native-addon.test.mjs, `scripts/test-select-mutate.mjs` | 1 | ready |
 | 10 | [Test helpers die with their parent and catch a stale prefer](phase-10-test-helpers.md) | - | test/helpers/hold-lock-in-child.mjs, test/event-store/background-seal.test.mjs, test/helpers/workflow-runner-fixture.mjs, test/helpers/config-fixture.test.mjs | 1 | ready |
 | 11 | [A dead user manager is reported](phase-11-dead-user-manager-event.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, core/watcher/** | 1 | draft |
 | 12 | [Integrate, gate, close the rows](phase-12-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 | plans/261204-1134-tiers-0-8-late-rows/reports/**, changelog.d/**, plans/backlog/p-3ufw4txiaf-*.md, plans/backlog/p-m5m2gjh2mt-*.md, plans/backlog/p-np7smclwwk-*.md, plans/backlog/p-v5qrb4kymb-*.md, plans/backlog/p-a5t3cpjiec-*.md, plans/backlog/p-xeq6vfva6j-*.md, plans/backlog/p-olifa4mlty-*.md, plans/backlog/p-msgissf743-*.md, plans/backlog/p-pbebee63t6-*.md, plans/backlog/p-xmhizybucq-*.md, plans/backlog/p-lw2ozhscp5-*.md, plans/backlog/p-3rynn6ad5a-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-y4jpw2klyi-*.md, plans/backlog/p-pif5xjrocn-*.md, plans/backlog/p-jsmlktofj4-*.md, plans/backlog/p-qetjbjkmwr-*.md, plans/backlog/p-dc785743-*.md, plans/backlog/p-5tgrsqevy3-*.md, plans/backlog/p-gfdhojihyf-*.md, plans/backlog/p-4cwsrjwf5f-*.md, plans/backlog/p-ufhofv22m3-*.md, plans/backlog/p-atqxw6gly4-*.md, plans/backlog/p-xfydaawll4-*.md | 3 | draft |
