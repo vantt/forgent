@@ -10,7 +10,7 @@ createdBy: secretary:fgos-q2kg@fg-server2
 
 # Why
 
-The owner approved one fixed cargo target per machine (ds-e6j4mqobei option C, 2026-11-24; ds-sk6z2kthec D5). The land door and the release gate already use LAND_CARGO_TARGET, but the worktrees of units and phases (lead, worker) still each build a private target of 5-50 GB, so the disk dropped to 17-53 GB several times between 2026-12-02 and 2026-12-04. This is inside the approved direction; no new owner decision is needed.
+The owner approved one fixed cargo target per machine (ds-e6j4mqobei option C, 2026-11-24; ds-sk6z2kthec round 4: the land door and the release gate share one cargo target per machine). The land door and the release gate already use LAND_CARGO_TARGET, but the worktrees of units and phases (lead, worker) still each build a private target of 5-50 GB, so the disk dropped to 17-53 GB several times between 2026-12-02 and 2026-12-04. This is inside the approved direction; no new owner decision is needed.
 
 # Done when
 
