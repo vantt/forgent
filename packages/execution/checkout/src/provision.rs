@@ -3,13 +3,13 @@
 
 use crate::record::{self, Placed, Record};
 use crate::{git, Error, ErrorKind, Result};
-use fgos_git::GitDriver;
+use fgos_git::{GitDriver, RepoHandle};
 use fgos_process::spawn::{resolve_program, run_bounded_command, Outcome};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -363,18 +363,26 @@ pub fn provision(
             disposable,
         },
     )?;
-    point_cargo_at_land_target(worktree, repo_root, state_root)
-        .map_err(|e| Error::io("pointing cargo at the land target", &e).at(worktree))?;
+    point_cargo_at_land_target(&driver, worktree, repo_root, state_root)?;
     steps
 }
 const CARGO_CONFIG: &str = ".cargo/config.toml";
 
-fn git_in(worktree: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
-    Command::new("git")
-        .arg("-C")
-        .arg(worktree)
-        .args(args)
-        .output()
+/// Whether the repository tracks `rel`, read through the Git port page by page.
+fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> {
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .tracked_paths(repo, cursor, 4096)
+            .map_err(Error::git)?;
+        if page.entries.iter().any(|p| p.as_slice() == rel.as_bytes()) {
+            return Ok(true);
+        }
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => return Ok(false),
+        }
+    }
 }
 
 /// Make cargo builds in `worktree` use the one land target of the main checkout (`fgos_git::LAND_CARGO_TARGET`, the
@@ -385,22 +393,21 @@ fn git_in(worktree: &Path, args: &[&str]) -> std::io::Result<std::process::Outpu
 /// keeps a caller's own). The checkout stays clean: a file the repository tracks is marked skip-worktree, and a
 /// file of our own is git-excluded and recorded as placed, so remove takes it back with the rest of provisioning.
 fn point_cargo_at_land_target(
+    driver: &GitDriver,
     worktree: &Path,
     repo_root: &Path,
     state_root: &Path,
-) -> std::io::Result<()> {
+) -> Result<()> {
+    let io = |e: std::io::Error| Error::io("pointing cargo at the land target", &e).at(worktree);
+    let repo = git::open(driver, worktree, repo_root)?;
     let target = repo_root.join(fgos_git::LAND_CARGO_TARGET);
     let line = format!(
         "target-dir = {}",
-        serde_json::to_string(&target.to_string_lossy()).map_err(std::io::Error::other)?
+        serde_json::to_string(&target.to_string_lossy())
+            .map_err(|e| io(std::io::Error::other(e)))?
     );
     let config = worktree.join(CARGO_CONFIG);
-    let tracked = git_in(
-        worktree,
-        &["ls-files", "--error-unmatch", "--", CARGO_CONFIG],
-    )?
-    .status
-    .success();
+    let tracked = is_tracked(driver, &repo, CARGO_CONFIG)?;
     let existing = fs::read_to_string(&config).ok();
     let text = match existing.as_deref() {
         Some(t) if t.contains("target-dir") => return Ok(()),
@@ -425,35 +432,27 @@ fn point_cargo_at_land_target(
         None => format!("[build]\n{line}\n"),
     };
     if let Some(parent) = config.parent() {
-        fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent).map_err(io)?;
     }
-    fs::write(&config, text)?;
+    fs::write(&config, text).map_err(io)?;
     if tracked {
-        git_in(
-            worktree,
-            &["update-index", "--skip-worktree", "--", CARGO_CONFIG],
-        )?;
-        return Ok(());
+        return driver
+            .mark_skip_worktree(&repo, vec![], &[CARGO_CONFIG])
+            .map_err(Error::git);
     }
-    let exclude = git_in(worktree, &["rev-parse", "--git-path", "info/exclude"])?;
-    let exclude = PathBuf::from(String::from_utf8_lossy(&exclude.stdout).trim());
-    let exclude = if exclude.is_absolute() {
-        exclude
-    } else {
-        worktree.join(exclude)
-    };
+    let exclude = repo.common_dir().join("info/exclude");
     let entry = format!("/{CARGO_CONFIG}");
     let current = fs::read_to_string(&exclude).unwrap_or_default();
     if !current.lines().any(|l| l == entry) {
         if let Some(parent) = exclude.parent() {
-            fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent).map_err(io)?;
         }
         let sep = if current.is_empty() || current.ends_with('\n') {
             ""
         } else {
             "\n"
         };
-        fs::write(&exclude, format!("{current}{sep}{entry}\n"))?;
+        fs::write(&exclude, format!("{current}{sep}{entry}\n")).map_err(io)?;
     }
     if let Some(mut rec) = record::read(state_root, worktree) {
         if !rec.placed.iter().any(|p| p.path() == ".cargo") {
@@ -464,9 +463,9 @@ fn point_cargo_at_land_target(
         rec.placed.retain(|p| p.path() != CARGO_CONFIG);
         rec.placed.push(Placed::File {
             path: CARGO_CONFIG.to_owned(),
-            sha256: file_digest(&config)?,
+            sha256: file_digest(&config).map_err(io)?,
         });
-        record::write(state_root, worktree, &rec).map_err(std::io::Error::other)?;
+        record::write(state_root, worktree, &rec)?;
     }
     Ok(())
 }
