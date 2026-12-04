@@ -644,7 +644,7 @@
       reason: "context-discovery engine for the clarify stage: a use case that resolves a work item's context through the doors it needs"
     - path: src/intake/plan.mjs
       hexagon: infra
-      reason: "planning-stage engine that splits an item into work over the store; it reads and writes plan files through node:fs, so it reaches the file system as an adapter"
+      reason: "planning-stage engine that splits an item into work over the store; it only reads the file system (existsSync, statSync from node:fs), so it reaches the file system as an adapter"
     - path: src/intake/plan-verdict-from-plan-md.mjs
       hexagon: use-case
       reason: "derives a plan verdict from the raw text of plan.md; pure application logic with no store access"
@@ -664,8 +664,8 @@
       hexagon: infra
       reason: "Work's consumer policy over the Event Store: it prepares the work stream cache and replays through the event-store adapter"
     - path: src/state/work.mjs
-      hexagon: infra
-      reason: "schema and validation of the single flat work item entity; it also checks on disk that a referenced path exists (node:fs), so it reaches the file system as an adapter"
+      hexagon: kernel
+      reason: "schema and validation of the single flat work item entity; it keeps the kernel layering position because domain files import it, but it reads the file system (node:fs) to check that a referenced path exists, so the kernel tag is a known gap, not a claim of purity"
     - path: src/state/envelope.mjs
       hexagon: kernel
       reason: "fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos"
@@ -679,11 +679,11 @@
       hexagon: infra
       reason: "runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters"
     - path: src/state/decision-question.mjs
-      hexagon: infra
-      reason: "decision-question records for human gates; it reads and writes question files through node:fs, so it reaches the file system as an adapter"
+      hexagon: domain
+      reason: "decision-question records for human gates; it keeps the domain layering position because other domain files import it, but it only reads files through node:fs, so the domain tag is a known gap, not a claim of purity"
     - path: src/state/retrospective-doors.mjs
       hexagon: infra
-      reason: "retrospective doors over run history; it reads and writes files through node:fs, so it reaches the file system as an adapter"
+      reason: "retrospective doors over run history; it only reads files through node:fs, so it reaches the file system as an adapter"
     - path: packages/work-state/rust/src/lib.rs
       hexagon: infra
       reason: "resolves the project root and legacy files on disk with std::fs, so it reaches the file system as an adapter"
