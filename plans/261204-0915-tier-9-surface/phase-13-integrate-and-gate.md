@@ -1,5 +1,7 @@
 # Phase 13: Integrate, gate, close the rows
 
+Parked: the full gate is red on two tier-8 watcher tests in apps/fgos/tests/supervision_verbs.rs (notify :367, wake :432), red before this plan touched the file; cargo stops there, so fgos-distribution never runs. Closing work waits on branch tier-9-surface/p13i; lifts: lead:SUPERVISOR (coordination-help c7f3bfbca099c056)
+
 Capability: `code:test`. Wave 5, after phases 1-12 and 14.
 
 ## Inputs
