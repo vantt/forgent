@@ -61,6 +61,10 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: cargo test -p fgos-identity --test confined_from_os
+      # The run-supervisor head_request test spawns the built host binary and asserts it exists.
+      - name: Build the host binary
+        shell: bash
+        run: cargo build --locked -p fgos --bin fgos
       - name: Test containment drivers
         shell: bash
         run: cargo test -p fgos-process -p fgos-run-supervisor -p fgos-agent-protocol

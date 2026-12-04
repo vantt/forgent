@@ -1,6 +1,6 @@
 # Phase 11: A dead user manager is reported
 
-Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-8 phases 2 and 8 (`261204-0825`) have landed; they write `packages/supervision/rust/src/watcher.rs`, `tests/watcher.rs`, `core/watcher/` and `packages/supervision/rust/**`.
+Hold lifted 2026-12-05: tier-8 phases 2 and 8 (`261204-0825`) are done.
 
 Capability: `code:implement`. Wave 1. The lead lifts it, with a land that sets the row to `ready`, once both have
 landed. Row: `p-qetjbjkmwr` part 2 (part 1 is an owner pick; part 3 is phase 7). The row stays open.

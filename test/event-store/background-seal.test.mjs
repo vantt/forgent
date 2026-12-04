@@ -158,3 +158,30 @@ test('a detached seal or publish child skips quietly when its state root is gone
   assert.notEqual(JSON.parse(foreground.stdout || '{}').data?.skipped, 'state root gone', `${foreground.stdout} ${foreground.stderr}`);
   assert.equal(fs.existsSync(stateRoot), true, 'a foreground sync creates its state root');
 });
+
+test('a lock-holder child exits within a bound once its parent is killed', { skip: process.platform === 'win32' && 'SIGKILL and pid probes are unix notions' }, async (t) => {
+  const cwd = fs.realpathSync(initGitCwd());
+  const helper = path.resolve(import.meta.dirname, '../helpers/hold-lock-in-child.mjs');
+  const parentSource = `
+    import { holdLockInChild } from ${JSON.stringify(helper)};
+    const held = await holdLockInChild('merge-slot', { fgosDir: ${JSON.stringify(path.join(cwd, '.fgos'))}, ref: encodeURIComponent('refs/heads/main') });
+    process.stdout.write('child=' + held.child.pid + '\\n');
+    setInterval(() => {}, 1000);
+  `;
+  const parent = spawn(process.execPath, ['--input-type=module', '-e', parentSource], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let childPid = 0;
+  t.after(() => {
+    parent.kill('SIGKILL');
+    if (childPid) {
+      try { process.kill(childPid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    }
+  });
+  let out = '';
+  parent.stdout.on('data', (chunk) => { out += chunk; });
+  childPid = Number(await waitFor('the holder child pid', () => /child=(\d+)/.exec(out)?.[1]));
+  process.kill(childPid, 0);
+  parent.kill('SIGKILL');
+  await waitFor('the holder child to exit after its parent died', () => {
+    try { process.kill(childPid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
+  }, 5000);
+});

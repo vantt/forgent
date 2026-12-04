@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { readConfig, readMachineConfig } from '../../src/config/facade.mjs';
+import { assertPreferNamesRegisteredExecutors } from './workflow-runner-fixture.mjs';
 import {
   capabilityServedBy,
   tasteServedBy,
@@ -79,6 +80,19 @@ test('a capability entry is served by the fixture executors alone, and the role 
   assert.equal(entry.roles, undefined, 'role taste is not a capability field');
   const taste = tasteServedBy('alpha');
   assert.deepEqual(taste.roles['red-team'], { prefer: [{ executor: 'alpha' }], tier: 'standard' }, 'the standard names real CLIs for this role; the fixture executor replaces them');
+});
+
+test('the workflow fixture refuses a prefer entry that names no registered executor, naming the entry, and accepts a pool of registered ones', () => {
+  const executors = { alpha: {}, beta: {} };
+  assertPreferNamesRegisteredExecutors({ executors, capabilities: { c: { prefer: [{ executor: 'alpha' }] } }, roles: { r: { prefer: [{ executor: 'beta' }] } } });
+  assert.throws(
+    () => assertPreferNamesRegisteredExecutors({ executors, capabilities: { 'code:implement': { prefer: [{ executor: 'alpha' }, { executor: 'test-node' }] } } }),
+    /runner\.capabilities\.code:implement\.prefer names executor "test-node"/,
+  );
+  assert.throws(
+    () => assertPreferNamesRegisteredExecutors({ executors, personas: { p: { prefer: [{ executor: 'gone' }] } } }),
+    /runner\.personas\.p\.prefer names executor "gone"/,
+  );
 });
 
 test('the raw readers, the existence check and the gateway token helpers name the files the writers write', () => {

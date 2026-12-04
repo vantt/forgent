@@ -53,6 +53,29 @@ Second rerun at tip `034f016d76` (main with tier 9's assertion fix `3556e493fb`;
   `git-predecessor-writer-live: process scan incomplete` on a process caught starting with an empty argv (pid 2854249).
   A machine-state race, not a code change; watched in the next rerun.
 
+Third round, after the supervisor's second render `0adcce7148`. The supervisor reported two gated tests red in tier 9's
+gate, `supervision_verbs.rs` `a_row_routed_to_notify_...` (:367) and `wake_with_no_live_supervisor_...` (:432). Both
+still expected the fallback wake that phase 2 removed for kinds not routed to `wake-supervisor`, and both skip under
+OS confinement, so no unit or reviewer ever ran them (the cargo binaries before them hid them in earlier checks). Fixed
+in the tests (notify kind: `wakes == 0`; the wake scene routes `discussion-settled` to `wake-supervisor`), landed
+`8e0f1b5f2d` (branch `tier-8-delivery/p11b`); both pass in the next check.
+
+Two checks at tip `29404c5dcc` (main `8e0f1b5f2d`):
+
+| Ticket | npm test | cargo test --workspace |
+|---|---|---|
+| `c-22634-1796397172317` | green | every unit and integration test green; `Doc-tests fgos_agent_start_context` E0463 |
+| `c-26359-1796400543184` | 2 cases `git-addon-unavailable: digest mismatch` (p-lw2ozhscp5) | same: all green except the same doc-test |
+
+The doc-test (`error[E0463]: can't find crate for fgos_agent_context_engine`, `ace.rs:7`) passes on the same tree in a
+fresh target, alone and with feature unification (`cargo test -p fgos-agent-context-engine -p
+fgos-agent-start-context --doc`), and passed in tier 9's gate the same afternoon; the failing runs logged `Blocking
+waiting for file lock on build directory`. It is the shared gate target, not the code. `fgos backlog add` refused a
+row for it as a near-duplicate of p-5l2evsjdew (which is about stale release artifacts, not this); the supervisor is
+asked to place it. Earlier rounds' addon failures (`runShadow`, `loop.test.mjs:1905`) are the same p-lw2ozhscp5 class.
+
+No single check has come back green, so criterion 14 is not claimed.
+
 ## Rows
 
 Closed by this plan (in `source`, closed by the plan close): p-qo6dsjzbfu, p-24daj7rjgg, p-tr2u3bdlce, p-xpeg4jshiu,
@@ -117,4 +140,4 @@ itself, silently; hit five times here), p-grigol6jzj (workspace clippy red on fg
 
 ## Unresolved
 
-- The release check is red on model views tier 9 phase 12 left unrendered (and one suspected race in `fgctl-upgrade.test.mjs`); the plan closes only after a green rerun.
+- The release check is red only on the shared gate target (the doc-test E0463 and p-lw2ozhscp5); every code test is green across two runs on `29404c5dcc`. The plan closes after one green check.

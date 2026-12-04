@@ -2,6 +2,19 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-04 23:2x: after plans 1134 and 1306, one or two small stabilization plans for nine named rows, then stop
+
+Owner order, given to lead:SUPERVISOR in chat (his words: "rồi làm theo những gì em liệt kê") and recorded here by the secretary at the supervisor's relay. It fills the stop of the 17:5x order below with exactly the rows listed here.
+
+**Order.** After plans `261204-1134` and `261204-1306` close, run ONE or TWO small stabilization plans holding exactly these unplanned backlog rows and no others, in this priority:
+
+- **P1:** `p-afcct2wcum` (main keeps pre-land content staged), `p-5l2evsjdew` (land gate tests run against a stale release fgctl), `p-6haw7lnd3t` (request socket reply-size limit breaks plan-contract-check in heads; reopen the row or open a new one), `p-owuhoifa2p` (19 dead land candidates, 17G, and a 70G land cache never trimmed), `p-j4tqea7c6h` (`fgos questions` takes 6-12 s per call), `p-vnqtytfaes` (a unit resumed over an earlier attempt's edits), `p-jiiyn2oteu` (macOS and Windows CI as a separate non-blocking stage).
+- **P2:** `p-grigol6jzj` (CI clippy is red), `p-siwamt2owf` (a renamed head cannot ack its questions).
+
+**Not in it.** `p-ym7iigm6yp` (catch-up through the socket): the owner still has to pick A or B. The draft plans `261201-2353` and `261201-1234`, and the rewrite of `261125-2137` from the settled work-item-record set A, stay `draft` and are never admitted.
+
+**Then.** Stop and wait for the owner's next-plans discussion (the 17:5x order).
+
 ## 2026-12-04 17:5x: after the stabilizer plans close, stop and discuss; admit only stability and speed items
 
 Owner order, given to lead:SUPERVISOR in its chat (his words: "sau khi xong stablize plan thì nên dừng lại để thảo luận tiếp theo nên làm gì các kế hoạch gì tiếp theo, đừng bật các plan lớn, nếu anh chưa có động thái gì, em chỉ đưa vào làm các item liên quan đến sự ổn định và tăng tốc hệ thống."), relayed by the supervisor and recorded here by the secretary.
