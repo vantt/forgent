@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Stabilize land, heads and units: a land leaves main clean, chosen gate tests use fresh release binaries, the contract check fits the head's reply limit, head question reads are fast, a failed session write restores its file, a resumed unit commits or names inherited edits, dead land candidates and the land target are reclaimed, macOS and Windows CI run without blocking, fgos-git is clippy clean, a renamed head closes its questions"
 description: "The owner's order of 2026-12-04 23:2x relayed by the supervisor: after plans 261204-1134 and 261204-1306, one small stabilization plan holding exactly nine unplanned backlog rows, P1 then P2. Fix sites checked on main at cdb4229138 by two read-only scouts."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: f453a066c8a228ed2fbf799ed69b20e0e243e757
+base: 06a1ce2ebb25c7ee4f454498a59cb31cf713c844
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -58,6 +58,8 @@ footprint:
   - plans/backlog/p-jiiyn2oteu-*.md
   - plans/backlog/p-grigol6jzj-*.md
   - plans/backlog/p-siwamt2owf-*.md
+lead: head:lead-forgent-261204-2320-stabil-6d61a
+host: fg-server2-jdp2bv
 ---
 
 # Stabilize land, heads and units
