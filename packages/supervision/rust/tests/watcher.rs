@@ -53,6 +53,10 @@ struct World {
     review_done_failures: RefCell<u32>,
     /// The live heads whose request socket the fake kernel table does not hold.
     dead_sockets: RefCell<Vec<DeadHeadSocket>>,
+    /// Whether any head is alive.
+    head_alive: RefCell<bool>,
+    /// The episode instant while the fake user manager is gone; `None` while it answers.
+    manager_gone: RefCell<Option<String>>,
 }
 
 /// The in-flight bound the fake review port reports, in seconds.
@@ -119,6 +123,12 @@ impl Definitions for World {
     }
     fn dead_head_sockets(&self) -> Result<Vec<DeadHeadSocket>, String> {
         Ok(self.dead_sockets.borrow().clone())
+    }
+    fn head_alive(&self) -> Result<bool, String> {
+        Ok(*self.head_alive.borrow())
+    }
+    fn user_manager_gone_since(&self) -> Result<Option<String>, String> {
+        Ok(self.manager_gone.borrow().clone())
     }
     fn status_changed_since(&self, since: i64) -> Result<bool, String> {
         self.status_since.borrow_mut().push(since);
@@ -302,6 +312,46 @@ fn a_live_head_whose_socket_is_unbound_raises_one_head_socket_dead_event_per_epi
     at(&w, 2400);
     assert_eq!(run(&w, None, &s).raised, 1);
     assert_eq!(w.raised.borrow().len(), 2);
+}
+
+#[test]
+fn a_gone_user_manager_with_a_live_head_raises_one_waking_event_until_it_returns() {
+    let w = World::default();
+    at(&w, 1000);
+    *w.head_alive.borrow_mut() = true;
+    *w.manager_gone.borrow_mut() = Some("2026-12-05T10:00:00Z".into());
+    let s = settings(Action::WakeSupervisor);
+    let first = run(&w, None, &s);
+    assert_eq!((first.raised, first.wakes), (1, 1));
+    {
+        let raised = w.raised.borrow();
+        let event = raised.values().next().unwrap();
+        assert_eq!(event.kind, "user-manager-gone");
+        assert!(event.reason.contains("user manager"));
+    }
+    at(&w, 1700);
+    let second = run(&w, None, &s);
+    assert_eq!((second.raised, second.duplicate), (0, 1));
+    assert_eq!(w.raised.borrow().len(), 1);
+
+    // Back clears it: nothing is raised while it answers, and the next outage is a new episode.
+    *w.manager_gone.borrow_mut() = None;
+    at(&w, 2400);
+    assert_eq!(run(&w, None, &s).raised, 0);
+    *w.manager_gone.borrow_mut() = Some("2026-12-05T11:00:00Z".into());
+    at(&w, 3100);
+    assert_eq!(run(&w, None, &s).raised, 1);
+    assert_eq!(w.raised.borrow().len(), 2);
+}
+
+#[test]
+fn a_gone_user_manager_with_no_live_head_raises_nothing() {
+    let w = World::default();
+    at(&w, 1000);
+    *w.manager_gone.borrow_mut() = Some("2026-12-05T10:00:00Z".into());
+    let r = run(&w, None, &settings(Action::WakeSupervisor));
+    assert_eq!((r.raised, r.wakes), (0, 0));
+    assert!(w.raised.borrow().is_empty());
 }
 
 #[test]
