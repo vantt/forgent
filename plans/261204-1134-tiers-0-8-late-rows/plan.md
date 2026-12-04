@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tiers 0-8 late rows: the process judge never equates two unknown namespaces, a land dead before its attempt blocks no one, unit worktrees build into the one land target, plan close lands its leftover report files, tests leave no temp dirs and hide no cases, the staged addon is never rebuilt under a running suite, and a dead user manager is reported"
 description: "Follow-up to the stabilization tiers of ds-mqxkeqf44j at the supervisor's request (owner agreement 2026-12-04 11:32, option A): the named rows p-np7smclwwk and p-xeq6vfva6j, plus every unprocessed proposed backlog row that is a stabilization item of a tier already done or in flight (T0-T8) or of the unowned test harness, re-checked on main 2026-12-04 at 53ea23885b by two read-only scouts. Tier-9 rows of the same order went into 261204-0915."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 8e0f1b5f2d9964b7f1e23e58dec21745ece9b219
+base: 0c20818679460f6d7e5e49ccd989698d0b965e0b
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -104,6 +104,8 @@ footprint:
   - plans/backlog/p-ufhofv22m3-*.md
   - plans/backlog/p-atqxw6gly4-*.md
   - plans/backlog/p-xfydaawll4-*.md
+lead: head:lead-forgent-261204-1134-tiers-f3bc3
+host: fg-server2-jdp2bv
 ---
 
 # Tiers 0-8 late rows: stabilization rows that arrived after their tier
