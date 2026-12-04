@@ -299,7 +299,7 @@ pub fn take_inherited(slot: FdSlot) -> io::Result<File> {
 /// another boot names a process that cannot be running (`IdentityMismatch`).
 /// `None` means the table decides.
 pub(crate) fn out_of_scope(tuple: &ProcTuple, observer: &Observer) -> Option<SignalOutcome> {
-    if tuple.host != observer.host || tuple.pid_ns != observer.pid_ns {
+    if tuple.host != observer.host || !crate::facts::same_pid_ns(&tuple.pid_ns, &observer.pid_ns) {
         return Some(SignalOutcome::IdentityUnknown);
     }
     if let (Some(recorded), Some(current)) = (&tuple.boot_id, &observer.boot_id) {
