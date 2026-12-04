@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tiers 0-8 late rows: the process judge never equates two unknown namespaces, a land dead before its attempt blocks no one, unit worktrees build into the one land target, plan close lands its leftover report files, tests leave no temp dirs and hide no cases, the staged addon is never rebuilt under a running suite, and a dead user manager is reported"
 description: "Follow-up to the stabilization tiers of ds-mqxkeqf44j at the supervisor's request (owner agreement 2026-12-04 11:32, option A): the named rows p-np7smclwwk and p-xeq6vfva6j, plus every unprocessed proposed backlog row that is a stabilization item of a tier already done or in flight (T0-T8) or of the unowned test harness, re-checked on main 2026-12-04 at 53ea23885b by two read-only scouts. Tier-9 rows of the same order went into 261204-0915."
-status: ready
+status: draft
 priority: P1
 blockedBy: []
-base: ba775933f9b9e800b77b6bbd6454655c8dce58ae
+base: 97d31271ce0ed5e5265e5212007e634f055bb167
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -26,6 +26,7 @@ source:
   - p-pif5xjrocn
   - p-jsmlktofj4
   - p-5tgrsqevy3
+  - p-gfdhojihyf
 created: 2026-12-04
 footprint:
   - plans/261204-1134-tiers-0-8-late-rows/**
@@ -62,6 +63,7 @@ footprint:
   - packages/supervision/rust/src/watcher.rs
   - packages/supervision/rust/tests/watcher.rs
   - core/watcher/**
+  - .fgos/config.yaml
   - changelog.d/**
   - plans/backlog/p-3ufw4txiaf-*.md
   - plans/backlog/p-m5m2gjh2mt-*.md
@@ -82,6 +84,8 @@ footprint:
   - plans/backlog/p-qetjbjkmwr-*.md
   - plans/backlog/p-dc785743-*.md
   - plans/backlog/p-5tgrsqevy3-*.md
+  - plans/backlog/p-gfdhojihyf-*.md
+  - plans/backlog/p-4cwsrjwf5f-*.md
 ---
 
 # Tiers 0-8 late rows: stabilization rows that arrived after their tier
@@ -104,6 +108,16 @@ its late rows hold on its phases rather than amend a running plan), and the test
 p-qo6dsjzbfu: already owned by tier-8 phase 1 (running), nothing to add. The provider-quarantine row Miu opened is
 p-5tgrsqevy3 (seat-binding; fix site the account door's state in `packages/execution/engine/src/accounts/`, T5):
 phase 13.
+
+**Amended 2026-12-04 12:3x** with two owner decisions the supervisor relayed (owner confirmed in its chat at 12:2x):
+(1) p-gfdhojihyf: exactly one new `land.gates` entry running `node scripts/check-decision-citation-drift.mjs` when a
+landed path matches `plans/backlog/**` or `docs/**`, its run time measured once (phase 14). `land.gates` is a
+`protectedConfigPaths` key, so the decision is recorded as question `q-bazhsottln` for the secretary to answer from the
+owner's chat; the plan stays `draft` until it is answered, and only phase 14 waits on it. (2) p-4cwsrjwf5f: no
+council, option A in Rust; first a read-only phase (15) reports where the CLI's per-call time goes for `move` and
+`settle` and whether both sit in the Work store frozen as history (D-ADR0082 section 6). On **go** the planner adds the
+Rust move as a following phase; on **stop** the secretary asks the owner. p-4cwsrjwf5f stays open either way, so it is
+not in `source`.
 
 Closed with evidence at close, no code: p-jsmlktofj4 (architecture case A4 is green under `npm test`: its cause is the
 addon staging the suite does at start, `plans/261121-2110-component-authority-doors/reports/delete-source.md:97`; full
@@ -158,6 +172,10 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 12. **A re-logged-in account leaves quarantine by itself.** A passing account probe, or a login store newer than the
     quarantine, clears a provider-capacity quarantine (including `manual-clear`) through the account door; a
     still-failing probe keeps it (p-5tgrsqevy3).
+13. **A backlog row or doc that breaks the citation-drift check cannot land.** One `land.gates` entry runs the check
+    for `plans/backlog/**` and `docs/**`, through both `fgos land --paths` and `session write` (p-gfdhojihyf).
+14. **The CLI's per-call time for move and settle is located,** with a go or stop verdict on moving that path to Rust
+    (p-4cwsrjwf5f, read only).
 
 ## Acceptance criteria
 
@@ -191,12 +209,19 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 13. [core] `packages/execution/engine/tests/accounts.rs` shows a quarantined account cleared after a passing probe
     and after a fresh login, and kept after a failing probe; `cargo test -p fgos-execution-engine --test accounts`
     passes.
+14. [core] `.fgos/config.yaml` `land.gates` holds the one new entry and no other change; the phase report records the
+    script's median and slowest run time over five runs and its refusal of a row citing an unglossed local id on a
+    scratch copy.
+15. [core] The phase-15 report holds the time split for `move` and `settle` at 1, 10 and 20 sessions, the frozen-store
+    answer with file and line, and a one-line go or stop verdict.
 
 ## Non-goals
 
 - Every item in the table above, and p-qetjbjkmwr part 1.
 - New Node files. `test/node-files-baseline.txt` only shrinks.
-- Any change to the `land` or `release` config, another `protectedConfigPaths` key, a grant or confinement.
+- Any change to the `land` or `release` config beyond phase 14's one owner-approved gate entry, another
+  `protectedConfigPaths` key, a grant or confinement.
+- The Rust move of the CLI path itself: written only after phase 15's verdict.
 - Deleting a report file at plan close: it is landed, never removed.
 
 ## Authority map
@@ -212,6 +237,7 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | Worktrees share the land target | execution-core | survivor: `fgos_git::LAND_CARGO_TARGET`; retired: the per-worktree default target |
 | Plan close lands leftover report files | supervision | survivor: the plan-done branch of `land.rs`; nothing new |
 | Quarantine cleared by a passing probe or fresh login | seat-binding | survivor: the account door's quarantine record (`accounts/state.rs`, `is_quarantined`); retired: the hand clear |
+| Citation-drift land gate | supervision | survivor: the land door's `land.gates` (both doors run matching entries); added: one config entry, no code |
 | Dead user manager event | supervision | survivor: the watcher's tick and the doctor's `no-user-manager` reading; added: one event kind through the watcher's action table |
 
 ## Phases
@@ -229,13 +255,16 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | 9 | [The staged addon is never rebuilt under a running suite](phase-09-addon-staging.md) | - | scripts/lib/git-addon-stage.mjs, test/distribution/native-addon.test.mjs | 1 | ready |
 | 10 | [Test helpers die with their parent and catch a stale prefer](phase-10-test-helpers.md) | - | test/helpers/hold-lock-in-child.mjs, test/event-store/background-seal.test.mjs, test/helpers/workflow-runner-fixture.mjs, test/helpers/config-fixture.test.mjs | 1 | ready |
 | 11 | [A dead user manager is reported](phase-11-dead-user-manager-event.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, core/watcher/** | 1 | draft |
-| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 | plans/261204-1134-tiers-0-8-late-rows/reports/**, changelog.d/**, plans/backlog/p-3ufw4txiaf-*.md, plans/backlog/p-m5m2gjh2mt-*.md, plans/backlog/p-np7smclwwk-*.md, plans/backlog/p-v5qrb4kymb-*.md, plans/backlog/p-a5t3cpjiec-*.md, plans/backlog/p-xeq6vfva6j-*.md, plans/backlog/p-olifa4mlty-*.md, plans/backlog/p-msgissf743-*.md, plans/backlog/p-pbebee63t6-*.md, plans/backlog/p-xmhizybucq-*.md, plans/backlog/p-lw2ozhscp5-*.md, plans/backlog/p-3rynn6ad5a-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-y4jpw2klyi-*.md, plans/backlog/p-pif5xjrocn-*.md, plans/backlog/p-jsmlktofj4-*.md, plans/backlog/p-qetjbjkmwr-*.md, plans/backlog/p-dc785743-*.md, plans/backlog/p-5tgrsqevy3-*.md | 3 | draft |
+| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15 | plans/261204-1134-tiers-0-8-late-rows/reports/**, changelog.d/**, plans/backlog/p-3ufw4txiaf-*.md, plans/backlog/p-m5m2gjh2mt-*.md, plans/backlog/p-np7smclwwk-*.md, plans/backlog/p-v5qrb4kymb-*.md, plans/backlog/p-a5t3cpjiec-*.md, plans/backlog/p-xeq6vfva6j-*.md, plans/backlog/p-olifa4mlty-*.md, plans/backlog/p-msgissf743-*.md, plans/backlog/p-pbebee63t6-*.md, plans/backlog/p-xmhizybucq-*.md, plans/backlog/p-lw2ozhscp5-*.md, plans/backlog/p-3rynn6ad5a-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-y4jpw2klyi-*.md, plans/backlog/p-pif5xjrocn-*.md, plans/backlog/p-jsmlktofj4-*.md, plans/backlog/p-qetjbjkmwr-*.md, plans/backlog/p-dc785743-*.md, plans/backlog/p-5tgrsqevy3-*.md, plans/backlog/p-gfdhojihyf-*.md, plans/backlog/p-4cwsrjwf5f-*.md | 3 | draft |
 | 13 | [A re-logged-in account leaves quarantine by itself](phase-13-quarantine-cleared-on-relogin.md) | - | packages/execution/engine/src/accounts/state.rs, packages/execution/engine/tests/accounts.rs | 1 | ready |
+| 14 | [The land door runs the citation-drift check on backlog and docs paths](phase-14-citation-drift-land-gate.md) | - | .fgos/config.yaml | 1 | draft |
+| 15 | [Where the CLI's per-call time goes for move and settle (read only)](phase-15-cli-time-where-it-goes.md) | - | plans/261204-1134-tiers-0-8-late-rows/reports/phase-15-cli-time.md | 1 | ready |
 
-Phases 1, 3-7, 9, 10 and 13 share no file and may run at once. Phase 2 follows phase 1: closing another writer's chain
+Phases 1, 3-7, 9, 10, 13, 14 and 15 share no file and may run at once. Phase 2 follows phase 1: closing another writer's chain
 on a wrong "dead" would drop live work. Phase 8 follows phase 7 (both write `scripts/run-tests.mjs`). Waves state only
 what may run together; the lead starts no more phases at once than the machine's capacity allows. Capabilities:
-phases 1-11 and 13 `code:implement`, phase 12 `code:test`.
+phases 1-11, 13 and 14 `code:implement`, phase 15 `code:review`, phase 12 `code:test`. Phase 14 is
+`draft` until `q-bazhsottln` is answered; every other phase is unaffected by it.
 
 **Dependence on running plans.** Two phases hold, written as `draft` with a Hold line (not parked, p-qo6dsjzbfu):
 phase 6 writes `packages/supervision/rust/src/land.rs` and `tests/land.rs`, which tier-8 phases 3 and 8 write, and
@@ -267,7 +296,11 @@ Standing rule.
 
 ### Beyond the rule
 
-None. No grant, sandbox or global config change, no new component, no `protectedConfigPaths` key. Phase 2 closes
+| item | question |
+|---|---|
+| One new `land.gates` entry (`protectedConfigPaths` key): the citation-drift check for `plans/backlog/**` and `docs/**` (phase 14) | q-bazhsottln |
+
+Nothing else: no grant, sandbox or global config change, no new component, no other `protectedConfigPaths` key. Phase 2 closes
 another writer's chain only when the process judge (fixed first, phase 1) finds that writer dead and the chain never
 reached its attempt step, which is the row's own Done-when; nothing is deleted. Phase 6 lands files, never removes them.
 Every step reverts with its merge.
@@ -280,7 +313,10 @@ supervisor's host step lands report files, reversible by a revert commit.
 
 ## Owner questions
 
-None asked here. The closing report lists for the owner, with reason and benefit (RUL104): p-qetjbjkmwr part 1 (a
+- q-bazhsottln: Record your chat decision: add one land gate running the citation-drift check on plans/backlog/** and
+  docs/** (asked so the owner's chat answer of 2026-12-04 12:2x is in the store; the secretary records it).
+
+No other question asked here. The closing report lists for the owner, with reason and benefit (RUL104): p-qetjbjkmwr part 1 (a
 memory budget for heavy runs), p-q7rjys3wgu and p-2ti4sg4kph (their rows' two directions), p-xd3yfovkgm (the subagent
 model or a name map), and the new-mechanism and feature rows of the table above.
 
