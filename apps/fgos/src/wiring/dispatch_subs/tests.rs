@@ -853,6 +853,37 @@ fn the_probes_refuse_a_malformed_call_before_any_config_is_read_or_seat_started(
     }
 }
 
+#[test]
+fn a_probe_that_does_not_record_keeps_its_rounds_out_of_the_project_assignment_store() {
+    let project = Project::new("probe-no-record");
+    let cfg = json!({});
+    let plan = |record| probes::AccountPlan {
+        cfg: &cfg,
+        repo_root: project.root(),
+        cwd: project.root(),
+        leg: "both",
+        record,
+        timeout_ms: 1,
+    };
+    let store = project.root().join(".fgos").join("assignments");
+    assert_eq!(probes::probe_assignments_dir(&plan(true)), store);
+    let scratch = probes::probe_assignments_dir(&plan(false));
+    assert!(!scratch.starts_with(project.root()), "{scratch:?}");
+}
+
+#[test]
+fn a_harness_leg_that_did_not_come_out_ok_carries_a_reason_code() {
+    assert_eq!(probes::reason_code(&json!("ok"), None), None);
+    assert_eq!(
+        probes::reason_code(&json!("other"), Some("host-unavailable")).as_deref(),
+        Some("host-unavailable")
+    );
+    assert_eq!(
+        probes::reason_code(&json!("auth"), None).as_deref(),
+        Some("auth")
+    );
+}
+
 /// A scratch directory of attention definitions holding a copy of the shipped `head-gone` definition, and a store
 /// root beside it.
 fn definitions_scratch(tag: &str) -> (PathBuf, PathBuf) {

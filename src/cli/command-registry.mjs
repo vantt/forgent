@@ -1825,7 +1825,7 @@ export const COMMAND_REGISTRY = [
           type: 'object',
           properties: {
             id: { type: 'string', description: 'The question id (positional).' },
-            option: { type: 'string', description: 'The label of the chosen option.' },
+            option: { type: 'string', description: "The letter of the chosen option as shown (A to D); the option's label is also accepted." },
             text: { type: 'string', description: 'A free-text answer, alone or with --option.' },
             source: { type: 'string', description: 'The route of the answer: secretary or gateway:<caller>; kept with the answer.' },
           },

@@ -294,13 +294,27 @@ fn close_pane(terminal_key: Option<&str>, herdr_session: Option<&str>) -> bool {
 }
 
 /// One account's plan: what it is, and every invocation that runs as it.
-struct AccountPlan<'a> {
-    cfg: &'a Value,
-    repo_root: &'a Path,
-    cwd: &'a Path,
-    leg: &'a str,
-    record: bool,
-    timeout_ms: u64,
+pub(super) struct AccountPlan<'a> {
+    pub(super) cfg: &'a Value,
+    pub(super) repo_root: &'a Path,
+    pub(super) cwd: &'a Path,
+    pub(super) leg: &'a str,
+    pub(super) record: bool,
+    pub(super) timeout_ms: u64,
+}
+
+/// Where a probe round's assignments live: the project's assignment store only when the probe records; a probe
+/// that does not record leaves nothing there, so its rounds go to a scratch directory removed when the probe ends.
+pub(super) fn probe_assignments_dir(plan: &AccountPlan<'_>) -> PathBuf {
+    if plan.record {
+        return plan.repo_root.join(".fgos").join("assignments");
+    }
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::env::temp_dir().join(format!(
+        "fgos-probe-assignments-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ))
 }
 
 /// Builds and claims one inline read-only Assignment for a probe round.
@@ -318,6 +332,21 @@ fn create_assignment(contract: &Value, assignments_dir: &Path) -> Result<Value, 
         assignments_dir,
     )
     .map_err(|refusal| refusal.message)
+}
+
+/// The reason code of a harness leg whose host could not be attached before any round started.
+const HOST_UNAVAILABLE_CODE: &str = "host-unavailable";
+
+/// The code that says why a harness leg did not come out `ok`: the run's own failure code, or the outcome the
+/// classifier gave when the run carried none. An `ok` leg has no reason.
+pub(super) fn reason_code(outcome: &Value, failure_code: Option<&str>) -> Option<String> {
+    if outcome == &json!("ok") {
+        return None;
+    }
+    Some(failure_code.map_or_else(
+        || outcome.as_str().unwrap_or("unclassified").to_owned(),
+        str::to_owned,
+    ))
 }
 
 /// The harness leg of one invocation: the round dispatched through the real door, judged, its pane closed.
@@ -344,6 +373,7 @@ fn harness_row(
     let run = match attempt_host().and_then(|host| HostExecution::new(host, &json!({}))) {
         Err(message) => RunRead {
             text: message,
+            failure_code: Some(HOST_UNAVAILABLE_CODE.to_owned()),
             ..RunRead::default()
         },
         Ok(ports) => {
@@ -406,6 +436,9 @@ fn harness_row(
     );
     row.insert("model".into(), json!(model));
     row.insert("modelSource".into(), json!(model_source));
+    if let Some(code) = reason_code(&outcome, run.failure_code.as_deref()) {
+        row.insert("reasonCode".into(), json!(code));
+    }
     row.insert("outcome".into(), outcome);
     row.insert(
         "evidence".into(),
@@ -510,7 +543,7 @@ fn probe_one_account(
             .collect()
     };
     let runner_config = config_pinned_to_account(plan.cfg, &family, account_id);
-    let assignments_dir = plan.repo_root.join(".fgos").join("assignments");
+    let assignments_dir = probe_assignments_dir(plan);
     // Ids are claimed one after another before anything starts: claiming is check-then-act on disk.
     let contract = probe_contract(ACCOUNT_PROBE_PROMPT, plan.timeout_ms);
     let mut claimed = Vec::new();
@@ -547,6 +580,9 @@ fn probe_one_account(
             })
             .collect()
     });
+    if !plan.record {
+        let _ = std::fs::remove_dir_all(&assignments_dir);
+    }
     let mut results = direct_rows.clone();
     results.extend(harness_rows);
     let verdict = account_probe_verdict(&results);
