@@ -1558,5 +1558,8 @@ fn a_dead_writers_chain_past_its_attempt_step_is_never_closed_by_a_later_land() 
 
     let _ = land_as(&f, "fixture", "next");
     let after = wal.inspect("attempted").unwrap();
-    assert!(after.outcome().is_none(), "an attempted chain is recovery's");
+    assert!(
+        after.outcome().is_none(),
+        "an attempted chain is recovery's"
+    );
 }
