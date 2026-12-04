@@ -1470,7 +1470,7 @@ lead: lead:S6A\n\
 }
 
 #[test]
-fn supervisor_widen_into_another_active_plans_footprint_lands_and_reports_overlaps() {
+fn supervisor_widen_into_another_active_plans_footprint_waits_pending_and_reports_overlaps() {
     let scene = Scene::new("widen-overlap", WATCHER_CONFIG);
     let project = scene.project();
     let plan_path = project.join(format!("plans/{PLAN}/plan.md"));

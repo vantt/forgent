@@ -68,27 +68,49 @@ impl PendingStore {
         let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let name = format!("{nanos:040}-{:08}-{seq:08}.json", std::process::id());
         let bytes = serde_json::to_vec(widen).map_err(|e| e.to_string())?;
-        let tmp = dir.join(format!(".{name}.tmp"));
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("pending-widen-write-failed: {e}"))?;
-        std::fs::rename(&tmp, dir.join(&name))
-            .map_err(|e| format!("pending-widen-write-failed: {e}"))
+        // The durable-file door syncs the bytes and the directory and never replaces an existing name. It keeps a
+        // failed write's temporary for diagnosis; nothing reads it, so it is removed here.
+        fgos_durable_file::install_once(&dir, &name, &bytes)
+            .map(|_| ())
+            .map_err(|e| {
+                if let Some(tmp) = &e.temporary {
+                    let _ = std::fs::remove_file(tmp);
+                }
+                format!("pending-widen-write-failed: {e}")
+            })
     }
 
     /// The pending widens of one plan, oldest first; a plan with none (or no store yet) has an empty list.
     pub fn read(&self, plan_dir: &str) -> Result<Vec<PendingWiden>, String> {
+        self.read_with_warnings(plan_dir).map(|(widens, _)| widens)
+    }
+
+    /// [`Self::read`] plus a warning for each entry that could not be read. An unreadable entry is skipped and its
+    /// file left for a person: its paths are simply not in the effective footprint (fail closed).
+    pub fn read_with_warnings(
+        &self,
+        plan_dir: &str,
+    ) -> Result<(Vec<PendingWiden>, Vec<String>), String> {
         plain_dir(plan_dir)?;
-        Ok(self
-            .entries(plan_dir)?
-            .into_iter()
-            .map(|(_, widen)| widen)
-            .collect())
+        let (entries, warnings) = self.entries(plan_dir)?;
+        Ok((
+            entries.into_iter().map(|(_, widen)| widen).collect(),
+            warnings,
+        ))
     }
 
     /// Every plan that has a pending widen, in directory order.
     pub fn read_all(&self) -> Result<Vec<PendingPlan>, String> {
+        self.read_all_with_warnings().map(|(plans, _)| plans)
+    }
+
+    /// [`Self::read_all`] plus the warnings of [`Self::read_with_warnings`].
+    pub fn read_all_with_warnings(&self) -> Result<(Vec<PendingPlan>, Vec<String>), String> {
         let listing = match std::fs::read_dir(&self.dir) {
             Ok(listing) => listing,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Vec::new(), Vec::new()))
+            }
             Err(e) => return Err(format!("pending-widen-unreadable: {e}")),
         };
         let mut dirs = Vec::new();
@@ -100,20 +122,22 @@ impl PendingStore {
         }
         dirs.sort();
         let mut plans = Vec::new();
+        let mut warnings = Vec::new();
         for dir in dirs {
-            let widens = self.read(&dir)?;
+            let (widens, skipped) = self.read_with_warnings(&dir)?;
+            warnings.extend(skipped);
             if !widens.is_empty() {
                 plans.push(PendingPlan { dir, widens });
             }
         }
-        Ok(plans)
+        Ok((plans, warnings))
     }
 
     /// Removes the entries equal to `settled` (each match once), keeping any widen recorded since they were read.
     pub fn clear(&self, plan_dir: &str, settled: &[PendingWiden]) -> Result<(), String> {
         plain_dir(plan_dir)?;
         let mut left: Vec<&PendingWiden> = settled.iter().collect();
-        for (path, widen) in self.entries(plan_dir)? {
+        for (path, widen) in self.entries(plan_dir)?.0 {
             if let Some(at) = left.iter().position(|s| **s == widen) {
                 left.remove(at);
                 std::fs::remove_file(&path)
@@ -125,11 +149,17 @@ impl PendingStore {
         Ok(())
     }
 
-    fn entries(&self, plan_dir: &str) -> Result<Vec<(PathBuf, PendingWiden)>, String> {
+    #[allow(clippy::type_complexity)]
+    fn entries(
+        &self,
+        plan_dir: &str,
+    ) -> Result<(Vec<(PathBuf, PendingWiden)>, Vec<String>), String> {
         let dir = self.dir.join(plan_dir);
         let listing = match std::fs::read_dir(&dir) {
             Ok(listing) => listing,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Vec::new(), Vec::new()))
+            }
             Err(e) => return Err(format!("pending-widen-unreadable: {e}")),
         };
         let mut files = Vec::new();
@@ -143,15 +173,20 @@ impl PendingStore {
             }
         }
         files.sort();
-        files
-            .into_iter()
-            .map(|path| {
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("pending-widen-unreadable: {}: {e}", path.display()))?;
-                let widen = serde_json::from_slice(&bytes)
-                    .map_err(|e| format!("pending-widen-unreadable: {}: {e}", path.display()))?;
-                Ok((path, widen))
-            })
-            .collect()
+        let mut entries = Vec::new();
+        let mut warnings = Vec::new();
+        for path in files {
+            let read = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()));
+            match read {
+                Ok(widen) => entries.push((path, widen)),
+                Err(why) => warnings.push(format!(
+                    "pending-widen-skipped: {}: {why}; its paths stay out of the effective footprint until a person fixes or removes the file",
+                    path.display()
+                )),
+            }
+        }
+        Ok((entries, warnings))
     }
 }

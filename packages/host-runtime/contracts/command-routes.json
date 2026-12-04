@@ -1687,6 +1687,12 @@
         "json",
         "help"
       ],
+      "footprint": [
+        "dir",
+        "json",
+        "help",
+        "plan"
+      ],
       "handled": [
         "dir",
         "json",

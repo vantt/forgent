@@ -73,3 +73,28 @@ answers `commit: null, pending: true`.
   `git log --since=<hour> --format=%s | grep 'widen phase'`; after this lands the count should be 0.
   Under-traced footprints: the row cites 40 widen commits across five plans, often two or three for one phase and
   criterion; the evidence supports that planners under-trace, but this unit has no live count to add.
+
+## Review fixes
+
+- Pending widens survive the done-marking land: the write-back applies a recorded widen without re-checking plan or phase
+  status (`portfolio::widen_text` with `recheck` false); only a widen whose phase row is gone is dropped, named in
+  `widensDropped`. Test: `widens_of_two_phases_survive_the_land_that_marks_one_phase_done` (also the two-phase footprint
+  guard case) and `a_widen_whose_phase_row_is_gone_is_dropped_by_name_and_the_rest_still_land`.
+- The footprint guard compares against exactly the widens the door applied in this land (`WidenLedger.applied`, passed to
+  `require_footprint_unchanged`), not every pending widen. Test: `with_pending_widens_a_footprint_edit_other_than_them_is_refused`.
+- The paths-land write-back runs only when the land paths cover `plans/<dir>/plan.md` (file, directory or glob); a land of
+  another file under the directory leaves widens waiting (`a_land_of_another_file_under_the_plan_directory_leaves_its_widens_waiting`).
+  The existing write-back test now lands `plans/p`.
+- The pending store writes through `fgos_durable_file::install_once` (fsync of bytes and directory); a failed write's
+  temporary is removed. An unreadable entry is skipped and left in place, with a `pending-widen-skipped` warning in the
+  `land`, `widen` and `footprint` replies (`warnings`); fail closed, its paths are not in the effective footprint. Test:
+  `an_unreadable_pending_file_is_skipped_with_a_warning_and_left_in_place`.
+- `effective_footprint` drops a path that fails canonicalization with a warning on stderr.
+- `supervisor footprint` is in `src/cli/command-registry.mjs`; the widen text says it records a pending widen the phase land
+  writes into plan.md. `command-manifest.json` and `command-routes.json` regenerated with
+  `node scripts/export-command-selectors.mjs`; `--check` is clean. `head-request.v1.json` names the effective footprint.
+- Renamed the verbs test to `supervisor_widen_into_another_active_plans_footprint_waits_pending_and_reports_overlaps`.
+- Run: `cargo test -p fgos-supervision` green (121 in `land`); `cargo test -p fgos --test supervision_verbs widen` 3 pass;
+  `node --test` on head-request, fgos-manifest, command-routes: 134 pass; `cargo fmt --all --check` clean. Clippy only shows
+  the pre-existing `result_large_err` warnings.
+- Cargo.lock gained the `fgos-durable-file` dependency edge of `fgos-supervision`; it is outside the write scope (needsWrites).

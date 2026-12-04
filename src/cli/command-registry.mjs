@@ -1590,8 +1590,8 @@ export const COMMAND_REGISTRY = [
   }),
   withSubcommands({
     name: 'supervisor',
-    invoke: 'fgos supervisor <wake|plans|queue|handled|raise|done|widen>',
-    description: 'The plan supervisor\'s verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor\'s run and refuses while an event is unhandled; `widen` widens a running or ready plan\'s footprint inside its approved acceptance criteria. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.',
+    invoke: 'fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint>',
+    description: 'The plan supervisor\'s verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor\'s run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan\'s footprint inside its approved acceptance criteria, which the phase land writes into plan.md (it makes no commit of its own); `footprint` prints a plan\'s effective footprint (plan.md plus the pending widens). From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.',
     subcommands: {
       wake: { description: 'Start the supervisor head when an event is unhandled and no supervisor is live; records the wake.', parameters: { type: 'object', properties: {}, required: [] }, examples: ['fgos supervisor wake'] },
       plans: { description: 'Read-only: the plans of the trunk tip with their status, from each plan.md.', parameters: { type: 'object', properties: {}, required: [] }, examples: ['fgos supervisor plans --json'] },
@@ -1612,14 +1612,19 @@ export const COMMAND_REGISTRY = [
         examples: ['fgos supervisor raise --kind coordination-handoff --ref plans/261119-1731-x --reason "ready for a lead" --next "fgos supervisor plans"'],
       },
       done: { description: 'End the supervisor\'s run: refuses while an event is unhandled.', parameters: { type: 'object', properties: {}, required: [] }, examples: ['fgos supervisor done'] },
+      footprint: {
+        description: 'Read-only: a plan\'s effective footprint, the plan.md footprint plus the pending widens, which a lead\'s land and run are held to.',
+        parameters: { type: 'object', properties: { plan: { type: 'string', description: 'Positional: the plan directory name.' } }, positional: ['plan'], required: ['plan'] },
+        examples: ['fgos supervisor footprint 261127-0143-widen-running-plan-footprint --json'],
+      },
       widen: {
-        description: 'Widen a plan\'s footprint by one or more paths, for a numbered acceptance criterion.',
+        description: 'Record a pending widen of a plan\'s footprint by one or more paths, for a numbered acceptance criterion; the phase land writes it into plan.md.',
         parameters: {
           type: 'object',
           properties: {
             plan: { type: 'string', description: 'Positional: the plan directory name.' },
             phase: { type: 'string', description: 'The phase id to widen.' },
-            path: { type: 'array', items: { type: 'string' }, description: 'The repo-relative path to add to the footprint (repeatable: one --path per path, all landed in one commit).' },
+            path: { type: 'array', items: { type: 'string' }, description: 'The repo-relative path to add to the footprint (repeatable: one --path per path, all recorded as one pending widen).' },
             criterion: { type: 'integer', description: 'The 1-based number of the acceptance criterion this widening serves.' },
           },
           positional: ['plan'],

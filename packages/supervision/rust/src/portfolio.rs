@@ -640,6 +640,19 @@ pub fn widened_text<S: AsRef<str>>(
     paths: &[S],
     criterion: u32,
 ) -> Result<Widened, WidenRefusal> {
+    widen_text(text, phase_id, paths, criterion, true)
+}
+
+/// The edit of [`widened_text`]. With `recheck` false the widen is one already recorded: it passed the plan
+/// status, criterion and phase status checks when it was recorded, so only a phase row that no longer exists
+/// refuses it.
+fn widen_text<S: AsRef<str>>(
+    text: &str,
+    phase_id: &str,
+    paths: &[S],
+    criterion: u32,
+    recheck: bool,
+) -> Result<Widened, WidenRefusal> {
     let (front, body) = split_frontmatter(text)
         .ok_or_else(|| WidenRefusal::FrontmatterMissing("no frontmatter block".to_owned()))?;
     let mut doc = parse(front.as_bytes(), Profile::Tool, "plan.md")
@@ -654,11 +667,15 @@ pub fn widened_text<S: AsRef<str>>(
         Some(Value::Str(s)) => s.as_str(),
         _ => "",
     };
-    if status != "ready" && status != "running" {
+    if recheck && status != "ready" && status != "running" {
         return Err(WidenRefusal::NotWidenable(status.to_owned()));
     }
 
-    let criterion_text = find_acceptance_criterion(body, criterion)?;
+    let criterion_text = if recheck {
+        find_acceptance_criterion(body, criterion)?
+    } else {
+        String::new()
+    };
 
     let phases = read_phase_table("plan.md", body)
         .map_err(|e| WidenRefusal::RereadFailed(format!("{phase_id}: {e}")))?;
@@ -666,7 +683,7 @@ pub fn widened_text<S: AsRef<str>>(
         .iter()
         .find(|p| p.id == phase_id)
         .ok_or_else(|| WidenRefusal::PhaseNotFound(phase_id.to_owned()))?;
-    if phase.status == "done" || phase.status == "withdrawn" {
+    if recheck && (phase.status == "done" || phase.status == "withdrawn") {
         return Err(WidenRefusal::PhaseNotFound(format!(
             "{phase_id} is {}",
             phase.status
@@ -831,18 +848,20 @@ pub struct PendingApplied {
     pub text: String,
     /// The widens whose paths are now in `text` (they are settled once the text is published).
     pub applied: Vec<PendingWiden>,
-    /// The widens `text` cannot take any more (the plan or phase ended, the criterion is gone): each with the
+    /// The widens `text` cannot take any more (the phase row is gone, the text is unreadable): each with the
     /// refusal code. They are settled with the rest, because they can never apply.
     pub dropped: Vec<(PendingWiden, &'static str)>,
 }
 
 /// Writes the pending widens of one plan into its text, oldest first, through the same edit a direct widen makes.
+/// A recorded widen is applied without re-checking the plan or phase status, so it survives the land that marks
+/// its phase done; only a widen whose phase row is gone is dropped.
 pub fn text_with_pending(text: &str, pending: &[PendingWiden]) -> PendingApplied {
     let mut current = text.to_owned();
     let mut applied = Vec::new();
     let mut dropped = Vec::new();
     for widen in pending {
-        match widened_text(&current, &widen.phase, &widen.paths, widen.criterion) {
+        match widen_text(&current, &widen.phase, &widen.paths, widen.criterion, false) {
             Ok(widened) => {
                 if let Some(next) = widened.text {
                     current = next;

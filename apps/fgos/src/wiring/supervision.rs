@@ -3653,9 +3653,10 @@ fn run_land(
     // the land is published, so a refused land leaves them where every footprint reader still finds them.
     let store = pending_store(&main);
     let mut command = command.clone();
-    command.pending_widens = store
-        .read_all()
+    let (pending_widens, pending_warnings) = store
+        .read_all_with_warnings()
         .map_err(|e| refused("pending-widen-unreadable", e))?;
+    command.pending_widens = pending_widens;
     let landed = land(&command, &config, &ports)
         .map_err(|why| refused(&why.code, why.detail_with_note()))?;
     for plan in &landed.widens_settled {
@@ -3695,6 +3696,9 @@ fn run_land(
             .iter()
             .map(|p| json!({ "plan": p.dir, "widens": p.widens.len() }))
             .collect::<Vec<_>>());
+    }
+    if !pending_warnings.is_empty() {
+        outcome_json["warnings"] = json!(pending_warnings);
     }
     if !landed.widens_dropped.is_empty() {
         outcome_json["widensDropped"] = json!(landed.widens_dropped);
@@ -3763,8 +3767,8 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     // A widen waits as a pending record until its phase lands, so the text it is judged against is the plan
     // with the widens already waiting written in: a path they cover is `unchanged`, as it would be once landed.
     let store = pending_store(&main);
-    let waiting = store
-        .read(&command.dir)
+    let (waiting, warnings) = store
+        .read_with_warnings(&command.dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
     let with_waiting = portfolio::text_with_pending(&original, &waiting).text;
     let widened = portfolio::widened_text(
@@ -3814,6 +3818,7 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         "overlaps": overlaps_json,
         "pending": pending,
         "commit": Value::Null,
+        "warnings": warnings,
     }))
 }
 
@@ -3832,12 +3837,13 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
             format!("{dir}: no readable plan at the trunk tip"),
         )
     })?;
-    let pending = pending_store(root)
-        .read(dir)
+    let (pending, warnings) = pending_store(root)
+        .read_with_warnings(dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
     Ok(json!({
         "plan": dir,
         "footprint": plan.footprint,
+        "warnings": warnings,
         "pending": pending.iter().map(|w| json!({
             "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
         })).collect::<Vec<_>>(),
