@@ -146,7 +146,7 @@ test('the codex hook command quotes a project path that contains a space and a q
   installThroughHost(repoRoot, 'codex');
   const command = JSON.parse(fs.readFileSync(path.join(repoRoot, '.codex', 'hooks.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command;
   const shim = projectShimPath(repoRoot);
-  assert.equal(command, `'${shim.replace(/'/g, "'\\''")}' hook dispatch-decide`);
+  assert.equal(command, `/bin/sh -c 'S=$1; [ -x "$S" ] || exit 0; exec "$S" hook dispatch-decide' sh '${shim.replace(/'/g, "'\\''")}'`);
   fs.rmSync(base, { recursive: true, force: true });
 });
 
