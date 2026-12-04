@@ -18,4 +18,4 @@ The 298 open frozen Work items are imported once into the new item store as park
 
 # Notes
 
-Reopens p-jxwb7vi6a3 (a done row stays done; the reopen is this new linked row). Scope set by the owner's decision on importing the frozen items in plans/discussions/ds-3in4yb5thk-backlog-to-ready-pipeline/DISCUSSION.md (section 3 row 47, Q-C answer A, 2026-12-01). Depends on the new item store that the same discussion decided to build existing. Handed over by supervision event 796dac21ab7f3a33.
+Reopens p-jxwb7vi6a3 (a done row stays done; the reopen is this new linked row). Scope set by the owner's decision on importing the frozen items in plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md (section 3 row 47, Q-C answer A, 2026-12-01). Depends on the new item store that the same discussion decided to build existing. Handed over by supervision event 796dac21ab7f3a33.
