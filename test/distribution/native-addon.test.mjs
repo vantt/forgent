@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {ensureHostBin, ensureGitAddon as buildAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE, GIT_ADDON_KEEP_MS} from '../../scripts/lib/git-addon-stage.mjs';
 import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
 import {devHostManifest} from '../../scripts/lib/dev-host-manifest.mjs';
@@ -446,5 +446,39 @@ test('a script prints one build line before it builds the addon and none when it
     const reused = run();
     assert.equal(reused.status, 0, reused.stderr);
     assert.equal(reused.stderr, '', 'reuse is silent');
+  } finally { fs.rmSync(temp, {recursive: true, force: true}); }
+});
+
+test('a published digest directory is never rewritten: a second stage of the same sources reuses it and a concurrent pair both end loadable', {skip: process.platform === 'win32'}, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-immutable-'));
+  try {
+    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    const first = buildAddon({...env}, repo);
+    const publishedDir = path.dirname(first.addon);
+    const files = ['fgos.node', 'manifest.json', GIT_ADDON_SOURCE_DIGEST_FILE, path.basename(first.hostBin)];
+    const identity = () => files.map(name => {
+      const st = fs.statSync(path.join(publishedDir, name), {bigint: true});
+      return `${name}:${st.ino}:${st.mtimeNs}`;
+    });
+    const before = identity();
+    // Another target directory is a different build of the same sources; it must not touch the published files.
+    const second = buildAddon({...env, CARGO_TARGET_DIR: path.join(temp, 'target-other')}, repo);
+    assert.equal(second.addon, first.addon, 'the same sources name the same directory');
+    assert.deepEqual(identity(), before, 'the published files keep their inode and mtime');
+    const leftovers = () => fs.readdirSync(path.dirname(publishedDir)).filter(name => name.endsWith('.tmp'));
+    assert.deepEqual(leftovers(), [], 'no private directory is left behind');
+
+    // A concurrent pair on fresh sources: one publishes, the other reuses it or loses the rename; both end loadable.
+    fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() { println!("race"); }\n');
+    const probe = `import {ensureGitAddon, reuseGitAddon} from './scripts/lib/git-addon-stage.mjs'; ensureGitAddon({...process.env}, ${JSON.stringify(repo)}); if (!reuseGitAddon({}, ${JSON.stringify(repo)})) process.exit(7);`;
+    const stage = (target) => new Promise(resolve => {
+      const run = spawn(process.execPath, ['--input-type=module', '-e', probe], {cwd: repo, env: {...env, CARGO_TARGET_DIR: path.join(temp, target)}});
+      let stderr = '';
+      run.stderr.on('data', chunk => { stderr += chunk; });
+      run.on('close', status => resolve({status, stderr}));
+    });
+    const results = await Promise.all([stage('target-a'), stage('target-b')]);
+    for (const result of results) assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(leftovers(), [], 'no private directory is left behind');
   } finally { fs.rmSync(temp, {recursive: true, force: true}); }
 });
