@@ -27,10 +27,10 @@ discussion: open
   11. *(proposed, unconfirmed; Q5 `q-6gwdfa3xdi`)* `[core]` A fact write through `fgos backlog` makes no commit on main; every session on the machine sees it on its next query; frontmatter and `plans/backlog.md` reach main only at a checkpoint render.
   12. *(new with the split, mark to confirm)* `[core]` Goals: a goal is an item of `workType: goal`; the owner-ordered goal list with its `reviewed` date and active flag is stored and queried through the same door and view.
 - **Moved out:** criteria 3 and 4 → set B; criterion 5 → set C; criterion 8's step machine, `runner/loop.mjs`, `operation-choice.mjs`, the four pools and `work-driver` → B; `frontier.mjs`, `priority-formula.mjs`, `rankImpact` → C.
-- **Open:** the transition table L32 (§6 3.9, row 53) to hold one more round; Q5 `q-6gwdfa3xdi`, Q6 `q-eyyviqs2e6`, Q7 `q-5rhicf7jzj`; the mark of criterion 12 and the narrowing of 9; the question whether set A goes straight to a planner.
+- **Open:** the transition table L32 (§6 3.9, row 53) to hold one more round; Q5 `q-6gwdfa3xdi`, Q6 `q-eyyviqs2e6`, Q7 `q-5rhicf7jzj`; the mark of criterion 12 and the narrowing of 9 (Q8, put to the owner in chat). Exit, owner order: once all are answered, set `paused`, land, no planner.
 - **Reconciled with ds-ubqlutna6r:** row 49; its plan `261125-2137` (draft) should become set A's plan rather than run as written.
 - **Source ids:** p-xz3rns7o52.
-- **Exit:** stays `open` (D31); when set A's content is complete, the owner is asked whether it goes to a planner (D29 replaces D1 for set A); the marker changes only on the owner's answer.
+- **Exit (owner order 2026-12-04, amends D31 for set A and drops D29's hand-off question):** stays `open` until every open point is confirmed and answered; then the marker becomes `paused`, the branch lands once, and **no planner is started**. Nothing hands set A to a planner without a new owner order.
 
 ## Seed
 
@@ -42,7 +42,7 @@ Opened by the supervisor on the owner order of 2026-11-26 11:16, relayed by the 
 
 ## 1. Trạng thái hiện tại
 
-**Round 48 (2026-12-04, shaper alone).** Closed the four status-design gaps of row 53 inside D9-D20 (L32): the shared transition table is now written (§6 3.9), `delivered` is in the generic status table, the header and the mapping-layer wording are corrected. No new generic status, so no owner question. **Open:** Q5 `q-6gwdfa3xdi`, Q6 `q-eyyviqs2e6`, Q7 `q-5rhicf7jzj` (none answered); the mark of criterion 12 and the narrowing of 9; then the question whether set A goes to a planner. Directory rename and split are with the secretary.
+**Round 48 (2026-12-04, shaper alone).** Closed the four status-design gaps of row 53 inside D9-D20 (L32): the shared transition table is now written (§6 3.9), `delivered` is in the generic status table, the header and the mapping-layer wording are corrected. No new generic status, so no owner question. **Open:** Q5 `q-6gwdfa3xdi`, Q6 `q-eyyviqs2e6`, Q7 `q-5rhicf7jzj` (none answered); Q8, the marks of criteria 9 and 12 (in chat). Owner order: once everything is answered, `paused`, land, no planner. Directory rename and split are with the secretary.
 
 **Recap (rewritten 2026-12-01, after round 39).** Settled: D1-D25 (§4). Status design settled (D13-D20, §6 "Thiết kế status"); one engine for every workflow, and the engine manages the case, not the item (D21, row 40, D-ADR0076); N and pull timing belong to the capacity gate p-kvqp2ih4mf (D22, row 42); standing constraint: every resulting plan standardises its component-authority rows in the same change (row 41).
 
@@ -306,6 +306,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-12-04 — Round 47, owner: split B and C out first, then do A (D29); approved the three names (D30); asked who has the rights to carry it out. Exit block rewritten for set A (criteria redistributed, 8 split, 9 narrowed pending, 12 added pending its mark); §7 hand-off written. Permission check (`fgos can-i` and `head-permissions.v1.json`): the shaper may save, land its branch and ask or supersede questions; `session start`, `session write` outside its discussion and backlog edits answer `ask` for a shaper and are `allow` for supervisor and secretary.
 - 2026-12-04 — Directory rename to `ds-3in4yb5thk-work-item-record` (D30) handed to the secretary: the land door derives the directory from the branch name `discussion/ds-3in4yb5thk-backlog-to-ready-pipeline` and refused the renamed one (`discussion-not-found`), and a shaper cannot rename its branch; the secretary renames directory, branch and session together. Q5-Q7 re-asked with the new ref, superseding the old ids: Q5 `q-arbotde7p5` → `q-6gwdfa3xdi`, Q6 `q-uj3ckhkht2` → `q-eyyviqs2e6`, Q7 `q-ccusmaa5j5` → `q-5rhicf7jzj`. Split request (D29-D31) sent to the secretary by mailbox.
 - 2026-12-04 — Round 48, shaper alone (head `work-item-record`, no owner input; Q5-Q7 still open). Closed row 53's four gaps (L32): wrote the shared status transition table as §6 3.9 from Work's `TRANSITIONS`, added `delivered` to §6 3.1, corrected the status design's header and the mapping-layer definition (row 43).
+- 2026-12-04 — Owner in chat: "hình như ở đây có mấy câu hỏi cần giải quyết"; shaper put Q5-Q7 and a new Q8 (marks of criteria 9 and 12) in one batch in chat. Owner order: "sau khi mọi việc được confirm và trả lời xong hết thì vẫn để pause và không giao cho planner nhé" → exit block: `paused` once everything is answered, no planner; the hand-off question is dropped.
 
 ## 6. Thiết kế đã chốt {#design}
 
