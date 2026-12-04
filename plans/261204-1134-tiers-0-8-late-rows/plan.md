@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tiers 0-8 late rows: the process judge never equates two unknown namespaces, a land dead before its attempt blocks no one, unit worktrees build into the one land target, plan close lands its leftover report files, tests leave no temp dirs and hide no cases, the staged addon is never rebuilt under a running suite, and a dead user manager is reported"
 description: "Follow-up to the stabilization tiers of ds-mqxkeqf44j at the supervisor's request (owner agreement 2026-12-04 11:32, option A): the named rows p-np7smclwwk and p-xeq6vfva6j, plus every unprocessed proposed backlog row that is a stabilization item of a tier already done or in flight (T0-T8) or of the unowned test harness, re-checked on main 2026-12-04 at 53ea23885b by two read-only scouts. Tier-9 rows of the same order went into 261204-0915."
-status: ready
+status: draft
 priority: P1
 blockedBy: []
-base: ae53831faabd28b40ace48cced4b7de172cfc664
+base: 1a873293546b77baea231f44e9750641a434810c
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -27,6 +27,7 @@ source:
   - p-jsmlktofj4
   - p-5tgrsqevy3
   - p-gfdhojihyf
+  - p-ufhofv22m3
 created: 2026-12-04
 footprint:
   - plans/261204-1134-tiers-0-8-late-rows/**
@@ -64,6 +65,20 @@ footprint:
   - packages/supervision/rust/tests/watcher.rs
   - core/watcher/**
   - .fgos/config.yaml
+  - packages/execution/engine/src/unit_run/**
+  - packages/execution/engine/tests/unit_run.rs
+  - packages/execution/engine/src/accounts/rotation.rs
+  - packages/execution/engine/src/assignment/**
+  - packages/execution/engine/tests/assignment.rs
+  - packages/execution/rust/src/outcome/mod.rs
+  - packages/run-result/rust/src/lib.rs
+  - packages/run-result/rust/tests/**
+  - packages/run-supervisor/rust/src/lanes.rs
+  - packages/run-supervisor/rust/src/controller/launch.rs
+  - packages/run-supervisor/rust/tests/lanes.rs
+  - packages/run-supervisor/rust/tests/controller_launch.rs
+  - apps/fgos/src/wiring/execution_routes.rs
+  - core/config-standard/workerSlots.yaml
   - changelog.d/**
   - plans/backlog/p-3ufw4txiaf-*.md
   - plans/backlog/p-m5m2gjh2mt-*.md
@@ -86,6 +101,9 @@ footprint:
   - plans/backlog/p-5tgrsqevy3-*.md
   - plans/backlog/p-gfdhojihyf-*.md
   - plans/backlog/p-4cwsrjwf5f-*.md
+  - plans/backlog/p-ufhofv22m3-*.md
+  - plans/backlog/p-atqxw6gly4-*.md
+  - plans/backlog/p-xfydaawll4-*.md
 ---
 
 # Tiers 0-8 late rows: stabilization rows that arrived after their tier
@@ -118,6 +136,22 @@ council, option A in Rust; first a read-only phase (15) reports where the CLI's 
 `settle` and whether both sit in the Work store frozen as history (D-ADR0082 section 6). On **go** the planner adds the
 Rust move as a following phase; on **stop** the secretary asks the owner. p-4cwsrjwf5f stays open either way, so it is
 not in `source`.
+
+**Amended 2026-12-04 14:3x** with the owner's order the supervisor relayed (14:2x): unit run reliability is reviewed in
+this plan. Fewer than half the runs since 2026-11-28 succeed (`fgos metrics runs --since 2026-11-28`: claude 416/574,
+deepseek 89/364, gemini 33/424, glm 0/28), the work got done mostly by failing over to claude, and on 2026-12-04
+failover never reached claude. Miu's row p-ufhofv22m3 (runner, T5) carries it: a read-only diagnosis (phase 16) of
+(a) gemini `provider_limited` or unbound, (b) deepseek and glm failures, (c) what claude's 104 `blocked` runs are, and
+(d) failover and the lane pool, then the fixes it names (phase 17). The open rows p-atqxw6gly4 (deepseek on long briefs)
+and p-xfydaawll4 (gemini model table; a stale name is already ruled out) were unplaced and belong to the same
+diagnosis; they are worked here but stay out of `source`, closed at phase 12 only when phase 17 meets their done-when.
+p-vxklimatrs (hourly review fails on gemini) stays with tier 8 as an owner pick; phase 16 reads it as evidence.
+
+**Draft until the contract check reads acked questions.** q-bazhsottln is answered A and acked, but
+`scripts/plan-contract-check.mjs` reads acked questions through `questions list --acked`, a flag the host no longer
+takes, so it reports the question unknown and refuses every commit while this plan is `ready` (p-6haw7lnd3t; it also
+refused tier-9 lanes' sync merges). Tier-9 phase 15 fixes the check. Once that lands, the planner sets this plan back to
+`ready` with no other change; until then the plan is not admitted, which the two-plan cap already holds.
 
 Closed with evidence at close, no code: p-jsmlktofj4 (architecture case A4 is green under `npm test`: its cause is the
 addon staging the suite does at start, `plans/261121-2110-component-authority-doors/reports/delete-source.md:97`; full
@@ -176,6 +210,10 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
     for `plans/backlog/**` and `docs/**`, through both `fgos land --paths` and `session write` (p-gfdhojihyf).
 14. **The CLI's per-call time for move and settle is located,** with a go or stop verdict on moving that path to Rust
     (p-4cwsrjwf5f, read only).
+15. **A slow or limited route gives the unit up fast and the next route gets it.** Why each route fails is named with
+    run evidence (phase 16), and the fixes inside the rule are applied: failover reaches a route that works, the lane
+    pool does not refuse a wave for seats held by units that gave up, `blocked` counts only real blockers, and the live
+    bind walks the routes `dispatch explain` shows (p-ufhofv22m3, phase 17).
 
 ## Acceptance criteria
 
@@ -214,6 +252,14 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
     scratch copy.
 15. [core] The phase-15 report holds the time split for `move` and `settle` at 1, 10 and 20 sessions, the frozen-store
     answer with file and line, and a one-line go or stop verdict.
+16. [core] `reports/phase-16-run-reliability.md` answers (a) to (d) of p-ufhofv22m3 each with unit run ids and file and
+    line, splits claude's `blocked` runs by reason code, and ends with a fix list marking each fix in or out.
+17. [core] Every in fix of that list is applied with a test that fails before it and passes after (named in the phase-17
+    report); `cargo test -p fgos-execution-engine`, `cargo test -p fgos-run-supervisor` and `cargo test -p
+    fgos-run-result` pass; one real unit per changed route finished, its id recorded. Out fixes are named in the closing
+    report and handed to the secretary, never done here.
+18. [debt-ok] The same metrics over a later window show a higher ok rate per route. Debt-ok: it needs a day of live runs
+    after activation; the closing report records the counts or names the wait, and p-ufhofv22m3 stays open on it.
 
 ## Non-goals
 
@@ -238,6 +284,7 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | Plan close lands leftover report files | supervision | survivor: the plan-done branch of `land.rs`; nothing new |
 | Quarantine cleared by a passing probe or fresh login | seat-binding | survivor: the account door's quarantine record (`accounts/state.rs`, `is_quarantined`); retired: the hand clear |
 | Citation-drift land gate | supervision | survivor: the land door's `land.gates` (both doors run matching entries); added: one config entry, no code |
+| Route give-up, failover, lane release, outcome class | execution-core, run-supervisor, run-result | survivors: the unit run's limits (`unit_run/`), the route walk (`assignment/`, `execution_routes.rs`), the lane pool (`lanes.rs`), the classifier (`run-result`); only what phase 16 names changes, nothing new |
 | Dead user manager event | supervision | survivor: the watcher's tick and the doctor's `no-user-manager` reading; added: one event kind through the watcher's action table |
 
 ## Phases
@@ -255,15 +302,17 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | 9 | [The staged addon is never rebuilt under a running suite](phase-09-addon-staging.md) | - | scripts/lib/git-addon-stage.mjs, test/distribution/native-addon.test.mjs | 1 | ready |
 | 10 | [Test helpers die with their parent and catch a stale prefer](phase-10-test-helpers.md) | - | test/helpers/hold-lock-in-child.mjs, test/event-store/background-seal.test.mjs, test/helpers/workflow-runner-fixture.mjs, test/helpers/config-fixture.test.mjs | 1 | ready |
 | 11 | [A dead user manager is reported](phase-11-dead-user-manager-event.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, core/watcher/** | 1 | draft |
-| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15 | plans/261204-1134-tiers-0-8-late-rows/reports/**, changelog.d/**, plans/backlog/p-3ufw4txiaf-*.md, plans/backlog/p-m5m2gjh2mt-*.md, plans/backlog/p-np7smclwwk-*.md, plans/backlog/p-v5qrb4kymb-*.md, plans/backlog/p-a5t3cpjiec-*.md, plans/backlog/p-xeq6vfva6j-*.md, plans/backlog/p-olifa4mlty-*.md, plans/backlog/p-msgissf743-*.md, plans/backlog/p-pbebee63t6-*.md, plans/backlog/p-xmhizybucq-*.md, plans/backlog/p-lw2ozhscp5-*.md, plans/backlog/p-3rynn6ad5a-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-y4jpw2klyi-*.md, plans/backlog/p-pif5xjrocn-*.md, plans/backlog/p-jsmlktofj4-*.md, plans/backlog/p-qetjbjkmwr-*.md, plans/backlog/p-dc785743-*.md, plans/backlog/p-5tgrsqevy3-*.md, plans/backlog/p-gfdhojihyf-*.md, plans/backlog/p-4cwsrjwf5f-*.md | 3 | draft |
+| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 | plans/261204-1134-tiers-0-8-late-rows/reports/**, changelog.d/**, plans/backlog/p-3ufw4txiaf-*.md, plans/backlog/p-m5m2gjh2mt-*.md, plans/backlog/p-np7smclwwk-*.md, plans/backlog/p-v5qrb4kymb-*.md, plans/backlog/p-a5t3cpjiec-*.md, plans/backlog/p-xeq6vfva6j-*.md, plans/backlog/p-olifa4mlty-*.md, plans/backlog/p-msgissf743-*.md, plans/backlog/p-pbebee63t6-*.md, plans/backlog/p-xmhizybucq-*.md, plans/backlog/p-lw2ozhscp5-*.md, plans/backlog/p-3rynn6ad5a-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-y4jpw2klyi-*.md, plans/backlog/p-pif5xjrocn-*.md, plans/backlog/p-jsmlktofj4-*.md, plans/backlog/p-qetjbjkmwr-*.md, plans/backlog/p-dc785743-*.md, plans/backlog/p-5tgrsqevy3-*.md, plans/backlog/p-gfdhojihyf-*.md, plans/backlog/p-4cwsrjwf5f-*.md, plans/backlog/p-ufhofv22m3-*.md, plans/backlog/p-atqxw6gly4-*.md, plans/backlog/p-xfydaawll4-*.md | 3 | draft |
 | 13 | [A re-logged-in account leaves quarantine by itself](phase-13-quarantine-cleared-on-relogin.md) | - | packages/execution/engine/src/accounts/state.rs, packages/execution/engine/tests/accounts.rs | 1 | ready |
 | 14 | [The land door runs the citation-drift check on backlog and docs paths](phase-14-citation-drift-land-gate.md) | - | .fgos/config.yaml | 1 | ready |
 | 15 | [Where the CLI's per-call time goes for move and settle (read only)](phase-15-cli-time-where-it-goes.md) | - | plans/261204-1134-tiers-0-8-late-rows/reports/phase-15-cli-time.md | 1 | ready |
+| 16 | [Why fewer than half the unit runs succeed (read only)](phase-16-unit-run-reliability-diagnosis.md) | - | plans/261204-1134-tiers-0-8-late-rows/reports/phase-16-run-reliability.md | 1 | ready |
+| 17 | [The fixes phase 16 names: a slow or limited route gives the unit up fast](phase-17-unit-run-reliability-fixes.md) | 13, 14, 16 | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/src/accounts/rotation.rs, packages/execution/engine/src/accounts/state.rs, packages/execution/engine/tests/accounts.rs, packages/execution/engine/src/assignment/**, packages/execution/engine/tests/assignment.rs, packages/execution/rust/src/outcome/mod.rs, packages/run-result/rust/src/lib.rs, packages/run-result/rust/tests/**, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/lanes.rs, packages/run-supervisor/rust/tests/controller_launch.rs, apps/fgos/src/wiring/execution_routes.rs, .fgos/config.yaml, core/config-standard/workerSlots.yaml | 2 | ready |
 
-Phases 1, 3-7, 9, 10, 13, 14 and 15 share no file and may run at once. Phase 2 follows phase 1: closing another writer's chain
-on a wrong "dead" would drop live work. Phase 8 follows phase 7 (both write `scripts/run-tests.mjs`). Waves state only
+Phases 1, 3-7, 9, 10, 13, 14, 15 and 16 share no file and may run at once. Phase 2 follows phase 1: closing another writer's chain
+on a wrong "dead" would drop live work. Phase 8 follows phase 7 (both write `scripts/run-tests.mjs`). Phase 17 follows phase 16, whose fix list is its scope, and phases 13 (`accounts/state.rs`) and 14 (`.fgos/config.yaml`; phase 17 changes only `runner.modelPolicies` and `runner.roles` there, never a `protectedConfigPaths` key). Waves state only
 what may run together; the lead starts no more phases at once than the machine's capacity allows. Capabilities:
-phases 1-11, 13 and 14 `code:implement`, phase 15 `code:review`, phase 12 `code:test`. Phase 14's
+phases 1-11, 13, 14 and 17 `code:implement`, phases 15 and 16 `code:review`, phase 12 `code:test`. Phase 14's
 question `q-bazhsottln` is answered (A).
 
 **Dependence on running plans.** Two phases hold, written as `draft` with a Hold line (not parked, p-qo6dsjzbfu):
