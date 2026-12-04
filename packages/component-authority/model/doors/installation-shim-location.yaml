@@ -24,9 +24,6 @@ allowed:
     count: 2
   - path: packages/distribution/rust/src/fgctl_refresh.rs
     count: 1
-  - path: packages/distribution/rust/src/timer.rs
-    count: 1
-    reason: names the project shim, or the activated release host, that a managed timer runs; never a checkout script or a PATH lookup
   - path: apps/fgctl/src/help.rs
     count: 1
   - path: packages/distribution/rust/src/launcher.sh

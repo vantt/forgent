@@ -346,16 +346,17 @@ pub fn unit_stem(project_root: &Path, schedule: Schedule) -> String {
     format!("{}-{hex}", schedule.stem_prefix())
 }
 
-/// A unit file is read by a scheduler that expands `%` (systemd specifiers) and ends a line at a control
-/// character, so a value holding either would change what the unit runs. The values are refused, never escaped.
+/// A unit file is read by a scheduler that expands `%` (systemd specifiers) and `$` (systemd variables) and
+/// ends a line at a control character, so a value holding any of them would change what the unit runs. The
+/// values are refused, never escaped.
 pub fn refuse_unsafe_unit_values(values: &[(&str, &str)]) -> Result<(), String> {
     for (name, value) in values {
         if value
             .chars()
-            .any(|c| c == '%' || (c as u32) <= 0x1f || c as u32 == 0x7f)
+            .any(|c| c == '%' || c == '$' || (c as u32) <= 0x1f || c as u32 == 0x7f)
         {
             return Err(format!(
-                "the timer refuses {name}: it holds \"%\" or a control character"
+                "the timer refuses {name}: it holds \"%\", \"$\" or a control character"
             ));
         }
     }
@@ -894,18 +895,9 @@ fn plan(schedule: Schedule, project_root: &Path, found: Option<Found>, env: &Tim
             schedule.no_scheduler()
         ));
     };
-    // The project's installation shim outlives an upgrade; a release path would not.
-    let shim = project_root
-        .join(".fgos")
-        .join("installation")
-        .join("bin")
-        .join("fgos");
-    let bin = if is_executable_path(&shim) {
-        Some(shim)
-    } else {
-        (env.host_bin)(project_root)
-    };
-    let Some(bin) = bin else {
+    // The activated release recorded for this project (`activated_host_bin` reads its `releasePath`); never
+    // the project's tier-0 shim. It does not yet follow the launcher's digest-under-state-root lookup.
+    let Some(bin) = (env.host_bin)(project_root) else {
         return Plan::Skip(
             "no activated fgos host resolves here, so the timer cannot name one".to_string(),
         );
@@ -1599,7 +1591,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_is_never_written_with_percent_or_a_control_character() {
+    fn a_unit_is_never_written_with_percent_dollar_or_a_control_character() {
         let words = |root: &str, remote: &str| {
             Schedule::MailboxSync.command(
                 &Found {
@@ -1621,7 +1613,14 @@ mod tests {
         };
         let ok: &'static [Word] = Box::leak(words("/p", "origin").into_boxed_slice());
         assert!(render_systemd(&spec("/b/fgos", ok, &[])).is_ok());
-        for bad in ["/x%h", "/x\nExecStartPost=/bin/sh", "/x\u{7}", "/x\u{7f}"] {
+        for bad in [
+            "/x%h",
+            "/x$HOME",
+            "/x${PATH}",
+            "/x\nExecStartPost=/bin/sh",
+            "/x\u{7}",
+            "/x\u{7f}",
+        ] {
             let leaked = |w: Vec<Word>| -> &'static [Word] { Box::leak(w.into_boxed_slice()) };
             let cases = [
                 (
@@ -1889,7 +1888,7 @@ mod tests {
     // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
     #[cfg(unix)]
     #[test]
-    fn the_timer_names_the_project_shim_when_there_is_one() {
+    fn the_timer_names_the_activated_release_and_never_the_project_shim() {
         for schedule in Schedule::ALL {
             let w = World::new();
             let project = scratch("project");
@@ -1900,26 +1899,56 @@ mod tests {
                 .join("fgos");
             std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
             std::fs::write(&shim, "#!/bin/sh\n").unwrap();
-            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
-            let fix = w.with(None, |env| fix_with(schedule, &project, on(schedule), env));
+            let release = PathBuf::from("/store/releases/abc123/bin/fgos");
+            let fix = w.with(Some(release.clone()), |env| {
+                fix_with(schedule, &project, on(schedule), env)
+            });
             assert!(fix.fixed, "{}", fix.message);
             let service = std::fs::read_dir(w.units())
                 .unwrap()
                 .map(|e| e.unwrap().path())
                 .find(|p| p.extension().is_some_and(|e| e == "service"))
                 .unwrap();
-            assert!(std::fs::read_to_string(service)
-                .unwrap()
-                .contains(shim.to_str().unwrap()));
+            let text = std::fs::read_to_string(service).unwrap();
+            assert!(text.contains(release.to_str().unwrap()));
+            assert!(!text.contains(shim.to_str().unwrap()));
         }
     }
 
+    #[cfg(unix)]
     #[test]
-    fn without_a_shim_or_an_activated_host_no_timer_is_written() {
+    fn a_project_shim_without_an_activated_release_writes_no_timer() {
+        let w = World::new();
+        let project = scratch("shimonly");
+        let shim = project
+            .join(".fgos")
+            .join("installation")
+            .join("bin")
+            .join("fgos");
+        std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+        std::fs::write(&shim, "#!/bin/sh\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let fix = w.with(None, |env| {
+            fix_with(
+                Schedule::MailboxSync,
+                &project,
+                on(Schedule::MailboxSync),
+                env,
+            )
+        });
+        assert!(!fix.fixed, "{}", fix.message);
+        assert!(!w.units().exists());
+    }
+
+    #[test]
+    fn without_an_activated_host_no_timer_is_written() {
         let w = World::new();
         let project = scratch("noproj");
         std::fs::create_dir_all(project.join("bin")).unwrap();
