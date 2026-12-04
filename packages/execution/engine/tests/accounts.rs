@@ -1387,3 +1387,115 @@ fn rotation_and_the_walk_state_follow_the_attempt_chain_as_node_read_it() {
         v["walkStateNoUnit"]
     );
 }
+
+// ---- a quarantine that leaves by itself --------------------------------------------------------------------------------
+
+fn quarantine_of(accounts: &Accounts, reason: &str, kind: &str, until: Option<&str>) {
+    accounts
+        .quarantine_account(&QuarantineSet {
+            provider: "p",
+            account_id: "a",
+            reason_code: reason,
+            kind,
+            until,
+            reset_known: None,
+            detail: None,
+        })
+        .unwrap();
+}
+
+fn held_until(accounts: &Accounts, now: i64) -> Value {
+    accounts.read_account_states("p", None, now, None)["a"]["quarantinedUntil"].clone()
+}
+
+fn probe_rows(accounts: &Accounts, ok: bool, now: i64) {
+    let direct = if ok {
+        vec![json!({ "cli": null, "ok": true })]
+    } else {
+        vec![json!({ "cli": null, "ok": false, "reason": "login" })]
+    };
+    accounts
+        .record_account_probe(&ProbeRecord {
+            provider: "p",
+            account_id: "a",
+            direct,
+            verdict: None,
+            source: "probe-account",
+            now_ms: now,
+        })
+        .unwrap();
+}
+
+fn one_account_inventory() -> Map<String, Value> {
+    json!({ "p": { "accounts": { "a": {} } } })
+        .as_object()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_login_quarantine_leaves_after_a_passing_probe_and_stays_after_a_failing_one() {
+    let root = scratch("probe-clear");
+    let host = FixedHost::new(1_000_000);
+    let accounts = Accounts::new(root.join("runtime"), root.join("locks"), &host);
+    quarantine_of(&accounts, "auth-token", "manual-clear", None);
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null);
+    probe_rows(&accounts, false, 1_000_000);
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a failing probe keeps it");
+    probe_rows(&accounts, true, 1_000_000);
+    assert_eq!(held_until(&accounts, 1_000_000), Value::Null, "a passing probe clears it");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_login_quarantine_leaves_when_the_login_store_is_newer_and_only_then() {
+    let root = scratch("relogin");
+    let runtime = root.join("runtime");
+    let host = FixedHost::new(1_000_000);
+    let accounts = Accounts::new(&runtime, root.join("locks"), &host);
+    quarantine_of(&accounts, "auth-token", "manual-clear", None);
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "no login store yet");
+    // A store written now is newer than a quarantine begun at epoch 1000 s.
+    let store = provider_account_dir(&runtime, "p", "a").unwrap().join("stores").join("cli");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("auth.json"), "{}").unwrap();
+    assert_eq!(held_until(&accounts, 1_000_000), Value::Null, "the read no longer holds it");
+    let ask = NamedLease { provider: "p", account_id: Some("a"), run_id: "r", ..NamedLease::default() };
+    let leased = accounts
+        .acquire_named_account_lease(&one_account_inventory(), &ask, &Reclaim::NONE)
+        .unwrap()
+        .unwrap();
+    assert_eq!(leased["status"], "selected");
+    assert!(audit_lines(&runtime).to_string().contains("clear-quarantine"));
+
+    // A quarantine begun after the store was last written stays.
+    let later = FixedHost::new(ms_from_iso("2999-01-01T00:00:00.000Z").unwrap());
+    let accounts = Accounts::new(root.join("runtime2"), root.join("locks2"), &later);
+    let store = provider_account_dir(&root.join("runtime2"), "p", "a").unwrap();
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("auth.json"), "{}").unwrap();
+    quarantine_of(&accounts, "auth-token", "manual-clear", None);
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "an older store clears nothing");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_quarantine_of_another_cause_is_untouched_by_a_passing_probe_or_a_new_login() {
+    let root = scratch("other-kind");
+    let runtime = root.join("runtime");
+    let host = FixedHost::new(1_000_000);
+    let accounts = Accounts::new(&runtime, root.join("locks"), &host);
+    let dir = provider_account_dir(&runtime, "p", "a").unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("auth.json"), "{}").unwrap();
+    quarantine_of(&accounts, "model-unavailable", "manual-clear", None);
+    probe_rows(&accounts, true, 1_000_000);
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a probe leaves another cause held");
+    // A quota stop is not a login fault: a new login leaves it held.
+    accounts
+        .clear_account_quarantine(&one_account_inventory(), "p", "a", None, true, None)
+        .unwrap();
+    quarantine_of(&accounts, "quota-limit", "temporary", Some("2999-01-01T00:00:00.000Z"));
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a new login leaves a quota stop held");
+    let _ = std::fs::remove_dir_all(root);
+}

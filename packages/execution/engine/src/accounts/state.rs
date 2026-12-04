@@ -202,6 +202,27 @@ pub fn is_quarantined(account_state: Option<&Value>, now_ms: i64) -> bool {
     ms_from_iso(until).is_none_or(|until| until > now_ms)
 }
 
+/// The newest modification time, in epoch milliseconds, of any file under `dir`; `None` when there is none.
+fn newest_file_ms(dir: &Path) -> Option<i64> {
+    let mut newest: Option<i64> = None;
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).into_iter().flatten().flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                pending.push(entry.path());
+            } else if let Some(ms) = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            {
+                newest = newest.max(Some(ms.as_millis() as i64));
+            }
+        }
+    }
+    newest
+}
+
 fn truthy(value: &Value) -> bool {
     !(value.is_null() || *value == json!(false) || *value == json!("") || *value == json!(0))
 }
@@ -597,7 +618,10 @@ impl<'h> Accounts<'h> {
             .and_then(|p| p.get("accounts"))
             .and_then(Value::as_object);
         for (account_id, acct) in accounts.into_iter().flatten() {
-            let quarantine = acct.get("quarantine").filter(|q| truthy(q));
+            let quarantine = acct
+                .get("quarantine")
+                .filter(|q| truthy(q))
+                .filter(|q| !self.login_renewed_since(provider, account_id, q));
             let until = quarantine
                 .and_then(|q| str_of(q, "until"))
                 .and_then(ms_from_iso);
@@ -788,6 +812,7 @@ impl<'h> Accounts<'h> {
                 let provider_state = state.providers().get_mut(ask.provider).expect("just inserted");
                 self.reclaim_dead_leases(provider_state, reclaim, &now_iso);
             }
+            self.clear_if_relogged(&mut state, ask.provider, account_id);
             let acct = state.account(ask.provider, account_id);
             if is_quarantined(Some(acct), now) {
                 return refuse(format!("account {} is quarantined", label(Some(account_id))));
@@ -1074,6 +1099,40 @@ impl<'h> Accounts<'h> {
         });
         state.audit.push(record.clone());
         record
+    }
+
+    /// Whether the account's login store was written after `quarantine` began, for a quarantine whose cause is the
+    /// login itself (`auth-token`, held by hand until `manual-clear`). A quota stop is not a login fault, so a new
+    /// login never lifts it.
+    fn login_renewed_since(&self, provider: &str, account_id: &str, quarantine: &Value) -> bool {
+        if str_of(quarantine, "reasonCode") != Some("auth-token") {
+            return false;
+        }
+        let Some(since) = str_of(quarantine, "quarantinedAt").and_then(ms_from_iso) else {
+            return false;
+        };
+        provider_account_dir(&self.runtime_dir, provider, account_id)
+            .and_then(|dir| newest_file_ms(&dir))
+            .is_some_and(|written| written > since)
+    }
+
+    /// Lifts the login quarantine of an account whose login store is newer than the quarantine, under the state
+    /// lock the caller holds, and audits it like a hand clear.
+    fn clear_if_relogged(&self, state: &mut State, provider: &str, account_id: &str) {
+        let relogged = state
+            .account_ref(provider, account_id)
+            .and_then(|a| a.get("quarantine"))
+            .filter(|q| truthy(q))
+            .is_some_and(|q| self.login_renewed_since(provider, account_id, q));
+        if relogged {
+            self.apply_clear(
+                state,
+                provider,
+                account_id,
+                Some("the login store is newer than the quarantine"),
+                Some("account door"),
+            );
+        }
     }
 
     /// Lift a quarantine by hand; refused for an account the inventory does not list, and for one that is not
