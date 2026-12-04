@@ -35,3 +35,14 @@ Plan subject ids and plan refs are `plans/<name>`, never the bare name.
 A lead is a head whose `fgos.head.role` starts `head:lead-` or `lead:` (`lead-ended`, `watcher-active`). `watcher-active` raises one row per running plan or live lead; no row means idle. `watcher-overdue` takes its factor from `watcher.overdueFactor`; `supervisor-idle-burn` tests only the newest tick at or before the wake.
 
 Plan changes read `fgos.plan.status` records: `fgos.plan.change` is `status` or `priority` and `fgos.plan.to` is the new value. A plan-history query walks git (30-80 s until the Git lane adds a walk door), so these definitions stay on the watcher's short window.
+
+## `session-no-result`
+
+`session-no-result` (`definitions/session-no-result.query.json`) counts `fgos.run.settled` records per `subject.id` and raises a row when one subject settled more than `watcher.sessionNoResultLimit` times. The reason is that a session ended again and again without leaving a result, so retrying it is not converging. The event takes the default action unless `watcher.actions.session-no-result` says otherwise.
+
+- **True wake:** the same subject settled more than the limit without a result, and its runs are still being retried or waited on. The supervisor reads the subject and stops or replaces it.
+- **False wake:** the subject has since ended for good (a plan done, a run abandoned), or its settled records are old history that the count still includes. Nothing needs the supervisor.
+
+The unhandled-event fallback wakes only for kinds whose action is `wake-supervisor`. Set the action to `none` to silence this kind; the fallback no longer wakes the supervisor for it. A tick also turns full when a plan or discussion status commit reached the trunk since the last tick, so a status change on a quiet project is not held until the idle interval.
+
+Re-measure after the release carrying this change is activated, over 24 hours (`fgos metrics query` over `fgos.watcher.tick`, `fgos.supervisor.wake`): count wakes by event kind, and count `session-no-result` events as true or false by the rule above.

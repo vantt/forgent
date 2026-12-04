@@ -18,6 +18,8 @@ struct World {
     now: RefCell<i64>,
     rows: RefCell<Vec<Row>>,
     pace_rows: RefCell<Vec<Row>>,
+    /// Whether a plan or discussion status commit reached the trunk since the last tick.
+    status_changed: RefCell<bool>,
     run_fails: RefCell<bool>,
     runs: RefCell<Vec<(Vec<String>, Option<i64>)>>,
     missing: RefCell<Vec<String>>,
@@ -115,6 +117,9 @@ impl Definitions for World {
     }
     fn dead_head_sockets(&self) -> Result<Vec<DeadHeadSocket>, String> {
         Ok(self.dead_sockets.borrow().clone())
+    }
+    fn status_changed_since(&self, _since: i64) -> Result<bool, String> {
+        Ok(*self.status_changed.borrow())
     }
 }
 impl Wake for World {
@@ -319,7 +324,9 @@ fn an_unhandled_event_from_an_earlier_tick_gets_one_recovery_wake_with_the_oldes
     let first = run(&w, None, &settings(Action::WakeSupervisor));
     assert_eq!((first.raised, first.wakes), (1, 1));
     // The wake did not mark the event handled; an older event arrives on tick 2.
-    let s = settings(Action::None);
+    let mut s = settings(Action::None);
+    s.actions.insert("late".into(), Action::WakeSupervisor);
+    s.actions.insert("old".into(), Action::WakeSupervisor);
     w.rows.borrow_mut().push(row("old", "p1", "t1"));
     at(&w, 1700);
     let second = run(&w, None, &s);
@@ -337,6 +344,54 @@ fn an_unhandled_event_from_an_earlier_tick_gets_one_recovery_wake_with_the_oldes
     );
     at(&w, 2400);
     assert_eq!(run(&w, None, &s).wakes, 0);
+}
+
+#[test]
+fn an_unhandled_session_idle_event_with_action_none_makes_no_recovery_wake_but_a_wake_kind_still_does() {
+    let w = World::default();
+    at(&w, 1000);
+    w.rows.borrow_mut().push(row("session-idle", "s1", "t1"));
+    let mut s = settings(Action::WakeSupervisor);
+    s.actions.insert("session-idle".into(), Action::None);
+    let first = run(&w, None, &s);
+    assert_eq!((first.raised, first.wakes), (1, 0));
+    // The row stays unhandled; a later tick finds it a duplicate and must still not wake.
+    at(&w, 1700);
+    assert_eq!(run(&w, None, &s).wakes, 0);
+    assert!(w.wakes.borrow().is_empty());
+    // A true idle lead raises a wake kind on the same project: it reaches the supervisor, and a
+    // later tick's recovery wake names it, not the older none-action row.
+    w.rows.borrow_mut().push(row("lead-idle", "lead1", "t2"));
+    s.actions.insert("lead-idle".into(), Action::WakeSupervisor);
+    at(&w, 2400);
+    assert_eq!(run(&w, None, &s).wakes, 1);
+    at(&w, 3100);
+    assert_eq!(run(&w, None, &s).wakes, 1);
+    assert_eq!(
+        *w.wakes.borrow(),
+        vec!["lead-idle lead1".to_owned(), "lead-idle lead1".to_owned()]
+    );
+}
+
+#[test]
+fn a_status_commit_makes_the_next_idle_tick_a_full_one_and_the_idle_interval_holds_otherwise() {
+    let w = World::default();
+    *w.state.borrow_mut() = Some(State {
+        last_tick: Some(1000),
+        last_full_tick: Some(1000),
+        review_started: None,
+    });
+    at(&w, 1100);
+    let quiet = run(&w, None, &settings(Action::None));
+    assert_eq!((quiet.mode, quiet.outcome), (Mode::Idle, Outcome::Noop));
+    assert_eq!(*w.fetches.borrow(), 0);
+
+    *w.status_changed.borrow_mut() = true;
+    at(&w, 1160);
+    let changed = run(&w, None, &settings(Action::None));
+    assert_eq!(changed.mode, Mode::Active);
+    assert_eq!(*w.fetches.borrow(), 1);
+    assert!(w.runs.borrow().iter().any(|(d, _)| d == &[DEF.to_owned()]));
 }
 
 #[test]
