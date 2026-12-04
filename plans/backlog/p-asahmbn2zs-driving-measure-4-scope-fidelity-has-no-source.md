@@ -1,7 +1,7 @@
 ---
 id: p-asahmbn2zs
 title: Driving measure 4 (scope fidelity) has no source (observe, coding driving; priority low; the owner chose one row per unmeasured driving measure)
-status: proposed
+status: done
 priority: P3
 area: coding-domain
 created: 2026-11-21
@@ -18,3 +18,5 @@ A producer owned by the coding driving layer (where a plan's footprint is checke
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-04 by plan `plans/261204-0552-tier-7-domain` phase 1, commit `94000bec41`: `domains/coding/observe/kinds/coding.json` declares `fgos.plan.scope.checked`; `fgos-coding-driving` names the `fgos metrics record` call; `apps/fgos/tests/driving_definitions.rs` asserts m4 rows on the fixture plan; no Observe source changed. The first live run that writes records is named debt in the plan closing report.

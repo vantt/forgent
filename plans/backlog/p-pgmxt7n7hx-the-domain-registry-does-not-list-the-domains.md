@@ -1,7 +1,7 @@
 ---
 id: p-pgmxt7n7hx
 title: The domain registry does not list the domains that exist, and an unsure classification defaults to `coding` (state and skills, priority medium; found 2026-11-17 in `docs/discussions/secretary-miu/DISCUSSION.md`)
-status: proposed
+status: done
 priority: P2
 area: domain-registry-loader
 created: 2026-11-17
@@ -18,3 +18,5 @@ The registry and `domains/` name the same domains from one source (or the differ
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-04: vocabulary at `3b75a94ea0`/`59340f96c1`, unsure verdict at `7282fa8b89`/`6138c9ffb3`, owning proofs by plan `plans/261204-0552-tier-7-domain` phase 2, commit `6fc8c592da` (`test/state/domain-registry.test.mjs`: the clarifying-vocabulary agreement case and the unsure-verdict case).
