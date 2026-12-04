@@ -104,6 +104,18 @@ function hostWarning(host) {
 // A backlog item id minted by Identity: `p-` plus 10 lowercase base32 characters.
 const BACKLOG_ID = /^p-[a-z2-7]{10}$/;
 
+/** The backlog ids among `source` whose row file under `backlogDir` has `status: done`; a missing directory or row names none. */
+function doneBacklogRows(source, backlogDir) {
+  let files;
+  try { files = fs.readdirSync(backlogDir); } catch { return []; }
+  return source.filter((s) => BACKLOG_ID.test(s)).filter((id) => {
+    const name = files.find((f) => f.startsWith(`${id}-`) || f === `${id}.md`);
+    if (!name) return false;
+    const file = path.join(backlogDir, name);
+    try { return readFrontmatter(fs.readFileSync(file, 'utf8'), file).meta.status === 'done'; } catch { return false; }
+  });
+}
+
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s.trim() !== '');
 
 /**
@@ -462,6 +474,9 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
     if (!hasBacklogId) {
       errors.push('source must cite at least one backlog id (p-...)');
     }
+  }
+  if (meta.status === 'ready' && strings(meta.source ?? [])) {
+    for (const id of doneBacklogRows(meta.source, path.join(plansRoot, 'backlog'))) errors.push(`source cites backlog row ${id}, which is already done`);
   }
   if (typeof meta.created !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(meta.created)) errors.push('created must be a YYYY-MM-DD string');
   if (meta.footprint !== undefined && !strings(meta.footprint)) errors.push('footprint must be a list of repo-relative paths or globs');
