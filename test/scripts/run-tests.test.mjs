@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord } from '../../scripts/run-tests.mjs';
+import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -754,6 +754,8 @@ test('the watchdog reports failed in its journal, and exits, when the process do
 
 test('leftoverTempPrefixes groups by prefix without the random suffix and tolerates a missing root', () => {
   assert.deepEqual(leftoverTempPrefixes('/nope', () => ['fgos-cli-AAAAAA', 'fgos-cli-BBBBBB', 'hcQ1w2E3', RUN_OWNER_MARKER]), { 'fgos-cli-': 2, hc: 1 });
+  assert.deepEqual(leftoverTempPrefixes('/nope', () => [...RUNNER_OWN_FILES]), {}, 'a run root holding only the runner\'s own files has no leftover');
+  assert.deepEqual(leftoverTempPrefixes('/nope', () => [...RUNNER_OWN_FILES, 'rot-AbC123', 'srhXyZ789']), { 'rot-': 1, srh: 1 });
   assert.deepEqual(leftoverTempPrefixes('/nope', () => { throw new Error('ENOENT'); }), {});
 });
 

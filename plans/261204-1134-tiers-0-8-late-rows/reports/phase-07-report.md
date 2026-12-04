@@ -41,6 +41,21 @@ Rust (each removes its temp dir on pass and on panic, by a drop guard):
 - The brief's `cargo test -p fgos mailbox_identity session_rotation_hook` is not valid cargo syntax (one filter only);
   ran the two filters separately.
 
+## Fix: runner bookkeeping files counted as leftovers
+
+The land gate failed every suite with `test suite left temporary directories behind: file-limits.json*: 1,
+file-timeouts.jsonl*: 1, test-file-cpu.jsonl*: 1, write-witness.jsonl*: 1`. Those are files `scripts/run-tests.mjs`
+itself writes into the run temp root; `leftoverTempPrefixes` excluded only the owner marker.
+
+- `scripts/run-tests.mjs`: the six file names are constants listed once in `RUNNER_OWN_FILES` (owner marker, watchdog
+  limits, watchdog timeouts, git spawn spy, test-file cpu, write witness). The writers use the same constants and
+  `leftoverTempPrefixes` skips every name in the list.
+- `test/scripts/run-tests.test.mjs`: the `leftoverTempPrefixes` test asserts a root holding only `RUNNER_OWN_FILES`
+  counts nothing, and a root with those plus `rot-*` and `srh*` entries still reports `{ 'rot-': 1, srh: 1 }`.
+- Ran `node --test --test-name-pattern="leftoverTempPrefixes|owns it" test/scripts/run-tests.test.mjs` → 2 pass, 0 fail.
+  `node scripts/run-tests.mjs test/scripts/run-tests.test.mjs` fails here with `EROFS` at `/var/tmp` (read-only
+  sandbox) in tests that stage a run; not caused by this change. The full land gate was not re-run.
+
 ## Not done
 
 - The "TMPDIR set to an empty directory, empty afterwards" check was not run: this session could not set `TMPDIR` for
