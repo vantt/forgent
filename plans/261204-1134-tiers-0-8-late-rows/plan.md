@@ -109,6 +109,11 @@ footprint:
   - packages/execution/checkout/src/work_create.rs
   - scripts/test-select-mutate.mjs
   - packages/execution/checkout/src/orphan.rs
+  - packages/execution/engine/src/steps/settle_attempt.rs
+  - packages/execution/engine/tests/settlement.rs
+  - packages/execution/rust/src/run_result/writer.rs
+  - packages/run-supervisor/rust/src/supervise.rs
+  - packages/run-supervisor/rust/tests/fixtures/pi-stream-sample.jsonl
 lead: head:lead-forgent-261204-1134-tiers-f3bc3
 host: fg-server2-jdp2bv
 ---
@@ -320,7 +325,7 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | 14 | [The land door runs the citation-drift check on backlog and docs paths](phase-14-citation-drift-land-gate.md) | - | .fgos/config.yaml | 1 | ready |
 | 15 | [Where the CLI's per-call time goes for move and settle (read only)](phase-15-cli-time-where-it-goes.md) | - | plans/261204-1134-tiers-0-8-late-rows/reports/phase-15-cli-time.md | 1 | ready |
 | 16 | [Why fewer than half the unit runs succeed (read only)](phase-16-unit-run-reliability-diagnosis.md) | - | plans/261204-1134-tiers-0-8-late-rows/reports/phase-16-run-reliability.md | 1 | ready |
-| 17 | [The fixes phase 16 names: a slow or limited route gives the unit up fast](phase-17-unit-run-reliability-fixes.md) | 13, 14, 16 | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/src/accounts/rotation.rs, packages/execution/engine/src/accounts/state.rs, packages/execution/engine/tests/accounts.rs, packages/execution/engine/src/assignment/**, packages/execution/engine/tests/assignment.rs, packages/execution/rust/src/outcome/mod.rs, packages/run-result/rust/src/lib.rs, packages/run-result/rust/tests/**, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/lanes.rs, packages/run-supervisor/rust/tests/controller_launch.rs, apps/fgos/src/wiring/execution_routes.rs, .fgos/config.yaml, core/config-standard/workerSlots.yaml | 2 | ready |
+| 17 | [The fixes phase 16 names: a slow or limited route gives the unit up fast](phase-17-unit-run-reliability-fixes.md) | 13, 14, 16 | packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/src/accounts/rotation.rs, packages/execution/engine/src/accounts/state.rs, packages/execution/engine/tests/accounts.rs, packages/execution/engine/src/assignment/**, packages/execution/engine/tests/assignment.rs, packages/execution/rust/src/outcome/mod.rs, packages/run-result/rust/src/lib.rs, packages/run-result/rust/tests/**, packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/lanes.rs, packages/run-supervisor/rust/tests/controller_launch.rs, apps/fgos/src/wiring/execution_routes.rs, .fgos/config.yaml, core/config-standard/workerSlots.yaml, `packages/execution/engine/src/steps/settle_attempt.rs`, `packages/execution/engine/tests/settlement.rs`, `packages/execution/rust/src/run_result/writer.rs`, `packages/run-supervisor/rust/src/supervise.rs`, `packages/run-supervisor/rust/tests/fixtures/pi-stream-sample.jsonl` | 2 | ready |
 
 Phases 1, 3-7, 9, 10, 13, 14, 15 and 16 share no file and may run at once. Phase 2 follows phase 1: closing another writer's chain
 on a wrong "dead" would drop live work. Phase 8 follows phase 7 (both write `scripts/run-tests.mjs`). Phase 17 follows phase 16, whose fix list is its scope, and phases 13 (`accounts/state.rs`) and 14 (`.fgos/config.yaml`; phase 17 changes only `runner.modelPolicies` and `runner.roles` there, never a `protectedConfigPaths` key). Waves state only
