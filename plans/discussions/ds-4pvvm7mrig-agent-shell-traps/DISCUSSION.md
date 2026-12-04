@@ -10,3 +10,76 @@ created: 2026-12-04
 discussion: open
 
 Source row: p-4pvvm7mrig (owner request 2026-12-04, opened by the secretary). Trigger: a zsh loop did not word-split a string of six ticket ids and sent them as one id; the agent reran it under bash.
+
+## 1. Trạng thái hiện tại
+
+Round 1 (2026-12-04). The repo has been scouted and the traps reproduced (§3, §5). One direction question is open:
+**Q1 (q-l3o3liskl6)**: where does the root fix live? Three choices: run agent shell commands under one named shell
+(bash), or keep the user's shell and catch the traps in the existing PreToolUse shell door, or a written rule only.
+The research catalogue and the tracked-script lint do not depend on Q1 and can be shaped further. No D-ID has been minted yet.
+
+## 2. Mục tiêu & đề bài
+
+Agents write shell snippets in bash idiom, but the tool that runs them uses the user's login shell (zsh on the
+owner's machine, `$SHELL=/usr/bin/zsh`). Tracked scripts and hooks, meanwhile, run under `sh`/`dash`, `bash` or
+`node`, picked by shebang. The same text then means different things: in zsh an unquoted `$VAR` is not word-split, an
+unmatched glob aborts the command, and arrays start at 1. Each mismatch costs a wasted run, and it can act on a wrong
+id (the trigger sent six ticket ids as one). fgOS runs on other projects too (mission #1) and is heading for Windows
+(p-ffz65fjo6u), which adds PowerShell. The outcome the owner asked for: a research report of the traps across zsh,
+bash, sh/dash, fish and PowerShell, each backed by evidence from this repo; one rule plus one door that fixes the
+problem at the root; a repo check for tracked scripts; and a test or check that proves the rule on the zsh
+word-splitting case at minimum.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Point | State | Evidence / note |
+|---|-------|-------|-----------------|
+| P1 | Which shell runs an agent's shell tool call | clear for Claude Code; open for codex, omp, pi, agy | Claude Code uses the login shell; this session reports `Shell: zsh`. The Claude binary (2.1.336) reads `CLAUDE_CODE_SHELL` (also `CLAUDE_CODE_SHELL_PREFIX`), so the shell can be pinned per project through settings `env`. The equivalent for codex/omp/pi/agy is not verified yet. |
+| P2 | The zsh traps are real on this machine | clear | Reproduced, §5 2026-12-04 entry: word-split (zsh 1 iteration vs bash 3), no-match glob abort, 1-based arrays. The `nomatch` trap also hit this session's own `grep --include=*.rs` (unquoted glob). |
+| P3 | An existing door already reads agent shell text | clear | `fgos hook main-checkout-delete-guard` is a PreToolUse hook on claude `Bash`, codex `^(Bash\|shell\|exec_command\|local_shell)$` and agy `run_command` (`packages/distribution/contracts/agent-hooks.v1.json`). It carries a 505-line shell tokenizer (`src/git/main-checkout-delete-guard.mjs`: and-lists, heredocs, `-c` operands, substitutions). A shell-trap check could reuse that tokenizer instead of adding a second parser. RUL104/L10: grow through this door, never beside it. |
+| P4 | Tracked shell scripts | clear | 47 tracked `.sh`/`.ps1` files. Live ones: `install.sh`, `scripts/*.sh` (with `#!/bin/sh` or `#!/usr/bin/env bash` shebangs), `packages/distribution/rust/src/launcher.sh`, `plugins/fgOS/skills/terminal*/*.sh`, test fixtures, `scripts/install.ps1`, `scripts/ci-external-consumer.ps1`. About 20 are historical proofs under `docs/` and `plans/`. `.githooks/pre-commit` is `node`, not shell. |
+| P5 | Lint tool for tracked scripts | open | `shellcheck` is not installed here and is not in `package.json` or CI. shellcheck covers sh/bash/dash/ksh but **not zsh or fish**; PowerShell needs PSScriptAnalyzer. Sub-question: does a scripts-only lint need a new dev dependency (decision question) or a narrow repo check in `npm test` (shebang present, named shell, no zsh-only file)? |
+| P6 | Where the root fix lives (rule + door) | **open: Q1 q-l3o3liskl6** | Options A/B/C in §5, Round 1. |
+| P7 | Windows / PowerShell scope | open, low | p-ffz65fjo6u: the Windows runtime is not supported yet, and agent seats there have no confinement. Provisional: the research covers PowerShell; the door targets POSIX shells now and names the PowerShell row as named debt. Reversal trigger: Windows agent seats ship before this lands. |
+| P8 | Snippets in skills and instructions | clear (none found) | `rg 'for x in $VAR'` over `core/`, `domains/`, `plugins/fgOS/skills`, `docs/how-to`: no hits. The trap comes from improvised agent commands, not from copied guidance. |
+
+## 4. Quyết định đã chốt
+
+| D-ID | Decision | Rationale | Date |
+|------|----------|-----------|------|
+| _(none yet; nothing has held across two rounds)_ | | | |
+
+## 5. Q&A log
+
+- **2026-12-04, round 1 scout (shaper).** Repro on this host:
+  `zsh -fc 'IDS="a b c"; for i in $IDS; ...'` gave 1 iteration, bash gave 3; `zsh -fc 'echo *.nomatchxyz'` printed
+  `no matches found` (exit 1), while bash echoed the literal; `a=(x y z); ${a[1]}` gave `x` in zsh and `y` in bash. The
+  shaper's own command `grep -rln ... --include=*.rs` failed with `(eval):1: no matches found: --include=*.rs`, the same
+  trap, live. `CLAUDE_CODE_SHELL` was found in the Claude Code 2.1.336 binary. The delete guard's hook rows and its
+  tokenizer were found (P3). shellcheck is absent (P5).
+- **2026-12-04, round 1 framing (shaper).** Three places the root fix could live:
+  - **A. Pin the agent tool shell to bash** for agent seats in fgOS-managed projects (`CLAUDE_CODE_SHELL` through
+    the agent-hooks/settings table, plus the equivalent per CLI where one exists), with a short always-loaded rule:
+    "your shell tool runs bash; write POSIX/bash, arrays or one-per-line input, quote expansions". This removes the
+    mismatch: what agents write is what runs. Cost: a per-CLI env row plus a check that the pin took effect. The
+    agent loses the owner's zsh aliases, which is wanted. The unverified CLIs (P1) may need option B as a fallback.
+  - **B. Keep the user's shell; catch the traps at the existing PreToolUse door.** Extend the delete-guard tokenizer
+    with a small trap table: under zsh, refuse an unquoted `$VAR` used as a list and an unquoted glob in an argument,
+    with a fix hint. This works on any shell and CLI that has the hook. Cost: it grows a guard that its own header
+    says should not grow, and every new trap is another rule that only half-knows the shell.
+  - **C. Rule only:** an always-loaded instruction, no enforcement. Cheapest, and the evidence says it is not enough
+    (the owner sees the trap often, even with careful agents).
+  - Shaper leans A, with B as a narrow fallback only for a CLI that cannot pin its shell, plus a tracked-script
+    check in both cases. This changes the shape the backlog row pictured (agent discipline), so it is asked as Q1.
+
+## 6. Thiết kế đã chốt {#design}
+
+_Not settled yet. Draft shape, pending Q1:_ (1) research report `trap catalogue` per shell with repo evidence;
+(2) root door: one named shell for agent tool calls (A) or the trap table in the shell door (B); (3) one
+always-loaded rule, a few lines; (4) a tracked-script check in `npm test`; (5) one proof on the zsh word-split case
+at the lowest layer that can see it.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+_Filled once §6 settles. Candidates:_ `#task-trap-research`, `#task-agent-shell-door`, `#task-agent-shell-rule`,
+`#task-tracked-script-check`.
