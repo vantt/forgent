@@ -20,3 +20,5 @@ The release recipe hands the apply step the release it just built and checked, s
 # Notes
 
 Related: `p-yfpixqfmdq` (what `fgctl` does with a release that predates `git-wal-v1`, an owner decision), `p-7lbid77g4g` (`git-addon-missing` has no recovery), discussion `ds-sk6z2kthec-release-stops-filling-disk-and-memory`.
+
+Recurred 2026-12-04 (supervisor release ticket `c-3020880-1796344944048`, 00:42Z to 01:17Z, help event d4b406b490c6f8de). This time the apply did activate the checked tree (activation sha256:352ee2b6…, 01:11Z), then exited 1 because the post-activation doctor answered "not ready" on four standing items (work-step-vocabulary tsk-5db, provider-capacity quarantine, active-release-matches-checkout, credential-copies-retained). The rollback still printed "no local release given; downloading latest release", fetched GitHub v0.1.0 and exited 2 on `git-addon-missing`. The new release stayed active and plain `fgos` works. Log: `.fgos/runtime/head-tickets/supervisor-forgent/c-3020880-1796344944048.log`, lines 18132-18143.
