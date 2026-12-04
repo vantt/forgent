@@ -31,6 +31,14 @@ Capability: `code:implement`. Wave 2, after phase 1 (shared `wiring/supervision.
    phase's own land; choose the one with the smaller change and say why). Test it.
 4. Record in the report the query for the main-notes hour (criterion 10) and what the widen counts say about
    under-traced footprints.
+5. Carried from phase 2 (criterion 2, lead's choice of the reviewer's option A): implement
+   `Definitions::status_changed_since` in the production `QueryDefinitions` of `apps/fgos/src/wiring/supervision.rs`
+   as a read of `fgos.plan.status` / `fgos.discussion.status` records after the given instant, so a status commit makes
+   the next idle tick full in production, not only in `tests/watcher.rs`. A wiring test in `supervision_verbs.rs`
+   shows it.
+6. Carried from phase 3: `run_land`'s output JSON (`apps/fgos/src/wiring/supervision.rs` near 3540) carries the land
+   door's `branchDeleted` (with the deleted tip) and `branchKept` (with the reason), so a lead can recreate a deleted
+   branch from the land's own answer. A wiring test shows both fields.
 
 ## Verify
 

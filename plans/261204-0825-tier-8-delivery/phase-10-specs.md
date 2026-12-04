@@ -28,6 +28,12 @@ DF3 and the DF6 spec pointer of this plan's gather.
 ## Steps
 
 1. Supervision spec: add the hold code, drop the two stale marks, describe the behaviours phases 1-4, 6 and 7 landed.
+   Include the plan frontmatter `keepOpen` list the land door honours on a plan close (a source row it names stays
+   open; an entry that is not a backlog id in that plan's `source` refuses the close), the merged-branch deletion and
+   its `branchDeleted`/`branchKept` answer, and the detailed `publish-failed` record phase 1 lands (the spec near 73
+   still says `publish-failed:<code>`). Also fix the same `publish-failed:<code>` line in the generated supervisor
+   skill's source only if phase 6 did not (`core/skills/fgos-supervisor/SKILL.md` is phase 6's file; name the gap in
+   the report otherwise).
 2. Work-state spec: the Implementation line says the store is frozen as history, citing the decision.
 3. Document-identity and write-door: header lines and table rows match main; one pkm version.
 4. Distillery spec: point at the skill's source. Ownership of the skill stays an owner pick.
