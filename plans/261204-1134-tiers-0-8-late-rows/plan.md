@@ -104,6 +104,7 @@ footprint:
   - plans/backlog/p-ufhofv22m3-*.md
   - plans/backlog/p-atqxw6gly4-*.md
   - plans/backlog/p-xfydaawll4-*.md
+  - .fgos/config.yaml
 lead: head:lead-forgent-261204-1134-tiers-f3bc3
 host: fg-server2-jdp2bv
 ---
