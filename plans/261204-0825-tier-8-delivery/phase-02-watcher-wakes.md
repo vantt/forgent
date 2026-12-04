@@ -1,5 +1,7 @@
 # Phase 2: The watcher wakes only when it should
 
+Parked: lane-pool-full, every code:implement unit refused start on 2026-12-04 (event e70b360f6a22eccc); lifts: supervisor
+
 Capability: `code:implement`. Wave 1. Rows: `p-du3gbevrs5`, `p-xpeg4jshiu`, `p-ogziciqtrb` (the written rule).
 
 ## Inputs

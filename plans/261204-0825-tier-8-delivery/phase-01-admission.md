@@ -1,5 +1,7 @@
 # Phase 1: Admission sees parked phases, ranks by the standing order, names its refusal
 
+Parked: lane-pool-full, every code:implement unit refused start on 2026-12-04 (event e70b360f6a22eccc); lifts: supervisor
+
 Capability: `code:implement`. Wave 1. Rows: `p-qo6dsjzbfu`, `p-24daj7rjgg`, `p-tr2u3bdlce` (part 1).
 
 ## Inputs

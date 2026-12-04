@@ -1,5 +1,7 @@
 # Phase 4: The contract check reads acked questions and catches done sources
 
+Parked: lane-pool-full, every code:implement unit refused start on 2026-12-04 (event e70b360f6a22eccc); lifts: supervisor
+
 Capability: `code:implement`. Wave 1. Rows: `p-hzs2roh4y3`, `p-tr2u3bdlce` (part 2); checks `p-pijh7txeft` and
 `p-qvgaqip4tj` for a close as stale.
 
