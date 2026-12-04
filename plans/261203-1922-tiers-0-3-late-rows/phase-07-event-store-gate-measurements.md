@@ -1,7 +1,5 @@
 # Phase 7: The event-store gate items get their measurements
 
-Parked: the --cli-append bench (landed at d8918b74ee) must run from a host shell, because fgctl init refuses inside agent PID namespaces (git-predecessor-writer-live); criterion 8 waits on that run; lifts: q-j2u4g4rmhe
-
 Capability: `code:implement`. Wave 1, no dependencies. Rows: `p-4cwsrjwf5f` (core), `p-ban7xykmtf` and
 `p-ychq22hffn` (debt-ok).
 
