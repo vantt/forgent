@@ -1,7 +1,7 @@
 ---
 id: p-ychq22hffn
 title: "Event store: prove the non-Linux platforms for spec §23.2 items 9 and 10 (windows-x64 addon, APFS, NTFS, WSL2 power loss)"
-status: done
+status: proposed
 priority: P3
 area: event-store
 created: 2026-12-03
