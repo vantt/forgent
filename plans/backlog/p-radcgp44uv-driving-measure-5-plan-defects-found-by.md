@@ -18,3 +18,5 @@ The plan validation step declares `fgos.plan.defect.found` where it is used and 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-04 by plan `plans/261204-0552-tier-7-domain` phase 1, commit `94000bec41`: `fgos.plan.defect.found` declared in the coding domain kinds file; `fgos-coding-validating` names the `fgos metrics record` call; the test asserts m5 rows on the fixture plan; no Observe source changed. The first live run that writes records is named debt in the plan closing report.
