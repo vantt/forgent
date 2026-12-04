@@ -21,7 +21,6 @@ use std::path::Path;
 pub const FIX_COMMAND: &str = "fgos doctor --fix";
 /// What a failing row suggests in a project with no activation record: `--fix` cannot work before one exists.
 pub const ACTIVATE_COMMAND: &str = "fgctl init";
-const ACTIVATION_RECORD: &str = ".fgos/installation/activation.json";
 
 /// The level of one row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -681,7 +680,7 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
         .iter()
         .flat_map(|fix| fix.repairs.iter().map(String::as_str))
         .collect();
-    let unactivated = !root.join(ACTIVATION_RECORD).is_file();
+    let unactivated = fgos_host_runtime::activation::ready_activation(root).is_none();
     let mut rows = Vec::with_capacity(selected.len());
     let mut next: Vec<String> = Vec::new();
     for (entry, kind) in selected.iter().zip(&kinds) {
@@ -1062,7 +1061,11 @@ mod tests {
         ]);
         let root = crate::test_scratch::scratch("doctor-activated");
         std::fs::create_dir_all(root.join(".fgos/installation")).unwrap();
-        std::fs::write(root.join(ACTIVATION_RECORD), "{}").unwrap();
+        std::fs::write(
+            fgos_host_runtime::activation::activation_record_path(&root),
+            r#"{"status":"ready"}"#,
+        )
+        .unwrap();
         let report = run(
             &registry(),
             &Owners {

@@ -261,7 +261,13 @@ fn shell_rc_row(env: &[(String, String)]) -> RowOutcome {
     let Some(home) = home_of(env) else {
         return no_home("the shell rc files cannot be read");
     };
-    let platform = if cfg!(windows) { "win32" } else { "linux" };
+    let platform = if cfg!(windows) {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
     let mut dead = Vec::new();
     for rc in detect_rc_files(&home, platform) {
         match dead_source_lines(&rc) {
@@ -271,7 +277,10 @@ fn shell_rc_row(env: &[(String, String)]) -> RowOutcome {
                     .map(|line| format!("{}: {line}", rc.display())),
             ),
             Err(failure) => {
-                return judged(false, format!("{} cannot be read: {failure}", rc.display()))
+                return judged(
+                    true,
+                    format!("warning: {} cannot be read: {failure}", rc.display()),
+                )
             }
         }
     }
@@ -416,8 +425,8 @@ mod tests {
 
     #[test]
     fn a_shell_rc_line_sourcing_a_missing_integration_script_is_a_warning_that_passes() {
-        let home = std::env::temp_dir().join(format!("fgos-shell-rc-row-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
+        let fixture = crate::wiring::doctor::testkit::Fixture::new("shell-rc-row");
+        let home = fixture.temp.clone();
         let env = vec![("HOME".to_owned(), home.to_string_lossy().into_owned())];
         let (passed, clean) = said_by(shell_rc_row(&env));
         assert!(passed && !clean.starts_with("warning:"), "{clean}");
@@ -428,7 +437,6 @@ mod tests {
         )
         .unwrap();
         let (passed, warned) = said_by(shell_rc_row(&env));
-        std::fs::remove_dir_all(&home).unwrap();
         assert!(passed && warned.starts_with("warning:"), "{warned}");
         assert!(warned.contains(&gone.display().to_string()), "{warned}");
     }

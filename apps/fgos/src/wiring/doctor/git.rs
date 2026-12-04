@@ -373,10 +373,7 @@ fn operation_journal(run: &Run, facts: &RepositoryFacts) -> RowResult {
     // write without it. Only an activation places it, so the row's command is `fgctl upgrade` for a project that was
     // activated and already has a WAL, and `fgctl init` for one with no activation record (`upgrade` has no release
     // to move there) or no WAL.
-    let activated = run
-        .root
-        .join(".fgos/installation/activation.json")
-        .is_file();
+    let activated = fgos_host_runtime::activation::ready_activation(&run.root).is_some();
     let activation_command =
         (!facts.activation_fence).then_some(if journal.initialized && activated {
             "fgctl upgrade"
@@ -960,7 +957,11 @@ mod tests {
         assert_eq!(row.fix_command.as_deref(), Some("fgctl init"));
         // An activated project that lost its fence is upgraded.
         std::fs::create_dir_all(f.repo.join(".fgos/installation")).unwrap();
-        std::fs::write(f.repo.join(".fgos/installation/activation.json"), "{}").unwrap();
+        std::fs::write(
+            fgos_host_runtime::activation::activation_record_path(&f.repo),
+            r#"{"status":"ready"}"#,
+        )
+        .unwrap();
         let row = row_of(&f, "git-operation-journal");
         let text = message(&row);
         assert!(

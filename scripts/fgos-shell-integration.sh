@@ -117,6 +117,7 @@ fgos() {
       elif [ -n "${HOME:-}" ]; then store="$HOME/.local/state/fgos"
       else store=""
       fi
+      case "$store" in /*) ;; *) store="" ;; esac
       release=""
       if [ -n "$store" ]; then
         release="$store/releases/$act_digest"
