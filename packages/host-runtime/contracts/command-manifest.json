@@ -103,7 +103,8 @@
                 "type": "boolean",
                 "description": "Remove the targets of closed lanes that no process uses."
               }
-            }
+            },
+            "required": []
           },
           "examples": [
             "fgos worktree targets",
