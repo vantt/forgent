@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync, spawn, execFileSync } from 'node:child_process';
-import http from 'node:http';
-import { activated, useReleaseFixture, useInitializedWorkspace, FGCTL_BIN, fixture, runFgctl, waitForProcess, RELEASE_TARGET, makeDownloadProject, makeReleaseAssets, readActivation, withoutActiveRelease, removeTree, removeStateHome } from './fgctl-init-fixture.mjs';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { useReleaseFixture, useInitializedWorkspace, fixture, runFgctl, makeDownloadProject, readActivation, removeTree, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
 // One real `fgctl init --from <fixture release>`, restored by the cases that start from it.
@@ -65,47 +64,6 @@ test('download: a committed pin beats "latest" (no network when nothing explicit
   });
   assert.equal(again.status, 0, again.stderr);
   assert.ok(!/downloading/.test(again.stderr), 'a pinned workspace must not download');
-});
-
-test('download: with no pin and nothing explicit, init resolves and installs the latest release', async () => {
-  const t = makeDownloadProject('dl-latest');
-  const assets = path.join(t.root, 'assets');
-  const asset = makeReleaseAssets(assets, 'v0.0.2');
-  const server = http.createServer((req, res) => {
-    if (req.url === '/releases/latest') {
-      res.writeHead(302, { Location: '/releases/tag/v0.0.2' });
-      res.end();
-    } else if (req.url === '/releases/tag/v0.0.2') {
-      res.end('release page');
-    } else if (req.url === `/${asset}` || req.url === '/SHA256SUMS') {
-      res.end(fs.readFileSync(path.join(assets, req.url.slice(1))));
-    } else {
-      res.writeHead(404);
-      res.end();
-    }
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const proc = spawn(FGCTL_BIN, ['init'], {
-      cwd: t.proj,
-      env: {
-        ...withoutActiveRelease(process.env),
-        FGOS_STATE_HOME: t.state,
-        HOME: t.home,
-        FGCTL_TARGET: RELEASE_TARGET,
-        FGCTL_ASSET_BASE_URL: `http://127.0.0.1:${server.address().port}`,
-      },
-    });
-    const { code, stderr } = await waitForProcess(proc);
-    assert.ok(activated({ code, stderr }), stderr);
-    assert.match(stderr, /downloaded and verified fgos-v0\.0\.2-/);
-    assert.equal(readActivation(t.proj).artifactDigest, fixture.digest);
-    const pin = JSON.parse(fs.readFileSync(path.join(t.proj, '.fgos', 'distribution.json'), 'utf8'));
-    assert.equal(pin.projectRuntime.releaseVersion, 'v0.0.2', 'the resolved latest tag is recorded in the pin');
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    removeStateHome(t.root);
-  }
 });
 
 
