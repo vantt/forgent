@@ -30,7 +30,7 @@ pub const REMOVE_OPERATION_ID: &str = "worktree.remove";
 pub const RESYNC_OPERATION_ID: &str = "worktree.resync";
 
 /// The sub-commands `fgos worktree` serves.
-pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["create", "remove"];
+pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["create", "remove", "targets"];
 
 const fn descriptor(
     operation: &'static str,
@@ -93,6 +93,9 @@ pub enum WorktreeRequest {
         path: Option<String>,
         branch: Option<String>,
     },
+    /// The cargo target directories of the project's lanes; `reap` removes those of closed lanes. It rides the
+    /// removal operation: reaping is a removal, and the listing is the same door's read of what a removal covers.
+    Targets { cwd: PathBuf, reap: bool },
 }
 
 impl WorktreeRequest {
@@ -100,7 +103,7 @@ impl WorktreeRequest {
     pub fn operation_id(&self) -> &'static str {
         match self {
             Self::Create { .. } => CREATE_OPERATION_ID,
-            Self::Remove { .. } => REMOVE_OPERATION_ID,
+            Self::Remove { .. } | Self::Targets { .. } => REMOVE_OPERATION_ID,
             Self::Resync { .. } => RESYNC_OPERATION_ID,
         }
     }
@@ -203,9 +206,18 @@ pub fn project_worktree_request(args: &[OsString]) -> Result<WorktreeRequest, Ca
                 discard_ignored,
             })
         }
+        Some("targets") => {
+            if positional.len() != 1 {
+                return Err(validation("usage: fgos worktree targets [--reap] [--json]"));
+            }
+            let reap = call
+                .switch("reap")
+                .map_err(CategorisedRefusal::unexpected)?;
+            Ok(WorktreeRequest::Targets { cwd, reap })
+        }
         Some(other) => Err(validation(format!("unknown worktree sub-verb: {other}"))),
         None => Err(validation(
-            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored]",
+            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored] | targets [--reap]",
         )),
     }
 }
@@ -238,13 +250,124 @@ impl Context {
     }
 }
 
+/// Whether `text` is a machine code: lowercase letters, digits, `-` and `_`.
+fn is_machine_code(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+/// The short machine code a worktree-removal refusal carries: its category when it has a named one, else the
+/// leading code of its message (`worktree-dirty-preserved`, with or without a `: detail`), else `unexpected`.
+pub fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> String {
+    if refusal.category != "unexpected" {
+        refusal.category.to_string()
+    } else if is_machine_code(&refusal.message) {
+        refusal.message.clone()
+    } else if let Some(code) = refusal
+        .message
+        .split_once(": ")
+        .map(|(code, _)| code)
+        .filter(|code| is_machine_code(code))
+    {
+        code.to_owned()
+    } else {
+        refusal.category.to_string()
+    }
+}
+
 /// The refusal a caller sees for a failed checkout operation: a hold that stayed with another process is the
-/// `lock-timeout` category, every other failure the one no category names.
+/// `lock-timeout` category. Every other failure is the one no category names, and its message leads with the
+/// machine code the land path reports for the same refusal (`worktree-dirty-preserved: <sentence>`), so a caller
+/// that reads the code from the printed line finds it.
 fn refusal_of(error: Error) -> CategorisedRefusal {
     match error.kind {
         ErrorKind::LockHeld => CategorisedRefusal::new("lock-timeout", error.message),
-        _ => CategorisedRefusal::unexpected(error.message),
+        _ => {
+            let refusal = CategorisedRefusal::unexpected(error.message);
+            let code = worktree_removal_refusal_code(&refusal);
+            if code != "unexpected" && refusal.message == code {
+                CategorisedRefusal::unexpected(format!(
+                    "{code}: the worktree operation was refused; no checkout state changed"
+                ))
+            } else {
+                refusal
+            }
+        }
     }
+}
+
+/// The directory holding the project's linked worktrees (`<project>-worktrees`, beside the main checkout).
+fn worktrees_dir(main: &Path) -> Option<PathBuf> {
+    let name = main.file_name()?.to_str()?;
+    Some(main.parent()?.join(format!("{name}-worktrees")))
+}
+
+/// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
+fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
+    let main = Context::of(cwd, None)?.repo_root;
+    let worktrees = worktrees_dir(&main)
+        .ok_or_else(|| validation("the project root has no parent directory to hold worktrees"))?;
+    let registered = fgos_run_supervisor::head_request::linked_worktree_roots(&main);
+    let land = main.join(fgos_git::LAND_CARGO_TARGET);
+    let targets = fgos_distribution::targets::list(
+        &worktrees,
+        &land,
+        &registered,
+        &fgos_distribution::targets::in_use_by_process,
+    );
+    let row = |target: &fgos_distribution::targets::Target, outcome: Option<String>| {
+        let mut row = json!({
+            "dir": target.dir,
+            "kind": match target.kind {
+                fgos_distribution::targets::TargetKind::Land => "land",
+                fgos_distribution::targets::TargetKind::Lane => "lane",
+            },
+            "lane": target.lane,
+            "laneOpen": target.lane_open,
+            "inUse": target.in_use,
+        });
+        if let Some(outcome) = outcome {
+            row["outcome"] = Value::String(outcome);
+        }
+        row
+    };
+    if !reap {
+        return Ok(json!({"targets": targets.iter().map(|t| row(t, None)).collect::<Vec<_>>()}));
+    }
+    // A failed worktree listing names nothing, which would make every lane look closed: refuse instead.
+    if registered.is_empty() {
+        return Err(CategorisedRefusal::unexpected(
+            "worktree-listing-empty: no linked worktree could be listed, so no lane can be judged closed",
+        ));
+    }
+    let clean = |dir: &Path| -> Result<(), String> {
+        let output = std::process::Command::new("cargo")
+            .arg("clean")
+            .arg("--target-dir")
+            .arg(dir)
+            .output()
+            .map_err(|error| format!("cargo clean could not start: {error}"))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        }
+    };
+    let done = fgos_distribution::targets::reap(targets, &clean);
+    let rows: Vec<Value> = done
+        .iter()
+        .map(|reaped| {
+            let outcome = match &reaped.outcome {
+                fgos_distribution::targets::Outcome::Reaped => "reaped".to_owned(),
+                fgos_distribution::targets::Outcome::Kept(why) => format!("kept: {why}"),
+                fgos_distribution::targets::Outcome::Failed(error) => format!("failed: {error}"),
+            };
+            row(&reaped.target, Some(outcome))
+        })
+        .collect();
+    Ok(json!({"targets": rows}))
 }
 
 fn resynced_json(done: Resynced) -> Value {
@@ -317,6 +440,7 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
                 "discardedIgnored": {"files": removed.discarded_files, "bytes": removed.discarded_bytes},
             }))
         }
+        WorktreeRequest::Targets { cwd, reap } => run_targets(cwd, *reap),
         WorktreeRequest::Resync {
             cwd,
             dir,
@@ -380,5 +504,55 @@ impl OperationProvider for WorktreeProvider {
                 output,
             ))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git_refusal(text: &str) -> Error {
+        Error {
+            kind: ErrorKind::Git,
+            message: text.to_owned(),
+            worktree_path: None,
+            command: None,
+            details: Box::default(),
+        }
+    }
+
+    // The Git port's bare code used to print as a line with no code the caller could read, which the session
+    // forwarder reported as `host-output-unreadable`; the one mapping the land path uses now names it.
+    #[test]
+    fn a_dirty_worktree_refusal_leads_with_worktree_dirty_preserved() {
+        let refusal = refusal_of(git_refusal("worktree-dirty-preserved"));
+        assert!(
+            refusal.message.starts_with("worktree-dirty-preserved: "),
+            "{}",
+            refusal.message
+        );
+        assert_eq!(
+            worktree_removal_refusal_code(&refusal),
+            "worktree-dirty-preserved"
+        );
+    }
+
+    #[test]
+    fn a_held_admin_lock_stays_the_lock_timeout_category() {
+        let held = Error {
+            kind: ErrorKind::LockHeld,
+            ..git_refusal("worktree admin is held by another process")
+        };
+        assert_eq!(refusal_of(held).category, "lock-timeout");
+    }
+
+    #[test]
+    fn a_refusal_with_no_code_keeps_its_own_text() {
+        let refusal = refusal_of(git_refusal("setting aside .env: No such file or directory"));
+        assert_eq!(
+            refusal.message,
+            "setting aside .env: No such file or directory"
+        );
+        assert_eq!(worktree_removal_refusal_code(&refusal), "unexpected");
     }
 }

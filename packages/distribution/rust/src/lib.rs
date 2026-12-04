@@ -24,6 +24,7 @@ pub mod skill_stamp;
 pub mod source_payload;
 pub mod store;
 pub mod suggest;
+pub mod targets;
 #[cfg(test)]
 mod test_scratch;
 pub mod timer;

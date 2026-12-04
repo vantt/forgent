@@ -152,8 +152,8 @@ export function isNativeInvocation(entry, positional = []) {
 
 export const COMMAND_REGISTRY = [
   withSubcommands({
-    name: 'worktree', invoke: 'fgos worktree create <path> [--branch <name> | --detach] [--base <ref>] [--bare] | fgos worktree remove <path> --delivered-to <ref> [--discard-ignored]',
-    description: 'Create a registered worker checkout under worktree-admin, provisioned by default, or remove one after proving it clean, idle and delivered.',
+    name: 'worktree', invoke: 'fgos worktree create <path> [--branch <name> | --detach] [--base <ref>] [--bare] | fgos worktree remove <path> --delivered-to <ref> [--discard-ignored] | fgos worktree targets [--reap]',
+    description: 'Create a registered worker checkout under worktree-admin, provisioned by default, remove one after proving it clean, idle and delivered, or list and reap the cargo target directories of closed lanes.',
     subcommands: { create: {
       description: 'Create a named branch or a detached checkout (the default), then provision it: dependency install when its package.json declares dependencies, the project\'s worktree setup commands, and the ignored skill directories of the main checkout. A failing setup command fails the verb and leaves the checkout in place.',
       parameters: { type: 'object', properties: { path: { type: 'string' }, branch: { type: 'string' }, detach: { type: 'boolean' }, base: { type: 'string' }, bare: { type: 'boolean', description: 'Make the checkout without provisioning (no dependency install, setup commands or skill roots).' } }, positional: ['path'], required: ['path'] },
@@ -162,6 +162,10 @@ export const COMMAND_REGISTRY = [
       description: 'Remove a worktree. Refuses a dirty checkout, one a process stands in, worker state to preserve, ignored bytes, or a tip not contained in --delivered-to; there is no force flag. --delivered-to takes the same names as --base: a branch, tag or remote-tracking name, a full ref, or an object id. --discard-ignored deletes the checkout\'s git-ignored bytes once every other check passed (never following a symlink out of it) and reports their count and bytes; the main checkout, an unregistered path and a dirty checkout are still refused.',
       parameters: { type: 'object', properties: { path: { type: 'string' }, 'delivered-to': { type: 'string' }, 'discard-ignored': { type: 'boolean' } }, positional: ['path'], required: ['path', 'delivered-to'] },
       examples: ['fgos worktree remove ../worker --delivered-to main', 'fgos worktree remove ../worker --delivered-to main --discard-ignored'],
+    }, targets: {
+      description: 'List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one\'s lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept.',
+      parameters: { type: 'object', properties: { reap: { type: 'boolean', description: 'Remove the targets of closed lanes that no process uses.' } } },
+      examples: ['fgos worktree targets', 'fgos worktree targets --reap'],
     } },
     examples: ['fgos worktree create ../worker --branch task/example', 'fgos worktree create ../scratch --detach', 'fgos worktree remove ../worker --delivered-to main'],
     touchesState: false, store: 'none', externalEffect: true, paginated: false, deprecated: null, native: true,
