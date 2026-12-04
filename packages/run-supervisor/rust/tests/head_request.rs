@@ -4680,6 +4680,44 @@ fn head_write_whose_publish_is_refused_for_a_recovery_code_puts_an_existing_file
 }
 
 #[test]
+fn head_write_whose_publish_is_refused_after_head_already_holds_the_written_bytes_leaves_the_file_as_written(
+) {
+    let refused = Publish {
+        commit: Err(refusal("land-remote-diverged", "push failed after the commit")),
+        ..Publish::default()
+    };
+    let served = write_served("write-publish-after-commit", &refused);
+    // The checkout's HEAD holds "new\n" at the path, as it does once the write's commit sits on local main.
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(&served.dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    fs::write(served.dir.join("docs/backlog.md"), "new\n").unwrap();
+    git(&["add", "docs/backlog.md"]);
+    git(&["commit", "-q", "-m", "committed write"]);
+    fs::write(served.dir.join("docs/backlog.md"), "old\n").unwrap();
+    let reply = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "content": "new\n"}),
+    );
+    assert_eq!(
+        reply["data"]["publish"]["refusal"], "land-remote-diverged",
+        "{reply}"
+    );
+    assert_eq!(
+        fs::read(served.dir.join("docs/backlog.md")).unwrap(),
+        b"new\n",
+        "a file HEAD already holds is not reverted"
+    );
+}
+
+#[test]
 fn a_window_question_ref_has_the_form_the_questions_door_accepts_without_a_run_directory() {
     // fgos-questions' refcheck accepts `case:head-window-<id>` with no run directory (its store_usecases test feeds
     // that exact form to the ref check); this pins the minted form to it.

@@ -1069,11 +1069,13 @@ fn write_and_publish(
                 loggable(rel),
                 loggable(&why.code)
             ));
-            // Any refusal that committed nothing puts the file back to what it held (or removes the file this
-            // request created), or the next write is `write-path-dirty`. Only a file still holding what this
-            // request wrote is touched; a concurrent edit stays.
-            if !MAY_HAVE_COMMITTED.contains(&why.code.as_str())
-                && std::fs::read(cfg.cwd.join(rel)).is_ok_and(|now| now == content.as_bytes())
+            // A refusal puts the file back to what it held (or removes the file this request created), or the next
+            // write is `write-path-dirty`. Only a file still holding what this request wrote is touched (a concurrent
+            // edit stays), and not one that HEAD of the main checkout already holds: that refusal came after the
+            // commit landed, and the old bytes would make the checkout revert it. Decided from Git's state, not from
+            // the refusal code.
+            if std::fs::read(cfg.cwd.join(rel)).is_ok_and(|now| now == content.as_bytes())
+                && !head_may_hold(&cfg.cwd, rel, content.as_bytes())
             {
                 match (&original, existed) {
                     (Some(original), true) => restore_original(&cfg.cwd, rel, original),
@@ -1143,10 +1145,34 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
     }
 }
 
-/// The publish refusal that can come after the candidate commit exists (the land took the merge slot, then the main
-/// checkout was busy): the file may already match Git, so putting the old bytes back would make it dirty. Every other
-/// refusal committed nothing.
-const MAY_HAVE_COMMITTED: [&str; 1] = ["main-checkout-busy"];
+/// Whether the commit of `content` at `rel` may already sit on HEAD of the checkout `root`: it does when HEAD's blob
+/// at the path equals the content, and Git failing to answer counts as "may", so the file is left. A directory that is
+/// no repository, or a HEAD with no commit yet, holds nothing.
+fn head_may_hold(root: &Path, rel: &str, content: &[u8]) -> bool {
+    use fgos_git::{HeadFact, Inspect, ObjectType};
+    let Ok(opened) = fgos_git::GitDriver::open_at(root) else {
+        return true;
+    };
+    let Some((driver, repo)) = opened else {
+        return false;
+    };
+    let commit = match driver.resolve_head(&repo) {
+        Ok(HeadFact::Attached { commit, .. } | HeadFact::Detached { commit }) => commit,
+        Ok(HeadFact::Unborn { .. }) => return false,
+        Err(_) => return true,
+    };
+    let Ok(written) = driver.hash_object(&repo, ObjectType::Blob, content) else {
+        return true;
+    };
+    match driver.list_tree(&repo, &commit, rel.as_bytes(), None, 4096) {
+        Ok(page) if page.complete => page.entries.iter().any(|entry| {
+            entry.path == rel.as_bytes()
+                && entry.kind == ObjectType::Blob
+                && entry.oid.as_str() == written.as_str()
+        }),
+        _ => true,
+    }
+}
 
 /// Writes `original` back over the granted file `rel`, reached through the same no-symlink check as the write; a
 /// failure leaves the file for the dirty-path refusal to report.
