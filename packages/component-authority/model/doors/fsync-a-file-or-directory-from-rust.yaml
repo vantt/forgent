@@ -7,6 +7,7 @@ patterns:
   - F_FULLFSYNC
   - FlushFileBuffers
   - RENAME_EXCHANGE
+  - fs::write\(.*"root\.json"
 allowed:
   - path: packages/durable-file/rust/src/lib.rs
     count: 4
