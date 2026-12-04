@@ -26,6 +26,7 @@ discussion: paused
   10. `[debt-ok]` The 298 open frozen Work items imported as `parked` and agent-triaged, the uncertain ones put to the owner as one list (D25).
   11. `[core]` *(owner 2026-12-04, Q5 A)* A fact write through `fgos backlog` makes no commit on main; every session on the machine sees it on its next query; frontmatter and `plans/backlog.md` reach main only at a checkpoint render.
   12. `[core]` *(owner 2026-12-04, Q8 A)* Goals: a goal is an item of `workType: goal`; the owner-ordered goal list with its `reviewed` date and active flag is stored and queried through the same door and view.
+- **Depends on:** backlog row `p-ldv3buicjb` (Work's unrelated stores in `src/state/`: knowledge-registry, porting, graph-metrics, hot-lock leave for their own owners before or with the narrowing of the row, row 44 L25 (2)).
 - **Moved out:** criteria 3 and 4 → set B; criterion 5 → set C; criterion 8's step machine, `runner/loop.mjs`, `operation-choice.mjs`, the four pools and `work-driver` → B; `frontier.mjs`, `priority-formula.mjs`, `rankImpact` → C.
 - **Open:** nothing in the design. Bookkeeping only: q-6gwdfa3xdi (ack), q-eyyviqs2e6 (ack) and q-5rhicf7jzj (cancel) wait on the supervisor or secretary, because the store refuses this renamed head as not-asker (event `f1465d8879e0c901`).
 - **Reconciled with ds-ubqlutna6r:** row 49; its plan `261125-2137` (draft) should become set A's plan rather than run as written.
@@ -318,6 +319,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-12-04 — Owner: "5A; 8A; 6 có tên khác tốt hơn không" → D33; Q6 still open, owner wants a better name than `portfolio` for the component.
 - 2026-12-04 — Shaper proposed `work-item` over `portfolio`, `backlog`, `item-record` for Q6. Owner: "A" → D34. Transition table held → D35. All points answered; marker set to `paused` per the owner's order; branch landed once, no planner.
 - 2026-12-04 — Owner asked whether set A is built in Rust; shaper: yes by D26-D28, criterion 6 and principle 4, with the mapping loader still Node. Owner: "có thêm ràng buộc rõ." → D36, added to the exit block's constraints. Marker stays `paused`.
+- 2026-12-04 — Owner asked whether Work's logic is extracted and removed from Work. Shaper: yes (criterion 8a, D26, D36, row 51); found that row 44's separate item for Work's unrelated stores was never opened, opened it as `p-ldv3buicjb` and listed it under the exit block's dependencies.
 
 ## 6. Thiết kế đã chốt {#design}
 
