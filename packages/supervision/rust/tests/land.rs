@@ -3225,6 +3225,8 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         worktree_list_error: None,
         push_record_warning: None,
         retained_note: None,
+        branch_deleted: None,
+        branch_kept: None,
     };
 
     clean_landed_worktree(&ports, "topic-fail-list", "trunk", &mut outcome);
@@ -3508,4 +3510,78 @@ fn a_regenerated_tracked_fgos_file_reaches_the_landed_commit_and_a_branch_edit_s
         ),
         "latest-src"
     );
+}
+
+#[test]
+fn a_plan_close_leaves_a_source_row_the_plan_lists_under_keep_open_untouched() {
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    let done = plan_with_sources("done", &CITED).replace(
+        "created: 2026-01-01\n",
+        &format!("keepOpen:\n  - {ID_B}\ncreated: 2026-01-01\n"),
+    );
+    fs::write(f.main.join(PLAN_PATH), &done).unwrap();
+    land_with_index(&f, &lead_paths(&[PLAN_PATH])).unwrap();
+    assert_eq!(
+        fs::read_to_string(f.main.join(ITEM_A)).unwrap(),
+        item_text(ID_A, "done")
+    );
+    assert_eq!(
+        fs::read_to_string(f.main.join(ITEM_B)).unwrap(),
+        item_text(ID_B, "proposed"),
+        "the row the plan keeps open is not rewritten"
+    );
+}
+
+fn blank_outcome() -> LandOutcome {
+    LandOutcome {
+        main_sha: String::new(),
+        landed_paths: vec![],
+        retries: 0,
+        gates_run: vec![],
+        worktrees_removed: vec![],
+        worktrees_kept: vec![],
+        worktree_list_error: None,
+        push_record_warning: None,
+        retained_note: None,
+        branch_deleted: None,
+        branch_kept: None,
+    }
+}
+
+#[test]
+fn a_branch_land_deletes_a_fully_merged_branch_and_reports_one_with_commits_not_on_the_target() {
+    let f = Fixture::new();
+    f.topic("merged", &[("a", "incoming\n")]);
+    let tip = git(&f.main, &["rev-parse", "merged"]);
+    let out = f
+        .land(&branch("merged"), &config(vec![gate("true")]))
+        .unwrap();
+    assert_eq!(
+        out.branch_deleted,
+        Some(format!("merged at {}", tip.trim()))
+    );
+    assert_eq!(out.branch_kept, None);
+    assert!(!git_ok(
+        &f.main,
+        &["rev-parse", "--verify", "-q", "refs/heads/merged"]
+    ));
+
+    // A branch holding a commit the target lacks is reported and stays.
+    f.topic("extra", &[("b", "later\n")]);
+    let tip = git(&f.main, &["rev-parse", "extra"]);
+    let next = || format!("id-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let with_ports = ports(&f.env, &next, 30_000);
+    let mut outcome = blank_outcome();
+    fgos_supervision::land::delete_merged_branch(
+        &with_ports,
+        &config(vec![gate("true")]),
+        "extra",
+        "trunk",
+        &mut outcome,
+    );
+    let kept = outcome.branch_kept.expect("an unmerged branch is reported");
+    assert!(kept.starts_with("extra kept:"), "{kept}");
+    assert_eq!(outcome.branch_deleted, None);
+    assert_eq!(git(&f.main, &["rev-parse", "extra"]), tip);
 }
