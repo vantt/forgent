@@ -6,6 +6,7 @@
 ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste: unmaintained proc macro under tokenizers, reached only through pkm" },
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml: unmaintained, reached only through pkm-vault" },
+    { id = "RUSTSEC-2026-0249", reason = "smartstring: unmaintained, not vulnerable, reached only through rhai in the gateway's execute surface; drop when rhai no longer carries it" },
 ]
 
 [bans]
