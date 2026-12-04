@@ -92,7 +92,23 @@ export function useDistinctFamilies(tmp, names) {
   }
   // Role and persona taste has pools of their own that win over a capability's; they must name these executors, not the setup's `test-node`, which is gone.
   Object.assign(cfg.runner, tasteServedBy(names));
+  assertPreferNamesRegisteredExecutors(cfg.runner);
   writeProjectConfig(tmp, cfg);
+}
+
+/**
+ * Throws, naming the entry, when a `prefer` pool in the runner section (a capability's, a role's or a persona's)
+ * names an executor that `runner.executors` does not register: such a pool would bind a seat to nothing.
+ */
+export function assertPreferNamesRegisteredExecutors(runner) {
+  const registered = new Set(Object.keys(runner.executors ?? {}));
+  for (const table of ['capabilities', 'roles', 'personas']) {
+    for (const [key, entry] of Object.entries(runner[table] ?? {})) {
+      for (const pick of entry?.prefer ?? []) {
+        assert.ok(registered.has(pick.executor), `runner.${table}.${key}.prefer names executor "${pick.executor}", which no runner.executors entry registers`);
+      }
+    }
+  }
 }
 
 /**

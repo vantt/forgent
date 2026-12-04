@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const HOLDER_LOCK_MOD = fileURLToPath(new URL('../../src/holder-lock/index.mjs', import.meta.url));
 
 /**
- * Starts a child that acquires `name` with `params` and keeps it until killed.
+ * Starts a child that acquires `name` with `params` and keeps it until killed or until its parent dies (the parent holds the child's stdin; closing it ends the child).
  * Resolves once the lock is held: `{ child, exited }`, where `exited` resolves
  * when the child is gone.
  */
@@ -23,8 +23,12 @@ export async function holdLockInChild(name, params, { readyTimeoutMs = 10000 } =
     const res = acquireSync(createLockScope('holder'), ${JSON.stringify(name)}, ${JSON.stringify(params)});
     if (res.result !== 'acquired') process.exit(3);
     fs.writeFileSync(${JSON.stringify(readyPath)}, 'held');
-    setInterval(() => {}, 1000);
-  `], { stdio: 'ignore' });
+    // The parent keeps the write end of stdin; when the parent dies the pipe closes and the holder goes with it.
+    process.stdin.on('end', () => process.exit(0));
+    process.stdin.on('error', () => process.exit(0));
+    process.stdin.resume();
+  `], { stdio: ['pipe', 'ignore', 'ignore'] });
+  child.stdin.on('error', () => {});
   const exited = new Promise((resolve) => child.once('exit', resolve));
   const deadline = Date.now() + readyTimeoutMs;
   try {
