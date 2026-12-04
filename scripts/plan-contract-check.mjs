@@ -270,11 +270,18 @@ export function questionRowsOf(doc) {
   return list;
 }
 
+const ANSWERED_STATES = new Set(['answered', 'acked']);
+
+/** `Map<id, state>` of the answered and acked rows of the host's raw listing; every other state is left out. */
+export function answeredStatesOf(doc) {
+  return new Map(questionRowsOf(doc).filter((q) => ANSWERED_STATES.has(q.state)).map((q) => [q.id, q.state]));
+}
+
 /**
- * Where the check reads whether an owner question is answered: the host's answered listing (`fgos questions list
- * --answered --json`; the full listing is over the host reply limit), plus the acked listing read on its own in case
- * the answered one leaves it out. One read per process, a failed one included, as `Map<id, state>`; a question the
- * map lacks counts as unanswered. A test replaces `read`.
+ * Where the check reads whether an owner question is answered: one host read of the full listing (`fgos questions
+ * list --all --json`; the host has no acked-only flag), kept to answered and acked rows. One read per process, a
+ * failed one included, as `Map<id, state>`; a question the map lacks counts as unanswered. A failed read throws and
+ * is reported, never read as an empty set. A test replaces `read`.
  */
 export const QUESTIONS = {
   cache: undefined,
@@ -282,20 +289,14 @@ export const QUESTIONS = {
     if (this.cache === undefined) {
       // The host answers `questions ... --json` with a raw JSON document ({needsYou, questions: [...]}), not an fgos.v1
       // envelope, and the read takes seconds from a confined session: call the binary directly with a long timeout.
-      const rows = (flag, required) => {
-        try {
-          const hostBin = resolveHostBin();
-          if (!hostBin) throw new Error('Rust host binary unavailable');
-          const out = execFileSync(hostBin, ['questions', 'list', flag, '--json', '--dir', process.cwd()], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
-          return questionRowsOf(JSON.parse(out));
-        } catch (err) {
-          if (required) throw new Error(`cannot read the answered owner questions (fgos questions list ${flag} --json): ${err.message}`);
-          return [];
-        }
-      };
       try {
-        this.cache = { map: new Map([...rows('--acked', false), ...rows('--answered', true)].map((q) => [q.id, q.state])) };
-      } catch (err) { this.cache = { error: err }; }
+        const hostBin = resolveHostBin();
+        if (!hostBin) throw new Error('Rust host binary unavailable');
+        const out = execFileSync(hostBin, ['questions', 'list', '--all', '--json', '--dir', process.cwd()], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+        this.cache = { map: answeredStatesOf(JSON.parse(out)) };
+      } catch (err) {
+        this.cache = { error: new Error(`cannot read the answered owner questions (fgos questions list --all --json): ${err.message}`) };
+      }
     }
     if (this.cache.error) throw this.cache.error;
     return this.cache.map;
@@ -303,7 +304,6 @@ export const QUESTIONS = {
 };
 
 const NONE = /^none\.?$/i;
-const ANSWERED_STATES = new Set(['answered', 'acked']);
 const QUESTION_ID = /\bq-[a-z0-9]+\b/i;
 
 /** The table rows (header and separator dropped) of `lines`, plus the non-table prose lines that are not blank. */

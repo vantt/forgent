@@ -13,6 +13,7 @@ import {
   FOOTPRINT_REQUIRED_FROM,
   IDENTITY,
   QUESTIONS,
+  answeredStatesOf,
   questionRowsOf,
   STATUSES,
   UNATTENDED_RUN_REQUIRED_FROM,
@@ -547,6 +548,28 @@ test('a parked phase row needs the Parked line directly under its phase file H1,
   assert.ok(parkedPlan(parkedRow, { 'phase-01.md': '# Phase 1\n\nParked: no lifter named\n' }).some((e) => e.includes('parked phase')));
   assert.ok(parkedPlan(parkedRow, {}).some((e) => e.includes('parked phase')));
   assert.ok(errorsOf(planText({ fm: { status: 'parked' } })).some((e) => e.includes('status "parked" is not one of')));
+});
+
+test('an acked question counts as answered and an open one does not, from one full listing', () => {
+  const raw = { questions: [{ id: 'q-abc123', state: 'acked' }, { id: 'q-def456', state: 'answered' }, { id: 'q-ghi789', state: 'open' }] };
+  const states = answeredStatesOf(raw);
+  assert.deepEqual([...states], [['q-abc123', 'acked'], ['q-def456', 'answered']]);
+  const text = readyPlan({ section: unattended({ beyond: BEYOND_ROW }) });
+  assert.deepEqual(unattendedErrors(text, states), []);
+});
+
+test('a failed question store read is reported, not read as an empty set', () => {
+  const before = QUESTIONS.cache;
+  const hadBin = Object.hasOwn(process.env, 'FGOS_HOST_BIN');
+  const binBefore = process.env.FGOS_HOST_BIN;
+  QUESTIONS.cache = undefined;
+  process.env.FGOS_HOST_BIN = '/bin/false';
+  try {
+    assert.throws(() => QUESTIONS.read(), /cannot read the answered owner questions \(fgos questions list --all --json\)/);
+  } finally {
+    if (hadBin) process.env.FGOS_HOST_BIN = binBefore; else delete process.env.FGOS_HOST_BIN;
+    QUESTIONS.cache = before;
+  }
 });
 
 test('a ready plan whose source cites a done backlog row is flagged by the row id; an open row, a running plan and a plan without a backlog directory are not', () => {
