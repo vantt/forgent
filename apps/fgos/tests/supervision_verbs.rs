@@ -2354,7 +2354,9 @@ fn land_catch_up_fast_forwards_the_main_checkout_to_origin_and_commits_nothing()
 fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_neither_fails_on_a_ref_write(
 ) {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_land_catch_up_beside_a_paths_land_in_flight: running under the fgOS gate");
+        eprintln!(
+            "skip: a_land_catch_up_beside_a_paths_land_in_flight: running under the fgOS gate"
+        );
         return;
     }
     let scene = Scene::new("catch-up-race", WATCHER_CONFIG);
@@ -2386,7 +2388,10 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
     // The gate runs while the land holds the merge slot: wait for its marker instead of a fixed sleep.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !started.exists() {
-        assert!(std::time::Instant::now() < deadline, "the gate never started");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the gate never started"
+        );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let catch_up_started = std::time::Instant::now();

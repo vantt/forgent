@@ -4343,11 +4343,7 @@ pub fn confined_request(
             message: None,
         });
     };
-    let id = format!(
-        "{id_prefix}-{}-{}",
-        std::process::id(),
-        now_ms()
-    );
+    let id = format!("{id_prefix}-{}-{}", std::process::id(), now_ms());
     retry_busy(BUSY_RETRIES, BUSY_PAUSE, || {
         request_head(&socket, verb, args, &id, REPLY_TIMEOUT)
     })
