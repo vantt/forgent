@@ -482,7 +482,6 @@ const MAX_PENDING_LINE: usize = 1024 * 1024;
 fn is_repeated_line(line: &[u8]) -> bool {
     const TYPE: &[u8] = b"{\"type\":\"";
     const UPDATE_KEY: &[u8] = b"\"assistantMessageEvent\":{\"type\":\"";
-    const TOOL_RESULT: &[u8] = b"\"role\":\"toolResult\"";
     let Some(rest) = line.strip_prefix(TYPE) else {
         return false;
     };
@@ -491,11 +490,8 @@ fn is_repeated_line(line: &[u8]) -> bool {
     };
     match &rest[..end] {
         b"message_start" | b"turn_end" | b"agent_end" | b"tool_execution_update" => true,
-        b"message_end" => {
-            // The role opens the message, so it is found near the head of the line.
-            let head = &line[..line.len().min(160)];
-            head.windows(TOOL_RESULT.len()).any(|w| w == TOOL_RESULT)
-        }
+        b"message_end" => serde_json::from_slice::<serde_json::Value>(line)
+            .is_ok_and(|v| v["message"]["role"] == "toolResult"),
         b"message_update" => {
             let Some(at) = line.windows(UPDATE_KEY.len()).position(|w| w == UPDATE_KEY) else {
                 return false;

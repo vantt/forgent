@@ -1084,6 +1084,115 @@ mod run_loop_vectors {
         }
     }
 
+    /// Rows the Node recorder never had: the answers added for a full machine lane pool and for a started seat
+    /// that ended without a report. Each row is one decision of `answer_provider_limit`.
+    #[test]
+    fn a_full_lane_pool_stops_and_a_seat_ended_without_report_walks_to_the_next_candidate() {
+        let bound =
+            json!({ "executor": "pi", "invocation": "cli", "transport": "stdio", "pool": "p1" });
+        let pinned = json!({
+            "executor": "pi", "invocation": "cli", "transport": "stdio", "pool": "p1",
+            "account": { "pool": "p1", "id": "a1" }
+        });
+        let rotation = Rotation {
+            pool: "p1".into(),
+            total: 2,
+            healthy: 2,
+        };
+        let result = json!({});
+        let changed_paths = json!({ "paths": ["a.txt"] });
+        // (name, bound, pool_full, ended_without_report, rotation, changed) -> the answer's top-level key and,
+        // for a stop or walk, what distinguishes it.
+        let rows: [(&str, &Value, bool, bool, Option<&Rotation>, Option<&Value>); 5] = [
+            (
+                "pool full stops with a lane-pool-full refusal",
+                &bound,
+                true,
+                false,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "pool full outranks an ended-without-report ending",
+                &bound,
+                true,
+                true,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "ended without report walks and skips account rotation",
+                &bound,
+                false,
+                true,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "ended without report on a pinned account stops as pinned",
+                &pinned,
+                false,
+                true,
+                Some(&rotation),
+                None,
+            ),
+            (
+                "ended without report after a worktree change is never re-run",
+                &bound,
+                false,
+                true,
+                Some(&rotation),
+                Some(&changed_paths),
+            ),
+        ];
+        let answers: Vec<Value> = rows
+            .iter()
+            .map(|(_, bound, pool_full, ended, rotation, changed)| {
+                answer_provider_limit(&LimitAsk {
+                    result: &result,
+                    bound,
+                    attempts: &[],
+                    attempt_no: 0,
+                    brief_not_delivered: false,
+                    not_started: false,
+                    ended_without_report: *ended,
+                    pool_full: *pool_full,
+                    rotation: *rotation,
+                    changed: *changed,
+                })
+            })
+            .collect();
+        for index in [0, 1] {
+            assert_eq!(
+                answers[index]["stop"]["fallbackExhausted"]["reason"], "lane-pool-full",
+                "{}",
+                rows[index].0
+            );
+        }
+        assert!(answers[2]["walk"]["step"].is_object(), "{}", rows[2].0);
+        assert!(
+            answers[2]["walk"].get("rotation").is_none(),
+            "{}",
+            rows[2].0
+        );
+        assert_eq!(
+            answers[3]["stop"]["fallbackExhausted"]["reason"], "account-pinned",
+            "{}",
+            rows[3].0
+        );
+        let partial = answers[4].to_string();
+        assert!(
+            partial.contains("partial-writes"),
+            "{}: {partial}",
+            rows[4].0
+        );
+        assert!(
+            partial.contains("it ended without a report"),
+            "{}: {partial}",
+            rows[4].0
+        );
+    }
+
     #[test]
     fn the_runner_config_snapshot_and_its_hash_match_what_node_made() {
         for case in v()["snapshot"].as_array().unwrap() {
