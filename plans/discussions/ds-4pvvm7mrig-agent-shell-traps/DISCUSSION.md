@@ -13,10 +13,11 @@ Source row: p-4pvvm7mrig (owner request 2026-12-04, opened by the secretary). Tr
 
 ## 1. Trạng thái hiện tại
 
-Round 1 (2026-12-04). The repo has been scouted and the traps reproduced (§3, §5). One direction question is open:
-**Q1 (q-l3o3liskl6)**: where does the root fix live? Three choices: run agent shell commands under one named shell
-(bash), or keep the user's shell and catch the traps in the existing PreToolUse shell door, or a written rule only.
-The research catalogue and the tracked-script lint do not depend on Q1 and can be shaped further. No D-ID has been minted yet.
+Round 2 (2026-12-04). The owner chose **A** (D1): agent shell tool calls run under one pinned shell, **bash**
+(D2), not the user's login shell, with a short always-loaded rule. q-l3o3liskl6 was answered in chat and then
+cancelled in the store; the answer lives in D1. Still open, and none of it needs the owner yet: P1 (how each CLI other
+than Claude Code pins its shell; the planner's facts phase can settle it), P5 (the lint tool for tracked scripts),
+P9 (bash 3.2 on macOS) and P7 (Windows non-bash CLIs, leaning named debt). Next round: settle P5 and P9, then fill §7.
 
 ## 2. Mục tiêu & đề bài
 
@@ -34,21 +35,22 @@ word-splitting case at minimum.
 
 | # | Point | State | Evidence / note |
 |---|-------|-------|-----------------|
-| P1 | Which shell runs an agent's shell tool call | clear for Claude Code; open for codex, omp, pi, agy | Claude Code uses the login shell; this session reports `Shell: zsh`. The Claude binary (2.1.336) reads `CLAUDE_CODE_SHELL` (also `CLAUDE_CODE_SHELL_PREFIX`), so the shell can be pinned per project through settings `env`. The equivalent for codex/omp/pi/agy is not verified yet. |
+| P1 | Which shell runs an agent's shell tool call, and how to pin it | clear for Claude Code; open for codex, omp, pi, agy | Partial scout, round 2: the codex 0.166 binary carries `allow_login_shell`, `shell_environment_policy` and `powershell_shell_version`, so codex picks its shell from the environment; the omp binary has `shellPath`/`getShellConfig` settings. The exact pin per CLI is a planner facts-phase item, not an owner question. Claude Code uses the login shell; this session reports `Shell: zsh`. The Claude binary (2.1.336) reads `CLAUDE_CODE_SHELL` (also `CLAUDE_CODE_SHELL_PREFIX`), so the shell can be pinned per project through settings `env`. The equivalent for codex/omp/pi/agy is not verified yet. |
 | P2 | The zsh traps are real on this machine | clear | Reproduced, §5 2026-12-04 entry: word-split (zsh 1 iteration vs bash 3), no-match glob abort, 1-based arrays. The `nomatch` trap also hit this session's own `grep --include=*.rs` (unquoted glob). |
 | P3 | An existing door already reads agent shell text | clear | `fgos hook main-checkout-delete-guard` is a PreToolUse hook on claude `Bash`, codex `^(Bash\|shell\|exec_command\|local_shell)$` and agy `run_command` (`packages/distribution/contracts/agent-hooks.v1.json`). It carries a 505-line shell tokenizer (`src/git/main-checkout-delete-guard.mjs`: and-lists, heredocs, `-c` operands, substitutions). A shell-trap check could reuse that tokenizer instead of adding a second parser. RUL104/L10: grow through this door, never beside it. |
 | P4 | Tracked shell scripts | clear | 47 tracked `.sh`/`.ps1` files. Live ones: `install.sh`, `scripts/*.sh` (with `#!/bin/sh` or `#!/usr/bin/env bash` shebangs), `packages/distribution/rust/src/launcher.sh`, `plugins/fgOS/skills/terminal*/*.sh`, test fixtures, `scripts/install.ps1`, `scripts/ci-external-consumer.ps1`. About 20 are historical proofs under `docs/` and `plans/`. `.githooks/pre-commit` is `node`, not shell. |
 | P5 | Lint tool for tracked scripts | open | `shellcheck` is not installed here and is not in `package.json` or CI. shellcheck covers sh/bash/dash/ksh but **not zsh or fish**; PowerShell needs PSScriptAnalyzer. Sub-question: does a scripts-only lint need a new dev dependency (decision question) or a narrow repo check in `npm test` (shebang present, named shell, no zsh-only file)? |
-| P6 | Where the root fix lives (rule + door) | **open: Q1 q-l3o3liskl6** | Options A/B/C in §5, Round 1. |
+| P6 | Where the root fix lives (rule + door) | **settled: D1** (owner, q-l3o3liskl6 answered A in chat) | Options A/B/C in §5, Round 1. |
 | P7 | Windows / PowerShell scope | open, low | p-ffz65fjo6u: the Windows runtime is not supported yet, and agent seats there have no confinement. Provisional: the research covers PowerShell; the door targets POSIX shells now and names the PowerShell row as named debt. Reversal trigger: Windows agent seats ship before this lands. Claude Code on Windows already runs its Bash tool in Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`), with a separate PowerShell tool; the other CLIs on Windows are unverified. Minimal Linux images without bash: the pin fails loudly through a doctor row, with no silent fallback. |
-| P9 | Pinned agent shell: `sh` or `bash`, and which bash | leaning bash, provisional | `/bin/sh -> dash` here; dash refuses arrays and `[[`; macOS `sh` is bash in POSIX mode. macOS ships bash 3.2: either the rule targets 3.2 or the pin prefers a newer bash on PATH. Reversal trigger: a supported CLI can pin only `sh`. |
+| P9 | Pinned agent shell: `sh` or `bash`, and which bash | bash settled (D2); bash version still open | `/bin/sh -> dash` here; dash refuses arrays and `[[`; macOS `sh` is bash in POSIX mode. macOS ships bash 3.2: either the rule targets 3.2 or the pin prefers a newer bash on PATH. Reversal trigger: a supported CLI can pin only `sh`. |
 | P8 | Snippets in skills and instructions | clear (none found) | `rg 'for x in $VAR'` over `core/`, `domains/`, `plugins/fgOS/skills`, `docs/how-to`: no hits. The trap comes from improvised agent commands, not from copied guidance. |
 
 ## 4. Quyết định đã chốt
 
 | D-ID | Decision | Rationale | Date |
 |------|----------|-----------|------|
-| _(none yet; nothing has held across two rounds)_ | | | |
+| D1 | The root fix runs agent shell tool calls under one pinned shell, set by fgOS for agent seats in the project's agent CLI settings, together with a short always-loaded rule. It does not detect the shell and adapt, and it does not catch the traps by rule. Catching traps in the existing PreToolUse shell door (option B) is allowed only as a fallback for a CLI that cannot pin its shell. | It removes the cause (two shells reading the same text) instead of policing symptoms; it does not grow the delete guard (RUL104). It held from round 1 through rounds 1b and 1c; the owner chose A. | 2026-12-04 |
+| D2 | The pinned shell is **bash**, not `sh`. Tracked scripts are a separate layer: each one names its shell by shebang, and `install.sh` and the CI scripts stay `#!/bin/sh`. | `sh` is not one shell (dash here, bash in POSIX mode on macOS); dash refuses arrays and `[[`, and an array is the fix for the word-split trap. bash exists on Linux, on macOS (3.2) and, for Claude Code on Windows, as Git Bash. It held across rounds 1b and 1c and the owner chose A after them. | 2026-12-04 |
 
 ## 5. Q&A log
 
@@ -94,13 +96,39 @@ word-splitting case at minimum.
   codex/omp/pi/agy run on Windows (likely PowerShell or cmd for some). Leaning: Windows bash = Git Bash where the CLI
   supports it; a CLI that runs only PowerShell on Windows gets its own small rule and is named debt under
   p-ffz65fjo6u.
+- **2026-12-04, owner (chat):** "A" (answers Q1, q-l3o3liskl6). Recorded as D1 and D2; q-l3o3liskl6 cancelled in the
+  store with that reason, since the shaper cannot answer it. Round 2 scout: the codex 0.166 binary carries
+  `allow_login_shell`, `shell_environment_policy` and `powershell_shell_version`; omp has `shellPath`/`getShellConfig`.
 
 ## 6. Thiết kế đã chốt {#design}
 
-_Not settled yet. Draft shape, pending Q1:_ (1) research report `trap catalogue` per shell with repo evidence;
-(2) root door: one named shell for agent tool calls (A) or the trap table in the shell door (B); (3) one
-always-loaded rule, a few lines; (4) a tracked-script check in `npm test`; (5) one proof on the zsh word-split case
-at the lowest layer that can see it.
+Two layers, one shell each, nothing guessed at run time.
+
+1. **Agent layer (D1, D2).** When fgOS writes an agent CLI's project settings (the agent-hooks table in
+   `packages/distribution`, which already writes the claude/codex/agy hook rows), it also pins that CLI's shell tool
+   to bash: `CLAUDE_CODE_SHELL` in Claude Code's settings `env`, and the matching setting for every other CLI that has
+   one (P1). A doctor row reports when the pin is missing or bash is not found, and never falls back silently (Alpine,
+   busybox). A CLI that cannot pin its shell falls back to a trap check in the existing PreToolUse shell door
+   (`main-checkout-delete-guard`'s tokenizer), scoped to that CLI only.
+2. **Rule (D1).** A few always-loaded lines: "your shell tool runs bash; pass lists as arrays or one per line; quote
+   every expansion; quote globs you do not mean to expand". It names bash 3.2 compatibility if P9 lands that way.
+3. **Script layer (D2).** Every tracked shell script names its shell by shebang; `install.sh` and the CI scripts stay
+   POSIX `sh`. A repo check in `npm test` (tool open, P5) enforces that the shebang is present and matches the
+   syntax the file uses.
+4. **Research report.** A trap catalogue for zsh, bash, sh/dash, fish and PowerShell (plus Git Bash on Windows), each
+   trap with repo evidence. It is the reference the rule is written from.
+5. **Proof.** At the lowest layer that can observe it: the pinned settings make the shell tool run
+   `IDS="a b c"; for i in $IDS` as three iterations even when `$SHELL` is zsh.
+
+```mermaid
+flowchart LR
+  A[agent writes bash] --> T{agent CLI shell tool}
+  T -->|pinned by fgOS settings| B[bash]
+  T -.->|CLI cannot pin| G[PreToolUse trap check<br/>shell-door tokenizer]
+  S[tracked script] -->|shebang| SH[sh / bash]
+  C[npm test script check] --> S
+  D[doctor row: pin present, bash found] --> T
+```
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
