@@ -1,6 +1,7 @@
 # Phase 9: The T8 model rows say what the code is
 
-Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-7 phase 3 (`261204-0552`, "The T7 model rows say what the code is") has landed; it shares `components.yaml`, `contracts.yaml` and `test/architecture.test.mjs`, and it settles whether `core/` paths count for ownership.
+
+Hold lifted 2026-12-04: tier-7 phase 3 has landed and plan `261204-0552` is done.
 
 Capability: `code:implement`. Wave 4, after phases 1-8. The lead lifts it, with a land that sets the row to `ready`,
 once tier-7 phase 3 has landed. Scan `scan-tier-8.md` model gaps G1-G5 and D4 as re-checked; work-state items D-T8-2,
