@@ -1,5 +1,7 @@
 # Phase 15: The plan contract check sees acked questions
 
+Parked: reviewed and ready on branch tier-9-surface/p15; its land is refused land-abandoned-writer-mismatch until the old Land chains of writer 711df800 are settled; lifts: q-darpvjfviw
+
 Capability: `code:implement`. Wave 1, no dependency. Row: `p-hzs2roh4y3` (criterion 17, owner-approved widening
 q-jtbidjexpx, answer A). Duplicate row `p-6haw7lnd3t` (filed by this plan's lead the same day) closes with it.
 
