@@ -1,5 +1,7 @@
 # Phase 11: Integrate, gate, close the rows
 
+Parked: the release check is red on model views tier 9 phase 12 changed without rendering (authority.rs); lifts: supervisor
+
 Capability: `code:test`. Wave 5, after phases 1-10.
 
 ## Inputs
