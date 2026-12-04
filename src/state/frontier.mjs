@@ -235,7 +235,7 @@ export function indexChildrenByParent(work) {
 // `done` only. Exported so every other consumer that needs "is this item
 // resolved enough to stop counting it as open" (deps-readiness in this
 // module's own `depsReady`/`isDepsAndLineageReady`, plus claim-port.mjs/
-// impact.mjs/graph-metrics.mjs/entropy.mjs/graph-harness.mjs/
+// impact.mjs/graph-metrics.mjs/graph-harness.mjs/
 // drift-status.mjs — see wontfix-terminal-status-filter-consistency D1/D2/D3
 // and 0027's own audit §2) shares this one function instead of separate
 // ad-hoc re-declarations.

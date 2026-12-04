@@ -14,7 +14,7 @@ Related:
 - docs/platform/work-state/history/multi-role-harness-distill-record.md
 - docs/platform/work-state/README.md
 - docs/platform/work-state/contracts/cli-io-contract.md
-Implementation: Carried source material; current implementation truth unverified
+Implementation: The Work item store this spec describes is frozen as history (D-ADR0082 §6, `docs/platform/runner/decisions/h-36d872fbb0e5.md`): backlog items, discussions and plans are files under `plans/`, and the Event Store keeps what happens. The text below is carried source material and describes the frozen store; read it for history, not as the current portfolio model
 Provenance: Retained work-state source text from `docs/specs/work-state.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; existing Related references retained
 Writer type: Original writer attribution not recorded; retained source provenance
 Canonical for: The stated document scope; source implementation limits remain explicit
