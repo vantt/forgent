@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tier 9 closes: agent hooks, timers, fetch, init, doctor and the shell integration point at the activated release; the host keeps one door for confined calls and for moving main; the decision-citation helpers leave the scripts directory; the T9 model rows and specs say what the code is"
 description: "Step 10, tier 9 (T9-surface), of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of packaging-distribution, host-surface, fgos-gateway and learning-docs-registry that no other plan owns and that tests can prove offline, re-checked on main 2026-12-04 at cacfe5778c by three read-only scouts. Phases 1-9 share no file with running tier 7 or ready tier 8; phase 10 holds on tier-8 phase 7, phase 12 on tier-7 phase 3 and tier-8 phase 9."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
-base: cacfe5778cf190e000cc71b490f1b8f98bbc4a9b
+base: 99d0e278e4d3ab0d234823f582cb7f394f3d2bfc
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-9.md
@@ -196,12 +196,14 @@ Left out on purpose, each with its reason:
     catch-up step (`fgos_supervision::land::catch_up`, under the merge slot), so a plain sync of the main checkout
     never races a land, and the supervisor skill names it in place of a raw `git merge --ff-only` (p-qyngb673pm).
 11. **The T9 specs say what the code is.** The packaging spec drops the retired `fgos setup` text, states the `$` rule
-    once and describes phases 1-6; `docs/platform/README.md` no longer lists retired areas as portals; `ui-spec` and
-    `herdr-web-dashboard` headers say they are folded into the gateway; the supervision spec names `land --catch-up`.
+    once and describes phases 1-6; `ui-spec` and
+    `herdr-web-dashboard` headers say they are folded into the gateway. The supervision spec names `land --catch-up` and
+    the one confined arm (written by phase 10).
 12. **The T9 model rows say what the code is.** `packaging-distribution` owns `install.sh`, `scripts/install.ps1`,
     `scripts/fgos-shell-integration.sh` and `docs/platform/packaging-distribution/`; `fgos-gateway` points at a spec
     that describes it; the stale "path prefix did not cover" notes for those paths in `contracts.yaml` go;
-    `scripts/check-decision-citation-drift.mjs` has an owner; the `knowledge-resolver.mjs` exception carries its
+    `scripts/check-decision-citation-drift.mjs` has an owner; `docs/platform/README.md` no longer lists retired areas
+    as portals; the `knowledge-resolver.mjs` exception carries its
     settled reason.
 
 ## Acceptance criteria
@@ -287,9 +289,9 @@ is in the model.
 | 7 | [The host's text and probe tell the truth](phase-07-host-text-and-probe.md) | - | src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/dispatch_subs/probes.rs, apps/fgos/src/wiring/dispatch_subs/tests.rs | 1 | ready |
 | 8 | [CI audits the gateway's dependencies](phase-08-gateway-deny.md) | - | .github/workflows/ci.yml, .github/cargo-deny.toml, apps/fgos-gateway/Cargo.toml, apps/fgos-gateway/Cargo.lock | 1 | ready |
 | 9 | [The decision-citation helpers leave the scripts directory](phase-09-citation-helpers.md) | - | scripts/check-decision-citation-drift.mjs, src/state/retrospective-doors.mjs, bin/fgos.mjs, scripts/lib/git-addon-stage.mjs, test/scripts/check-decision-citation-drift.test.mjs, test/state/decision-relation.test.mjs, test/distribution/native-addon.test.mjs | 1 | ready |
-| 10 | [The host keeps one door for confined calls and for moving main](phase-10-host-one-doors.md) | 7 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/main.rs, apps/fgos/tests/questions_head.rs, apps/fgos/tests/supervision_verbs.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, core/skills/fgos-supervisor/SKILL.md | 2 | draft |
-| 11 | [The T9 specs say what the code is](phase-11-specs.md) | 1, 2, 3, 4, 5, 6, 10 | docs/platform/packaging-distribution/spec.md, docs/platform/README.md, docs/platform/ui-spec/spec.md, docs/platform/herdr-web-dashboard/spec.md, docs/platform/supervision/spec.md | 3 | ready |
-| 12 | [The T9 model rows say what the code is](phase-12-model-rows.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs | 3 | draft |
+| 10 | [The host keeps one door for confined calls and for moving main](phase-10-host-one-doors.md) | 7 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/main.rs, apps/fgos/tests/questions_head.rs, apps/fgos/tests/supervision_verbs.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, core/skills/fgos-supervisor/SKILL.md, docs/platform/supervision/spec.md | 2 | draft |
+| 11 | [The T9 specs say what the code is](phase-11-specs.md) | 1, 2, 3, 4, 5, 6, 10 | docs/platform/packaging-distribution/spec.md, docs/platform/ui-spec/spec.md, docs/platform/herdr-web-dashboard/spec.md | 3 | ready |
+| 12 | [The T9 model rows say what the code is](phase-12-model-rows.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs, docs/platform/README.md | 3 | draft |
 | 13 | [Integrate, gate, close the rows](phase-13-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 | plans/261204-0915-tier-9-surface/reports/**, changelog.d/**, plans/backlog/p-ato5756utm-*.md, plans/backlog/p-c7e90b52-*.md, plans/backlog/p-qqcf5lqqtn-*.md, plans/backlog/p-eya6aj5vkk-*.md, plans/backlog/p-g3erqtmmib-*.md, plans/backlog/p-i3ljk3empb-*.md, plans/backlog/p-riuh7xxdga-*.md, plans/backlog/p-ls4tuvflrd-*.md, plans/backlog/p-hrvbtwxhpi-*.md, plans/backlog/p-abazvjazgt-*.md, plans/backlog/p-33ldeduuhm-*.md, plans/backlog/p-l23sjiury4-*.md, plans/backlog/p-d3vxsgz6to-*.md, plans/backlog/p-7e41b0d3-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-fllz2aajji-*.md, plans/backlog/p-qyngb673pm-*.md, plans/backlog/p-eyzxyvsbhx-*.md, plans/backlog/p-x2ta6ba5aj-*.md, plans/backlog/p-cgf7ssy6ua-*.md, plans/backlog/p-5d2e1c9a-*.md | 4 | draft |
 
 Phases 1-9 share no file and may run at once; each owns its own door row file under `model/doors/`, which no other
@@ -305,10 +307,11 @@ phases at once than the machine's capacity allows (one release gate per machine)
 7 (parked) and 8 (integration) write none of this plan's files. So the supervisor may admit this plan once a slot is
 free. Two phases hold, written as `draft` with a Hold line (not parked, p-qo6dsjzbfu):
 
-- Phase 10 writes `apps/fgos/src/wiring/supervision.rs` and `apps/fgos/tests/supervision_verbs.rs`, which tier-8
-  phases 1 and 7 write; it lifts once tier-8 phase 7 has landed.
-- Phase 12 writes `components.yaml`, `contracts.yaml` and `test/architecture.test.mjs`, which tier-7 phase 3 and
-  tier-8 phase 9 write; it lifts once both have landed.
+- Phase 10 writes `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/supervision_verbs.rs`,
+  `core/skills/fgos-supervisor/SKILL.md` and `docs/platform/supervision/spec.md`, which tier-8 phases 1, 6, 7 and 10
+  write; it lifts once tier-8 phases 6, 7 and 10 have landed.
+- Phase 12 writes `components.yaml`, `contracts.yaml`, `test/architecture.test.mjs` and `docs/platform/README.md`,
+  which tier-7 phase 3 (widened 2026-12-04 by the README) and tier-8 phase 9 write; it lifts once both have landed.
 
 Phase 13 closes the tier only after them, so tier 9 is checked after tiers 7 and 8 land (D4).
 
