@@ -6,7 +6,7 @@ status: draft
 priority: P1
 blockedBy:
   - 261204-2320-stabilize-land-heads-units
-base: f61795e1b44d28433a9c954455185507850fdf50
+base: f6abe6966c28502068b34955a810e85ae0e8567a
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -14,6 +14,7 @@ source:
   - p-ynyv25kr3d
   - p-ah335xpqcj
   - p-q5zrq4pisc
+  - p-gujymqbnry
 created: 2026-12-05
 footprint:
   - plans/261205-0611-stabilize-land-door-gate-and-reads/**
@@ -30,12 +31,21 @@ footprint:
   - packages/distribution/rust/src/timer.rs
   - src/runner/operation-choice.mjs
   - test/runner/operation-choice.test.mjs
+  - packages/mailbox/rust/**
+  - packages/session-host/contracts/head-permissions.v1.json
+  - packages/session-host/rust/tests/permissions.rs
+  - apps/fgos/src/routing.rs
+  - apps/fgos/src/wiring/git_incidents.rs
+  - .fgos/config.yaml
   - changelog.d/**
   - plans/backlog/p-v5ee3ud76g-*.md
   - plans/backlog/p-q3vwjxfg6o-*.md
   - plans/backlog/p-ynyv25kr3d-*.md
   - plans/backlog/p-ah335xpqcj-*.md
   - plans/backlog/p-q5zrq4pisc-*.md
+  - plans/backlog/p-gujymqbnry-*.md
+  - plans/backlog/p-ytkdj7qfho-*.md
+  - plans/backlog/p-5bqyx2ukp7-*.md
 ---
 
 # Stabilize the land door, the release gate and two reads
@@ -48,6 +58,14 @@ p-ynyv25kr3d (the release gate's fgctl download test does a real network downloa
 cap). Not p-ldv3buicjb (work-item restructuring, waits for the next-plans discussion) and not p-ym7iigm6yp (the owner's A
 or B is pending). p-fkx5mdmt42 is a duplicate of p-vnqtytfaes (plan `261204-2320` phase 6) and is dropped as such on
 its own, not by this plan. After this plan the work stops for the owner's next-plans discussion.
+
+**Amended 2026-12-05 06:2x** with the owner's second order (06:1x, "đồng ý, mở 3 dòng và đưa vào plan nhỏ"): Miu's three
+new P1 rows. p-gujymqbnry (a reply to a supervisor wake bounces `unknown-name` because the wake session ended): phase 7.
+p-ytkdj7qfho (a confined head cannot read why a land, release or gate is stuck): phase 8. p-5bqyx2ukp7 (stale component
+views block release checks until lead:SUPERVISOR renders by hand): phase 9. Phases 8 and 9 each change something
+protected (a new read row in the head permission table; `land.regenerate` or a supervisor grant), so each waits on one
+owner question, q-4u4ew5k73z and q-vzneisaq66, and the plan stays `draft` until both are answered; every other phase is
+`ready`. p-ytkdj7qfho and p-5bqyx2ukp7 stay out of `source` because an answer may drop their phase.
 
 **Order.** `blockedBy: 261204-2320`: the owner ordered this plan after it, and its phases 1-2 write the land door and
 the release check that `2320` phases 1, 5 and 7 change. Once `2320` is done, every running-plan phase that writes these
@@ -65,6 +83,10 @@ key), in which case phase 2 stops and asks, and the row stays open.
 3. **The fgctl download-sources test never waits on a remote download** and leaves nothing behind (p-ynyv25kr3d).
 4. **The timer and plain `fgos` resolve the same release,** by the launcher's digest rule (p-ah335xpqcj).
 5. **Operation choice reads stored results through a byte cap** and skips an over-cap one (p-q5zrq4pisc).
+6. **A reply to a supervisor wake reaches the supervisor role's mailbox** and the next live supervisor reads it
+   (p-gujymqbnry).
+7. **A confined head can read why a land, release or gate is stuck,** read-only (p-ytkdj7qfho, as q-4u4ew5k73z allows).
+8. **Stale component views no longer block a release check** (p-5bqyx2ukp7, in the shape q-vzneisaq66 picks).
 
 ## Acceptance criteria
 
@@ -82,13 +104,22 @@ key), in which case phase 2 stops and asks, and the row stays open.
    fgos-distribution` pass.
 5. [core] `test/runner/operation-choice.test.mjs` shows an over-cap `result.json` skipped while the other runs are
    chosen from; it passes.
-6. [core] Each `source` row is set `done` with its commit; `npm test` and `cargo test --workspace` are green on the
+6. [core] A mailbox test shows a reply sent after the asking supervisor session ended delivered to the role's mailbox
+   and read by a later session, and a never-known name still refused `unknown-name`; the mailbox crates' tests pass.
+7. [core] Per q-4u4ew5k73z's answer: a test shows the read through the socket returning the ticket record, journal entry,
+   log tail and live PIDs and changing nothing, and a persona without the row refused `read-not-granted`; or, on C, the
+   phase is dropped and the row stays open.
+8. [core] Per q-vzneisaq66's answer: A, `packages/supervision/rust/tests/land.rs` shows a model change landing with its
+   rendered views; B, a supervisor `authority render` through the socket allowed and a lead's refused. [debt-ok] part:
+   `fgos authority render --check` clean after the next model land, in the closing report.
+9. [core] Each `source` row is set `done` with its commit; `npm test` and `cargo test --workspace` are green on the
    merged tree (`fgos release check --worktree <integration worktree>`).
 
 ## Non-goals
 
 - p-ldv3buicjb and p-ym7iigm6yp.
-- Any change to a `protectedConfigPaths` key (`release`, `land`, `runner.executors`, confinement) or a grant.
+- Any change to a `protectedConfigPaths` key (`release`, `land`, `runner.executors`, confinement) or a grant, beyond the
+  two the owner answers (q-4u4ew5k73z, q-vzneisaq66).
 - A fresh build directory per check, or skipping doc-tests (phase 2 fixes the cause).
 - Changing the launcher script (`launcher.sh`).
 - New Node files (`test/node-files-baseline.txt` only shrinks).
@@ -103,6 +134,9 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 | Gate build directory free of the E0463 state | run-supervisor | survivor: the release check's own build step; nothing new |
 | Activated binary by the launcher's rule | host-runtime | survivor: `activated_host_bin`; retired: following `releasePath` alone |
 | Capped read of stored results | runner | survivor: `readAgentFileSync`; retired: the two whole-file reads |
+| Reply to an ended head session reaches its role | agent-mailbox | survivor: the mailbox's name rules; nothing new |
+| Stuck-ticket read for heads | git, session-host | survivor: an existing read door (tickets or `git status`) and the permission table; added: one read row |
+| Model views rendered with their land (or by the supervisor) | component-authority, supervision | survivor: `land.regenerate` (A) or the permission table (B); added: one entry |
 
 ## Phases
 
@@ -113,10 +147,15 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 | 3 | [The fgctl download-sources test never waits on a remote download](phase-03-download-test-offline.md) | - | test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-init-download-sources.test.mjs | 1 | ready |
 | 4 | [The activated host binary is resolved by the launcher's rule](phase-04-activated-host-bin-launcher-rule.md) | - | packages/host-runtime/rust/src/activation.rs, packages/host-runtime/rust/tests/activation.rs, packages/distribution/rust/src/timer.rs | 1 | ready |
 | 5 | [Operation choice reads stored run results through a byte cap](phase-05-operation-choice-bounded-reads.md) | - | src/runner/operation-choice.mjs, test/runner/operation-choice.test.mjs | 1 | ready |
-| 6 | [Integrate, gate, close the rows](phase-06-integrate-and-gate.md) | 1, 2, 3, 4, 5 | plans/261205-0611-stabilize-land-door-gate-and-reads/reports/**, changelog.d/**, plans/backlog/p-v5ee3ud76g-*.md, plans/backlog/p-q3vwjxfg6o-*.md, plans/backlog/p-ynyv25kr3d-*.md, plans/backlog/p-ah335xpqcj-*.md, plans/backlog/p-q5zrq4pisc-*.md | 3 | draft |
+| 6 | [Integrate, gate, close the rows](phase-06-integrate-and-gate.md) | 1, 2, 3, 4, 5, 7, 8, 9 | plans/261205-0611-stabilize-land-door-gate-and-reads/reports/**, changelog.d/**, plans/backlog/p-v5ee3ud76g-*.md, plans/backlog/p-q3vwjxfg6o-*.md, plans/backlog/p-ynyv25kr3d-*.md, plans/backlog/p-ah335xpqcj-*.md, plans/backlog/p-q5zrq4pisc-*.md, plans/backlog/p-gujymqbnry-*.md, plans/backlog/p-ytkdj7qfho-*.md, plans/backlog/p-5bqyx2ukp7-*.md | 5 | draft |
+| 7 | [A reply to a supervisor wake reaches the supervisor role](phase-07-wake-replies-reach-the-role.md) | - | packages/mailbox/rust/** | 1 | ready |
+| 8 | [A confined head can read why a land, release or gate is stuck](phase-08-heads-read-a-stuck-land.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/git_incidents.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 3 | draft |
+| 9 | [Stale component views no longer block a release check](phase-09-model-views-never-stale-at-release.md) | 1, 8 | .fgos/config.yaml, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/supervision/rust/tests/land.rs | 4 | draft |
 
-Phases 1, 3, 4 and 5 share no file and may run at once; phase 2 follows phase 1 (both may write the land door).
-Capabilities: phases 1-5 `code:implement`, phase 6 `code:test`.
+Phases 1, 3, 4, 5 and 7 share no file and may run at once; phase 2 follows phase 1 (both may write the land door);
+phase 8 follows phase 2 (`head_request.rs`); phase 9 follows phase 1 (its `.fgos/config.yaml` edit lands only once
+the footprint check sees listed `.fgos/` files) and phase 8 (the permission table). Phases 8 and 9 are `draft` until
+their questions are answered. Capabilities: phases 1-5 and 7-9 `code:implement`, phase 6 `code:test`.
 
 Prior art reused: `matches_including_store` (the land door's regeneration check); the release check's build step;
 `seedModels` (`055a4e04ae`) and `docLocate.modelSource`'s local folder; the launcher's digest rule; `readAgentFileSync`.
@@ -137,8 +176,12 @@ reports; the live shared build directory is never edited by hand.
 
 ### Beyond the rule
 
-None. Phase 2 stops and asks at run time if its fix needs the `release` recipe; no other phase touches a protected key,
-a grant or a locked law.
+| item | question |
+|---|---|
+| A new read row in the head permission table for the stuck-ticket read (phase 8) | q-4u4ew5k73z |
+| One `land.regenerate` entry running `fgos authority render` (A) or a supervisor `authority render` grant (B) (phase 9) | q-vzneisaq66 |
+
+Phase 2 still stops and asks at run time if its fix needs the `release` recipe.
 
 ### Split
 
@@ -147,7 +190,8 @@ door and reverts with one revert of its landed commit.
 
 ## Owner questions
 
-None now. Phase 2 may produce one at run time (the `release` recipe).
+q-4u4ew5k73z (phase 8) and q-vzneisaq66 (phase 9), filed 2026-12-05; the plan is `draft` until both are answered.
+Phase 2 may produce one at run time (the `release` recipe).
 
 ## Risks and rollback
 
