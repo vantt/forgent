@@ -65,36 +65,30 @@ fn is_space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
 }
 
-/// The text after a leading `---` fenced block (either line ending), or all of it when there is none.
-fn cut_frontmatter_body(text: &str) -> &str {
-    let content = match text
+/// The one frontmatter reader for skill files: the text between the fences of a leading `---` block (either
+/// line ending) and the text after it, or `None` when there is no closed block. The closing fence is a `---`
+/// line that follows a line break, so an empty block (`---` twice in a row) is no block.
+pub fn cut_frontmatter(text: &str) -> Option<(&str, &str)> {
+    let content = text
         .strip_prefix("---\r\n")
-        .or_else(|| text.strip_prefix("---\n"))
-    {
-        Some(content) => content,
-        None => return text,
-    };
-    for (at, _) in content.char_indices() {
+        .or_else(|| text.strip_prefix("---\n"))?;
+    content.char_indices().find_map(|(at, _)| {
         let rest = &content[at..];
         let rest = rest.strip_prefix('\r').unwrap_or(rest);
-        let Some(rest) = rest.strip_prefix('\n') else {
-            continue;
-        };
-        let Some(rest) = rest.strip_prefix("---") else {
-            continue;
-        };
+        let rest = rest.strip_prefix('\n')?;
+        let rest = rest.strip_prefix("---")?;
         let rest = rest.strip_prefix('\r').unwrap_or(rest);
-        if let Some(body) = rest.strip_prefix('\n') {
-            return body;
-        }
-    }
-    text
+        let body = rest.strip_prefix('\n')?;
+        Some((&content[..at], body))
+    })
 }
 
 /// The one stamp test: `is_stamp` judges the first line after the frontmatter, so a foreign file that merely
 /// quotes a stamp lower down is not ours.
 fn carries_stamp(content: &str, is_stamp: impl Fn(&str) -> bool) -> bool {
-    let body = cut_frontmatter_body(content).trim_start_matches(is_space);
+    let body = cut_frontmatter(content)
+        .map_or(content, |(_, body)| body)
+        .trim_start_matches(is_space);
     let first = body.split('\n').next().unwrap_or("");
     is_stamp(first.strip_suffix('\r').unwrap_or(first))
 }
@@ -424,11 +418,17 @@ mod tests {
 
     #[test]
     fn the_frontmatter_cut_needs_a_closing_fence_line_and_leaves_other_text_whole() {
-        assert_eq!(cut_frontmatter_body("---\na: 1\n---\nbody"), "body");
-        assert_eq!(cut_frontmatter_body("---\r\na: 1\r\n---\r\nbody"), "body");
-        assert_eq!(cut_frontmatter_body("---\na: 1\n---"), "---\na: 1\n---");
-        assert_eq!(cut_frontmatter_body("no fence\n---\n"), "no fence\n---\n");
-        assert_eq!(cut_frontmatter_body("---\n---\nx"), "---\n---\nx");
+        assert_eq!(
+            cut_frontmatter("---\na: 1\n---\nbody"),
+            Some(("a: 1", "body"))
+        );
+        assert_eq!(
+            cut_frontmatter("---\r\na: 1\r\n---\r\nbody"),
+            Some(("a: 1", "body"))
+        );
+        assert_eq!(cut_frontmatter("---\na: 1\n---"), None);
+        assert_eq!(cut_frontmatter("no fence\n---\n"), None);
+        assert_eq!(cut_frontmatter("---\n---\nx"), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@ patterns:
   - \bFRONTMATTER_PATTERN\b
   - report/frontmatter\.mjs
   - \^---(?:\\r\?)?(?:\\n|\\s|\$)
+  - \b(?:cut_frontmatter|cut_frontmatter_body|frontmatter_source)\b
 allowed:
   - path: src/util/yaml.mjs
     count: 1
@@ -15,5 +16,14 @@ allowed:
   - path: core/skills/instruction-audit/scripts/instruction-audit.mjs
     count: 1
     reason: standalone shipped skill script; runs in user projects without the fgOS addon
+  - path: packages/distribution/rust/src/skill_stamp.rs
+    count: 7
+    reason: Rust skill-file reader (`cut_frontmatter`), the one cut the stamp test and the version rule share
+  - path: apps/fgos/src/wiring/uninstall.rs
+    count: 4
+    reason: caller of `skill_stamp::cut_frontmatter` for a skill file's declared version; holds no cut of its own
+  - path: packages/agent-context-engine/rust/src/store.rs
+    count: 2
+    reason: rule-unit reader of the context engine, a separate file format with its own CRLF and trailing-space rules
 debt: []
-reason: "only src/util/yaml.mjs readFrontmatter cuts and parses a frontmatter block; a second cutter or parser names one of the retired helpers or carries a fence regex (`^---` followed by an optional CR and a newline, whitespace or end of line). Per-line match on code and string text: a cut written another way (split on a fence) is not seen"
+reason: "only src/util/yaml.mjs readFrontmatter cuts and parses a frontmatter block in Node, and `skill_stamp::cut_frontmatter` cuts a skill file's block in Rust (its callers are the stamp test and uninstall's version rule); a second cutter or parser names one of the retired helpers or carries a fence regex (`^---` followed by an optional CR and a newline, whitespace or end of line). Per-line match on code and string text: a cut written another way (split on a fence) is not seen"

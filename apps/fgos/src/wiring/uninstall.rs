@@ -20,7 +20,7 @@ use fgos_distribution::agent_config::{
 use fgos_distribution::agent_hooks::{uninstall_agent_hooks, UninstallResult, UninstallState};
 use fgos_distribution::rc_lines::{checkout_integration_script, rc_files_sourcing};
 use fgos_distribution::skill_stamp::{
-    first_symlink_under, generated_skill_dirs, owned_skill_names, Foreign,
+    cut_frontmatter, first_symlink_under, generated_skill_dirs, owned_skill_names, Foreign,
 };
 use fgos_distribution::timer::{remove_managed_timer, Schedule, TimerEnv};
 use fgos_distribution::uninstall::broad_root;
@@ -216,23 +216,6 @@ fn js_trim(text: &str) -> &str {
     text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
-/// The text between the fences of a leading `---` block, or `None` when there is no closed block.
-fn frontmatter_source(text: &str) -> Option<&str> {
-    let content = text
-        .strip_prefix("---\r\n")
-        .or_else(|| text.strip_prefix("---\n"))?;
-    (0..content.len())
-        .filter(|at| content.is_char_boundary(*at))
-        .find_map(|at| {
-            let rest = &content[at..];
-            let rest = rest
-                .strip_prefix("\r\n")
-                .or_else(|| rest.strip_prefix('\n'))?;
-            let rest = rest.strip_prefix("---")?;
-            (rest.starts_with("\r\n") || rest.starts_with('\n')).then(|| &content[..at])
-        })
-}
-
 fn lookup<'a>(map: &'a fgos_yaml_doc::Value, key: &str) -> Option<&'a fgos_yaml_doc::Value> {
     match map {
         fgos_yaml_doc::Value::Map(entries) => {
@@ -245,7 +228,7 @@ fn lookup<'a>(map: &'a fgos_yaml_doc::Value, key: &str) -> Option<&'a fgos_yaml_
 /// A skill file's declared version as dotted numbers, or `None` when it declares none the rule can read. A
 /// version that is not a quoted dotted string, or a block the YAML door refuses, is ignored with a note.
 fn skill_version(content: &str, file: &Path, notes: &mut Vec<String>) -> Option<Vec<f64>> {
-    let source = frontmatter_source(content)?;
+    let (source, _) = cut_frontmatter(content)?;
     let document = match fgos_yaml_doc::parse(
         source.as_bytes(),
         fgos_yaml_doc::Profile::Tool,
@@ -1759,8 +1742,11 @@ mod tests {
             notes[0].starts_with("f.md: ") && notes[0].ends_with("; its version is ignored\n"),
             "{notes:?}"
         );
-        assert_eq!(frontmatter_source("---\na: 1\n---\nrest"), Some("a: 1"));
-        assert_eq!(frontmatter_source("a: 1\n---\n"), None);
+        assert_eq!(
+            cut_frontmatter("---\na: 1\n---\nrest"),
+            Some(("a: 1", "rest"))
+        );
+        assert_eq!(cut_frontmatter("a: 1\n---\n"), None);
     }
 
     #[cfg(unix)]
