@@ -246,7 +246,14 @@ test('chosen test files run alone in the staged environment, and a path that is 
 test('a chosen run builds the release artifacts only when it names a release-tree test', () => {
   const root = tmpFixtureRoot();
   write(root, 'plain.test.mjs');
-  fs.writeFileSync(path.join(root, 'tree.test.mjs'), "import { test } from 'node:test';\ntest('t', () => { const releaseOutputDir = 1; });\n");
+  const owner = "import { releaseOutputDir } from './scripts/build-rust-distribution.mjs';\n";
+  fs.writeFileSync(path.join(root, 'tree.test.mjs'), `import { test } from 'node:test';\n${owner}test('t', () => { releaseOutputDir(); });\n`);
+  fs.writeFileSync(path.join(root, 'helper.mjs'), "export { dir } from './helper-inner.mjs';\n");
+  fs.writeFileSync(path.join(root, 'helper-inner.mjs'), `${owner}export const dir = releaseOutputDir();\n`);
+  fs.writeFileSync(path.join(root, 'via-helper.test.mjs'), "import { dir } from './helper.mjs';\n");
+  fs.writeFileSync(path.join(root, 'cycle.mjs'), "import './cycle.test.mjs';\n");
+  fs.writeFileSync(path.join(root, 'cycle.test.mjs'), "import './cycle.mjs';\n");
+  fs.writeFileSync(path.join(root, 'string-only.test.mjs'), "// releaseOutputDir in a comment\nconst body = 'releaseOutputDir()';\n");
   const run = (files) => {
     let built = 0;
     runChosenTests(files, { cwd: root, artifacts: () => { built += 1; }, spawn: () => ({ status: 0 }) });
@@ -254,6 +261,9 @@ test('a chosen run builds the release artifacts only when it names a release-tre
   };
   assert.equal(run(['plain.test.mjs']), 0, 'no release-tree test, no build');
   assert.equal(run(['plain.test.mjs', 'tree.test.mjs']), 1, 'a release-tree test builds once, before the run');
+  assert.equal(run(['via-helper.test.mjs']), 1, 'a test reaching it through helper modules is release-tree');
+  assert.equal(run(['string-only.test.mjs']), 0, 'the word in a string or comment is not a read');
+  assert.equal(run(['cycle.test.mjs']), 0, 'an import cycle terminates and reads nothing');
 });
 
 test('runTests forwards extra runner args without letting them replace the full file list (R5)', () => {
