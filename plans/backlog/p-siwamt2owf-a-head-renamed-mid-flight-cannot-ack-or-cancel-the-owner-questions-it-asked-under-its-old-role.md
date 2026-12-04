@@ -18,4 +18,4 @@ Renaming a head session carries its open questions to the new role (or the store
 
 # Notes
 
-Found from supervisor help event f1465d8879e0c901 (2026-12-04). The rename was done by the secretary together with the discussion directory and branch (D30 of ds-3in4yb5thk-work-item-record).
+Found from supervisor help event f1465d8879e0c901 (2026-12-04). The rename was done by the secretary together with the discussion directory and branch (recorded in the discussion ds-3in4yb5thk-work-item-record).
