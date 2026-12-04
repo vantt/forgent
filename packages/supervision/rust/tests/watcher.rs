@@ -350,7 +350,8 @@ fn an_unhandled_event_from_an_earlier_tick_gets_one_recovery_wake_with_the_oldes
 }
 
 #[test]
-fn an_unhandled_session_idle_event_with_action_none_makes_no_recovery_wake_but_a_wake_kind_still_does() {
+fn an_unhandled_session_idle_event_with_action_none_makes_no_recovery_wake_but_a_wake_kind_still_does(
+) {
     let w = World::default();
     at(&w, 1000);
     w.rows.borrow_mut().push(row("session-idle", "s1", "t1"));
