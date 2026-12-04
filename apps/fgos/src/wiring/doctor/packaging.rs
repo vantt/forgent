@@ -20,6 +20,7 @@ use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
 use fgos_distribution::launcher::{
     check_project_launcher, fix_project_launcher, source_checkout, LauncherCheck, SearchPath,
 };
+use fgos_distribution::rc_lines::{dead_source_lines, detect_rc_files};
 use fgos_distribution::release_rows::{
     check_activation_matches_pin, check_active_release_matches_checkout,
     check_legacy_node_payload_present, check_rust_host_binary_present,
@@ -48,6 +49,7 @@ pub const ROWS: &[&str] = &[
     "legacy-node-payload-present",
     "active-release-matches-checkout",
     "activation-matches-pin",
+    "shell-rc-source-lines-live",
 ];
 
 pub const FIXES: &[&str] = &[
@@ -116,6 +118,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                     release_row(root, check_active_release_matches_checkout)
                 }
                 "activation-matches-pin" => RowOutcome::Judged(check_activation_matches_pin(root)),
+                "shell-rc-source-lines-live" => shell_rc_row(&env),
                 other => unreachable!("packaging group asked for row {other}"),
             })
         })
@@ -252,6 +255,42 @@ fn agent_hook_fix(root: &Path, id: &str, cli: &str) -> FixResult {
     }
 }
 
+/// Warns about each fgOS integration `source` line in a person's own rc files whose script is gone. Deleting a line
+/// from a person's profile stays a human act, so the row names them and repairs nothing.
+fn shell_rc_row(env: &[(String, String)]) -> RowOutcome {
+    let Some(home) = home_of(env) else {
+        return no_home("the shell rc files cannot be read");
+    };
+    let platform = if cfg!(windows) { "win32" } else { "linux" };
+    let mut dead = Vec::new();
+    for rc in detect_rc_files(&home, platform) {
+        match dead_source_lines(&rc) {
+            Ok(lines) => dead.extend(
+                lines
+                    .into_iter()
+                    .map(|line| format!("{}: {line}", rc.display())),
+            ),
+            Err(failure) => {
+                return judged(false, format!("{} cannot be read: {failure}", rc.display()))
+            }
+        }
+    }
+    if dead.is_empty() {
+        return judged(
+            true,
+            "no shell rc file sources a missing fgOS integration script",
+        );
+    }
+    judged(
+        true,
+        format!(
+            "warning: {} shell rc line(s) source an fgOS integration script that no longer exists; delete them by hand: {}",
+            dead.len(),
+            dead.join("; ")
+        ),
+    )
+}
+
 // The reports on a person's own agent config -----------------------------------------------------------------
 
 fn agy_permissions_row(env: &[(String, String)]) -> RowOutcome {
@@ -374,6 +413,25 @@ fn bin_cache_message(done: &fgos_distribution::bin_cache::Refreshed) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shell_rc_line_sourcing_a_missing_integration_script_is_a_warning_that_passes() {
+        let home = std::env::temp_dir().join(format!("fgos-shell-rc-row-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let env = vec![("HOME".to_owned(), home.to_string_lossy().into_owned())];
+        let (passed, clean) = said_by(shell_rc_row(&env));
+        assert!(passed && !clean.starts_with("warning:"), "{clean}");
+        let gone = home.join("gone/scripts/fgos-shell-integration.sh");
+        std::fs::write(
+            home.join(".bashrc"),
+            format!("source \"{}\"\n", gone.display()),
+        )
+        .unwrap();
+        let (passed, warned) = said_by(shell_rc_row(&env));
+        std::fs::remove_dir_all(&home).unwrap();
+        assert!(passed && warned.starts_with("warning:"), "{warned}");
+        assert!(warned.contains(&gone.display().to_string()), "{warned}");
+    }
 
     fn said_by(outcome: RowOutcome) -> (bool, String) {
         match outcome {

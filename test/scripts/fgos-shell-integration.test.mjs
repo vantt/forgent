@@ -414,79 +414,45 @@ test('fgos preserves explicit --dir without overriding it', () => {
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('fgos prefers tier 0 (.fgos/installation/bin/fgos) over bin/fgos.mjs when executable', () => {
+test('fgos runs the release the machine store holds for the activation and refuses a committed shim', () => {
   const repoRoot = setupRepo();
-  const installBinDir = path.join(repoRoot, '.fgos', 'installation', 'bin');
-  fs.mkdirSync(installBinDir, { recursive: true });
-  const shimPath = path.join(installBinDir, 'fgos');
-  fs.writeFileSync(shimPath, '#!/usr/bin/env bash\necho "TIER0_MARKER" "$@"\n');
+  const installDir = path.join(repoRoot, '.fgos', 'installation');
+  const shimDir = path.join(installDir, 'bin');
+  fs.mkdirSync(shimDir, { recursive: true });
+  const shimPath = path.join(shimDir, 'fgos');
+  fs.writeFileSync(shimPath, '#!/usr/bin/env bash\necho "SHIM_MARKER" "$@"\n');
   fs.chmodSync(shimPath, 0o755);
 
-  const out = runBash(repoRoot, `source "${scriptPath}"; fgos --x`);
+  // No activation: the committed shim is refused and the checkout entry answers.
+  const refused = runBash(repoRoot, `source "${scriptPath}"; fgos --x`);
+  assert.match(refused, /FGOS_MARKER/);
+  assert.doesNotMatch(refused, /SHIM_MARKER/);
 
-  assert.match(out, /TIER0_MARKER/);
-  assert.doesNotMatch(out, /FGOS_MARKER/);
-  assert.match(out, /--dir/);
-  assert.ok(out.includes(repoRoot));
+  // Activation with its release in the store: that release runs, `--dir` appended unless given.
+  const digest = `sha256:${'a'.repeat(64)}`;
+  fs.writeFileSync(path.join(installDir, 'activation.json'), `${JSON.stringify({ status: 'ready', artifactDigest: digest })}\n`);
+  const stateRoot = mkTempDir('fgos-shell-integration-store-');
+  const releaseBin = path.join(stateRoot, 'releases', digest, 'bin');
+  fs.mkdirSync(releaseBin, { recursive: true });
+  fs.writeFileSync(path.join(releaseBin, 'fgos'), '#!/usr/bin/env bash\necho "RELEASE_MARKER" "$@"\n');
+  fs.chmodSync(path.join(releaseBin, 'fgos'), 0o755);
+  const env = { ...SHELL_ENV, FGOS_STATE_ROOT: stateRoot };
+  const run = (cmd) => execFileSync('bash', ['-c', `source "${scriptPath}"; ${cmd}`], { cwd: repoRoot, encoding: 'utf8', env });
 
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-});
+  const ran = run('fgos --x');
+  assert.match(ran, /RELEASE_MARKER/);
+  assert.ok(ran.includes(`--dir ${repoRoot}`));
+  assert.match(run('fgos --x --dir /custom/dir'), /--dir \/custom\/dir/);
 
-test('fgos tier 0 preserves explicit --dir', () => {
-  const repoRoot = setupRepo();
-  const installBinDir = path.join(repoRoot, '.fgos', 'installation', 'bin');
-  fs.mkdirSync(installBinDir, { recursive: true });
-  const shimPath = path.join(installBinDir, 'fgos');
-  fs.writeFileSync(shimPath, '#!/usr/bin/env bash\necho "TIER0_MARKER" "$@"\n');
-  fs.chmodSync(shimPath, 0o755);
-
-  const out = runBash(repoRoot, `source "${scriptPath}"; fgos --x --dir /custom/dir`);
-
-  assert.match(out, /TIER0_MARKER/);
-  assert.match(out, /--dir \/custom\/dir/);
-  assert.doesNotMatch(out, new RegExp(repoRoot));
-
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-});
-
-test('fgos falls back to bin/fgos.mjs when .fgos/installation/bin/fgos exists but is not executable', () => {
-  const repoRoot = setupRepo();
-  const installBinDir = path.join(repoRoot, '.fgos', 'installation', 'bin');
-  fs.mkdirSync(installBinDir, { recursive: true });
-  const shimPath = path.join(installBinDir, 'fgos');
-  fs.writeFileSync(shimPath, '#!/usr/bin/env bash\necho "TIER0_MARKER" "$@"\n');
-  fs.chmodSync(shimPath, 0o644);
-
-  const out = runBash(repoRoot, `source "${scriptPath}"; fgos --x`);
-
-  assert.match(out, /FGOS_MARKER/);
-  assert.doesNotMatch(out, /TIER0_MARKER/);
+  // Activation whose release the store lacks: nothing from the activation runs.
+  fs.rmSync(path.join(stateRoot, 'releases'), { recursive: true, force: true });
+  const missing = run('fgos --x');
+  assert.match(missing, /FGOS_MARKER/);
+  assert.doesNotMatch(missing, /RELEASE_MARKER|SHIM_MARKER/);
 
   fs.rmSync(repoRoot, { recursive: true, force: true });
+  fs.rmSync(stateRoot, { recursive: true, force: true });
 });
 
-// Regression: `-x` follows a symlink chain transparently, so a tier-0
-// shim that is itself an executable symlink whose real target escapes
-// the installation root was accepted and executed instead of falling
-// through to bin/fgos.mjs.
-test('fgos falls back to bin/fgos.mjs when .fgos/installation/bin/fgos is a symlink escaping the installation root', () => {
-  const repoRoot = setupRepo();
-  const installBinDir = path.join(repoRoot, '.fgos', 'installation', 'bin');
-  fs.mkdirSync(installBinDir, { recursive: true });
-
-  const outsideDir = mkTempDir('fgos-shell-integration-outside-');
-  const outsideTarget = path.join(outsideDir, 'sh-stub');
-  fs.writeFileSync(outsideTarget, '#!/usr/bin/env bash\necho "TIER0_MARKER" "$@"\n');
-  fs.chmodSync(outsideTarget, 0o755);
-  fs.symlinkSync(outsideTarget, path.join(installBinDir, 'fgos'));
-
-  const out = runBash(repoRoot, `source "${scriptPath}"; fgos --x`);
-
-  assert.match(out, /FGOS_MARKER/);
-  assert.doesNotMatch(out, /TIER0_MARKER/);
-
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-  fs.rmSync(outsideDir, { recursive: true, force: true });
-});
 
 }
