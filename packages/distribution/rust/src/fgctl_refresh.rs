@@ -513,7 +513,8 @@ mod tests {
     }
 
     #[test]
-    fn the_machine_fgctl_is_the_installed_file_and_the_running_binary_only_when_none_is_installed() {
+    fn the_machine_fgctl_is_the_installed_file_and_the_running_binary_only_when_none_is_installed()
+    {
         let scratch = Scratch::new("machine_path");
         let running = scratch.0.join("target-debug-fgctl");
         let installed = install(&scratch.0, b"installed");
@@ -521,7 +522,10 @@ mod tests {
         let name = installed.file_name().unwrap();
         let expected = machine_dir.join(name);
         assert_eq!(machine_fgctl_in(Some(&machine_dir), &running), expected);
-        assert_eq!(machine_fgctl_in(Some(&scratch.0.join("nowhere")), &running), running);
+        assert_eq!(
+            machine_fgctl_in(Some(&scratch.0.join("nowhere")), &running),
+            running
+        );
         assert_eq!(machine_fgctl_in(None, &running), running);
     }
 

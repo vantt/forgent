@@ -347,12 +347,10 @@ mod tests {
             serde_json::json!(null),
             serde_json::json!(["node", "bin/fgos.mjs"]),
         ] {
-            let refused = validate_predecessor_scan(
-                &serde_json::to_vec(&hidden(argv)).unwrap(),
-                Some(10),
-            )
-            .unwrap_err()
-            .to_string();
+            let refused =
+                validate_predecessor_scan(&serde_json::to_vec(&hidden(argv)).unwrap(), Some(10))
+                    .unwrap_err()
+                    .to_string();
             assert!(refused.contains("pid 777"), "{refused}");
         }
         let shell = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[{"pid":1,"argv":["zsh","-c","fgos run x; fgctl upgrade"]}]});
