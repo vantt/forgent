@@ -20,9 +20,8 @@
 // `fgos decision --relation supersedes:<id>` runs widens this file's own
 // citation scan from backlog.md+platform specs/decisions only to
 // docs/**+src/**+plugins/**, for an arbitrary relation id — see
-// `collectWideSourceFiles`/`findWideCitationFindings`. These are pure,
-// additive, and never called by this file's own CLI mode above, so the
-// existing backlog/platform-specs default stays byte-identical.
+// `collectWideSourceFiles`/`findWideCitationFindings`, which now live in
+// src/state/retrospective-doors.mjs (their only callers are state-layer).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,10 +36,6 @@ const CITATION_RE =
 
 const ROLE_FIELD_LINE = /^\s*(?:\[[a-z_]+:: [^\]]*\]\s*)+$/;
 const OWN_ID_HEADING = /^#{1,6}[ \t]+(?:D-)?(?:ADR|RUL)\d{1,4}\b/;
-
-export function isDLocalId(id) {
-  return typeof id === 'string' && /^D\d+$/.test(id);
-}
 
 // Pure: does a parenthetical (including its own parens, e.g. "(D2, D4)")
 // hold a real one-line gloss, or just a short list of other citation
@@ -236,93 +231,6 @@ function loadSourceFiles(
     }
   }
   return sources;
-}
-
-// The sweep reads the sources a citation is written in, never a generated
-// render of them: `.agents/skills` and `.claude/skills` are projections of
-// `core/skills` and `domains/*/skills`. `plugins/fgOS/skills` stays because it
-// also carries launcher skills that have no source under those two roots; its
-// copies of the dev-skills are byte-identical mirrors (`test/skills/fgos-mirror.test.mjs`),
-// so a stale citation in one is still found, once per root.
-const WIDE_SWEEP_ROOTS = ['docs', 'src', 'plugins', 'core/skills', 'domains'];
-const WIDE_SWEEP_EXTENSIONS = new Set(['.md', '.mjs', '.js']);
-const WIDE_SWEEP_SKIP_DIR_NAMES = new Set(['node_modules', '.git']);
-
-function escapeRegExp(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Recursively collect `{file, lines}` for every markdown/JS source file
- * under `roots` (repo-root-relative), for the write-time citation sweep
- * `fgos decision --relation supersedes:<id>|touches:<id>` runs (D2/D8's
- * "sweep docs/**+src/**+plugins/**", not just plans/backlog/+the platform
- * specs like this file's own CLI mode above). `excludeRelDirs` additionally
- * skips any file whose repo-relative path starts with one of the given
- * prefixes — the "feature's own docs/history dir" self-citation carve-out
- * (round 3 DISCUSSION: a feature citing its own in-flight D-IDs in its own
- * history folder is not stale framing).
- */
-export function collectWideSourceFiles(cwd, { roots = WIDE_SWEEP_ROOTS, excludeRelDirs = [] } = {}) {
-  const isExcluded = (relPath) =>
-    excludeRelDirs.some((prefix) => relPath === prefix || relPath.startsWith(`${prefix}/`));
-  const sources = [];
-
-  for (const root of roots) {
-    const absRoot = path.join(cwd, root);
-    if (!fs.existsSync(absRoot)) continue;
-    const stack = [absRoot];
-    while (stack.length) {
-      const current = stack.pop();
-      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-        const abs = path.join(current, entry.name);
-        const rel = path.relative(cwd, abs).replaceAll('\\', '/');
-        if (entry.isDirectory()) {
-          if (WIDE_SWEEP_SKIP_DIR_NAMES.has(entry.name) || isExcluded(rel)) continue;
-          stack.push(abs);
-          continue;
-        }
-        if (!entry.isFile()) continue;
-        if (!WIDE_SWEEP_EXTENSIONS.has(path.extname(entry.name))) continue;
-        if (isExcluded(rel)) continue;
-        sources.push({ file: rel, lines: fs.readFileSync(abs, 'utf8').split('\n') });
-      }
-    }
-  }
-  return sources;
-}
-
-/**
- * Pure: whole-word literal citations of `targetId` across `sourceFiles`
- * that do NOT also mention `supersedingLabel` on the same line, for an
- * arbitrary relation id token (a `state.decisions` D-ID or work-item id).
- */
-export function findWideCitationFindings(sourceFiles, targetId, supersedingLabel, homeFile) {
-  let effectiveSourceFiles = sourceFiles;
-  if (isDLocalId(targetId)) {
-    if (!homeFile) return [];
-    effectiveSourceFiles = sourceFiles.filter((s) => s.file === homeFile);
-  }
-  const pattern = new RegExp(`(?<![\\w-])${escapeRegExp(targetId)}(?![\\w-])`);
-  const findings = [];
-  for (const { file, lines } of effectiveSourceFiles) {
-    lines.forEach((line, idx) => {
-      if (!pattern.test(line)) return;
-      if (supersedingLabel && line.includes(supersedingLabel)) return;
-      const ln = idx + 1;
-      findings.push({
-        kind: 'dangling-citation',
-        file,
-        line: ln,
-        id: targetId,
-        supersededBy: supersedingLabel ?? null,
-        message:
-          `${file}:${ln}: cites ${targetId} without acknowledging it is ` +
-          `superseded by ${supersedingLabel ?? '(unspecified)'}`,
-      });
-    });
-  }
-  return findings;
 }
 
 function loadBaseline(baselinePath) {

@@ -39,7 +39,7 @@ import { computeKnowledgeProjection } from '../src/report/knowledge-projection.m
 import { knowledgeFindings } from '../src/report/knowledge-lints.mjs';
 import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } from '../src/report/decision-index.mjs';
 import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
-import { runFourDoorChecks } from '../src/state/retrospective-doors.mjs';
+import { runFourDoorChecks, collectWideSourceFiles, findWideCitationFindings, isDLocalId } from '../src/state/retrospective-doors.mjs';
 import { findAuthoritativeMatch, findDuplicateAuthoritativeClaims } from '../src/report/authoritative-match.mjs';
 import { checkVerifyForC4 } from '../src/intake/verify-pattern-check.mjs';
 import { describeYamlError, readFrontmatter, YamlParseError } from '../src/util/yaml.mjs';
@@ -1802,7 +1802,6 @@ async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slic
       // write-time signal (D7: "fgos approve KHÔNG bị gate ở đây").
       if (relation.kind === 'supersedes') {
         const repoRoot = path.dirname(dir);
-        const { collectWideSourceFiles, findWideCitationFindings, isDLocalId } = await import('../scripts/check-decision-citation-drift.mjs');
         const sourceFiles = collectWideSourceFiles(repoRoot);
         // tsk-1lv (review-fix round, F3): a platform/--scope decision (no
         // --id) has no item id to use as the "acknowledges the new

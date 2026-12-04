@@ -32,7 +32,7 @@ import {
 import {
   collectWideSourceFiles,
   findWideCitationFindings,
-} from '../../scripts/check-decision-citation-drift.mjs';
+} from '../../src/state/retrospective-doors.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
