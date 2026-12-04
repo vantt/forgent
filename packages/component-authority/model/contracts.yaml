@@ -478,7 +478,7 @@
 - id: docs.packaging-distribution/activation-binding
   canonical: docs.packaging-distribution/activation-binding
   aliases: []
-  meaning: Prose contract activation-binding.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract activation-binding.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/activation-binding.md
@@ -487,7 +487,7 @@
 - id: docs.packaging-distribution/distribution-pin
   canonical: docs.packaging-distribution/distribution-pin
   aliases: []
-  meaning: Prose contract distribution-pin.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract distribution-pin.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/distribution-pin.md
@@ -496,7 +496,7 @@
 - id: docs.packaging-distribution/instruction-composition-and-projection
   canonical: docs.packaging-distribution/instruction-composition-and-projection
   aliases: []
-  meaning: Prose contract instruction-composition-and-projection.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract instruction-composition-and-projection.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/instruction-composition-and-projection.md
@@ -505,7 +505,7 @@
 - id: docs.packaging-distribution/projection-ledger
   canonical: docs.packaging-distribution/projection-ledger
   aliases: []
-  meaning: Prose contract projection-ledger.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract projection-ledger.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/projection-ledger.md
@@ -514,7 +514,7 @@
 - id: docs.packaging-distribution/release-manifest
   canonical: docs.packaging-distribution/release-manifest
   aliases: []
-  meaning: Prose contract release-manifest.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract release-manifest.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/release-manifest.md
@@ -523,7 +523,7 @@
 - id: docs.packaging-distribution/repository-runtime-layout
   canonical: docs.packaging-distribution/repository-runtime-layout
   aliases: []
-  meaning: Prose contract repository-runtime-layout.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract repository-runtime-layout.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/repository-runtime-layout.md
@@ -532,7 +532,7 @@
 - id: docs.packaging-distribution/setup-doctor-registry
   canonical: docs.packaging-distribution/setup-doctor-registry
   aliases: []
-  meaning: Prose contract setup-doctor-registry.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract setup-doctor-registry.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/setup-doctor-registry.md
@@ -541,7 +541,7 @@
 - id: docs.packaging-distribution/skill-package-distribution
   canonical: docs.packaging-distribution/skill-package-distribution
   aliases: []
-  meaning: Prose contract skill-package-distribution.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area (component path prefix did not cover this file).
+  meaning: Prose contract skill-package-distribution.md under docs/platform/packaging-distribution/contracts/. Provider packaging-distribution via area.
   provider: packaging-distribution
   consumers: []
   path: docs/platform/packaging-distribution/contracts/skill-package-distribution.md

@@ -46,6 +46,10 @@
   paths:
     - src/setup/
     - packages/distribution/
+    - install.sh
+    - scripts/install.ps1
+    - scripts/fgos-shell-integration.sh
+    - docs/platform/packaging-distribution/
   exceptions:
     - path: src/setup/blind-steps-proven-pools.mjs
       hexagon: use-case
@@ -617,7 +621,11 @@
     - src/evolve/
     - packages/work-state/
     - docs/platform/work-state/
+    - scripts/check-decision-citation-drift.mjs
   exceptions:
+    - path: scripts/check-decision-citation-drift.mjs
+      hexagon: infra
+      reason: "repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect; its helpers moved to src/state/retrospective-doors.mjs"
     - path: src/state/drift-status.mjs
       hexagon: infra
       reason: "read-only drift checks over item branches that inspect git directly, so it reaches an infra adapter"
@@ -825,7 +833,7 @@
     - path: src/report/knowledge-resolver.mjs
       stack: T8-delivery
       orchestration-ring: none
-      reason: "resolves knowledge entries for callers; it plays no orchestration role, so it sits at none and every ring may call it"
+      reason: "resolves knowledge entries for callers and plays no orchestration role, so it sits at none and every ring may call it; it stays in src/report/ because its only cross-tier caller, src/state/cleanup-harness.mjs, is T8, and moving it would add a Node file path to the baseline"
     - path: src/report/knowledge-lints.mjs
       hexagon: infra
       reason: "lints over the knowledge registry and the docs tree; they read the filesystem and git history directly, so they reach infra adapters"

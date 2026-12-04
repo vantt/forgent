@@ -117,13 +117,13 @@ Hand-written registry rows the model does not hold (non-component areas and port
 | [process](process/spec.md) | Process facts and control; shared judge vectors and platform limits |
 | [event-store](event-store/spec.md) | Signed durability design ([D-ADR0055, 2026-10-17](event-store/spec.md#26-decision-record)); implementation not started, acceptance under the [proof gates](event-store/spec.md#23-proof-gates); navigation does not implement it |
 | [agent-confinement](agent-confinement/README.md) | Area portal; retained sources are identified there |
-| [claude-plugin](claude-plugin/README.md) | Area portal; retained sources are identified there |
-| [decision-citation-drift](decision-citation-drift/README.md) | Area portal; retained sources are identified there |
+| claude-plugin (retired area) | Absorbed by the `host-surface` component (spec holder: this README); the retained source stays at [claude-plugin/README.md](claude-plugin/README.md) as history |
+| decision-citation-drift (retired area) | Absorbed by [work-state](work-state/spec.md), which owns `scripts/check-decision-citation-drift.mjs`; the retained source stays at [decision-citation-drift/README.md](decision-citation-drift/README.md) as history |
 | [distillery](distillery/README.md) | Area portal; retained sources are identified there |
 | [herdr-web-dashboard](herdr-web-dashboard/README.md) | Area portal; retained sources are identified there |
 | [observe](observe/README.md) | Area portal; retained sources are identified there |
 | `skills` | domain and skill docs under [../../domains/](../../domains/), [../../.agents/skills/](../../.agents/skills/), [../../plugins/fgOS/skills/](../../plugins/fgOS/skills/) |
-| [ui-spec](ui-spec/README.md) | Retained [../ui-spec/](../ui-spec/) for visual contracts; functional behavior remains area-owned |
+| ui-spec (retired area) | Folded into the gateway: see [herdr-web-dashboard](herdr-web-dashboard/spec.md); the retained source stays at [ui-spec/README.md](ui-spec/README.md) and [../ui-spec/](../ui-spec/) for visual contracts |
 | `documentation-system` | Full-horizon proposal: [proposals/documentation-system-unification.md](proposals/documentation-system-unification.md); historical documentation migration plan: `plans/260925-documentation-authority-unification/plan.md`; implemented end-user registry foundation: `archive/plans/260825-1841-knowledge-registry/plan.md` |
 
 ## 3. Decision Surface
