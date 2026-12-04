@@ -65,7 +65,7 @@ and may mention the overlap to the lead of the newly admitted plan. Use it to ju
 ties, an invalid plan, a role collision or a failed start. Apply the owner/secretary priority order; correct a portfolio decision through
 `fgos land --paths`, or ask the owner if intent is missing. A failed start leaves its plan running with the named
 lead: use the running-plan recovery below, never admit it a second time. A failed publication records
-`publish-failed:<code>`, leaves the plan ready and stops further admissions for that wake. It is not a failed
+`publish-failed:<code>` followed by `item=<id> rule=<rule>` pairs (or the placeholder when the door named no item), leaves the plan ready and stops further admissions for that wake. It is not a failed
 session start: resolve the publication refusal before retrying admission in priority order.
 
 ## Standing order: the next step's planner

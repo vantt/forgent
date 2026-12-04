@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "605e88b96ea18934f4fac632b546bafb7d5c02cf70c4ed7b8346d5ee3ccab860",
+  "payloadDigest": "b0b742a0f10f0dd4b4a889d1cdf628eacbef6ad080840a47ee68cc37e8207897",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -202,7 +202,7 @@
     "core/skills/fgos-run/SKILL.md": "78b4c8e2d66e6eb835c4b11b102db6017e330daeaa298ad6cceb5f018fa8d4d3",
     "core/skills/fgos-secretary/SKILL.md": "50e3dc0df1bfeb9c7c511d3cb79ef3a2c268870a09c6c7104ec51bf85de60693",
     "core/skills/fgos-shaping/SKILL.md": "ac68aa0df2e681f995112f5ed205015104c745bce12913bed620b9a635d18d36",
-    "core/skills/fgos-supervisor/SKILL.md": "2d2ffce3e34f6a755782cde7ba19fec5a11d4903d71a791ad863435c6f2be17b",
+    "core/skills/fgos-supervisor/SKILL.md": "3f140409b5087849261db8109b9298a3f9af0d9b137dd3baad1f678afa753c84",
     "core/skills/handoff/SKILL.md": "343de2c43cdcb3f01106a91c5b26953655450bafe2822d2a90a6e33561694a6a",
     "core/skills/instruction-audit/SKILL.md": "345626a156e701f24d0d2361ff71148529fa3d7df03be29045327d9d11fef856",
     "core/skills/instruction-audit/references/lane-prompts.md": "7768d7562c9d45d2c40fb5602ed542c7711df2d31978351c1751f801ac6de112",
@@ -1613,7 +1613,7 @@
     "src/state/drift-status.mjs": "9d4ef289a2ffeb3253db24e345aa4ecfa94b4b2767b9eb48549f29b0062579ea",
     "src/state/envelope.mjs": "faf5419c15516ea0a3c2862a149708ce3df17cca40101dae71bf99eeaf93868e",
     "src/state/event-log.mjs": "ac7aed95cbf3a4c2caec0f4a891ec3fbcf4cc9e098b45695fff8966a41977d0b",
-    "src/state/frontier.mjs": "2e07878b78e23008bde78b33fa7f7b85f2d52b386937af894a6b6742435c0f7b",
+    "src/state/frontier.mjs": "0142944bdebf8b7399ab62012349043b87b60a34dfa9920676b21f8a2a8c8a8e",
     "src/state/gate-bypass.mjs": "bd5c6c900973191701cec5ec9387d75904f640d94ca813afa29b1a9f9e6ee797",
     "src/state/graph-adapter.mjs": "e630bf85a47532331306a6ba33817b4ff6c354af568807fa1cb1b9297becccdc",
     "src/state/graph-harness.mjs": "48354ca9d462c952d4069c033fe836358db8d177b40b980749bc50a69cdc2cb4",

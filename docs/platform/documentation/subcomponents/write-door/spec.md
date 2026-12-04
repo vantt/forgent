@@ -5,7 +5,7 @@ Document type: BA-grade subcomponent specification
 Audience: Human reviewer, maintainer, implementation agent, documentation agent
 Purpose: Define the one door through which any agent writes, changes, moves or retires maintained documentation, and the steps it follows
 Design status: Signed by the owner on 2026-11-12. A change is recorded as a new entry in section 15, decision history.
-Implementation: Partial. The retrospective writer (6.4) is implemented in the `fgos-coding-knowledge` skill. The doors it calls exist (Convention, the knowledge registry, doc-health, the decision index); the skill, the pointer line and the live templates do not
+Implementation: Partial. The retrospective writer (6.4) is implemented in the `fgos-coding-knowledge` skill. The doors it calls exist (Convention, the knowledge registry, doc-health, the decision index); the pointer line exists as the rule unit `core/instructions/documentation-door.md`; the dedicated documentation skill and the live templates do not
 Canonical: Yes
 Provenance: Sections 3, 4, 6.1, 7 and the template concept of the documentation area spec as of 2026-11-07, moved here when the owner split the area into subcomponents on 2026-11-12
 Writer type: Agent draft writer
@@ -162,7 +162,8 @@ Condition before it ships: a retrospective item whose knowledge fits no section 
 
 | Behavior | Status | Next action |
 |---|---|---|
-| Skill and pointer line | planned | write-door phase |
+| Pointer line | built: the rule unit `core/instructions/documentation-door.md`, compiled into the effective instructions | none |
+| Dedicated documentation skill | planned | write-door phase |
 | Live templates | planned | move and fix headers |
 | Locate step | planned | after document identity's view and verb |
 | Retrospective writer adds evidence to claim units | built (step 2): `fgos-coding-knowledge` follows 6.4 on the shared door, finding the unit with `fgos doc locate` (the interim ripgrep search is gone), growing it with an evidence line and attesting, or handing off to an admission request; the cleanup gate accepts the evidence or the handoff | the dedicated skill and live templates are still planned for step 5 |
