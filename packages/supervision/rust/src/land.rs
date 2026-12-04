@@ -133,6 +133,36 @@ pub struct LandRefusal {
     /// Git's own Busy class: the refusal came from a held lock or a live writer's pending operation, and the same
     /// request may succeed later.
     pub retryable: bool,
+    /// The backlog items the index builder refused, each with the rule it broke; empty when the refusal names none.
+    pub items: Vec<RefusedItem>,
+    /// The index builder refused because a committed row itself is invalid (not because the portfolio was unreadable).
+    pub row_invalid: bool,
+}
+
+/// One backlog item a refusal names and the rule it broke.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedItem {
+    pub item: String,
+    pub rule: String,
+}
+
+/// Why the backlog index could not be generated: the prose, whether a committed row itself is invalid
+/// (a bad field or a duplicate id, as opposed to an unreadable portfolio), and the structured `{item, rule}` pairs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexError {
+    pub detail: String,
+    pub row_invalid: bool,
+    pub items: Vec<RefusedItem>,
+}
+
+impl From<String> for IndexError {
+    fn from(detail: String) -> Self {
+        Self {
+            detail,
+            row_invalid: false,
+            items: Vec::new(),
+        }
+    }
 }
 
 impl LandRefusal {
@@ -152,6 +182,17 @@ fn refuse(code: &str, detail: impl Into<String>) -> LandRefusal {
         gate_log: None,
         cleanup_note: None,
         retryable: false,
+        items: Vec::new(),
+        row_invalid: false,
+    }
+}
+
+/// The index builder's refusal as the land's: its prose as the detail, its `{item, rule}` pairs as the list.
+fn index_refusal(why: IndexError) -> LandRefusal {
+    LandRefusal {
+        items: why.items,
+        row_invalid: why.row_invalid,
+        ..refuse("land-backlog-index-failed", why.detail)
     }
 }
 
@@ -183,6 +224,8 @@ fn from_git(e: OperationError) -> LandRefusal {
         gate_log: None,
         cleanup_note: None,
         retryable: e.retryable,
+        items: Vec::new(),
+        row_invalid: false,
     }
 }
 
@@ -325,7 +368,7 @@ pub enum BacklogRef {
 /// index generator, both owned by the portfolio code so the door copies neither. The door regenerates the
 /// index on every feeding land and closes the items a plan turning done cites.
 /// Regenerates the backlog index text for a checkout from the concrete paths a land commits.
-pub type BacklogIndexFn<'a> = dyn Fn(&Path, &[String]) -> Result<String, String> + 'a;
+pub type BacklogIndexFn<'a> = dyn Fn(&Path, &[String]) -> Result<String, IndexError> + 'a;
 
 #[derive(Clone, Copy)]
 pub struct BacklogPort<'a> {
@@ -2668,8 +2711,7 @@ impl Lander<'_> {
                 rows.push(format!("{BACKLOG_ROOT}/{name}"));
             }
         }
-        let text = (port.index)(&candidate.worktree, &rows)
-            .map_err(|why| refuse("land-backlog-index-failed", why))?;
+        let text = (port.index)(&candidate.worktree, &rows).map_err(index_refusal)?;
         let committed = self.blob_at(&candidate.candidate, BACKLOG_INDEX)?;
         if committed.as_deref() != Some(text.as_bytes()) {
             out.push(LandFile {
@@ -2751,8 +2793,7 @@ impl Lander<'_> {
         if !Self::any_feeds_index(&committing)? {
             return Ok(None);
         }
-        let regenerated = (port.index)(root, &committing)
-            .map_err(|why| refuse("land-backlog-index-failed", why))?;
+        let regenerated = (port.index)(root, &committing).map_err(index_refusal)?;
         door.put(BACKLOG_INDEX, regenerated.as_bytes())
             .map_err(|e| refuse("land-backlog-index-failed", e))?;
         Ok(Some(BACKLOG_INDEX.to_owned()))

@@ -405,6 +405,13 @@ Plan outcome
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn refused(item: &str, rule: &str) -> fgos_supervision::land::RefusedItem {
+    fgos_supervision::land::RefusedItem {
+        item: item.to_owned(),
+        rule: rule.to_owned(),
+    }
+}
+
 #[test]
 fn test_check_portfolio_unknown_source() {
     let dir = temp_dir("portfolio-check-unknown-source");
@@ -440,6 +447,29 @@ created: 2026-11-20
         .errors
         .iter()
         .any(|e| e.contains("cites non-existent backlog item 'p-234567nonx'")));
+    assert!(report
+        .refused_items
+        .contains(&refused("p-234567nonx", "unknown-source")));
+
+    // A plan citing a missing item names it the same way.
+    let plan_dir = dir.join("plans").join("261120-0625-plan");
+    fs::create_dir_all(&plan_dir).unwrap();
+    fs::write(
+        plan_dir.join("plan.md"),
+        "---\ncontract: plan-v1\ntitle: Plan\nstatus: draft\nsource:\n  - p-345678nonx\n---\n",
+    )
+    .unwrap();
+    let report = check_portfolio(
+        &dir,
+        &CheckOptions {
+            check_index: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(report
+        .refused_items
+        .contains(&refused("p-345678nonx", "unknown-source")));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -477,6 +507,9 @@ fn test_check_portfolio_in_flight_uncited() {
         .errors
         .iter()
         .any(|e| e.contains("in-flight-uncited: backlog item 'p-rw5iadsp2p'")));
+    assert!(report
+        .refused_items
+        .contains(&refused("p-rw5iadsp2p", "in-flight-uncited")));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -668,7 +701,79 @@ source:
         .errors
         .iter()
         .any(|e| e.contains("drift-in-flight-plans-ended")));
+    assert!(report2
+        .refused_items
+        .contains(&refused("p-rw5iadsp2p", "drift-in-flight-plans-ended")));
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_index_builder_names_the_refused_item_and_rule_as_structured_data() {
+    // Why no existing test owns it: the drift and duplicate rules were only proven as prose in the report's errors.
+    let dir = temp_dir("index-builder-refusal");
+    let backlog_dir = dir.join("plans").join("backlog");
+    let plan_dir = dir.join("plans").join("261120-0625-plan");
+    fs::create_dir_all(&backlog_dir).unwrap();
+    fs::create_dir_all(&plan_dir).unwrap();
+    let done_item = format_backlog_item(&BacklogItemFields {
+        id: "p-rw5iadsp2p",
+        title: "Done Item",
+        status: "done",
+        priority: "P1",
+        area: "portfolio",
+        created: "2026-11-21",
+        why: "Why",
+        done_when: "Done",
+        notes: "Notes",
+    })
+    .unwrap();
+    fs::write(backlog_dir.join("p-rw5iadsp2p-item.md"), &done_item).unwrap();
+    fs::write(
+        plan_dir.join("plan.md"),
+        "---\ncontract: plan-v1\ntitle: Running Plan\nstatus: running\nsource:\n  - p-rw5iadsp2p\n---\n",
+    )
+    .unwrap();
+    let committing = vec!["plans/backlog/p-rw5iadsp2p-item.md".to_owned()];
+
+    let drift = portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    );
+    match drift {
+        Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert_eq!(
+            items,
+            vec![fgos_supervision::land::RefusedItem {
+                item: "p-rw5iadsp2p".to_owned(),
+                rule: "drift-done-item-plan-running".to_owned(),
+            }]
+        ),
+        other => panic!("expected an invalid index, got {other:?}"),
+    }
+
+    // A second file with the same id is a duplicate-id refusal naming that id.
+    fs::remove_dir_all(&plan_dir).unwrap();
+    fs::write(backlog_dir.join("p-rw5iadsp2p-twin.md"), &done_item).unwrap();
+    let committing = vec![
+        "plans/backlog/p-rw5iadsp2p-item.md".to_owned(),
+        "plans/backlog/p-rw5iadsp2p-twin.md".to_owned(),
+    ];
+    let duplicate = portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    );
+    match duplicate {
+        Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert!(
+            items.contains(&fgos_supervision::land::RefusedItem {
+                item: "p-rw5iadsp2p".to_owned(),
+                rule: "duplicate-id".to_owned(),
+            }),
+            "{items:?}"
+        ),
+        other => panic!("expected an invalid index, got {other:?}"),
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -814,6 +919,29 @@ fn an_open_row_whose_area_names_no_component_is_an_error_of_that_row() {
         error.contains("platform-foundations"),
         "names the nearest id: {error}"
     );
+    assert_eq!(
+        report.refused_items,
+        vec![refused("p-aaaaaaaaaa", "area-not-a-component")]
+    );
+
+    // The commit's index refuses the row only when the row counts in the commit.
+    let committing = vec!["plans/backlog/p-aaaaaaaaaa-row.md".to_owned()];
+    match portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    ) {
+        Err(portfolio::CommitIndexError::Invalid { items, .. }) => {
+            assert_eq!(items, vec![refused("p-aaaaaaaaaa", "area-not-a-component")])
+        }
+        other => panic!("expected an invalid index, got {other:?}"),
+    }
+    assert!(portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &[],
+    )
+    .is_ok());
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -24,7 +24,8 @@ use fgos_git::{
 };
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
 use fgos_supervision::land::{
-    catch_up, land, BacklogPort, Gate, LandCommand, LandConfig, LandPorts, Regenerate, ShellRunner,
+    catch_up, land, BacklogPort, Gate, LandCommand, LandConfig, LandPorts, RefusedItem, Regenerate,
+    ShellRunner,
 };
 use serde_json::Value;
 
@@ -72,14 +73,14 @@ pub fn publish_edit(
     actor: &str,
     wait_ms: u64,
     edit: impl FnOnce(&str) -> Result<Option<String>, String>,
-) -> Result<bool, String> {
+) -> Result<bool, EditRefusal> {
     catch_up_within(main, actor, wait_ms, wait_ms).map_err(|e| match e {
         CatchUpRefusal::BranchAhead(_) => "write-branch-ahead".to_owned(),
         CatchUpRefusal::Busy { code, .. } => code,
         CatchUpRefusal::Refused(why) => why.code,
     })?;
     if !path_clean(main, path).map_err(|e| e.code)? {
-        return Err("admission-path-dirty".to_owned());
+        return Err("admission-path-dirty".into());
     }
     // A git tree may name symlinks; never follow one into a different directory at write time.
     let mut walked = main.to_path_buf();
@@ -90,7 +91,7 @@ pub fn publish_edit(
             .file_type()
             .is_symlink()
         {
-            return Err("admission-path-symlink".to_owned());
+            return Err("admission-path-symlink".into());
         }
     }
     let original =
@@ -109,15 +110,45 @@ pub fn publish_edit(
         if path_clean(main, path).is_ok_and(|clean| !clean)
             && std::fs::read_to_string(&walked).is_ok_and(|text| text == edited)
         {
-            fgos_durable_file::replace_durably(dir, name, original.as_bytes())
-                .map_err(|_| format!("{}:admission-restore-failed", why.code))?;
+            fgos_durable_file::replace_durably(dir, name, original.as_bytes()).map_err(|_| {
+                EditRefusal {
+                    code: format!("{}:admission-restore-failed", why.refusal.code),
+                    items: why.items.clone(),
+                }
+            })?;
         }
         // A push that lost the race leaves this trunk behind origin: pull it now, so this checkout reads the
         // winner's bytes. Best effort; the next catch-up retries a failure.
         let _ = catch_up_within(main, actor, wait_ms, wait_ms.min(CATCH_UP_SLOT_WAIT_MS));
-        return Err(why.code);
+        return Err(EditRefusal {
+            code: why.refusal.code,
+            items: why.items,
+        });
     }
     Ok(true)
+}
+
+/// Why `publish_edit` refused: the one code, and the backlog items the index builder named with the rule each
+/// broke (empty when the refusal names none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditRefusal {
+    pub code: String,
+    pub items: Vec<RefusedItem>,
+}
+
+impl From<String> for EditRefusal {
+    fn from(code: String) -> Self {
+        Self {
+            code,
+            items: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for EditRefusal {
+    fn from(code: &str) -> Self {
+        code.to_owned().into()
+    }
 }
 
 /// Commits exactly `paths` of the linked worktree `checkout` on its checked-out branch with `message`, as `writer`:
@@ -508,7 +539,23 @@ fn check_backlog_item(checkout: &Checkout, path: &str) -> Result<(), PublishRefu
 
 /// Lands `path` from the main checkout of `root` for the head holding `role`, written as `writer`. Returns the commit.
 fn publish(root: &Path, path: &str, role: &str, writer: &str) -> Result<String, PublishRefusal> {
-    publish_within(root, path, role, writer, WAIT_MS)
+    publish_within(root, path, role, writer, WAIT_MS).map_err(|failed| failed.refusal)
+}
+
+/// A refused publication: the head-facing refusal, and the backlog items the index builder named with the rule
+/// each broke (empty when the refusal names none).
+struct PublishFailure {
+    refusal: PublishRefusal,
+    items: Vec<RefusedItem>,
+}
+
+impl From<PublishRefusal> for PublishFailure {
+    fn from(refusal: PublishRefusal) -> Self {
+        Self {
+            refusal,
+            items: Vec::new(),
+        }
+    }
 }
 
 /// [`publish`] whose merge-slot and checkout waits are `wait_ms`.
@@ -518,7 +565,7 @@ fn publish_within(
     role: &str,
     writer: &str,
     wait_ms: u64,
-) -> Result<String, PublishRefusal> {
+) -> Result<String, PublishFailure> {
     let checkout = open(root)?;
     if portfolio::backlog_item_name(path).is_some() {
         check_backlog_item(&checkout, path)?;
@@ -560,15 +607,14 @@ fn publish_within(
             let detail = why.detail_with_note();
             // A row the index refuses is the request's own invalid file; any other index failure is a write failure.
             let code = match why.code.as_str() {
-                "land-backlog-index-failed"
-                    if why.detail.starts_with(portfolio::INDEX_ITEM_INVALID) =>
-                {
-                    "write-item-invalid"
-                }
+                "land-backlog-index-failed" if why.row_invalid => "write-item-invalid",
                 "land-backlog-index-failed" => "write-index-failed",
                 other => other,
             };
-            refusal(code, detail)
+            PublishFailure {
+                refusal: refusal(code, detail),
+                items: why.items,
+            }
         })
 }
 

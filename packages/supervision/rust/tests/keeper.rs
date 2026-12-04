@@ -783,9 +783,9 @@ impl Admission for Fake {
             free_lanes: 2,
         })
     }
-    fn admit(&self, _: &Plan, _: &str) -> Result<(), String> {
+    fn admit(&self, _: &Plan, _: &str) -> Result<(), fgos_supervision::wake::AdmitRefusal> {
         self.admitted.set(true);
-        self.call("admit")
+        self.call("admit").map_err(Into::into)
     }
 }
 impl Drain for Fake {
