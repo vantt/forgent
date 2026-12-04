@@ -1,13 +1,14 @@
 //! The wake door and the supervisor verbs over fake ports, one behaviour per test.
 use fgos_supervision::{
     keeper::{self, Action, Caps, Decision, History, Input, Need, Players, Raise, Snapshot},
+    land::RefusedItem,
     portfolio::{head_name, read_plan, supervisor_name, Plan},
     queue::{QueueError, RaisedEvent},
     supervisor::{self, Asker, Askers},
     wake::{
-        stop_stuck, wake, Activity, Admission, Capacity, Clock, Drain, Holder, Identity, Portfolio,
-        Ports, Project, ProjectInfo, Settings, StartSession, StopSession, StuckOutcome, Telemetry,
-        Trigger, WakeLog, WakeOutcome, WakeSpan, WakeState,
+        stop_stuck, wake, Activity, Admission, AdmitRefusal, Capacity, Clock, Drain, Holder,
+        Identity, Portfolio, Ports, Project, ProjectInfo, Settings, StartSession, StopSession,
+        StuckOutcome, Telemetry, Trigger, WakeLog, WakeOutcome, WakeSpan, WakeState,
     },
 };
 use std::cell::{Cell, RefCell};
@@ -37,7 +38,7 @@ struct Fake {
     capacity_error: Option<String>,
     later_capacity_error: Option<String>,
     publication_attempts: Cell<usize>,
-    admission_error: Option<String>,
+    admission_error: Option<AdmitRefusal>,
     admitted: RefCell<Vec<(String, String)>>,
     published: RefCell<Vec<Plan>>,
     started: RefCell<Vec<(String, String)>>,
@@ -178,11 +179,11 @@ impl Admission for Fake {
             free_lanes: 4,
         }))
     }
-    fn admit(&self, plan: &Plan, role: &str) -> Result<(), String> {
+    fn admit(&self, plan: &Plan, role: &str) -> Result<(), AdmitRefusal> {
         self.publication_attempts
             .set(self.publication_attempts.get() + 1);
-        if let Some(code) = &self.admission_error {
-            return Err(code.clone());
+        if let Some(refused) = &self.admission_error {
+            return Err(refused.clone());
         }
         self.admitted
             .borrow_mut()
@@ -1037,6 +1038,34 @@ fn a_failed_publication_never_starts_a_lead() {
         "lower-priority plans must wait"
     );
     assert_eq!(f.events.borrow().len(), 1);
+}
+
+#[test]
+fn a_publication_refused_over_backlog_items_records_each_item_and_rule_after_the_code() {
+    let mut f = admission_fixture(2, 2);
+    f.admission_error = Some(AdmitRefusal {
+        code: "write-item-invalid".into(),
+        items: vec![
+            RefusedItem {
+                item: "p-aaaaaaaaaa".into(),
+                rule: "drift-done-item-plan-running".into(),
+            },
+            RefusedItem {
+                item: "p-bbbbbbbbbb".into(),
+                rule: "duplicate-id".into(),
+            },
+        ],
+    });
+    f.wake();
+    assert_eq!(
+        decisions(&f),
+        vec![(
+            "plan:alpha".into(),
+            "publish-failed:write-item-invalid item=plans/alpha/plan.md source=[] rule=write-item-invalid \
+             item=p-aaaaaaaaaa rule=drift-done-item-plan-running item=p-bbbbbbbbbb rule=duplicate-id"
+                .into()
+        )]
+    );
 }
 
 #[test]

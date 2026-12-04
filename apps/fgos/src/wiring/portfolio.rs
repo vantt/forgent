@@ -180,6 +180,8 @@ pub struct PlanRef {
 pub struct PortfolioReport {
     pub ok: bool,
     pub errors: Vec<String>,
+    /// The backlog items among `errors` that name one, each with the rule it broke.
+    pub refused_items: Vec<fgos_supervision::land::RefusedItem>,
     pub warnings: Vec<String>,
     pub items: Vec<BacklogItem>,
     pub discussions: Vec<Discussion>,
@@ -789,8 +791,12 @@ pub fn edit_item(repo_root: &Path, req: &EditItemRequest) -> Result<ItemResult, 
 pub enum CommitIndexError {
     /// The portfolio could not be read.
     Unreadable(String),
-    /// The items that count have errors or a duplicate id; the messages joined by `; `.
-    Invalid(String),
+    /// The items that count have errors or a duplicate id: the messages joined by `; `, and the items that name
+    /// one with the rule each broke.
+    Invalid {
+        detail: String,
+        items: Vec<fgos_supervision::land::RefusedItem>,
+    },
 }
 
 /// The `plans/backlog.md` text for a commit: the items Git tracks (`tracked`, repo-relative item paths)
@@ -830,9 +836,14 @@ pub fn generate_backlog_index_for_commit(
         })
         .cloned()
         .collect();
+    let mut refused = report.refused_items.clone();
     let mut seen = std::collections::HashSet::new();
     for it in &items {
         if !seen.insert(it.id.as_str()) {
+            refused.push(fgos_supervision::land::RefusedItem {
+                item: it.id.clone(),
+                rule: "duplicate-id".to_owned(),
+            });
             errors.push(format!(
                 "duplicate-id: backlog id '{}' is used twice",
                 it.id
@@ -840,7 +851,10 @@ pub fn generate_backlog_index_for_commit(
         }
     }
     if !errors.is_empty() {
-        return Err(CommitIndexError::Invalid(errors.join("; ")));
+        return Err(CommitIndexError::Invalid {
+            detail: errors.join("; "),
+            items: refused,
+        });
     }
     Ok(generate_backlog_index(
         &items,
@@ -899,10 +913,10 @@ pub(super) fn tracked_item_paths(
     Err("the checkout tracks too many paths to read".to_owned())
 }
 
-/// Prefix of the index builder's error when a committed row itself is invalid (a duplicate id, a bad field).
-pub(super) const INDEX_ITEM_INVALID: &str = "item-invalid: ";
-/// Prefix of the index builder's error when the items could not be read.
-pub(super) const INDEX_UNREADABLE: &str = "index-unreadable: ";
+/// Prefix of the index builder's detail when a committed row itself is invalid (a duplicate id, a bad field).
+const INDEX_ITEM_INVALID: &str = "item-invalid: ";
+/// Prefix of the index builder's detail when the items could not be read.
+const INDEX_UNREADABLE: &str = "index-unreadable: ";
 
 /// The backlog index a land commits: the one generator every index write uses, over the items Git
 /// tracks plus the paths being committed, refusing on errors.
@@ -911,12 +925,17 @@ pub(super) fn backlog_index(
     repo: &fgos_git::RepoHandle,
     root: &Path,
     committing: &[String],
-) -> Result<String, String> {
+) -> Result<String, fgos_supervision::land::IndexError> {
+    use fgos_supervision::land::IndexError;
     let tracked = tracked_item_paths(driver, repo)
-        .map_err(|cause| format!("write-status-unreadable: {cause}"))?;
+        .map_err(|cause| IndexError::from(format!("write-status-unreadable: {cause}")))?;
     generate_backlog_index_for_commit(root, &tracked, committing).map_err(|why| match why {
-        CommitIndexError::Unreadable(why) => format!("{INDEX_UNREADABLE}{why}"),
-        CommitIndexError::Invalid(why) => format!("{INDEX_ITEM_INVALID}{why}"),
+        CommitIndexError::Unreadable(why) => IndexError::from(format!("{INDEX_UNREADABLE}{why}")),
+        CommitIndexError::Invalid { detail, items } => IndexError {
+            detail: format!("{INDEX_ITEM_INVALID}{detail}"),
+            row_invalid: true,
+            items,
+        },
     })
 }
 
@@ -1011,6 +1030,7 @@ pub fn check_portfolio(
     options: &CheckOptions,
 ) -> Result<PortfolioReport, PortfolioRefusal> {
     let mut errors = Vec::new();
+    let mut refused_items = Vec::new();
     let mut warnings = Vec::new();
 
     let backlog_dir = repo_root.join("plans").join("backlog");
@@ -1251,6 +1271,10 @@ pub fn check_portfolio(
         if it.status == "done" {
             for p in &citing_plans {
                 if p.status == "running" {
+                    refused_items.push(fgos_supervision::land::RefusedItem {
+                        item: it.id.clone(),
+                        rule: "drift-done-item-plan-running".to_owned(),
+                    });
                     errors.push(format!(
                         "drift-done-item-plan-running: backlog item '{}' is 'done' but citing plan '{}' is 'running'",
                         it.id, p.dir
@@ -1300,6 +1324,7 @@ pub fn check_portfolio(
     Ok(PortfolioReport {
         ok,
         errors,
+        refused_items,
         warnings,
         items,
         discussions,

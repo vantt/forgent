@@ -3,6 +3,7 @@
 //! admission decision records an `fgos.supervisor.wake` span.
 use crate::{
     keeper::{self, Action, Decision, Raise},
+    land::RefusedItem,
     portfolio::{admission_hold, collisions, head_name, order, supervisor_name, Plan},
     queue::{Queue, QueueError, RaisedEvent},
     supervisor::lead_load,
@@ -89,13 +90,36 @@ pub struct Capacity {
     pub free_lanes: usize,
 }
 
+/// Why an admission publication was refused: the door's code, and the backlog items it refused with the rule each
+/// broke (empty when the refusal names none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmitRefusal {
+    pub code: String,
+    pub items: Vec<RefusedItem>,
+}
+
+impl From<String> for AdmitRefusal {
+    fn from(code: String) -> Self {
+        Self {
+            code,
+            items: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for AdmitRefusal {
+    fn from(code: &str) -> Self {
+        code.to_owned().into()
+    }
+}
+
 pub trait Admission {
     fn capacity(&self) -> Result<Capacity, String>;
     /// This machine's Identity id (never a hostname); a plan's `host` is compared with it.
     fn machine(&self) -> Result<String, String>;
     /// Publish running status and the lead role through the existing paths land door. A stale
     /// plan or failed publication refuses; the wake never starts a lead before this succeeds.
-    fn admit(&self, plan: &Plan, role: &str) -> Result<(), String>;
+    fn admit(&self, plan: &Plan, role: &str) -> Result<(), AdmitRefusal>;
     /// The `yymm` floor of the admission order, from the supervisor config; `None` applies no floor.
     fn origin_floor(&self) -> Result<Option<String>, String> {
         Ok(None)
@@ -553,15 +577,21 @@ fn admit_ready(
             "lead-role-unavailable".to_owned()
         } else {
             match ports.admission.admit(&plans[i], &role) {
-                Err(code) => {
+                Err(refused) => {
                     judgement = true;
                     publication_failed = true;
-                    // The door's code leads; the item and the rule follow so a reader sees what was refused.
-                    format!(
+                    // The door's code leads; the item and the rule follow so a reader sees what was refused,
+                    // then one `item=<id> rule=<rule>` pair for each backlog item the door named.
+                    let code = &refused.code;
+                    let mut record = format!(
                         "publish-failed:{code} item=plans/{}/plan.md source=[{}] rule={code}",
                         plans[i].dir,
                         plans[i].source.join(",")
-                    )
+                    );
+                    for named in &refused.items {
+                        record.push_str(&format!(" item={} rule={}", named.item, named.rule));
+                    }
+                    record
                 }
                 Ok(()) => {
                     // Reserve the footprint and both budgets even if the host refuses the start.

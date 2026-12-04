@@ -673,6 +673,75 @@ source:
 }
 
 #[test]
+fn the_index_builder_names_the_refused_item_and_rule_as_structured_data() {
+    // Why no existing test owns it: the drift and duplicate rules were only proven as prose in the report's errors.
+    let dir = temp_dir("index-builder-refusal");
+    let backlog_dir = dir.join("plans").join("backlog");
+    let plan_dir = dir.join("plans").join("261120-0625-plan");
+    fs::create_dir_all(&backlog_dir).unwrap();
+    fs::create_dir_all(&plan_dir).unwrap();
+    let done_item = format_backlog_item(&BacklogItemFields {
+        id: "p-rw5iadsp2p",
+        title: "Done Item",
+        status: "done",
+        priority: "P1",
+        area: "portfolio",
+        created: "2026-11-21",
+        why: "Why",
+        done_when: "Done",
+        notes: "Notes",
+    })
+    .unwrap();
+    fs::write(backlog_dir.join("p-rw5iadsp2p-item.md"), &done_item).unwrap();
+    fs::write(
+        plan_dir.join("plan.md"),
+        "---\ncontract: plan-v1\ntitle: Running Plan\nstatus: running\nsource:\n  - p-rw5iadsp2p\n---\n",
+    )
+    .unwrap();
+    let committing = vec!["plans/backlog/p-rw5iadsp2p-item.md".to_owned()];
+
+    let drift = portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    );
+    match drift {
+        Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert_eq!(
+            items,
+            vec![fgos_supervision::land::RefusedItem {
+                item: "p-rw5iadsp2p".to_owned(),
+                rule: "drift-done-item-plan-running".to_owned(),
+            }]
+        ),
+        other => panic!("expected an invalid index, got {other:?}"),
+    }
+
+    // A second file with the same id is a duplicate-id refusal naming that id.
+    fs::remove_dir_all(&plan_dir).unwrap();
+    fs::write(backlog_dir.join("p-rw5iadsp2p-twin.md"), &done_item).unwrap();
+    let committing = vec![
+        "plans/backlog/p-rw5iadsp2p-item.md".to_owned(),
+        "plans/backlog/p-rw5iadsp2p-twin.md".to_owned(),
+    ];
+    let duplicate = portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    );
+    match duplicate {
+        Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert!(
+            items.contains(&fgos_supervision::land::RefusedItem {
+                item: "p-rw5iadsp2p".to_owned(),
+                rule: "duplicate-id".to_owned(),
+            }),
+            "{items:?}"
+        ),
+        other => panic!("expected an invalid index, got {other:?}"),
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_check_portfolio_index_drift() {
     let dir = temp_dir("portfolio-check-index-drift");
     let backlog_dir = dir.join("plans").join("backlog");

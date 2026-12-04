@@ -2396,12 +2396,15 @@ fn classify(src: &str) -> BacklogRef {
 
 /// Stands in for the generator: one `<file> <status>` line per item file in the checkout. It records
 /// `committing` and refuses a list that holds a glob or a repeat.
-fn fixture_index(root: &Path, committing: &[String]) -> Result<String, String> {
+fn fixture_index(
+    root: &Path,
+    committing: &[String],
+) -> Result<String, fgos_supervision::land::IndexError> {
     let mut unique = committing.to_vec();
     unique.sort();
     unique.dedup();
     if unique.len() != committing.len() || committing.iter().any(|c| c.contains(['*', '?'])) {
-        return Err(format!("committing must be concrete files: {committing:?}"));
+        return Err(format!("committing must be concrete files: {committing:?}").into());
     }
     LAST_COMMITTING.with(|c| *c.borrow_mut() = committing.to_vec());
     let mut names: Vec<_> = fs::read_dir(root.join("plans/backlog"))

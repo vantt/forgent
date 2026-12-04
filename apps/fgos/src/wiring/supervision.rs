@@ -935,10 +935,10 @@ impl wake::Admission for HostAdmission {
         origin_floor(&self.root)
     }
 
-    fn admit(&self, plan: &Plan, role: &str) -> Result<(), String> {
+    fn admit(&self, plan: &Plan, role: &str) -> Result<(), wake::AdmitRefusal> {
         let main = fgos_git::main_checkout_root(&self.root)
             .map_err(|_| "land-root-unreadable".to_owned())?
-            .ok_or("land-root-not-a-repository")?;
+            .ok_or("land-root-not-a-repository".to_owned())?;
         let path = format!("plans/{}/plan.md", plan.dir);
         let actor = writer();
         // The helper's catch-up holds the merge slot first and waits 30 s: a confined supervisor reaches
@@ -966,6 +966,10 @@ impl wake::Admission for HostAdmission {
             },
         )
         .map(|_| ())
+        .map_err(|refused| wake::AdmitRefusal {
+            code: refused.code,
+            items: refused.items,
+        })
     }
 }
 
@@ -1034,7 +1038,7 @@ pub fn claim_planner(args: &[String]) -> i32 {
     match outcome {
         Ok(true) => say(json!({ "claim": "claimed" }), 0),
         Ok(false) => say(json!({ "claim": "ours" }), 0),
-        Err(code) => {
+        Err(super::session_write_publish::EditRefusal { code, .. }) => {
             // A lost race left the winner's bytes in this checkout: name the winner, not the push failure.
             let seen = std::fs::read_to_string(main.join(&path))
                 .map(|text| portfolio::planner_claim(&text, &planner, &machine));
