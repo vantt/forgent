@@ -18,3 +18,5 @@ The cause is found (a race in the prune or in the test), and the case passes 20 
 # Notes
 
 Seen alongside load flakes that pass alone; this one fails alone too.
+
+Plan 261204-0149 tier 6: 20 of 20 solo runs passed (reports/phase-03-report.md, a1318a1471), and the case passed in both full-suite runs the plan made (release checks c-23094-1796341167873 and c-26206-1796342633832). No cause recurred; no code or assertion changed. Stays open only for the remaining 18 full-suite runs of the Done-when (debt-ok in that plan).
