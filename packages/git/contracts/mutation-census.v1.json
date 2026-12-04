@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "760ed73fb5647696e779aa873ac7613dab8e4a89ff6ca0edb0b11c5815d57fb1",
+  "payloadDigest": "718f37538a95628dbbef7496af63149c669230111739c60621eb622d84791189",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1254,7 +1254,7 @@
     "packages/session-host/rust/tests/typed_wake.rs": "9010b366e20f55dd86201ac6cc7495c4b4ce040ace75fbd4195d0795cea81009",
     "packages/supervision/rust/src/discussion_source.rs": "6e0593e924f46877d552f0c59734cd8162cdfb42d4475c1d1a0dd4f8d75a801a",
     "packages/supervision/rust/src/keeper.rs": "c52e696df62db4142f4d4e0ed43cf1b2c33d918c4bcff26d7b21a3844e446e57",
-    "packages/supervision/rust/src/land.rs": "ebdc5edc411b9c3f9a9a01f6951b38f5f4f24a7fea7c8bb98c92170983fa1ee7",
+    "packages/supervision/rust/src/land.rs": "c12f96b4963eb2eff84382c22c77bf7157ba81dd9d5c160ff97d53c6d0806553",
     "packages/supervision/rust/src/lib.rs": "b4d55ee63b573112e6902280e15daf2d745aa148c24e156a830b4595f88e413c",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
     "packages/supervision/rust/src/portfolio.rs": "4a2553765e9ab5342987c4b435179f110e182abd14dd90f472a20067e2d058b0",
@@ -1266,7 +1266,7 @@
     "packages/supervision/rust/tests/definitions.rs": "ba2413d05a98f33081de86984f535b4a8541cc26406829f1f41bcc13025290fc",
     "packages/supervision/rust/tests/discussion_source.rs": "1f198be4b562846985bc059d2ab1d053af7adbeceba41148d2f2ccadc72c9c73",
     "packages/supervision/rust/tests/keeper.rs": "9e784051c4121cd49c8c6c43da93ddc2272066aeea9ff1e0f671b19dcbb61818",
-    "packages/supervision/rust/tests/land.rs": "6a9e9a6498dc4753c47a156d0490f8ab2b15f510dbd58722c9c050b354873785",
+    "packages/supervision/rust/tests/land.rs": "b44118349db916d58e1996900b6c042f585004095ccd81a64aaa33a6f74af93c",
     "packages/supervision/rust/tests/portfolio.rs": "873f3d7b03153e902d801a6353cc7c4c54ac4b00433818921334b0beaed16db3",
     "packages/supervision/rust/tests/queue.rs": "61f0b6d05d7093ef9a8faf3a85fdf07c824566a1a05b24612787c2c58401e6bd",
     "packages/supervision/rust/tests/sources.rs": "c307f8bad404f5aa4e0429ceeb055f8338b5109e4275cd3d7afe4f7f8c2704c8",
@@ -4310,7 +4310,7 @@
     },
     {
       "path": "packages/supervision/rust/src/land.rs",
-      "line": 199,
+      "line": 205,
       "spawn": "Command::new",
       "binary": "sh",
       "siteId": "run:cdc7c50ed5243f3814732be4be5d94a22428f659fdd491986300a2a75894d2dd",

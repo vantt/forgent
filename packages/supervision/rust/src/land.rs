@@ -105,6 +105,12 @@ pub struct LandOutcome {
     /// What the closing free of earlier lands' finished candidates did, when it freed or kept any or could
     /// not run. Never a refusal.
     pub retained_note: Option<String>,
+    /// Set when the landed branch was fully merged and the door deleted it: the branch and the tip it
+    /// had, so it can be recreated from that tip.
+    pub branch_deleted: Option<String>,
+    /// Set when the landed branch was left in place and why (commits not on the target, or the delete
+    /// was refused). Never a refusal.
+    pub branch_kept: Option<String>,
 }
 
 fn open_push_warning(push_id: &str, cause: &str) -> String {
@@ -386,6 +392,23 @@ pub fn land(
         outcome.retained_note = note;
         outcome
     })
+}
+
+/// Delete `branch` through the Git door when its tip is on `target_branch`; otherwise report why it was
+/// kept in `outcome.branch_kept`. The land door calls this after every delivered branch land.
+pub fn delete_merged_branch(
+    ports: &LandPorts<'_>,
+    config: &LandConfig,
+    branch: &str,
+    target_branch: &str,
+    outcome: &mut LandOutcome,
+) {
+    Lander {
+        ports,
+        config,
+        regen_files: Vec::new(),
+    }
+    .delete_merged_branch(branch, target_branch, outcome);
 }
 
 /// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort.
@@ -1316,6 +1339,7 @@ impl Lander<'_> {
             match self.branch_attempt(command, branch, &target, retries, gated.as_ref())? {
                 Attempt::Landed(mut outcome) => {
                     self.clean_landed_worktree(branch, &target, &mut outcome);
+                    self.delete_merged_branch(branch, &target, &mut outcome);
                     return Ok(outcome);
                 }
                 Attempt::RemoteMoved(_) if retries >= MAX_RETRIES => {
@@ -1337,6 +1361,54 @@ impl Lander<'_> {
 
     fn clean_landed_worktree(&self, branch: &str, target_branch: &str, outcome: &mut LandOutcome) {
         clean_landed_worktree(self.ports, branch, target_branch, outcome);
+    }
+
+    /// After a branch land, delete the landed branch through the Git door when its tip is on the target;
+    /// report it instead when it carries commits the target lacks or the door refuses. The deleted tip
+    /// is recorded in `outcome.branch_deleted`. Never fails the land, which is already delivered.
+    fn delete_merged_branch(&self, branch: &str, target_branch: &str, outcome: &mut LandOutcome) {
+        let short = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+        if short == target_branch {
+            return;
+        }
+        let decided = (|| -> Result<Option<(RefName, Oid)>, LandRefusal> {
+            let name = ref_name(&format!("refs/heads/{short}"))?;
+            let Some(tip) = self.resolve(name.as_str())? else {
+                return Ok(None);
+            };
+            let Some(target) = self.resolve(&format!("refs/heads/{target_branch}"))? else {
+                return Ok(None);
+            };
+            // Merged means the branch tip is the merge base of the two: every commit is on the target.
+            if self.merge_base(&target, &tip)? == tip {
+                Ok(Some((name, tip)))
+            } else {
+                Err(refuse(
+                    "land-branch-unmerged",
+                    "it has commits not on the target",
+                ))
+            }
+        })();
+        let (name, tip) = match decided {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(refusal) => {
+                outcome.branch_kept = Some(format!("{short} kept: {}", refusal.detail));
+                return;
+            }
+        };
+        let id = self.id();
+        match self.ports.git.delete_ref(
+            self.ports.repo,
+            vec![],
+            &name,
+            &tip,
+            self.ports.writer,
+            &id,
+        ) {
+            Ok(_) => outcome.branch_deleted = Some(format!("{short} at {}", tip.as_str())),
+            Err(e) => outcome.branch_kept = Some(format!("{short} kept: {}", from_git(e).detail)),
+        }
     }
 
     fn prepare(
@@ -1713,6 +1785,8 @@ impl Lander<'_> {
             worktree_list_error: None,
             push_record_warning,
             retained_note: None,
+            branch_deleted: None,
+            branch_kept: None,
         }))
     }
 
@@ -2785,6 +2859,7 @@ impl Lander<'_> {
             return Ok(Vec::new());
         }
         let mut ids = Vec::new();
+        let mut keep_open: Vec<String> = Vec::new();
         let unreadable = |e: std::io::Error| refuse("land-plan-unreadable", e.to_string());
         for entry in std::fs::read_dir(root.join("plans")).map_err(unreadable)? {
             let entry = entry.map_err(unreadable)?;
@@ -2806,9 +2881,12 @@ impl Lander<'_> {
             {
                 continue;
             }
-            let entries = frontmatter_entries(&file, &bytes)
-                .and_then(|e| string_list(&e, "source"))
-                .map_err(|why| refuse("land-plan-source-invalid", format!("{file}: {why}")))?;
+            let invalid =
+                |why: String| refuse("land-plan-source-invalid", format!("{file}: {why}"));
+            let front = frontmatter_entries(&file, &bytes).map_err(invalid)?;
+            let entries = string_list(&front, "source").map_err(invalid)?;
+            // A row the plan lists under `keepOpen` stays as it is: the plan says it is not done.
+            keep_open.extend(string_list(&front, "keepOpen").map_err(invalid)?);
             // A `p-` entry that is neither minted nor a legacy shape is a typo, not a source to skip.
             // Entries that are not backlog references (discussion paths, other ids) stay as they are.
             for entry in entries {
@@ -2825,6 +2903,7 @@ impl Lander<'_> {
                 }
             }
         }
+        ids.retain(|(id, _)| !keep_open.contains(id));
         ids.sort();
         ids.dedup();
         let mut closed = Vec::new();
@@ -3082,6 +3161,8 @@ impl Lander<'_> {
             worktree_list_error: None,
             push_record_warning,
             retained_note: None,
+            branch_deleted: None,
+            branch_kept: None,
         }))
     }
 
