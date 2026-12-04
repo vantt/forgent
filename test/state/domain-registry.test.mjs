@@ -304,3 +304,41 @@ test('the clarifying vocabulary is exactly the domain directories plus the regis
   assert.ok(vocab.includes('marketing') && vocab.includes('council'));
   assert.equal(new Set(vocab).size, vocab.length);
 });
+
+// The other half of the vocabulary: what the classifier does when nothing in it fits. Its task spec
+// names the unsure verdict and its skill returns that same verdict, asking the person instead of
+// guessing a domain — both texts read the vocabulary above rather than carrying a list of their own.
+test('the unsure verdict the clarifying skill returns is the one its task spec names, and its callers ask the person instead of picking a domain', async () => {
+  const { clarifyingDomainVocabulary } = await import('../../src/state/domain-registry.mjs');
+  // Same reader as the vocabulary case above: a repo-relative path off this file, wrapped onto one line
+  // so a sentence that a skill wraps across lines still matches as one sentence.
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8').replace(/\s+/g, ' ');
+  const spec = read(path.join('core', 'task-specs', 'fgos-clarifying.md'));
+  const skill = read(path.join('core', 'skills', 'fgos-clarifying', 'SKILL.md'));
+
+  // One verdict shape, named the same way on both sides: the null domain plus its unsure flag.
+  for (const [side, text] of [['task spec', spec], ['skill', skill]]) {
+    assert.ok(text.includes('domain: null'), `${side} does not name the null domain an unsure verdict carries`);
+    assert.ok(text.includes('domainUnsure'), `${side} does not name the unsure verdict key`);
+  }
+  assert.match(spec, /when no domain fits, the unsure verdict `domain: null`, `domainUnsure: true` with a one-line question naming the candidate domains/);
+  assert.match(skill, /return the unsure verdict `domain: null`, `domainUnsure: true`, plus a one-line `question` naming the candidate domains/);
+
+  // The caller rule: an unsure verdict is asked, never resolved by defaulting to a domain.
+  assert.match(skill, /Callers ask the person that one line and never assume `coding`/);
+  assert.match(skill, /an unsure domain is asked as one line, never assumed/);
+
+  // The candidates that question names are the compiled vocabulary, not a list written into the text.
+  for (const [side, text] of [['task spec', spec], ['skill', skill]]) {
+    assert.ok(text.includes('clarifyingDomainVocabulary()'), `${side} does not name the compiled domain vocabulary`);
+  }
+  const vocab = clarifyingDomainVocabulary();
+  const named = skill
+    .match(/every `domains\/` directory — today: (.*?) — plus/)?.[1]
+    .match(/`[^`]+`/g)
+    .map((s) => s.slice(1, -1));
+  assert.ok(named?.length > 0, 'the skill no longer names the `domains/` directories it classifies against');
+  for (const domain of named) {
+    assert.ok(vocab.includes(domain), `the skill names \`${domain}\`, which is not in the clarifying vocabulary`);
+  }
+});
