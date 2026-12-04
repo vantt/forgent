@@ -1,23 +1,22 @@
 ---
 id: ds-4pvvm7mrig
 title: "Agent shell traps: research zsh, bash, sh, fish and PowerShell and settle one rule and one door"
-status: open
+status: settled
 source:
   - p-4pvvm7mrig
 created: 2026-12-04
 ---
 
-discussion: open
+discussion: settled
 
 Source row: p-4pvvm7mrig (owner request 2026-12-04, opened by the secretary). Trigger: a zsh loop did not word-split a string of six ticket ids and sent them as one id; the agent reran it under bash.
 
 ## 1. Trạng thái hiện tại
 
-Round 4 (2026-12-04). The owner agreed to P5 and P9, which are now D3 and D4. The design covers every "Done when"
-item of p-4pvvm7mrig (checked in §5, round 4). Before settling, one thing remains: the owner marks each acceptance criterion
-`[core]` or `[debt-ok]` (standing law: a ready plan runs to done without the owner). The proposed marks are in the
-draft hand-off block below. **Who waits on whom:** the shaper waits for the owner to confirm or change those marks. If
-the owner's next message does not change them, the shaper takes them as proposed, settles, lands and hands off.
+Settled (2026-12-04, round 5). D1-D4 are recorded. The owner marked the acceptance criteria: the trap report, the
+Claude/codex/agy/omp pins, the doctor row, the rule and the script check are `[core]`; pi and the Windows
+PowerShell-only CLIs are `[debt-ok]`. Hand-off below. **Who waits on whom:** nobody waits on the owner. The landed
+discussion goes to the secretary and supervisor, who start a planner.
 
 ## 2. Mục tiêu & đề bài
 
@@ -117,24 +116,31 @@ word-splitting case at minimum.
   project settings that fgOS already writes, per q-l3o3liskl6 scope), no locked law touched, nothing irreversible.
   The fallback "a CLI that cannot pin gets the trap check" was part of option A as chosen. Remaining gate: the owner
   marks the acceptance criteria.
+- **2026-12-04, owner (chat):** "có, claude, codex, agy và omp nên xem là core". Criterion 6 is `[core]` for
+  codex, agy and omp (Claude is already criterion 2); pi stays `[debt-ok]` as criterion 7. Discussion settled.
 
-## Hand-off (draft, pending the owner's marks)
+## Hand-off {#handoff}
 
 - Outcome: agent shell tool calls in fgOS-managed projects run under one pinned bash, so bash-idiom snippets mean
   what agents intend, and tracked scripts name and keep to their shell.
 - Constraints: D1-D4; extend `agent-hook-table` and the doctor registry, never a second door; no global or
   interactive-shell change; no skip switch in tests.
 - Non-goals: Windows runtime work (p-ffz65fjo6u); policing every trap at run time; linting `docs/`/`plans/` proofs.
-- Acceptance criteria (proposed marks):
+- Acceptance criteria (marked by the owner, round 5):
   1. `[core]` Trap report for zsh, bash 3.2/5, sh/dash, fish, PowerShell and Git Bash, each trap with a repro and repo evidence.
   2. `[core]` Claude Code pinned to absolute-path bash through fgOS-written project settings; the word-split proof prints `3` with `SHELL=zsh`.
   3. `[core]` Doctor row reports the pin path and version, and fails loudly when the pin or bash is missing.
   4. `[core]` Always-loaded rule (bash 3.2 floor, arrays or one per line, quoted expansions and globs).
   5. `[core]` `npm test` shebang check plus a CI shellcheck step, with the live scripts it flags fixed.
-  6. `[debt-ok]` Pins for codex, omp, pi and agy; a CLI that cannot pin gets the trap-check fallback.
-  7. `[debt-ok]` A rule for Windows CLIs that run only PowerShell (under p-ffz65fjo6u).
+  6. `[core]` codex, agy and omp run their shell tool under the same bash, each through the settings fgOS writes for
+     it. Where a CLI has no shell setting, the trap-check fallback in the existing PreToolUse shell door covers it,
+     proven on the word-split case for that CLI.
+  7. `[debt-ok]` The same pin, or the fallback, for pi.
+  8. `[debt-ok]` A rule for Windows CLIs that run only PowerShell (under p-ffz65fjo6u).
 - Open, for the planner: P1 (the exact pin setting per CLI), P7.
 - Source: p-4pvvm7mrig.
+
+discussion: settled
 
 ## 6. Thiết kế đã chốt {#design}
 
