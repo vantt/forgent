@@ -46,7 +46,7 @@ layerings:
       - name: T8-delivery
         meaning: "Work delivery lifecycle: choosing work, driving it to completion, and keeping it durable on main"
       - name: T7-domain
-        meaning: "Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities"
+        meaning: "Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities; components domain-components, domain-registry-loader, coding-domain and group-thinking"
       - name: T6-workflow
         meaning: "Workflow: guide schema, case ledger, reservations, admission and propose"
       - name: T5-execution

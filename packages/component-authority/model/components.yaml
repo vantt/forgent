@@ -677,11 +677,6 @@
     - path: src/state/runtime-coordination.mjs
       hexagon: infra
       reason: "runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters"
-    - path: src/state/domain-registry.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      stack: T7-domain
-      reason: "the Work-lifecycle domain registry, read by work.mjs and the workflow definition; it plays no orchestration role (ring none) and reads compiled domain files at the domain tier (stack T7-domain)"
     - path: src/state/knowledge-registry.mjs
       orchestration-ring: none
       reason: "knowledge registry reader; it plays no orchestration role, so it sits at none and every ring may read it"
@@ -1591,11 +1586,16 @@
     - bộ đăng ký và nạp định nghĩa miền
   meaning: "General runtime definition registry and config loader for domains, workflows, and declarations."
   summary: "Loads and validates domain declarations, workflow definitions, stage operations, and role mappings at runtime."
-  hexagon: infra
+  hexagon: kernel
   stack: T7-domain
   orchestration-ring: none
-  paths: []
-  exceptions: []
+  paths:
+    - src/state/domain-registry.mjs
+    - scripts/build-domain-registry.mjs
+  exceptions:
+    - path: scripts/build-domain-registry.mjs
+      hexagon: infra
+      reason: "build script that writes domains/<domain>/compiled.json from each domain's YAML, so it reaches the file system as an adapter"
   owns:
     - "runtime definition registry, domain and workflow loader, workflow definition validation"
     - "workflow/stage/operation declarations, task-spec/skill references, roles"
@@ -1609,6 +1609,7 @@
   spec: docs/platform/component-boundary.md
   status: live
 - id: coding-domain
+  parent: domain-components
   canonical: coding-domain
   aliases:
     - Coding Domain Component
@@ -1646,7 +1647,7 @@
   stack: T7-domain
   orchestration-ring: none
   paths:
-    - .agents/skills/fgos-group-thinking/
+    - core/skills/fgos-group-thinking/
   exceptions: []
   owns:
     - "group-thinking protocol definitions, public request and replay adapters"
