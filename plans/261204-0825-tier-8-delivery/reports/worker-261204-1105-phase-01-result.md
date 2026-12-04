@@ -21,3 +21,10 @@ Status: DONE
 - The door's own refusal detail (for example which item `write-item-invalid` named) is dropped in `session_write_publish.rs`, which is outside this phase's scope. The record carries the item, the plan's source ids and the code as the rule. Carrying the door's detail needs a follow-up there.
 - Phase 7 also writes `portfolio.rs`; the `order` signature changed here, so it rebases onto this.
 - The spec and skill text that mention `publish-failed:<code>` were not touched (out of scope).
+
+## Review fixes
+
+- Admission order now ranks plans at or after `supervisor.originFloor` before older ones whatever their priority, then priority, then created, then dir (`portfolio.rs` `order`). The floor test (renamed `plans_from_the_origin_month_floor_on_come_first_whatever_their_priority`) covers the one-priority case and an October P1 vs November P2 case (November first). `cargo test -p fgos-supervision`: 28 passed in the last file run, all green.
+- `supervision_verbs.rs`: the stale-trunk and dirty-overlap tests now assert `publish-failed:<code> item=plans/` prefix and `rule=<code>` suffix. NOT EXECUTED: they skip under OS confinement; `cargo check -p fgos --tests` compiles.
+- The parked test is renamed `a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale` (it covers only the parked case; the stale case is owned by the stale-trunk test).
+- `originFloor`: the reader now takes a four-digit string or an unquoted number (2611); the schema is `[string, integer]` with 1000..9999 and says so. Config standard text updated for the new order. I did not run config validation on a numeric value.

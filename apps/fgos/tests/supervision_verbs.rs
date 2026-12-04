@@ -467,9 +467,9 @@ fn claim_count(remote: &Path) -> usize {
 }
 
 #[test]
-fn a_ready_plan_with_a_parked_phase_is_admitted_and_only_a_real_plan_edit_refuses_it_as_stale() {
+fn a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_ready_plan_with_a_parked_phase_is_admitted_and_only_a_real_plan_edit_refuses_it_as_stale: running under the fgOS gate");
+        eprintln!("skip: a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale:running under the fgOS gate");
         return;
     }
     let scene = Scene::new("parked-admit", WATCHER_CONFIG);
@@ -519,7 +519,8 @@ fn a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed() {
     assert!(
         errors
             .iter()
-            .any(|e| e == "publish-failed:admission-plan-stale"),
+            .any(|e| e.starts_with("publish-failed:admission-plan-stale item=plans/")
+                && e.ends_with("rule=admission-plan-stale")),
         "{errors:?}"
     );
     assert_loser_converged(&winner, &loser, &won, &lost, before);
@@ -564,7 +565,8 @@ fn a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host
     assert!(
         errors
             .iter()
-            .any(|e| e == "publish-failed:main-checkout-dirty-overlap"),
+            .any(|e| e.starts_with("publish-failed:main-checkout-dirty-overlap item=plans/")
+                && e.ends_with("rule=main-checkout-dirty-overlap")),
         "the loser's publish is refused after its catch-up: {errors:?}"
     );
     assert_loser_converged(&winner, &loser, &won, &lost, before);

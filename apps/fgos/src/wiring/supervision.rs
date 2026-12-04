@@ -577,7 +577,11 @@ fn origin_floor(root: &Path) -> Result<Option<String>, String> {
     let key = "supervisor.originFloor";
     effective_value(root, key)
         .map_err(|_| format!("config-unreadable:{key}"))?
-        .and_then(|v| v.as_str().map(str::to_owned))
+        .and_then(|v| match v {
+            Value::String(s) => Some(s),
+            Value::Number(n) => n.as_u64().map(|n| n.to_string()),
+            _ => None,
+        })
         .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
         .map(Some)
         .ok_or_else(|| format!("config-invalid:{key}"))

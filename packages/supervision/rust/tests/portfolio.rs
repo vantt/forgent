@@ -121,7 +121,7 @@ fn order_sorts_by_priority_then_created_then_dir() {
 }
 
 #[test]
-fn at_one_priority_plans_from_the_origin_month_floor_on_come_first() {
+fn plans_from_the_origin_month_floor_on_come_first_whatever_their_priority() {
     let mut plans = vec![
         plan("261020-old", "ready", "P2", "2026-10-20", &[], &[]),
         plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
@@ -133,9 +133,21 @@ fn at_one_priority_plans_from_the_origin_month_floor_on_come_first() {
     let dirs: Vec<&str> = plans.iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(
         dirs,
-        ["261001-top", "261102-nov", "nodir", "261204-dec", "261020-old"],
-        "priority first; at P2 the Nov and Dec plans (and the dir-less one, month from created) precede October"
+        ["261102-nov", "nodir", "261204-dec", "261001-top", "261020-old"],
+        "plans from the floor month on precede October whatever their priority; priority orders within each group"
     );
+    let mut one_priority = vec![
+        plan("261020-old", "ready", "P2", "2026-10-20", &[], &[]),
+        plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
+    ];
+    order(&mut one_priority, Some("2611"));
+    assert_eq!(one_priority[0].dir, "261102-nov");
+    let mut mixed = vec![
+        plan("261001-oct", "ready", "P1", "2026-10-01", &[], &[]),
+        plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
+    ];
+    order(&mut mixed, Some("2611"));
+    assert_eq!(mixed[0].dir, "261102-nov", "an October P1 never precedes a November P2");
 }
 
 #[test]

@@ -365,8 +365,8 @@ fn origin_month(plan: &Plan) -> Option<String> {
     ok.then(|| format!("{}{}", &plan.created[2..4], &plan.created[5..7]))
 }
 
-/// Orders plans by priority; at one priority, plans whose origin month is at or after `origin_floor` (`yymm`)
-/// come first; then `created`, then directory name. `None` applies no floor.
+/// Orders plans whose origin month is at or after `origin_floor` (`yymm`) before older ones; within each group by
+/// priority, then `created`, then directory name. `None` applies no floor.
 pub fn order(plans: &mut [Plan], origin_floor: Option<&str>) {
     let vocab = vocabulary();
     let rank = |p: &Plan| {
@@ -380,9 +380,9 @@ pub fn order(plans: &mut [Plan], origin_floor: Option<&str>) {
         origin_floor.is_some_and(|floor| origin_month(p).is_none_or(|m| m.as_str() < floor))
     };
     plans.sort_by(|a, b| {
-        rank(a)
-            .cmp(&rank(b))
-            .then_with(|| before_floor(a).cmp(&before_floor(b)))
+        before_floor(a)
+            .cmp(&before_floor(b))
+            .then_with(|| rank(a).cmp(&rank(b)))
             .then_with(|| a.created.cmp(&b.created))
             .then_with(|| a.dir.cmp(&b.dir))
     });
