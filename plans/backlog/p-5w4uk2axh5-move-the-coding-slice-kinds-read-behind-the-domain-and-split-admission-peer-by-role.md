@@ -1,7 +1,7 @@
 ---
 id: p-5w4uk2axh5
 title: Move the coding slice-kinds read behind the domain and split admission-peer by role
-status: proposed
+status: done
 priority: P3
 area: workflow
 created: 2026-12-02

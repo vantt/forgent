@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 6 closes: propose takes its domain from the guide, the tested digest travels from verify to the receipt, the case-close prune test has its proof, and the workflow model row says what the code is"
 description: "Step 7, tier 6, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of T6-workflow (component workflow, src/workflow/) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at a058f66e78. Phases 1 and 3 share no file with running tier 5; phases 2 and 4 hold on named tier-5 landings."
-status: running
+status: done
 priority: P2
 blockedBy: []
 base: 3354930f80039028388cb679dac97daeecb4dffe
@@ -142,7 +142,7 @@ scan's domain-leak defect D1. Left out on purpose, each with its reason:
 | 2 | [The tested digest travels from verify to the receipt](phase-02-tested-digest-to-receipt.md) | - | packages/execution/engine/src/unit_run/verify.rs, packages/execution/engine/src/unit_run/run.rs, packages/execution/rust/src/outcome/mod.rs, packages/execution/engine/tests/unit_run.rs, src/workflow/case-admission-port.mjs, src/workflow/case-projection.mjs, test/workflow/case-admission-port.test.mjs, `test/workflow/case-verbs.test.mjs`, `apps/fgos/src/wiring/execution_routes.rs`, `packages/execution/rust/src/loops/verify.rs` | 1 | done |
 | 3 | [The case-close prune test has its proof](phase-03-prune-test-proof.md) | - | src/workflow/case-close.mjs, test/workflow/case-close.test.mjs | 1 | done |
 | 4 | [The workflow model row says what the code is](phase-04-model-row-and-docs.md) | 1, 2, 3 | packages/component-authority/model/components.yaml, packages/component-authority/model/layers.yaml, docs/platform/component-boundary.md, docs/platform/workflow/spec.md | 2 | done |
-| 5 | [Integrate, gate, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261204-0149-tier-6-workflow/reports/**, plans/backlog/p-5w4uk2axh5-*.md, plans/backlog/p-xtwobjzl2i-*.md, plans/backlog/p-tgzw6xmsru-*.md, `docs/platform/README.md`, `docs/platform/architecture-map.md`, `docs/platform/component-boundary.md`, `test/cli/fgos-case-doors.test.mjs`, `test/workflow/conductor-case.test.mjs`, `src/workflow/case-admission-port.mjs`, `src/workflow/case-projection.mjs`, `test/workflow/case-admission-port.test.mjs` | 3 | running |
+| 5 | [Integrate, gate, close the rows](phase-05-integrate-and-gate.md) | 1, 2, 3, 4 | plans/261204-0149-tier-6-workflow/reports/**, plans/backlog/p-5w4uk2axh5-*.md, plans/backlog/p-xtwobjzl2i-*.md, plans/backlog/p-tgzw6xmsru-*.md, `docs/platform/README.md`, `docs/platform/architecture-map.md`, `docs/platform/component-boundary.md`, `test/cli/fgos-case-doors.test.mjs`, `test/workflow/conductor-case.test.mjs`, `src/workflow/case-admission-port.mjs`, `src/workflow/case-projection.mjs`, `test/workflow/case-admission-port.test.mjs` | 3 | done |
 
 Phases 1-3 share no file and may run at once. Phase 4 follows them (it removes the exception once the code no longer
 needs it and describes the final code). Waves state only what may run together; the lead starts no more phases at
