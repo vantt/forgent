@@ -1,7 +1,5 @@
 # Phase 1: Agent hooks run from any cwd and none bypasses the guard
 
-Parked: reviewed and ready on branch tier-9-surface/p01b; its land is refused land-abandoned-writer-mismatch until the old Land chains of writer 711df800 are settled; lifts: q-darpvjfviw
-
 Capability: `code:implement`. Wave 1. Rows: `p-ato5756utm`, `p-c7e90b52`.
 
 ## Inputs

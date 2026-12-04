@@ -1,7 +1,5 @@
 # Phase 14: Closed-lane cargo targets are reaped through one verb; a dirty refusal keeps its name
 
-Parked: reviewed and ready on branch tier-9-surface/p14; its land is refused land-abandoned-writer-mismatch until the old Land chains of writer 711df800 are settled; lifts: q-darpvjfviw
-
 Capability: `code:implement`. Wave 2, after phase 7 (both write `command-registry.mjs` and the generated manifest;
 phase 10 follows this one for the same reason). Rows: `p-ces4w7vbsi` (added 2026-12-04: the owner's agreement at
 11:32 lifts its "owner pick"), `p-blcw4nn6pl` (added 2026-12-04).
