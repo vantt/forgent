@@ -10,7 +10,7 @@ createdBy: shaper:fgos-zy3l@fg-server2
 
 # Why
 
-The work-state row is being renamed work-item and narrowed to the work item record (ds-3in4yb5thk D34, row 44). src/state also holds stores that have nothing to do with a work item: knowledge-registry.mjs, porting.mjs and porting-store.mjs, graph-metrics.mjs, hot-lock.mjs. If they stay, the narrowed row keeps owning them under a name that no longer fits, or they are deleted by accident with Work's store (criterion 8a).
+The work-state row is being renamed work-item and narrowed to the work item record (ds-3in4yb5thk row 44: the owner chose the name `work-item` for the existing `work-state` row, kept `work-state` as an alias, and narrowed the row to the item record). src/state also holds stores that have nothing to do with a work item: knowledge-registry.mjs, porting.mjs and porting-store.mjs, graph-metrics.mjs, hot-lock.mjs. If they stay, the narrowed row keeps owning them under a name that no longer fits, or they are deleted by accident with Work's store (criterion 8a).
 
 # Done when
 
