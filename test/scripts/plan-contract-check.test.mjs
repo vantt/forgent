@@ -14,6 +14,7 @@ import {
   IDENTITY,
   QUESTIONS,
   answeredStatesOf,
+  shownStateOf,
   questionRowsOf,
   STATUSES,
   UNATTENDED_RUN_REQUIRED_FROM,
@@ -449,10 +450,11 @@ const readyPlan = ({ acceptance = ACCEPTANCE, section = unattended(), fm = GATED
   fm: { status: 'ready', ...fm },
   tail: SECTIONS.replace(/## Acceptance criteria\nx\n/, acceptance) + section,
 });
-const unattendedErrors = (text, states = new Map()) => {
-  const before = QUESTIONS.read;
+const unattendedErrors = (text, states = new Map(), show = () => undefined) => {
+  const before = { read: QUESTIONS.read, show: QUESTIONS.show };
   QUESTIONS.read = typeof states === 'function' ? states : () => states;
-  try { return errorsOf(text); } finally { QUESTIONS.read = before; }
+  QUESTIONS.show = show;
+  try { return errorsOf(text); } finally { Object.assign(QUESTIONS, before); }
 };
 
 test('the question listing is read from the host raw document shape, not an envelope', () => {
@@ -550,12 +552,43 @@ test('a parked phase row needs the Parked line directly under its phase file H1,
   assert.ok(errorsOf(planText({ fm: { status: 'parked' } })).some((e) => e.includes('status "parked" is not one of')));
 });
 
-test('an acked question counts as answered and an open one does not, from one full listing', () => {
+test('an acked question counts as answered and an open one does not, from one listing', () => {
   const raw = { questions: [{ id: 'q-abc123', state: 'acked' }, { id: 'q-def456', state: 'answered' }, { id: 'q-ghi789', state: 'open' }] };
   const states = answeredStatesOf(raw);
   assert.deepEqual([...states], [['q-abc123', 'acked'], ['q-def456', 'answered']]);
   const text = readyPlan({ section: unattended({ beyond: BEYOND_ROW }) });
   assert.deepEqual(unattendedErrors(text, states), []);
+});
+
+test('an acked question the answered listing omits is read through show; a failed show is reported, not swallowed', () => {
+  const text = readyPlan({ section: unattended({ beyond: BEYOND_ROW }) });
+  const asked = [];
+  assert.deepEqual(unattendedErrors(text, new Map(), (id) => { asked.push(id); return 'acked'; }), []);
+  assert.deepEqual(asked, ['q-abc123']);
+  assert.ok(unattendedErrors(text, new Map(), () => 'open').some((e) => e.includes('is not answered (open)')));
+  const failed = unattendedErrors(text, new Map(), () => { throw new Error('boom'); });
+  assert.ok(failed.some((e) => e.includes('q-abc123') && e.includes('cannot read the question store') && e.includes('boom')));
+  const answeredFirst = [];
+  assert.deepEqual(unattendedErrors(text, new Map([['q-abc123', 'answered']]), (id) => { answeredFirst.push(id); return 'open'; }), []);
+  assert.deepEqual(answeredFirst, []);
+  assert.equal(shownStateOf({ question: { id: 'q-abc123', state: 'acked' } }), 'acked');
+  assert.equal(shownStateOf({ data: { question: { state: 'answered' } } }), 'answered');
+  assert.throws(() => shownStateOf({ question: {} }), /no state/);
+});
+
+test('a failed question show read names the question and is not cached as answered', () => {
+  const hadBin = Object.hasOwn(process.env, 'FGOS_HOST_BIN');
+  const binBefore = process.env.FGOS_HOST_BIN;
+  const before = QUESTIONS.shown;
+  QUESTIONS.shown = new Map();
+  process.env.FGOS_HOST_BIN = '/bin/false';
+  try {
+    assert.throws(() => QUESTIONS.show('q-abc123'), /cannot read owner question q-abc123 \(fgos questions show q-abc123 --json\)/);
+    assert.throws(() => QUESTIONS.show('q-abc123'), /cannot read owner question q-abc123/);
+  } finally {
+    if (hadBin) process.env.FGOS_HOST_BIN = binBefore; else delete process.env.FGOS_HOST_BIN;
+    QUESTIONS.shown = before;
+  }
 });
 
 test('a failed question store read is reported, not read as an empty set', () => {
@@ -565,7 +598,7 @@ test('a failed question store read is reported, not read as an empty set', () =>
   QUESTIONS.cache = undefined;
   process.env.FGOS_HOST_BIN = '/bin/false';
   try {
-    assert.throws(() => QUESTIONS.read(), /cannot read the answered owner questions \(fgos questions list --all --json\)/);
+    assert.throws(() => QUESTIONS.read(), /cannot read the answered owner questions \(fgos questions list --answered --json\)/);
   } finally {
     if (hadBin) process.env.FGOS_HOST_BIN = binBefore; else delete process.env.FGOS_HOST_BIN;
     QUESTIONS.cache = before;
