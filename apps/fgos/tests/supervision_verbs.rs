@@ -2389,9 +2389,10 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
         assert!(std::time::Instant::now() < deadline, "the gate never started");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+    let catch_up_started = std::time::Instant::now();
     let catch_up = scene.run(&["land", "--catch-up", "--json"]);
     // A catch-up that succeeded did so only after the holder released the slot.
-    let holder_done = holder.try_wait().unwrap().is_some();
+    let catch_up_took = catch_up_started.elapsed();
     let held = holder.wait_with_output().unwrap();
     for (name, out) in [("catch-up", &catch_up), ("paths land", &held)] {
         let all = text(out);
@@ -2409,8 +2410,8 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
     );
     if catch_up.status.success() {
         assert!(
-            holder_done,
-            "the catch-up succeeded while the paths land still held the slot: {all}"
+            catch_up_took >= std::time::Duration::from_secs(3),
+            "the catch-up succeeded in {catch_up_took:?}, too soon for the paths land to have released the slot: {all}"
         );
     } else {
         assert!(
