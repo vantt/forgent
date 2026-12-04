@@ -1491,11 +1491,25 @@ fn a_quarantine_of_another_cause_is_untouched_by_a_passing_probe_or_a_new_login(
     quarantine_of(&accounts, "model-unavailable", "manual-clear", None);
     probe_rows(&accounts, true, 1_000_000);
     assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a probe leaves another cause held");
-    // A quota stop is not a login fault: a new login leaves it held.
-    accounts
-        .clear_account_quarantine(&one_account_inventory(), "p", "a", None, true, None)
-        .unwrap();
+    // A new login leaves another cause held too.
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a new login leaves another cause held");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_new_login_clears_a_quota_limit_quarantine_in_the_read_and_the_inspection() {
+    let root = scratch("relogin-quota");
+    let runtime = root.join("runtime");
+    let host = FixedHost::new(1_000_000);
+    let accounts = Accounts::new(&runtime, root.join("locks"), &host);
     quarantine_of(&accounts, "quota-limit", "temporary", Some("2999-01-01T00:00:00.000Z"));
-    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a new login leaves a quota stop held");
+    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "no login store yet");
+    let dir = provider_account_dir(&runtime, "p", "a").unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("auth.json"), "{}").unwrap();
+    assert_eq!(held_until(&accounts, 1_000_000), Value::Null, "a new login lifts a quota stop");
+    let inventory = one_account_inventory();
+    let seen = accounts.inspect_provider_capacity(&inventory,Some("p"), Some("a"));
+    assert_eq!(seen["providers"]["p"]["accounts"]["a"]["healthy"], json!(true), "{seen}");
     let _ = std::fs::remove_dir_all(root);
 }

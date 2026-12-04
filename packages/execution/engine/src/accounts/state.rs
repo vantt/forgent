@@ -1101,11 +1101,11 @@ impl<'h> Accounts<'h> {
         record
     }
 
-    /// Whether the account's login store was written after `quarantine` began, for a quarantine whose cause is the
-    /// login itself (`auth-token`, held by hand until `manual-clear`). A quota stop is not a login fault, so a new
-    /// login never lifts it.
+    /// Whether the account's login store was written after `quarantine` began, for a provider-capacity quarantine
+    /// (`quota-limit` or `auth-token`, whatever its kind): a fresh login restores the account's capacity. Any other
+    /// cause (such as `model-unavailable`) is not about the login, so a new login never lifts it.
     fn login_renewed_since(&self, provider: &str, account_id: &str, quarantine: &Value) -> bool {
-        if str_of(quarantine, "reasonCode") != Some("auth-token") {
+        if !matches!(str_of(quarantine, "reasonCode"), Some("quota-limit" | "auth-token")) {
             return false;
         }
         let Some(since) = str_of(quarantine, "quarantinedAt").and_then(ms_from_iso) else {
@@ -1495,12 +1495,22 @@ impl<'h> Accounts<'h> {
                 if let Some(unusable) = account.get("unusableFor").filter(|u| truthy(u)) {
                     out.insert("unusableFor".into(), unusable.clone());
                 }
-                out.insert("healthy".into(), json!(!is_quarantined(acct, now)));
+                // A quarantine the login store has outlived is shown as the read path sees it: gone.
+                let stored = acct
+                    .and_then(|a| a.get("quarantine"))
+                    .filter(|q| truthy(q));
+                let renewed =
+                    stored.is_some_and(|q| self.login_renewed_since(provider_id, id, q));
+                out.insert("healthy".into(), json!(renewed || !is_quarantined(acct, now)));
                 out.insert(
                     "quarantine".into(),
-                    acct.and_then(|a| a.get("quarantine"))
-                        .cloned()
-                        .unwrap_or(Value::Null),
+                    if renewed {
+                        Value::Null
+                    } else {
+                        acct.and_then(|a| a.get("quarantine"))
+                            .cloned()
+                            .unwrap_or(Value::Null)
+                    },
                 );
                 let leases: Vec<Value> = acct
                     .and_then(|a| a.get("leases"))
