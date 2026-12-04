@@ -25,6 +25,12 @@ Scope change honoured: step 1 (acked-question read) skipped, it belongs to tier 
   `regenerate: null` and this worktree has no `.fgos/config.yaml`, so I could not confirm the live list. Fixing the noise needs
   a config read in the script, not a one-line change, so I left it. If the owner wants the noise gone, that is a new row.
 
+## Review fix: backlog row status read through the YAML door
+
+`doneBacklogRows` in `scripts/plan-contract-check.mjs` now reads a row's `status` with `readFrontmatter` instead of a hand-written
+regex. A missing directory or row names none; a row whose frontmatter the YAML door refuses is not counted as done. The test file
+gained one case proving the unreadable-row behaviour.
+
 ## Not done
 
 Step 1 (acked questions via `--all`, report a failed read) is skipped by instruction; the current code still calls `--acked`.

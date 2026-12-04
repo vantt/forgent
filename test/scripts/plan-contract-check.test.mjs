@@ -566,3 +566,12 @@ test('a ready plan whose source cites a done backlog row is flagged by the row i
   const bare = root({ cites: planText({ fm: { source: `[${done}]` } }) });
   assert.ok(!checkPlanDir(path.join(bare, 'cites')).errors.some((e) => e.includes('already done')));
 });
+
+test('a ready plan whose source cites a backlog row with unreadable frontmatter is not flagged as done', () => {
+  const broken = 'p-cccccccccc';
+  const r = root({ cites: planText({ fm: { source: `[${broken}]` } }) });
+  const backlog = path.join(r, 'backlog');
+  fs.mkdirSync(backlog);
+  fs.writeFileSync(path.join(backlog, `${broken}-row.md`), '---\nstatus: done\n  bad: [unclosed\n---\n');
+  assert.ok(!checkPlanDir(path.join(r, 'cites')).errors.some((e) => e.includes('already done')));
+});

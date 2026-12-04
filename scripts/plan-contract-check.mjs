@@ -111,8 +111,8 @@ function doneBacklogRows(source, backlogDir) {
   return source.filter((s) => BACKLOG_ID.test(s)).filter((id) => {
     const name = files.find((f) => f.startsWith(`${id}-`) || f === `${id}.md`);
     if (!name) return false;
-    const head = fs.readFileSync(path.join(backlogDir, name), 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    return /^status:\s*['"]?done['"]?\s*(?:#.*)?$/m.test(head?.[1] ?? '');
+    const file = path.join(backlogDir, name);
+    try { return readFrontmatter(fs.readFileSync(file, 'utf8'), file).meta.status === 'done'; } catch { return false; }
   });
 }
 
