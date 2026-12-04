@@ -107,6 +107,65 @@ fn bare_makes_the_checkout_and_places_nothing() {
     assert!(!f.state.join("worktree-provisioning").exists());
 }
 
+fn build_target_of(path: &Path) -> String {
+    let text = fs::read_to_string(path.join(".cargo/config.toml")).unwrap();
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("target-dir"))
+        .expect("the worktree's cargo config names a target");
+    serde_json::from_str(line.split_once('=').unwrap().1.trim()).unwrap()
+}
+
+#[test]
+fn worktrees_made_through_the_door_build_into_the_one_land_target_and_stay_clean() {
+    let f = Fixture::new();
+    let land = f
+        .repo
+        .join(fgos_git::LAND_CARGO_TARGET)
+        .to_string_lossy()
+        .into_owned();
+    let first = create(&f.request("first", Provision::Full)).unwrap();
+    let second = create(&f.request("second", Provision::Full)).unwrap();
+    assert_eq!(build_target_of(&first.handle.path), land);
+    assert_eq!(build_target_of(&second.handle.path), land);
+    for created in [&first, &second] {
+        assert_eq!(
+            git(&created.handle.path, &["status", "--porcelain"]),
+            "",
+            "the cargo config leaves the checkout clean"
+        );
+    }
+    let rec = record_of(&f, &first.handle.path).unwrap();
+    assert!(rec.placed.iter().any(|p| p.path() == ".cargo/config.toml"));
+    remove(&f.remove_request(&first.handle.path, false)).unwrap();
+    assert!(!first.handle.path.exists());
+}
+
+#[test]
+fn a_tracked_cargo_config_gains_the_land_target_and_stays_clean() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.repo.join(".cargo")).unwrap();
+    fs::write(
+        f.repo.join(".cargo/config.toml"),
+        "[net]\ngit-fetch-with-cli = true\n",
+    )
+    .unwrap();
+    git(&f.repo, &["add", "."]);
+    git(&f.repo, &["commit", "-qm", "cargo config"]);
+    let created = create(&f.request("tracked", Provision::Full)).unwrap();
+    let path = &created.handle.path;
+    assert_eq!(
+        build_target_of(path),
+        f.repo
+            .join(fgos_git::LAND_CARGO_TARGET)
+            .to_string_lossy()
+    );
+    assert!(fs::read_to_string(path.join(".cargo/config.toml"))
+        .unwrap()
+        .contains("git-fetch-with-cli = true"));
+    assert_eq!(git(path, &["status", "--porcelain"]), "");
+}
+
 #[test]
 fn provisioning_installs_copies_skills_runs_setup_with_the_main_root_and_records_it() {
     let f = Fixture::new();
