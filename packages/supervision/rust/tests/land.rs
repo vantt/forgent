@@ -742,6 +742,43 @@ fn a_second_land_on_the_same_paths_is_not_refused_dirty_overlap_and_reports_no_c
 }
 
 #[test]
+fn a_land_whose_landed_path_the_checkout_kept_stale_under_a_pending_receipt_warns_naming_that_path()
+{
+    let f = Fixture::new();
+    // An ignored runtime-store file sits where the land writes: the checkout update is skipped, so
+    // the receipt says pending while the landed path stays stale.
+    f.topic(
+        "topic",
+        &[("a", "incoming\n"), (".fgos/kept.json", "landed\n")],
+    );
+    fs::write(f.main.join(".git/info/exclude"), ".fgos/\n").unwrap();
+    fs::write(f.main.join(".fgos/kept.json"), "local\n").unwrap();
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    let warning = out.checkout_warning.expect("a stale landed path is warned");
+    assert!(warning.contains(".fgos/kept.json"), "{warning}");
+    assert!(warning.contains("fgos git recover"), "{warning}");
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+#[test]
+fn a_land_over_unrelated_dirt_whose_landed_paths_are_current_reports_no_checkout_warning() {
+    let f = Fixture::new();
+    fs::write(f.main.join("b"), "unrelated dirt\n").unwrap();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert!(out.checkout_warning.is_none(), "{:?}", out.checkout_warning);
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    assert_eq!(
+        fs::read_to_string(f.main.join("b")).unwrap(),
+        "unrelated dirt\n"
+    );
+}
+
+#[test]
 fn a_retry_whose_trunk_moved_only_outside_every_gate_reuses_the_gates_it_passed_and_lands() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);

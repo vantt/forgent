@@ -37,3 +37,25 @@ ignored the receipt. The new stat-only test fails with the refresh removed and p
   a CLI surface that prints `push_record_warning` needs the same one-line addition for `checkout_warning`.
 - The warning's repair verb `fgos git recover` is the existing recovery door; I did not verify it repairs a
   `recoveryRequired` checkout end to end.
+
+## Follow-up: pending checkout
+- Incident states: the tier-0 p06b land ended `checkout=pending` on 6 paths and nothing settled it (per the
+  assignment brief quoting the supervisor report). The earlier incidents in this report (tier-0 p06-r3, tier-9 p08
+  `ee9b296be5`) are the other recorded state. The supervisor report
+  `reports/supervisor-261205-0406-land-incident-checkout-state.md` is absent from this worktree and its main-checkout
+  path was refused by the sandbox, so its text was not read and nothing here quotes it.
+- Gap: `checkout_warning` fired only on `Checkout::RecoveryRequired`. A `Pending` receipt (dirty main, or
+  `pendingStoreCollision`, which skips `read-tree`) answered success silently even when a landed path was left stale.
+- Fix (`packages/supervision/rust/src/land.rs`): on a `Pending` receipt the door reads the real main-checkout state
+  with the existing `GitDriver::status` (HEAD is the landed commit, so a landed path with a staged or working-tree
+  difference is stale). `checkout_warning` names exactly those landed paths and `fgos git recover`; no warning when
+  all landed paths match, so a dirty-but-updated pending land stays silent. No git-crate change, no new helper.
+  `RecoveryRequired` keeps its existing warning.
+- Review fix: the status read runs after publish delivered the land, so a failed read now sets `checkout_warning`
+  (land delivered, checkout state unreadable, cause, `fgos git recover`) instead of erroring and skipping
+  `release_delivered`; the read uses `Untracked::None`, which still reports a landed path that is modified or missing.
+- Tests (`packages/supervision/rust/tests/land.rs`): a land whose landed `.fgos/kept.json` collides with an ignored
+  local file (receipt pending, path left stale) is warned with that path; a land over unrelated dirt whose landed
+  paths are current is not warned.
+- Verify: `cargo test -p fgos-git --test land` 31 passed; `cargo test -p fgos-supervision --test land` 125 passed;
+  `cargo fmt --all --check` clean.

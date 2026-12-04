@@ -1886,14 +1886,33 @@ impl Lander<'_> {
             Ok(receipt) => receipt,
             Err(e) => return Err(self.unsettled(live, at("publish")(e))),
         };
-        let checkout_warning = matches!(receipt.checkout, Checkout::RecoveryRequired).then(|| {
-            format!(
+        let checkout_warning = match receipt.checkout {
+            Checkout::RecoveryRequired => Some(format!(
                 "the land is delivered, but the main checkout did not end equal to {}: its index and \
                  files may still hold the landed paths staged or stale ({}); run `fgos git recover` to repair it",
                 candidate.candidate,
                 changed.join(", ")
-            )
-        });
+            )),
+            // A pending receipt says only that unrelated dirt or a store collision held the checkout
+            // back: the real state decides whether a landed path was left behind.
+            Checkout::Pending => match self.stale_landed_paths(&changed) {
+                Ok(stale) => (!stale.is_empty()).then(|| {
+                    format!(
+                        "the land is delivered, but the main checkout still holds landed paths staged or stale \
+                         against {}: {}; run `fgos git recover` to repair it",
+                        candidate.candidate,
+                        stale.join(", ")
+                    )
+                }),
+                // The land is already delivered: a failed read never turns it into an error.
+                Err(e) => Some(format!(
+                    "the land is delivered, but the checkout state of the landed paths could not be read ({}: {}); \
+                     run `fgos git recover` to repair the checkout if they are stale",
+                    e.code, e.detail
+                )),
+            },
+            Checkout::Reconciled | Checkout::NotApplicable => None,
+        };
         if let Some((session, id)) = live.take() {
             self.release_delivered(session, &id);
         }
@@ -1919,6 +1938,39 @@ impl Lander<'_> {
             widens_settled: ledger.settled,
             widens_dropped: ledger.dropped,
         }))
+    }
+
+    /// The landed paths whose index entry or working-tree file differs from the landed HEAD, read from the
+    /// main checkout's real state. Unrelated dirty paths are not named.
+    fn stale_landed_paths(&self, landed: &[String]) -> Result<Vec<String>, LandRefusal> {
+        let p = self.ports;
+        let landed: BTreeSet<&str> = landed.iter().map(String::as_str).collect();
+        let mut stale = BTreeSet::new();
+        let mut cursor = None;
+        loop {
+            let page = p
+                .git
+                .status(
+                    p.repo,
+                    Untracked::None,
+                    Submodules::Configured,
+                    Ignored::Excluded,
+                    cursor,
+                    4096,
+                )
+                .map_err(from_git)?;
+            for entry in page.entries {
+                let path = lossy(&entry.path);
+                if landed.contains(path.as_str()) {
+                    stale.insert(path);
+                }
+            }
+            if page.complete {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+        Ok(stale.into_iter().collect())
     }
 
     /// The gates an earlier attempt passed, when this attempt may land on them: the trunk moved since only by paths
