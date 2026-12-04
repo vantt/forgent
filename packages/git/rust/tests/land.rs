@@ -1563,3 +1563,82 @@ fn a_dead_writers_chain_past_its_attempt_step_is_never_closed_by_a_later_land() 
         "an attempted chain is recovery's"
     );
 }
+
+#[test]
+fn a_land_over_stat_only_changes_on_its_paths_ends_with_index_and_files_equal_to_the_landed_commit()
+{
+    let f = Fixture::new();
+    let original = fs::read(f.main.join("a")).unwrap();
+    // Same bytes, new stat: the index entry no longer matches the file's mtime.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fs::write(f.main.join("a"), &original).unwrap();
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            "stat-only",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    let candidate = s.candidate().unwrap().candidate.clone();
+    let r = f
+        .driver
+        .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        .unwrap();
+    assert!(matches!(r.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), candidate);
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    assert_eq!(
+        git(&f.main, &["write-tree"]),
+        git(&f.main, &["rev-parse", "HEAD^{tree}"]),
+        "the index equals the landed tree"
+    );
+    assert_eq!(
+        git(&f.main, &["status", "--porcelain", "--untracked-files=no"]),
+        ""
+    );
+}
+
+#[test]
+fn a_land_whose_read_tree_fails_is_reported_recovery_required_not_reconciled() {
+    let f = Fixture::new();
+    let git_dir = git(&f.main, &["rev-parse", "--absolute-git-dir"]);
+    struct Lock(PathBuf);
+    impl wal::FileSystem for Lock {
+        fn checkpoint(&self, name: &'static str) -> std::io::Result<()> {
+            if name == "land-before-read-tree" {
+                fs::write(self.0.join("index.lock"), b"")?;
+            }
+            Ok(())
+        }
+    }
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            "read-tree-fails",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    let candidate = s.candidate().unwrap().candidate.clone();
+    let r = f
+        .driver
+        .publish_land(&f.repo, &mut s, &e, &Lock(PathBuf::from(git_dir.trim())), 0)
+        .unwrap();
+    assert!(matches!(r.checkout, Checkout::RecoveryRequired));
+    assert_eq!(
+        git(&f.main, &["rev-parse", "HEAD"]),
+        candidate,
+        "the ref moved"
+    );
+}

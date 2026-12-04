@@ -14,10 +14,10 @@
 use crate::pending::{PendingPlan, PendingWiden};
 use crate::portfolio::text_with_pending;
 use fgos_git::{
-    wal, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect, InspectCursor,
-    LandCandidate, LandEvidence, LandFile, LandRequest, ObjectType, Oid, OperationError,
-    ReadObject, RefMapping, RefName, RefValue, Remote, RemoteGrant, RepoHandle, ResolveRepo,
-    ResultCode, Submodules, TrunkFact, TrunkSource, Untracked, LAND_CARGO_TARGET,
+    wal, Checkout, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect,
+    InspectCursor, LandCandidate, LandEvidence, LandFile, LandRequest, ObjectType, Oid,
+    OperationError, ReadObject, RefMapping, RefName, RefValue, Remote, RemoteGrant, RepoHandle,
+    ResolveRepo, ResultCode, Submodules, TrunkFact, TrunkSource, Untracked, LAND_CARGO_TARGET,
 };
 use fgos_holder_lock::BorrowedHandle;
 use sha2::{Digest, Sha256};
@@ -144,6 +144,9 @@ pub struct LandOutcome {
     /// Set when the land delivered but its push record stayed open; names the record and the
     /// recovery verb. The land itself is not failed.
     pub push_record_warning: Option<String>,
+    /// Set when the land published but the main checkout did not end equal to the landed commit; names
+    /// the repair verb. The land itself is not failed.
+    pub checkout_warning: Option<String>,
     /// What the closing free of earlier lands' finished candidates did, when it freed or kept any or could
     /// not run. Never a refusal.
     pub retained_note: Option<String>,
@@ -1879,9 +1882,18 @@ impl Lander<'_> {
         let published =
             p.git
                 .publish_land(p.repo, session, &evidence, &wal::OsFileSystem, p.wait_ms);
-        if let Err(e) = published {
-            return Err(self.unsettled(live, at("publish")(e)));
-        }
+        let receipt = match published {
+            Ok(receipt) => receipt,
+            Err(e) => return Err(self.unsettled(live, at("publish")(e))),
+        };
+        let checkout_warning = matches!(receipt.checkout, Checkout::RecoveryRequired).then(|| {
+            format!(
+                "the land is delivered, but the main checkout did not end equal to {}: its index and \
+                 files may still hold the landed paths staged or stale ({}); run `fgos git recover` to repair it",
+                candidate.candidate,
+                changed.join(", ")
+            )
+        });
         if let Some((session, id)) = live.take() {
             self.release_delivered(session, &id);
         }
@@ -1900,6 +1912,7 @@ impl Lander<'_> {
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
             push_record_warning,
+            checkout_warning,
             retained_note: None,
             branch_deleted: None,
             branch_kept: None,
@@ -3453,6 +3466,7 @@ impl Lander<'_> {
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
             push_record_warning,
+            checkout_warning: None,
             retained_note: None,
             branch_deleted: None,
             branch_kept: None,

@@ -262,6 +262,18 @@ impl GitDriver {
             .ok_or_else(|| failure("land-authority-required"))?;
         self.checkout_call_borrowed(repo, h, args, input, false)
     }
+    /// A tracked file rewritten with the same bytes is stat-dirty and makes read-tree refuse
+    /// "Entry not uptodate"; refresh the index first. A refresh that only reports genuinely
+    /// modified entries must not abort: read-tree then decides.
+    fn refresh_index(&self, repo: &RepoHandle, scope: &LockScope<'_>) -> Result<()> {
+        self.land_call(
+            repo,
+            scope,
+            &durable_args(&["update-index", "--refresh"]),
+            &[],
+        )
+        .map(|_| ())
+    }
     fn land_text(
         &self,
         repo: &RepoHandle,
@@ -1067,6 +1079,7 @@ impl GitDriver {
             filesystem
                 .checkpoint("land-before-read-tree")
                 .map_err(failure)?;
+            self.refresh_index(repo, &scope)?;
             let out = self.land_call(
                 repo,
                 &scope,
@@ -1730,15 +1743,7 @@ impl GitDriver {
             filesystem
                 .checkpoint("catch-up-before-read-tree")
                 .map_err(failure)?;
-            // A tracked file rewritten with the same bytes is stat-dirty and makes read-tree refuse
-            // "Entry not uptodate"; refresh the index first. A refresh that only reports genuinely
-            // modified entries must not abort: read-tree then decides.
-            self.land_call(
-                repo,
-                &scope,
-                &durable_args(&["update-index", "--refresh"]),
-                &[],
-            )?;
+            self.refresh_index(repo, &scope)?;
             let out = self.land_call(
                 repo,
                 &scope,
