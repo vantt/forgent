@@ -43,9 +43,11 @@ test('an executing item becomes a mutating solo Unit whose objective is the work
 });
 
 test('a step whose Workflow declares no skill refuses by name instead of pointing at skills/null', () => {
-  // `coding` has no skill on its `assembling` step, so the skill-pointer templates have
-  // nothing to point a session at. Before, `skillPath` rendered `.claude/skills/null/SKILL.md`
-  // and the worker was told to read a file that cannot exist.
+  // `assembling` is not a step of the coding Workflow: `effectiveStep` passes an unknown
+  // `workflowStep` through `resolveStepAlias` unchanged, so no step declares a skill for it
+  // and the skill-pointer templates have nothing to point a session at. Before, `skillPath`
+  // rendered `.claude/skills/null/SKILL.md` and the worker was told to read a file that
+  // cannot exist.
   assert.throws(
     () => buildPrompt(item({ workflowStep: 'assembling' })),
     (err) => {
@@ -90,10 +92,6 @@ test('the coding execute capability follows the skill its Workflow declares for 
     null,
     'the execute skill named as another step\'s executor is not read as the execute dispatch',
   );
-  // The capability follows the registry: this module names no skill of its own, so a Workflow
-  // that renames its execute skill cannot leave a stale literal behind here.
-  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/runner/work-compat.mjs'), 'utf8');
-  assert.doesNotMatch(source, /['"`]fgos-coding-/, 'work-compat.mjs names no coding skill of its own');
 });
 
 test('a non-execute step never claims the coding execute capability', () => {

@@ -92,15 +92,16 @@ export function resolveCapabilityIdentity(args = {}) {
 /**
  * The skill pointer a worker prompt renders for `domain`'s step: the skill the domain's
  * own Workflow declares for that step (`steps[].skill`), never a literal, as the path a
- * session reads. A step the Workflow gives no skill refuses by name — domain, step and
- * kind — instead of rendering `null` into the pointer.
+ * session reads. A step the domain does not have, or has without declaring a skill,
+ * refuses by name — domain, step and kind — instead of rendering `null` into the pointer.
  */
 function skillPathForStep(domainName, domainObj, step, kind) {
   const skill = skillForStep(domainObj, step, kind);
   if (!skill) {
     throw new RunnerConfigError(
       `buildPrompt: domain "${domainName}" declares no skill for step ${JSON.stringify(step)} `
-      + `(kind ${JSON.stringify(kind)}), so the worker prompt has no skill to point at.`,
+      + `(kind ${JSON.stringify(kind)}): the domain does not have that step, or declares no skill `
+      + 'for it, so the worker prompt has no skill to point at.',
     );
   }
   return `.claude/skills/${skill}/SKILL.md`;
