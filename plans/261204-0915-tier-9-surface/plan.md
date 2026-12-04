@@ -120,6 +120,7 @@ footprint:
   - scripts/plan-contract-check.mjs
   - test/scripts/plan-contract-check.test.mjs
   - packages/distribution/contracts/agent-hooks.v1.json
+  - packages/holder-lock/rust/src/route.rs
 lead: head:lead-forgent-261204-0915-tier-9-4329f
 host: fg-server2-jdp2bv
 ---
@@ -322,7 +323,7 @@ is in the model.
 |---|---|---|---|---|---|
 | 1 | [Agent hooks run from any cwd and none bypasses the guard](phase-01-agent-hooks.md) | - | packages/distribution/rust/src/agent_hooks.rs, packages/component-authority/model/doors/agent-hook-table.yaml, `packages/distribution/rust/tests/goldens/agent-hooks-vectors.json`, `packages/distribution/contracts/agent-hooks.v1.json` | 1 | ready |
 | 2 | [The timer names only the activated release and refuses `$`](phase-02-timer.md) | - | packages/distribution/rust/src/timer.rs, packages/component-authority/model/doors/managed-timer.yaml | 1 | ready |
-| 3 | [Fetch needs a version when a base is set; upgrade refreshes the machine fgctl](phase-03-fetch-and-fgctl-refresh.md) | - | packages/distribution/rust/src/fetch.rs, packages/distribution/rust/tests/fetch_download.rs, packages/distribution/rust/src/fgctl_refresh.rs, packages/distribution/rust/src/git_gate.rs, apps/fgctl/src/main.rs, install.sh, scripts/install.ps1, test/install/install-sh.test.mjs, test/install/install-ps1.test.mjs, test/rust-host/fgctl-upgrade.test.mjs | 1 | ready |
+| 3 | [Fetch needs a version when a base is set; upgrade refreshes the machine fgctl](phase-03-fetch-and-fgctl-refresh.md) | - | packages/distribution/rust/src/fetch.rs, packages/distribution/rust/tests/fetch_download.rs, packages/distribution/rust/src/fgctl_refresh.rs, packages/distribution/rust/src/git_gate.rs, apps/fgctl/src/main.rs, install.sh, scripts/install.ps1, test/install/install-sh.test.mjs, test/install/install-ps1.test.mjs, test/rust-host/fgctl-upgrade.test.mjs, `packages/holder-lock/rust/src/route.rs` | 1 | ready |
 | 4 | [Init writes root.json durably; its gate test has a named budget](phase-04-init-durable-and-gate-budget.md) | - | packages/distribution/rust/src/init.rs, packages/component-authority/model/doors/fsync-a-file-or-directory-from-rust.yaml | 1 | ready |
 | 5 | [Doctor and the shell integration point at the activated release](phase-05-doctor-and-shell-integration.md) | - | scripts/fgos-shell-integration.sh, test/scripts/fgos-shell-integration.test.mjs, packages/distribution/rust/src/rc_lines.rs, packages/distribution/rust/src/doctor.rs, apps/fgos/src/wiring/doctor/git.rs, apps/fgos/src/wiring/doctor/packaging.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/doors/shell-rc-fgos-lines.yaml, packages/component-authority/model/doors/packaging-doctor-judgments.yaml | 1 | ready |
 | 6 | [One frontmatter reader for skill stamps](phase-06-frontmatter-reader.md) | - | packages/distribution/rust/src/skill_stamp.rs, apps/fgos/src/wiring/uninstall.rs, packages/component-authority/model/doors/read-a-yaml-frontmatter-block.yaml | 1 | ready |
