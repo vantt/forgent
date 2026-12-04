@@ -478,19 +478,23 @@ function tempBase() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-tmpbase-'));
 }
 
-test('runSelectedTests points the child at a fresh per-run temp dir and removes it when the run ends', () => {
+test('runSelectedTests points the child at a fresh per-run temp dir, fails a run that leaks into it naming the prefix, and still removes the dir', () => {
   const base = tempBase();
   let seen;
+  const logs = [];
   const result = runSelectedTests(['a.test.mjs'], {
     cwd: base,
     env: { TMPDIR: base },
+    log: (msg) => logs.push(msg),
     spawn: (_exec, _argv, opts) => {
       seen = opts.env;
-      fs.writeFileSync(path.join(opts.env.TMPDIR, 'leaked-fixture'), 'x'); // a test that never cleans up
+      fs.writeFileSync(path.join(opts.env.TMPDIR, 'fgos-leaked-abc123'), 'x'); // a test that never cleans up
       return { status: 0 };
     },
   });
-  assert.equal(result.status, 0);
+  assert.equal(result.status, 1, 'a child that exits 0 but leaves a temp entry fails the run');
+  assert.deepEqual(result.tempLeftovers, { 'fgos-leaked-': 1 });
+  assert.ok(logs.some((line) => line.includes('fgos-leaked-*: 1')), 'the leftover prefix is named');
   assert.equal(path.dirname(seen.TMPDIR), fs.realpathSync(base));
   assert.match(path.basename(seen.TMPDIR), /^fgos-test-run-/);
   assert.equal(seen.TMP, seen.TMPDIR);
