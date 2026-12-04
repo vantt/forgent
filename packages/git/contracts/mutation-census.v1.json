@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "7fea663c9ff94548b88dc871dfc77012dd8646c4a6fc3ad2eed97ff34aa8f744",
+  "payloadDigest": "cee14d68113cd7e5682bfae812b5e3faeb92a47714e54265e26472da4fed4dcb",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1256,7 +1256,7 @@
     "packages/session-host/rust/tests/typed_wake.rs": "9010b366e20f55dd86201ac6cc7495c4b4ce040ace75fbd4195d0795cea81009",
     "packages/supervision/rust/src/discussion_source.rs": "6e0593e924f46877d552f0c59734cd8162cdfb42d4475c1d1a0dd4f8d75a801a",
     "packages/supervision/rust/src/keeper.rs": "65e0dbd5a17cb4977f6d6096a352bbe22073f61915295c74c82ccc576a7943bb",
-    "packages/supervision/rust/src/land.rs": "28cac7b1cd563dcb24e7cb46d656eaf7a779e92336f9f3b123be3d1f613f19d3",
+    "packages/supervision/rust/src/land.rs": "f894254d34960f46c74feb314d677b82e0668979c00cbf32703b3cb94f1ae18e",
     "packages/supervision/rust/src/lib.rs": "b5aa4b17c0de8962b4d4956020d31d590affb2774722f2d5cbe9cca6846b350b",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
     "packages/supervision/rust/src/pending.rs": "adf414568921f22a44d163628e5cae9f1f9f51a5ccc06d8a8cdf931828784e6c",
@@ -1269,7 +1269,7 @@
     "packages/supervision/rust/tests/definitions.rs": "ba2413d05a98f33081de86984f535b4a8541cc26406829f1f41bcc13025290fc",
     "packages/supervision/rust/tests/discussion_source.rs": "1f198be4b562846985bc059d2ab1d053af7adbeceba41148d2f2ccadc72c9c73",
     "packages/supervision/rust/tests/keeper.rs": "9faa1846d836ccef32d3e067d007430a06cd37e0c953d58d0b3acecf584342dc",
-    "packages/supervision/rust/tests/land.rs": "05ed5eaba79e364e1410b5d3f5cb09fe93745d94be1fdb88276dea9bea747c70",
+    "packages/supervision/rust/tests/land.rs": "ec85d81b9ea5544fb589602d23cec87633e912bf7bb44581a6a3f32c98b01fb1",
     "packages/supervision/rust/tests/portfolio.rs": "e95e70499faf8a12f59c71da31a73465c0f82de95c49da8a7477db9bdff461b9",
     "packages/supervision/rust/tests/queue.rs": "6f849f994389fd3f506943fca4dc41de72fc5a5b87341bcdd51289c9a9e10342",
     "packages/supervision/rust/tests/sources.rs": "c307f8bad404f5aa4e0429ceeb055f8338b5109e4275cd3d7afe4f7f8c2704c8",
