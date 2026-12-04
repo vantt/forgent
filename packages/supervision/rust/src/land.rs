@@ -11,7 +11,6 @@
 //! main checkout's config. Confined gates are not built here.
 // LandRefusal is the public by-value error every land caller and test matches on, and refusals are rare, so boxing it buys nothing.
 #![allow(clippy::result_large_err)]
-#![allow(clippy::large_enum_variant)]
 use crate::pending::{PendingPlan, PendingWiden};
 use crate::portfolio::text_with_pending;
 use fgos_git::{
@@ -867,6 +866,8 @@ impl<'r> DoorWrites<'r> {
     }
 }
 
+// Landed(LandOutcome) is the large variant; an Attempt is built once per land attempt, so boxing buys nothing.
+#[allow(clippy::large_enum_variant)]
 enum Attempt {
     Landed(LandOutcome),
     /// The remote moved first. `Some` when this attempt had already passed its gates: the next attempt may reuse
@@ -1044,14 +1045,14 @@ impl Lander<'_> {
                     ahead.iter().map(|c| c.as_str()).collect()
                 };
                 return Err(refuse(
-                        "land-target-ahead",
-                        format!(
-                            "local {dest} at {} has commits the remote tip {} lacks ({}); push or reset them first",
-                            local_tip.as_str(),
-                            remote_tip.as_str(),
-                            unpushed.join(", ")
-                        ),
-                    ));
+                    "land-target-ahead",
+                    format!(
+                        "local {dest} at {} has commits the remote tip {} lacks ({}); push or reset them first",
+                        local_tip.as_str(),
+                        remote_tip.as_str(),
+                        unpushed.join(", ")
+                    ),
+                ));
             }
             return Err(refuse(
                 "land-target-ahead",
