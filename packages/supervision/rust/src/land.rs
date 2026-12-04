@@ -14,10 +14,10 @@
 use crate::pending::{PendingPlan, PendingWiden};
 use crate::portfolio::text_with_pending;
 use fgos_git::{
-    wal, Checkout, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect, InspectCursor,
-    LandCandidate, LandEvidence, LandFile, LandRequest, ObjectType, Oid, OperationError,
-    ReadObject, RefMapping, RefName, RefValue, Remote, RemoteGrant, RepoHandle, ResolveRepo,
-    ResultCode, Submodules, TrunkFact, TrunkSource, Untracked, LAND_CARGO_TARGET,
+    wal, Checkout, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect,
+    InspectCursor, LandCandidate, LandEvidence, LandFile, LandRequest, ObjectType, Oid,
+    OperationError, ReadObject, RefMapping, RefName, RefValue, Remote, RemoteGrant, RepoHandle,
+    ResolveRepo, ResultCode, Submodules, TrunkFact, TrunkSource, Untracked, LAND_CARGO_TARGET,
 };
 use fgos_holder_lock::BorrowedHandle;
 use sha2::{Digest, Sha256};
