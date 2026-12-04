@@ -142,6 +142,14 @@ fn runs_fgos(argv: &[&str]) -> bool {
         })
 }
 
+/// A scan must carry its unreadable list as an array whose length equals the
+/// count; anything else is malformed and never passes.
+fn unreadable_list_matches_count(scan: &serde_json::Value) -> bool {
+    scan["unreadableProcesses"]
+        .as_array()
+        .is_some_and(|list| Some(list.len() as u64) == scan["unreadable"].as_u64())
+}
+
 fn validate_predecessor_scan(bytes: &[u8], exit_code: Option<i32>) -> Result<(), InitError> {
     let scan: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|e| refusal("git-predecessor-writer-live", e))?;
@@ -149,6 +157,7 @@ fn validate_predecessor_scan(bytes: &[u8], exit_code: Option<i32>) -> Result<(),
         || scan["protocol"] != 1
         || scan["result"] == "unavailable"
         || scan["unreadable"].as_u64().is_none()
+        || !unreadable_list_matches_count(&scan)
         || !matches!(exit_code, Some(0 | 10))
     {
         return Err(refusal(
@@ -330,7 +339,7 @@ mod tests {
         ] {
             assert!(validate_predecessor_scan(&serde_json::to_vec(&body).unwrap(), exit).is_err());
         }
-        let scan = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[{"pid":424242,"cmdline":"node bin/fgos.mjs","argv":["node","bin/fgos.mjs"]}]});
+        let scan = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"unreadableProcesses":[],"processes":[{"pid":424242,"cmdline":"node bin/fgos.mjs","argv":["node","bin/fgos.mjs"]}]});
         let error = validate_predecessor_scan(&serde_json::to_vec(&scan).unwrap(), Some(10))
             .unwrap_err()
             .to_string();
@@ -353,15 +362,28 @@ mod tests {
                     .to_string();
             assert!(refused.contains("pid 777"), "{refused}");
         }
-        let shell = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[{"pid":1,"argv":["zsh","-c","fgos run x; fgctl upgrade"]}]});
+        let shell = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"unreadableProcesses":[],"processes":[{"pid":1,"argv":["zsh","-c","fgos run x; fgctl upgrade"]}]});
         validate_predecessor_scan(&serde_json::to_vec(&shell).unwrap(), Some(10)).unwrap();
-        let binary = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[{"pid":2,"argv":["/opt/old/bin/fgos","run","x"]}]});
+        let binary = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"unreadableProcesses":[],"processes":[{"pid":2,"argv":["/opt/old/bin/fgos","run","x"]}]});
         assert!(
             validate_predecessor_scan(&serde_json::to_vec(&binary).unwrap(), Some(10)).is_err()
         );
-        let clean =
-            serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[]});
+        let clean = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"unreadableProcesses":[],"processes":[]});
         validate_predecessor_scan(&serde_json::to_vec(&clean).unwrap(), Some(0)).unwrap();
+        // A malformed scan never passes: no list, a non-array list, or a list whose
+        // length differs from the count.
+        for malformed in [
+            serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[]}),
+            serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"unreadableProcesses":"none","processes":[]}),
+            serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"unreadableProcesses":[{"pid":9,"argv":["/usr/bin/other-tool"]}],"processes":[]}),
+            serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":2,"unreadableProcesses":[{"pid":9,"argv":["/usr/bin/other-tool"]}],"processes":[]}),
+        ] {
+            assert!(
+                validate_predecessor_scan(&serde_json::to_vec(&malformed).unwrap(), Some(0))
+                    .is_err(),
+                "{malformed}"
+            );
+        }
     }
     #[test]
     fn predecessor_scan_reads_the_program_from_the_exact_argv_not_the_joined_text() {
@@ -373,7 +395,7 @@ mod tests {
                 .map(|a| a.as_str().unwrap())
                 .collect::<Vec<_>>()
                 .join(" ");
-            serde_json::to_vec(&serde_json::json!({"v":1,"protocol":1,"result":"processes","unreadable":0,"processes":[{"pid":7,"cmdline":cmdline,"argv":argv}]})).unwrap()
+            serde_json::to_vec(&serde_json::json!({"v":1,"protocol":1,"result":"processes","unreadable":0,"unreadableProcesses":[],"processes":[{"pid":7,"cmdline":cmdline,"argv":argv}]})).unwrap()
         };
         assert!(
             validate_predecessor_scan(
@@ -410,7 +432,7 @@ mod tests {
             .is_err(),
             "a versioned node counts"
         );
-        let no_argv = serde_json::json!({"v":1,"protocol":1,"result":"processes","unreadable":0,"processes":[{"pid":9,"cmdline":"fgos run"}]});
+        let no_argv = serde_json::json!({"v":1,"protocol":1,"result":"processes","unreadable":0,"unreadableProcesses":[],"processes":[{"pid":9,"cmdline":"fgos run"}]});
         assert!(
             validate_predecessor_scan(&serde_json::to_vec(&no_argv).unwrap(), Some(10)).is_err(),
             "a scan without the exact argv is refused"
@@ -580,7 +602,7 @@ mod windows_tests {
     #[test]
     fn windows_names_a_live_predecessor_writer_by_its_program_not_its_text() {
         let scan = |argv: serde_json::Value| {
-            serde_json::to_vec(&serde_json::json!({"v":1,"protocol":1,"result":"processes","unreadable":0,"processes":[{"pid":4242,"cmdline":"x","argv":argv}]})).unwrap()
+            serde_json::to_vec(&serde_json::json!({"v":1,"protocol":1,"result":"processes","unreadable":0,"unreadableProcesses":[],"processes":[{"pid":4242,"cmdline":"x","argv":argv}]})).unwrap()
         };
         for argv in [
             serde_json::json!(["C:\\old\\bin\\fgos.exe", "run", "x"]),

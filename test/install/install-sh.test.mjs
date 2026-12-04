@@ -70,18 +70,6 @@ describe('install.sh e2e installer suite', { skip: process.platform === 'win32' 
     // 2. Start HTTP server on 127.0.0.1
     server = http.createServer((req, res) => {
       const url = req.url || '';
-      if (url === '/releases/latest' || url === '/releases/latest/') {
-        res.writeHead(302, {
-          Location: `http://127.0.0.1:${port}/releases/tag/${version}`,
-        });
-        res.end();
-        return;
-      }
-      if (url === `/releases/tag/${version}`) {
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end('ok');
-        return;
-      }
       if (url.endsWith(tarballName)) {
         res.writeHead(200, {
           'Content-Type': 'application/gzip',

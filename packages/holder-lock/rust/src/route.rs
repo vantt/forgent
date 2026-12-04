@@ -839,19 +839,7 @@ mod quiesce {
         } else {
             !view.unreadable.is_empty()
         } || empty_argv_of_live_process(view);
-        hidden && same_user && could_hold_project(view)
-    }
-
-    /// Whether a process the scan did not place in the workspace could still
-    /// hold it. A readable cwd outside the workspace puts the process
-    /// elsewhere even when its argv and image are both hidden (another user's
-    /// worker, a sandboxed tool); only a process whose cwd is also hidden
-    /// stays fail closed.
-    fn could_hold_project(view: &ProcView) -> bool {
-        if view.cwd.is_some() && view.cmdline.is_none() && view.exe.is_none() {
-            return false;
-        }
-        could_be_fgos(view.cmdline.as_deref(), view.exe.as_deref())
+        hidden && same_user && could_be_fgos(view.cmdline.as_deref(), view.exe.as_deref())
     }
 
     /// A process whose image is readable but whose argv is still empty: its
@@ -1390,19 +1378,6 @@ mod quiesce {
                 );
             }
             assert!(unreadable_reason(&live(Some("/x")), false).contains("argv empty"));
-        }
-
-        #[test]
-        fn a_process_with_hidden_argv_and_image_but_a_readable_cwd_elsewhere_is_not_counted() {
-            let elsewhere = view(Some("/elsewhere"), None, &["argv: access denied"]);
-            let no_cwd = view(None, None, &["cwd: access denied"]);
-            for only in [true, false] {
-                assert!(!counts_as_unreadable(&elsewhere, only, true), "only={only}");
-                assert!(
-                    counts_as_unreadable(&no_cwd, only, true),
-                    "a fully hidden process stays fail closed, only={only}"
-                );
-            }
         }
 
         #[test]

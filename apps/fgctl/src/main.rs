@@ -45,8 +45,9 @@ fn current_dir_or_exit() -> PathBuf {
     })
 }
 
-/// After `fgctl upgrade` activated a release: make this binary the `fgctl`
-/// that release ships. A refusal exits non-zero after saying the activation
+/// After `fgctl upgrade` activated a release: refresh the machine `fgctl` to
+/// the one that release ships, falling back to this binary only when none is
+/// installed. A refusal exits non-zero after saying the activation
 /// itself stands.
 fn refresh_own_binary(cwd: &std::path::Path) {
     let installed = match std::env::current_exe() {
