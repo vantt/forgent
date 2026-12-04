@@ -9,6 +9,9 @@
 //! `paths` land, the main checkout), unconfined, as the owner, on branch code. Review is the
 //! control: a lead lands only a phase its reviewer passed, and the commands come from the trusted
 //! main checkout's config. Confined gates are not built here.
+// LandRefusal is the public by-value error every land caller and test matches on, and refusals are rare, so boxing it buys nothing.
+#![allow(clippy::result_large_err)]
+#![allow(clippy::large_enum_variant)]
 use crate::pending::{PendingPlan, PendingWiden};
 use crate::portfolio::text_with_pending;
 use fgos_git::{
@@ -1008,39 +1011,39 @@ impl Lander<'_> {
             if p.git
                 .ancestry(p.repo, &remote_tip, &local_tip)
                 .map_err(from_git)?
+                && !pushed_orphan
             {
-                if !pushed_orphan {
-                    let ahead = p
-                        .git
-                        .commits_between(p.repo, &remote_tip, &local_tip)
-                        .map_err(from_git)?;
-                    let ours = p
-                        .git
-                        .main_checkout_scoped_commits(p.repo, &ahead)
-                        .map_err(from_git)?;
-                    let foreign: Vec<&Oid> = ahead.iter().filter(|c| !ours.contains(c)).collect();
-                    let holds_slot = held()
-                        .map(|h| {
-                            h.iter()
-                                .any(|handle| handle.as_ref().name() == "merge-slot")
-                        })
-                        .unwrap_or(false);
-                    if foreign.is_empty() && holds_slot {
-                        if !self.push_local(branch, held()?)? {
-                            return Err(refuse(
-                                "land-remote-diverged",
-                                format!("the remote refused to move {tracking}"),
-                            ));
-                        }
-                        pushed_orphan = true;
-                        continue;
+                let ahead = p
+                    .git
+                    .commits_between(p.repo, &remote_tip, &local_tip)
+                    .map_err(from_git)?;
+                let ours = p
+                    .git
+                    .main_checkout_scoped_commits(p.repo, &ahead)
+                    .map_err(from_git)?;
+                let foreign: Vec<&Oid> = ahead.iter().filter(|c| !ours.contains(c)).collect();
+                let holds_slot = held()
+                    .map(|h| {
+                        h.iter()
+                            .any(|handle| handle.as_ref().name() == "merge-slot")
+                    })
+                    .unwrap_or(false);
+                if foreign.is_empty() && holds_slot {
+                    if !self.push_local(branch, held()?)? {
+                        return Err(refuse(
+                            "land-remote-diverged",
+                            format!("the remote refused to move {tracking}"),
+                        ));
                     }
-                    let unpushed: Vec<&str> = if !foreign.is_empty() {
-                        foreign.iter().map(|c| c.as_str()).collect()
-                    } else {
-                        ahead.iter().map(|c| c.as_str()).collect()
-                    };
-                    return Err(refuse(
+                    pushed_orphan = true;
+                    continue;
+                }
+                let unpushed: Vec<&str> = if !foreign.is_empty() {
+                    foreign.iter().map(|c| c.as_str()).collect()
+                } else {
+                    ahead.iter().map(|c| c.as_str()).collect()
+                };
+                return Err(refuse(
                         "land-target-ahead",
                         format!(
                             "local {dest} at {} has commits the remote tip {} lacks ({}); push or reset them first",
@@ -1049,7 +1052,6 @@ impl Lander<'_> {
                             unpushed.join(", ")
                         ),
                     ));
-                }
             }
             return Err(refuse(
                 "land-target-ahead",
@@ -2701,8 +2703,9 @@ impl Lander<'_> {
         }
     }
 
-    /// A paths land that commits anything under a plan's directory writes that plan's pending widens into its
-    /// `plan.md` in the main checkout, so they ride in the same commit. Returns the files the door wrote.
+    /// A paths land that names a plan's `plan.md` writes that plan's pending widens into it in the main
+    /// checkout, so they ride in the same commit; committing other files under the plan's directory does not
+    /// trigger it. Returns the files the door wrote.
     fn write_pending_widens(
         &self,
         command: &LandCommand,

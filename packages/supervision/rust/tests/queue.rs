@@ -418,7 +418,8 @@ fn caller_coordination_event_raise_once_raise_twice_and_handled_leaves_queue() {
 
         // Handled event leaves the queue
         assert_eq!(
-            q.mark_handled(&[event.id.clone()], "supervisor").unwrap(),
+            q.mark_handled(std::slice::from_ref(&event.id), "supervisor")
+                .unwrap(),
             1
         );
         assert_eq!(q.unhandled_count().unwrap(), 0);

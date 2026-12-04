@@ -1,5 +1,7 @@
 // Linux only: its Git children run through a borrowed lock, which on Windows needs a helper executable that a library test harness is not; the Windows proof of this port runs from apps/fgos/tests/windows_git_custody.rs, and its fixture uses Unix permissions.
 #![cfg(target_os = "linux")]
+// The tests return the library's by-value LandRefusal (see src/land.rs), so they share its allow.
+#![allow(clippy::result_large_err)]
 //! The landing use case against a real bare remote and a real clone. The Land port's own refusals
 //! are owned by `packages/git/rust/tests/land.rs`; one pass-through proof lives here.
 use fgos_git::{GitDriver, RemoteGrant, RepoHandle, ResolveRepo};
@@ -1705,7 +1707,7 @@ fn a_delivered_branch_land_publishes_even_when_the_push_record_cannot_be_closed(
 }
 
 /// A recovery already running holds the recovery lock, so a push record cannot be closed.
-fn hold_recovery_lock(f: &Fixture) -> fgos_holder_lock::LockScope {
+fn hold_recovery_lock(f: &Fixture) -> fgos_holder_lock::LockScope<'_> {
     use std::os::unix::fs::PermissionsExt;
     let mut scope = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
     let run_dir = f.main.join(".git/fgos/git");
