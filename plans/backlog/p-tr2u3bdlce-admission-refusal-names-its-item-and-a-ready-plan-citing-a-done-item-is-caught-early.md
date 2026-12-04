@@ -1,7 +1,7 @@
 ---
 id: p-tr2u3bdlce
 title: "An admission refusal names the item it refuses, and a ready plan citing a done backlog item is caught before admission"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-28

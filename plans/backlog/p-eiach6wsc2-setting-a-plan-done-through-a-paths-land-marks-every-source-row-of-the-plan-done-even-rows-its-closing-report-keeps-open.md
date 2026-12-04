@@ -1,7 +1,7 @@
 ---
 id: p-eiach6wsc2
 title: Setting a plan done through a paths land marks every source row of the plan done, even rows its closing report keeps open
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-12-03

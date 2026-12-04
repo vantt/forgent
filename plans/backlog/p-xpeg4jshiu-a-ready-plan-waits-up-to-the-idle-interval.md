@@ -1,7 +1,7 @@
 ---
 id: p-xpeg4jshiu
 title: A ready plan waits up to the idle interval before the watcher sees it (supervision, priority medium; live run of plan 261118-1045, 2026-11-19)
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-19

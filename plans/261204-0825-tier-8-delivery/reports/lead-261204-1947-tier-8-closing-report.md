@@ -76,6 +76,23 @@ asked to place it. Earlier rounds' addon failures (`runShadow`, `loop.test.mjs:1
 
 No single check has come back green, so criterion 14 is not claimed.
 
+Final round. The `fgos_agent_start_context` doc-test kept failing E0463 after a targeted clean: the gate's exact
+`rustdoc` command reproduced it by hand, and swapping engine artifacts moved the rejection to `fgos_yaml_doc`, while
+`cargo test --workspace --doc` on the same tree in a fresh target passed all 37 units. The supervisor then cleaned every
+workspace crate from `.fgos/runtime/land/cargo-target` (117817 files, 75.9 GiB, dependency cache kept). The next check
+(`c-53406-1796409487348`) had npm green and failed cargo once on the process-scan race tracked as p-k4tf5aerpc
+(`apps/fgctl/tests/git_wal_activation_gate.rs:125`, a process with unreadable `/proc`; the test passed in eight earlier
+runs). **`c-55096-1796410819621` at tip `29404c5dcc` is green: npm exit 0, `cargo test --workspace` exit 0, the
+doc-test included.** Criterion 14 is met.
+
+Rows at the plan close: the land door closes every row in `source`. The nine closed by code stay there; the five kept
+open (table above) were removed, because the active release predates phase 3's `keepOpen`; STR73, p-po4nkcyzfq,
+p-pijh7txeft and p-qvgaqip4tj were added, closed with the evidence named under Rows (no head may write a backlog row
+directly: `session write` is not in the lead's grant and the run door refuses `plans/backlog/` paths). The row for the
+doc-test E0463 in the shared gate target was opened by the supervisor (`fgos backlog add` refused it as a near-duplicate
+of p-5l2evsjdew). Worktrees for the supervisor at close: `-p11` (tip `29404c5dcc`, sync merges of main only), `-p11c`
+(created for the row unit that the run door refused; no commits) and those listed under Debt and notes.
+
 ## Rows
 
 Closed by this plan (in `source`, closed by the plan close): p-qo6dsjzbfu, p-24daj7rjgg, p-tr2u3bdlce, p-xpeg4jshiu,
@@ -140,4 +157,4 @@ itself, silently; hit five times here), p-grigol6jzj (workspace clippy red on fg
 
 ## Unresolved
 
-- The release check is red only on the shared gate target (the doc-test E0463 and p-lw2ozhscp5); every code test is green across two runs on `29404c5dcc`. The plan closes after one green check.
+None for this plan. The shared gate target needed a full clean of workspace crates before its doc-tests loaded; that defect, p-lw2ozhscp5 and p-k4tf5aerpc stay open outside this plan.

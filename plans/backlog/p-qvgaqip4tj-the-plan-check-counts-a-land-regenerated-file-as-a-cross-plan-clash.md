@@ -1,7 +1,7 @@
 ---
 id: p-qvgaqip4tj
 title: "The plan check counts a file the land door regenerates as a cross-plan footprint clash (plan contract; source: owner answer q-zw4htizjz2, 2026-11-25)"
-status: proposed
+status: done
 priority: P2
 area: unplaced
 created: 2026-11-25

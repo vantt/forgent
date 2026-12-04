@@ -1,7 +1,7 @@
 ---
 id: p-nyqgn6nfwl
 title: "`cargo clippy -D warnings` is already red on main in the supervision crate (supervision, priority P1; source: lead of plan 261122-0056 via the help queue, 2026-11-26; report `plans/261122-0056-orchestration-skeleton/reports/lead-261126-1653-wave-1-status.md`)"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-26

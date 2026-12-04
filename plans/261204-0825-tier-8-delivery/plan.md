@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 8 closes: admission sees parked phases and the standing order, the watcher wakes only when it should, the land door closes only what is done, the keeper and queue reach their targets, runner and work-state drop their small defects, and the T8 model rows and specs say what the code is"
 description: "Step 9, tier 8, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of T8-delivery (supervision, runner, work-state, documentation, document-identity, write-door) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at 2e7a1b9abf. Phases 1-8 and 10 share no file with running tier 7; phase 9 holds on tier-7 phase 3."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: fab8640bf936d647b03d1c6e4b0960574b27f810
@@ -14,17 +14,16 @@ source:
   - p-qo6dsjzbfu
   - p-24daj7rjgg
   - p-tr2u3bdlce
-  - p-du3gbevrs5
   - p-xpeg4jshiu
-  - p-ogziciqtrb
   - p-eiach6wsc2
   - p-c34xgdfike
-  - p-x27xexadzk
-  - p-xdgjxoqluw
   - p-cufo443yoe
   - p-zhytdzq7x6
-  - p-a5m3ezs4v4
   - p-nyqgn6nfwl
+  - STR73
+  - p-po4nkcyzfq
+  - p-pijh7txeft
+  - p-qvgaqip4tj
 created: 2026-12-04
 footprint:
   - plans/261204-0825-tier-8-delivery/**
@@ -265,7 +264,7 @@ Left out on purpose, each with its reason:
 | 8 | [Clippy is clean on supervision](phase-08-supervision-clippy.md) | 1, 2, 3, 7 | packages/supervision/rust/** | 3 | done |
 | 9 | [The T8 model rows say what the code is](phase-09-model-rows.md) | 1, 2, 3, 4, 5, 6, 7, 8 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs | 4 | done |
 | 10 | [The T8 specs say what the code is](phase-10-specs.md) | 1, 2, 3, 4, 5, 6, 7, 8 | docs/platform/supervision/spec.md, docs/platform/work-state/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/write-door/spec.md, docs/platform/distillery/spec.md, src/state/frontier.mjs, `.agents/skills/fgos-supervisor/SKILL.md`, `plugins/fgOS/skills/fgos-supervisor/SKILL.md` | 4 | done |
-| 11 | [Integrate, gate, close the rows](phase-11-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | plans/261204-0825-tier-8-delivery/reports/**, plans/backlog/p-qo6dsjzbfu-*.md, plans/backlog/p-24daj7rjgg-*.md, plans/backlog/p-tr2u3bdlce-*.md, plans/backlog/p-du3gbevrs5-*.md, plans/backlog/p-xpeg4jshiu-*.md, plans/backlog/p-ogziciqtrb-*.md, plans/backlog/p-eiach6wsc2-*.md, plans/backlog/p-c34xgdfike-*.md, plans/backlog/p-hzs2roh4y3-*.md, plans/backlog/p-x27xexadzk-*.md, plans/backlog/p-xdgjxoqluw-*.md, plans/backlog/p-cufo443yoe-*.md, plans/backlog/p-zhytdzq7x6-*.md, plans/backlog/p-a5m3ezs4v4-*.md, plans/backlog/p-nyqgn6nfwl-*.md, plans/backlog/p-g7yn3j7q4x-*.md, plans/backlog/p-47dtc3qfi5-*.md, plans/backlog/p-u4gmg3dqfx-*.md, plans/backlog/p-pijh7txeft-*.md, plans/backlog/p-qvgaqip4tj-*.md, plans/backlog/p-po4nkcyzfq-*.md, plans/backlog/STR73-*.md, `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/system-overview/spec.md`, `docs/platform/architecture-map.md` | 5 | parked |
+| 11 | [Integrate, gate, close the rows](phase-11-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | plans/261204-0825-tier-8-delivery/reports/**, plans/backlog/p-qo6dsjzbfu-*.md, plans/backlog/p-24daj7rjgg-*.md, plans/backlog/p-tr2u3bdlce-*.md, plans/backlog/p-du3gbevrs5-*.md, plans/backlog/p-xpeg4jshiu-*.md, plans/backlog/p-ogziciqtrb-*.md, plans/backlog/p-eiach6wsc2-*.md, plans/backlog/p-c34xgdfike-*.md, plans/backlog/p-hzs2roh4y3-*.md, plans/backlog/p-x27xexadzk-*.md, plans/backlog/p-xdgjxoqluw-*.md, plans/backlog/p-cufo443yoe-*.md, plans/backlog/p-zhytdzq7x6-*.md, plans/backlog/p-a5m3ezs4v4-*.md, plans/backlog/p-nyqgn6nfwl-*.md, plans/backlog/p-g7yn3j7q4x-*.md, plans/backlog/p-47dtc3qfi5-*.md, plans/backlog/p-u4gmg3dqfx-*.md, plans/backlog/p-pijh7txeft-*.md, plans/backlog/p-qvgaqip4tj-*.md, plans/backlog/p-po4nkcyzfq-*.md, plans/backlog/STR73-*.md, `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/system-overview/spec.md`, `docs/platform/architecture-map.md` | 5 | done |
 
 Phases 1-6 share no file and may run at once. Phase 7 follows phase 1 (both write `wiring/supervision.rs`,
 `portfolio.rs` and `supervision_verbs.rs`). Phase 8 runs after every phase that writes supervision Rust. Phases 9 and

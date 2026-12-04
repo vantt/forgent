@@ -1,7 +1,7 @@
 ---
 id: p-zhytdzq7x6
 title: supervisor queue answers reply-too-large once the queue passes 60000 bytes, so a confined supervisor cannot drain
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-01

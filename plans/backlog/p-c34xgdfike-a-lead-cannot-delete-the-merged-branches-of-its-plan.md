@@ -1,7 +1,7 @@
 ---
 id: p-c34xgdfike
 title: "A lead cannot delete its plan's merged phase branches, so every plan leaves stale branches behind (git, priority P3; source: lead of plan 261122-0056 via the help queue, 2026-11-26; report `plans/261122-0056-orchestration-skeleton/reports/lead-261126-1653-wave-1-status.md`; same pattern as owner question q-pkvxdfpg3n for plan 261122-2108)"
-status: proposed
+status: done
 priority: P3
 area: supervision
 created: 2026-11-26

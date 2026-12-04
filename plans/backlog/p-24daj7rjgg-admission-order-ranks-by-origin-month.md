@@ -1,7 +1,7 @@
 ---
 id: p-24daj7rjgg
 title: "The plan admission order ranks by origin month before priority and created, so old plans no longer outrank new ones"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-11-30

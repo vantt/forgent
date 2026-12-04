@@ -1,7 +1,7 @@
 ---
 id: p-po4nkcyzfq
 title: "Every *-twin.mjs names the plan that retires it, and that plan is in the Node-to-Rust inventory"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-11-30

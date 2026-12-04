@@ -1,7 +1,7 @@
 ---
 id: p-qo6dsjzbfu
 title: "A ready plan with a parked phase can never be admitted: admission compares the enriched plan view with a bare re-read"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-02

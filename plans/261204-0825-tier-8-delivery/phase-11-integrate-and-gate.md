@@ -1,7 +1,5 @@
 # Phase 11: Integrate, gate, close the rows
 
-Parked: the release check is red only on the shared gate target (doc-test E0463 in fgos-agent-start-context, p-lw2ozhscp5 addon rebuilds); every code test green at 29404c5dcc; lifts: supervisor
-
 Capability: `code:test`. Wave 5, after phases 1-10.
 
 ## Inputs

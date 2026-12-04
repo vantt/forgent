@@ -1,7 +1,7 @@
 ---
 id: p-cufo443yoe
 title: "The keeper's wake mails a non-session reference (a run id, a discussion) and fails with a blank `keeper-failed:keeper-door-exit-1` that every supervisor wake must judge by hand (supervisor, P2; source: supervisor wake 2026-11-30)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-30
