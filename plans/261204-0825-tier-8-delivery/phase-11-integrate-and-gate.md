@@ -1,5 +1,7 @@
 # Phase 11: Integrate, gate, close the rows
 
+Parked: the release check is red on stale model views (render door needs the supervisor, event e44e37ebb644a5c1) and on tier 9's doctor-row tests; lifts: supervisor
+
 Capability: `code:test`. Wave 5, after phases 1-10.
 
 ## Inputs
