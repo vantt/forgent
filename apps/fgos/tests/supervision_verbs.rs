@@ -517,10 +517,10 @@ fn a_clone_with_a_stale_trunk_refuses_the_plan_the_winner_already_claimed() {
     loser.data(&["supervisor", "wake", "--json"]);
     let errors = wake_errors(&loser);
     assert!(
-        errors
-            .iter()
-            .any(|e| e.starts_with("publish-failed:admission-plan-stale item=plans/")
-                && e.ends_with("rule=admission-plan-stale")),
+        errors.iter().any(
+            |e| e.starts_with("publish-failed:admission-plan-stale item=plans/")
+                && e.ends_with("rule=admission-plan-stale")
+        ),
         "{errors:?}"
     );
     assert_loser_converged(&winner, &loser, &won, &lost, before);
@@ -563,10 +563,9 @@ fn a_clone_whose_push_loses_the_race_undoes_its_claim_and_reads_the_winners_host
     let errors = wake_errors(&loser);
     // Its catch-up found nothing new, so the claim was written and the land door refused it over the dirty file.
     assert!(
-        errors
-            .iter()
-            .any(|e| e.starts_with("publish-failed:main-checkout-dirty-overlap item=plans/")
-                && e.ends_with("rule=main-checkout-dirty-overlap")),
+        errors.iter().any(|e| e
+            .starts_with("publish-failed:main-checkout-dirty-overlap item=plans/")
+            && e.ends_with("rule=main-checkout-dirty-overlap")),
         "the loser's publish is refused after its catch-up: {errors:?}"
     );
     assert_loser_converged(&winner, &loser, &won, &lost, before);

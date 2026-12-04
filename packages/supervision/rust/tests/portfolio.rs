@@ -147,7 +147,10 @@ fn plans_from_the_origin_month_floor_on_come_first_whatever_their_priority() {
         plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
     ];
     order(&mut mixed, Some("2611"));
-    assert_eq!(mixed[0].dir, "261102-nov", "an October P1 never precedes a November P2");
+    assert_eq!(
+        mixed[0].dir, "261102-nov",
+        "an October P1 never precedes a November P2"
+    );
 }
 
 #[test]
