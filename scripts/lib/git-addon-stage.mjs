@@ -30,10 +30,31 @@ export function gitAddonSourceDigest(cwd = REPO_ROOT) {
 }
 /** Sidecar of the staged addon directory: the source digest the staged bytes were built from. */
 export const GIT_ADDON_SOURCE_DIGEST_FILE = 'source-digest';
-export function gitAddonDirectory(cwd = REPO_ROOT) {
+/** The checkout's own folder of staged addons: one digest-keyed directory per build, so a rebuild never replaces bytes a running suite loaded. */
+export function gitAddonRoot(cwd = REPO_ROOT) {
   // Linked checkouts can share .fgos, but their source payloads and manifests cannot.
   const checkout = createHash('sha256').update(fs.realpathSync(cwd)).digest('hex').slice(0, 16);
   return path.join(cwd, '.fgos/runtime/git-addon', checkout);
+}
+/**
+ * The staged directory for these sources (the current ones unless a digest is given). A tree whose sources cannot be
+ * fingerprinted (no workspace, as in a launcher fixture) has the one unkeyed directory its launcher writes by hand.
+ */
+export function gitAddonDirectory(cwd = REPO_ROOT, digest) {
+  try { digest ??= gitAddonSourceDigest(cwd); } catch { digest = 'unkeyed'; }
+  return path.join(gitAddonRoot(cwd), digest.slice(0, 16));
+}
+/** A superseded directory is kept this long after its last write, so a suite that started on it keeps reading it. */
+export const GIT_ADDON_KEEP_MS = 6 * 60 * 60 * 1000;
+function pruneUnusedAddonDirectories(cwd, keep, now = Date.now()) {
+  const root = gitAddonRoot(cwd);
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    const dir = path.join(root, entry.name);
+    if (dir === keep || !entry.isDirectory()) continue;
+    try {
+      if (now - fs.statSync(dir).mtimeMs > GIT_ADDON_KEEP_MS) fs.rmSync(dir, { recursive: true, force: true });
+    } catch {}
+  }
 }
 
 /**
@@ -41,10 +62,11 @@ export function gitAddonDirectory(cwd = REPO_ROOT) {
  * or returns undefined if missing, stale, or unloadable.
  */
 export function reuseGitAddon(env = process.env, cwd = REPO_ROOT) {
-  const directory = gitAddonDirectory(cwd);
+  const digest = gitAddonSourceDigest(cwd);
+  const directory = gitAddonDirectory(cwd, digest);
   const manifest = path.join(directory, 'manifest.json');
   try {
-    if (fs.readFileSync(path.join(directory, GIT_ADDON_SOURCE_DIGEST_FILE), 'utf8') === gitAddonSourceDigest(cwd)) {
+    if (fs.readFileSync(path.join(directory, GIT_ADDON_SOURCE_DIGEST_FILE), 'utf8') === digest) {
       const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
       loadNativeAddon({ descriptor: { manifest: value, releaseRoot: cwd } });
       const hostBin = path.join(cwd, value.entries.fgos);
@@ -95,7 +117,8 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
   const cargoEnv = { ...env, CARGO_TARGET_DIR: dir, ...ortEnv };
   cargoBuildAddon(cargoEnv, cwd, locked, captureStderr);
   const library = nativeAddonLibraryName();
-  const addonDir = gitAddonDirectory(cwd);
+  const digest = gitAddonSourceDigest(cwd);
+  const addonDir = gitAddonDirectory(cwd, digest);
   fs.mkdirSync(addonDir, { recursive: true });
   const addon = path.join(addonDir, 'fgos.node');
   const temporaryAddon = `${addon}.${process.pid}.tmp`;
@@ -123,11 +146,11 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
   }
   // Written only when it changed, like the files above: a concurrent stage in this checkout must not move its mtime.
   const digestFile = path.join(addonDir, GIT_ADDON_SOURCE_DIGEST_FILE);
-  const digest = gitAddonSourceDigest(cwd);
   if (!fs.existsSync(digestFile) || fs.readFileSync(digestFile, 'utf8') !== digest) {
     fs.writeFileSync(`${digestFile}.${process.pid}.tmp`, digest);
     fs.renameSync(`${digestFile}.${process.pid}.tmp`, digestFile);
   }
+  pruneUnusedAddonDirectories(cwd, addonDir);
   Object.assign(env, devHostEnv({}, { fgosBin: hostBin, checkoutRoot: cwd, manifestPath: manifest }));
   return { addon, manifest, hostBin, cargoEnv };
 }
@@ -187,7 +210,10 @@ function inheritedManifestServes(env, cwd) {
 export function ensureAddonForScript(env = process.env, cwd = REPO_ROOT) {
   if (inheritedManifestServes(env, cwd)) return;
   try {
-    ensureStagedOrBuiltGitAddon(env, cwd, true, { captureStderr: true });
+    // One line before a build, none on reuse: a build is minutes of silence otherwise.
+    if (reuseGitAddon(env, cwd)) return;
+    process.stderr.write(`git-addon: building the addon and host for ${cwd}\n`);
+    ensureGitAddon(env, cwd, true, { captureStderr: true });
   } catch (err) {
     if (isTargetUnwritable(env, cwd, err)) {
       throw new Error(
@@ -237,11 +263,22 @@ export function ensureHostBin(env = process.env, cwd = REPO_ROOT) {
     throw new Error('cargo is required to build fgos host binary for testing, but was not found on PATH');
   }
 
-  execFileSync('cargo', ['build', '-p', 'fgos'], {
+  // stderr is captured, echoed after the build, and carried on the error like cargoBuildAddon does.
+  const run = spawnSync('cargo', ['build', '-p', 'fgos'], {
     cwd,
     env: { ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
-    stdio: 'inherit',
+    stdio: ['inherit', 'inherit', 'pipe'],
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
   });
+  if (run.stderr) process.stderr.write(run.stderr);
+  if (run.error) throw run.error;
+  if (run.status !== 0) {
+    const err = new Error(`cargo build -p fgos failed (${run.signal || `exit ${run.status}`})`);
+    err.stderr = run.stderr || '';
+    err.status = run.status;
+    throw err;
+  }
 
   provenHosts.set(key, binPath);
   return binPath;
