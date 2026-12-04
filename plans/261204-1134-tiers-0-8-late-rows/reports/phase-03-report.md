@@ -22,6 +22,17 @@ Status: DONE_WITH_CONCERNS
   refused with `worktree-ignored-bytes-preserved`. `create_worktree` provisions the moved checkout afresh, which
   re-places `.cargo/config.toml` at the new path.
 
+## One door for Git
+
+- `packages/git/rust/src/worktree.rs`: new public `GitDriver::mark_skip_worktree(repo, held, paths)`. It shares
+  `skip_worktree_call` (the `worktree_call` / `update-index --skip-worktree` path) with worktree add, so there is still
+  one spawn site. With no held handles it takes the worktree-admin hold itself; a repo without a work tree is refused.
+- `packages/git/rust/tests/worktree.rs`: `marking_a_tracked_path_skip_worktree_hides_its_local_edit_and_refuses_an_untracked_one`.
+- `provision.rs` now uses the door for all three needs: tracked check via `GitDriver::tracked_paths` (`is_tracked`),
+  `info/exclude` via `RepoHandle::common_dir()`, skip-worktree via the new verb. `git_in` is deleted.
+  `point_cargo_at_land_target` now returns the crate `Result`.
+- `node scripts/git-one-door-scan.mjs --root .`: 0 undeclared sites.
+
 ## Verify
 
 `cargo test -p fgos-checkout` (all test files) passes, including work.rs
@@ -31,7 +42,8 @@ ignored bytes is owned by the Git port's own tests (`packages/git/rust/tests/wor
 ## Remaining concerns
 
 1. A tracked `.cargo/config.toml` is marked skip-worktree. If upstream changes that file, a later reset, resync or
-   branch switch may conflict or hide the change. Not tested; the repo has no tracked `.cargo/config.toml` today.
+   branch switch may conflict or hide the change. Not tested; the repo does track `.cargo/config.toml` (since 7c1ae9c09c), so this path is live.
+
 2. `info/exclude` is the repo's shared file, so the `/.cargo/config.toml` entry applies to all worktrees of that repo.
 3. No checkout-level test proves relocation still refuses an unrecorded ignored file through this door; the Git port
    owns that behaviour.
