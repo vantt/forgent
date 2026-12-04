@@ -27,6 +27,12 @@ discussion: paused
   11. `[core]` *(owner 2026-12-04, Q5 A)* A fact write through `fgos backlog` makes no commit on main; every session on the machine sees it on its next query; frontmatter and `plans/backlog.md` reach main only at a checkpoint render.
   12. `[core]` *(owner 2026-12-04, Q8 A)* Goals: a goal is an item of `workType: goal`; the owner-ordered goal list with its `reviewed` date and active flag is stored and queried through the same door and view.
 - **Depends on:** backlog row `p-ldv3buicjb` (Work's unrelated stores in `src/state/`: knowledge-registry, porting, graph-metrics, hot-lock leave for their own owners before or with the narrowing of the row, row 44 L25 (2)).
+- **Related plans (checked 2026-12-04 on main):**
+  - *Before or with A:* `p-ldv3buicjb` is heavier than a relabel: `src/state/knowledge-registry.mjs` writes its events through Work's `store.mjs` (plan `261127-1003-h2-step2-core-write-door` phase 1, done, edits both), so it needs a store of its own before Work's store is deleted.
+  - *Becomes A's plan:* `261125-2137-domain-agnostic-item-component` (draft) is rewritten as set A's plan, not run beside it (rows 49, 52).
+  - *Must run after A:* step S7 "Work" of `261114-2051-rust-verb-migration-program`, run as phase 5 of `261124-1026-harden-next-round` (draft), ports Work to Rust; its gate already waits for ds-ubqlutna6r's plan, i.e. A. Run first, it would port the code A deletes; after A, B and C it covers only what is left of Work.
+  - *Input, done:* `261204-0825-tier-8-delivery` phases 9 and 10 aligned the `work-state` row in `components.yaml` and `docs/platform/work-state/spec.md` with today's code; A renames and narrows from there.
+  - *Waiting on A:* set B (`workflow-chaining`); set C (ds-ipvis4jkpc, needs `ceiling`); ds-jxoz3h2qgk (goal list); capacity gate `p-kvqp2ih4mf`; the gateway's MCP `list_work`, `submit_work`, `get_work`, `move_work` must be rebound to `fgos backlog` before Work is deleted (row 54; note to ds-64l3h22msc not yet sent).
 - **Moved out:** criteria 3 and 4 → set B; criterion 5 → set C; criterion 8's step machine, `runner/loop.mjs`, `operation-choice.mjs`, the four pools and `work-driver` → B; `frontier.mjs`, `priority-formula.mjs`, `rankImpact` → C.
 - **Open:** nothing in the design. Bookkeeping only: q-6gwdfa3xdi (ack), q-eyyviqs2e6 (ack) and q-5rhicf7jzj (cancel) wait on the supervisor or secretary, because the store refuses this renamed head as not-asker (event `f1465d8879e0c901`).
 - **Reconciled with ds-ubqlutna6r:** row 49; its plan `261125-2137` (draft) should become set A's plan rather than run as written.
@@ -320,6 +326,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-12-04 — Shaper proposed `work-item` over `portfolio`, `backlog`, `item-record` for Q6. Owner: "A" → D34. Transition table held → D35. All points answered; marker set to `paused` per the owner's order; branch landed once, no planner.
 - 2026-12-04 — Owner asked whether set A is built in Rust; shaper: yes by D26-D28, criterion 6 and principle 4, with the mapping loader still Node. Owner: "có thêm ràng buộc rõ." → D36, added to the exit block's constraints. Marker stays `paused`.
 - 2026-12-04 — Owner asked whether Work's logic is extracted and removed from Work. Shaper: yes (criterion 8a, D26, D36, row 51); found that row 44's separate item for Work's unrelated stores was never opened, opened it as `p-ldv3buicjb` and listed it under the exit block's dependencies.
+- 2026-12-04 — Owner asked which plans set A depends on; shaper scanned live plans on main and, on the owner's "ghi", listed them under the exit block's related plans (S7 ordering warning included).
 
 ## 6. Thiết kế đã chốt {#design}
 
