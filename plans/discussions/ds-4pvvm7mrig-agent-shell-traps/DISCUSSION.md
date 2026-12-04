@@ -71,6 +71,16 @@ word-splitting case at minimum.
     (the owner sees the trap often, even with careful agents).
   - Shaper leans A, with B as a narrow fallback only for a CLI that cannot pin its shell, plus a tracked-script
     check in both cases. This changes the shape the backlog row pictured (agent discipline), so it is asked as Q1.
+- **2026-12-04, owner (chat):** "tức là thay vì flexible detect shell thì mặc định dùng bash cho đơn giản? nếu đúng
+  vậy thì nên sh hay bash?" (A clarifying question; Q1 not answered yet.)
+- **2026-12-04, shaper reply:** Yes. One fixed shell beats detecting the shell and adapting to it. **bash, not sh**, for the agent
+  tool shell: (1) `sh` is not one shell: on this host `/bin/sh -> dash`, on macOS it is bash in POSIX mode, so
+  pinning `sh` brings the mismatch back; (2) agents write bash idiom, and dash refuses it (checked here:
+  `a=(x y)` gives `Syntax error: "(" unexpected`, `[[` gives `not found`). An array is the very fix for the
+  word-split trap, and sh has none. Caveat: macOS ships bash 3.2 (no `mapfile`, no associative arrays), so the rule
+  says "bash, written for 3.2" or the pin prefers a newer bash on PATH. This open point goes to §3. Tracked scripts are a separate layer:
+  each one names its shell by shebang; `install.sh` and `scripts/ci-*.sh` stay `#!/bin/sh` because they must run
+  anywhere (`curl | sh`), and the tracked-script check enforces that the shebang matches what the file uses.
 
 ## 6. Thiết kế đã chốt {#design}
 
