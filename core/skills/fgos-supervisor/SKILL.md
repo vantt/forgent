@@ -241,7 +241,7 @@ past `secretary.help.staleMinutes` makes the secretary take the work over.
 ## Never
 
 - Edit portfolio files outside `fgos land --paths`, `fgos session write` and `fgos backlog add` (which opens a row and
-  nothing else); move the main checkout with a raw `git merge --ff-only` or `git pull` (use `fgos land --catch-up`: it
+  nothing else); move the main checkout by hand with Git's own merge or pull commands (use `fgos land --catch-up`: it
   fast-forwards the checkout to origin under the merge slot, so it never races a land in flight, and answers
   `land-target-ahead` when the checkout is ahead). `--catch-up` is host-side only: the confined request socket does
   not forward it, so a confined supervisor head sends it to the unconfined `lead:SUPERVISOR` session, found with
