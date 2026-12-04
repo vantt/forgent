@@ -625,7 +625,7 @@
   exceptions:
     - path: scripts/check-decision-citation-drift.mjs
       hexagon: infra
-      reason: "repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect; its helpers live in src/state/retrospective-doors.mjs"
+      reason: "repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect; its helpers moved to src/state/retrospective-doors.mjs"
     - path: src/state/drift-status.mjs
       hexagon: infra
       reason: "read-only drift checks over item branches that inspect git directly, so it reaches an infra adapter"

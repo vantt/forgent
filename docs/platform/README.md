@@ -117,7 +117,7 @@ Hand-written registry rows the model does not hold (non-component areas and port
 | [process](process/spec.md) | Process facts and control; shared judge vectors and platform limits |
 | [event-store](event-store/spec.md) | Signed durability design ([D-ADR0055, 2026-10-17](event-store/spec.md#26-decision-record)); implementation not started, acceptance under the [proof gates](event-store/spec.md#23-proof-gates); navigation does not implement it |
 | [agent-confinement](agent-confinement/README.md) | Area portal; retained sources are identified there |
-| claude-plugin (retired area) | Absorbed by [packaging-distribution](packaging-distribution/spec.md); the retained source stays at [claude-plugin/README.md](claude-plugin/README.md) as history |
+| claude-plugin (retired area) | Absorbed by the `host-surface` component (spec holder: this README); the retained source stays at [claude-plugin/README.md](claude-plugin/README.md) as history |
 | decision-citation-drift (retired area) | Absorbed by [work-state](work-state/spec.md), which owns `scripts/check-decision-citation-drift.mjs`; the retained source stays at [decision-citation-drift/README.md](decision-citation-drift/README.md) as history |
 | [distillery](distillery/README.md) | Area portal; retained sources are identified there |
 | [herdr-web-dashboard](herdr-web-dashboard/README.md) | Area portal; retained sources are identified there |

@@ -6,7 +6,7 @@
 - `fgos-gateway`: spec already points at `docs/platform/herdr-web-dashboard/spec.md` (the spec that describes it; phase 11 rewrites its header). No edit needed.
 - `work-state`: owns `scripts/check-decision-citation-drift.mjs` (helpers live in `src/state/retrospective-doors.mjs`), with an infra exception matching the `plan-contract-check.mjs` precedent.
 - `learning-docs-registry`: the `knowledge-resolver.mjs` exception kept, reason rewritten to the settled one.
-- `docs/platform/README.md`: `claude-plugin`, `decision-citation-drift`, `ui-spec` rows marked retired with the absorbing row. The claude-plugin to packaging-distribution mapping is my judgment (no row owns `plugins/`); the lead should confirm it.
+- `docs/platform/README.md`: `claude-plugin`, `decision-citation-drift`, `ui-spec` rows marked retired with the absorbing row. The claude-plugin row points at host-surface: its owns list covers CLI/API/plugin entrypoints, and component-boundary.md places the claude-plugin spec under the Host And Surface Layer.
 - No generator: `docs/platform/README.md` is hand-written (no generator references it), so it was edited by hand.
 
 ## Verification
