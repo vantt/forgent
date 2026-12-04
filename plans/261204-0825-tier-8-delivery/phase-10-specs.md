@@ -31,7 +31,11 @@ DF3 and the DF6 spec pointer of this plan's gather.
    Include the plan frontmatter `keepOpen` list the land door honours on a plan close (a source row it names stays
    open; an entry that is not a backlog id in that plan's `source` refuses the close), the merged-branch deletion and
    its `branchDeleted`/`branchKept` answer, and the detailed `publish-failed` record phase 1 lands (the spec near 73
-   still says `publish-failed:<code>`). Also fix the same `publish-failed:<code>` line in the generated supervisor
+   still says `publish-failed:<code>`). Describe the pending-widen mechanism (owner q-neccnuzkdm B): `supervisor widen` records a pending widen in a
+   machine-local store under the main checkout (`.fgos/runtime/pending-widens/`), `fgos supervisor footprint` answers
+   the effective footprint (plan.md plus pending widens) that the land door, the run door and admission all read, and
+   the phase's plan land writes it into `plan.md` once. Record the settled limit: the store is per machine, so a lead
+   and the supervisor that admits plans are expected on the same machine; a lead that moves host widens again. Also fix the same `publish-failed:<code>` line in the generated supervisor
    skill's source only if phase 6 did not (`core/skills/fgos-supervisor/SKILL.md` is phase 6's file; name the gap in
    the report otherwise).
 2. Work-state spec: the Implementation line says the store is frozen as history, citing the decision.
