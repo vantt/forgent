@@ -2,6 +2,18 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-04 17:5x: after the stabilizer plans close, stop and discuss; admit only stability and speed items
+
+Owner order, given to lead:SUPERVISOR in its chat (his words: "sau khi xong stablize plan thì nên dừng lại để thảo luận tiếp theo nên làm gì các kế hoạch gì tiếp theo, đừng bật các plan lớn, nếu anh chưa có động thái gì, em chỉ đưa vào làm các item liên quan đến sự ổn định và tăng tốc hệ thống."), relayed by the supervisor and recorded here by the secretary.
+
+**Order.** When the stabilizer plans of `ds-mqxkeqf44j` close (tiers and late-rows plans 1134 and 1306), the machine stops opening new work and the owner discusses what plans come next. Until the owner opens that next-plans discussion or says otherwise, admission starts only items about the stability and the speed of the system. No large plan is admitted.
+
+**Replaces.** The supervisor's relay says this supersedes the 2026-11-27 order (drafts by impact, then the November backlog). This file holds no entry dated 2026-11-27; the nearest is "finish November first" (2026-11-30 10:05). Both are read as lifted for admission after the stabilizer plans close; their text stays below unchanged as history.
+
+**Relation to the 12:20 order.** The three stages of that order (owner batch, step-5 cleanup, back to other projects) are not started by themselves after the stabilizer plans close. The owner decides in the next-plans discussion which of them to open and when.
+
+**Not decided.** What counts as a "large plan" and as a "stability or speed item": the supervisor judges each candidate and reports it when unsure. The owner has not opened the next-plans discussion yet.
+
 ## 2026-12-04 12:20: after the stabilizer, three stages in order: owner batch, step-5 cleanup, back to other projects
 
 Owner order, given to the secretary in chat (his answer: "A") and recorded here by her. It extends step 5 of D4 (ds-mqxkeqf44j) and changes no earlier order.
