@@ -59,10 +59,21 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
   fs.mkdirSync(root);
   const git = sandboxGit(root, { env });
   git(['init', '-q'], { cwd: root }); git(['-c', 'user.name=Benchmark', '-c', 'user.email=benchmark@fgos.invalid', 'commit', '--allow-empty', '-qm', 'benchmark fixture'], { cwd: root });
-  if (cliAppend) { hostBin = await stageActivatedRelease({ checkout, root, env }); env.FGOS_HOST_BIN = hostBin; }
-  const inspect = inspectRepo(checkout, env);
-  const head = inspect.resolveCommit({ name: 'HEAD' });
-  const fix = inspect.resolveCommit({ name: 'a4b1278ae' });
+  let payloadRoot;
+  if (cliAppend) { ({ hostBin, payloadRoot } = await stageActivatedRelease({ checkout, root, env })); env.FGOS_HOST_BIN = hostBin; }
+  // The addon loads only for the release's own JavaScript payload, so --cli-append inspects the checkout from the staged payload.
+  let head; let containsReadClaimsFix;
+  if (cliAppend) {
+    const inspectScript = `import {inspectRepo} from ${JSON.stringify(pathToFileURL(path.join(payloadRoot, 'scripts/lib/git-ports.mjs')).href)};
+const inspect=inspectRepo(process.argv[1]); const head=inspect.resolveCommit({name:'HEAD'}); const fix=inspect.resolveCommit({name:'a4b1278ae'});
+console.log(JSON.stringify({head,containsReadClaimsFix:fix!==null&&inspect.ancestry({ancestor:fix,descendant:head}).answer==='yes'}));`;
+    ({ head, containsReadClaimsFix } = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', inspectScript, checkout], { cwd: root, env, encoding: 'utf8' })));
+  } else {
+    const inspect = inspectRepo(checkout, env);
+    head = inspect.resolveCommit({ name: 'HEAD' });
+    const fix = inspect.resolveCommit({ name: 'a4b1278ae' });
+    containsReadClaimsFix = fix !== null && inspect.ancestry({ ancestor: fix, descendant: head }).answer === 'yes';
+  }
   let active = 0; let peak = 0;
   const call = (args, writer) => new Promise(resolve => {
     const start = performance.now();
@@ -74,10 +85,10 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
     child.on('close', code => { active--; resolve({ ms: performance.now() - start, code, ...(code !== 0 ? { stdout, stderr } : {}) }); });
   });
   // Seed through the actual consumer API in a separate process with the same host/identity context.
-  const seed = `import {initStore,addWork} from ${JSON.stringify(pathToFileURL(path.join(checkout, 'src/state/store.mjs')).href)};
+  const seed = `import {initStore,addWork} from ${JSON.stringify(pathToFileURL(path.join(payloadRoot ?? checkout, 'src/state/store.mjs')).href)};
 const dir=process.argv[1]; initStore(dir); for(const id of JSON.parse(process.argv[2])) addWork(dir,{id,title:id,kind:'task',status:'todo',workflowStep:'executing',deps:[],risk:'light',refs:[],verify:'true'});`;
   const rows = [];
-  const result = { contract: 'v-spawn-benchmark.v1', entry, command: entry === 'host' ? 'fgos (PATH shim, activated release)' : 'node bin/fgos.mjs (working-tree payload)', generatedAt: new Date().toISOString(), checkout, commit: head, containsReadClaimsFix: fix !== null && inspect.ancestry({ ancestor: fix, descendant: head }).answer === 'yes', filesystem, mount: execFileSync('findmnt', ['-T', parent, '-n', '-o', 'SOURCE,FSTYPE'], {encoding:'utf8'}).trim(), root, hostBin, node: process.version, cpu: os.cpus()[0].model, logicalCpus: os.cpus().length, samples, sessions, rows };
+  const result = { contract: 'v-spawn-benchmark.v1', entry, command: entry === 'host' ? 'fgos (PATH shim, activated release)' : 'node bin/fgos.mjs (working-tree payload)', generatedAt: new Date().toISOString(), checkout, commit: head, containsReadClaimsFix, filesystem, mount: execFileSync('findmnt', ['-T', parent, '-n', '-o', 'SOURCE,FSTYPE'], {encoding:'utf8'}).trim(), root, hostBin, ...(payloadRoot ? { payloadRoot } : {}), node: process.version, cpu: os.cpus()[0].model, logicalCpus: os.cpus().length, samples, sessions, rows };
   for (const mutation of ['claim', 'move', 'settle']) for (const concurrency of sessions) {
     const ids = Array.from({length: samples}, (_, i) => `bench-${mutation}-${concurrency}-${i}`);
     execFileSync(process.execPath, ['--input-type=module', '-e', seed, path.join(root, '.fgos'), JSON.stringify(ids)], {cwd: root, env: {...env, FGOS_SESSION_ID:'bench-seed'}, stdio:'pipe'});
@@ -118,7 +129,11 @@ async function stageActivatedRelease({ checkout, root, env }) {
     if (init.status !== 0 && init.status !== 2) throw new Error(`fgctl init failed (${init.status}): ${(init.stderr || init.stdout || '').trim().split('\n').slice(-3).join(' | ')}`);
     const { bin, reason } = activationHostBin(installationDir(root));
     if (!bin) throw new Error(`activated release has no host: ${reason}`);
-    return fs.realpathSync(bin);
+    const hostReal = fs.realpathSync(bin);
+    const releaseRoot = path.dirname(path.dirname(hostReal));
+    const rel = JSON.parse(fs.readFileSync(path.join(releaseRoot, 'manifest.json'), 'utf8')).components?.legacyNode?.root;
+    if (typeof rel !== 'string' || !rel || path.isAbsolute(rel) || rel.split(/[\\/]/).some(seg => seg === '..' || seg === '')) throw new Error(`activated release has no safe legacy-node payload root: ${JSON.stringify(rel)}`);
+    return { hostBin: hostReal, payloadRoot: fs.realpathSync(path.join(releaseRoot, rel)) };
   } finally { fs.rmSync(path.dirname(releaseDir), { recursive: true, force: true }); if (saved === undefined) delete process.env.FGOS_STATE_ROOT; else process.env.FGOS_STATE_ROOT = saved; }
 }
 async function storeIncrementBenchmark({root,out,sessions,filesystem,checkout,strace,seedItems,seedHistory,work}) {
