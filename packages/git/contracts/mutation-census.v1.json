@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3f61802d1bcf4f11bb825225aa00dcc72c2bf11877365bfe8f6ecad245584dc2",
+  "payloadDigest": "0ab5b0f62c479b42c7a131f37a06b29ccc8c43b934159b7d1e5cd2eca96990b9",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1673,7 +1673,7 @@
     "src/verbs/state/read.mjs": "b57cb1bd3009b7591d733e6e94b9fd6fe946e0bd8e9bb254453828cb00f64f9c",
     "src/verbs/state/step.mjs": "ddebfcb5b53edfd67086ead35d886b86a1f49ad0ce18b98d7b637df239b059fb",
     "src/workflow/admission-peer.mjs": "6a657ef830dc6c60c9eb9a5c30ca239d27075173b2c06616a52498ee25be44b1",
-    "src/workflow/case-admission-port.mjs": "95e6678a2f55e4089ae8e94da2e09b5741a2f88d3ac5f21bc945ce68310a89e8",
+    "src/workflow/case-admission-port.mjs": "b32e3bd7724364a42a48409c04d925ff6f420a257ff190c53c12fed0a007d269",
     "src/workflow/case-admission.mjs": "bbc3d7c7b1b72527aad1e848029b42731ebbcaa9d0fd1ddee9efc67f8f66243f",
     "src/workflow/case-bindings.mjs": "d08821338953e2e6f2e9f12342fe004f6d3a84629bf6400c165417d48f289a75",
     "src/workflow/case-close.mjs": "7f42a1daf7932c660211440c5ccbd1daed880e892e32b2412ac07da027d5279d",
@@ -1681,7 +1681,7 @@
     "src/workflow/case-gate.mjs": "36ac31c435943bffb26c5e5c157c9d28339770744603739e8fb3502c44941963",
     "src/workflow/case-inherit.mjs": "f928df9936e72417cc1eb2d997e02fc91bd553bb9f0c42b287d9aefb694b38d9",
     "src/workflow/case-lock.mjs": "4c8d0ffbd3126867059bf97a4a1e08a56f5060aa8dddbaedd7b14ceff1b8d941",
-    "src/workflow/case-projection.mjs": "3000db6dd5198d4977a3543b4f4ed2bae5a4b6609e23504f7432b6f85d69bf39",
+    "src/workflow/case-projection.mjs": "46f57712d10504da65efd26021e18f12a8c99b6953e895b12fe8cd992c92ae46",
     "src/workflow/case-runtime.mjs": "a890c3cf393aa1ef07d0e428fd53b4a009cbea488b4989eadb61decb373436b7",
     "src/workflow/case-start.mjs": "f5d98e12b609f367dbdeb7a404449f74c65dabe3b48ca5cb0799b0cdcd5b23e2",
     "src/workflow/case-verbs.mjs": "071ae43968ad3aa21ea94bc638a71bb80a449eeef1472cdfb6df2d5fc698ef2f",

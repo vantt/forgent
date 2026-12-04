@@ -17,6 +17,7 @@ import { readWorkflowEvents } from '../../src/workflow/store.mjs';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { appendAll, openCase, settle, verifyReceipt } from '../helpers/workflow-case-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -92,11 +93,13 @@ test('fgos run --case with a request and no --reason refuses request-reason-requ
 /** An open case that planned and built a child with a verify receipt: the gate is what it may run next. */
 function builtCase(tmp) {
   const run = openCase({ repoRoot: tmp });
+  // The case reader compares a delivery milestone with the tree it leaves now, so the digest is the real one.
+  const built = digestSubject({ tree: ['src/a'] }, tmp);
   appendAll(run, [
     { type: 'reservation', payload: { reservationId: 'r-plan', activity: 'plan', writes: [], counters: { dispatches: 1, mutatingDispatches: 0 } } },
     settle('r-plan', { milestone: 'plan-ready', subjectDigest: 'sha256:plan', activity: 'plan' }),
     { type: 'reservation', payload: { reservationId: 'r-build', activity: 'build-a', writes: ['src/a'], counters: { dispatches: 1, mutatingDispatches: 1 } } },
-    settle('r-build', { milestone: 'child-built', subjectDigest: 'sha256:child', receipts: [verifyReceipt('child-built', 'sha256:child')], activity: 'build-a' }),
+    settle('r-build', { milestone: 'child-built', subjectDigest: built, receipts: [verifyReceipt('child-built', built)], activity: 'build-a' }),
   ]);
   return run.caseId;
 }

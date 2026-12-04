@@ -132,6 +132,8 @@ const CASE_FOLD = {
     if (reservation) Object.assign(reservation, { settled: true, outcome: p.outcome, seatLaunchesUsed: p.seatLaunchesUsed ?? null, unitRunId: p.unitRunId ?? reservation.unitRunId ?? null });
     if (p.frameExhausted) ctx.frameExhausted = true;
     if (p.blind && p.unitRunId) ctx.blindUnitRuns.set(p.unitRunId, p.activity ?? reservation?.activity ?? null);
+    // A delivery milestone the port could not prove (no tested digest) arrives here already named.
+    for (const item of p.refused ?? []) ctx.refusedAchievements.push({ milestone: item.milestone, reservationId: p.reservationId, reason: item.reason });
     for (const item of p.achieved ?? []) {
       const delivery = isDeliveryMilestone(ctx.guide, item.milestone);
       const accepted = (p.outcome === 'pass' && (!delivery || (p.receipts ?? []).some((r) => isValidReceipt(r, item.milestone, item.subjectDigest))))

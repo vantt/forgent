@@ -143,7 +143,7 @@ flowchart TD
   - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
   - `domain-registry-loader`: Loads and validates domain declarations, workflow definitions, stage operations, and role mappings at runtime.
   - `coding-domain`: Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules.
-- `T6-workflow`: Workflow
+- `T6-workflow`: Workflow: guide schema, case ledger, reservations, admission and propose
   - `workflow`: Manages workflow guide schemas, case ledgers, reservations, and unit admission.
 - `T5-execution`: Execution: Execution Core, Dispatch Transport, Seat Binding, Agent Confinement, Run Result, Executor Model
   - `seat-binding`: Selects and ranks the executor, model, tier, and account assigned to each agent seat.

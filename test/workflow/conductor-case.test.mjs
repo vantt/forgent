@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 
 import { startWorkflow, statusWorkflow } from '../../src/workflow/index.mjs';
 import { readWorkflowEvents } from '../../src/workflow/store.mjs';
+import { digestSubject } from '../../src/workflow/ref-digests.mjs';
 import { createCaseAdmissionPort } from '../../src/workflow/case-admission-port.mjs';
 import { createPendingBinding, commitBinding } from '../../src/workflow/case-bindings.mjs';
 import { runUnitInHost, CaseAdmissionRefusedError } from '../../src/native/execution-door.mjs';
@@ -226,6 +227,6 @@ test('a delivery milestone is achieved only with a verify receipt for the paths 
   const unhanded = attempt('unit-run-unhanded', verifierPass);
   assert.equal(unhanded.milestones['child-built'].state, 'unreached');
 
-  const proven = attempt('unit-run-proof', verifierPass, [{ kind: 'verify', seat: 'verifier', round: 1, passed: true }]);
+  const proven = attempt('unit-run-proof', verifierPass, [{ kind: 'verify', seat: 'verifier', round: 1, passed: true, testedDigest: digestSubject({ tree: ['src/a'] }, wt) }]);
   assert.equal(proven.milestones['child-built'].state, 'achieved');
 });

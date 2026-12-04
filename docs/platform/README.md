@@ -92,7 +92,7 @@ Component owners, one row per component and subcomponent, sorted by id. <!-- ren
 | `supervision` | — | Coordinates the plans of a project with no person sitting by. | `docs/platform/supervision/spec.md` | `src/portfolio/`, `packages/supervision/`, `packages/portfolio/` |
 | `terminal-control` | — | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` | `src/terminal-control/`, `packages/terminal-control/rust/`, `packages/terminal-control/` |
 | `work-state` | — | Domain-agnostic work-unit lifecycle, status board, claim/return, and human gates. | `docs/platform/work-state/spec.md` | `src/state/`, `src/intake/`, `src/evolve/`, `packages/work-state/` |
-| `workflow` | — | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` | `src/workflow/` |
+| `workflow` | — | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` | `src/workflow/`, `docs/platform/workflow/` |
 | `write-door` | `documentation` | Defines the one door through which any agent writes, changes, or moves documentation. | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/` |
 | `write-scope` | — | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` | `packages/write-scope/` |
 | `yaml-document` | — | Lossless reading, editing, and merging of YAML documents with positions. | `docs/platform/yaml-document/spec.md` | `packages/yaml-doc/` |

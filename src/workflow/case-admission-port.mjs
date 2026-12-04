@@ -71,22 +71,27 @@ function proposedAchievements({ mainRoot, projection, reservation, result }) {
   const produces = projection.kind === 'playbook' || !isVerdict(result.outcome)
     ? []
     : (projection.guide?.activities.find((a) => a.id === reservation.activity)?.produces ?? []);
-  if (produces.length === 0) return { achieved: [], receipts: base };
+  if (produces.length === 0) return { achieved: [], refused: [], receipts: base };
   const reports = () => {
     const seats = [...new Set((result.results ?? []).filter((r) => r?.runResult).map(seatKeyOf))];
     return result.unitRunId && seats.length > 0 ? digestUnitRunReports([{ unitRunId: result.unitRunId, seats }], mainRoot) : null;
   };
   const achieved = [];
+  const refused = [];
   const receipts = [];
   for (const milestone of produces) {
     const delivery = isDeliveryMilestone(projection.guide, milestone);
     const subjectDigest = delivery ? testedPathsDigest(result.evaluations) : reports();
-    if (subjectDigest === null) continue;
+    if (subjectDigest === null) {
+      // A delivery milestone whose tested digest is unknown stays unreached, and the ledger names why.
+      if (delivery && result.outcome === 'pass') refused.push({ milestone, reason: 'receipt-missing' });
+      continue;
+    }
     achieved.push({ milestone, subjectDigest });
     if (delivery) receipts.push(...receiptsFromEvaluations({ unitRunId: result.unitRunId ?? null, evaluations: result.evaluations, milestone, subjectDigest }));
   }
   // A receipt that names its milestone replaces the unnamed one it was made from.
-  return { achieved, receipts: receipts.length > 0 ? receipts : base };
+  return { achieved, refused, receipts: receipts.length > 0 ? receipts : base };
 }
 
 /** A refusal as the port answers it: `{ code, condition }`, wrapped as `{ refused }` where an operation returns one. */
@@ -313,8 +318,8 @@ export function createCaseAdmissionPort({ repoRoot, caseId = null, heldAdvance =
       const events = readEvents(mainRoot, id);
       const reservation = events.find((e) => e.type === 'reservation' && e.payload?.reservationId === reservationId)?.payload;
       if (!reservation) return;
-      const { achieved, receipts } = proposedAchievements({ mainRoot, projection: projectCase(events), reservation, result });
-      const payload = settleRecord({ reservation, result, achieved, receipts });
+      const { achieved, refused, receipts } = proposedAchievements({ mainRoot, projection: projectCase(events), reservation, result });
+      const payload = { ...settleRecord({ reservation, result, achieved, receipts }), ...(refused.length > 0 ? { refused } : {}) };
       const done = underAdvance(id, (hold) => applySettle({ mainRoot, caseId: id, hold, settle: payload }), { drain: false });
       if (done === null) writeSettlePending({ mainRoot, caseId: id, settle: payload });
     },
