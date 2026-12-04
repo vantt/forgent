@@ -1,7 +1,8 @@
 //! The driving measures as definitions: the files under `domains/coding/observe/definitions`, run through
-//! `fgos metrics query --def` over the kinds the composition root embeds, with run records projected from unit
-//! summaries by the run source and plan status records from the record store. Observe names none of these measures;
-//! this is the one place the run and plan kinds meet the definitions.
+//! `fgos metrics query --def` over the kinds the composition root embeds and the ones the payload tree's
+//! `domains/**/observe/kinds/` declares, with run records projected from unit summaries by the run source and plan
+//! status, scope-check and plan-defect records from the record store. Observe names none of these measures; this is
+//! the one place the run and plan kinds meet the definitions.
 
 use fgos_observe::metrics_cli::query::dispatch_query;
 use fgos_observe::metrics_cli::RecordEnvironment;
@@ -20,7 +21,8 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The embedded list the host wires for run and plan kinds; the question and detection kinds are not declared.
+/// The embedded list the host wires for run and plan kinds, plus the payload tree the coding domain declares its own
+/// scope-check and plan-defect kinds in; the question and detection kinds are not declared.
 struct DrivingEnvironment;
 
 impl RecordEnvironment for DrivingEnvironment {
@@ -35,7 +37,7 @@ impl RecordEnvironment for DrivingEnvironment {
         ]
     }
     fn payload_root(&self) -> Option<PathBuf> {
-        None
+        Some(repo())
     }
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>> {
         vec![Box::new(RunProjectionSource::new())]
@@ -60,14 +62,16 @@ fn project() -> PathBuf {
     let door = RecordDoor::new(
         root.clone(),
         DrivingEnvironment.embedded_declarations(),
-        None,
+        Some(repo()),
     );
-    for line in std::fs::read_to_string(fixtures.join("plan-status.jsonl"))
-        .unwrap()
-        .lines()
-    {
-        let record: Record = serde_json::from_str(line).unwrap();
-        assert_eq!(door.write(record), WriteOutcome::Written);
+    for fixture in ["plan-status.jsonl", "plan-checks.jsonl"] {
+        for line in std::fs::read_to_string(fixtures.join(fixture))
+            .unwrap()
+            .lines()
+        {
+            let record: Record = serde_json::from_str(line).unwrap();
+            assert_eq!(door.write(record), WriteOutcome::Written);
+        }
     }
     root
 }
@@ -340,12 +344,47 @@ fn every_driving_definition_answers_its_numbers_or_names_why_it_is_unmeasured() 
         );
     }
 
+    // M4: one scope-check record per checked phase, counted per plan, phase and outcome. The coding domain declares
+    // the kind in its own `observe/kinds` file, so the definition answers numbers instead of naming it undeclared.
+    let scope = answer(&all, "m4-scope-fidelity");
+    assert!(scope["unmeasured"].is_null(), "{scope}");
+    for (ph, outcome) in [("1", "in-scope"), ("2", "out-of-scope")] {
+        assert_eq!(
+            cell(
+                scope,
+                &[
+                    ("ref:plan", PLAN),
+                    ("ref:phase", ph),
+                    ("fgos.plan.scope.outcome", outcome)
+                ],
+                "count"
+            ),
+            1,
+            "{ph} {outcome}"
+        );
+    }
+    assert_eq!(scope["rows"].as_array().unwrap().len(), 2, "{scope}");
+
+    // M5: one record per plan defect the validation step found, counted per plan and defect class.
+    let defects = answer(&all, "m5-plan-defects");
+    assert!(defects["unmeasured"].is_null(), "{defects}");
+    for class in ["feasibility-row-unproven", "authority-map-row-missing"] {
+        assert_eq!(
+            cell(
+                defects,
+                &[("ref:plan", PLAN), ("fgos.plan.defect.class", class)],
+                "count"
+            ),
+            1,
+            "{class}"
+        );
+    }
+    assert!(row(defects, &[("ref:plan", "plans/261118-0800-other-plan")]).is_none());
+
     // Measures whose kinds nothing declares yet report unmeasured with the kind named, and carry a reason.
     for (name, kind) in [
         ("m2-owner-wait", "fgos.question.asked"),
         ("m3-interventions", "fgos.question.asked"),
-        ("m4-scope-fidelity", "fgos.plan.scope.checked"),
-        ("m5-plan-defects", "fgos.plan.defect.found"),
         ("m6-detection-latency", "fgos.plan.defect.detected"),
     ] {
         let a = answer(&all, name);
@@ -355,7 +394,7 @@ fn every_driving_definition_answers_its_numbers_or_names_why_it_is_unmeasured() 
             "{name}"
         );
         let reason = a["row"]["reason"].as_str().unwrap();
-        if !name.starts_with("m2") && !name.starts_with("m3") {
+        if name == "m6-detection-latency" {
             assert!(reason.contains("backlog row opened by phase 16"), "{name}");
         } else {
             assert!(reason.contains("fgos.question.asked"), "{name}");
