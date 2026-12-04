@@ -1,7 +1,7 @@
 ---
 id: p-l23sjiury4
 title: "`fgos questions answer --option` help still says label only; it does not mention the letter answer A-D (cli, priority low; source: closing report of plan 261122-1950)"
-status: proposed
+status: done
 priority: P3
 area: host-surface
 created: 2026-11-28
@@ -18,3 +18,5 @@ The `--option` help in `src/cli/command-registry.mjs`, `packages/host-runtime/co
 # Notes
 
 Opened by the supervisor from the lead closing report, 2026-11-28.
+
+Done by plan 261204-0915-tier-9-surface phase 7, landed at 1125ee50a7 (2026-12-04). The `--option` description now reads "The letter of the chosen option as shown (A to D); the option's label is also accepted" in `src/cli/command-registry.mjs` and `packages/host-runtime/contracts/command-manifest.json`. The third file named in Done-when needs no edit: `apps/fgos/src/help.rs` projects help straight from the embedded manifest, so the manifest is the one source and the projector carries no copy of the text; the registry copy is held to it by the existing manifest-parity test.

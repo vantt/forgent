@@ -1,7 +1,7 @@
 ---
 id: p-hrvbtwxhpi
 title: "`fgos setup` writes a shell-profile `source` line that points into a temporary directory (setup, priority low; found 2026-11-17)"
-status: proposed
+status: done
 priority: P3
 area: packaging-distribution
 created: 2026-11-17
@@ -18,3 +18,5 @@ created: 2026-11-17
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-0915-tier-9-surface phase 5, landed at fe2d6f13e1 (2026-12-04). The writer half is retired: `fgos setup` no longer exists, so nothing writes a profile `source` line and `integrationScriptPath()` is gone. The reader half is the delivered part: `fgos doctor`'s shell-rc row reads the rc files and warns, naming the file and the line, for every fgOS integration `source` line whose script is missing — it passes with a `warning:` and repairs nothing, because deleting a line from a person's profile stays human. Keeping the ephemeral-checkout refusal is not needed, since no writer remains; `fgos uninstall` names existing lines.

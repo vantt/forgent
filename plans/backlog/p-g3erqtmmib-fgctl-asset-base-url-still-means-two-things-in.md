@@ -1,7 +1,7 @@
 ---
 id: p-g3erqtmmib
 title: "`FGCTL_ASSET_BASE_URL` still means two things in `fgctl` and `install.ps1`"
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-11-21
@@ -18,3 +18,5 @@ The three doors read the variable the same way. Proofs: in each door, one "base 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-0915-tier-9-surface phase 3, landed at b1f2a1e4ee (2026-12-04). All three doors read the variable the same way: a set `FGCTL_ASSET_BASE_URL` names an asset directory, so a base with no version is refused naming `FGCTL_VERSION` (`FetchError::BaseNeedsVersion` in `fetch.rs`, `install.sh:288`, the `install.ps1` throw), and "latest" is resolved only from the default GitHub repository. The mirror "latest follows the redirect" tests named in Done-when are retired; the owning refusals are `fetch_download.rs::an_asset_base_with_no_version_is_refused_naming_fgctl_version` and the install-sh/install-ps1 cases. The `install.ps1` proof on Windows stays open in a separate row (Windows or macOS runner).
