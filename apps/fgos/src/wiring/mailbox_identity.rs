@@ -742,12 +742,35 @@ mod tests {
     use fgos_mailbox_core::{Cli, WriterKey};
     use std::path::PathBuf;
 
+    /// A temp directory that is removed when it is dropped, on a pass or a panic.
+    struct TmpDir(PathBuf);
+
+    impl std::ops::Deref for TmpDir {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::path::Path> for TmpDir {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TmpDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// A fresh Identity state root with a machine id, under the target's
     /// temporary space.
-    fn state_root(tag: &str) -> PathBuf {
+    fn state_root(tag: &str) -> TmpDir {
         let root = std::env::temp_dir().join(format!("mbx-ident-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
+        let root = TmpDir(root);
         fgos_identity::machine::mint(&root, "wiring-test").unwrap();
         root
     }
@@ -932,9 +955,6 @@ mod tests {
             None
         );
         assert_eq!(entries(&live), 1);
-        for root in [stale, live] {
-            let _ = std::fs::remove_dir_all(root);
-        }
     }
 
     /// Serves one request on a socket of its own and answers it with `reply`; returns the request it read.
@@ -949,6 +969,8 @@ mod tests {
         let path = dir.join("req.sock");
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
+            // The socket's directory goes with the one request it serves, on a pass or a panic.
+            let _gone = TmpDir(dir);
             let (mut conn, _) = listener.accept().unwrap();
             let request = read_frame(&mut conn).unwrap();
             let mut answer = reply;
@@ -1238,7 +1260,8 @@ mod tests {
     #[test]
     fn a_rotation_pending_answer_ends_a_claim_through_the_door_at_once_without_a_retry() {
         use fgos_run_supervisor::go_channel::{read_frame, write_frame};
-        let dir = std::env::temp_dir().join(format!("mbx-claim-rot-{}", std::process::id()));
+        let dir =
+            TmpDir(std::env::temp_dir().join(format!("mbx-claim-rot-{}", std::process::id())));
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("s.sock");
         let _ = std::fs::remove_file(&socket);

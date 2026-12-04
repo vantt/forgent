@@ -191,11 +191,8 @@ mod tests {
     const ID_A: &str = "e6540401-251d-4181-8930-661e69a42e3b";
     const ID_B: &str = "0b6b2e1c-0000-4000-8000-000000000001";
 
-    fn dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rot-last-{}-{tag}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn dir(tag: &str) -> super::super::TestDir {
+        super::super::TestDir::new("rot-last", tag)
     }
     fn write(file: &Path, lines: &[Value]) {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();

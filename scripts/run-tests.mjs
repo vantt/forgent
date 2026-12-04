@@ -96,6 +96,17 @@ export const GIT_CONFIG_GUARD_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'tes
 
 export const GIT_SPAWN_SPY_PATH = path.join(REPO_ROOT, 'test', 'helpers', 'git-spawn-spy.mjs');
 export const GIT_SPAWN_SPY_LOG_ENV = 'FGOS_GIT_SPAWN_SPY_LOG';
+// Every file the runner itself writes into a run's temp root; one list, so the leftover check and the writers cannot drift.
+const WATCHDOG_LIMITS_FILE = 'file-limits.json';
+const WATCHDOG_TIMEOUTS_FILE = 'file-timeouts.jsonl';
+const GIT_SPAWN_SPY_FILE = 'git-spawn-spy.jsonl';
+const TEST_FILE_CPU_FILE = 'test-file-cpu.jsonl';
+const WRITE_WITNESS_FILE = 'write-witness.jsonl';
+export const RUN_OWNER_MARKER = '.fgos-run-owner.json';
+export const RUNNER_OWN_FILES = Object.freeze([
+  RUN_OWNER_MARKER, WATCHDOG_LIMITS_FILE, WATCHDOG_TIMEOUTS_FILE, GIT_SPAWN_SPY_FILE, TEST_FILE_CPU_FILE, WRITE_WITNESS_FILE,
+]);
+
 export const FGOS_WRITE_WITNESS_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'fgos-write-witness.mjs');
 export const FGOS_WRITE_WITNESS_LOG_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_LOG';
 export const FGOS_WRITE_WITNESS_DIR_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_DIR';
@@ -265,8 +276,8 @@ function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDi
   } catch (err) {
     return { stop: () => [], failure: () => `the process door is unavailable: ${err.message}` };
   }
-  const limitsFile = path.join(tempDir, 'file-limits.json');
-  const outFile = path.join(tempDir, 'file-timeouts.jsonl');
+  const limitsFile = path.join(tempDir, WATCHDOG_LIMITS_FILE);
+  const outFile = path.join(tempDir, WATCHDOG_TIMEOUTS_FILE);
   fs.writeFileSync(limitsFile, JSON.stringify(limits));
   fs.writeFileSync(outFile, '');
   const child = spawnAsync(
@@ -382,17 +393,19 @@ export function diffGitIdentity(before, after) {
 }
 
 /**
- * The `fgos-*` entries still present directly under a run's temp root, grouped by name prefix
- * (the random mkdtemp suffix cut off): `{ prefix: count }`. Every test process removes its own
- * temp tree at exit, so anything left here came from a file that skipped that, a killed file, or
- * a child that outlived it.
+ * Every entry still present directly under a run's temp root, grouped by name prefix (the random
+ * mkdtemp suffix cut off): `{ prefix: count }`. The root is the run's own fresh dir, so each entry
+ * was created during the run, whatever prefix the test chose (`fgos-*`, `srh*`, `hc*`, `rot-*`,
+ * `mbx-bind-*`); only the files the runner itself writes (RUNNER_OWN_FILES) are not a test's. Every test process removes its
+ * own temp tree at exit, so anything left here came from a file that skipped that, a killed file,
+ * or a child that outlived it.
  */
 export function leftoverTempPrefixes(root, readdir = fs.readdirSync) {
   const counts = {};
   let names = [];
   try { names = readdir(root); } catch { return counts; }
   for (const name of names) {
-    if (!name.startsWith('fgos-')) continue;
+    if (RUNNER_OWN_FILES.includes(name)) continue;
     const prefix = name.replace(/[A-Za-z0-9_]{6}$/, '');
     counts[prefix] = (counts[prefix] || 0) + 1;
   }
@@ -421,6 +434,13 @@ export function describeLeftoverTemps(root) {
     } catch { /* unreadable */ }
     return { name, owner, entries };
   });
+}
+
+/** The dev door's own run directories: runtime state it creates and prunes itself (scripts/run-rust-dev-host.mjs). */
+const DEV_HOST_DIR = 'runtime/dev-host';
+export function isDevHostRunPath(relPath) {
+  const norm = relPath.split(path.sep).join('/');
+  return norm === DEV_HOST_DIR || norm.startsWith(`${DEV_HOST_DIR}/`);
 }
 
 export const SENSITIVE_FGOS_FILES = new Set(['secrets.local.env', 'secrets.env']);
@@ -457,7 +477,7 @@ export function diffFgosWrites(touched, fgosDir, allowedMutations = new Set()) {
   const modified = [];
   const deleted = [];
   for (const [relPath, before] of touched) {
-    if (allowedMutations.has(relPath) || SENSITIVE_FGOS_FILES.has(path.basename(relPath))) continue;
+    if (allowedMutations.has(relPath) || SENSITIVE_FGOS_FILES.has(path.basename(relPath)) || isDevHostRunPath(relPath)) continue;
     let now = null;
     try {
       const stat = fs.lstatSync(path.join(fgosDir, relPath));
@@ -485,7 +505,6 @@ function fgosDirOf(cwd) {
 }
 
 export const RUN_TEMP_PREFIX = 'fgos-test-run-';
-export const RUN_OWNER_MARKER = '.fgos-run-owner.json';
 
 /**
  * A fresh per-run temp dir under `root` that records its owner (this process's identity through the process door)
@@ -615,11 +634,11 @@ export function runSelectedTests(files, {
   const supervisor = watchdog && runTemp
     ? startWatchdog({ files: relFiles, env: childEnv, fileTimeoutMs, pollMs: watchdogPollMs, tempDir: runTemp, cleanDirs: env[KEEP_TMP_ENV] === '1' ? [] : [runTemp, fixtureRoot].filter(Boolean), repo: cwd, log })
     : null;
-  const spawnLog = path.join(runTemp ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-test-spy-')), 'git-spawn-spy.jsonl');
+  const spawnLog = path.join(runTemp ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-test-spy-')), GIT_SPAWN_SPY_FILE);
   childEnv[GIT_SPAWN_SPY_LOG_ENV] = spawnLog;
-  const cpuLog = path.join(path.dirname(spawnLog), 'test-file-cpu.jsonl');
+  const cpuLog = path.join(path.dirname(spawnLog), TEST_FILE_CPU_FILE);
   childEnv[CPU_LOG_ENV] = cpuLog;
-  const witnessLog = path.join(path.dirname(spawnLog), 'write-witness.jsonl');
+  const witnessLog = path.join(path.dirname(spawnLog), WRITE_WITNESS_FILE);
   childEnv[FGOS_WRITE_WITNESS_LOG_ENV] = witnessLog;
   childEnv[FGOS_WRITE_WITNESS_DIR_ENV] = fgosDir;
   let witness = null;

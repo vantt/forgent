@@ -997,11 +997,7 @@ impl GitDriver {
                 .filter(|p| !p.is_empty())
                 .map(|p| std::str::from_utf8(p).map_err(failure))
                 .collect::<Result<Vec<_>>>()?;
-            for batch in state_paths.chunks(64) {
-                let mut args = vec!["update-index", "--skip-worktree", "--"];
-                args.extend(batch.iter().copied());
-                self.worktree_call(&worker_repo, scope, &args)?;
-            }
+            self.skip_worktree_call(&worker_repo, scope, &state_paths)?;
             self.strip_worktree_state(repo, scope, &path)?;
             let handle = self.worktree_handle(repo, &path)?;
             self.finish_worktree(
@@ -1015,6 +1011,38 @@ impl GitDriver {
             Ok(handle)
         })();
         result.map_err(|e| self.reconcile_worktree_error(repo, scope, id, e))
+    }
+    fn skip_worktree_call(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        paths: &[&str],
+    ) -> Result<()> {
+        for batch in paths.chunks(64) {
+            let mut args = vec!["update-index", "--skip-worktree", "--"];
+            args.extend(batch.iter().copied());
+            self.worktree_call(repo, scope, &args)?;
+        }
+        Ok(())
+    }
+    /// Mark tracked `paths` of the linked checkout `repo` skip-worktree, so a local edit to them stays
+    /// invisible to status. With no `held` handles the worktree-admin hold is taken here. Every path must be
+    /// tracked; Git refuses an untracked one.
+    pub fn mark_skip_worktree(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        paths: &[&str],
+    ) -> Result<()> {
+        if repo.work_tree().is_none() {
+            return Err(failure("worktree-identity-refused"));
+        }
+        let scope = if held.is_empty() {
+            self.worktree_scope(repo, held)?
+        } else {
+            LockScope::seeded(held).map_err(failure)?
+        };
+        self.skip_worktree_call(repo, &scope, paths)
     }
     fn strip_worktree_state(
         &self,

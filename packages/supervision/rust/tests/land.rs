@@ -2505,6 +2505,31 @@ fn landing_a_plan_that_turns_done_commits_its_cited_items_as_done_and_the_regene
 }
 
 #[test]
+fn a_plan_land_that_turns_done_lands_and_names_the_untracked_files_under_its_reports_only() {
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    fs::write(f.main.join(PLAN_PATH), plan_with_sources("done", &CITED)).unwrap();
+    let reports = "plans/260101-0000-demo/reports";
+    fs::create_dir_all(f.main.join(reports)).unwrap();
+    fs::write(
+        f.main.join(reports).join("p05-uncommitted.patch"),
+        "patch\n",
+    )
+    .unwrap();
+    fs::write(f.main.join(reports).join("handoff.md"), "handoff\n").unwrap();
+    fs::write(f.main.join("elsewhere.txt"), "stray\n").unwrap();
+    let out = land_with_index(&f, &lead_paths(&[PLAN_PATH])).unwrap();
+    for file in ["p05-uncommitted.patch", "handoff.md"] {
+        let path = format!("{reports}/{file}");
+        assert!(out.landed_paths.contains(&path), "{path} is named");
+        assert_eq!(git(&f.main, &["ls-files", &path]).trim(), path);
+    }
+    assert!(!out.landed_paths.iter().any(|p| p == "elsewhere.txt"));
+    assert!(git(&f.main, &["status", "--porcelain", "--", "elsewhere.txt"]).starts_with("??"));
+    assert!(f.main.join(reports).join("handoff.md").exists());
+}
+
+#[test]
 fn a_plan_citing_an_item_that_has_no_file_is_refused_with_nothing_committed_or_changed() {
     let f = Fixture::new();
     running_plan_with_items(&f);

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord } from '../../scripts/run-tests.mjs';
+import { discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -560,21 +560,22 @@ test('runSelectedTests keeps the per-run temp dir when FGOS_TEST_KEEP_TMP=1, and
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-test('runSelectedTests fails a run that leaves fgos-* temp dirs behind and names their prefixes', () => {
+test('runSelectedTests fails a run that leaves temp dirs behind under any prefix, not only fgos-, and names their prefixes', () => {
   const base = tempBase();
   const logs = [];
   const result = runSelectedTests(['a.test.mjs'], {
     cwd: base,
     env: { TMPDIR: base },
     spawn: (_exec, _argv, opts) => {
-      for (const name of ['fgos-leaky-test-Ab12Cd', 'fgos-leaky-test-Zy98Xw', 'fgos-other-q1w2e3', 'unrelated-dir']) fs.mkdirSync(path.join(opts.env.TMPDIR, name));
+      for (const name of ['fgos-leaky-test-Ab12Cd', 'fgos-leaky-test-Zy98Xw', 'fgos-other-q1w2e3', 'rot-a1B2c3', 'srhX9y8Z7']) fs.mkdirSync(path.join(opts.env.TMPDIR, name));
       return { status: 0 };
     },
     log: (msg) => logs.push(msg),
   });
   assert.equal(result.status, 1);
-  assert.deepEqual(result.tempLeftovers, { 'fgos-leaky-test-': 2, 'fgos-other-': 1 });
+  assert.deepEqual(result.tempLeftovers, { 'fgos-leaky-test-': 2, 'fgos-other-': 1, 'rot-': 1, srh: 1 });
   assert.match(logs.join('\n'), /fgos-leaky-test-\*: 2/);
+  assert.match(logs.join('\n'), /rot-\*: 1/);
   assert.equal(fs.existsSync(result.runTemp), false, 'the run dir is still removed');
   fs.rmSync(base, { recursive: true, force: true });
 });
@@ -752,7 +753,9 @@ test('the watchdog reports failed in its journal, and exits, when the process do
 });
 
 test('leftoverTempPrefixes groups by prefix without the random suffix and tolerates a missing root', () => {
-  assert.deepEqual(leftoverTempPrefixes('/nope', () => ['fgos-cli-AAAAAA', 'fgos-cli-BBBBBB', 'x']), { 'fgos-cli-': 2 });
+  assert.deepEqual(leftoverTempPrefixes('/nope', () => ['fgos-cli-AAAAAA', 'fgos-cli-BBBBBB', 'hcQ1w2E3', RUN_OWNER_MARKER]), { 'fgos-cli-': 2, hc: 1 });
+  assert.deepEqual(leftoverTempPrefixes('/nope', () => [...RUNNER_OWN_FILES]), {}, 'a run root holding only the runner\'s own files has no leftover');
+  assert.deepEqual(leftoverTempPrefixes('/nope', () => [...RUNNER_OWN_FILES, 'rot-AbC123', 'srhXyZ789']), { 'rot-': 1, srh: 1 });
   assert.deepEqual(leftoverTempPrefixes('/nope', () => { throw new Error('ENOENT'); }), {});
 });
 
@@ -934,6 +937,22 @@ test('a touched .fgos path is added, modified or deleted only when it differs fr
   assert.deepEqual(diff.modified, ['grown.json']);
   assert.deepEqual(diff.deleted, ['gone.json']);
   assert.equal(SENSITIVE_FGOS_FILES.has('secrets.env'), true);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a dev door run directory under .fgos/runtime/dev-host is not a .fgos leak, while another new .fgos path still is', () => {
+  const base = tempBase();
+  const fgosDir = path.join(base, '.fgos');
+  fs.mkdirSync(path.join(fgosDir, 'runtime', 'dev-host', 'run-AbC123'), { recursive: true });
+  fs.writeFileSync(path.join(fgosDir, 'runtime', 'dev-host', 'run-AbC123', 'fgos'), 'bin');
+  fs.writeFileSync(path.join(fgosDir, 'runtime', 'other.json'), '{}');
+  const touched = new Map([
+    ['runtime/dev-host/run-AbC123', { exists: false }],
+    ['runtime/dev-host/run-AbC123/fgos', { exists: false }],
+    ['runtime/other.json', { exists: false }],
+  ]);
+  const diff = diffFgosWrites(touched, fgosDir);
+  assert.deepEqual(diff.added, ['runtime/other.json']);
   fs.rmSync(base, { recursive: true, force: true });
 });
 

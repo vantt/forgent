@@ -814,10 +814,38 @@ mod tests {
         }
     }
 
-    fn fgos(tag: &str) -> (PathBuf, PathBuf) {
+    /// A test's `.fgos` directory; dropping it removes the whole temp root it sits in, on a pass or a panic.
+    struct FgosDir {
+        path: PathBuf,
+        root: PathBuf,
+    }
+
+    impl std::ops::Deref for FgosDir {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.path
+        }
+    }
+
+    impl AsRef<Path> for FgosDir {
+        fn as_ref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for FgosDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn fgos(tag: &str) -> (FgosDir, PathBuf) {
         let root = std::env::temp_dir().join(format!("srh-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let fgos_dir = root.join(".fgos");
+        let fgos_dir = FgosDir {
+            path: root.join(".fgos"),
+            root,
+        };
         let lineage = lineage_dir(&fgos_dir, "secretary", "miu").unwrap();
         std::fs::create_dir_all(&lineage).unwrap();
         (fgos_dir, lineage)
@@ -910,7 +938,7 @@ mod tests {
         assert_eq!(fgos_dir_of(None, None, project), Some(fgos_dir.clone()));
         assert_eq!(
             fgos_dir_of(None, Some(std::ffi::OsStr::new("/no/such/dir")), project),
-            Some(fgos_dir)
+            Some(fgos_dir.clone())
         );
         assert_eq!(
             fgos_dir_of(None, None, &elsewhere.join("srh-no-fgos")),
@@ -930,7 +958,7 @@ mod tests {
                 Some(worktree.as_os_str()),
                 &worktree
             ),
-            Some(fgos_dir)
+            Some(fgos_dir.clone())
         );
         assert_eq!(
             fgos_dir_of(None, Some(worktree.as_os_str()), &worktree),

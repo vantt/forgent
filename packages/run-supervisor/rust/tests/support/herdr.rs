@@ -214,5 +214,9 @@ impl Drop for FakeHerdr {
             }
         }
         let _ = fs::remove_dir_all(&self.socket_dir);
+        // `dir` and `state_root` both sit in the per-fake base directory made in `new`.
+        if let Some(base) = self.dir.parent() {
+            let _ = fs::remove_dir_all(base);
+        }
     }
 }

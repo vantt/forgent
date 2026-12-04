@@ -115,6 +115,9 @@ footprint:
   - packages/run-supervisor/rust/src/supervise.rs
   - packages/run-supervisor/rust/tests/fixtures/pi-stream-sample.jsonl
   - packages/git/rust/tests/land_crash_matrix.rs
+  - packages/git/rust/src/worktree.rs
+  - packages/git/rust/tests/worktree.rs
+  - apps/fgos/src/wiring/supervision.rs
 lead: head:lead-forgent-261204-1134-tiers-f3bc3
 host: fg-server2-jdp2bv
 ---
@@ -312,7 +315,7 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 |---|---|---|---|---|---|
 | 1 | [The process judge never equates two unknown namespaces](phase-01-process-judge-unknown-namespaces.md) | - | packages/process/rust/src/facts.rs, packages/process/rust/src/control.rs, packages/process/rust/tests/judge_vectors.rs, packages/process/contracts/process-facts.judge.v1.json | 1 | done |
 | 2 | [A land dead before its attempt blocks no one](phase-02-land-dead-writer-before-attempt.md) | 1 | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/recovery_matrix.rs, `packages/git/rust/tests/land_crash_matrix.rs` | 2 | done |
-| 3 | [Unit and phase worktrees build into the one land target](phase-03-worktrees-share-land-target.md) | - | packages/execution/checkout/src/create.rs, packages/execution/checkout/tests/checkout.rs, `packages/execution/checkout/src/provision.rs`, `packages/execution/checkout/src/work_create.rs`, `packages/execution/checkout/src/orphan.rs` | 1 | ready |
+| 3 | [Unit and phase worktrees build into the one land target](phase-03-worktrees-share-land-target.md) | - | packages/execution/checkout/src/create.rs, packages/execution/checkout/tests/checkout.rs, `packages/execution/checkout/src/provision.rs`, `packages/execution/checkout/src/work_create.rs`, `packages/execution/checkout/src/orphan.rs`, `packages/git/rust/src/worktree.rs`, `packages/git/rust/tests/worktree.rs` | 1 | ready |
 | 4 | [The inline settings branch of head start is tested](phase-04-head-start-inline-settings-test.md) | - | test/session-host/head-start.test.mjs | 1 | done |
 | 5 | [CI builds the host before the head-request test](phase-05-ci-builds-host-first.md) | - | .github/workflows/process-containment.yml | 1 | done |
 | 6 | [Plan close lands its leftover report files](phase-06-plan-close-lands-leftover-reports.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | ready |
@@ -320,7 +323,7 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | 8 | [A test file whose cases vanish fails](phase-08-vanished-cases-fail.md) | 7 | scripts/run-tests.mjs, test/scripts/run-tests.test.mjs | 2 | ready |
 | 9 | [The staged addon is never rebuilt under a running suite](phase-09-addon-staging.md) | - | scripts/lib/git-addon-stage.mjs, test/distribution/native-addon.test.mjs, `scripts/test-select-mutate.mjs` | 1 | done |
 | 10 | [Test helpers die with their parent and catch a stale prefer](phase-10-test-helpers.md) | - | test/helpers/hold-lock-in-child.mjs, test/event-store/background-seal.test.mjs, test/helpers/workflow-runner-fixture.mjs, test/helpers/config-fixture.test.mjs | 1 | done |
-| 11 | [A dead user manager is reported](phase-11-dead-user-manager-event.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, core/watcher/** | 1 | ready |
+| 11 | [A dead user manager is reported](phase-11-dead-user-manager-event.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, core/watcher/**, `apps/fgos/src/wiring/supervision.rs` | 1 | ready |
 | 12 | [Integrate, gate, close the rows](phase-12-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 | plans/261204-1134-tiers-0-8-late-rows/reports/**, changelog.d/**, plans/backlog/p-3ufw4txiaf-*.md, plans/backlog/p-m5m2gjh2mt-*.md, plans/backlog/p-np7smclwwk-*.md, plans/backlog/p-v5qrb4kymb-*.md, plans/backlog/p-a5t3cpjiec-*.md, plans/backlog/p-xeq6vfva6j-*.md, plans/backlog/p-olifa4mlty-*.md, plans/backlog/p-msgissf743-*.md, plans/backlog/p-pbebee63t6-*.md, plans/backlog/p-xmhizybucq-*.md, plans/backlog/p-lw2ozhscp5-*.md, plans/backlog/p-3rynn6ad5a-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-y4jpw2klyi-*.md, plans/backlog/p-pif5xjrocn-*.md, plans/backlog/p-jsmlktofj4-*.md, plans/backlog/p-qetjbjkmwr-*.md, plans/backlog/p-dc785743-*.md, plans/backlog/p-5tgrsqevy3-*.md, plans/backlog/p-gfdhojihyf-*.md, plans/backlog/p-4cwsrjwf5f-*.md, plans/backlog/p-ufhofv22m3-*.md, plans/backlog/p-atqxw6gly4-*.md, plans/backlog/p-xfydaawll4-*.md | 3 | draft |
 | 13 | [A re-logged-in account leaves quarantine by itself](phase-13-quarantine-cleared-on-relogin.md) | - | packages/execution/engine/src/accounts/state.rs, packages/execution/engine/tests/accounts.rs | 1 | done |
 | 14 | [The land door runs the citation-drift check on backlog and docs paths](phase-14-citation-drift-land-gate.md) | - | .fgos/config.yaml | 1 | ready |

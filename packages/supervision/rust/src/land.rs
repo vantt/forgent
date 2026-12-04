@@ -2678,6 +2678,16 @@ impl Lander<'_> {
         }
         let named = writes.clone();
         writes.extend(extra.into_iter().filter(|d| !named.contains(d)));
+        match self.leftover_reports(paths, &tip, held) {
+            Ok(leftovers) => {
+                let fresh: Vec<String> = leftovers
+                    .into_iter()
+                    .filter(|d| !writes.contains(d))
+                    .collect();
+                writes.extend(fresh);
+            }
+            Err(refusal) => return Err(door.restore_into(refusal)),
+        }
         let kept = Cell::new(false);
         let attempt = self.paths_commit(
             command,
@@ -2702,6 +2712,70 @@ impl Lander<'_> {
                 Some(note) => Err(refuse("land-backlog-restore-failed", note)),
             },
         }
+    }
+
+    /// Every untracked file under `plans/<dir>/reports/` of each plan this land turns `done` (its `plan.md`
+    /// is in `paths` and was not done at the target tip), so the plan's patches and handoffs land with it
+    /// instead of staying behind. Files anywhere else, and tracked files, are left alone; nothing is removed.
+    fn leftover_reports<'h>(
+        &self,
+        paths: &[String],
+        tip: &Oid,
+        held: &dyn Fn() -> Held<'h>,
+    ) -> Result<Vec<String>, LandRefusal> {
+        let root = self.ports.repo.trusted_main_root();
+        let scope = fgos_write_scope::canonicalize_all(paths)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
+        let unreadable = |e: std::io::Error| refuse("land-plan-unreadable", e.to_string());
+        let Ok(entries) = std::fs::read_dir(root.join("plans")) else {
+            return Ok(Vec::new());
+        };
+        let mut prefixes = Vec::new();
+        for entry in entries {
+            let name = entry
+                .map_err(unreadable)?
+                .file_name()
+                .to_string_lossy()
+                .into_owned();
+            let file = format!("plans/{name}/plan.md");
+            if !root.join(&file).is_file()
+                || !fgos_write_scope::matches(file.as_bytes(), &scope)
+                    .map_err(|e| refuse("land-request-invalid", e.to_string()))?
+            {
+                continue;
+            }
+            let bytes = std::fs::read(root.join(&file))
+                .map_err(|e| refuse("land-plan-unreadable", format!("{file}: {e}")))?;
+            if status_in(&file, &bytes).as_deref() != Some("done") {
+                continue;
+            }
+            if self
+                .blob_at(tip.as_str(), &file)?
+                .is_some_and(|before| status_in(&file, &before).as_deref() == Some("done"))
+            {
+                continue;
+            }
+            prefixes.push(format!("plans/{name}/reports/"));
+        }
+        if prefixes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let p = self.ports;
+        let baseline = p
+            .git
+            .preflight_commit(p.repo, held()?, None)
+            .map_err(from_git)?;
+        let mut out = Vec::new();
+        for (changed, _) in &baseline.dirty {
+            if prefixes
+                .iter()
+                .any(|prefix| changed.starts_with(prefix.as_str()))
+                && self.blob_at(tip.as_str(), changed)?.is_none()
+            {
+                out.push(changed.clone());
+            }
+        }
+        Ok(out)
     }
 
     /// A paths land that names a plan's `plan.md` writes that plan's pending widens into it in the main
