@@ -21,3 +21,5 @@ A unit that starts over uncommitted edits inside its writes either commits them 
 Workaround used: diff saved to plans/261204-0825-tier-8-delivery/reports/p05-uncommitted.patch and re-applied by a fresh unit in worktree 261204-0825-tier-8-delivery-p05b (85b3228c1e, landed fe73f22126). Related: p-764oahrzmy, p-x6xff73pgh.
 
 Closed 2026-12-05 as a duplicate of p-vnqtytfaes (same title and same cause, already in plan 261204-2320), at the owner's order relayed by lead:SUPERVISOR. All work and evidence go on p-vnqtytfaes.
+
+Dropped 2026-12-05 as a duplicate of p-vnqtytfaes (same incident, unit-run-1796364671461-74d1eeb2), which plan 261204-2320-stabilize-land-heads-units phase 6 carries. Owner order relayed by the supervisor 2026-12-05 06:10.
