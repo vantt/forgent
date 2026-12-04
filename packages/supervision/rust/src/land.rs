@@ -9,6 +9,8 @@
 //! `paths` land, the main checkout), unconfined, as the owner, on branch code. Review is the
 //! control: a lead lands only a phase its reviewer passed, and the commands come from the trusted
 //! main checkout's config. Confined gates are not built here.
+use crate::pending::{PendingPlan, PendingWiden};
+use crate::portfolio::text_with_pending;
 use fgos_git::{
     wal, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect, InspectCursor,
     LandCandidate, LandEvidence, LandFile, LandRequest, ObjectType, Oid, OperationError,
@@ -59,6 +61,44 @@ pub struct LandCommand {
     pub target: Option<String>,
     pub message: String,
     pub squash: bool,
+    /// The pending footprint widens of every plan, as the host read them before the land. A branch land that
+    /// changes anything under a plan's directory, or a paths land that names its `plan.md` (or the directory),
+    /// writes that plan's widens into its `plan.md` in the same commit and names the settled ones in its
+    /// outcome; the caller clears them once the land is published.
+    pub pending_widens: Vec<PendingPlan>,
+}
+
+/// What one land did with the pending widens: the ones it applied to a `plan.md` (the footprint guard allows
+/// exactly these), the ones it settled (applied plus dropped, for the caller to clear) and why some were dropped.
+#[derive(Default)]
+struct WidenLedger {
+    applied: Vec<PendingPlan>,
+    settled: Vec<PendingPlan>,
+    dropped: Vec<String>,
+}
+
+impl WidenLedger {
+    fn settle(
+        &mut self,
+        plan: &PendingPlan,
+        applied: Vec<PendingWiden>,
+        refused: &[(PendingWiden, &'static str)],
+    ) {
+        let mut widens = applied.clone();
+        for (widen, code) in refused {
+            self.dropped
+                .push(format!("{} phase {}: {code}", plan.dir, widen.phase));
+            widens.push(widen.clone());
+        }
+        self.applied.push(PendingPlan {
+            dir: plan.dir.clone(),
+            widens: applied,
+        });
+        self.settled.push(PendingPlan {
+            dir: plan.dir.clone(),
+            widens,
+        });
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -111,6 +151,11 @@ pub struct LandOutcome {
     /// Set when the landed branch was left in place and why (commits not on the target, or the delete
     /// was refused). Never a refusal.
     pub branch_kept: Option<String>,
+    /// The pending widens this land wrote into a `plan.md` (or found nothing left to write for): settled, so the
+    /// caller clears them after the publish this outcome reports.
+    pub widens_settled: Vec<PendingPlan>,
+    /// Pending widens a `plan.md` could not take any more (`<plan> phase <id>: <code>`); settled with the rest.
+    pub widens_dropped: Vec<String>,
 }
 
 fn open_push_warning(push_id: &str, cause: &str) -> String {
@@ -1121,7 +1166,16 @@ impl Lander<'_> {
     /// commit's changed paths (added, modified or deleted; a glob in `--paths` is already expanded there) it
     /// compares the `footprint` in the commit with the one at the trunk tip the commit was made on. A deletion,
     /// a difference or a read failure refuses; the caller pushes nothing.
-    fn require_footprint_unchanged(&self, tip: &Oid, commit: &Oid) -> Result<(), LandRefusal> {
+    ///
+    /// A plan may change its footprint by exactly the widens the door applied in this land (`applied`, not every
+    /// pending widen): the commit must carry the footprint the trunk tip's text takes when those widens are
+    /// written into it, the same edit the door makes.
+    fn require_footprint_unchanged(
+        &self,
+        tip: &Oid,
+        commit: &Oid,
+        applied: &[PendingPlan],
+    ) -> Result<(), LandRefusal> {
         let is_plan = is_plan_file;
         let refused = |why: String| refuse("footprint-change-refused", why);
         for file in self
@@ -1147,6 +1201,20 @@ impl Lander<'_> {
                     "{file}: the committed footprint cannot be read: {why}"
                 ))
             })?;
+            let widened_trunk = applied
+                .iter()
+                .find(|plan| format!("plans/{}/plan.md", plan.dir) == file)
+                .and_then(|plan| {
+                    let text = String::from_utf8(trunk.clone()?).ok()?;
+                    let applied = text_with_pending(&text, &plan.widens);
+                    Some(Some(applied.text.into_bytes()))
+                });
+            let allowed = widened_trunk
+                .as_ref()
+                .map(|bytes| footprint_in(&file, bytes));
+            if matches!(allowed, Some(Ok(ref expected)) if *expected == after) {
+                continue;
+            }
             match footprint_in(&file, &trunk) {
                 Ok(before) if before == after => {}
                 _ => {
@@ -1685,7 +1753,9 @@ impl Lander<'_> {
         if door_files.is_none() && self.ports.backlog_index.is_some() {
             self.judge_unwritten_index(command, (source, target), &files)?;
         }
-        let door_files = door_files.unwrap_or_default();
+        let mut door_files = door_files.unwrap_or_default();
+        let mut ledger = WidenLedger::default();
+        door_files.extend(self.candidate_widen_files(command, &candidate, target, &mut ledger)?);
         if !door_files.is_empty() {
             files.retain(|f| !door_files.iter().any(|d| d.path == f.path));
             files.extend(door_files);
@@ -1830,6 +1900,8 @@ impl Lander<'_> {
             retained_note: None,
             branch_deleted: None,
             branch_kept: None,
+            widens_settled: ledger.settled,
+            widens_dropped: ledger.dropped,
         }))
     }
 
@@ -2583,6 +2655,11 @@ impl Lander<'_> {
             Err(refusal) => return Err(door.restore_into(refusal)),
         };
         let index_written = extra.iter().any(|d| d == BACKLOG_INDEX);
+        let mut ledger = WidenLedger::default();
+        let extra = match self.write_pending_widens(command, paths, &mut door, &mut ledger) {
+            Ok(widened) => extra.into_iter().chain(widened).collect::<Vec<_>>(),
+            Err(refusal) => return Err(door.restore_into(refusal)),
+        };
         let mut writes = paths.to_vec();
         // With the port the index is the door's alone: when it did not write it (nothing fed it), the
         // caller's own bytes for it are not committed. The scope is spelled out as concrete files so the
@@ -2601,7 +2678,7 @@ impl Lander<'_> {
         let kept = Cell::new(false);
         let attempt = self.paths_commit(
             command,
-            (paths, &writes),
+            (&writes, &ledger.applied),
             target,
             held,
             retries,
@@ -2610,7 +2687,11 @@ impl Lander<'_> {
         // The door's bytes stay while a local commit that holds them stays: putting the tree back then
         // would leave HEAD saying done and the files saying open.
         match attempt {
-            Ok(Some(outcome)) => Ok(Some(outcome)),
+            Ok(Some(mut outcome)) => {
+                outcome.widens_settled = ledger.settled;
+                outcome.widens_dropped = ledger.dropped;
+                Ok(Some(outcome))
+            }
             _ if kept.get() => attempt,
             Err(refusal) => Err(door.restore_into(refusal)),
             Ok(None) => match door.restore() {
@@ -2618,6 +2699,80 @@ impl Lander<'_> {
                 Some(note) => Err(refuse("land-backlog-restore-failed", note)),
             },
         }
+    }
+
+    /// A paths land that commits anything under a plan's directory writes that plan's pending widens into its
+    /// `plan.md` in the main checkout, so they ride in the same commit. Returns the files the door wrote.
+    fn write_pending_widens(
+        &self,
+        command: &LandCommand,
+        paths: &[String],
+        door: &mut DoorWrites<'_>,
+        ledger: &mut WidenLedger,
+    ) -> Result<Vec<String>, LandRefusal> {
+        let mut written = Vec::new();
+        if command.pending_widens.is_empty() {
+            return Ok(written);
+        }
+        for plan in &command.pending_widens {
+            // Only a land that names the plan's `plan.md` (directly, by its directory or by a glob over it)
+            // carries the widens; a land of another file under the directory leaves them waiting.
+            let file = format!("plans/{}/plan.md", plan.dir);
+            if !self.matches_any(&file, paths)? {
+                continue;
+            }
+            let full = self.ports.repo.trusted_main_root().join(&file);
+            let Ok(text) = std::fs::read_to_string(&full) else {
+                continue;
+            };
+            let applied = text_with_pending(&text, &plan.widens);
+            if applied.text != text {
+                door.put(&file, applied.text.as_bytes())
+                    .map_err(|why| refuse("land-plan-widen-failed", why))?;
+                written.push(file);
+            }
+            ledger.settle(plan, applied.applied, &applied.dropped);
+        }
+        Ok(written)
+    }
+
+    /// A branch land: the `plan.md` of every plan with pending widens whose directory the merged change touches,
+    /// with those widens written in, as files to force into the merge result.
+    fn candidate_widen_files(
+        &self,
+        command: &LandCommand,
+        candidate: &LandCandidate,
+        target: &Oid,
+        ledger: &mut WidenLedger,
+    ) -> Result<Vec<LandFile>, LandRefusal> {
+        let mut out = Vec::new();
+        if command.pending_widens.is_empty() {
+            return Ok(out);
+        }
+        let changed =
+            self.changed_paths(target, &oid_of(self.ports.repo, &candidate.candidate)?)?;
+        for plan in &command.pending_widens {
+            let prefix = format!("plans/{}/", plan.dir);
+            if !changed.iter().any(|path| path.starts_with(&prefix)) {
+                continue;
+            }
+            let file = format!("{prefix}plan.md");
+            let Some(bytes) = self.blob_at(&candidate.candidate, &file)? else {
+                continue;
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            let applied = text_with_pending(&text, &plan.widens);
+            if applied.text != text {
+                out.push(LandFile {
+                    path: file,
+                    bytes: Some(applied.text.into_bytes()),
+                });
+            }
+            ledger.settle(plan, applied.applied, &applied.dropped);
+        }
+        Ok(out)
     }
 
     /// Whether this land can feed the index: a backlog port is wired and the caller's scope can reach a
@@ -3054,7 +3209,7 @@ impl Lander<'_> {
     fn paths_commit<'h>(
         &self,
         command: &LandCommand,
-        (_paths, writes): (&[String], &[String]),
+        (writes, applied): (&[String], &[PendingPlan]),
         target: &str,
         held: &dyn Fn() -> Held<'h>,
         retries: u32,
@@ -3140,7 +3295,7 @@ impl Lander<'_> {
             command
                 .footprint
                 .is_some()
-                .then(|| self.require_footprint_unchanged(tip, &commit)),
+                .then(|| self.require_footprint_unchanged(tip, &commit, applied)),
             Some(self.require_host_unchanged(tip, &commit)),
             Some(self.require_plan_marker_kept(tip, &commit)),
         ];
@@ -3223,6 +3378,8 @@ impl Lander<'_> {
             retained_note: None,
             branch_deleted: None,
             branch_kept: None,
+            widens_settled: Vec::new(),
+            widens_dropped: Vec::new(),
         }))
     }
 

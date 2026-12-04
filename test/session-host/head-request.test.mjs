@@ -590,6 +590,36 @@ test('a literal run write a footprint glob covers as a path is accepted, and one
   assert.equal((await ask('run', { prompt: 'x', writes: ['docs/x.txt'] }, 't2', glob)).line.code, 'write-outside-footprint');
 });
 
+/** The real plan read (plan.md at the trunk tip) with the footprint the Rust host answers, which joins the plan with its pending widens. */
+function hostFootprint(effective) {
+  const calls = [];
+  const extra = {
+    planOf: undefined,
+    plan: { handle: 'proj', listPlanDirs: async () => ['p'], readPlan: async () => '---\nstatus: running\nfootprint:\n  - src/a/**\n---\n' },
+    hostCall: (call) => { calls.push(call.argv); return { status: 0, stdout: JSON.stringify({ data: { plan: 'p', footprint: effective, pending: [] } }) }; },
+  };
+  return { calls, extra };
+}
+
+test('a run write a pending widen covers is accepted from the footprint the host answers, and one it does not cover is refused', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  const widened = hostFootprint(['src/a/**', 'lib/one.rs']);
+  assert.equal((await ask('run', { prompt: 'x', writes: ['lib/one.rs'] }, 't1', widened.extra)).exit, 0);
+  assert.deepEqual(widened.calls[0], ['supervisor', 'footprint', 'p', '--json']);
+  const argv = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).argv;
+  assert.equal(argv[argv.indexOf('--writes') + 1], 'lib/one.rs');
+  const plain = hostFootprint(['src/a/**']);
+  assert.equal((await ask('run', { prompt: 'x', writes: ['lib/one.rs'] }, 't2', plain.extra)).line.code, 'write-outside-footprint');
+});
+
+test('a lead branch land is held to the footprint the host answers, pending widens included', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  const widened = hostFootprint(['src/a/**', 'lib/one.rs']);
+  assert.equal((await ask('land', { branch: 'task/p-1' }, 't1', widened.extra)).exit, 0);
+  const argv = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).argv;
+  assert.equal(argv[argv.indexOf('--footprint') + 1], 'src/a/**,lib/one.rs');
+});
+
 test('a literal run write the footprint glob covers only as a path is forwarded as the covering footprint entry, never as its own subtree', async (t) => {
   const { ask, ticketFile } = headCase(t);
   const glob = { planOf: async () => ({ dir: 'p', footprint: ['src/a/*'] }) };
@@ -1172,12 +1202,14 @@ lead: head:lead-proj-${planDir}
   const resultRes = await ask('request result', { id: 'w1' }, 'res1');
   assert.equal(resultRes.line.data.state, 'done');
 
-  // 3. plan.md at the trunk tip has <p> in both copies
-  const updatedPlanText = execFileSync('git', ['-C', root, 'show', 'main:plans/' + planDir + '/plan.md'], { encoding: 'utf8' });
-  assert.ok(updatedPlanText.includes(`- ${targetPath}`), 'frontmatter footprint includes path');
-  assert.ok(updatedPlanText.includes(`src/a/**, \`${targetPath}\``), 'phase row footprint includes path');
+  // 3. The widen made no commit: plan.md at the trunk tip is untouched and the path waits in the pending store
+  const tipPlanText = execFileSync('git', ['-C', root, 'show', 'main:plans/' + planDir + '/plan.md'], { encoding: 'utf8' });
+  assert.equal(tipPlanText, initialPlan, 'a widen no longer edits plan.md on main');
+  assert.equal(git('rev-list', '--count', 'main').trim(), '1', 'a widen makes no main commit');
+  const pendingDir = path.join(root, '.fgos', 'runtime', 'pending-widens', planDir);
+  assert.equal(fs.readdirSync(pendingDir).length, 1, 'the widened path waits as one pending record');
 
-  // 4. Same run --writes <p> passes the footprint check
+  // 4. Same run --writes <p> passes the footprint check, from the footprint the host answers
   const allowed = await ask('run', { prompt: 'implement feature', writes: [targetPath] }, 'r2', {
     spawnRunner: () => ({ pid: 9999 }),
   });

@@ -3230,6 +3230,8 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         retained_note: None,
         branch_deleted: None,
         branch_kept: None,
+        widens_settled: Vec::new(),
+        widens_dropped: Vec::new(),
     };
 
     clean_landed_worktree(&ports, "topic-fail-list", "trunk", &mut outcome);
@@ -3591,6 +3593,8 @@ fn blank_outcome() -> LandOutcome {
         retained_note: None,
         branch_deleted: None,
         branch_kept: None,
+        widens_settled: vec![],
+        widens_dropped: vec![],
     }
 }
 
@@ -3677,4 +3681,229 @@ fn an_index_builder_refusal_reaches_the_land_refusal_with_its_items_and_row_flag
             rule: "duplicate-id".to_owned(),
         }]
     );
+}
+
+const WIDEN_PLAN: &str = "---\ntitle: t\nstatus: running\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n  - plans/p/**\n---\n\n## Acceptance criteria\n\n1. One.\n2. Two.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/**` | 1 | running |\n";
+
+fn widen_fixture() -> (Fixture, fgos_supervision::pending::PendingStore) {
+    let f = Fixture::new();
+    fs::create_dir_all(f.main.join("plans/p")).unwrap();
+    fs::write(f.main.join("plans/p/plan.md"), WIDEN_PLAN).unwrap();
+    git(&f.main, &["add", "plans/p/plan.md"]);
+    git(&f.main, &["commit", "-qm", "add plan"]);
+    git(&f.main, &["push", "-q", "origin", "trunk"]);
+    let store = fgos_supervision::pending::PendingStore::under(&f.main);
+    (f, store)
+}
+
+fn widen(phase: &str, path: &str, criterion: u32) -> fgos_supervision::pending::PendingWiden {
+    fgos_supervision::pending::PendingWiden {
+        phase: phase.into(),
+        paths: vec![path.into()],
+        criterion,
+    }
+}
+
+fn commit_count(f: &Fixture) -> u64 {
+    git(&f.main, &["rev-list", "--count", "refs/heads/trunk"])
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn two_widens_of_one_phase_make_no_main_commit_and_the_next_plan_land_writes_one_plan_edit_with_both_paths_and_clears_them(
+) {
+    let (f, store) = widen_fixture();
+    let before = commit_count(&f);
+    store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+    store.record("p", &widen("1", "lib/two.rs", 2)).unwrap();
+    assert_eq!(
+        commit_count(&f),
+        before,
+        "a widen waits in the store and makes no main commit"
+    );
+
+    fs::write(f.main.join("plans/p/note.md"), "note\n").unwrap();
+    let mut cmd = paths(&["plans/p"]);
+    cmd.pending_widens = store.read_all().unwrap();
+    // A lead's paths land is held to the plan's footprint: the commit may change it by exactly the pending widens.
+    cmd.footprint = Some(fgos_supervision::portfolio::effective_footprint(
+        &["src/**".into(), "plans/p/**".into()],
+        &store.read("p").unwrap(),
+    ));
+    let out = f.land(&cmd, &config(vec![gate("true")])).unwrap();
+
+    assert_eq!(
+        commit_count(&f),
+        before + 1,
+        "one commit carries the note and the widened plan"
+    );
+    let plan = git(&f.main, &["show", "refs/heads/trunk:plans/p/plan.md"]);
+    for path in ["lib/one.rs", "lib/two.rs"] {
+        assert!(
+            plan.contains(&format!("- {path}")),
+            "frontmatter lacks {path}:\n{plan}"
+        );
+        assert!(
+            plan.contains(&format!("`{path}`")),
+            "phase row lacks {path}:\n{plan}"
+        );
+    }
+    assert!(out.landed_paths.contains(&"plans/p/plan.md".to_owned()));
+    assert_eq!(out.widens_settled.len(), 1);
+    assert_eq!(out.widens_settled[0].widens.len(), 2);
+
+    for plan in &out.widens_settled {
+        store.clear(&plan.dir, &plan.widens).unwrap();
+    }
+    assert!(store.read_all().unwrap().is_empty());
+}
+
+#[test]
+fn a_widen_recorded_after_the_land_read_the_store_survives_the_clear() {
+    let (_f, store) = widen_fixture();
+    let first = widen("1", "lib/one.rs", 1);
+    store.record("p", &first).unwrap();
+    store.record("p", &widen("1", "lib/late.rs", 1)).unwrap();
+    store.clear("p", std::slice::from_ref(&first)).unwrap();
+    assert_eq!(store.read("p").unwrap(), [widen("1", "lib/late.rs", 1)]);
+}
+
+#[test]
+fn a_branch_land_accepts_a_pending_widened_path_and_writes_the_widened_plan_in_its_merge_commit() {
+    let (f, store) = widen_fixture();
+    store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+    f.topic(
+        "topic",
+        &[("lib/one.rs", "x\n"), ("plans/p/reports/r.md", "report\n")],
+    );
+
+    let mut refused = branch("topic");
+    refused.footprint = Some(vec!["src/**".into(), "plans/p/**".into()]);
+    let why = f.land(&refused, &config(vec![gate("true")])).unwrap_err();
+    assert_eq!(why.code, "land-outside-footprint");
+    assert!(why.detail.contains("lib/one.rs"));
+
+    let mut cmd = branch("topic");
+    cmd.pending_widens = store.read_all().unwrap();
+    cmd.footprint = Some(fgos_supervision::portfolio::effective_footprint(
+        &["src/**".into(), "plans/p/**".into()],
+        &store.read("p").unwrap(),
+    ));
+    let out = f.land(&cmd, &config(vec![gate("true")])).unwrap();
+    let plan = git(&f.main, &["show", "refs/heads/trunk:plans/p/plan.md"]);
+    assert!(plan.contains("- lib/one.rs"), "{plan}");
+    assert!(plan.contains("`lib/one.rs`"), "{plan}");
+    assert_eq!(out.widens_settled.len(), 1);
+}
+
+const TWO_PHASE_PLAN: &str = "---\ntitle: t\nstatus: running\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n  - plans/p/**\n---\n\n## Acceptance criteria\n\n1. One.\n2. Two.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/**` | 1 | running |\n| 2 | b | - | `src/**` | 1 | running |\n";
+
+fn two_phase_fixture() -> (Fixture, fgos_supervision::pending::PendingStore) {
+    let (f, store) = widen_fixture();
+    fs::write(f.main.join("plans/p/plan.md"), TWO_PHASE_PLAN).unwrap();
+    git(&f.main, &["commit", "-qam", "two phases"]);
+    git(&f.main, &["push", "-q", "origin", "trunk"]);
+    (f, store)
+}
+
+fn effective(store: &fgos_supervision::pending::PendingStore) -> Vec<String> {
+    fgos_supervision::portfolio::effective_footprint(
+        &["src/**".into(), "plans/p/**".into()],
+        &store.read("p").unwrap(),
+    )
+}
+
+#[test]
+fn widens_of_two_phases_survive_the_land_that_marks_one_phase_done() {
+    // Why no existing test owns it: the write-back used to re-check phase and plan status, so a widen of the phase
+    // this very land marks done was dropped and the land refused the footprint it had itself produced.
+    let (f, store) = two_phase_fixture();
+    store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+    store.record("p", &widen("2", "lib/two.rs", 2)).unwrap();
+    let done = TWO_PHASE_PLAN.replace("| 1 | running |\n| 2", "| 1 | done |\n| 2");
+    assert_ne!(done, TWO_PHASE_PLAN);
+    fs::write(f.main.join("plans/p/plan.md"), done).unwrap();
+
+    let mut cmd = paths(&["plans/p/plan.md"]);
+    cmd.pending_widens = store.read_all().unwrap();
+    cmd.footprint = Some(effective(&store));
+    let out = f.land(&cmd, &config(vec![gate("true")])).unwrap();
+
+    let plan = git(&f.main, &["show", "refs/heads/trunk:plans/p/plan.md"]);
+    for path in ["lib/one.rs", "lib/two.rs"] {
+        assert!(
+            plan.contains(&format!("- {path}")),
+            "frontmatter lacks {path}:\n{plan}"
+        );
+        assert!(
+            plan.contains(&format!("`{path}`")),
+            "phase row lacks {path}:\n{plan}"
+        );
+    }
+    assert!(plan.contains("| 1 | done |"), "{plan}");
+    assert!(out.widens_dropped.is_empty(), "{:?}", out.widens_dropped);
+    assert_eq!(out.widens_settled[0].widens.len(), 2);
+}
+
+#[test]
+fn a_widen_whose_phase_row_is_gone_is_dropped_by_name_and_the_rest_still_land() {
+    let (f, store) = two_phase_fixture();
+    store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+    store.record("p", &widen("9", "lib/gone.rs", 1)).unwrap();
+    let mut cmd = paths(&["plans/p/plan.md"]);
+    cmd.pending_widens = store.read_all().unwrap();
+    cmd.footprint = Some(vec![
+        "src/**".into(),
+        "plans/p/**".into(),
+        "lib/one.rs".into(),
+    ]);
+    let out = f.land(&cmd, &config(vec![gate("true")])).unwrap();
+    assert_eq!(out.widens_dropped, ["p phase 9: phase-not-found"]);
+    let plan = git(&f.main, &["show", "refs/heads/trunk:plans/p/plan.md"]);
+    assert!(
+        plan.contains("- lib/one.rs") && !plan.contains("lib/gone.rs"),
+        "{plan}"
+    );
+}
+
+#[test]
+fn with_pending_widens_a_footprint_edit_other_than_them_is_refused() {
+    let (f, store) = two_phase_fixture();
+    store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+    let sneaky = TWO_PHASE_PLAN.replace("  - plans/p/**\n", "  - plans/p/**\n  - elsewhere/**\n");
+    assert_ne!(sneaky, TWO_PHASE_PLAN);
+    fs::write(f.main.join("plans/p/plan.md"), sneaky).unwrap();
+    let mut cmd = paths(&["plans/p/plan.md"]);
+    cmd.pending_widens = store.read_all().unwrap();
+    cmd.footprint = Some(effective(&store));
+    let why = f.land(&cmd, &config(vec![gate("true")])).unwrap_err();
+    assert_eq!(why.code, "footprint-change-refused");
+}
+
+#[test]
+fn an_unreadable_pending_file_is_skipped_with_a_warning_and_left_in_place() {
+    let (f, store) = widen_fixture();
+    store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+    let broken = f.main.join(".fgos/runtime/pending-widens/p/0-broken.json");
+    fs::write(&broken, "{not json").unwrap();
+    let (plans, warnings) = store.read_all_with_warnings().unwrap();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0].widens, [widen("1", "lib/one.rs", 1)]);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("pending-widen-skipped") && warnings[0].contains("0-broken.json"));
+    assert!(broken.exists(), "the file is left for a person");
+}
+
+#[test]
+fn a_land_of_another_file_under_the_plan_directory_leaves_its_widens_waiting() {
+    let (f, store) = widen_fixture();
+    store.record("p", &widen("1", "lib/one.rs", 1)).unwrap();
+    fs::write(f.main.join("plans/p/note.md"), "note\n").unwrap();
+    let mut cmd = paths(&["plans/p/note.md"]);
+    cmd.pending_widens = store.read_all().unwrap();
+    let out = f.land(&cmd, &config(vec![gate("true")])).unwrap();
+    assert!(out.widens_settled.is_empty());
+    let plan = git(&f.main, &["show", "refs/heads/trunk:plans/p/plan.md"]);
+    assert!(!plan.contains("lib/one.rs"), "{plan}");
 }

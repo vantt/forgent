@@ -129,7 +129,7 @@
         "tests": "array of strings, optional: test paths for a gate that uses {tests}; sent to the host as one --test <path> per path",
         "message": "string, optional: the commit message; required with paths"
       },
-      "does": "answers at once with a ticket (the request id): the route child writes the ticket file and starts a detached runner that runs the host verb `fgos land --json` to its end and rewrites the ticket; `request result` reads it. Exactly one of branch and paths; any other key is bad-args, and so is any string that becomes one argv token (branch, message, paths, tests) and starts with '-'. A lead's branch land passes the footprint of its plan, read from plan.md at the trunk tip, as --footprint, and is refused write-outside-footprint when the plan has none; a lead's paths land that would change that footprint in the plan's own plan.md is refused footprint-change-refused",
+      "does": "answers at once with a ticket (the request id): the route child writes the ticket file and starts a detached runner that runs the host verb `fgos land --json` to its end and rewrites the ticket; `request result` reads it. Exactly one of branch and paths; any other key is bad-args, and so is any string that becomes one argv token (branch, message, paths, tests) and starts with '-'. A lead's branch land passes the effective footprint of its plan (the one `fgos supervisor footprint` answers: plan.md at the trunk tip plus the widens waiting for their phase's land), as --footprint, and is refused write-outside-footprint when the plan has none; a lead's paths land that would change that footprint in the plan's own plan.md is refused footprint-change-refused",
       "data": {
         "ticket": "the request id",
         "state": "running"
@@ -311,8 +311,8 @@
     "ticket-unknown": "request result only: the role has no ticket with that id",
     "land-branch-lead-only": "land only: a branch land asked by a persona that is not a lead",
     "path-outside-grant": "land and session save: a path that lies in no entry of envelope.session.writes",
-    "write-outside-footprint": "run only: a writes path the lead's plan footprint (read at the trunk tip) does not cover",
-    "footprint-change-refused": "land only: a lead's paths land that changes the footprint of its own plan's plan.md against the trunk tip; the widen verb is the one door a lead changes its footprint through",
+    "write-outside-footprint": "run only: a writes path the lead's plan footprint (the effective one: trunk tip plus pending widens) does not cover",
+    "footprint-change-refused": "land only: a lead's paths land that changes the footprint of its own plan's plan.md against the trunk tip by anything other than the pending widens the door writes in; the widen verb is the one door a lead changes its footprint through",
     "verb-failed": "the route child failed; detail is the entry's own code (for example head-key-used, bad-persona, start-refused) or the exit",
     "verb-timeout": "the verb ran longer than verbTimeoutMs",
     "reply-too-large": "the verb answered, but its data does not fit one reply frame (maxReplyBytes); the detail names the size. A route child that sees a host answer over its own bound refuses with this code too"
