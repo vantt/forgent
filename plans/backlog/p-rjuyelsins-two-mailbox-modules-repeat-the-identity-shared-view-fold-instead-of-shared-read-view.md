@@ -1,7 +1,7 @@
 ---
 id: p-rjuyelsins
 title: Two mailbox modules repeat the identity shared-view fold instead of shared::read_view
-status: proposed
+status: done
 priority: P3
 area: identity
 created: 2026-12-02
@@ -19,3 +19,5 @@ Both modules call shared::read_view; no read_cache followed by fold remains outs
 # Notes
 
 RUL11 (mess, not weight: gather what is scattered in scope): one shape for the read of the shared directory.
+
+2026-12-04, plan 261203-1922: both mailbox modules read through shared::read_view (21e9fe7ef5).

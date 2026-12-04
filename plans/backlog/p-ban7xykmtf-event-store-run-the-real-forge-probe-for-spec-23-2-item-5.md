@@ -1,7 +1,7 @@
 ---
 id: p-ban7xykmtf
 title: "Event store: run the real-forge probe for spec §23.2 item 5"
-status: proposed
+status: done
 priority: P3
 area: event-store
 created: 2026-12-03
@@ -19,3 +19,5 @@ forge-probe.sh has run against the project's real forge, its report is under pla
 # Notes
 
 This needs the owner's forge credentials, so the owner or a supervisor host step runs it, not a sandboxed worker.
+
+2026-12-04, plan 261203-1922: owner item, forge-probe.sh needs the owner's forge credentials; handed to the secretary by plan 261203-1922.

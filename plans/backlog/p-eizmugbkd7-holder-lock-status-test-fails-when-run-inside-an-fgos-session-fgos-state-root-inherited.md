@@ -1,7 +1,7 @@
 ---
 id: p-eizmugbkd7
 title: holder-lock status test fails when run inside an fgOS session (FGOS_STATE_ROOT inherited)
-status: proposed
+status: done
 priority: P2
 area: holder-lock
 created: 2026-12-02
@@ -19,3 +19,5 @@ The test holds the lock from a child process whose environment has no FGOS_STATE
 # Notes
 
 Pre-existing; seen by phases 3 and 4 of 261202-1059.
+
+2026-12-04, plan 261203-1922: the status test holds the lock from a child without FGOS_STATE_ROOT, spawn serialized against lock-holding tests; passes with the variable set and unset (503ac49b29).

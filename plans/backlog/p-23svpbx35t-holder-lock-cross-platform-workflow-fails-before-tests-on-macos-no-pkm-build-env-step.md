@@ -1,7 +1,7 @@
 ---
 id: p-23svpbx35t
 title: "holder-lock-cross-platform workflow fails before tests on macOS: no pkm-build-env step"
-status: proposed
+status: done
 priority: P2
 area: holder-lock
 created: 2026-12-02
@@ -19,3 +19,5 @@ holder-lock-cross-platform.yml runs the pkm-build-env step before cargo, and a r
 # Notes
 
 release-assets-check.yml (windows git custody) now runs fgos-holder-lock --lib and carries criterion 4 of 261202-1059 meanwhile.
+
+2026-12-04, plan 261203-1922: same commit and runs as p-3tokhhkr3t: pkm-build-env runs with no OS condition before every cargo step (05fd59b78b); runs 47191507438, 47245279507.

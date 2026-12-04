@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tiers 0-3 late rows: the host trusts no unchecked release path, one temp-name rule, CI fetches pkm-core before cargo on every OS, src/git refuses under a hot lock through one door, the holder-lock test passes inside a session, apps/fgos uses the tier-1 read and home doors, and the event-store gate items get their measurements"
 description: "Follow-up to closed tiers 0-1 and tier 3 of ds-mqxkeqf44j: eleven rows filed on 2026-12-03 whose components sit in T0-T3, folded under option A at the supervisor's request. Runs in the next free slot after tier 3 (261203-0930)."
-status: running
+status: done
 priority: P2
 blockedBy:
   - 261203-0930-tier-3-event-store-observe-session-host-protocol
@@ -167,8 +167,8 @@ re-checked on main at `8ef0d8e597`:
 | 4 | [src/git refuses under a hot lock through one door](phase-04-git-hot-lock-refusal-one-door.md) | - | src/git/worktree.mjs, src/git/refs.mjs, src/git/scoped-commit.mjs, src/git/sync.mjs, src/git/restore.mjs, src/git/inspect.mjs, src/git/index.mjs, src/git/remote.mjs, src/git/recovery.mjs, src/git/land.mjs, test/git/inspect.test.mjs, `src/git/config.mjs`, `test/git/native-load.test.mjs`, `src/holder-lock/hot-guard.mjs` | 1 | done |
 | 5 | [The holder-lock status test passes inside a session](phase-05-holder-lock-test-inside-a-session.md) | - | packages/holder-lock/rust/src/status.rs | 1 | done |
 | 6 | [apps/fgos uses the tier-1 doors](phase-06-apps-fgos-tier-1-doors.md) | - | apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/doctor/confinement.rs, apps/fgos/src/wiring/dispatch_subs/probes.rs, `apps/fgos/src/wiring/seat_binding.rs`, `apps/fgos/src/wiring/uninstall.rs`, `apps/fgos/src/wiring/session_rotation_hook.rs`, `apps/fgos/src/wiring/unit_run_host/execution.rs` | 1 | done |
-| 7 | [The event-store gate items get their measurements](phase-07-event-store-gate-measurements.md) | - | scripts/event-store/v-spawn-bench.mjs, docs/platform/event-store/spec.md | 1 | parked |
-| 8 | [Integrate, gate, close the rows](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261203-1922-tiers-0-3-late-rows/reports/**, plans/backlog/p-ad5kajxfdq-*.md, plans/backlog/p-l4xjlagbko-*.md, plans/backlog/p-3tokhhkr3t-*.md, plans/backlog/p-23svpbx35t-*.md, plans/backlog/p-bf524ylx3o-*.md, plans/backlog/p-eizmugbkd7-*.md, plans/backlog/p-rjuyelsins-*.md, plans/backlog/p-uph42aohh5-*.md, plans/backlog/p-4cwsrjwf5f-*.md, plans/backlog/p-ban7xykmtf-*.md, plans/backlog/p-ychq22hffn-*.md | 2 | draft |
+| 7 | [The event-store gate items get their measurements](phase-07-event-store-gate-measurements.md) | - | scripts/event-store/v-spawn-bench.mjs, docs/platform/event-store/spec.md | 1 | done |
+| 8 | [Integrate, gate, close the rows](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261203-1922-tiers-0-3-late-rows/reports/**, plans/backlog/p-ad5kajxfdq-*.md, plans/backlog/p-l4xjlagbko-*.md, plans/backlog/p-3tokhhkr3t-*.md, plans/backlog/p-23svpbx35t-*.md, plans/backlog/p-bf524ylx3o-*.md, plans/backlog/p-eizmugbkd7-*.md, plans/backlog/p-rjuyelsins-*.md, plans/backlog/p-uph42aohh5-*.md, plans/backlog/p-4cwsrjwf5f-*.md, plans/backlog/p-ban7xykmtf-*.md, plans/backlog/p-ychq22hffn-*.md | 2 | done |
 
 Phases 1-7 share no file and may run at once; the lead starts no more than the machine's capacity allows (one
 release gate per machine). Capabilities: phases 1-7 `code:implement`, phase 8 `code:test`.
