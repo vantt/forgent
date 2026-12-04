@@ -5,7 +5,7 @@ description: "Step 10, tier 9 (T9-surface), of the order of all work (D4 of ds-m
 status: ready
 priority: P1
 blockedBy: []
-base: 99d0e278e4d3ab0d234823f582cb7f394f3d2bfc
+base: 53ea23885bddc55ebcdbb01fbb320d65a2301229
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-9.md
@@ -23,10 +23,12 @@ source:
   - p-l23sjiury4
   - p-d3vxsgz6to
   - p-7e41b0d3
-  - p-t2dhvgxby5
   - p-fllz2aajji
   - p-qyngb673pm
   - p-eyzxyvsbhx
+  - p-ces4w7vbsi
+  - p-blcw4nn6pl
+  - p-k4tf5aerpc
 created: 2026-12-04
 footprint:
   - plans/261204-0915-tier-9-surface/**
@@ -37,6 +39,12 @@ footprint:
   - packages/distribution/rust/src/fetch.rs
   - packages/distribution/rust/tests/fetch_download.rs
   - packages/distribution/rust/src/fgctl_refresh.rs
+  - packages/distribution/rust/src/git_gate.rs
+  - packages/distribution/rust/src/targets.rs
+  - packages/distribution/rust/src/lib.rs
+  - packages/distribution/rust/tests/targets.rs
+  - apps/fgos/src/wiring/worktree.rs
+  - apps/fgos/src/routing.rs
   - apps/fgctl/src/main.rs
   - install.sh
   - scripts/install.ps1
@@ -68,10 +76,8 @@ footprint:
   - scripts/check-decision-citation-drift.mjs
   - src/state/retrospective-doors.mjs
   - bin/fgos.mjs
-  - scripts/lib/git-addon-stage.mjs
   - test/scripts/check-decision-citation-drift.test.mjs
   - test/state/decision-relation.test.mjs
-  - test/distribution/native-addon.test.mjs
   - apps/fgos/src/wiring/supervision.rs
   - apps/fgos/src/wiring/questions.rs
   - apps/fgos/src/main.rs
@@ -101,10 +107,12 @@ footprint:
   - plans/backlog/p-l23sjiury4-*.md
   - plans/backlog/p-d3vxsgz6to-*.md
   - plans/backlog/p-7e41b0d3-*.md
-  - plans/backlog/p-t2dhvgxby5-*.md
   - plans/backlog/p-fllz2aajji-*.md
   - plans/backlog/p-qyngb673pm-*.md
   - plans/backlog/p-eyzxyvsbhx-*.md
+  - plans/backlog/p-ces4w7vbsi-*.md
+  - plans/backlog/p-blcw4nn6pl-*.md
+  - plans/backlog/p-k4tf5aerpc-*.md
   - plans/backlog/p-x2ta6ba5aj-*.md
   - plans/backlog/p-cgf7ssy6ua-*.md
   - plans/backlog/p-5d2e1c9a-*.md
@@ -112,7 +120,14 @@ footprint:
 
 # Tier 9 closes: the surface points at the activated release and keeps one door
 
-This is step 10, tier 9, of the order of all work (D4 of `ds-mqxkeqf44j`), the last tier of step 4. Tiers 0-6 are
+This is step 10, tier 9, of the order of all work (D4 of `ds-mqxkeqf44j`), the last tier of step 4.
+
+**Amended 2026-12-04 11:4x** (supervisor order relaying the owner's 11:32 agreement, option A: rows go to the tier of
+their component). Added: p-ces4w7vbsi (the owner's agreement lifts its "owner pick"), p-blcw4nn6pl (fix site
+`apps/fgos/src/wiring/worktree.rs`, host-surface) and p-k4tf5aerpc (the refusal comes from `git_gate.rs`,
+packaging-distribution), as Outcome 13 and phase 14, and phase 3. Moved out: p-t2dhvgxby5, to the late-rows plan
+`261204-1134-tiers-0-8-late-rows`, so that one plan alone writes `scripts/lib/git-addon-stage.mjs` (its phase 9 also
+fixes p-lw2ozhscp5 and p-3rynn6ad5a there). The rows of finished tiers from the same order went to that plan. Tiers 0-6 are
 done, tier 7 (`261204-0552`) runs and tier 8 (`261204-0825`) is ready. Tier 9 is the stack value `T9-surface`. The
 model now puts four components there: `packaging-distribution` (`src/setup/`, `packages/distribution/`),
 `host-surface` (`bin/`, `src/cli/`, `src/verbs/`, `apps/fgos/`, `apps/fgctl/`), `learning-docs-registry`
@@ -143,7 +158,7 @@ Left out on purpose, each with its reason:
 |---|---|
 | p-qejablaj6w, p-7bpw76lws4 (release recipe installs "latest", pin file left dirty) | the recipe is `.fgos/config.yaml` `release`, a `protectedConfigPaths` key, and the proof is a live release; owner pick |
 | p-sh2geqn5zz, p-zqhl44dv3e, p-yzt2tjdtfi | fix site is session-host (T3), run-supervisor (T4) or git (T2); removing the leftover checkouts needs a grant |
-| p-vyzy7isj3z (release test design), p-g3btj3bpqc (scratch clones arm live timers), p-ces4w7vbsi (cargo target reaping verb), p-68be2ae3 (`doctor --fix --dry-run`, per-fix time limit, backups) | new mechanisms or verbs (RUL104); owner picks |
+| p-vyzy7isj3z (release test design), p-g3btj3bpqc (scratch clones arm live timers), p-68be2ae3 (`doctor --fix --dry-run`, per-fix time limit, backups) | new mechanisms or verbs (RUL104); owner picks |
 | p-yfpixqfmdq, p-xagoeec2i4, p-zoy4wbg5xx | each row asks the owner to decide the behaviour first |
 | p-4vd4wcbl5d, p-vhofak3qik, p-4qbpdv2cfw, the `install.ps1` proof of p-g3erqtmmib on Windows | Windows or macOS runners; the owner accepts the refusal or provides a runner |
 | p-7lbid77g4g (fresh clone activates) | the final proof is a clone on another machine, and today's pin has `releaseVersion: null`, so a clone has nothing to download; owner pick on the pin |
@@ -171,7 +186,8 @@ Left out on purpose, each with its reason:
 3. **Fetch needs an explicit version when a base is set, and `fgctl upgrade` refreshes the machine fgctl.** The three
    download doors (`fetch.rs`, `install.sh`, `install.ps1`) read the version variable the same way and refuse a base
    with no version by name (p-g3erqtmmib); `refresh_fgctl` judges the installed fgctl path, not `current_exe`
-   (p-i3ljk3empb).
+   (p-i3ljk3empb). The git gate's process scan no longer refuses because an unrelated process on the machine is
+   unreadable, so its upgrade test passes beside other confined workers (p-k4tf5aerpc).
 4. **Init writes `root.json` durably and its gate test has a named budget.** `root.json` goes through the durable-file
    door like `activation.json`, and the fsync door row admits no other writer in `init.rs` (p-riuh7xxdga); the
    gate-time test asserts behaviour, or a budget whose source is named, with no hiding retry (p-x2ta6ba5aj, code part).
@@ -189,8 +205,7 @@ Left out on purpose, each with its reason:
    is fixed in its lock or carries a recorded reason (p-7e41b0d3).
 9. **The decision-citation helpers leave the scripts directory.** `bin/fgos.mjs` and `src/state/retrospective-doors.mjs`
    no longer import `scripts/check-decision-citation-drift.mjs`; the helpers live in the work-state file that uses
-   them and the script is a thin CLI over them (D-T9-4); a script that builds the addon says so first
-   (p-t2dhvgxby5).
+   them and the script is a thin CLI over them (D-T9-4).
 10. **The host keeps one door for confined calls and one for moving main.** `questions` goes through the host's one
     confined arm and its second routing is deleted (p-fllz2aajji); `fgos land --catch-up` runs the land door's own
     catch-up step (`fgos_supervision::land::catch_up`, under the merge slot), so a plain sync of the main checkout
@@ -205,6 +220,11 @@ Left out on purpose, each with its reason:
     `scripts/check-decision-citation-drift.mjs` has an owner; `docs/platform/README.md` no longer lists retired areas
     as portals; the `knowledge-resolver.mjs` exception carries its
     settled reason.
+13. **Closed-lane cargo targets are reaped through one verb, and a dirty-worktree refusal keeps its name.** `fgos
+    worktree targets` lists the cargo target directories this project created, the lane or worktree each belongs to and
+    whether a process uses it; `--reap` removes those of closed lanes with `cargo clean --target-dir`, never the
+    shared land target while a build runs (p-ces4w7vbsi). `fgos worktree remove` on a dirty worktree answers
+    `worktree-dirty-preserved` through the one refusal mapping the land path already uses (p-blcw4nn6pl).
 
 ## Acceptance criteria
 
@@ -217,7 +237,9 @@ Left out on purpose, each with its reason:
    "latest follows the redirect" tests are retired; `test/rust-host/fgctl-upgrade.test.mjs` runs upgrade from another
    fgctl binary and shows the machine fgctl matches the release. `cargo test -p fgos-distribution --test
    fetch_download` and `node --test test/install/install-sh.test.mjs test/rust-host/fgctl-upgrade.test.mjs` pass;
-   the ps1 test passes where `pwsh` is present and its skip is reported where it is not.
+   the ps1 test passes where `pwsh` is present and its skip is reported where it is not. The gc upgrade test in
+   `fgctl-upgrade.test.mjs` passes with an unreadable unrelated process present (a fixture process table through the
+   gate's existing process port), and still refuses for the project's own live process.
 4. [core] `init.rs` writes `root.json` through the durable-file door and the fsync door row lists no other writer in
    it; the gate-time test asserts no bare 1000 ms budget, or names the budget's source; `cargo test -p
    fgos-distribution init` passes.
@@ -238,8 +260,7 @@ Left out on purpose, each with its reason:
    --manifest-path apps/fgos-gateway/Cargo.toml --config .github/cargo-deny.toml check advisories bans sources` is
    clean or every finding has a recorded reason in the config.
 10. [core] `rg -n 'check-decision-citation-drift' bin src` finds nothing; `node --test
-    test/scripts/check-decision-citation-drift.test.mjs test/state/decision-relation.test.mjs
-    test/distribution/native-addon.test.mjs` passes; `test/node-files-baseline.txt` is unchanged or shorter.
+    test/scripts/check-decision-citation-drift.test.mjs test/state/decision-relation.test.mjs` passes; `test/node-files-baseline.txt` is unchanged or shorter.
 11. [core] `rg -n 'HEAD_SOCKET_ENV|fn through_socket' apps/fgos/src/wiring/questions.rs` finds nothing and
     `apps/fgos/tests/questions_head.rs` passes through the one arm; `apps/fgos/tests/supervision_verbs.rs` runs
     `land --catch-up` concurrently with a paths land and shows neither fails with a ref-write error; `cargo test -p
@@ -249,13 +270,20 @@ Left out on purpose, each with its reason:
 14. [core] Each source row is set `done` with its commit; p-cgf7ssy6ua and p-5d2e1c9a are closed only on the recorded
     run, otherwise named; `npm test` and `cargo test --workspace` are green on the merged tree (`fgos release check
     --worktree <integration worktree>`).
+15. [core] `packages/distribution/rust/tests/targets.rs` shows a closed-lane target removed, a target in use refused and
+    the land target kept while a build runs; a test in `apps/fgos/src/wiring/worktree.rs` shows a dirty worktree's
+    refusal answered as `worktree-dirty-preserved`; `cargo test -p fgos-distribution --test targets` and `cargo test
+    -p fgos worktree` pass.
+16. [debt-ok] The first `--reap` on this machine and the disk it frees. Debt-ok: it runs after the release carrying
+    phase 14 is activated; the closing report records it or names the wait.
 
 ## Non-goals
 
 - Every item in the table above.
 - New Node files. `test/node-files-baseline.txt` only shrinks.
 - Any change to the `land` or `release` config, another `protectedConfigPaths` key, a grant or confinement.
-- New verbs. `--catch-up` is one flag on the existing land verb over the land door's existing first step (L10).
+- New verbs. `--catch-up` is one flag on the existing land verb over the land door's existing first step (L10);
+  `targets` is one subcommand of the existing `worktree` verb, owner-agreed 2026-12-04.
 - Windows or macOS proof.
 
 ## Authority map
@@ -274,6 +302,8 @@ is in the model.
 | One frontmatter reader for skill stamps | read-a-yaml-frontmatter-block | survivor: the frontmatter door; retired: `cut_frontmatter_body`, `frontmatter_source` |
 | Decision-citation helpers in work-state | work-state | survivor: `src/state/retrospective-doors.mjs`; retired: the helper exports of `scripts/check-decision-citation-drift.mjs` (it stays a CLI) |
 | Questions through the one confined arm | questions | survivor: the host's confined arm in `apps/fgos/src/wiring/supervision.rs`; retired: `HEAD_SOCKET_ENV` and `through_socket` in `questions.rs` |
+| Closed-lane target listing and reaping | packaging-distribution | survivor: `cargo clean --target-dir` as the only deletion, `fgos_git::LAND_CARGO_TARGET` as the kept target, the process facts door for "in use"; added: `worktree targets` |
+| Dirty-worktree refusal name | host-surface | survivor: `worktree_removal_refusal_code` (`supervision.rs`); retired: the catch-all in `refusal_of` (`worktree.rs`) |
 | `land --catch-up` | supervision | survivor: `fgos_supervision::land::catch_up`, already used by `session_write_publish.rs`; added: one flag on the land verb |
 
 ## Phases
@@ -282,23 +312,24 @@ is in the model.
 |---|---|---|---|---|---|
 | 1 | [Agent hooks run from any cwd and none bypasses the guard](phase-01-agent-hooks.md) | - | packages/distribution/rust/src/agent_hooks.rs, packages/component-authority/model/doors/agent-hook-table.yaml | 1 | ready |
 | 2 | [The timer names only the activated release and refuses `$`](phase-02-timer.md) | - | packages/distribution/rust/src/timer.rs, packages/component-authority/model/doors/managed-timer.yaml | 1 | ready |
-| 3 | [Fetch needs a version when a base is set; upgrade refreshes the machine fgctl](phase-03-fetch-and-fgctl-refresh.md) | - | packages/distribution/rust/src/fetch.rs, packages/distribution/rust/tests/fetch_download.rs, packages/distribution/rust/src/fgctl_refresh.rs, apps/fgctl/src/main.rs, install.sh, scripts/install.ps1, test/install/install-sh.test.mjs, test/install/install-ps1.test.mjs, test/rust-host/fgctl-upgrade.test.mjs | 1 | ready |
+| 3 | [Fetch needs a version when a base is set; upgrade refreshes the machine fgctl](phase-03-fetch-and-fgctl-refresh.md) | - | packages/distribution/rust/src/fetch.rs, packages/distribution/rust/tests/fetch_download.rs, packages/distribution/rust/src/fgctl_refresh.rs, packages/distribution/rust/src/git_gate.rs, apps/fgctl/src/main.rs, install.sh, scripts/install.ps1, test/install/install-sh.test.mjs, test/install/install-ps1.test.mjs, test/rust-host/fgctl-upgrade.test.mjs | 1 | ready |
 | 4 | [Init writes root.json durably; its gate test has a named budget](phase-04-init-durable-and-gate-budget.md) | - | packages/distribution/rust/src/init.rs, packages/component-authority/model/doors/fsync-a-file-or-directory-from-rust.yaml | 1 | ready |
 | 5 | [Doctor and the shell integration point at the activated release](phase-05-doctor-and-shell-integration.md) | - | scripts/fgos-shell-integration.sh, test/scripts/fgos-shell-integration.test.mjs, packages/distribution/rust/src/rc_lines.rs, packages/distribution/rust/src/doctor.rs, apps/fgos/src/wiring/doctor/git.rs, apps/fgos/src/wiring/doctor/packaging.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/doors/shell-rc-fgos-lines.yaml, packages/component-authority/model/doors/packaging-doctor-judgments.yaml | 1 | ready |
 | 6 | [One frontmatter reader for skill stamps](phase-06-frontmatter-reader.md) | - | packages/distribution/rust/src/skill_stamp.rs, apps/fgos/src/wiring/uninstall.rs, packages/component-authority/model/doors/read-a-yaml-frontmatter-block.yaml | 1 | ready |
 | 7 | [The host's text and probe tell the truth](phase-07-host-text-and-probe.md) | - | src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/dispatch_subs/probes.rs, apps/fgos/src/wiring/dispatch_subs/tests.rs | 1 | ready |
 | 8 | [CI audits the gateway's dependencies](phase-08-gateway-deny.md) | - | .github/workflows/ci.yml, .github/cargo-deny.toml, apps/fgos-gateway/Cargo.toml, apps/fgos-gateway/Cargo.lock | 1 | ready |
-| 9 | [The decision-citation helpers leave the scripts directory](phase-09-citation-helpers.md) | - | scripts/check-decision-citation-drift.mjs, src/state/retrospective-doors.mjs, bin/fgos.mjs, scripts/lib/git-addon-stage.mjs, test/scripts/check-decision-citation-drift.test.mjs, test/state/decision-relation.test.mjs, test/distribution/native-addon.test.mjs | 1 | ready |
-| 10 | [The host keeps one door for confined calls and for moving main](phase-10-host-one-doors.md) | 7 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/main.rs, apps/fgos/tests/questions_head.rs, apps/fgos/tests/supervision_verbs.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, core/skills/fgos-supervisor/SKILL.md, docs/platform/supervision/spec.md | 2 | draft |
-| 11 | [The T9 specs say what the code is](phase-11-specs.md) | 1, 2, 3, 4, 5, 6, 10 | docs/platform/packaging-distribution/spec.md, docs/platform/ui-spec/spec.md, docs/platform/herdr-web-dashboard/spec.md | 3 | ready |
-| 12 | [The T9 model rows say what the code is](phase-12-model-rows.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs, docs/platform/README.md | 3 | draft |
-| 13 | [Integrate, gate, close the rows](phase-13-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 | plans/261204-0915-tier-9-surface/reports/**, changelog.d/**, plans/backlog/p-ato5756utm-*.md, plans/backlog/p-c7e90b52-*.md, plans/backlog/p-qqcf5lqqtn-*.md, plans/backlog/p-eya6aj5vkk-*.md, plans/backlog/p-g3erqtmmib-*.md, plans/backlog/p-i3ljk3empb-*.md, plans/backlog/p-riuh7xxdga-*.md, plans/backlog/p-ls4tuvflrd-*.md, plans/backlog/p-hrvbtwxhpi-*.md, plans/backlog/p-abazvjazgt-*.md, plans/backlog/p-33ldeduuhm-*.md, plans/backlog/p-l23sjiury4-*.md, plans/backlog/p-d3vxsgz6to-*.md, plans/backlog/p-7e41b0d3-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-fllz2aajji-*.md, plans/backlog/p-qyngb673pm-*.md, plans/backlog/p-eyzxyvsbhx-*.md, plans/backlog/p-x2ta6ba5aj-*.md, plans/backlog/p-cgf7ssy6ua-*.md, plans/backlog/p-5d2e1c9a-*.md | 4 | draft |
+| 9 | [The decision-citation helpers leave the scripts directory](phase-09-citation-helpers.md) | - | scripts/check-decision-citation-drift.mjs, src/state/retrospective-doors.mjs, bin/fgos.mjs, test/scripts/check-decision-citation-drift.test.mjs, test/state/decision-relation.test.mjs | 1 | ready |
+| 10 | [The host keeps one door for confined calls and for moving main](phase-10-host-one-doors.md) | 7, 14 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/main.rs, apps/fgos/tests/questions_head.rs, apps/fgos/tests/supervision_verbs.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json, core/skills/fgos-supervisor/SKILL.md, docs/platform/supervision/spec.md | 3 | draft |
+| 11 | [The T9 specs say what the code is](phase-11-specs.md) | 1, 2, 3, 4, 5, 6, 10, 14 | docs/platform/packaging-distribution/spec.md, docs/platform/ui-spec/spec.md, docs/platform/herdr-web-dashboard/spec.md | 4 | ready |
+| 12 | [The T9 model rows say what the code is](phase-12-model-rows.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs, docs/platform/README.md | 4 | draft |
+| 13 | [Integrate, gate, close the rows](phase-13-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14 | plans/261204-0915-tier-9-surface/reports/**, changelog.d/**, plans/backlog/p-ato5756utm-*.md, plans/backlog/p-c7e90b52-*.md, plans/backlog/p-qqcf5lqqtn-*.md, plans/backlog/p-eya6aj5vkk-*.md, plans/backlog/p-g3erqtmmib-*.md, plans/backlog/p-i3ljk3empb-*.md, plans/backlog/p-riuh7xxdga-*.md, plans/backlog/p-ls4tuvflrd-*.md, plans/backlog/p-hrvbtwxhpi-*.md, plans/backlog/p-abazvjazgt-*.md, plans/backlog/p-33ldeduuhm-*.md, plans/backlog/p-l23sjiury4-*.md, plans/backlog/p-d3vxsgz6to-*.md, plans/backlog/p-7e41b0d3-*.md, plans/backlog/p-fllz2aajji-*.md, plans/backlog/p-qyngb673pm-*.md, plans/backlog/p-eyzxyvsbhx-*.md, plans/backlog/p-ces4w7vbsi-*.md, plans/backlog/p-blcw4nn6pl-*.md, plans/backlog/p-k4tf5aerpc-*.md, plans/backlog/p-x2ta6ba5aj-*.md, plans/backlog/p-cgf7ssy6ua-*.md, plans/backlog/p-5d2e1c9a-*.md | 5 | draft |
+| 14 | [Closed-lane cargo targets are reaped through one verb; a dirty refusal keeps its name](phase-14-worktree-targets-and-dirty-refusal.md) | 7 | packages/distribution/rust/src/targets.rs, packages/distribution/rust/src/lib.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, apps/fgos/src/routing.rs, src/cli/command-registry.mjs, packages/host-runtime/contracts/command-manifest.json | 2 | ready |
 
 Phases 1-9 share no file and may run at once; each owns its own door row file under `model/doors/`, which no other
-ready or running plan writes. Phase 10 follows phase 7 (both write `command-registry.mjs` and the generated
-manifest). Phases 11 and 12 describe the final code. Waves state only what may run together; the lead starts no more
-phases at once than the machine's capacity allows (one release gate per machine). Capabilities: phases 1-12
-`code:implement`, phase 13 `code:test`.
+ready or running plan writes. Phases 7, 14 and 10 run in that order: all three write `command-registry.mjs` and the
+generated manifest. Phases 11 and 12 describe the final code. Waves state only what may run together; the lead starts no more
+phases at once than the machine's capacity allows (one release gate per machine). Capabilities: phases 1-12 and
+14 `code:implement`, phase 13 `code:test`.
 
 **Dependence on tiers 7 and 8.** Phases 1-9 and 11 do not depend on them: no tier-7 or tier-8 phase writes
 `packages/distribution/`, `apps/fgctl/`, the install scripts, `dispatch_subs/`, the citation script, `bin/fgos.mjs`,
@@ -319,9 +350,10 @@ Checked: `node scripts/plan-contract-check.mjs --plan plans/261204-0915-tier-9-s
 --plan plans/261204-0915-tier-9-surface`.
 
 Prior art reused: the guarded Claude hook row builder; the launcher's activation rule (`launcher.sh`); the
-durable-file door used for `activation.json`; `dead_source_lines`; the YAML frontmatter door; the land door's
+durable-file door used for `activation.json`; `cargo clean --target-dir` and `LAND_CARGO_TARGET`; the land path's
+`worktree_removal_refusal_code`; `dead_source_lines`; the YAML frontmatter door; the land door's
 `catch_up`, already composed in `session_write_publish.rs`; the host's confined arm in `supervision.rs`; the workspace
-`cargo deny` step (`ci.yml:429-430`). Missing and added: one flag on `land`, one doctor row.
+`cargo deny` step (`ci.yml:429-430`). Missing and added: one flag on `land`, one subcommand of `worktree`, one doctor row.
 
 ## Unattended run
 
@@ -352,7 +384,7 @@ each is a revert of its merge.
 ## Owner questions
 
 None asked here. The closing report lists for the owner, with reason and benefit (RUL104): the release recipe pair
-(p-qejablaj6w, p-7bpw76lws4), the new mechanisms (p-vyzy7isj3z, p-g3btj3bpqc, p-ces4w7vbsi, p-68be2ae3), the decide-first
+(p-qejablaj6w, p-7bpw76lws4), the new mechanisms (p-vyzy7isj3z, p-g3btj3bpqc, p-68be2ae3), the decide-first
 rows (p-yfpixqfmdq, p-xagoeec2i4, p-zoy4wbg5xx, p-810b034e, p-7kxvzimrbp, p-eiwz6yypdg, p-vhbgs3rtva), the Windows and
 macOS rows, p-7lbid77g4g's pin, the outside-tool pair, p-6ectcp6jyg, p-265qfonr5w, the frozen-Work rows, the gateway
 cluster, p-gzi4phphm5's fix, and the model scope picks (`plugins/fgOS/`, a `learning-docs-registry` spec, `apps/fgctl/`).
@@ -371,6 +403,9 @@ cluster, p-gzi4phphm5's fix, and the model scope picks (`plugins/fgOS/`, a `lear
   `land-target-ahead` as `session write` already does.
 - **Gateway deny finds advisories.** Each finding is fixed in the gateway lock or given a recorded reason; the CI step
   is not merged red.
+- **Reaping removes a target still needed.** `--reap` removes only targets whose lane has no registered worktree and no
+  process using them, through `cargo clean --target-dir`; a removed target is rebuilt by the next build, so the reverse
+  path is a rebuild.
 - **Held phases.** If tier 7 or 8 stalls, phases 1-9 and 11 still land; phases 10 and 12 wait and the closing report
   names the wait. Nothing is half-done on main.
 - **Rollback.** Each phase is one branch; revert its merge commits in reverse wave order.

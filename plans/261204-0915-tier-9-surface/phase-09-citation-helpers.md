@@ -1,6 +1,6 @@
 # Phase 9: The decision-citation helpers leave the scripts directory
 
-Capability: `code:implement`. Wave 1. Row: `p-t2dhvgxby5`; scan defect D-T9-4 (an upward import from work-state, T8,
+Capability: `code:implement`. Wave 1. Scan defect D-T9-4 (p-t2dhvgxby5, the addon build line, moved to `261204-1134-tiers-0-8-late-rows` phase 9 with the other `git-addon-stage.mjs` fixes) (an upward import from work-state, T8,
 into an unowned script).
 
 ## Inputs
@@ -9,29 +9,25 @@ into an unowned script).
 - `scripts/check-decision-citation-drift.mjs` (exports `isDLocalId`, `collectWideSourceFiles`,
   `findWideCitationFindings`, used by `src/state/retrospective-doors.mjs:23` and `bin/fgos.mjs:1805`; `runCli` near 357;
   `ensureAddonForScript` near 422).
-- `scripts/lib/git-addon-stage.mjs` near 187 (`ensureAddonForScript`, `captureStderr: true`, prints no build line).
 - `test/node-files-baseline.txt` (no new Node file); `packages/git/contracts/mutation-census.v1.json` pins the script
   path, which does not change.
-- Tests: `test/scripts/check-decision-citation-drift.test.mjs`, `test/state/decision-relation.test.mjs`,
-  `test/distribution/native-addon.test.mjs`.
+- Tests: `test/scripts/check-decision-citation-drift.test.mjs`, `test/state/decision-relation.test.mjs`.
 
 ## Files it may write
 
 `scripts/check-decision-citation-drift.mjs`, `src/state/retrospective-doors.mjs`, `bin/fgos.mjs`,
-`scripts/lib/git-addon-stage.mjs`, the three tests above, its report.
+the two tests above, its report.
 
 ## Steps
 
 1. Move the three helpers into `src/state/retrospective-doors.mjs` (an existing file); the script imports them from
    there and keeps its CLI. `bin/fgos.mjs` imports them from `src/state/`. No new file.
-2. `ensureAddonForScript` prints one line before it builds the addon (stderr), and stays silent on reuse. Test it.
-3. Move the helpers' tests with them only if the owning test file changes; otherwise point the imports.
+2. Move the helpers' tests with them only if the owning test file changes; otherwise point the imports.
 
 ## Verify
 
-`node --test test/scripts/check-decision-citation-drift.test.mjs test/state/decision-relation.test.mjs
-test/distribution/native-addon.test.mjs`; `rg -n 'check-decision-citation-drift' bin src` finds nothing. Pass
-condition: criterion 10.
+`node --test test/scripts/check-decision-citation-drift.test.mjs test/state/decision-relation.test.mjs`;
+`rg -n 'check-decision-citation-drift' bin src` finds nothing. Pass condition: criterion 10.
 
 ## Rollback
 

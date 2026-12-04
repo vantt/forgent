@@ -2,7 +2,7 @@
 
 Hold (written as a hold, not a park: a parked phase blocks admission of the whole plan, backlog p-qo6dsjzbfu): do not start until tier-8 phases 6, 7 and 10 (`261204-0825`) have landed; tier-8 phases 1 and 7 write `apps/fgos/src/wiring/supervision.rs` and `apps/fgos/tests/supervision_verbs.rs`, phase 6 writes `core/skills/fgos-supervisor/SKILL.md` and phase 10 writes `docs/platform/supervision/spec.md`.
 
-Capability: `code:implement`. Wave 2, after phase 7 (both write `command-registry.mjs` and the generated manifest).
+Capability: `code:implement`. Wave 3, after phases 7 and 14 (all three write `command-registry.mjs` and the generated manifest).
 The lead lifts it, with a land that sets the row to `ready`, once tier-8 phases 6, 7 and 10 have landed. Rows: `p-fllz2aajji`
 (handed up by tier 3), `p-qyngb673pm` (handed up by tier 2; owner decision 2026-11-23 opened it).
 

@@ -1,6 +1,6 @@
 # Phase 11: The T9 specs say what the code is
 
-Capability: `code:implement`. Wave 3, after phases 1-6 and 10 (phase 10 writes the supervision spec itself). Scan defects D-T9-5 (spec half), D-T9-8; the packaging
+Capability: `code:implement`. Wave 4, after phases 1-6, 10 and 14 (phase 10 writes the supervision spec itself). Scan defects D-T9-5 (spec half), D-T9-8; the packaging
 spec's stale text.
 
 ## Inputs
@@ -21,7 +21,7 @@ spec's stale text.
 ## Steps
 
 1. Packaging spec: header and review date; remove the retired `fgos setup` text; state the timer `$` rule and the
-   activated-release rule once; describe the explicit-version rule, durable `root.json`, the dead-rc-line doctor row
+   activated-release rule once; describe the explicit-version rule, `worktree targets`, durable `root.json`, the dead-rc-line doctor row
    and the single frontmatter reader.
 2. `ui-spec` and `herdr-web-dashboard` headers: say they are folded into `fgos-gateway` and what the gateway is today.
 
