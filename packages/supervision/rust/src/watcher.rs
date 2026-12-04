@@ -93,6 +93,19 @@ pub trait Definitions {
     fn dead_head_sockets(&self) -> Result<Vec<DeadHeadSocket>, String> {
         Ok(Vec::new())
     }
+    /// Whether any head is alive. The user-manager reading is taken only while one is, so a project with
+    /// no head never raises it. A source that cannot tell answers false.
+    fn head_alive(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+    /// `Some(since)` while the systemd user manager is gone, read through the run supervisor's own
+    /// scope decision (the one behind the doctor row `systemd-user-scope`). `since` names the episode and
+    /// must stay the same for as long as the manager stays gone, never a clock reading taken per tick, so one
+    /// outage raises one event; once the manager is back the answer is `None` and the next outage is a new
+    /// episode. A source that cannot read it answers `None`, so no outage is reported on a guess.
+    fn user_manager_gone_since(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
     /// Whether a plan or discussion status commit reached the trunk after `since` (epoch seconds). The
     /// tick asks it before an idle exit, so a change made on a quiet project makes the next tick a full
     /// one instead of waiting out the idle interval. A source that cannot tell answers false.
@@ -113,6 +126,8 @@ pub struct DeadHeadSocket {
 
 /// The row kind that says a live head's request socket has no listener.
 pub const HEAD_SOCKET_DEAD_KIND: &str = "head-socket-dead";
+/// The row kind that says the systemd user manager is gone while a head is alive.
+pub const USER_MANAGER_GONE_KIND: &str = "user-manager-gone";
 /// What stopping a stuck supervisor did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopOutcome {
@@ -440,6 +455,31 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         Err(e) => {
             r.errors += 1;
             r.problems.push(format!("head-sockets: {e}"));
+        }
+    }
+    match ports.definitions.head_alive() {
+        Ok(true) => match ports.definitions.user_manager_gone_since() {
+            Ok(Some(since)) => rows.push(Row {
+                kind: USER_MANAGER_GONE_KIND.to_owned(),
+                reason:
+                    "the systemd user manager is gone while heads are alive, so run supervisors \
+                         share their starter's cgroup and one memory kill can take several down"
+                        .to_owned(),
+                next_command: "fgos doctor".to_owned(),
+                subject: Some("systemd-user-manager".to_owned()),
+                ts: Some(since),
+                unmeasured: false,
+            }),
+            Ok(None) => {}
+            Err(e) => {
+                r.errors += 1;
+                r.problems.push(format!("user-manager: {e}"));
+            }
+        },
+        Ok(false) => {}
+        Err(e) => {
+            r.errors += 1;
+            r.problems.push(format!("head-alive: {e}"));
         }
     }
 

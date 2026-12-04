@@ -2173,6 +2173,42 @@ impl watcher::Definitions for QueryDefinitions {
             &fgos_run_supervisor::controller::scope::SystemEndDead::new(),
         ))
     }
+
+    fn head_alive(&self) -> Result<bool, String> {
+        Ok(!running_heads(&self.root, &[]).is_empty())
+    }
+
+    fn user_manager_gone_since(&self) -> Result<Option<String>, String> {
+        use fgos_run_supervisor::controller::scope;
+        let domain = scope::decide_failure_domain("user-manager-probe");
+        Ok(user_manager_episode(
+            &domain,
+            scope::resolve_runtime_dir().as_deref(),
+        ))
+    }
+}
+
+/// The episode instant of a gone user manager: when the failure domain decision reads `no-user-manager`, the
+/// modification time of `<runtime dir>/systemd`, the directory the manager's private socket lived in. The
+/// manager removing its socket on exit is the last change there, so the instant stays fixed while the manager
+/// stays gone and moves on to a later outage only after the manager returned and went again. No runtime
+/// directory, or no such directory, means no readable fact: the answer is `None` and nothing is reported on a guess.
+fn user_manager_episode(
+    domain: &fgos_run_supervisor::controller::scope::FailureDomain,
+    runtime_dir: Option<&Path>,
+) -> Option<String> {
+    if domain.reason() != Some("no-user-manager") {
+        return None;
+    }
+    let modified = std::fs::metadata(runtime_dir?.join("systemd"))
+        .ok()?
+        .modified()
+        .ok()?;
+    let secs = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(iso_of(secs as i64))
 }
 
 /// The live heads whose recorded request socket has no listener, each judged by the run supervisor's own
@@ -4784,6 +4820,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_gone_user_manager_has_a_fixed_episode_instant_from_the_runtime_directory() {
+        use fgos_run_supervisor::controller::scope::FailureDomain;
+        let gone = FailureDomain::Inherited {
+            reason: "no-user-manager".into(),
+        };
+        let other = FailureDomain::Inherited {
+            reason: "no-systemd-run".into(),
+        };
+        let runtime = scratch_root("user-manager-episode");
+        assert_eq!(
+            user_manager_episode(&gone, Some(&runtime)),
+            None,
+            "no systemd directory is no readable fact"
+        );
+        assert_eq!(user_manager_episode(&gone, None), None);
+        std::fs::create_dir_all(runtime.join("systemd")).unwrap();
+        let first = user_manager_episode(&gone, Some(&runtime)).expect("instant");
+        assert_eq!(
+            user_manager_episode(&gone, Some(&runtime)),
+            Some(first),
+            "the same outage reads the same instant on every tick"
+        );
+        assert_eq!(
+            user_manager_episode(&other, Some(&runtime)),
+            None,
+            "only a gone manager has an episode"
+        );
+        let _ = std::fs::remove_dir_all(&runtime);
     }
 
     // The watcher owns retry semantics; this boundary proof owns the real run-door argv,
