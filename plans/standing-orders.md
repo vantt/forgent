@@ -2,6 +2,19 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-05 06:10: one more small stabilization plan for five new rows, after 261204-2320, then stop
+
+Owner order, given to lead:SUPERVISOR in chat (his words: "gom các dòng ổn định mới vào một plan nhỏ luôn") and recorded here by the secretary at the supervisor's relay. It adds one plan to the 23:2x order below and changes nothing else in it.
+
+**Order.** Run ONE more SMALL stabilization plan after `261204-2320`, holding exactly these new unplanned rows:
+
+- **P1:** `p-v5ee3ud76g` (the land-door footprint check skips `.fgos/` paths, so a lead cannot land a listed `.fgos/config.yaml` edit), `p-q3vwjxfg6o` (stale workspace crates in the shared land target make doc-tests fail with E0463), `p-ynyv25kr3d` (the release gate's `fgctl-init-download-sources` test does a real network download and timed out at 600 s).
+- **P2:** `p-ah335xpqcj` (`activated_host_bin` reads `releasePath` without the launcher's digest and absolute-root rule), `p-q5zrq4pisc` (operation choice reads stored `run.json` and `result.json` with no size cap).
+
+**Not in it.** `p-ldv3buicjb` (work-item restructuring, not stability; it waits for the next-plans discussion) and `p-ym7iigm6yp` (the owner still has to pick A or B). `p-fkx5mdmt42` is closed as a duplicate of `p-vnqtytfaes`, which plan `261204-2320` already holds.
+
+**Then.** Stop and wait for the owner's next-plans discussion (the 17:5x order).
+
 ## 2026-12-04 23:2x: after plans 1134 and 1306, one or two small stabilization plans for nine named rows, then stop
 
 Owner order, given to lead:SUPERVISOR in chat (his words: "rồi làm theo những gì em liệt kê") and recorded here by the secretary at the supervisor's relay. It fills the stop of the 17:5x order below with exactly the rows listed here.
