@@ -40,7 +40,7 @@ word-splitting case at minimum.
 | P4 | Tracked shell scripts | clear | 47 tracked `.sh`/`.ps1` files. Live ones: `install.sh`, `scripts/*.sh` (with `#!/bin/sh` or `#!/usr/bin/env bash` shebangs), `packages/distribution/rust/src/launcher.sh`, `plugins/fgOS/skills/terminal*/*.sh`, test fixtures, `scripts/install.ps1`, `scripts/ci-external-consumer.ps1`. About 20 are historical proofs under `docs/` and `plans/`. `.githooks/pre-commit` is `node`, not shell. |
 | P5 | Lint tool for tracked scripts | open | `shellcheck` is not installed here and is not in `package.json` or CI. shellcheck covers sh/bash/dash/ksh but **not zsh or fish**; PowerShell needs PSScriptAnalyzer. Sub-question: does a scripts-only lint need a new dev dependency (decision question) or a narrow repo check in `npm test` (shebang present, named shell, no zsh-only file)? |
 | P6 | Where the root fix lives (rule + door) | **open: Q1 q-l3o3liskl6** | Options A/B/C in §5, Round 1. |
-| P7 | Windows / PowerShell scope | open, low | p-ffz65fjo6u: the Windows runtime is not supported yet, and agent seats there have no confinement. Provisional: the research covers PowerShell; the door targets POSIX shells now and names the PowerShell row as named debt. Reversal trigger: Windows agent seats ship before this lands. |
+| P7 | Windows / PowerShell scope | open, low | p-ffz65fjo6u: the Windows runtime is not supported yet, and agent seats there have no confinement. Provisional: the research covers PowerShell; the door targets POSIX shells now and names the PowerShell row as named debt. Reversal trigger: Windows agent seats ship before this lands. Claude Code on Windows already runs its Bash tool in Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`), with a separate PowerShell tool; the other CLIs on Windows are unverified. Minimal Linux images without bash: the pin fails loudly through a doctor row, with no silent fallback. |
 | P9 | Pinned agent shell: `sh` or `bash`, and which bash | leaning bash, provisional | `/bin/sh -> dash` here; dash refuses arrays and `[[`; macOS `sh` is bash in POSIX mode. macOS ships bash 3.2: either the rule targets 3.2 or the pin prefers a newer bash on PATH. Reversal trigger: a supported CLI can pin only `sh`. |
 | P8 | Snippets in skills and instructions | clear (none found) | `rg 'for x in $VAR'` over `core/`, `domains/`, `plugins/fgOS/skills`, `docs/how-to`: no hits. The trap comes from improvised agent commands, not from copied guidance. |
 
@@ -82,6 +82,18 @@ word-splitting case at minimum.
   says "bash, written for 3.2" or the pin prefers a newer bash on PATH. This open point goes to §3. Tracked scripts are a separate layer:
   each one names its shell by shebang; `install.sh` and `scripts/ci-*.sh` stay `#!/bin/sh` because they must run
   anywhere (`curl | sh`), and the tracked-script check enforces that the shebang matches what the file uses.
+- **2026-12-04, owner (chat):** "như vậy bash đảm bảo trên cả linux/macos không? windows thì sao?"
+- **2026-12-04, shaper reply:** Linux: bash ships on the mainstream distros (this host has 5.3.9), but minimal
+  images (Alpine, busybox) have only `ash`; there the pin must fail loudly (a doctor row), never fall back silently.
+  macOS: `/bin/bash` 3.2 is always present (zsh has been the login default since Catalina), so bash is
+  available but old (P9). Windows: no native bash. Claude Code's Bash tool on Windows already runs Git Bash
+  (the 2.1.336 binary: "set CLAUDE_CODE_GIT_BASH_PATH to your bash.exe location", "is not a bash/sh binary;
+  falling back to auto-detection"), and it has a separate PowerShell tool (`CLAUDE_CODE_USE_POWERSHELL_TOOL`;
+  this repo's settings already match `Bash|PowerShell`). So bash still holds on Windows for Claude Code, with the
+  Git Bash traps (`/c/...` vs `C:\` paths, CRLF, Windows `.exe` argv quoting) on top. Not verified: what
+  codex/omp/pi/agy run on Windows (likely PowerShell or cmd for some). Leaning: Windows bash = Git Bash where the CLI
+  supports it; a CLI that runs only PowerShell on Windows gets its own small rule and is named debt under
+  p-ffz65fjo6u.
 
 ## 6. Thiết kế đã chốt {#design}
 
