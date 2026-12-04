@@ -1105,7 +1105,10 @@ impl<'h> Accounts<'h> {
     /// (`quota-limit` or `auth-token`, whatever its kind): a fresh login restores the account's capacity. Any other
     /// cause (such as `model-unavailable`) is not about the login, so a new login never lifts it.
     fn login_renewed_since(&self, provider: &str, account_id: &str, quarantine: &Value) -> bool {
-        if !matches!(str_of(quarantine, "reasonCode"), Some("quota-limit" | "auth-token")) {
+        if !matches!(
+            str_of(quarantine, "reasonCode"),
+            Some("quota-limit" | "auth-token")
+        ) {
             return false;
         }
         let Some(since) = str_of(quarantine, "quarantinedAt").and_then(ms_from_iso) else {
@@ -1496,12 +1499,12 @@ impl<'h> Accounts<'h> {
                     out.insert("unusableFor".into(), unusable.clone());
                 }
                 // A quarantine the login store has outlived is shown as the read path sees it: gone.
-                let stored = acct
-                    .and_then(|a| a.get("quarantine"))
-                    .filter(|q| truthy(q));
-                let renewed =
-                    stored.is_some_and(|q| self.login_renewed_since(provider_id, id, q));
-                out.insert("healthy".into(), json!(renewed || !is_quarantined(acct, now)));
+                let stored = acct.and_then(|a| a.get("quarantine")).filter(|q| truthy(q));
+                let renewed = stored.is_some_and(|q| self.login_renewed_since(provider_id, id, q));
+                out.insert(
+                    "healthy".into(),
+                    json!(renewed || !is_quarantined(acct, now)),
+                );
                 out.insert(
                     "quarantine".into(),
                     if renewed {

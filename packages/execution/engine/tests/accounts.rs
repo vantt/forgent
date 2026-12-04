@@ -1441,9 +1441,17 @@ fn a_login_quarantine_leaves_after_a_passing_probe_and_stays_after_a_failing_one
     quarantine_of(&accounts, "auth-token", "manual-clear", None);
     assert_ne!(held_until(&accounts, 1_000_000), Value::Null);
     probe_rows(&accounts, false, 1_000_000);
-    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a failing probe keeps it");
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "a failing probe keeps it"
+    );
     probe_rows(&accounts, true, 1_000_000);
-    assert_eq!(held_until(&accounts, 1_000_000), Value::Null, "a passing probe clears it");
+    assert_eq!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "a passing probe clears it"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1454,19 +1462,37 @@ fn a_login_quarantine_leaves_when_the_login_store_is_newer_and_only_then() {
     let host = FixedHost::new(1_000_000);
     let accounts = Accounts::new(&runtime, root.join("locks"), &host);
     quarantine_of(&accounts, "auth-token", "manual-clear", None);
-    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "no login store yet");
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "no login store yet"
+    );
     // A store written now is newer than a quarantine begun at epoch 1000 s.
-    let store = provider_account_dir(&runtime, "p", "a").unwrap().join("stores").join("cli");
+    let store = provider_account_dir(&runtime, "p", "a")
+        .unwrap()
+        .join("stores")
+        .join("cli");
     std::fs::create_dir_all(&store).unwrap();
     std::fs::write(store.join("auth.json"), "{}").unwrap();
-    assert_eq!(held_until(&accounts, 1_000_000), Value::Null, "the read no longer holds it");
-    let ask = NamedLease { provider: "p", account_id: Some("a"), run_id: "r", ..NamedLease::default() };
+    assert_eq!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "the read no longer holds it"
+    );
+    let ask = NamedLease {
+        provider: "p",
+        account_id: Some("a"),
+        run_id: "r",
+        ..NamedLease::default()
+    };
     let leased = accounts
         .acquire_named_account_lease(&one_account_inventory(), &ask, &Reclaim::NONE)
         .unwrap()
         .unwrap();
     assert_eq!(leased["status"], "selected");
-    assert!(audit_lines(&runtime).to_string().contains("clear-quarantine"));
+    assert!(audit_lines(&runtime)
+        .to_string()
+        .contains("clear-quarantine"));
 
     // A quarantine begun after the store was last written stays.
     let later = FixedHost::new(ms_from_iso("2999-01-01T00:00:00.000Z").unwrap());
@@ -1475,7 +1501,11 @@ fn a_login_quarantine_leaves_when_the_login_store_is_newer_and_only_then() {
     std::fs::create_dir_all(&store).unwrap();
     std::fs::write(store.join("auth.json"), "{}").unwrap();
     quarantine_of(&accounts, "auth-token", "manual-clear", None);
-    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "an older store clears nothing");
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "an older store clears nothing"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1490,9 +1520,17 @@ fn a_quarantine_of_another_cause_is_untouched_by_a_passing_probe_or_a_new_login(
     std::fs::write(dir.join("auth.json"), "{}").unwrap();
     quarantine_of(&accounts, "model-unavailable", "manual-clear", None);
     probe_rows(&accounts, true, 1_000_000);
-    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a probe leaves another cause held");
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "a probe leaves another cause held"
+    );
     // A new login leaves another cause held too.
-    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "a new login leaves another cause held");
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "a new login leaves another cause held"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1502,14 +1540,31 @@ fn a_new_login_clears_a_quota_limit_quarantine_in_the_read_and_the_inspection() 
     let runtime = root.join("runtime");
     let host = FixedHost::new(1_000_000);
     let accounts = Accounts::new(&runtime, root.join("locks"), &host);
-    quarantine_of(&accounts, "quota-limit", "temporary", Some("2999-01-01T00:00:00.000Z"));
-    assert_ne!(held_until(&accounts, 1_000_000), Value::Null, "no login store yet");
+    quarantine_of(
+        &accounts,
+        "quota-limit",
+        "temporary",
+        Some("2999-01-01T00:00:00.000Z"),
+    );
+    assert_ne!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "no login store yet"
+    );
     let dir = provider_account_dir(&runtime, "p", "a").unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("auth.json"), "{}").unwrap();
-    assert_eq!(held_until(&accounts, 1_000_000), Value::Null, "a new login lifts a quota stop");
+    assert_eq!(
+        held_until(&accounts, 1_000_000),
+        Value::Null,
+        "a new login lifts a quota stop"
+    );
     let inventory = one_account_inventory();
-    let seen = accounts.inspect_provider_capacity(&inventory,Some("p"), Some("a"));
-    assert_eq!(seen["providers"]["p"]["accounts"]["a"]["healthy"], json!(true), "{seen}");
+    let seen = accounts.inspect_provider_capacity(&inventory, Some("p"), Some("a"));
+    assert_eq!(
+        seen["providers"]["p"]["accounts"]["a"]["healthy"],
+        json!(true),
+        "{seen}"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
