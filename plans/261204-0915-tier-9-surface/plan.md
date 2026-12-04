@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tier 9 closes: agent hooks, timers, fetch, init, doctor and the shell integration point at the activated release; the host keeps one door for confined calls and for moving main; the decision-citation helpers leave the scripts directory; the T9 model rows and specs say what the code is"
 description: "Step 10, tier 9 (T9-surface), of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of packaging-distribution, host-surface, fgos-gateway and learning-docs-registry that no other plan owns and that tests can prove offline, re-checked on main 2026-12-04 at cacfe5778c by three read-only scouts. Phases 1-9 share no file with running tier 7 or ready tier 8; phase 10 holds on tier-8 phase 7, phase 12 on tier-7 phase 3 and tier-8 phase 9."
-status: ready
+status: running
 priority: P1
 blockedBy: []
-base: 53ea23885bddc55ebcdbb01fbb320d65a2301229
+base: ba775933f9b9e800b77b6bbd6454655c8dce58ae
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-9.md
@@ -116,6 +116,8 @@ footprint:
   - plans/backlog/p-x2ta6ba5aj-*.md
   - plans/backlog/p-cgf7ssy6ua-*.md
   - plans/backlog/p-5d2e1c9a-*.md
+lead: head:lead-forgent-261204-0915-tier-9-4329f
+host: fg-server2-jdp2bv
 ---
 
 # Tier 9 closes: the surface points at the activated release and keeps one door
