@@ -115,6 +115,8 @@ footprint:
   - packages/run-supervisor/rust/src/supervise.rs
   - packages/run-supervisor/rust/tests/fixtures/pi-stream-sample.jsonl
   - packages/git/rust/tests/land_crash_matrix.rs
+  - packages/git/rust/src/worktree.rs
+  - packages/git/rust/tests/worktree.rs
 lead: head:lead-forgent-261204-1134-tiers-f3bc3
 host: fg-server2-jdp2bv
 ---
@@ -312,7 +314,7 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 |---|---|---|---|---|---|
 | 1 | [The process judge never equates two unknown namespaces](phase-01-process-judge-unknown-namespaces.md) | - | packages/process/rust/src/facts.rs, packages/process/rust/src/control.rs, packages/process/rust/tests/judge_vectors.rs, packages/process/contracts/process-facts.judge.v1.json | 1 | done |
 | 2 | [A land dead before its attempt blocks no one](phase-02-land-dead-writer-before-attempt.md) | 1 | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/recovery_matrix.rs, `packages/git/rust/tests/land_crash_matrix.rs` | 2 | done |
-| 3 | [Unit and phase worktrees build into the one land target](phase-03-worktrees-share-land-target.md) | - | packages/execution/checkout/src/create.rs, packages/execution/checkout/tests/checkout.rs, `packages/execution/checkout/src/provision.rs`, `packages/execution/checkout/src/work_create.rs`, `packages/execution/checkout/src/orphan.rs` | 1 | ready |
+| 3 | [Unit and phase worktrees build into the one land target](phase-03-worktrees-share-land-target.md) | - | packages/execution/checkout/src/create.rs, packages/execution/checkout/tests/checkout.rs, `packages/execution/checkout/src/provision.rs`, `packages/execution/checkout/src/work_create.rs`, `packages/execution/checkout/src/orphan.rs`, `packages/git/rust/src/worktree.rs`, `packages/git/rust/tests/worktree.rs` | 1 | ready |
 | 4 | [The inline settings branch of head start is tested](phase-04-head-start-inline-settings-test.md) | - | test/session-host/head-start.test.mjs | 1 | done |
 | 5 | [CI builds the host before the head-request test](phase-05-ci-builds-host-first.md) | - | .github/workflows/process-containment.yml | 1 | done |
 | 6 | [Plan close lands its leftover report files](phase-06-plan-close-lands-leftover-reports.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | ready |
