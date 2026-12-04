@@ -461,3 +461,26 @@ fn open_events(folded: &Folded) -> Vec<RaisedEvent> {
     open.sort_by(|a, b| (&a.ts, &a.id).cmp(&(&b.ts, &b.id)));
     open
 }
+
+/// The bytes of event JSON one `supervisor queue` reply carries, under the 60 000 bytes a head
+/// request answer may hold.
+pub const REPLY_BUDGET_BYTES: usize = 40_000;
+
+/// The first events of `events` (already oldest first) whose sizes fit `budget`, and how many are left
+/// over. The first event is always kept, so a reply is never empty while the queue is not. The caller
+/// closes what it read with `handled` and reads again, so the queue drains to its end one reply at a time.
+pub fn bounded<T>(events: Vec<T>, size_of: impl Fn(&T) -> usize, budget: usize) -> (Vec<T>, usize) {
+    let total = events.len();
+    let mut used = 0usize;
+    let kept: Vec<T> = events
+        .into_iter()
+        .enumerate()
+        .take_while(|(index, event)| {
+            used = used.saturating_add(size_of(event));
+            *index == 0 || used <= budget
+        })
+        .map(|(_, event)| event)
+        .collect();
+    let left = total - kept.len();
+    (kept, left)
+}

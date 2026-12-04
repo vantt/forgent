@@ -2090,6 +2090,35 @@ impl watcher::Definitions for QueryDefinitions {
         }
     }
 
+    /// Any plan or discussion status record from `since` on: the same records the pace and settled definitions
+    /// read, asked directly so a quiet project's next tick is full the moment a status commit lands.
+    fn status_changed_since(&self, since: i64) -> Result<bool, String> {
+        let answer = fgos_observe::metrics_cli::query::dispatch_query(
+            &fgos_observe::ObserveRequest {
+                operation: "observe.metrics".into(),
+                sub: "query".into(),
+                args: vec![
+                    "--kind".into(),
+                    "fgos.plan.status,fgos.discussion.status".into(),
+                    "--since".into(),
+                    iso_of(since),
+                    "--by".into(),
+                    "subject.id".into(),
+                    "--agg".into(),
+                    "count".into(),
+                ],
+                root: self.root.clone(),
+                stdin: None,
+            },
+            &ReviewEnvironment {
+                payload_root: self.payload_root,
+            },
+        )?;
+        Ok(answer["rows"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()))
+    }
+
     fn dead_head_sockets(&self) -> Result<Vec<watcher::DeadHeadSocket>, String> {
         let heads = running_heads(&self.root, &[]);
         Ok(dead_sockets_of(
@@ -2704,10 +2733,10 @@ impl KeeperPlayers<'_> {
         if output.status.success() {
             Ok(())
         } else {
-            Err(format!(
-                "keeper-door-exit-{}: {}",
+            Err(keeper::door_failure(
                 output.status.code().unwrap_or(-1),
-                String::from_utf8_lossy(&output.stderr).trim()
+                &String::from_utf8_lossy(&output.stdout),
+                &String::from_utf8_lossy(&output.stderr),
             ))
         }
     }
@@ -2904,15 +2933,17 @@ impl keeper::Players for KeeperPlayers<'_> {
         }
     }
     fn wake(&self, decision: &keeper::Decision, need: &keeper::Need) -> Result<(), String> {
-        let target =
-            if need.kind == keeper::NeedKind::Actor && self.actor(&need.reference)?.is_none() {
-                let (persona, name) = self
-                    .successor(&need.reference)
-                    .ok_or("keeper-successor-unknown")?;
-                format!("head:{persona}-{name}")
-            } else {
-                need.reference.clone()
-            };
+        // The keeper names the recipient; this only mails it.
+        let target = match keeper::delivery(need, self) {
+            keeper::Delivery::Send(target) => target,
+            keeper::Delivery::Skip(reason) => {
+                eprintln!(
+                    "keeper: wake of {}:{} skipped: {reason} ({})",
+                    decision.item, decision.step, need.reference
+                );
+                return Ok(());
+            }
+        };
         self.command(&[
             "mailbox".into(),
             "send".into(),
@@ -2925,6 +2956,29 @@ impl keeper::Players for KeeperPlayers<'_> {
             "--wake".into(),
             "--json".into(),
         ])
+    }
+}
+
+impl keeper::Recipients for KeeperPlayers<'_> {
+    fn is_session(&self, reference: &str) -> bool {
+        matches!(self.actor(reference), Ok(Some(_)))
+    }
+    fn successor(&self, reference: &str) -> Option<String> {
+        KeeperPlayers::successor(self, reference)
+            .map(|(persona, name)| format!("head:{persona}-{name}"))
+    }
+    fn run_owner(&self, reference: &str) -> Option<String> {
+        let (state, _) = fgos_holder_lock::state_root();
+        let holder = fgos_identity::directory::resolve(
+            &state,
+            reference,
+            &|_| fgos_process::facts::Verdict::Unknown,
+            None,
+            &fgos_identity::directory::NoTerminal,
+        )
+        .ok()?;
+        let head = holder.ids?.head?;
+        (head.persona == "lead").then(|| format!("head:{}-{}", head.persona, head.name))
     }
 }
 
@@ -3578,6 +3632,13 @@ fn run_land(
     }
     if let Some(note) = &landed.retained_note {
         outcome_json["retainedNote"] = json!(note);
+    }
+    // A lead recreates a deleted branch from the tip the land names, and reads why a branch was kept.
+    if let Some(deleted) = &landed.branch_deleted {
+        outcome_json["branchDeleted"] = json!(deleted);
+    }
+    if let Some(kept) = &landed.branch_kept {
+        outcome_json["branchKept"] = json!(kept);
     }
     Ok(outcome_json)
 }
@@ -4284,7 +4345,14 @@ pub fn answer(
                 },
             )
             .map_err(queue_refusal)?;
-            let text = events
+            // One reply holds what a head request answer may carry; `more` counts the events left, which the
+            // caller reaches by closing these with `handled` and reading again.
+            let (events, more) = fgos_supervision::queue::bounded(
+                events,
+                |e| e.to_json().to_string().len(),
+                fgos_supervision::queue::REPLY_BUDGET_BYTES,
+            );
+            let mut text = events
                 .iter()
                 .map(|e| {
                     format!(
@@ -4294,8 +4362,13 @@ pub fn answer(
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
+            if more > 0 {
+                text.push_str(&format!(
+                    "\n{more} more: close these with `supervisor handled` and read again"
+                ));
+            }
             let items: Vec<Value> = events.iter().map(|e| e.to_json()).collect();
-            Ok(done(json!({"events": items}), text))
+            Ok(done(json!({"events": items, "more": more}), text))
         }
         Verb::Handled { ids } => {
             let queue = open_queue(root)?;

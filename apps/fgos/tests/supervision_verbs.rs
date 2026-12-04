@@ -326,6 +326,32 @@ fn an_active_project_runs_a_full_tick_inside_the_idle_interval() {
 }
 
 #[test]
+fn a_plan_status_commit_makes_the_next_idle_tick_full_in_the_real_host() {
+    // The idle interval is long and no plan runs, so only a status record after the last tick can end the idle.
+    let config = WATCHER_CONFIG.replace("idleIntervalSec: 1", "idleIntervalSec: 3600");
+    let scene = Scene::new("status-idle", &config);
+    let project = scene.project();
+    // The seed commit's status record must sit before the first tick, whose seconds-wide instant it is read from.
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    first_tick(&scene);
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    let quiet = scene.data(&["watcher", "tick", "--json"]);
+    assert_eq!(quiet["mode"], "idle", "nothing changed: {quiet}");
+
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let edited = fs::read_to_string(&plan)
+        .unwrap()
+        .replace("status: ready", "status: draft");
+    fs::write(&plan, edited).unwrap();
+    git(&project, &["commit", "-qam", "plan: back to draft"]);
+    let changed = scene.data(&["watcher", "tick", "--json"]);
+    assert_ne!(
+        changed["mode"], "idle",
+        "a status commit since the last tick makes it a full tick: {changed}"
+    );
+}
+
+#[test]
 fn a_row_routed_to_notify_runs_the_mailbox_verb_and_is_counted_as_a_notify_or_an_error() {
     let config = WATCHER_CONFIG.replace(
         "  defaultAction: none\n",
@@ -1265,6 +1291,32 @@ fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
     assert_eq!(landed["mainSha"], remote_tip, "{landed}");
     assert_eq!(landed["landedPaths"], serde_json::json!(["src.txt"]));
     assert_eq!(git(&project, &["rev-parse", "refs/heads/main"]), remote_tip);
+    // The answer names the deleted branch with its tip, so a lead can recreate it; a kept branch would carry
+    // `branchKept` with its reason instead.
+    let topic_tip = landed["branchDeleted"].as_str().unwrap_or_else(|| {
+        panic!(
+            "a fully merged branch is deleted and named: {landed}; kept: {}",
+            landed["branchKept"]
+        )
+    });
+    assert!(topic_tip.starts_with("topic at "), "{landed}");
+    assert!(landed.get("branchKept").is_none(), "{landed}");
+
+    // A squash land leaves the branch's commits off the target, so the branch stays and the answer says why.
+    let squashed = Scene::new("land-squash", WATCHER_CONFIG);
+    let project = squashed.project();
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("src.txt"), "topic\n").unwrap();
+    git(&project, &["commit", "-qam", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    let kept = squashed.data(&["land", "topic", "--squash", "--json"]);
+    assert!(kept.get("branchDeleted").is_none(), "{kept}");
+    assert!(
+        kept["branchKept"]
+            .as_str()
+            .is_some_and(|why| why.starts_with("topic kept: ")),
+        "{kept}"
+    );
 
     // With no gate the same verb refuses before touching anything.
     let ungated = Scene::new("land-gateless", "# @fgos:v1\n");

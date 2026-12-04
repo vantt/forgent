@@ -1019,3 +1019,94 @@ fn the_keeper_never_starts_a_plan_running_elsewhere_and_raises_a_dead_unnamed_on
         ]
     );
 }
+
+struct Owners {
+    sessions: Vec<&'static str>,
+    successor: Option<&'static str>,
+    run_owner: Option<&'static str>,
+}
+impl keeper::Recipients for Owners {
+    fn is_session(&self, reference: &str) -> bool {
+        self.sessions.contains(&reference)
+    }
+    fn successor(&self, _: &str) -> Option<String> {
+        self.successor.map(str::to_owned)
+    }
+    fn run_owner(&self, _: &str) -> Option<String> {
+        self.run_owner.map(str::to_owned)
+    }
+}
+fn need(kind: &str, reference: &str) -> Need {
+    serde_json::from_value(json!({"kind": kind, "ref": reference})).unwrap()
+}
+
+#[test]
+fn a_wake_reaches_the_session_that_owns_a_run_or_skips_with_a_named_reason() {
+    let run = "run_unit-run-1796378440872-f4c89dc1/producer/1_01";
+    let owned = Owners {
+        sessions: vec![],
+        successor: None,
+        run_owner: Some("head:lead-forgent-a"),
+    };
+    assert_eq!(
+        keeper::delivery(&need("actor", run), &owned),
+        keeper::Delivery::Send("head:lead-forgent-a".into())
+    );
+    let orphan = Owners {
+        sessions: vec![],
+        successor: None,
+        run_owner: None,
+    };
+    assert_eq!(
+        keeper::delivery(&need("actor", run), &orphan),
+        keeper::Delivery::Skip("run-owner-unknown")
+    );
+    // A capability name is no session: skipped, not mailed to fail.
+    assert_eq!(
+        keeper::delivery(&need("capability", "edit"), &orphan),
+        keeper::Delivery::Skip("capability-has-no-session")
+    );
+    // A live session is mailed as named; a gone one goes to its successor, or is skipped.
+    let live = Owners {
+        sessions: vec!["sess-1"],
+        successor: Some("head:lead-x-y"),
+        run_owner: None,
+    };
+    assert_eq!(
+        keeper::delivery(&need("actor", "sess-1"), &live),
+        keeper::Delivery::Send("sess-1".into())
+    );
+    assert_eq!(
+        keeper::delivery(&need("actor", "sess-gone"), &live),
+        keeper::Delivery::Send("head:lead-x-y".into())
+    );
+    assert_eq!(
+        keeper::delivery(&need("actor", "sess-gone"), &orphan),
+        keeper::Delivery::Skip("successor-unknown")
+    );
+    assert_eq!(
+        keeper::delivery(&need("role", "head:lead-a-b"), &orphan),
+        keeper::Delivery::Send("head:lead-a-b".into())
+    );
+}
+
+#[test]
+fn a_refused_door_call_keeps_its_stdout_code_when_stderr_is_blank() {
+    let refusal = r#"{"ok":false,"error":{"code":"unknown-name","message":"no such session"}}"#;
+    assert_eq!(
+        keeper::door_failure(1, refusal, "  "),
+        "keeper-door-exit-1: unknown-name: no such session"
+    );
+    assert_eq!(
+        keeper::door_failure(1, r#"{"code":"mailbox-refused"}"#, ""),
+        "keeper-door-exit-1: mailbox-refused"
+    );
+    assert_eq!(
+        keeper::door_failure(2, refusal, "boom\n"),
+        "keeper-door-exit-2: boom"
+    );
+    assert_eq!(
+        keeper::door_failure(3, "plain text\n", ""),
+        "keeper-door-exit-3: plain text"
+    );
+}

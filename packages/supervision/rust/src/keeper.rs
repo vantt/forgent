@@ -287,6 +287,75 @@ pub trait Players {
 pub trait Raise {
     fn raise(&self, decision: &Decision, now: i64) -> Result<(), String>;
 }
+/// Where a wake goes. The keeper decides; the wiring executes the mailbox send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Delivery {
+    /// Mail this session reference.
+    Send(String),
+    /// Nothing to mail, for a named reason.
+    Skip(&'static str),
+}
+
+/// Facts the wake-target decision needs, answered by the host's identity and run records.
+pub trait Recipients {
+    /// Whether the reference resolves to a session in the directory.
+    fn is_session(&self, reference: &str) -> bool;
+    /// The head role that replaced a session that is proven dead.
+    fn successor(&self, reference: &str) -> Option<String>;
+    /// The lead role that started the run the reference names.
+    fn run_owner(&self, reference: &str) -> Option<String>;
+}
+
+/// A run id names a unit run, not a session: `run_<unit-run-id>/...` or a `unit-run-` id.
+fn is_run_reference(reference: &str) -> bool {
+    reference.starts_with("run_") || reference.starts_with("unit-run-") || reference.contains('/')
+}
+
+/// The wake target of a need. A role reference is mailed as given; an actor reference that no longer
+/// resolves goes to its successor; a run reference goes to the lead that started the run; anything else
+/// that is no session (a capability name) is skipped with its reason, never mailed to fail blank.
+pub fn delivery(need: &Need, facts: &dyn Recipients) -> Delivery {
+    let reference = need.reference.as_str();
+    match need.kind {
+        NeedKind::Role => Delivery::Send(reference.to_owned()),
+        NeedKind::Actor if is_run_reference(reference) => facts
+            .run_owner(reference)
+            .map_or(Delivery::Skip("run-owner-unknown"), Delivery::Send),
+        NeedKind::Actor if facts.is_session(reference) => Delivery::Send(reference.to_owned()),
+        NeedKind::Actor => facts
+            .successor(reference)
+            .map_or(Delivery::Skip("successor-unknown"), Delivery::Send),
+        NeedKind::Capability => Delivery::Skip("capability-has-no-session"),
+    }
+}
+
+/// The failure text of a refused door call. The door answers `--json` refusals on stdout and leaves
+/// stderr empty, so stderr alone is blank; the stdout refusal code is kept when stderr has nothing.
+pub fn door_failure(exit: i32, stdout: &str, stderr: &str) -> String {
+    let stderr = stderr.trim();
+    let detail = if stderr.is_empty() {
+        let out = stdout.trim();
+        serde_json::from_str::<serde_json::Value>(out)
+            .ok()
+            .and_then(|v| {
+                let code = v
+                    .get("code")
+                    .or_else(|| v.pointer("/error/code"))
+                    .and_then(|c| c.as_str())?
+                    .to_owned();
+                let message = v
+                    .get("message")
+                    .or_else(|| v.pointer("/error/message"))
+                    .and_then(|m| m.as_str());
+                Some(message.map_or(code.clone(), |m| format!("{code}: {m}")))
+            })
+            .unwrap_or_else(|| out.to_owned())
+    } else {
+        stderr.to_owned()
+    };
+    format!("keeper-door-exit-{exit}: {detail}")
+}
+
 pub struct Ports<'a> {
     pub snapshot: &'a dyn Snapshot,
     pub history: &'a dyn History,
