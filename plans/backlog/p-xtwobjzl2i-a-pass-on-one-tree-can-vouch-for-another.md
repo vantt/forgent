@@ -1,7 +1,7 @@
 ---
 id: p-xtwobjzl2i
 title: A pass on one tree can vouch for another, because the tested-subject digest is computed at settle and copied onto receipts
-status: proposed
+status: done
 priority: P3
 area: execution-core
 created: 2026-10-24
@@ -18,3 +18,5 @@ The verify checkpoint's durable result carries the digest of the tree it tested 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-0149 tier 6 (full gate green at c68dc41f42; on main 8f8b0f24f0). Landed a75edd8e2f: verify (unit run and the gate custody route) records testedDigest of the tree it tested, before and after verify; the port copies it onto the receipt and computes none; readCaseProjection reads the delivery milestone stale when its tested write scope changed. Proofs: packages/execution/engine/tests/unit_run.rs, test/workflow/case-admission-port.test.mjs, test/workflow/case-verbs.test.mjs. Follow-up cost row: p-at4duwbwe3.
