@@ -1,15 +1,15 @@
 ---
 id: ds-3in4yb5thk
 title: "The work item record: structured facts in a store, three-layer status, goals"
-status: paused
+status: settled
 source:
   - p-xz3rns7o52
 created: 2026-11-26
 ---
 
-discussion: paused
+discussion: settled
 
-## Exit block (round 49, 2026-12-04: set A complete, every point answered; paused by owner order, not handed to a planner)
+## Exit block (round 50, 2026-12-04: settled, handed to a planner by owner order; the planner rewrites plan `261125-2137`)
 
 > **Split (D29, owner 2026-12-04).** This discussion now holds only set A, the work item record. Set B (chaining workflows) goes to a new discussion `workflow-chaining`; set C (pulling work) goes into ds-ipvis4jkpc, renamed `work-pull` (D30). What moved and which decisions they carry: §7 "Hand-off of sets B and C". The directory is renamed to `ds-3in4yb5thk-work-item-record` by the secretary together with the branch and the session (D30). The round-43 block (whole pipeline) is kept as history in §5's log of 2026-12-01; its criteria are redistributed below.
 
@@ -34,10 +34,21 @@ discussion: paused
   - *Input, done:* `261204-0825-tier-8-delivery` phases 9 and 10 aligned the `work-state` row in `components.yaml` and `docs/platform/work-state/spec.md` with today's code; A renames and narrows from there.
   - *Waiting on A:* set B (`workflow-chaining`); set C (ds-ipvis4jkpc, needs `ceiling`); ds-jxoz3h2qgk (goal list); capacity gate `p-kvqp2ih4mf`; the gateway's MCP `list_work`, `submit_work`, `get_work`, `move_work` must be rebound to `fgos backlog` before Work is deleted (row 54; note to ds-64l3h22msc not yet sent).
 - **Moved out:** criteria 3 and 4 → set B; criterion 5 → set C; criterion 8's step machine, `runner/loop.mjs`, `operation-choice.mjs`, the four pools and `work-driver` → B; `frontier.mjs`, `priority-formula.mjs`, `rankImpact` → C.
-- **Open:** nothing in the design. Bookkeeping only: q-6gwdfa3xdi (ack), q-eyyviqs2e6 (ack) and q-5rhicf7jzj (cancel) wait on the supervisor or secretary, because the store refuses this renamed head as not-asker (event `f1465d8879e0c901`).
+- **Open (blocks nothing):** nothing in the design. Bookkeeping only: q-6gwdfa3xdi (ack), q-eyyviqs2e6 (ack) and q-5rhicf7jzj (cancel) wait on the supervisor or secretary, because the store refuses this renamed head as not-asker (event `f1465d8879e0c901`).
 - **Reconciled with ds-ubqlutna6r:** row 49; its plan `261125-2137` (draft) should become set A's plan rather than run as written.
 - **Source ids:** p-xz3rns7o52.
-- **Exit (owner order 2026-12-04, amends D31 for set A and drops D29's hand-off question):** stays `open` until every open point is confirmed and answered; then the marker becomes `paused`, the branch lands once, and **no planner is started**. Nothing hands set A to a planner without a new owner order.
+- **Exit (D37, owner order 2026-12-04, replaces the earlier "pause, no planner" order):** `discussion: settled`, handed to a planner. **Target plan: rewrite `plans/261125-2137-domain-agnostic-item-component` (draft) into set A's plan; do not open a second plan beside it (L10).** Add this discussion to its `source` beside ds-ubqlutna6r and `p-2qle2tjflb`, and retitle it after the record. Phase by phase against set A:
+  - phase 1 (declare a new `portfolio` component): rewrite to D34, rename the `work-state` row `work-item`, alias `work-state` and its decision kind kept, no new component;
+  - phase 2 (file contract v2, phase-size warning): keep; drop from the file contract the fields the store now holds (D24);
+  - phase 3 (workflow takes a caller reference): move to set B (`workflow-chaining`), out of this plan;
+  - phase 4 (one reader over files, cache per commit): rewrite to D24/D28: facts are Event Store events with a db view and `fgos-graph`, queries per D26 within criterion 6;
+  - phase 5 (item write door and check): keep the direction (grow the Rust `fgos backlog` door), rewrite to D27: store events with identity, base version, idempotency key, reverse load at land;
+  - phase 6 (read port and board definition): keep the read port, drop the board definition (fgOS manages no boards, row 23);
+  - phases 7, 8, 11 (holders record their facts, request port, integration): keep;
+  - phase 9 (move files to `plans/initiatives/`): rewrite to D32, only closed items move, once, batched, links repointed;
+  - phase 10 (docs and decision record): rewrite to D24-D36, with the newly minted record superseding D-ADR0082 for structured facts and the three-layer status model in the owning spec (criterion 7);
+  - add what it lacks: three-layer status and the transition table (D9-D20, D35), goals (criterion 12), the 298-item import (D25), Work's store and status machine deleted (criterion 8a), core in Rust (D36), the schema and guide block (criterion 9), the no-commit-on-main write (criterion 11).
+  Owner questions still open only as bookkeeping (acks of q-6gwdfa3xdi, q-eyyviqs2e6 and the cancel of q-5rhicf7jzj, with the supervisor); they block nothing.
 
 ## Seed
 
@@ -49,7 +60,7 @@ Opened by the supervisor on the owner order of 2026-11-26 11:16, relayed by the 
 
 ## 1. Trạng thái hiện tại
 
-**Paused, set A complete (round 49, 2026-12-04).** Every point is settled: D1-D36 (D36: the core is Rust, an explicit constraint), exit block at the top with every criterion marked. This round the owner answered Q5 A and Q8 A (D33), Q7 C (D32: only closed item files leave `plans/backlog/`), Q6 A with the name `work-item` (D34); the transition table held (D35). By owner order the marker is `paused` and **no planner is started**; set A reaches a planner only on a new owner order. Left for others: the supervisor or secretary acks q-6gwdfa3xdi and q-eyyviqs2e6 and cancels q-5rhicf7jzj (event `f1465d8879e0c901`). Resume: read the exit block, then §6.
+**Settled and handed to a planner (round 50, 2026-12-04, D37):** the planner rewrites plan `261125-2137` into set A's plan, per the exit block. **Before that, paused, set A complete (round 49).** Every point is settled: D1-D36 (D36: the core is Rust, an explicit constraint), exit block at the top with every criterion marked. This round the owner answered Q5 A and Q8 A (D33), Q7 C (D32: only closed item files leave `plans/backlog/`), Q6 A with the name `work-item` (D34); the transition table held (D35). By owner order the marker is `paused` and **no planner is started**; set A reaches a planner only on a new owner order. Left for others: the supervisor or secretary acks q-6gwdfa3xdi and q-eyyviqs2e6 and cancels q-5rhicf7jzj (event `f1465d8879e0c901`). Resume: read the exit block, then §6.
 
 **Round 48 (2026-12-04, shaper alone).** Closed the four status-design gaps of row 53 inside D9-D20 (L32): the shared transition table is now written (§6 3.9), `delivered` is in the generic status table, the header and the mapping-layer wording are corrected. No new generic status, so no owner question. **Open:** Q5 `q-6gwdfa3xdi`, Q6 `q-eyyviqs2e6`, Q7 `q-5rhicf7jzj` (none answered); Q8, the marks of criteria 9 and 12 (in chat). Owner order: once everything is answered, `paused`, land, no planner. Q7 answered in chat: C → D32. Directory rename and split are with the secretary.
 
@@ -220,6 +231,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 | D34 | **The item record's home: the existing `work-state` row renamed `work-item`.** `work-state` stays as an alias and keeps its decision kind; the row takes ds-ubqlutna6r A7's job (item record, write door, read and request ports) and drops the lifecycle-engine meaning; no new component (round 43 kept, A7's `portfolio` declare withdrawn in favour of this). Why the name: it is the shared entity the system overview already names ("Work item (`work`)", `docs/platform/system-overview/spec.md:94`), names records not an actor, does not overstate scope (the owner's own objection to `portfolio`, ds-ubqlutna6r I46), and is the common term outside fgOS. The rename of `packages/portfolio/` and the row edit belong to set A's plan (shaper writes nothing outside plans/discussions). | 2026-12-04 | Owner on Q6 option A, then on the name: "A" for `work-item`; q-eyyviqs2e6 to be acked by supervisor/secretary |
 | D35 | **The shared status transition table is §6 3.9 (L32).** Written inside D9-D20 from Work's `TRANSITIONS`; held through round 49 without revision. | 2026-12-04 | §3 row 53; shaper decision inside the approved frame, reported to the owner in chat |
 | D36 | **Set A's core is built in Rust** (door, store events, view, queries, transition table and checks, reverse load); Work's Node store and status machine are deleted, not ported; the b/c mapping reaches the door through the compiled registry; moving `domain-registry-loader` itself is the plan's choice. Makes explicit what D26, D27, D28, criterion 6 and design principle 4 already imply. | 2026-12-04 | Owner in chat: "có thêm ràng buộc rõ." after asking whether set A is implemented in Rust |
+| D37 | **Set A is settled and handed to a planner, who rewrites plan `261125-2137` into set A's plan** (phase-by-phase mapping in the exit block). Replaces the owner's earlier order to pause without a planner. | 2026-12-04 | Owner in chat: "ok vậy liên kết ds này với plan đó rồi cho planner chạy lại đi" after the shaper compared the plan with set A |
 | D6 | Goal-less rows: one of the N pull slots is reserved for rows without a goal, taken by age (B); goal tags are proposed on demand at shaping (C). | 2026-11-26 | Owner chose "B kết hợp C", 15:41; council split row 17 |
 
 ## 5. Q&A log
@@ -327,6 +339,7 @@ A backlog row is where an owner request lands, and today it stays there until a 
 - 2026-12-04 — Owner asked whether set A is built in Rust; shaper: yes by D26-D28, criterion 6 and principle 4, with the mapping loader still Node. Owner: "có thêm ràng buộc rõ." → D36, added to the exit block's constraints. Marker stays `paused`.
 - 2026-12-04 — Owner asked whether Work's logic is extracted and removed from Work. Shaper: yes (criterion 8a, D26, D36, row 51); found that row 44's separate item for Work's unrelated stores was never opened, opened it as `p-ldv3buicjb` and listed it under the exit block's dependencies.
 - 2026-12-04 — Owner asked which plans set A depends on; shaper scanned live plans on main and, on the owner's "ghi", listed them under the exit block's related plans (S7 ordering warning included).
+- 2026-12-04 — Owner asked whether plan `261125-2137` is related; shaper compared it phase by phase with set A. Owner: "ok vậy liên kết ds này với plan đó rồi cho planner chạy lại đi" → D37; marker `settled`, exit block names the plan to rewrite.
 
 ## 6. Thiết kế đã chốt {#design}
 
