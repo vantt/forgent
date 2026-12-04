@@ -342,7 +342,7 @@ to refresh them.
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-120 rows, in the order the doctor runs them.
+121 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -434,6 +434,7 @@ to refresh them.
 | `legacy-node-payload-present` | the legacy node payload components.legacyNode.root/entry resolves to a real file | none registered |
 | `active-release-matches-checkout` | activated legacy Node payload matches this source checkout working tree (not Rust freshness) | none registered |
 | `activation-matches-pin` | the active release is the one the committed .fgos/distribution.json pin names (warns when it differs) | none registered |
+| `shell-rc-source-lines-live` | no shell rc file sources an fgOS integration script that no longer exists (warns; deleting the line is yours) | none registered |
 | `confinement-policies-declared` | confinement policies referenced by capabilities exist in built-ins or runner.confinementPolicies | none registered |
 | `confinement-backend-registry-readable` | machine backend registry file exists and conforms to confinement-backend-registry.v1 schema | `fgos doctor --fix --only confinement-backend-registry-readable` |
 | `confinement-orphaned-resources-reaped` | confinement temp roots are owner-only and no dispatch home is left behind by a dead process | `fgos doctor --fix --only confinement-orphaned-resources-reaped` |
