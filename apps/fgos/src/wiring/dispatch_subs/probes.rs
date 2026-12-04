@@ -303,20 +303,6 @@ pub(super) struct AccountPlan<'a> {
     pub(super) timeout_ms: u64,
 }
 
-/// Where a probe round's assignments live: the project's assignment store only when the probe records; a probe
-/// that does not record leaves nothing there, so its rounds go to a scratch directory removed when the probe ends.
-pub(super) fn probe_assignments_dir(plan: &AccountPlan<'_>) -> PathBuf {
-    if plan.record {
-        return plan.repo_root.join(".fgos").join("assignments");
-    }
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    std::env::temp_dir().join(format!(
-        "fgos-probe-assignments-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ))
-}
-
 /// Builds and claims one inline read-only Assignment for a probe round.
 fn create_assignment(contract: &Value, assignments_dir: &Path) -> Result<Value, String> {
     let writer = fgos_identity::resolve_current().id;
@@ -337,16 +323,41 @@ fn create_assignment(contract: &Value, assignments_dir: &Path) -> Result<Value, 
 /// The reason code of a harness leg whose host could not be attached before any round started.
 const HOST_UNAVAILABLE_CODE: &str = "host-unavailable";
 
-/// The code that says why a harness leg did not come out `ok`: the run's own failure code, or the outcome the
-/// classifier gave when the run carried none. An `ok` leg has no reason.
-pub(super) fn reason_code(outcome: &Value, failure_code: Option<&str>) -> Option<String> {
+/// The reason code of a harness leg whose thread panicked before it could report.
+const PROBE_PANICKED_CODE: &str = "probe-panicked";
+
+/// The code that says why a harness leg did not come out `ok`: the run's own failure code; else the classifier's
+/// matched rule; else the run's failure cause; else a fixed code saying the run reported none. It never repeats
+/// the outcome, which the row carries on its own. An `ok` leg has no reason.
+pub(super) fn reason_code(
+    outcome: &Value,
+    failure_code: Option<&str>,
+    matched_rule: Option<&str>,
+    cause: Option<&str>,
+) -> Option<String> {
     if outcome == &json!("ok") {
         return None;
     }
-    Some(failure_code.map_or_else(
-        || outcome.as_str().unwrap_or("unclassified").to_owned(),
-        str::to_owned,
-    ))
+    let reason = [failure_code, matched_rule, cause]
+        .into_iter()
+        .flatten()
+        .find(|text| !text.is_empty())
+        .unwrap_or("no-failure-reported");
+    Some(reason.to_owned())
+}
+
+/// Removes the assignment directories a probe that does not record claimed in the project's store.
+fn release_claims(assignments_dir: &Path, ids: &[String]) {
+    for id in ids {
+        let _ = std::fs::remove_dir_all(assignments_dir.join(id));
+    }
+}
+
+fn claimed_ids(claimed: &[(Value, Value)]) -> Vec<String> {
+    claimed
+        .iter()
+        .filter_map(|(_, assignment)| assignment["assignmentId"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The harness leg of one invocation: the round dispatched through the real door, judged, its pane closed.
@@ -436,7 +447,13 @@ fn harness_row(
     );
     row.insert("model".into(), json!(model));
     row.insert("modelSource".into(), json!(model_source));
-    if let Some(code) = reason_code(&outcome, run.failure_code.as_deref()) {
+    let matched_rule = classified.get("matchedRule").and_then(Value::as_str);
+    if let Some(code) = reason_code(
+        &outcome,
+        run.failure_code.as_deref(),
+        matched_rule,
+        run.cause.as_deref(),
+    ) {
         row.insert("reasonCode".into(), json!(code));
     }
     row.insert("outcome".into(), outcome);
@@ -468,7 +485,7 @@ fn harness_row(
 
 /// Probes one account: the direct leg first, then every invocation of it at once through the dispatch door, then
 /// the verdict, and, with `record`, the direct rows written to the account state.
-fn probe_one_account(
+pub(super) fn probe_one_account(
     plan: &AccountPlan<'_>,
     provider: &str,
     account_id: &str,
@@ -543,16 +560,25 @@ fn probe_one_account(
             .collect()
     };
     let runner_config = config_pinned_to_account(plan.cfg, &family, account_id);
-    let assignments_dir = probe_assignments_dir(plan);
+    let assignments_dir = plan.repo_root.join(".fgos").join("assignments");
     // Ids are claimed one after another before anything starts: claiming is check-then-act on disk.
     let contract = probe_contract(ACCOUNT_PROBE_PROMPT, plan.timeout_ms);
     let mut claimed = Vec::new();
     for invocation in wanted {
-        let built = create_assignment(&contract, &assignments_dir)?;
+        let built = match create_assignment(&contract, &assignments_dir) {
+            Ok(built) => built,
+            Err(message) => {
+                if !plan.record {
+                    release_claims(&assignments_dir, &claimed_ids(&claimed));
+                }
+                return Err(message);
+            }
+        };
         let executor = invocation["executorId"].as_str().unwrap_or_default();
         let id = invocation["invocationId"].as_str().unwrap_or_default();
         claimed.push((invocation.clone(), with_probe_binding(&built, executor, id)));
     }
+    let ids = claimed_ids(&claimed);
     let harness_rows: Vec<Value> = std::thread::scope(|scope| {
         let handles: Vec<_> = claimed
             .into_iter()
@@ -576,12 +602,14 @@ fn probe_one_account(
             .map(|handle| {
                 handle
                     .join()
-                    .unwrap_or_else(|_| json!({ "leg": "harness", "outcome": "other" }))
+                    .unwrap_or_else(|_| {
+                        json!({ "leg": "harness", "outcome": "other", "reasonCode": PROBE_PANICKED_CODE })
+                    })
             })
             .collect()
     });
     if !plan.record {
-        let _ = std::fs::remove_dir_all(&assignments_dir);
+        release_claims(&assignments_dir, &ids);
     }
     let mut results = direct_rows.clone();
     results.extend(harness_rows);
