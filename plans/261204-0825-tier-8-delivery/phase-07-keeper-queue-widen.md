@@ -27,8 +27,15 @@ Capability: `code:implement`. Wave 2, after phase 1 (shared `wiring/supervision.
    A refused send keeps the stdout code. Test both in `tests/keeper.rs`.
 2. Page `supervisor queue` (a cursor or bounded reply the caller can follow to the end); the permission row has no
    argument limit, so no grant changes. Test a queue larger than one reply.
-3. Make repeated widens of one phase cost at most one main commit (collapse, or carry the widened paths with the
-   phase's own land; choose the one with the smaller change and say why). Test it.
+3. Make repeated widens of one phase cost at most one main commit. Owner answer q-neccnuzkdm (2026-12-04): B, build
+   it in tier 8. Design: `fgos supervisor widen` no longer lands a plan commit per call; it records the widened paths
+   (plan, phase, paths, criterion) as a pending widen, and every footprint check reads plan footprint plus pending
+   widens: the land door's `land-outside-footprint` check (`packages/supervision/rust/src/land.rs`), the run door's
+   `write-outside-footprint` check, and admission's overlap check (`portfolio.rs`). The phase's own land (or the next
+   `fgos land --paths` of the plan directory) writes the widened footprint into `plan.md` once and clears the pending
+   record, so N widens of one phase cost no main commit of their own. A test shows two widens of one phase produce no
+   main commit until the phase lands and one plan edit when it does. Runs as its own unit after the first phase-7
+   land (branch `tier-8-delivery/p07b`); if the run door's check lives outside the plan footprint, widen for it.
 4. Record in the report the query for the main-notes hour (criterion 10) and what the widen counts say about
    under-traced footprints.
 5. Carried from phase 2 (criterion 2, lead's choice of the reviewer's option A): implement
