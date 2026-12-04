@@ -1069,20 +1069,16 @@ fn write_and_publish(
                 loggable(rel),
                 loggable(&why.code)
             ));
-            // A file this request created and the publisher refused before committing anything is taken back, so
-            // the path is free for a retry (it would otherwise be refused `write-path-dirty`).
-            if !existed && REFUSED_BEFORE_COMMIT.contains(&why.code.as_str()) {
-                remove_created(&cfg.cwd, rel);
-            }
-            // A publish that could not take the merge slot within the wait committed nothing: the file goes back to what it held, or the next write is `write-path-dirty`.
-            if PUBLISH_BUSY.contains(&why.code.as_str()) {
-                // Only a file still holding what this request wrote is touched; a concurrent edit stays.
-                if std::fs::read(cfg.cwd.join(rel)).is_ok_and(|now| now == content.as_bytes()) {
-                    match (&original, existed) {
-                        (Some(original), true) => restore_original(&cfg.cwd, rel, original),
-                        (_, false) => remove_created(&cfg.cwd, rel),
-                        _ => {}
-                    }
+            // Any refusal that committed nothing puts the file back to what it held (or removes the file this
+            // request created), or the next write is `write-path-dirty`. Only a file still holding what this
+            // request wrote is touched; a concurrent edit stays.
+            if !MAY_HAVE_COMMITTED.contains(&why.code.as_str())
+                && std::fs::read(cfg.cwd.join(rel)).is_ok_and(|now| now == content.as_bytes())
+            {
+                match (&original, existed) {
+                    (Some(original), true) => restore_original(&cfg.cwd, rel, original),
+                    (_, false) => remove_created(&cfg.cwd, rel),
+                    _ => {}
                 }
             }
             json!({"path": rel, "bytes": bytes, "publish": {"refusal": why.code, "detail": why.detail}})
@@ -1147,13 +1143,10 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
     }
 }
 
-/// The publish refusals raised before the publisher commits or lands anything: the content was judged invalid, nothing
-/// of it is in Git.
-const REFUSED_BEFORE_COMMIT: [&str; 2] = ["write-item-invalid", "write-index-failed"];
-
-/// The publish refusal for a merge slot that stayed held past the wait: the land takes the slot first, before any
-/// candidate commit, so nothing of the file is in Git. (`main-checkout-busy` can come after one, so it is not here.)
-const PUBLISH_BUSY: [&str; 1] = ["merge-slot-busy"];
+/// The publish refusal that can come after the candidate commit exists (the land took the merge slot, then the main
+/// checkout was busy): the file may already match Git, so putting the old bytes back would make it dirty. Every other
+/// refusal committed nothing.
+const MAY_HAVE_COMMITTED: [&str; 1] = ["main-checkout-busy"];
 
 /// Writes `original` back over the granted file `rel`, reached through the same no-symlink check as the write; a
 /// failure leaves the file for the dirty-path refusal to report.

@@ -4443,7 +4443,7 @@ fn head_write_whose_path_state_cannot_be_read_is_refused_by_name_and_writes_noth
 }
 
 #[test]
-fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_leaves_the_file_written(
+fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_puts_the_file_back(
 ) {
     let publish = Publish {
         commit: Err(refusal("land-remote-diverged", "remote moved")),
@@ -4462,7 +4462,7 @@ fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_leav
     );
     assert_eq!(
         fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
-        "new\n"
+        "old\n"
     );
 }
 
@@ -4651,6 +4651,31 @@ fn head_write_whose_publish_is_refused_busy_puts_the_file_back_so_the_next_write
         fs::read_to_string(served.dir.join("docs/backlog.md")).unwrap(),
         "old\n",
         "a publish refused before committing leaves the file as it was"
+    );
+}
+
+#[test]
+fn head_write_whose_publish_is_refused_for_a_recovery_code_puts_an_existing_file_back_byte_identical() {
+    let refused = Publish {
+        commit: Err(PublishRefusal {
+            code: "resource-recovery-required".into(),
+            detail: "run fgos recover".into(),
+        }),
+        ..Publish::default()
+    };
+    let served = write_served("write-publish-recovery", &refused);
+    let reply = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "content": "new\n"}),
+    );
+    assert_eq!(
+        reply["data"]["publish"]["refusal"], "resource-recovery-required",
+        "{reply}"
+    );
+    assert_eq!(
+        fs::read(served.dir.join("docs/backlog.md")).unwrap(),
+        b"old\n",
+        "the refusal leaves the file byte-identical"
     );
 }
 
