@@ -243,6 +243,19 @@ test('chosen test files run alone in the staged environment, and a path that is 
   assert.doesNotMatch(missing.message, /x\.test\.mjs/);
 });
 
+test('a chosen run builds the release artifacts only when it names a release-tree test', () => {
+  const root = tmpFixtureRoot();
+  write(root, 'plain.test.mjs');
+  fs.writeFileSync(path.join(root, 'tree.test.mjs'), "import { test } from 'node:test';\ntest('t', () => { const releaseOutputDir = 1; });\n");
+  const run = (files) => {
+    let built = 0;
+    runChosenTests(files, { cwd: root, artifacts: () => { built += 1; }, spawn: () => ({ status: 0 }) });
+    return built;
+  };
+  assert.equal(run(['plain.test.mjs']), 0, 'no release-tree test, no build');
+  assert.equal(run(['plain.test.mjs', 'tree.test.mjs']), 1, 'a release-tree test builds once, before the run');
+});
+
 test('runTests forwards extra runner args without letting them replace the full file list (R5)', () => {
   const root = tmpFixtureRoot();
   write(root, 'one.test.mjs');

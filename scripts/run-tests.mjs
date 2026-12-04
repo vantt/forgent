@@ -1007,13 +1007,21 @@ export function queueAfterStaging(options, {
  * stages the addon and host through `buildTestEnv`), without the full-suite queue. Paths resolve against
  * `cwd`; one that is not an existing file fails the run by name before anything spawns.
  */
-export function runChosenTests(paths, { cwd = REPO_ROOT, ...options } = {}) {
+export function runChosenTests(paths, { cwd = REPO_ROOT, artifacts = () => ensureReleaseArtifacts(process.env, REPO_ROOT), ...options } = {}) {
   const files = paths.map((file) => path.resolve(cwd, file));
   const missing = paths.filter((_, i) => !fs.existsSync(files[i]) || !fs.statSync(files[i]).isFile());
   if (missing.length > 0) {
     return { status: 1, files: [], message: `run-tests: no such test file: ${missing.join(', ')}` };
   }
+  // A release-tree test stages from the release artifacts, so a chosen run that names one builds them first
+  // (the full run does it in `queueAfterStaging`); a run naming only other tests builds nothing.
+  if (files.some(readsReleaseOutputDir)) artifacts();
   return runSelectedTests(files, { cwd, ...options });
+}
+
+/** A release-tree test is any test file that reads `releaseOutputDir`; that read is the one place the set is defined. */
+function readsReleaseOutputDir(file) {
+  return fs.readFileSync(file, 'utf8').includes('releaseOutputDir');
 }
 
 if (isMainModule(import.meta.url)) {
