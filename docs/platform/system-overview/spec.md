@@ -250,7 +250,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | session rotation mechanics | `session-rotation` | `docs/platform/session-host/spec.md` |
 | session handoff contract | `session-rotation` | `docs/platform/session-host/spec.md` |
 | project supervisor orchestration | `supervision` | `docs/platform/supervision/spec.md` |
+| plan admission and the pending footprint widen records | `supervision` | `docs/platform/supervision/spec.md` |
 | portfolio status and plan lane pool | `supervision` | `docs/platform/supervision/spec.md` |
+| the land door that merges a plan branch through the git and lock ports | `supervision` | `docs/platform/supervision/spec.md` |
 | terminal pane allocation and lifecycle | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | multiplexer driver port | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | work item identity, status, and stage | `work-state` | `docs/platform/work-state/spec.md` |
