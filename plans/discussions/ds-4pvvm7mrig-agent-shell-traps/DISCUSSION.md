@@ -41,6 +41,7 @@ word-splitting case at minimum.
 | P5 | Lint tool for tracked scripts | open | `shellcheck` is not installed here and is not in `package.json` or CI. shellcheck covers sh/bash/dash/ksh but **not zsh or fish**; PowerShell needs PSScriptAnalyzer. Sub-question: does a scripts-only lint need a new dev dependency (decision question) or a narrow repo check in `npm test` (shebang present, named shell, no zsh-only file)? |
 | P6 | Where the root fix lives (rule + door) | **open: Q1 q-l3o3liskl6** | Options A/B/C in §5, Round 1. |
 | P7 | Windows / PowerShell scope | open, low | p-ffz65fjo6u: the Windows runtime is not supported yet, and agent seats there have no confinement. Provisional: the research covers PowerShell; the door targets POSIX shells now and names the PowerShell row as named debt. Reversal trigger: Windows agent seats ship before this lands. |
+| P9 | Pinned agent shell: `sh` or `bash`, and which bash | leaning bash, provisional | `/bin/sh -> dash` here; dash refuses arrays and `[[`; macOS `sh` is bash in POSIX mode. macOS ships bash 3.2: either the rule targets 3.2 or the pin prefers a newer bash on PATH. Reversal trigger: a supported CLI can pin only `sh`. |
 | P8 | Snippets in skills and instructions | clear (none found) | `rg 'for x in $VAR'` over `core/`, `domains/`, `plugins/fgOS/skills`, `docs/how-to`: no hits. The trap comes from improvised agent commands, not from copied guidance. |
 
 ## 4. Quyết định đã chốt
