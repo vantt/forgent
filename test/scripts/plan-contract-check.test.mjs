@@ -548,3 +548,21 @@ test('a parked phase row needs the Parked line directly under its phase file H1,
   assert.ok(parkedPlan(parkedRow, {}).some((e) => e.includes('parked phase')));
   assert.ok(errorsOf(planText({ fm: { status: 'parked' } })).some((e) => e.includes('status "parked" is not one of')));
 });
+
+test('a ready plan whose source cites a done backlog row is flagged by the row id; an open row, a running plan and a plan without a backlog directory are not', () => {
+  const done = 'p-aaaaaaaaaa';
+  const open = 'p-bbbbbbbbbb';
+  const r = root({
+    cites: planText({ fm: { source: `[${open}, ${done}]` } }),
+    running: planText({ fm: { status: 'running', lead: 'lead:S6A', source: `[${done}]` } }),
+  });
+  const backlog = path.join(r, 'backlog');
+  fs.mkdirSync(backlog);
+  fs.writeFileSync(path.join(backlog, `${done}-row.md`), '---\nid: p-aaaaaaaaaa\nstatus: done\n---\n');
+  fs.writeFileSync(path.join(backlog, `${open}-row.md`), '---\nid: p-bbbbbbbbbb\nstatus: proposed\n---\n');
+  assert.ok(checkPlanDir(path.join(r, 'cites')).errors.includes(`source cites backlog row ${done}, which is already done`));
+  assert.ok(!checkPlanDir(path.join(r, 'cites')).errors.some((e) => e.includes(open)));
+  assert.ok(!checkPlanDir(path.join(r, 'running')).errors.some((e) => e.includes('already done')));
+  const bare = root({ cites: planText({ fm: { source: `[${done}]` } }) });
+  assert.ok(!checkPlanDir(path.join(bare, 'cites')).errors.some((e) => e.includes('already done')));
+});
