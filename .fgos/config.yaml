@@ -329,6 +329,11 @@ land:
       when:
         - plans/*/plan.md
         - plans/*/phase-*.md
+    # @fgos:why p-gfdhojihyf, owner decision q-bazhsottln (option A): the land door runs the citation-drift check on backlog and docs paths, after three incidents (2026-11-19, 11-26, 12-01) of rows citing unglossed discussion-local ids
+    - run: node scripts/check-decision-citation-drift.mjs
+      when:
+        - plans/backlog/**
+        - docs/**
     - run: node scripts/run-tests.mjs test/architecture.test.mjs test/setup/git-mutation-census.test.mjs test/scripts/doc-health.test.mjs test/scripts/check-decision-citation-drift.test.mjs test/scripts/mailbox-behaviour-v7n.test.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs {tests}
       when:
         - src/**
