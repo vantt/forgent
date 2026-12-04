@@ -324,11 +324,12 @@ impl GitDriver {
         } else {
             state_root.to_path_buf()
         };
-        if existed && root.file_name().is_none_or(|n| n != "fgos") {
-            if !floor_record_marks_root(&root.join(FLOOR_RECORD)) {
-                // Safe roots need no permission change, but must still be checked.
-                trusted_directory(&root).map_err(|_| failure(format!("untrusted-driver-directory: {}; refusing to chmod an unrelated root; point FGOS_STATE_ROOT/FGOS_STATE_HOME at an fgOS directory named fgos or repair its permissions manually", root.display())))?;
-            }
+        if existed
+            && root.file_name().is_none_or(|n| n != "fgos")
+            && !floor_record_marks_root(&root.join(FLOOR_RECORD))
+        {
+            // Safe roots need no permission change, but must still be checked.
+            trusted_directory(&root).map_err(|_| failure(format!("untrusted-driver-directory: {}; refusing to chmod an unrelated root; point FGOS_STATE_ROOT/FGOS_STATE_HOME at an fgOS directory named fgos or repair its permissions manually", root.display())))?;
         }
         let mut changed = secure_driver_directory(&root, 0o700, true)?;
         changed |= secure_driver_directory(&root.join("git-empty-hooks"), 0o500, false)?;
@@ -497,12 +498,6 @@ impl GitDriver {
             .filter_map(|line| line.split_once(' '))
             .find(|(id, name)| *name == target && is_id(id))
             .map(|(id, _)| id.to_owned()))
-    }
-    pub(crate) fn trusted_root(&self, path: &Path) -> Result<Option<PathBuf>> {
-        Ok(match self.resolve_topology(path, path)? {
-            ResolveRepo::Repository(repo) => Some(repo.trusted_main_root),
-            ResolveRepo::NotARepository => None,
-        })
     }
     pub fn resolve_repo(&self, path: &Path, trusted_main: &Path) -> Result<ResolveRepo> {
         // Topology is disk-only: a non-repository path answers before any Git child (the floor probe) runs.
@@ -3623,9 +3618,12 @@ mod tests {
         let mut driver = GitDriver::new(&state.0).unwrap();
         let log = log_git_children(&mut driver, &logs.0);
         let main = fs::canonicalize(&dir.0).unwrap();
-        assert_eq!(driver.trusted_root(&linked).unwrap(), Some(main.clone()));
-        assert_eq!(driver.trusted_root(&main).unwrap(), Some(main));
-        assert_eq!(driver.trusted_root(&logs.0).unwrap(), None);
+        assert_eq!(
+            GitDriver::trusted_root_at(&linked).unwrap(),
+            Some(main.clone())
+        );
+        assert_eq!(GitDriver::trusted_root_at(&main).unwrap(), Some(main));
+        assert_eq!(GitDriver::trusted_root_at(&logs.0).unwrap(), None);
         assert_eq!(
             fs::read_to_string(&log).unwrap_or_default(),
             "",

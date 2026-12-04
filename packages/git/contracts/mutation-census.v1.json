@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "0c1fef576536fb4b5a7c82ec160243e3275763b2e1826153db15b4d3e8978a91",
+  "payloadDigest": "3ec269908eff67e8e56ea5a64ba1b606ec078a25ef4dba1e7e98b1daa03a5296",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -766,7 +766,7 @@
     "packages/execution/rust/tests/golden_decide.rs": "c1ffebd621bace5fabdae3ced57fd74e8dbfab6bdf9146ea58ae157f858cce48",
     "packages/execution/rust/tests/golden_executor_model.rs": "f52cab72c6a89473556322ba6b4e0dc1a144676f904e7230db67c8744828b195",
     "packages/execution/rust/tests/run_result.rs": "2b31cf2c00471e316d70d0766dca43269da5958434413364937a81f0b4256f72",
-    "packages/git/rust/src/driver.rs": "18122fd486af135cddb168fe99e147f940aca4e9c48c5bb9dfbe16b654f45951",
+    "packages/git/rust/src/driver.rs": "de5a80cbc43c0e578f01de5cc386c088a9e4f877ea56e156a443aa1c6fc9dd47",
     "packages/git/rust/src/incidents.rs": "7dfab45ad79a6f6d3b3279b52b91a11e3e1bc68fbad403ba0d6996ec09594ac5",
     "packages/git/rust/src/inspect.rs": "ce1afc1356601a1e21b6480a325a7ad4b0bf877157feaffb468253c4d065894c",
     "packages/git/rust/src/invocation_root.rs": "a1edecc7c4fcfec9d9d53086b7ae0856c9deb61a2f37df20719b94957f7543aa",
@@ -774,7 +774,7 @@
     "packages/git/rust/src/lib.rs": "4ee7b77b601bc344c7073dd5c679c0516946ffa8c9a7a1564264bf447f301a1f",
     "packages/git/rust/src/native_lock.rs": "72c75000c4846ff1efc5244df431492fbad13f5fddcc5e139cd9ac02260336c1",
     "packages/git/rust/src/objects.rs": "835dcdc093cbbdad82eb25b82fd28df9de6942789751a57b571f24e389cf23ec",
-    "packages/git/rust/src/publication.rs": "0654e9445357bbe0d4a4643d6c2ae11511fcad7fb71834c9410d96208107baca",
+    "packages/git/rust/src/publication.rs": "d3456fe3f9be7a7981659281a55bb731830855d7bef2cde9370efafca3628927",
     "packages/git/rust/src/recovery.rs": "c8ffc0573fc8b7a00788025fce14a75533fc2074ebb27b95a341e2b0bb49de3a",
     "packages/git/rust/src/refs.rs": "5720e9207f27530519b12bcbcacb9a5b50817c29640862df99e8f29fa3a6639d",
     "packages/git/rust/src/remote.rs": "23c461d009fa23f49aea5a167130f6e0baceb5da8ffbf5961f097ea79211e631",
@@ -3260,21 +3260,21 @@
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 1515,
+      "line": 1510,
       "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
       "binary": "? path.to_str() .map(|text| plain_drive_path(text).unwrap_or(text).to_owned()) .ok",
       "class": "git-driver"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3543,
+      "line": 3538,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3858,
+      "line": 3856,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

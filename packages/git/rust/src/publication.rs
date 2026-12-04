@@ -343,7 +343,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
         let held: Vec<_> = probe
             .handle("worktree-admin")
             .into_iter()
-            .map(|h| fgos_holder_lock::BorrowedHandle::new(h))
+            .map(fgos_holder_lock::BorrowedHandle::new)
             .collect::<std::result::Result<_, _>>()
             .unwrap_or_default();
         if held.is_empty() {
