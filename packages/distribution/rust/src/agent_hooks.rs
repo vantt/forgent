@@ -307,10 +307,16 @@ impl Prefilter {
 /// The shim as one single-quoted shell word: an absolute path, so the command runs whatever directory the
 /// agent starts the hook in.
 fn shim_operand(root: &Path) -> String {
+    format!(
+        "'{}'",
+        absolute_shim(root).to_string_lossy().replace('\'', r"'\''")
+    )
+}
+
+/// The project shim as an absolute path, whatever directory a hook starts in.
+fn absolute_shim(root: &Path) -> PathBuf {
     let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| absolute(root));
-    let resolved = fgos_process::path::plain_path(&resolved);
-    let shim = project_shim_path(&resolved);
-    format!("'{}'", shim.to_string_lossy().replace('\'', r"'\''"))
+    project_shim_path(&fgos_process::path::plain_path(&resolved))
 }
 
 fn absolute(path: &Path) -> PathBuf {
@@ -321,10 +327,6 @@ fn absolute(path: &Path) -> PathBuf {
     }
 }
 
-fn shim_command(root: &Path, args: &str) -> String {
-    format!("{} {args}", shim_operand(root))
-}
-
 fn claude_shim() -> String {
     format!("\"${{CLAUDE_PROJECT_DIR}}/{}\"", shim_relative())
 }
@@ -333,46 +335,79 @@ fn claude_shim() -> String {
 /// shows an error, and never `exec`, so the shell stays between Claude Code and the host, where the caller
 /// check expects it.
 fn claude_mailbox_command(event: &str) -> String {
-    format!(
-        "S={}; [ -x \"$S\" ] || exit 0; \"$S\" hook mailbox --cli claude --event {event} || true",
-        claude_shim()
+    guarded_script(
+        &claude_shim(),
+        &format!("\"$S\" hook mailbox --cli claude --event {event} || true"),
+        None,
     )
 }
 
 /// Claude Code's dispatch and decision-question guards: a project whose shim is gone lets the call through.
 fn claude_guarded_hook_command(kind: &str) -> String {
-    format!(
-        "S={}; [ -x \"$S\" ] || exit 0; \"$S\" hook {kind}",
-        claude_shim()
-    )
+    guarded_script(&claude_shim(), &format!("\"$S\" hook {kind}"), None)
 }
 
-/// The guard's shell command: a missing shim lets the call through (doctor reports it); only a payload with
-/// a keyword reaches the shim, and its answer and exit code pass through. `allow` is the decision JSON a CLI
-/// that reads one on stdout (agy) gets for a call the shell answered itself.
+/// `allow` as the shell command that answers a call itself: the decision JSON a CLI that reads one on stdout
+/// (agy) gets.
+fn allow_answer(allow: &str) -> String {
+    format!("printf \"%s\\n\" \"{}\"", allow.replace('"', "\\\""))
+}
+
+/// The one guarded shell script every hook row runs: a missing shim lets the call through (doctor reports it),
+/// else `run` starts it. `shim_ref` is how the script names the shim path; `allow` is what a CLI that reads a
+/// decision on stdout gets when the shim is missing.
+fn guarded_script(shim_ref: &str, run: &str, allow: Option<&str>) -> String {
+    let missing = allow.map_or_else(
+        || "exit 0".to_string(),
+        |a| format!("{{ {}; exit 0; }}", allow_answer(a)),
+    );
+    format!("S={shim_ref}; [ -x \"$S\" ] || {missing}; {run}")
+}
+
+/// The delete guard's shell command: only a payload with a keyword reaches the shim, and its answer and exit
+/// code pass through. `allow` also answers a call the shell lets through itself.
 fn delete_guard_script(shim_ref: &str, args: &str, allow: Option<&str>) -> String {
-    let pass = allow.map(|a| format!("printf \"%s\\n\" \"{}\"", a.replace('"', "\\\"")));
-    let missing = pass
-        .as_ref()
-        .map_or_else(|| "exit 0".to_string(), |p| format!("{{ {p}; exit 0; }}"));
-    let otherwise = pass
-        .as_ref()
-        .map_or(String::new(), |p| format!(" *) {p};;"));
-    format!(
-        "S={shim_ref}; [ -x \"$S\" ] || {missing}; P=$(cat); case \"$P\" in {}) printf \"%s\" \"$P\" | \"$S\" hook {args};;{otherwise} esac",
+    let otherwise = allow.map_or(String::new(), |a| format!(" *) {};;", allow_answer(a)));
+    let run = format!(
+        "P=$(cat); case \"$P\" in {}) printf \"%s\" \"$P\" | \"$S\" hook {args};;{otherwise} esac",
         Prefilter::bundled().case_globs()
-    )
+    );
+    guarded_script(shim_ref, &run, allow)
 }
 
 /// Codex and agy run a hook command through a shell of the user's choosing, so the script runs under `/bin/sh`
-/// whatever that is; the shim path is its first argument, which keeps the script free of single quotes.
-fn wrapped_delete_guard(root: &Path, args: &str, allow: Option<&str>) -> String {
-    let script = delete_guard_script("$1", args, allow);
+/// whatever that is; the absolute shim path is its first argument, which keeps the script free of single quotes.
+fn wrapped_script(root: &Path, script: &str) -> String {
     debug_assert!(
         !script.contains('\''),
-        "the delete guard script must not contain a single quote"
+        "a wrapped hook script must not contain a single quote"
     );
     format!("/bin/sh -c '{script}' sh {}", shim_operand(root))
+}
+
+fn wrapped_delete_guard(root: &Path, args: &str, allow: Option<&str>) -> String {
+    wrapped_script(root, &delete_guard_script("$1", args, allow))
+}
+
+/// A Codex or agy row that starts the shim with `args`; `exec` hands the shim the hook's own process, so its
+/// exit code is the hook's.
+fn wrapped_shim_hook(root: &Path, args: &str, allow: Option<&str>) -> String {
+    wrapped_script(
+        root,
+        &guarded_script("$1", &format!("exec \"$S\" {args}"), allow),
+    )
+}
+
+/// The session registration row of Codex and agy: it never blocks and prints nothing.
+fn wrapped_session_hook(root: &Path) -> String {
+    wrapped_script(
+        root,
+        &guarded_script(
+            "$1",
+            &format!("\"$S\" {SESSION_REGISTER_ARGS} >/dev/null || true"),
+            None,
+        ),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -432,7 +467,7 @@ fn command_is_kind(command: &str, row: &HookRow) -> bool {
         Some(args) => format!(" hook {} {args}", row.kind),
         None => format!(" hook {}", row.kind),
     };
-    shim_prefix_ends(command).into_iter().any(|end| {
+    let bare = shim_prefix_ends(command).into_iter().any(|end| {
         let Some(rest) = command[end..].strip_prefix(wanted.as_str()) else {
             return false;
         };
@@ -440,6 +475,14 @@ fn command_is_kind(command: &str, row: &HookRow) -> bool {
             || rest
                 .strip_prefix(" --format=agy")
                 .is_some_and(only_whitespace)
+    });
+    // the guarded form of Codex and agy: the same shim command at the end of a script that opens with the guard
+    bare || wrapped_script_of(command).is_some_and(|script| {
+        let call = format!("\"$S\"{wanted}");
+        script.starts_with("S=$1; [ -x \"$S\" ] || ")
+            && [call.clone(), format!("{call} --format=agy")]
+                .iter()
+                .any(|tail| script.ends_with(tail.as_str()))
     })
 }
 
@@ -456,31 +499,40 @@ fn is_owned_form(command: &str, form: OwnedForm) -> bool {
                 && command.starts_with(&head)
                 && command.ends_with(&tail)
         }
-        OwnedForm::WrappedGuard(suffix) => {
-            let Some(after) = command.strip_prefix("/bin/sh -c '") else {
-                return false;
-            };
-            let Some(close) = after.find('\'') else {
-                return false;
-            };
-            let (script, rest) = (&after[..close], &after[close..]);
-            if !script.contains(&format!(" hook {KIND_DELETE_GUARD}{suffix};")) {
-                return false;
-            }
-            let Some(rest) = rest.strip_prefix("' sh ") else {
-                return false;
-            };
-            shim_prefix_ends(rest)
-                .into_iter()
-                .any(|end| only_whitespace(&rest[end..]))
+        OwnedForm::WrappedGuard(suffix) => wrapped_script_of(command)
+            .is_some_and(|script| script.contains(&format!(" hook {KIND_DELETE_GUARD}{suffix};"))),
+        OwnedForm::SessionRegister => {
+            let tail = format!("\"$S\" {SESSION_REGISTER_ARGS} >/dev/null || true");
+            wrapped_script_of(command).is_some_and(|script| script.ends_with(&tail))
+                || shim_prefix_ends(command).into_iter().any(|end| {
+                    command[end..].strip_prefix(" ").is_some_and(|rest| {
+                        rest.strip_prefix(&format!("{SESSION_REGISTER_ARGS} >/dev/null || true"))
+                            .is_some_and(only_whitespace)
+                    })
+                })
         }
     }
+}
+
+/// The script of a Codex or agy command of the wrapped form (`/bin/sh -c '<script>' sh <shim path>`), whatever
+/// project path the shim names; `None` for any other command.
+fn wrapped_script_of(command: &str) -> Option<&str> {
+    let after = command.strip_prefix("/bin/sh -c '")?;
+    let close = after.find('\'')?;
+    let (script, rest) = (&after[..close], &after[close..]);
+    let rest = rest.strip_prefix("' sh ")?;
+    shim_prefix_ends(rest)
+        .into_iter()
+        .any(|end| only_whitespace(&rest[end..]))
+        .then_some(script)
 }
 
 #[derive(Debug, Clone, Copy)]
 enum OwnedForm {
     ClaudeGuard,
     WrappedGuard(&'static str),
+    /// The session registration of Codex and agy: the guarded form, or the earlier bare shim command.
+    SessionRegister,
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -608,7 +660,6 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             None => row,
         }
     };
-    let session = shim_command(root, SESSION_REGISTER_ARGS);
     // The rotation hook of a head session: guarded like Claude's mailbox command, and its stdout passes through
     // (the session start's one `additionalContext` object). It does nothing outside a head session.
     let claude_rotation = |args: &'static str, hook_event: &'static str, timeout: u64| {
@@ -616,9 +667,10 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "claude",
             KIND_ROTATION,
             hook_event,
-            format!(
-                "S={}; [ -x \"$S\" ] || exit 0; \"$S\" hook {KIND_ROTATION} {args} || true",
-                claude_shim()
+            guarded_script(
+                &claude_shim(),
+                &format!("\"$S\" hook {KIND_ROTATION} {args} || true"),
+                None,
             ),
         )
         .args(args)
@@ -631,9 +683,10 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "claude",
             KIND_QUESTIONS,
             hook_event,
-            format!(
-                "S={}; [ -x \"$S\" ] || exit 0; \"$S\" hook {KIND_QUESTIONS} {args} || true",
-                claude_shim()
+            guarded_script(
+                &claude_shim(),
+                &format!("\"$S\" hook {KIND_QUESTIONS} {args} || true"),
+                None,
             ),
         )
         .args(args)
@@ -676,9 +729,10 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "claude",
             KIND_SESSION,
             "SessionStart",
-            format!(
-                "S={}; [ -x \"$S\" ] || exit 0; \"$S\" {SESSION_REGISTER_ARGS} >/dev/null || true",
-                claude_shim()
+            guarded_script(
+                &claude_shim(),
+                &format!("\"$S\" {SESSION_REGISTER_ARGS} >/dev/null || true"),
+                None,
             ),
         )
         .timeout(SESSION_REGISTER_TIMEOUT_SEC),
@@ -693,15 +747,17 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "codex",
             KIND_SESSION,
             "SessionStart",
-            format!("{session} >/dev/null || true"),
+            wrapped_session_hook(root),
         )
+        .owned(OwnedForm::SessionRegister)
         .timeout(SESSION_REGISTER_TIMEOUT_SEC),
         HookRow::new(
             "agy",
             KIND_SESSION,
             "SessionStart",
-            format!("{session} >/dev/null || true"),
+            wrapped_session_hook(root),
         )
+        .owned(OwnedForm::SessionRegister)
         .group("fgos-session-register")
         .flat()
         .timeout(SESSION_REGISTER_TIMEOUT_SEC),
@@ -709,14 +765,14 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "codex",
             KIND_DISPATCH,
             "PreToolUse",
-            shim_command(root, "hook dispatch-decide"),
+            wrapped_shim_hook(root, "hook dispatch-decide", None),
         )
         .matcher(".*"),
         HookRow::new(
             "codex",
             KIND_DECISION,
             "PreToolUse",
-            shim_command(root, "hook decision-question"),
+            wrapped_shim_hook(root, "hook decision-question", None),
         )
         .matcher("RequestUserInput|ask.*"),
         HookRow::new(
@@ -727,13 +783,13 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
         )
         .matcher("^(Bash|shell|exec_command|local_shell)$")
         .owned(OwnedForm::WrappedGuard("")),
-        // Codex runs a hook command through the user's `$SHELL -c`: the plain form is exec'd into the direct
-        // topology the caller check expects; a guarded form would keep the user's login shell at the head.
+        // Codex runs a hook command through the user's `$SHELL -c`; the guard's `exec` hands the shim the hook's own
+        // process, so the caller check still sees the shim directly under that shell.
         HookRow::new(
             "codex",
             KIND_MAILBOX,
             "Stop",
-            shim_command(root, "hook mailbox --cli codex --event stop"),
+            wrapped_shim_hook(root, "hook mailbox --cli codex --event stop", None),
         )
         .args("--cli codex --event stop")
         .timeout(mailbox_timeout),
@@ -741,17 +797,17 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "codex",
             KIND_MAILBOX,
             "PostToolUse",
-            shim_command(root, "hook mailbox --cli codex --event post-tool-use"),
+            wrapped_shim_hook(root, "hook mailbox --cli codex --event post-tool-use", None),
         )
         .args("--cli codex --event post-tool-use")
         .timeout(mailbox_timeout),
-        // Codex has a Stop block of the same shape; the plain form, like the mailbox rows, since Codex runs the command
-        // through the user's shell. It has no prompt event whose output reaches the session, so it gets this row only.
+        // Codex has a Stop block of the same shape, guarded like the mailbox rows. It has no prompt event whose
+        // output reaches the session, so it gets this row only.
         HookRow::new(
             "codex",
             KIND_QUESTIONS,
             "Stop",
-            shim_command(root, "hook questions --cli codex --event stop"),
+            wrapped_shim_hook(root, "hook questions --cli codex --event stop", None),
         )
         .args("--cli codex --event stop")
         .timeout(QUESTIONS_TIMEOUT_SEC),
@@ -759,7 +815,7 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "agy",
             KIND_DISPATCH,
             "PreToolUse",
-            shim_command(root, "hook dispatch-decide --format=agy"),
+            wrapped_shim_hook(root, "hook dispatch-decide --format=agy", Some(AGY_ALLOW)),
         )
         .group("fgos-dispatch-guard")
         .matcher(".*")
@@ -768,7 +824,7 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "agy",
             KIND_DECISION,
             "PreToolUse",
-            shim_command(root, "hook decision-question --format=agy"),
+            wrapped_shim_hook(root, "hook decision-question --format=agy", Some(AGY_ALLOW)),
         )
         .group("fgos-decision-guard")
         .matcher("ask.*|AskUserQuestion")
@@ -1179,9 +1235,7 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
     let mut changed = false;
     if let Some(Value::Object(hooks)) = config.get_mut("hooks") {
         for row in withheld_rows_of(&rows, cli, &opt_in) {
-            changed |= remove_nested_row(hooks, &row, &|h| {
-                command_of(h) == Some(row.command.as_str())
-            });
+            changed |= remove_nested_row(hooks, &row, &|h| is_owned_hook(h, &row));
         }
     }
     for row in rows_of(&rows, cli, &opt_in) {
@@ -1240,7 +1294,7 @@ pub fn install_extension_hook(
             mailbox,
         });
     }
-    let source = extension_source(cli, opt_in == MailboxOptIn::On)?;
+    let source = extension_source(root, cli, opt_in == MailboxOptIn::On)?;
     write_file(&path, source.as_bytes())?;
     Ok(InstallResult {
         wired: true,
@@ -1368,50 +1422,53 @@ const EXTENSION_BODY: &str = r#"
 // A bash command with none of these keywords cannot be refused by the delete guard, so it never starts the shim.
 const DELETE_GUARD_PREFILTER = /@PREFILTER@/;
 
+// The shim of the project this extension was written for, as an absolute path: the guards reach it whatever
+// directory the session starts in.
+const GUARD_SHIM = @SHIM_PATH@;
+
+// One guard call. Exit 0 lets the call through and exit 2 refuses it with the shim's own words; a shim that is
+// missing, cannot start, times out or exits any other way refuses it too, naming the guard, so a lost shim never
+// skips the guard unnoticed.
+function runGuard(guard: string, kind: string, input: any): any {
+  const res = spawnSync(GUARD_SHIM, ['hook', kind], {
+    input: JSON.stringify(input),
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  if (res.status === 0) return undefined;
+  if (res.status === 2) {
+    return { block: true, reason: res.stderr || `Blocked by fgOS ${guard} guard` };
+  }
+  const why = res.error ? res.error.message : res.signal ? `killed by ${res.signal}` : `exit ${res.status}`;
+  return { block: true, reason: `Blocked by fgOS ${guard} guard: the shim ${GUARD_SHIM} did not answer (${why}); run fgos doctor --fix` };
+}
+
 export default function (api: any) {
   api.on('tool_call', async (event: any, ctx: any) => {
     try {
       const toolName = event?.toolName || '';
       const cwd = ctx?.cwd || process.cwd();
-      const shim = path.join(cwd, @SHIM_ARGS@);
 
       if (toolName === 'task') {
-        const res = spawnSync(shim, ['hook', 'dispatch-decide'], {
-          input: JSON.stringify({
-            tool_name: 'Task',
-            tool_input: event?.input || {},
-            cwd,
-          }),
-          encoding: 'utf8',
-          timeout: 5000,
+        return runGuard('dispatch-decide', 'dispatch-decide', {
+          tool_name: 'Task',
+          tool_input: event?.input || {},
+          cwd,
         });
-        if (res.status === 2) {
-          return { block: true, reason: res.stderr || 'Blocked by fgOS dispatch-decide guard' };
-        }
       } else if (toolName === 'ask' || toolName === 'ask_question') {
-        const res = spawnSync(shim, ['hook', 'decision-question'], {
-          input: JSON.stringify({
-            tool_name: 'AskUserQuestion',
-            tool_input: {
-              questions: [{ question: event?.input?.question, options: event?.input?.options }],
-            },
-            cwd,
-          }),
-          encoding: 'utf8',
-          timeout: 5000,
+        return runGuard('decision-question', 'decision-question', {
+          tool_name: 'AskUserQuestion',
+          tool_input: {
+            questions: [{ question: event?.input?.question, options: event?.input?.options }],
+          },
+          cwd,
         });
-        if (res.status === 2) {
-          return { block: true, reason: res.stderr || 'Blocked by fgOS decision-question guard' };
-        }
       } else if (toolName === 'bash' && !(typeof event?.input?.command === 'string' && !DELETE_GUARD_PREFILTER.test(event.input.command))) {
-        const res = spawnSync(shim, ['hook', 'main-checkout-delete-guard'], {
-          input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: event?.input?.command }, cwd }),
-          encoding: 'utf8',
-          timeout: 5000,
+        return runGuard('main-checkout-delete-guard', 'main-checkout-delete-guard', {
+          tool_name: 'Bash',
+          tool_input: { command: event?.input?.command },
+          cwd,
         });
-        if (res.status === 2) {
-          return { block: true, reason: res.stderr || 'Blocked by fgOS main-checkout delete guard' };
-        }
       }
     } catch {
       // fail-open per fgOS hook policy
@@ -1436,7 +1493,9 @@ fn attempt_prefix() -> &'static str {
 
 /// The generated extension of `cli` (`omp` or `pi`): the dispatch, decision and delete guards, and the
 /// mailbox handlers only when `mailbox` (the project opted in).
-pub fn extension_source(cli: &str, mailbox: bool) -> Result<String, AgentHooksError> {
+pub fn extension_source(root: &Path, cli: &str, mailbox: bool) -> Result<String, AgentHooksError> {
+    let shim_path = serde_json::to_string(&absolute_shim(root).to_string_lossy())
+        .expect("a path string serialises");
     let shim_args = shim_relative()
         .split('/')
         .map(|p| format!("'{p}'"))
@@ -1461,7 +1520,7 @@ pub fn extension_source(cli: &str, mailbox: bool) -> Result<String, AgentHooksEr
     out.push_str(
         &EXTENSION_BODY
             .replace("@PREFILTER@", &Prefilter::bundled().reg_exp_source())
-            .replace("@SHIM_ARGS@", &shim_args)
+            .replace("@SHIM_PATH@", &shim_path)
             .replace("@TAIL@", tail),
     );
     Ok(out)
@@ -1477,9 +1536,12 @@ fn accepted_extensions(
     let opt_in = mailbox_opt_in(root, env)?;
     let accepted = match opt_in {
         MailboxOptIn::Refused { .. } => {
-            vec![extension_source(cli, true)?, extension_source(cli, false)?]
+            vec![
+                extension_source(root, cli, true)?,
+                extension_source(root, cli, false)?,
+            ]
         }
-        _ => vec![extension_source(cli, opt_in == MailboxOptIn::On)?],
+        _ => vec![extension_source(root, cli, opt_in == MailboxOptIn::On)?],
     };
     Ok((accepted, opt_in))
 }
@@ -2112,7 +2174,10 @@ fn uninstall_extension(
         )];
         return Ok(Some(base));
     }
-    let generated = [extension_source(cli, true)?, extension_source(cli, false)?];
+    let generated = [
+        extension_source(root, cli, true)?,
+        extension_source(root, cli, false)?,
+    ];
     let found = String::from_utf8_lossy(&std::fs::read(&file).map_err(io_err(&file))?).into_owned();
     if !generated.contains(&found) {
         base.state = UninstallState::Edited;
@@ -2829,5 +2894,257 @@ mod tests {
             mailbox: None,
         };
         assert_eq!(install_message("pi", &skipped), "skipped: malformed");
+    }
+
+    /// The shim a hook test runs: it records its arguments in `calls` beside the project and exits with `code`.
+    #[cfg(unix)]
+    fn recording_shim(fx: &Fixture, code: i32, stderr: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let shim = project_shim_path(&fx.root);
+        std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+        let calls = fx.base.join("calls");
+        std::fs::write(
+            &shim,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\ncat >/dev/null\necho '{stderr}' >&2\nexit {code}\n",
+                calls.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        shim
+    }
+
+    /// Runs one hook command the way an agent CLI does (`sh -c`), from `/`, with `input` on stdin.
+    #[cfg(unix)]
+    fn run_hook_command(fx: &Fixture, command: &str, input: &str) -> (Option<i32>, String) {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(command)
+            .current_dir("/")
+            .env("CLAUDE_PROJECT_DIR", &fx.root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_hook_row_runs_from_any_directory_reaches_the_shim_and_lets_the_call_through_when_the_shim_is_missing(
+    ) {
+        let fx = Fixture::new("rows-run", "project");
+        let rows = hook_rows(&fx.root, mailbox_hook_timeout_sec().unwrap());
+        let payload = r#"{"tool_input":{"command":"rm -rf x"}}"#;
+        for row in &rows {
+            let calls = fx.base.join("calls");
+            let _ = std::fs::remove_file(&calls);
+            recording_shim(&fx, 0, "");
+            let (code, _) = run_hook_command(&fx, &row.command, payload);
+            assert_eq!(code, Some(0), "{} {} with the shim", row.cli, row.kind);
+            assert!(
+                std::fs::read_to_string(&calls)
+                    .unwrap_or_default()
+                    .contains(if row.kind == KIND_SESSION {
+                        "identity session --register"
+                    } else {
+                        "hook "
+                    }),
+                "{} {} reaches the shim from /",
+                row.cli,
+                row.kind
+            );
+            let _ = std::fs::remove_file(&calls);
+            fx.with_shim(false);
+            let (code, stdout) = run_hook_command(&fx, &row.command, payload);
+            assert_eq!(code, Some(0), "{} {} without the shim", row.cli, row.kind);
+            assert!(
+                !calls.exists(),
+                "{} {} ran a missing shim",
+                row.cli,
+                row.kind
+            );
+            let answers = row.cli == "agy"
+                && matches!(row.kind, KIND_DISPATCH | KIND_DECISION | KIND_DELETE_GUARD);
+            assert_eq!(
+                stdout,
+                if answers {
+                    format!("{AGY_ALLOW}\n")
+                } else {
+                    String::new()
+                },
+                "{} {} answer without the shim",
+                row.cli,
+                row.kind
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_codex_or_agy_guard_passes_the_shims_exit_code_through() {
+        let fx = Fixture::new("rows-exit", "project");
+        recording_shim(&fx, 2, "refused");
+        for row in hook_rows(&fx.root, 10)
+            .iter()
+            .filter(|r| matches!(r.cli, "codex" | "agy") && r.kind == KIND_DISPATCH)
+        {
+            let (code, _) = run_hook_command(&fx, &row.command, "{}");
+            assert_eq!(code, Some(2), "{} dispatch refusal", row.cli);
+        }
+    }
+
+    #[test]
+    fn an_install_replaces_every_earlier_codex_form_in_place_and_a_reversal_removes_the_new_one() {
+        let fx = Fixture::new("old-forms", "project");
+        let old_shim = "'<ROOT>/.fgos/installation/bin/fgos'";
+        let other = format!("'/other project/{}'", shim_relative());
+        let mut files = Map::new();
+        files.insert(
+            ".codex/hooks.json".into(),
+            json!(serde_json::to_string_pretty(&json!({"hooks": {
+                "SessionStart": [{"hooks": [{"type": "command", "timeout": 10,
+                    "command": format!("{old_shim} identity session --register >/dev/null || true")}]}],
+                "PreToolUse": [
+                    {"matcher": ".*", "hooks": [{"type": "command",
+                        "command": format!("{other} hook dispatch-decide")}]},
+                    {"matcher": "RequestUserInput|ask.*", "hooks": [{"type": "command",
+                        "command": format!("{old_shim} hook decision-question")}]}
+                ],
+                "Stop": [{"hooks": [{"type": "command", "timeout": 10,
+                    "command": format!("{old_shim} hook mailbox --cli codex --event stop")}]}]
+            }}))
+            .unwrap()),
+        );
+        fx.lay(&files);
+        let env = fx.env();
+        install_hook(&fx.root, "codex", &env).unwrap();
+        let text = std::fs::read_to_string(fx.root.join(".codex/hooks.json")).unwrap();
+        let installed: Value = serde_json::from_str(&text).unwrap();
+        let rows = hook_rows(&fx.root, 10);
+        let want = |kind: &str, event: &str| {
+            rows.iter()
+                .find(|r| r.cli == "codex" && r.kind == kind && r.event == event)
+                .unwrap()
+                .command
+                .clone()
+        };
+        let commands_in = |event: &str, kind: &str| -> Vec<String> {
+            let mut found = Vec::new();
+            for entry in installed["hooks"][event].as_array().unwrap() {
+                for hook in entry["hooks"].as_array().unwrap() {
+                    let command = hook["command"].as_str().unwrap();
+                    if command == want(kind, event) {
+                        found.push(command.to_string());
+                    }
+                }
+            }
+            found
+        };
+        assert_eq!(commands_in("SessionStart", KIND_SESSION).len(), 1);
+        assert_eq!(commands_in("PreToolUse", KIND_DISPATCH).len(), 1);
+        assert_eq!(commands_in("PreToolUse", KIND_DECISION).len(), 1);
+        assert_eq!(commands_in("Stop", KIND_MAILBOX).len(), 1);
+        assert_eq!(
+            installed["hooks"]["SessionStart"].as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(installed["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert!(
+            !text.contains(&format!("\"{old_shim}")) && !text.contains("other project"),
+            "{text}"
+        );
+        uninstall_agent_hooks(&fx.root, true).unwrap();
+        let after = std::fs::read_to_string(fx.root.join(".codex/hooks.json")).unwrap_or_default();
+        assert!(!after.contains("fgos"), "{after}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_omp_and_pi_extension_reaches_the_shim_from_any_directory_and_blocks_by_name_when_it_cannot(
+    ) {
+        use std::process::Command;
+        if Command::new("node").arg("--version").output().is_err() {
+            eprintln!("skipped: node is not installed");
+            return;
+        }
+        let fx = Fixture::new("extension-run", "project");
+        let probe = fx.base.join("probe");
+        std::fs::create_dir_all(&probe).unwrap();
+        let harness = probe.join("run.mjs");
+        std::fs::write(
+            &harness,
+            "import ext from './fgos-hooks.ts';\nlet handler;\next({ on: (name, h) => { if (name === 'tool_call') handler = h; } });\nconst [toolName, command] = process.argv.slice(2);\nconst out = await handler({ toolName, input: { command, question: 'q' } }, { cwd: process.cwd() });\nconsole.log(JSON.stringify(out ?? null));\n",
+        )
+        .unwrap();
+        let run = |tool: &str, command: &str| -> Value {
+            let out = Command::new("node")
+                .arg("--experimental-strip-types")
+                .arg(&harness)
+                .args([tool, command])
+                .current_dir("/")
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        for cli in ["omp", "pi"] {
+            for mailbox in [true, false] {
+                std::fs::write(
+                    probe.join("fgos-hooks.ts"),
+                    extension_source(&fx.root, cli, mailbox).unwrap(),
+                )
+                .unwrap();
+                fx.with_shim(false);
+                let gone = run("task", "");
+                let reason = gone["reason"].as_str().unwrap();
+                assert_eq!(gone["block"], json!(true), "{cli}: a missing shim blocks");
+                assert!(
+                    reason.contains("dispatch-decide guard") && reason.contains("did not answer"),
+                    "{reason}"
+                );
+                recording_shim(&fx, 0, "");
+                for (tool, command) in [("task", ""), ("ask", ""), ("bash", "rm -rf x")] {
+                    assert_eq!(
+                        run(tool, command),
+                        Value::Null,
+                        "{cli} {tool} reaches the shim"
+                    );
+                }
+                assert!(std::fs::read_to_string(fx.base.join("calls"))
+                    .unwrap()
+                    .contains("hook main-checkout-delete-guard"));
+                recording_shim(&fx, 2, "refused by the shim");
+                let refused = run("ask", "");
+                assert_eq!(refused["block"], json!(true));
+                assert!(refused["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("refused by the shim"));
+                recording_shim(&fx, 7, "");
+                let broken = run("bash", "rm -rf x");
+                assert!(
+                    broken["reason"]
+                        .as_str()
+                        .unwrap()
+                        .contains("main-checkout-delete-guard guard"),
+                    "{broken}"
+                );
+                let _ = std::fs::remove_file(fx.base.join("calls"));
+            }
+        }
     }
 }

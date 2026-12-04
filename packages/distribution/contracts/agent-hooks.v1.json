@@ -96,7 +96,7 @@
         "kind": "session-register",
         "event": "SessionStart",
         "matcher": null,
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' identity session --register >/dev/null || true",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || exit 0; \"$S\" identity session --register >/dev/null || true' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       },
       {
@@ -104,14 +104,14 @@
         "kind": "dispatch-decide",
         "event": "PreToolUse",
         "matcher": ".*",
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' hook dispatch-decide"
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || exit 0; exec \"$S\" hook dispatch-decide' sh '<ROOT>/.fgos/installation/bin/fgos'"
       },
       {
         "cli": "codex",
         "kind": "decision-question",
         "event": "PreToolUse",
         "matcher": "RequestUserInput|ask.*",
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' hook decision-question"
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || exit 0; exec \"$S\" hook decision-question' sh '<ROOT>/.fgos/installation/bin/fgos'"
       },
       {
         "cli": "codex",
@@ -126,7 +126,7 @@
         "args": "--cli codex --event stop",
         "event": "Stop",
         "matcher": null,
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' hook mailbox --cli codex --event stop",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || exit 0; exec \"$S\" hook mailbox --cli codex --event stop' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       },
       {
@@ -135,7 +135,7 @@
         "args": "--cli codex --event post-tool-use",
         "event": "PostToolUse",
         "matcher": null,
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' hook mailbox --cli codex --event post-tool-use",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || exit 0; exec \"$S\" hook mailbox --cli codex --event post-tool-use' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       },
       {
@@ -144,7 +144,7 @@
         "args": "--cli codex --event stop",
         "event": "Stop",
         "matcher": null,
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' hook questions --cli codex --event stop",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || exit 0; exec \"$S\" hook questions --cli codex --event stop' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       }
     ],
@@ -155,7 +155,7 @@
         "event": "SessionStart",
         "group": "fgos-session-register",
         "flat": true,
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' identity session --register >/dev/null || true",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || exit 0; \"$S\" identity session --register >/dev/null || true' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       },
       {
@@ -164,7 +164,7 @@
         "event": "PreToolUse",
         "group": "fgos-dispatch-guard",
         "matcher": ".*",
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' hook dispatch-decide --format=agy",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"allow\\\"}\"; exit 0; }; exec \"$S\" hook dispatch-decide --format=agy' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       },
       {
@@ -173,7 +173,7 @@
         "event": "PreToolUse",
         "group": "fgos-decision-guard",
         "matcher": "ask.*|AskUserQuestion",
-        "command": "'<ROOT>/.fgos/installation/bin/fgos' hook decision-question --format=agy",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"allow\\\"}\"; exit 0; }; exec \"$S\" hook decision-question --format=agy' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       },
       {
