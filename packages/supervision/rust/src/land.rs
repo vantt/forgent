@@ -1895,17 +1895,22 @@ impl Lander<'_> {
             )),
             // A pending receipt says only that unrelated dirt or a store collision held the checkout
             // back: the real state decides whether a landed path was left behind.
-            Checkout::Pending => {
-                let stale = self.stale_landed_paths(&changed)?;
-                (!stale.is_empty()).then(|| {
+            Checkout::Pending => match self.stale_landed_paths(&changed) {
+                Ok(stale) => (!stale.is_empty()).then(|| {
                     format!(
                         "the land is delivered, but the main checkout still holds landed paths staged or stale \
                          against {}: {}; run `fgos git recover` to repair it",
                         candidate.candidate,
                         stale.join(", ")
                     )
-                })
-            }
+                }),
+                // The land is already delivered: a failed read never turns it into an error.
+                Err(e) => Some(format!(
+                    "the land is delivered, but the checkout state of the landed paths could not be read ({}: {}); \
+                     run `fgos git recover` to repair the checkout if they are stale",
+                    e.code, e.detail
+                )),
+            },
             Checkout::Reconciled | Checkout::NotApplicable => None,
         };
         if let Some((session, id)) = live.take() {
@@ -1947,7 +1952,7 @@ impl Lander<'_> {
                 .git
                 .status(
                     p.repo,
-                    Untracked::All,
+                    Untracked::None,
                     Submodules::Configured,
                     Ignored::Excluded,
                     cursor,
