@@ -13,16 +13,23 @@
 - `cargo test -p fgos-supervision --test watcher`: 32 passed, 0 failed.
 - `cargo fmt --all --check`: OK, after `cargo fmt --all` applied one fix to the new block.
 
-## Needs a write outside scope
+## Production wiring (`apps/fgos/src/wiring/supervision.rs`)
 
-The production source `QueryDefinitions` in `apps/fgos/src/wiring/supervision.rs` (it implements `dead_head_sockets` near line 2168) does not override the two new methods. Until it does, the event never fires in production. The override should do the following:
-- `head_alive`: use `running_heads(&self.root, &[])` and answer true when it is non-empty.
-- `user_manager_gone_since`: read the run supervisor's scope decision, the one that yields `FailureDomain::Inherited { reason: "no-user-manager" }` in `packages/run-supervisor/rust/src/controller/scope.rs`. Answer an episode instant that stays fixed while the manager stays gone, and `None` otherwise.
+`QueryDefinitions` now implements both methods. This is why `core/watcher` needed no definition file: the reading is a port, not an Observe query.
+- `head_alive`: `!running_heads(&self.root, &[]).is_empty()`.
+- `user_manager_gone_since`: calls the run supervisor's public `scope::decide_failure_domain`, the decision that yields `Inherited { reason: "no-user-manager" }`, and passes it with `scope::resolve_runtime_dir()` to the new helper `user_manager_episode`. The scope code is called, not copied.
+- Episode instant: the modification time of `<runtime dir>/systemd`, where the manager's private socket lives. Removing the socket when the manager exits is the last change there, so the instant stays fixed while the manager stays gone. It moves only after the manager returned and went again.
+- With no runtime directory, or no `systemd` directory, no fact is readable and the answer is `None`. No clock reading is used. Nothing is reported on a guess.
+- Test `a_gone_user_manager_has_a_fixed_episode_instant_from_the_runtime_directory`, in the module's existing tests: no systemd directory gives `None`; repeated reads give the same instant; a domain other than `no-user-manager` gives `None`.
 
-This is why `core/watcher` needed no definition file. The reading is a port, not an Observe query.
+## Verify (wiring)
+
+- `cargo test -p fgos-supervision --test watcher`: 32 passed.
+- `cargo test -p fgos --bin fgos supervision`: 25 passed, 1 ignored (not mine). The new test passes by name too (`user_manager`).
+- `cargo fmt --all --check`: clean.
 
 ## Concerns
 
-- Criterion 11 is met at the watcher level (the fake port in the tests). The end-to-end proof needs the wiring write above.
-- There was no existing way to keep an episode instant across ticks inside the watcher, because `State` is persisted by the host. That is why the source supplies `since`, as `DeadHeadSocket` does.
-- I did not run the `gitnexus` impact analysis. The change adds only default trait methods and one row, and the only existing implementer of `Definitions` in `apps/fgos` keeps compiling through the defaults. I did not build `apps/fgos`.
+- Criterion 11 is now met at both the watcher level (fake port) and the production source. The live outage path itself was not exercised, because the user manager is up on this machine. Only the pure helper is proved.
+- The `systemd` directory mtime could also move if another process writes directly into it. I found no such writer. This is an inference from the layout, not a proof.
+- I did not run the `gitnexus` impact analysis. The change adds trait method overrides and one private helper.
