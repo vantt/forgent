@@ -469,7 +469,7 @@ fn claim_count(remote: &Path) -> usize {
 #[test]
 fn a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale:running under the fgOS gate");
+        eprintln!("skip: a_ready_plan_with_a_parked_phase_is_admitted_and_never_refused_as_stale: running under the fgOS gate");
         return;
     }
     let scene = Scene::new("parked-admit", WATCHER_CONFIG);
