@@ -302,25 +302,42 @@ pub trait Recipients {
     fn is_session(&self, reference: &str) -> bool;
     /// The head role that replaced a session that is proven dead.
     fn successor(&self, reference: &str) -> Option<String>;
-    /// The lead role that started the run the reference names.
-    fn run_owner(&self, reference: &str) -> Option<String>;
 }
 
-/// A run id names a unit run, not a session: `run_<unit-run-id>/...` or a `unit-run-` id.
+/// A unit run id (`unit-run-<digits>-<hex>`), alone or as the head of an assignment id
+/// (`unit-run-.../producer/1`), optionally behind the `run_` prefix of a run id
+/// (`run_unit-run-.../producer/1_01`). A run is no session; an Identity full id
+/// (`<machine>/<local>`) never has this shape.
 fn is_run_reference(reference: &str) -> bool {
-    reference.starts_with("run_") || reference.starts_with("unit-run-") || reference.contains('/')
+    let id = reference.strip_prefix("run_").unwrap_or(reference);
+    let Some(rest) = id.strip_prefix("unit-run-") else {
+        return false;
+    };
+    let head = rest.split('/').next().unwrap_or(rest);
+    head.split_once('-').is_some_and(|(stamp, tag)| {
+        !stamp.is_empty()
+            && stamp.bytes().all(|b| b.is_ascii_digit())
+            && !tag.is_empty()
+            && tag.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+/// Reason suffix a wake decision carries when its mail was skipped.
+pub const SKIPPED_MARK: &str = ":skipped:";
+
+/// The reason of a decision without any skip suffix: what the pure decision compares against.
+pub fn base_reason(reason: &str) -> &str {
+    reason.split(SKIPPED_MARK).next().unwrap_or(reason)
 }
 
 /// The wake target of a need. A role reference is mailed as given; an actor reference that no longer
-/// resolves goes to its successor; a run reference goes to the lead that started the run; anything else
-/// that is no session (a capability name) is skipped with its reason, never mailed to fail blank.
+/// resolves goes to its successor; a run reference or a capability name is no session and is skipped
+/// with its reason, never mailed to fail blank.
 pub fn delivery(need: &Need, facts: &dyn Recipients) -> Delivery {
     let reference = need.reference.as_str();
     match need.kind {
         NeedKind::Role => Delivery::Send(reference.to_owned()),
-        NeedKind::Actor if is_run_reference(reference) => facts
-            .run_owner(reference)
-            .map_or(Delivery::Skip("run-owner-unknown"), Delivery::Send),
+        NeedKind::Actor if is_run_reference(reference) => Delivery::Skip("run-has-no-session"),
         NeedKind::Actor if facts.is_session(reference) => Delivery::Send(reference.to_owned()),
         NeedKind::Actor => facts
             .successor(reference)

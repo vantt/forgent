@@ -1023,7 +1023,6 @@ fn the_keeper_never_starts_a_plan_running_elsewhere_and_raises_a_dead_unnamed_on
 struct Owners {
     sessions: Vec<&'static str>,
     successor: Option<&'static str>,
-    run_owner: Option<&'static str>,
 }
 impl keeper::Recipients for Owners {
     fn is_session(&self, reference: &str) -> bool {
@@ -1032,34 +1031,37 @@ impl keeper::Recipients for Owners {
     fn successor(&self, _: &str) -> Option<String> {
         self.successor.map(str::to_owned)
     }
-    fn run_owner(&self, _: &str) -> Option<String> {
-        self.run_owner.map(str::to_owned)
-    }
 }
 fn need(kind: &str, reference: &str) -> Need {
     serde_json::from_value(json!({"kind": kind, "ref": reference})).unwrap()
 }
 
 #[test]
-fn a_wake_reaches_the_session_that_owns_a_run_or_skips_with_a_named_reason() {
-    let run = "run_unit-run-1796378440872-f4c89dc1/producer/1_01";
-    let owned = Owners {
-        sessions: vec![],
-        successor: None,
-        run_owner: Some("head:lead-forgent-a"),
-    };
-    assert_eq!(
-        keeper::delivery(&need("actor", run), &owned),
-        keeper::Delivery::Send("head:lead-forgent-a".into())
-    );
+fn a_wake_skips_a_run_or_capability_by_name_and_still_mails_a_full_session_id() {
     let orphan = Owners {
         sessions: vec![],
         successor: None,
-        run_owner: None,
+    };
+    // A run reference is no session, whatever its shape: skipped by name, never guessed at.
+    for run in [
+        "run_unit-run-1796378440872-f4c89dc1/producer/1_01",
+        "unit-run-1796378440872-f4c89dc1/producer/1",
+        "unit-run-1796378440872-f4c89dc1",
+    ] {
+        assert_eq!(
+            keeper::delivery(&need("actor", run), &orphan),
+            keeper::Delivery::Skip("run-has-no-session"),
+            "{run}"
+        );
+    }
+    // A full Identity id (`<machine>/<local>`) is a session: it keeps going to its mailbox.
+    let full = Owners {
+        sessions: vec!["machine-1/sess-7"],
+        successor: None,
     };
     assert_eq!(
-        keeper::delivery(&need("actor", run), &orphan),
-        keeper::Delivery::Skip("run-owner-unknown")
+        keeper::delivery(&need("actor", "machine-1/sess-7"), &full),
+        keeper::Delivery::Send("machine-1/sess-7".into())
     );
     // A capability name is no session: skipped, not mailed to fail.
     assert_eq!(
@@ -1070,7 +1072,6 @@ fn a_wake_reaches_the_session_that_owns_a_run_or_skips_with_a_named_reason() {
     let live = Owners {
         sessions: vec!["sess-1"],
         successor: Some("head:lead-x-y"),
-        run_owner: None,
     };
     assert_eq!(
         keeper::delivery(&need("actor", "sess-1"), &live),

@@ -2533,7 +2533,10 @@ impl KeeperHistory {
                     .and_modify(|last: &mut u64| *last = (*last).max(at))
                     .or_insert(at);
             }
-            decisions.push(decision);
+            decisions.push(keeper::Decision {
+                reason: keeper::base_reason(&decision.reason).to_owned(),
+                ..decision
+            });
         }
         Ok(KeeperHistorySnapshot {
             decisions,
@@ -2941,6 +2944,18 @@ impl keeper::Players for KeeperPlayers<'_> {
                     "keeper: wake of {}:{} skipped: {reason} ({})",
                     decision.item, decision.step, need.reference
                 );
+                // The decision was recorded before this effect; record the skip beside it so
+                // skips can be counted by reason. `History::read` folds the suffix back.
+                let skipped = keeper::Decision {
+                    reason: format!("{}{}{reason}", decision.reason, keeper::SKIPPED_MARK),
+                    ..decision.clone()
+                };
+                keeper::History::record(
+                    &KeeperHistory {
+                        root: self.root.clone(),
+                    },
+                    &skipped,
+                )?;
                 return Ok(());
             }
         };
@@ -2966,19 +2981,6 @@ impl keeper::Recipients for KeeperPlayers<'_> {
     fn successor(&self, reference: &str) -> Option<String> {
         KeeperPlayers::successor(self, reference)
             .map(|(persona, name)| format!("head:{persona}-{name}"))
-    }
-    fn run_owner(&self, reference: &str) -> Option<String> {
-        let (state, _) = fgos_holder_lock::state_root();
-        let holder = fgos_identity::directory::resolve(
-            &state,
-            reference,
-            &|_| fgos_process::facts::Verdict::Unknown,
-            None,
-            &fgos_identity::directory::NoTerminal,
-        )
-        .ok()?;
-        let head = holder.ids?.head?;
-        (head.persona == "lead").then(|| format!("head:{}-{}", head.persona, head.name))
     }
 }
 

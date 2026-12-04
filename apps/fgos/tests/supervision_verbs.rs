@@ -1775,6 +1775,49 @@ fn register_session_at(
 }
 
 #[test]
+fn a_queue_with_more_than_one_reply_of_events_answers_a_bounded_reply_and_counts_the_rest() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_queue_with_more_than_one_reply_of_events_answers_a_bounded_reply_and_counts_the_rest: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("queue-bounded", WATCHER_CONFIG);
+    let reason = "x".repeat(4000);
+    let raised_count = 20usize;
+    for n in 0..raised_count {
+        let reference = format!("plans/bounded-{n}");
+        scene.data(&[
+            "supervisor",
+            "raise",
+            "--kind",
+            "coordination-handoff",
+            "--ref",
+            &reference,
+            "--reason",
+            &reason,
+            "--next",
+            "fgos supervisor plans",
+            "--json",
+        ]);
+    }
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    let shown = queue["events"].as_array().unwrap().len();
+    let more = queue["more"].as_u64().unwrap() as usize;
+    assert!(
+        shown >= 1 && more >= 1,
+        "one reply is bounded: {shown} shown, {more} more"
+    );
+    assert_eq!(
+        shown + more,
+        raised_count,
+        "every event is shown or counted"
+    );
+    assert!(
+        serde_json::to_string(&queue["events"]).unwrap().len() <= 60_000,
+        "the reply stays under what a head request answer may hold"
+    );
+}
+
+#[test]
 fn a_raised_coordination_event_reaches_the_queue_and_leaves_it_when_handled() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: a_raised_coordination_event_reaches_the_queue_and_leaves_it_when_handled: running under the fgOS gate");

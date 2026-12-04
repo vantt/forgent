@@ -8,20 +8,27 @@ Files edited: `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/supervisio
 
 - `keeper.rs`: `delivery(need, &dyn Recipients) -> Delivery::{Send(ref) | Skip(reason)}`. A role reference is mailed
   as named; an actor reference mails the session if the directory knows it, else its successor, else
-  `Skip("successor-unknown")`; a run reference (`run_…`, `unit-run-…`, or containing `/`) goes to the lead that
-  started the run, else `Skip("run-owner-unknown")`; a capability name is `Skip("capability-has-no-session")`
-  (it was mailed as `--to edit` and failed).
+  `Skip("successor-unknown")`; a run reference is `Skip("run-has-no-session")`; a capability name is
+  `Skip("capability-has-no-session")` (it was mailed as `--to edit` and failed). A run reference is recognised by
+  exact id shape only: `unit-run-<digits>-<hex>`, optionally followed by `/…` (assignment id), optionally behind
+  `run_` (run id, `run_unit-run-…/producer/<n>_<nn>`). The earlier run-to-lead lookup is removed: identity has no run
+  index, so it always answered nothing, and the wake path passes `needs`, not `waitingOn`. The earlier "contains `/`"
+  rule is removed too, because an Identity full id (`<machine>/<local>` ) contains `/` and is a session.
+- Skip reasons are recorded: `KeeperPlayers::wake` appends a second keeper-wake decision whose reason is
+  `actor-live:skipped:<reason>` (`keeper::SKIPPED_MARK`), so skips can be counted from the event store.
+  `KeeperHistory` read folds the suffix back (`keeper::base_reason`), so the pure decision still sees the same last
+  reason and does not re-wake every tick. `keeper.rs` `decide` and `wake.rs` are unchanged (`wake.rs` is outside this
+  round's write scope, which is why the skip is recorded from the wiring and not before the first record).
 - `keeper.rs`: `door_failure(exit, stdout, stderr)`: stderr when present, otherwise the refusal code (and message)
   from the stdout JSON. This is what the `--json` door answers, so the `keeper-door-exit-N:` detail is no longer blank.
 - `wiring/supervision.rs`: `KeeperPlayers::wake` only executes `keeper::delivery`; a skip logs one stderr line and
   returns Ok, so no `needs-judgement` is raised. `impl keeper::Recipients for KeeperPlayers` answers the three facts
-  (directory lookup, the existing `successor`, and the run owner as the `lead` head identity holds). `command` uses
-  `door_failure`.
-- Proof: `tests/keeper.rs` `a_wake_reaches_the_session_that_owns_a_run_or_skips_with_a_named_reason` and
-  `a_refused_door_call_keeps_its_stdout_code_when_stderr_is_blank`.
-- Limit: the run-id → lead lookup uses the identity directory's `head` ids for the reference. If identity does not
-  resolve a run id to a lead head, the wake is skipped with `run-owner-unknown`; I did not verify live that identity
-  ever resolves a run id (no live run available).
+  (directory lookup and the existing `successor`). `command` uses `door_failure`.
+- Proof: `tests/keeper.rs` `a_wake_skips_a_run_or_capability_by_name_and_still_mails_a_full_session_id` (run
+  references of all three shapes skipped by name, capability skipped by name, full session id `machine-1/sess-7`
+  still mailed, gone session to its successor) and `a_refused_door_call_keeps_its_stdout_code_when_stderr_is_blank`.
+- Not proven by a test: the recorded `…:skipped:…` decision and its fold in `KeeperHistory` (wiring code, needs a
+  live event store and a run-shaped actor need); checked by reading only.
 
 ## Step 2 — `supervisor queue` is bounded (done, no cursor)
 
@@ -79,8 +86,16 @@ asserts `branchKept` starts with `topic kept: ` and `branchDeleted` is absent.
   worktree was denied), so I cannot say it is pre-existing. The failing path is the first tick's supervisor wake and
   notify, not the keeper wake, the queue verb, `status_changed_since` (not called on a tick that is idle-due) or
   `run_land`; I did not change them.
-- Tests that did not execute: none skipped. This session is not OS-confined, so the gated tests ran, including the
-  land test and both new wiring tests.
+- Review-fix round: `cargo test -p fgos-supervision --test keeper --test queue` pass (21 and 18); `cargo fmt --all`
+  clean. In the same round `a_row_routed_to_notify…` failed again with `wakes 0, errors 2`; still not compared with
+  main (a second worktree/build of main was not attempted in this round: the sandbox refuses scratch files and
+  worktree creation), so whether it fails on main is unknown.
+- New wiring test `a_queue_with_more_than_one_reply_of_events_answers_a_bounded_reply_and_counts_the_rest`
+  (20 raised events of 4 000 bytes; asserts a bounded reply, `more >= 1`, shown + more == 20). **It did not run in
+  this round**: it is gated and this session is OS-confined (`skip: … running under the fgOS gate`), so the "ok" is a
+  skip, not a pass. It must be run outside the confinement.
+- Earlier-round note, superseded: the first round reported that no gated test skipped; in the review-fix round the
+  session was confined and the gated tests skipped.
 - `cargo fmt --all --check`: clean.
 - `cargo clippy -p fgos-supervision --all-targets -- -D warnings` did not run to the end: it stops on errors in the
   dependency crates `fgos-git` (`redundant_closure`) and `fgos-mailbox-core` (`too_many_arguments`), which this change
