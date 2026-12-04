@@ -117,6 +117,8 @@ footprint:
   - plans/backlog/p-cgf7ssy6ua-*.md
   - plans/backlog/p-5d2e1c9a-*.md
   - packages/distribution/rust/tests/goldens/agent-hooks-vectors.json
+  - scripts/plan-contract-check.mjs
+  - test/scripts/plan-contract-check.test.mjs
 lead: head:lead-forgent-261204-0915-tier-9-4329f
 host: fg-server2-jdp2bv
 ---
