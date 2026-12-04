@@ -1,5 +1,7 @@
 # Phase 14: The land door runs the citation-drift check on backlog and docs paths
 
+Parked: branch tiers-0-8-late-rows/p14 (tip 3aa0be699f) holds the one approved gate entry, but the land door refuses .fgos/ paths as outside the footprint (row p-v5ee3ud76g), so the owner lands it; lifts: q-kvn3wc5dbv
+
 Capability: `code:implement`. Wave 1. Row: `p-gfdhojihyf` (P1). Owner decision 2026-12-04 12:2x, confirmed in the
 supervisor's chat and answered in the question store as `q-bazhsottln`, option A ("Add exactly this one gate
 entry"): exactly one `land.gates` entry, this one only.
