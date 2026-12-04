@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "775f5a769a90cde349424685feee08493a7a5141b48d43fb28f798f3c866fe2f",
+  "payloadDigest": "760ed73fb5647696e779aa873ac7613dab8e4a89ff6ca0edb0b11c5815d57fb1",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -111,7 +111,7 @@
     "apps/fgos/src/wiring/supervision.rs": "fc701b7fa62ee1297bf5a469bf504070ec5d6f99b96ba34a41533b398033ebb8",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
-    "apps/fgos/src/wiring/uninstall.rs": "4b464cfe0ee62a12953f546676d4e17d5b5e58f39d7ea814c763ae8f21f85f24",
+    "apps/fgos/src/wiring/uninstall.rs": "3725063f076d0370ac540ac8868959d4444a6648bb39bfde73e2065c20bc1abe",
     "apps/fgos/src/wiring/unit_run_host/accounts.rs": "aa6ddc61fc2591ec3a98a845929f029347cde1d6eb0438e7344c9aac205b3b5f",
     "apps/fgos/src/wiring/unit_run_host/checks.rs": "399c7eb3c516135ce60412c9ff39def274f3a5a1cc6ca0a51345d55ff55300db",
     "apps/fgos/src/wiring/unit_run_host/dispatch_plan.rs": "57e8271856b1086b6ed17e77e0508f1d924c688d6318caa036d6ec219c2244ac",
@@ -380,7 +380,7 @@
     "packages/distribution/rust/src/rc_lines.rs": "3869eb0946dd1d9a128d6fa11892174a22931cd95ddbaa9c9bab8318b43eeddd",
     "packages/distribution/rust/src/release_rows.rs": "e2a2cf192abbe31bfa02658818715225fae44c4e0da63bc9188547467a7c7a12",
     "packages/distribution/rust/src/shim.rs": "3d45198608e143aa2e06dc7597e5a2fec603472d76891ca9b50722fe6a3ed0bc",
-    "packages/distribution/rust/src/skill_stamp.rs": "f704fd4b3312f43025919a24c2a3b924236baab73f196b1e4f5ceb266bbc24c7",
+    "packages/distribution/rust/src/skill_stamp.rs": "1c6ecbdcf92b2580de61179605426ad6acc3b500e8420ed47c16b9ede951bd24",
     "packages/distribution/rust/src/source_payload.rs": "0609d8eba6ae83153acd510419c16e9b917e26de59be755e5d3a1fa9b5eef4cd",
     "packages/distribution/rust/src/store.rs": "1f0a53e0db73ae7bf77b57f1e1fc5e490d2728253901f304a6d7d95c663338ab",
     "packages/distribution/rust/src/suggest.rs": "a815408ea2f3a156a8be885cea7f6f1267433f4c586f0cb071abfc4dcf037c69",
@@ -2379,14 +2379,14 @@
     },
     {
       "path": "apps/fgos/src/wiring/uninstall.rs",
-      "line": 1190,
+      "line": 1173,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/uninstall.rs",
-      "line": 1858,
+      "line": 1844,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
