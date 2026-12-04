@@ -1,0 +1,39 @@
+# Phase 6: Integrate, prove live per CLI, record, gate
+
+Capability: `code:test`. Wave 4, after phases 2-5. Criteria 2, 6 (live proofs), all criteria (closing check).
+
+## Inputs
+
+- Every phase report; `plan.md` acceptance criteria.
+- `docs/platform/packaging-distribution/spec.md` "Lịch sử quyết định" (where the D1-D4 narrative goes, L5 q6);
+  `changelog.d/README.md` (fragment scheme; the pin is user-visible).
+
+## Files it may write
+
+`reports/live-proof.md`, `reports/closing.md`, `docs/platform/packaging-distribution/spec.md`, one `changelog.d/`
+fragment.
+
+## Steps
+
+1. Merge the phase branches into the integration worktree.
+2. Live proof per CLI (Claude Code, codex, agy, omp; pi if pinned): in a scratch project under `.fgos/runtime/tmp/`,
+   install the hook rows with `npm run fgos:dev -- doctor --fix --only <hook fix id>`, start the CLI with
+   `SHELL=/usr/bin/zsh`, have its shell tool run `IDS="a b c"; n=0; for i in $IDS; do n=$((n+1)); done; echo $n`, and
+   record the command, the CLI version and the output (`3`). For a fallback CLI, record the refusal and the fixed form's
+   `3`. The CLIs are the systems under test here; remove the scratch projects and stop every process started.
+3. Spec: one decision-history entry (D1-D4, the pin files per CLI, the doctor row, the fallback list, the reversal
+   trigger from P7) and the settled facts in the owning subsection, through the documentation write door
+   (`fgos doc locate`).
+4. Changelog fragment: "agent shell tools in fgOS-wired projects run bash; doctor row `agent-shell-pinned`".
+5. Closing report: each criterion with its evidence; named debt for criteria 7 and 8 as text for the secretary to
+   open backlog rows (criterion 8 under p-ffz65fjo6u).
+6. Host step: `fgos release check --worktree <integration worktree>`.
+
+## Verify
+
+`npm test` and `cargo test --workspace` green through the release check; `reports/live-proof.md` shows `3` for each
+core CLI.
+
+## Rollback
+
+Revert the integration merge; phase commits revert independently.
