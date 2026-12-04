@@ -27,6 +27,8 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
   if (!Number.isInteger(samples) || samples < 1 || sessions.some(n => !Number.isInteger(n) || n < 1)) throw new Error('invalid samples/sessions');
   root = path.resolve(root); out = path.resolve(out);
   if (fs.existsSync(root)) throw new Error('root must be fresh (will not reuse or delete an existing project)');
+  const stateRoot = `${root}.machine-state`;
+  if (fs.existsSync(stateRoot)) throw new Error('state root must be fresh (will not reuse or delete an existing state root)');
   const checkout = fs.realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'));
   // Resolve existing ancestors so a symlink cannot disguise a source-tree fixture.
   const realDestination = value => {
@@ -34,7 +36,7 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
     while (!fs.existsSync(ancestor)) { tail.unshift(path.basename(ancestor)); ancestor = path.dirname(ancestor); }
     return path.join(fs.realpathSync(ancestor), ...tail);
   };
-  for (const destination of [root, out]) {
+  for (const destination of [root, out, stateRoot]) {
     const relative = path.relative(checkout, realDestination(destination));
     if (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative)
         && !relative.startsWith(`.fgos${path.sep}runtime${path.sep}`)) throw new Error('checkout writes must be under .fgos/runtime/');
@@ -52,7 +54,8 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
   const env = { ...process.env, ...(hostBin ? { FGOS_HOST_BIN: hostBin } : {}) };
   for (const key of Object.keys(env)) if (key.startsWith('GIT_') || ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'PI_SESSION_ID', 'FGOS_SESSION_ID', 'INIT_CWD'].includes(key)) delete env[key];
   // A private native state root prevents fixture locks/config from sharing the checkout's state.
-  env.FGOS_STATE_ROOT = path.join(root, '.machine-state');
+  // It sits beside the fixture project, never inside it: the host refuses an active release inside the project.
+  env.FGOS_STATE_ROOT = stateRoot;
   fs.mkdirSync(root);
   const git = sandboxGit(root, { env });
   git(['init', '-q'], { cwd: root }); git(['-c', 'user.name=Benchmark', '-c', 'user.email=benchmark@fgos.invalid', 'commit', '--allow-empty', '-qm', 'benchmark fixture'], { cwd: root });
