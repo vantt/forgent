@@ -895,8 +895,8 @@ fn plan(schedule: Schedule, project_root: &Path, found: Option<Found>, env: &Tim
             schedule.no_scheduler()
         ));
     };
-    // The release the machine store holds for this project's activation, by the launcher's rule; never the
-    // project's tier-0 shim.
+    // The activated release recorded for this project (`activated_host_bin` reads its `releasePath`); never
+    // the project's tier-0 shim. It does not yet follow the launcher's digest-under-state-root lookup.
     let Some(bin) = (env.host_bin)(project_root) else {
         return Plan::Skip(
             "no activated fgos host resolves here, so the timer cannot name one".to_string(),
@@ -1591,7 +1591,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_is_never_written_with_percent_or_a_control_character() {
+    fn a_unit_is_never_written_with_percent_dollar_or_a_control_character() {
         let words = |root: &str, remote: &str| {
             Schedule::MailboxSync.command(
                 &Found {
@@ -1613,7 +1613,14 @@ mod tests {
         };
         let ok: &'static [Word] = Box::leak(words("/p", "origin").into_boxed_slice());
         assert!(render_systemd(&spec("/b/fgos", ok, &[])).is_ok());
-        for bad in ["/x%h", "/x$HOME", "/x${PATH}", "/x\nExecStartPost=/bin/sh", "/x\u{7}", "/x\u{7f}"] {
+        for bad in [
+            "/x%h",
+            "/x$HOME",
+            "/x${PATH}",
+            "/x\nExecStartPost=/bin/sh",
+            "/x\u{7}",
+            "/x\u{7f}",
+        ] {
             let leaked = |w: Vec<Word>| -> &'static [Word] { Box::leak(w.into_boxed_slice()) };
             let cases = [
                 (
@@ -1910,6 +1917,34 @@ mod tests {
             assert!(text.contains(release.to_str().unwrap()));
             assert!(!text.contains(shim.to_str().unwrap()));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_shim_without_an_activated_release_writes_no_timer() {
+        let w = World::new();
+        let project = scratch("shimonly");
+        let shim = project
+            .join(".fgos")
+            .join("installation")
+            .join("bin")
+            .join("fgos");
+        std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+        std::fs::write(&shim, "#!/bin/sh\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let fix = w.with(None, |env| {
+            fix_with(
+                Schedule::MailboxSync,
+                &project,
+                on(Schedule::MailboxSync),
+                env,
+            )
+        });
+        assert!(!fix.fixed, "{}", fix.message);
+        assert!(!w.units().exists());
     }
 
     #[test]
