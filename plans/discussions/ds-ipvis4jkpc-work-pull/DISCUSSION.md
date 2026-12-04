@@ -1,17 +1,18 @@
 ---
 id: ds-ipvis4jkpc
-title: "One command that drives the owner's release sequence of plans to done"
-status: paused
+title: "Pulling work: which item is prepared next and which ready plan runs, in order, within capacity"
+status: open
 source:
   - p-755psfxpmh
+  - p-xz3rns7o52
 created: 2026-11-26
 ---
 
-discussion: paused
+discussion: open
 
 ## Hand-off
 
-**Content settled by the owner 2026-11-26 12:2x; planner held by owner order ("chốt settled, khoan giao cho planner").** The marker stays `paused` on purpose: a landed `settled` raises `discussion-settled` and the supervisor starts a planner at once (supervision spec l.137, `packages/supervision/rust/src/discussion_source.rs` `marker_of`), and there is no hold. To hand off, change the frontmatter `status` and this marker to `settled` and land; nothing else in this file needs to change.
+**Content settled by the owner 2026-11-26 12:2x; planner held by owner order ("chốt settled, khoan giao cho planner").** (Owner order 2026-12-04, D31 of ds-3in4yb5thk: this discussion is `open` again, and the paragraph below describes the earlier hold.) The marker stayed `paused` on purpose: a landed `settled` raises `discussion-settled` and the supervisor starts a planner at once (supervision spec l.137, `packages/supervision/rust/src/discussion_source.rs` `marker_of`), and there is no hold. To hand off, change the frontmatter `status` and this marker to `settled` and land; nothing else in this file needs to change.
 
 - **Outcome:** the owner's release order of plans is state on the trunk and the supervisor drives it to done in order, without being asked, across head rotation: the owner's commitment is the stage `ceiling` stored on the plan's initiative (D14, from ds-3in4yb5thk D7; replaces the `delivery` flag), order in `blockedBy` + `priority`, admission only of `ready` plans whose initiative's ceiling is >= Execute and that the `resource-referee` accepts and the capacity gate allows. Works for any project using fgOS.
 - **Constraints:** every conflict between plans is judged by `resource-referee` through one shared function (D3, D4); no overlap or order rule outside it; `ready` means quality only (D5); the ceiling field is defined by ds-3in4yb5thk D7, not by this plan (D14); a step ends at `done` on main (D1); concurrency follows measured machine capacity, never a fixed count (D13); no new component (row 10); plan frontmatter stays owned by the plan contract.
@@ -159,3 +160,20 @@ Goal: admission asks one capacity gate (measured machine capacity, heads and wor
 
 ### Seed the current release order {#task-seed-order}
 Goal: set ceiling Execute on the initiatives of the plans of backlog p-755psfxpmh and `blockedBy` on those plans in the owner's order (D7, D14). Depends on the ceiling field of ds-3in4yb5thk D7. Verify: plan-contract check passes; `fgos supervisor plans` lists them in the order.
+
+## 8. Set C joined from ds-3in4yb5thk (2026-12-04)
+
+Owner order 2026-12-04 (D29, D30 of `ds-3in4yb5thk`): that discussion is split into three. Set C, pulling work, comes here, so one place decides what runs next, and this discussion is renamed `work-pull`. All three discussions stay `open` (D31); none is settled or paused. The detail stays in `ds-3in4yb5thk`; this section lists what moved.
+
+**Carries from `ds-3in4yb5thk`:**
+- D4: the key chain that orders items for preparation, with no numeric score.
+- D6: one slot for rows that have no goal.
+- D22: how many items run and when is the capacity gate's answer (`p-kvqp2ih4mf`), with `supervisor.maxLeads` as the stopgap.
+- D5's checks at pull time: active goals below N, review date expired, drained list gives one batched question.
+- The pull passes the item's `ceiling` as the run's ceiling (D7).
+- Criterion 5 (pull order computed at pull time by D4's key chain; the count from the capacity gate).
+- C's share of the retirements: `frontier.mjs`, `priority-formula.mjs` and `rankImpact`.
+
+**Sources in `ds-3in4yb5thk` §3:** rows 4, 5, 16, 17, 42, 47 and 52.
+
+**Joins this discussion's admission of ready plans**, so the admission of a ready plan and the pull of an item to prepare are decided in one place. The set A record (`ds-3in4yb5thk`, work item record) is what the pull reads.

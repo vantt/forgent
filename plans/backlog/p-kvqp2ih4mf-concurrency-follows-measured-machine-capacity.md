@@ -9,7 +9,7 @@ created: 2026-11-26
 
 # Why
 
-Owner decision of `plans/discussions/ds-ipvis4jkpc-release-chain-command/DISCUSSION.md` (2026-11-26 12:18): the number of running threads, heads and workers together follows the machine's measured capacity; a fixed number leaves the machine idle when it could work and lets too much start at once at other times. Today `supervisor.maxLeads` is soft (only reported, `supervisor.rs:190`, obeyed from skill prose) and lanes are a fixed `workerSlots.ceiling`. A load guard (loadavg, free memory) was proposed on 2026-11-18 (`7655f4f3e`) and never built. The earlier home of this work, p-tyowvhthul, closed `done` through its other option (a lead waiting on open owner questions holds no slot), so raising concurrency from measured capacity has no row.
+Owner decision of `plans/discussions/ds-ipvis4jkpc-work-pull/DISCUSSION.md` (2026-11-26 12:18): the number of running threads, heads and workers together follows the machine's measured capacity; a fixed number leaves the machine idle when it could work and lets too much start at once at other times. Today `supervisor.maxLeads` is soft (only reported, `supervisor.rs:190`, obeyed from skill prose) and lanes are a fixed `workerSlots.ceiling`. A load guard (loadavg, free memory) was proposed on 2026-11-18 (`7655f4f3e`) and never built. The earlier home of this work, p-tyowvhthul, closed `done` through its other option (a lead waiting on open owner questions holds no slot), so raising concurrency from measured capacity has no row.
 
 # Done when
 
