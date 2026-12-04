@@ -2,6 +2,18 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-04 12:20: after the stabilizer, three stages in order: owner batch, step-5 cleanup, back to other projects
+
+Owner order, given to the secretary in chat (his answer: "A") and recorded here by her. It extends step 5 of D4 (ds-mqxkeqf44j) and changes no earlier order.
+
+**Order.** When the stabilizer plans (tiers 0-9 and their late-row plans) are done, in this sequence, each stage after the one before:
+
+1. **One owner batch.** The secretary gathers every owner pick that waits (the decision-citation gate entry of p-gfdhojihyf, the three owner rows reopened by plan 261203-1922: p-ban7xykmtf, p-ychq22hffn, p-4cwsrjwf5f, the release recipe and `cargo test` in the land gate, the frozen Work store, Windows p-ffz65fjo6u, the gateway cluster ds-64l3h22msc, and the "left out: owner pick" tables of the tier plans) into one five-part batch.
+2. **Step-5 cleanup, in this order:** close or cut the old `draft` plans; rewrite the architecture docs to match main; retire the decision kinds; component-authority for other projects. GitNexus stays later.
+3. **Back to other projects.** fgOS exists to build other projects and run business workflows (D-ADR0035). At most one lane at a time works on fgOS itself; the rest serve what other projects need, ranked by the product priority (Ship Faster, then Release con nguoi).
+
+**Not decided.** Which old drafts are worth keeping: the secretary has not read them; the planner of ds-mqxkeqf44j checks each before stage 2.
+
 ## 2026-12-02 17:45: "narrow B", one small ops-blockers plan before tier 1
 
 Owner order, given to lead:SUPERVISOR in its session (his words: "làm B hẹp", after A, B and narrow B were laid out) and recorded here by the secretary at the supervisor's relay. It replaces that afternoon's A order for the five rows below only.
