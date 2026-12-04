@@ -1303,8 +1303,9 @@ mod tests {
         json!({ "v": 1, "domainKind": kind, "domainId": domain }).to_string()
     }
 
-    fn problem_of(raw: &str) -> Option<String> {
-        let fx = Fixture::new();
+    /// Takes the caller's fixture: a second `Fixture::new` on the same thread would read the spawn
+    /// gate again while a writer waits, and a writer-preferring lock blocks that read forever.
+    fn problem_of(fx: &Fixture, raw: &str) -> Option<String> {
         let file = fx.locks().join("gateway.lock");
         fs::write(&file, "").unwrap();
         fs::write(predecessor::record_path(&file), raw).unwrap();
@@ -1325,16 +1326,16 @@ mod tests {
         fs::remove_dir(&record).unwrap();
 
         let long = "x".repeat(200);
-        let text = problem_of(&long).unwrap();
+        let text = problem_of(&fx, &long).unwrap();
         assert!(text.contains("is not JSON: "), "{text}");
         assert!(
             text.ends_with(&"x".repeat(120)),
             "the text is cut at 120 characters"
         );
 
-        let text = problem_of("{\"v\":2}").unwrap();
+        let text = problem_of(&fx, "{\"v\":2}").unwrap();
         assert!(text.contains("has unknown version 2: {\"v\":2}"), "{text}");
-        assert!(problem_of("{}")
+        assert!(problem_of(&fx, "{}")
             .unwrap()
             .contains("has unknown version undefined: {}"));
     }
@@ -1342,18 +1343,19 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_predecessor_domain_is_a_problem_unless_the_judge_proves_it_dead() {
+        let fx = Fixture::new();
         let mut child = std::process::Command::new("true").spawn().unwrap();
         let gone = child.id();
         child.wait().unwrap();
         let dead = predecessor_record("linux-pgroup", gate_domain(gone, "1"));
-        assert_eq!(problem_of(&dead), None, "a dead domain is no problem");
+        assert_eq!(problem_of(&fx, &dead), None, "a dead domain is no problem");
 
         let me = std::process::id();
         let Observed::Live { start_time } = facts::observe(ProcId(me)) else {
             panic!("the test process is live");
         };
         let alive = predecessor_record("linux-pgroup", gate_domain(me, &start_time));
-        let text = problem_of(&alive).unwrap();
+        let text = problem_of(&fx, &alive).unwrap();
         assert!(text.contains("linux-pgroup domain {"), "{text}");
         assert!(
             text.contains("is not empty (alive); the next holder kills it"),
@@ -1364,7 +1366,7 @@ mod tests {
             "linux-gate",
             json!({"host":"another-host","bootId":null,"pid":5,"startTime":"1","pidNs":"pid:[1]"}),
         );
-        assert!(problem_of(&elsewhere)
+        assert!(problem_of(&fx, &elsewhere)
             .unwrap()
             .contains("is not empty (unknown)"));
     }
