@@ -213,62 +213,13 @@ impl LogOpener for HostLogOpener {
 /// The receipt hook folds a checkpointed stream read, never the potentially stale question view.
 /// Its rebuildable checkpoint lives in machine state so reads leave project state untouched.
 pub(super) fn receipt_fold(dir: &Path) -> Option<fgos_questions::store::Fold> {
-    use fgos_event_store::{
-        checkpoint::Checkpoint,
-        identity::StoreIdentity,
-        layout::StreamId,
-        read::{read_checkpointed, ReadRequest},
-    };
-    use sha2::{Digest, Sha256};
-
-    let clone = super::event_store_clone::open(dir).ok()??;
-    let origin = match std::fs::symlink_metadata(clone.layout.store()) {
-        Ok(_) => {
-            StoreIdentity::open(&clone.layout, &clone.machine)
-                .ok()?
-                .store_id
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => return None,
-    };
-    // Worktrees share the common directory; unrelated clones must not share a checkpoint.
-    let key = format!(
-        "{:x}",
-        Sha256::digest(clone.repo.common_dir().as_os_str().as_encoded_bytes())
-    );
-    let checkpoint = Checkpoint {
-        path: fgos_holder_lock::state_root()
-            .0
-            .join("cache/questions")
-            .join(format!("{key}.json")),
-        reuse: true,
-    };
-    let stream = StreamId::parse(STREAM).ok()?;
-    let result = read_checkpointed(
-        &clone.driver,
-        &clone.repo,
-        ReadRequest {
-            machine: &clone.machine,
-            layout: &clone.layout,
-            origin: &origin,
-            streams: std::slice::from_ref(&stream),
-            cursor: &Default::default(),
-            folded: &[],
-            project: true,
-        },
-        None,
-        &checkpoint,
-        None,
-    )
-    .ok()?;
+    let log = super::identity_log::StoreLogDoor
+        .open_store(dir, "questions-reader", STREAM)
+        .ok()??;
     // The verbs refuse only deferred or missing history; a skipped mirror is read as they read it.
-    if !result.deferred.is_empty() || !result.missing.is_empty() {
-        return None;
-    }
-    let events: Vec<_> = result
-        .sequence
+    let (envelopes, _) = log.envelopes().ok()?;
+    let events: Vec<_> = envelopes
         .into_iter()
-        .filter(|event| event.stream == STREAM)
         .map(|event| LoggedEvent {
             event_type: event.event_type,
             payload: event.payload,

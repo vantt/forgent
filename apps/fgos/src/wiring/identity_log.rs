@@ -6,11 +6,12 @@
 
 use fgos_event_store::{
     append::{append, AppendRequest, EventInput},
+    checkpoint::Checkpoint,
     errors::{Error as StoreError, ErrorCode},
     identity::StoreIdentity,
     layout::{Layout, StreamId},
     legacy_import::write_readiness,
-    read::{read, ReadRequest},
+    read::{read_checkpointed, ReadRequest},
     registry::Registry,
     sync::sync_status,
 };
@@ -141,6 +142,26 @@ impl StoreLog {
         })
     }
 
+    /// The rebuildable checkpoint of this stream's read, kept in machine state so reads leave project
+    /// state untouched. Worktrees share the common directory; unrelated clones must not share a file.
+    fn checkpoint(&self) -> Checkpoint {
+        use sha2::{Digest, Sha256};
+        let key = format!(
+            "{:x}",
+            Sha256::digest(self.repo.common_dir().as_os_str().as_encoded_bytes())
+        );
+        let name = self.stream.as_str();
+        let name = name.split_once(':').map_or(name, |(_, rest)| rest);
+        Checkpoint {
+            path: fgos_holder_lock::state_root()
+                .0
+                .join("cache")
+                .join(name)
+                .join(format!("{key}.json")),
+            reuse: true,
+        }
+    }
+
     /// The stream as the store orders it, and this store's own origin id: empty while the clone has
     /// no store yet, as the store's own status reads it, so only other machines' entries are read.
     fn read_stream(&self) -> Result<(fgos_event_store::read::ReadResult, String), Refusal> {
@@ -154,7 +175,7 @@ impl StoreLog {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(fault(&e)),
         };
-        let result = read(
+        let result = read_checkpointed(
             &self.driver,
             &self.repo,
             ReadRequest {
@@ -166,6 +187,9 @@ impl StoreLog {
                 folded: &[],
                 project: true,
             },
+            None,
+            &self.checkpoint(),
+            None,
         )
         .map_err(|e| fault(&e))?;
         if !result.deferred.is_empty() || !result.missing.is_empty() {
