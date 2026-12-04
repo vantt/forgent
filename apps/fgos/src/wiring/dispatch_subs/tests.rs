@@ -853,6 +853,70 @@ fn the_probes_refuse_a_malformed_call_before_any_config_is_read_or_seat_started(
     }
 }
 
+#[test]
+fn a_harness_probe_that_does_not_record_leaves_no_assignment_and_its_failed_leg_carries_a_reason() {
+    let dir = std::env::temp_dir().join(format!(
+        "fgos-probe-no-record-{}-{}",
+        std::process::id(),
+        SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let cfg = json!({
+        "executors": { "codex": { "provider": "openai", "invocations": [
+            { "id": "codex-acct", "via": "cli", "command": "codex" }
+        ] } },
+        "llmAccounts": { "openai": { "acct": { "credentialStore": { "codex": "/x" } } } },
+    });
+    let plan = probes::AccountPlan {
+        cfg: &cfg,
+        repo_root: &root,
+        cwd: &root,
+        leg: "harness",
+        record: false,
+        timeout_ms: 1,
+    };
+    let report = probes::probe_one_account(&plan, "openai", "acct", None, None).unwrap();
+    let rows = report["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{report}");
+    assert_eq!(rows[0]["leg"], "harness");
+    assert_ne!(rows[0]["outcome"], "ok", "{report}");
+    assert_eq!(rows[0]["reasonCode"], "host-unavailable", "{report}");
+    let left: Vec<_> = std::fs::read_dir(root.join(".fgos/assignments"))
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_leg_reason_is_the_failure_code_then_the_matched_rule_then_the_cause_never_the_outcome() {
+    let reason = probes::reason_code;
+    assert_eq!(reason(&json!("ok"), None, None, None), None);
+    assert_eq!(
+        reason(
+            &json!("other"),
+            Some("host-unavailable"),
+            Some("r"),
+            Some("c")
+        )
+        .as_deref(),
+        Some("host-unavailable")
+    );
+    assert_eq!(
+        reason(&json!("auth"), None, Some("herdr-rule-3"), Some("c")).as_deref(),
+        Some("herdr-rule-3")
+    );
+    assert_eq!(
+        reason(&json!("auth"), None, None, Some("exit 1")).as_deref(),
+        Some("exit 1")
+    );
+    assert_eq!(
+        reason(&json!("auth"), None, None, None).as_deref(),
+        Some("no-failure-reported")
+    );
+}
+
 /// A scratch directory of attention definitions holding a copy of the shipped `head-gone` definition, and a store
 /// root beside it.
 fn definitions_scratch(tag: &str) -> (PathBuf, PathBuf) {

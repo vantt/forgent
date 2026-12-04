@@ -3733,7 +3733,7 @@
               },
               "option": {
                 "type": "string",
-                "description": "The label of the chosen option."
+                "description": "The letter of the chosen option as shown (A to D); the option's label is also accepted."
               },
               "text": {
                 "type": "string",

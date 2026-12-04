@@ -294,13 +294,13 @@ fn close_pane(terminal_key: Option<&str>, herdr_session: Option<&str>) -> bool {
 }
 
 /// One account's plan: what it is, and every invocation that runs as it.
-struct AccountPlan<'a> {
-    cfg: &'a Value,
-    repo_root: &'a Path,
-    cwd: &'a Path,
-    leg: &'a str,
-    record: bool,
-    timeout_ms: u64,
+pub(super) struct AccountPlan<'a> {
+    pub(super) cfg: &'a Value,
+    pub(super) repo_root: &'a Path,
+    pub(super) cwd: &'a Path,
+    pub(super) leg: &'a str,
+    pub(super) record: bool,
+    pub(super) timeout_ms: u64,
 }
 
 /// Builds and claims one inline read-only Assignment for a probe round.
@@ -318,6 +318,46 @@ fn create_assignment(contract: &Value, assignments_dir: &Path) -> Result<Value, 
         assignments_dir,
     )
     .map_err(|refusal| refusal.message)
+}
+
+/// The reason code of a harness leg whose host could not be attached before any round started.
+const HOST_UNAVAILABLE_CODE: &str = "host-unavailable";
+
+/// The reason code of a harness leg whose thread panicked before it could report.
+const PROBE_PANICKED_CODE: &str = "probe-panicked";
+
+/// The code that says why a harness leg did not come out `ok`: the run's own failure code; else the classifier's
+/// matched rule; else the run's failure cause; else a fixed code saying the run reported none. It never repeats
+/// the outcome, which the row carries on its own. An `ok` leg has no reason.
+pub(super) fn reason_code(
+    outcome: &Value,
+    failure_code: Option<&str>,
+    matched_rule: Option<&str>,
+    cause: Option<&str>,
+) -> Option<String> {
+    if outcome == &json!("ok") {
+        return None;
+    }
+    let reason = [failure_code, matched_rule, cause]
+        .into_iter()
+        .flatten()
+        .find(|text| !text.is_empty())
+        .unwrap_or("no-failure-reported");
+    Some(reason.to_owned())
+}
+
+/// Removes the assignment directories a probe that does not record claimed in the project's store.
+fn release_claims(assignments_dir: &Path, ids: &[String]) {
+    for id in ids {
+        let _ = std::fs::remove_dir_all(assignments_dir.join(id));
+    }
+}
+
+fn claimed_ids(claimed: &[(Value, Value)]) -> Vec<String> {
+    claimed
+        .iter()
+        .filter_map(|(_, assignment)| assignment["assignmentId"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The harness leg of one invocation: the round dispatched through the real door, judged, its pane closed.
@@ -344,6 +384,7 @@ fn harness_row(
     let run = match attempt_host().and_then(|host| HostExecution::new(host, &json!({}))) {
         Err(message) => RunRead {
             text: message,
+            failure_code: Some(HOST_UNAVAILABLE_CODE.to_owned()),
             ..RunRead::default()
         },
         Ok(ports) => {
@@ -406,6 +447,15 @@ fn harness_row(
     );
     row.insert("model".into(), json!(model));
     row.insert("modelSource".into(), json!(model_source));
+    let matched_rule = classified.get("matchedRule").and_then(Value::as_str);
+    if let Some(code) = reason_code(
+        &outcome,
+        run.failure_code.as_deref(),
+        matched_rule,
+        run.cause.as_deref(),
+    ) {
+        row.insert("reasonCode".into(), json!(code));
+    }
     row.insert("outcome".into(), outcome);
     row.insert(
         "evidence".into(),
@@ -435,7 +485,7 @@ fn harness_row(
 
 /// Probes one account: the direct leg first, then every invocation of it at once through the dispatch door, then
 /// the verdict, and, with `record`, the direct rows written to the account state.
-fn probe_one_account(
+pub(super) fn probe_one_account(
     plan: &AccountPlan<'_>,
     provider: &str,
     account_id: &str,
@@ -515,11 +565,20 @@ fn probe_one_account(
     let contract = probe_contract(ACCOUNT_PROBE_PROMPT, plan.timeout_ms);
     let mut claimed = Vec::new();
     for invocation in wanted {
-        let built = create_assignment(&contract, &assignments_dir)?;
+        let built = match create_assignment(&contract, &assignments_dir) {
+            Ok(built) => built,
+            Err(message) => {
+                if !plan.record {
+                    release_claims(&assignments_dir, &claimed_ids(&claimed));
+                }
+                return Err(message);
+            }
+        };
         let executor = invocation["executorId"].as_str().unwrap_or_default();
         let id = invocation["invocationId"].as_str().unwrap_or_default();
         claimed.push((invocation.clone(), with_probe_binding(&built, executor, id)));
     }
+    let ids = claimed_ids(&claimed);
     let harness_rows: Vec<Value> = std::thread::scope(|scope| {
         let handles: Vec<_> = claimed
             .into_iter()
@@ -543,10 +602,15 @@ fn probe_one_account(
             .map(|handle| {
                 handle
                     .join()
-                    .unwrap_or_else(|_| json!({ "leg": "harness", "outcome": "other" }))
+                    .unwrap_or_else(|_| {
+                        json!({ "leg": "harness", "outcome": "other", "reasonCode": PROBE_PANICKED_CODE })
+                    })
             })
             .collect()
     });
+    if !plan.record {
+        release_claims(&assignments_dir, &ids);
+    }
     let mut results = direct_rows.clone();
     results.extend(harness_rows);
     let verdict = account_probe_verdict(&results);
