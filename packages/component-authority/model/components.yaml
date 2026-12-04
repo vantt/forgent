@@ -616,6 +616,7 @@
     - src/intake/
     - src/evolve/
     - packages/work-state/
+    - docs/platform/work-state/
   exceptions:
     - path: src/state/drift-status.mjs
       hexagon: infra
@@ -642,8 +643,8 @@
       hexagon: use-case
       reason: "context-discovery engine for the clarify stage: a use case that resolves a work item's context through the doors it needs"
     - path: src/intake/plan.mjs
-      hexagon: use-case
-      reason: "planning-stage engine that splits an item into work, an application sequence over the store"
+      hexagon: infra
+      reason: "planning-stage engine that splits an item into work over the store; it reads and writes plan files through node:fs, so it reaches the file system as an adapter"
     - path: src/intake/plan-verdict-from-plan-md.mjs
       hexagon: use-case
       reason: "derives a plan verdict from the raw text of plan.md; pure application logic with no store access"
@@ -663,8 +664,8 @@
       hexagon: infra
       reason: "Work's consumer policy over the Event Store: it prepares the work stream cache and replays through the event-store adapter"
     - path: src/state/work.mjs
-      hexagon: kernel
-      reason: "schema and validation of the single flat work item entity; a thin library with no CLI and no transitions, so it is core state schema"
+      hexagon: infra
+      reason: "schema and validation of the single flat work item entity; it also checks on disk that a referenced path exists (node:fs), so it reaches the file system as an adapter"
     - path: src/state/envelope.mjs
       hexagon: kernel
       reason: "fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos"
@@ -677,6 +678,21 @@
     - path: src/state/runtime-coordination.mjs
       hexagon: infra
       reason: "runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters"
+    - path: src/state/decision-question.mjs
+      hexagon: infra
+      reason: "decision-question records for human gates; it reads and writes question files through node:fs, so it reaches the file system as an adapter"
+    - path: src/state/retrospective-doors.mjs
+      hexagon: infra
+      reason: "retrospective doors over run history; it reads and writes files through node:fs, so it reaches the file system as an adapter"
+    - path: packages/work-state/rust/src/lib.rs
+      hexagon: infra
+      reason: "resolves the project root and legacy files on disk with std::fs, so it reaches the file system as an adapter"
+    - path: packages/work-state/rust/src/work_source.rs
+      hexagon: infra
+      reason: "reads the work stream from the file system with std::fs, a source adapter for the Rust consumers"
+    - path: packages/work-state/rust/src/event_reader.rs
+      hexagon: infra
+      reason: "reads the event store layout with std::fs, a reader adapter over the event store"
     - path: src/state/knowledge-registry.mjs
       orchestration-ring: none
       reason: "knowledge registry reader; it plays no orchestration role, so it sits at none and every ring may read it"
@@ -714,7 +730,21 @@
     - src/portfolio/
     - packages/supervision/
     - packages/portfolio/
+    - core/watcher/
+    - core/skills/fgos-supervisor/
+    - core/config-standard/supervisor.yaml
+    - core/config-standard/watcher.yaml
+    - scripts/plan-contract-check.mjs
   exceptions:
+    - path: packages/supervision/rust/src/land.rs
+      hexagon: infra
+      reason: "the land door: it spawns sh for the land gate and tests, and takes the merge slot and git through ports, so it reaches infra adapters"
+    - path: packages/supervision/rust/src/pending.rs
+      hexagon: infra
+      reason: "keeps the pending footprint widen records as files under the state root with std::fs, so it reaches the file system as an adapter"
+    - path: scripts/plan-contract-check.mjs
+      hexagon: infra
+      reason: "repository check script that reads plan files from disk and exits non-zero on a broken plan contract"
     - path: packages/supervision/rust/src/watcher.rs
       hexagon: infra
       reason: polls filesystem and store state on a timer for supervision wake events
@@ -729,13 +759,15 @@
       reason: portfolio scheduling, plan eligibility, and footprint overlap rules
   owns:
     - project supervisor orchestration
+    - plan admission and the pending footprint widen records
     - portfolio status and plan lane pool
+    - the land door that merges a plan branch through the git and lock ports
   mustNotOwn:
     - work item state writes
-    - code land decisions
+    - git mutation primitives and the merge-slot lock (owned by git and holder-lock)
   spec: docs/platform/supervision/spec.md
   status: live
-  reason: The crate packages/supervision/rust and supervisor verbs exist at HEAD.
+  reason: The crate packages/supervision/rust and supervisor verbs exist at HEAD, including plan admission and the land door.
 - id: session-rotation
   canonical: session-rotation
   aliases:
@@ -1216,7 +1248,7 @@
     - code execution
   spec: docs/platform/documentation/spec.md
   status: designed
-  reason: H2 umbrella with live child document-identity and active plan plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o).
+  reason: H2 umbrella with live child document-identity; plan plans/261127-1003-h2-step2-core-write-door/plan.md (p-ixrbglli5o) is still a draft, not active.
 - id: document-identity
   parent: documentation
   canonical: document-identity
