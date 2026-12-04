@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Tier 8 closes: admission sees parked phases and the standing order, the watcher wakes only when it should, the land door closes only what is done, the keeper and queue reach their targets, runner and work-state drop their small defects, and the T8 model rows and specs say what the code is"
 description: "Step 9, tier 8, of the order of all work (D4 of ds-mqxkeqf44j): the real-work rows of T8-delivery (supervision, runner, work-state, documentation, document-identity, write-door) that no other plan owns and that need no owner pick or live-only proof, re-checked on main 2026-12-04 at 2e7a1b9abf. Phases 1-8 and 10 share no file with running tier 7; phase 9 holds on tier-7 phase 3."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: 2e7a1b9abf3f6059382fcaa8a8beff90a888dc02
