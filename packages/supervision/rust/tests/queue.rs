@@ -552,3 +552,22 @@ fn one_bad_event_in_a_batch_refuses_bad_event_and_writes_nothing() {
         "a refused batch writes none of its events"
     );
 }
+
+#[test]
+fn a_reply_holds_the_oldest_events_that_fit_the_budget_and_counts_the_rest() {
+    let sizes: Vec<usize> = vec![400; 10];
+    let (kept, left) = fgos_supervision::queue::bounded(sizes.clone(), |s| *s, 1_000);
+    assert_eq!((kept.len(), left), (2, 8));
+    // The caller closes what it read and asks again: the queue drains in pages to its end.
+    let mut rest = sizes;
+    let mut pages = 0;
+    while !rest.is_empty() {
+        let (kept, _) = fgos_supervision::queue::bounded(rest.clone(), |s| *s, 1_000);
+        rest.drain(..kept.len());
+        pages += 1;
+    }
+    assert_eq!(pages, 5);
+    // One event over the budget still comes alone, so a reply is never empty while events wait.
+    let (kept, left) = fgos_supervision::queue::bounded(vec![5_000usize, 1], |s| *s, 1_000);
+    assert_eq!((kept.len(), left), (1, 1));
+}

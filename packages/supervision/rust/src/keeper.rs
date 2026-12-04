@@ -287,6 +287,92 @@ pub trait Players {
 pub trait Raise {
     fn raise(&self, decision: &Decision, now: i64) -> Result<(), String>;
 }
+/// Where a wake goes. The keeper decides; the wiring executes the mailbox send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Delivery {
+    /// Mail this session reference.
+    Send(String),
+    /// Nothing to mail, for a named reason.
+    Skip(&'static str),
+}
+
+/// Facts the wake-target decision needs, answered by the host's identity and run records.
+pub trait Recipients {
+    /// Whether the reference resolves to a session in the directory.
+    fn is_session(&self, reference: &str) -> bool;
+    /// The head role that replaced a session that is proven dead.
+    fn successor(&self, reference: &str) -> Option<String>;
+}
+
+/// A unit run id (`unit-run-<digits>-<hex>`), alone or as the head of an assignment id
+/// (`unit-run-.../producer/1`), optionally behind the `run_` prefix of a run id
+/// (`run_unit-run-.../producer/1_01`). A run is no session; an Identity full id
+/// (`<machine>/<local>`) never has this shape.
+fn is_run_reference(reference: &str) -> bool {
+    let id = reference.strip_prefix("run_").unwrap_or(reference);
+    let Some(rest) = id.strip_prefix("unit-run-") else {
+        return false;
+    };
+    let head = rest.split('/').next().unwrap_or(rest);
+    head.split_once('-').is_some_and(|(stamp, tag)| {
+        !stamp.is_empty()
+            && stamp.bytes().all(|b| b.is_ascii_digit())
+            && !tag.is_empty()
+            && tag.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+/// Reason suffix a wake decision carries when its mail was skipped.
+pub const SKIPPED_MARK: &str = ":skipped:";
+
+/// The reason of a decision without any skip suffix: what the pure decision compares against.
+pub fn base_reason(reason: &str) -> &str {
+    reason.split(SKIPPED_MARK).next().unwrap_or(reason)
+}
+
+/// The wake target of a need. A role reference is mailed as given; an actor reference that no longer
+/// resolves goes to its successor; a run reference or a capability name is no session and is skipped
+/// with its reason, never mailed to fail blank.
+pub fn delivery(need: &Need, facts: &dyn Recipients) -> Delivery {
+    let reference = need.reference.as_str();
+    match need.kind {
+        NeedKind::Role => Delivery::Send(reference.to_owned()),
+        NeedKind::Actor if is_run_reference(reference) => Delivery::Skip("run-has-no-session"),
+        NeedKind::Actor if facts.is_session(reference) => Delivery::Send(reference.to_owned()),
+        NeedKind::Actor => facts
+            .successor(reference)
+            .map_or(Delivery::Skip("successor-unknown"), Delivery::Send),
+        NeedKind::Capability => Delivery::Skip("capability-has-no-session"),
+    }
+}
+
+/// The failure text of a refused door call. The door answers `--json` refusals on stdout and leaves
+/// stderr empty, so stderr alone is blank; the stdout refusal code is kept when stderr has nothing.
+pub fn door_failure(exit: i32, stdout: &str, stderr: &str) -> String {
+    let stderr = stderr.trim();
+    let detail = if stderr.is_empty() {
+        let out = stdout.trim();
+        serde_json::from_str::<serde_json::Value>(out)
+            .ok()
+            .and_then(|v| {
+                let code = v
+                    .get("code")
+                    .or_else(|| v.pointer("/error/code"))
+                    .and_then(|c| c.as_str())?
+                    .to_owned();
+                let message = v
+                    .get("message")
+                    .or_else(|| v.pointer("/error/message"))
+                    .and_then(|m| m.as_str());
+                Some(message.map_or(code.clone(), |m| format!("{code}: {m}")))
+            })
+            .unwrap_or_else(|| out.to_owned())
+    } else {
+        stderr.to_owned()
+    };
+    format!("keeper-door-exit-{exit}: {detail}")
+}
+
 pub struct Ports<'a> {
     pub snapshot: &'a dyn Snapshot,
     pub history: &'a dyn History,
