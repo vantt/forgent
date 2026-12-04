@@ -1,8 +1,8 @@
 # Phase 14: The land door runs the citation-drift check on backlog and docs paths
 
 Capability: `code:implement`. Wave 1. Row: `p-gfdhojihyf` (P1). Owner decision 2026-12-04 12:2x, confirmed in the
-supervisor's chat and recorded as the answered question named in `plan.md` Beyond the rule: exactly one `land.gates`
-entry, this one only.
+supervisor's chat and answered in the question store as `q-bazhsottln`, option A ("Add exactly this one gate
+entry"): exactly one `land.gates` entry, this one only.
 
 ## Inputs
 

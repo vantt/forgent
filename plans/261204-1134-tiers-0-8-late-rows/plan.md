@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Tiers 0-8 late rows: the process judge never equates two unknown namespaces, a land dead before its attempt blocks no one, unit worktrees build into the one land target, plan close lands its leftover report files, tests leave no temp dirs and hide no cases, the staged addon is never rebuilt under a running suite, and a dead user manager is reported"
 description: "Follow-up to the stabilization tiers of ds-mqxkeqf44j at the supervisor's request (owner agreement 2026-12-04 11:32, option A): the named rows p-np7smclwwk and p-xeq6vfva6j, plus every unprocessed proposed backlog row that is a stabilization item of a tier already done or in flight (T0-T8) or of the unowned test harness, re-checked on main 2026-12-04 at 53ea23885b by two read-only scouts. Tier-9 rows of the same order went into 261204-0915."
-status: draft
+status: ready
 priority: P1
 blockedBy: []
-base: 97d31271ce0ed5e5265e5212007e634f055bb167
+base: ae53831faabd28b40ace48cced4b7de172cfc664
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -113,7 +113,7 @@ phase 13.
 (1) p-gfdhojihyf: exactly one new `land.gates` entry running `node scripts/check-decision-citation-drift.mjs` when a
 landed path matches `plans/backlog/**` or `docs/**`, its run time measured once (phase 14). `land.gates` is a
 `protectedConfigPaths` key, so the decision is recorded as question `q-bazhsottln` for the secretary to answer from the
-owner's chat; the plan stays `draft` until it is answered, and only phase 14 waits on it. (2) p-4cwsrjwf5f: no
+owner's chat; the owner answered A (add exactly this one gate entry) on 2026-12-04, so the plan is `ready`. (2) p-4cwsrjwf5f: no
 council, option A in Rust; first a read-only phase (15) reports where the CLI's per-call time goes for `move` and
 `settle` and whether both sit in the Work store frozen as history (D-ADR0082 section 6). On **go** the planner adds the
 Rust move as a following phase; on **stop** the secretary asks the owner. p-4cwsrjwf5f stays open either way, so it is
@@ -257,14 +257,14 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
 | 11 | [A dead user manager is reported](phase-11-dead-user-manager-event.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, core/watcher/** | 1 | draft |
 | 12 | [Integrate, gate, close the rows](phase-12-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15 | plans/261204-1134-tiers-0-8-late-rows/reports/**, changelog.d/**, plans/backlog/p-3ufw4txiaf-*.md, plans/backlog/p-m5m2gjh2mt-*.md, plans/backlog/p-np7smclwwk-*.md, plans/backlog/p-v5qrb4kymb-*.md, plans/backlog/p-a5t3cpjiec-*.md, plans/backlog/p-xeq6vfva6j-*.md, plans/backlog/p-olifa4mlty-*.md, plans/backlog/p-msgissf743-*.md, plans/backlog/p-pbebee63t6-*.md, plans/backlog/p-xmhizybucq-*.md, plans/backlog/p-lw2ozhscp5-*.md, plans/backlog/p-3rynn6ad5a-*.md, plans/backlog/p-t2dhvgxby5-*.md, plans/backlog/p-y4jpw2klyi-*.md, plans/backlog/p-pif5xjrocn-*.md, plans/backlog/p-jsmlktofj4-*.md, plans/backlog/p-qetjbjkmwr-*.md, plans/backlog/p-dc785743-*.md, plans/backlog/p-5tgrsqevy3-*.md, plans/backlog/p-gfdhojihyf-*.md, plans/backlog/p-4cwsrjwf5f-*.md | 3 | draft |
 | 13 | [A re-logged-in account leaves quarantine by itself](phase-13-quarantine-cleared-on-relogin.md) | - | packages/execution/engine/src/accounts/state.rs, packages/execution/engine/tests/accounts.rs | 1 | ready |
-| 14 | [The land door runs the citation-drift check on backlog and docs paths](phase-14-citation-drift-land-gate.md) | - | .fgos/config.yaml | 1 | draft |
+| 14 | [The land door runs the citation-drift check on backlog and docs paths](phase-14-citation-drift-land-gate.md) | - | .fgos/config.yaml | 1 | ready |
 | 15 | [Where the CLI's per-call time goes for move and settle (read only)](phase-15-cli-time-where-it-goes.md) | - | plans/261204-1134-tiers-0-8-late-rows/reports/phase-15-cli-time.md | 1 | ready |
 
 Phases 1, 3-7, 9, 10, 13, 14 and 15 share no file and may run at once. Phase 2 follows phase 1: closing another writer's chain
 on a wrong "dead" would drop live work. Phase 8 follows phase 7 (both write `scripts/run-tests.mjs`). Waves state only
 what may run together; the lead starts no more phases at once than the machine's capacity allows. Capabilities:
-phases 1-11, 13 and 14 `code:implement`, phase 15 `code:review`, phase 12 `code:test`. Phase 14 is
-`draft` until `q-bazhsottln` is answered; every other phase is unaffected by it.
+phases 1-11, 13 and 14 `code:implement`, phase 15 `code:review`, phase 12 `code:test`. Phase 14's
+question `q-bazhsottln` is answered (A).
 
 **Dependence on running plans.** Two phases hold, written as `draft` with a Hold line (not parked, p-qo6dsjzbfu):
 phase 6 writes `packages/supervision/rust/src/land.rs` and `tests/land.rs`, which tier-8 phases 3 and 8 write, and
@@ -314,7 +314,7 @@ supervisor's host step lands report files, reversible by a revert commit.
 ## Owner questions
 
 - q-bazhsottln: Record your chat decision: add one land gate running the citation-drift check on plans/backlog/** and
-  docs/** (asked so the owner's chat answer of 2026-12-04 12:2x is in the store; the secretary records it).
+  docs/** Answered A (add exactly this one gate entry), 2026-12-04.
 
 No other question asked here. The closing report lists for the owner, with reason and benefit (RUL104): p-qetjbjkmwr part 1 (a
 memory budget for heavy runs), p-q7rjys3wgu and p-2ti4sg4kph (their rows' two directions), p-xd3yfovkgm (the subagent
