@@ -277,29 +277,59 @@ export function answeredStatesOf(doc) {
   return new Map(questionRowsOf(doc).filter((q) => ANSWERED_STATES.has(q.state)).map((q) => [q.id, q.state]));
 }
 
+/** One host read of `fgos questions <args> --json`, parsed: the raw JSON document, not an fgos.v1 envelope. */
+function hostQuestions(args) {
+  const hostBin = resolveHostBin();
+  if (!hostBin) throw new Error('Rust host binary unavailable');
+  // The read takes seconds from a confined session: call the binary directly with a long timeout.
+  const out = execFileSync(hostBin, ['questions', ...args, '--json', '--dir', process.cwd()], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
+  return JSON.parse(out);
+}
+
+/** The `state` of the one question in the host's `questions show --json` document (`{question: {...}}`, enveloped or bare). */
+export function shownStateOf(doc) {
+  const question = doc?.data?.question ?? doc?.question;
+  if (typeof question?.state !== 'string') throw new Error('the question has no state');
+  return question.state;
+}
+
 /**
- * Where the check reads whether an owner question is answered: one host read of the full listing (`fgos questions
- * list --all --json`; the host has no acked-only flag), kept to answered and acked rows. One read per process, a
- * failed one included, as `Map<id, state>`; a question the map lacks counts as unanswered. A failed read throws and
- * is reported, never read as an empty set. A test replaces `read`.
+ * Where the check reads whether an owner question is answered. `read()` is one host read of the answered listing
+ * (`fgos questions list --answered --json`, a few KB: the full `--all` listing is ~171 KB and a confined head's
+ * request window refuses it `reply-too-large`), kept to answered and acked rows. That listing omits acked rows, so
+ * `stateOf(id)` asks `fgos questions show <id> --json` for a cited id the map lacks. One read per process (and per
+ * id), a failed one included; a question neither read knows counts as unanswered. A failed read throws and is
+ * reported, never read as an empty set. A test replaces `read` and `show`.
  */
 export const QUESTIONS = {
   cache: undefined,
+  shown: new Map(),
   read() {
     if (this.cache === undefined) {
-      // The host answers `questions ... --json` with a raw JSON document ({needsYou, questions: [...]}), not an fgos.v1
-      // envelope, and the read takes seconds from a confined session: call the binary directly with a long timeout.
       try {
-        const hostBin = resolveHostBin();
-        if (!hostBin) throw new Error('Rust host binary unavailable');
-        const out = execFileSync(hostBin, ['questions', 'list', '--all', '--json', '--dir', process.cwd()], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 60000 });
-        this.cache = { map: answeredStatesOf(JSON.parse(out)) };
+        this.cache = { map: answeredStatesOf(hostQuestions(['list', '--answered'])) };
       } catch (err) {
-        this.cache = { error: new Error(`cannot read the answered owner questions (fgos questions list --all --json): ${err.message}`) };
+        this.cache = { error: new Error(`cannot read the answered owner questions (fgos questions list --answered --json): ${err.message}`) };
       }
     }
     if (this.cache.error) throw this.cache.error;
     return this.cache.map;
+  },
+  show(id) {
+    if (!this.shown.has(id)) {
+      try {
+        this.shown.set(id, { state: shownStateOf(hostQuestions(['show', id])) });
+      } catch (err) {
+        this.shown.set(id, { error: new Error(`cannot read owner question ${id} (fgos questions show ${id} --json): ${err.message}`) });
+      }
+    }
+    const entry = this.shown.get(id);
+    if (entry.error) throw entry.error;
+    return entry.state;
+  },
+  /** The state of `id`: from the answered map, else from `show`. */
+  stateOf(id) {
+    return this.read().get(id) ?? this.show(id);
   },
 };
 
@@ -358,10 +388,8 @@ function checkUnattendedRun(body, errors) {
     errors.push('unattended run: Beyond the rule is neither `None.` nor a table of item, question');
   }
   if (!rows.length) return;
-  let states;
   const stateOf = (id) => {
-    try { states ??= QUESTIONS.read(); } catch (e) { return { error: e.message }; }
-    return { state: states.get(id) };
+    try { return { state: QUESTIONS.stateOf(id) }; } catch (e) { return { error: e.message }; }
   };
   for (const row of rows) {
     const item = plain(row[0] ?? '') || '(unnamed item)';
