@@ -4443,8 +4443,7 @@ fn head_write_whose_path_state_cannot_be_read_is_refused_by_name_and_writes_noth
 }
 
 #[test]
-fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_puts_the_file_back(
-) {
+fn head_write_whose_publish_is_refused_replies_with_the_refusal_by_name_and_puts_the_file_back() {
     let publish = Publish {
         commit: Err(refusal("land-remote-diverged", "remote moved")),
         ..Publish::default()
@@ -4655,7 +4654,8 @@ fn head_write_whose_publish_is_refused_busy_puts_the_file_back_so_the_next_write
 }
 
 #[test]
-fn head_write_whose_publish_is_refused_for_a_recovery_code_puts_an_existing_file_back_byte_identical() {
+fn head_write_whose_publish_is_refused_for_a_recovery_code_puts_an_existing_file_back_byte_identical(
+) {
     let refused = Publish {
         commit: Err(PublishRefusal {
             code: "resource-recovery-required".into(),
@@ -4683,7 +4683,10 @@ fn head_write_whose_publish_is_refused_for_a_recovery_code_puts_an_existing_file
 fn head_write_whose_publish_is_refused_after_head_already_holds_the_written_bytes_leaves_the_file_as_written(
 ) {
     let refused = Publish {
-        commit: Err(refusal("land-remote-diverged", "push failed after the commit")),
+        commit: Err(refusal(
+            "land-remote-diverged",
+            "push failed after the commit",
+        )),
         ..Publish::default()
     };
     let served = write_served("write-publish-after-commit", &refused);
