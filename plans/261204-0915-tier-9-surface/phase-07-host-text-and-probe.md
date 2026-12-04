@@ -1,7 +1,5 @@
 # Phase 7: The host's text and probe tell the truth
 
-Parked: code:implement binds deepseek-flash on this machine, which made no edit in 35 min on any wave-1 unit (gemini route has no herdr and no account; lane pool full at 9 units); lifts: q-ndntnkx57f
-
 Capability: `code:implement`. Wave 1. Rows: `p-l23sjiury4`, `p-d3vxsgz6to` (items 3 and 4; items 1 and 2 are done on
 main: `--leg` is in the manifest, the quoted Node stderr text is gone; record both in the report).
 

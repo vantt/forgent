@@ -1,7 +1,5 @@
 # Phase 3: Fetch needs a version when a base is set; upgrade refreshes the machine fgctl
 
-Parked: code:implement binds deepseek-flash on this machine, which made no edit in 35 min on any wave-1 unit (gemini route has no herdr and no account; lane pool full at 9 units); lifts: q-ndntnkx57f
-
 Capability: `code:implement`. Wave 1. Rows: `p-g3erqtmmib`, `p-i3ljk3empb`, `p-k4tf5aerpc` (added 2026-12-04; its row says holder-lock, but the refusal comes from `git_gate.rs`).
 
 ## Inputs

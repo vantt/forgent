@@ -1,7 +1,5 @@
 # Phase 4: Init writes root.json durably; its gate test has a named budget
 
-Parked: code:implement binds deepseek-flash on this machine, which made no edit in 35 min on any wave-1 unit (gemini route has no herdr and no account; lane pool full at 9 units); lifts: q-ndntnkx57f
-
 Capability: `code:implement`. Wave 1. Rows: `p-riuh7xxdga`; `p-x2ta6ba5aj` (code part; its 20-CI-run proof is the
 debt-ok criterion 5 and the row stays open).
 
