@@ -19,3 +19,5 @@ A bench run of the CLI path at 1, 10 and 20 sessions is recorded in a report and
 # Notes
 
 Reuse scripts/event-store/v-spawn-bench.mjs where possible; do not add a second bench harness.
+
+2026-12-04, plan 261203-1922: measured 2026-12-04 (17a347fef9, the table's p95s), cited in spec section 23.2; remaining work is the budget gap: move misses at 1/10/20, settle at 10/20; done when a host run fits every row or the owner sets a CLI-process budget in the spec's decision history.

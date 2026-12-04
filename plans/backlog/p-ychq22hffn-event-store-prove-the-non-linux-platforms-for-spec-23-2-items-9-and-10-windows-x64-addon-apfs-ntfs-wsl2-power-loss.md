@@ -19,3 +19,5 @@ A windows-x64 addon build result exists and power-loss.sh results for APFS, NTFS
 # Notes
 
 Needs hosts this machine does not have; the owner decides which platforms are in scope.
+
+2026-12-04, plan 261203-1922: owner item, needs macOS, Windows and WSL2 hosts and the owner's platform scope for section 23.2; handed to the secretary by plan 261203-1922.

@@ -1,7 +1,7 @@
 ---
 id: p-bf524ylx3o
 title: Eight src/git Node modules copy the hot-lock exec refusal instead of the holder-lock crate rule
-status: proposed
+status: done
 priority: P3
 area: holder-lock
 created: 2026-12-02
@@ -19,3 +19,5 @@ rg -n 'hotLockDepth\(\) > 0' src/git returns nothing; each of the eight modules 
 # Notes
 
 Found by the code review of 261202-1059 phase 4. The Node payload is shrinking (legacy-node); if these modules retire with it first, close this row with that commit.
+
+2026-12-04, plan 261203-1922: all eleven src/git modules (config.mjs included) refuse through failIfInside in src/holder-lock/hot-guard.mjs; one wiring proof in test/git/inspect.test.mjs (b71a01f26f).

@@ -1,7 +1,7 @@
 ---
 id: p-uph42aohh5
 title: Two apps/fgos readers bypass the one home rule (doctor confinement, dispatch probes)
-status: proposed
+status: done
 priority: P3
 area: config
 created: 2026-12-02
@@ -19,3 +19,5 @@ No home lookup in apps/fgos/src reads HOME or USERPROFILE itself; both callers u
 # Notes
 
 Found by the review of 261202-1059 phase 3, outside its footprint.
+
+2026-12-04, plan 261203-1922: every apps/fgos home lookup uses fgos_config::machine::home_dir (21e9fe7ef5).
