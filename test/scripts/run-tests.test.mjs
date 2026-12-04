@@ -311,12 +311,14 @@ test('the script itself, spawned as a real process against a tiny fixture tree w
   fs.writeFileSync(
     driver,
     `import { runTests } from ${JSON.stringify(scriptUrl)};\n` +
-      `const { status } = runTests({ root: ${JSON.stringify(root)}, cwd: ${JSON.stringify(root)}, stdio: 'ignore' });\n` +
+      'const lines = [];\n' +
+      `const { status } = runTests({ root: ${JSON.stringify(root)}, cwd: ${JSON.stringify(root)}, stdio: 'ignore', log: (m) => lines.push(m) });\n` +
+      'for (const l of lines) console.error(l);\n' +
       'process.exitCode = status;\n',
   );
 
   const result = spawnSyncNode(driver);
-  assert.equal(result.status, 0);
+  assert.equal(result.status, 0, `nested runner log: ${result.stderr}`);
 });
 
 test('a real run measures its CPU and each test file\'s, counting the children a file waited for', { skip: process.platform !== 'linux' }, () => {
@@ -329,16 +331,18 @@ test('a real run measures its CPU and each test file\'s, counting the children a
   fs.writeFileSync(
     driver,
     `import { runTests } from ${JSON.stringify(scriptUrl)};\n` +
-      `const { status, cpuSeconds, fileCpu } = runTests({ root: ${JSON.stringify(root)}, cwd: ${JSON.stringify(root)}, stdio: 'ignore' });\n` +
-      'console.log(JSON.stringify({ status, cpuSeconds, fileCpu }));\n',
+      'const lines = [];\n' +
+      `const { status, cpuSeconds, fileCpu } = runTests({ root: ${JSON.stringify(root)}, cwd: ${JSON.stringify(root)}, stdio: 'ignore', log: (m) => lines.push(m) });\n` +
+      'console.log(JSON.stringify({ status, cpuSeconds, fileCpu, lines }));\n',
   );
 
   const result = spawnSyncNode(driver);
-  const { status, cpuSeconds, fileCpu } = JSON.parse(result.stdout.trim().split('\n').at(-1));
-  assert.equal(status, 0);
-  assert.deepEqual(Object.keys(fileCpu).sort(), ['busy.test.mjs', 'idle.test.mjs']);
-  assert.ok(fileCpu['busy.test.mjs'] > fileCpu['idle.test.mjs'] + 0.1, JSON.stringify(fileCpu));
-  assert.ok(cpuSeconds >= fileCpu['busy.test.mjs'] + fileCpu['idle.test.mjs']);
+  const { status, cpuSeconds, fileCpu, lines } = JSON.parse(result.stdout.trim().split('\n').at(-1));
+  const why = JSON.stringify({ status, fileCpu, lines, stderr: result.stderr }, null, 1);
+  assert.equal(status, 0, why);
+  assert.deepEqual(Object.keys(fileCpu).sort(), ['busy.test.mjs', 'idle.test.mjs'], why);
+  assert.ok(fileCpu['busy.test.mjs'] > fileCpu['idle.test.mjs'] + 0.1, why);
+  assert.ok(cpuSeconds >= fileCpu['busy.test.mjs'] + fileCpu['idle.test.mjs'], why);
 });
 
 test('a test file that exits after its first case fails the run, naming the file and both counts', () => {
