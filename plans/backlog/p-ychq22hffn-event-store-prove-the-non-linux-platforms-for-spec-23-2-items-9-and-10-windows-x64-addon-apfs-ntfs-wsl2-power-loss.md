@@ -21,3 +21,5 @@ A windows-x64 addon build result exists and power-loss.sh results for APFS, NTFS
 Needs hosts this machine does not have; the owner decides which platforms are in scope.
 
 2026-12-04, plan 261203-1922: owner item, needs macOS, Windows and WSL2 hosts and the owner's platform scope for section 23.2; handed to the secretary by plan 261203-1922.
+
+Owner answer 2026-12-04 12:18 (in chat with the secretary): spec 23.2 must cover macOS and Windows as well as Linux. Constraints he gave: the project is public, so hosted runners are not limited; the worry is no machine to run on and CI being too slow. Feature lanes keep working on Linux and are not held by the macOS and Windows runs; those runs come after the compatibility fixes and report separately. The CI shape is backlog row opened beside this one.
