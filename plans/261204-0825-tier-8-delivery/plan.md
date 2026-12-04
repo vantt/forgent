@@ -73,6 +73,7 @@ footprint:
   - plans/backlog/p-qvgaqip4tj-*.md
   - plans/backlog/p-po4nkcyzfq-*.md
   - plans/backlog/STR73-*.md
+  - apps/fgos/src/wiring/session_write_publish.rs
 lead: head:lead-forgent-261204-0825-tier-8-3db8d
 host: fg-server2-jdp2bv
 ---
@@ -238,7 +239,7 @@ Left out on purpose, each with its reason:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Admission sees parked phases, ranks by the standing order, names its refusal](phase-01-admission.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml | 1 | ready |
+| 1 | [Admission sees parked phases, ranks by the standing order, names its refusal](phase-01-admission.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, `apps/fgos/src/wiring/session_write_publish.rs` | 1 | ready |
 | 2 | [The watcher wakes only when it should](phase-02-watcher-wakes.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, core/watcher/** | 1 | ready |
 | 3 | [The land door closes only what is done and deletes what it merged](phase-03-land-close-and-branches.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 1 | ready |
 | 4 | [The contract check reads acked questions and catches done sources](phase-04-contract-check.md) | - | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs | 1 | ready |
