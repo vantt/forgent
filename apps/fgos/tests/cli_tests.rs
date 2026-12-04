@@ -3470,7 +3470,9 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
             "{row}"
         );
     }
-    // Node is named once; a row the host judges and `doctor --fix` repairs adds that one command, nothing else.
+    // Node is named once. Every other entry is the one repair command doctor names for this project's activation
+    // state: the fixture has no activation record, so the fence row advises `fgctl init` (`fgctl upgrade` has no
+    // release to move) and `fgos doctor --fix` cannot place the fence.
     let next: Vec<&str> = data["next"]
         .as_array()
         .unwrap()
@@ -3482,7 +3484,7 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
         .partition(|entry| entry.contains("install Node 18 or newer"));
     assert_eq!(named_node.len(), 1, "{next:?}");
     assert!(
-        others.iter().all(|entry| *entry == "fgos doctor --fix"),
+        others.iter().all(|entry| *entry == "fgctl init"),
         "{next:?}"
     );
 
