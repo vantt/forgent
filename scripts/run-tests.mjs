@@ -382,17 +382,19 @@ export function diffGitIdentity(before, after) {
 }
 
 /**
- * The `fgos-*` entries still present directly under a run's temp root, grouped by name prefix
- * (the random mkdtemp suffix cut off): `{ prefix: count }`. Every test process removes its own
- * temp tree at exit, so anything left here came from a file that skipped that, a killed file, or
- * a child that outlived it.
+ * Every entry still present directly under a run's temp root, grouped by name prefix (the random
+ * mkdtemp suffix cut off): `{ prefix: count }`. The root is the run's own fresh dir, so each entry
+ * was created during the run, whatever prefix the test chose (`fgos-*`, `srh*`, `hc*`, `rot-*`,
+ * `mbx-bind-*`); only the run's own owner marker is not a test's. Every test process removes its
+ * own temp tree at exit, so anything left here came from a file that skipped that, a killed file,
+ * or a child that outlived it.
  */
 export function leftoverTempPrefixes(root, readdir = fs.readdirSync) {
   const counts = {};
   let names = [];
   try { names = readdir(root); } catch { return counts; }
   for (const name of names) {
-    if (!name.startsWith('fgos-')) continue;
+    if (name === RUN_OWNER_MARKER) continue;
     const prefix = name.replace(/[A-Za-z0-9_]{6}$/, '');
     counts[prefix] = (counts[prefix] || 0) + 1;
   }
@@ -421,6 +423,13 @@ export function describeLeftoverTemps(root) {
     } catch { /* unreadable */ }
     return { name, owner, entries };
   });
+}
+
+/** The dev door's own run directories: runtime state it creates and prunes itself (scripts/run-rust-dev-host.mjs). */
+const DEV_HOST_DIR = 'runtime/dev-host';
+export function isDevHostRunPath(relPath) {
+  const norm = relPath.split(path.sep).join('/');
+  return norm === DEV_HOST_DIR || norm.startsWith(`${DEV_HOST_DIR}/`);
 }
 
 export const SENSITIVE_FGOS_FILES = new Set(['secrets.local.env', 'secrets.env']);
@@ -457,7 +466,7 @@ export function diffFgosWrites(touched, fgosDir, allowedMutations = new Set()) {
   const modified = [];
   const deleted = [];
   for (const [relPath, before] of touched) {
-    if (allowedMutations.has(relPath) || SENSITIVE_FGOS_FILES.has(path.basename(relPath))) continue;
+    if (allowedMutations.has(relPath) || SENSITIVE_FGOS_FILES.has(path.basename(relPath)) || isDevHostRunPath(relPath)) continue;
     let now = null;
     try {
       const stat = fs.lstatSync(path.join(fgosDir, relPath));

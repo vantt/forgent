@@ -285,10 +285,8 @@ mod tests {
     use serde_json::json;
     use std::path::PathBuf;
 
-    fn dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rot-measure-{}-{tag}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn dir(tag: &str) -> super::super::TestDir {
+        super::super::TestDir::new("rot-measure", tag)
     }
     fn write(dir: &Path, name: &str, lines: &[Value]) -> PathBuf {
         let f = dir.join(name);

@@ -210,11 +210,8 @@ pub fn session_start_context(latest: &Latest, project_root: Option<&Path>) -> St
 mod tests {
     use super::*;
 
-    fn dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rot-handoff-{}-{tag}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn dir(tag: &str) -> super::super::TestDir {
+        super::super::TestDir::new("rot-handoff", tag)
     }
     fn store(d: &Path, file: &str, text: &str) {
         std::fs::write(d.join(file), text).unwrap();

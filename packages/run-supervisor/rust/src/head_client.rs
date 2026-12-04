@@ -211,6 +211,14 @@ mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
 
+    /// Removes a test server's temp directory when dropped.
+    struct RemoveDir(std::path::PathBuf);
+    impl Drop for RemoveDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// Serves one connection: reads the request frame and answers with `reply(request)`.
     fn serve(
         tag: &str,
@@ -222,6 +230,8 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap();
         let handle = std::thread::spawn(move || {
+            // The server's directory goes with its last connection, whether the exchange passed or panicked.
+            let _gone = RemoveDir(dir);
             let (mut conn, _) = listener.accept().unwrap();
             let request = read_frame(&mut conn).unwrap();
             if let Some(frame) = reply(request.clone()) {
@@ -346,6 +356,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap();
         let handle = std::thread::spawn(move || {
+            let _gone = RemoveDir(dir);
             for i in 0..n {
                 let (mut conn, _) = listener.accept().unwrap();
                 let r = read_frame(&mut conn).unwrap();

@@ -12,16 +12,39 @@ use reader_support::*;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Command,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
 };
 
-static LOG: OnceLock<PathBuf> = OnceLock::new();
+static PATH_SET: OnceLock<()> = OnceLock::new();
+/// How many tests hold the logging `git` right now; its directory goes when the last one lets go.
+static HOLDERS: Mutex<usize> = Mutex::new(0);
+
+fn bin_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("es-read-head-bin-{}", std::process::id()))
+}
+fn log_path() -> PathBuf {
+    bin_dir().join("argv.log")
+}
+
+/// Holds the logging `git` for one test; the last holder to drop removes its directory.
+struct LoggingGit;
+impl Drop for LoggingGit {
+    fn drop(&mut self) {
+        let mut holders = HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+        *holders -= 1;
+        if *holders == 0 {
+            let _ = fs::remove_dir_all(bin_dir());
+        }
+    }
+}
+
 /// A `git` that records `<argv>` ahead of the real one on PATH, installed before any driver exists.
-fn logging_git() -> &'static Path {
-    LOG.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("es-read-head-bin-{}", std::process::id()));
+fn logging_git() -> LoggingGit {
+    let mut holders = HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+    if *holders == 0 {
+        let dir = bin_dir();
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
         let real = Command::new("sh")
@@ -30,34 +53,36 @@ fn logging_git() -> &'static Path {
             .unwrap()
             .stdout;
         let real = String::from_utf8(real).unwrap().trim().to_owned();
-        let log = dir.join("argv.log");
         let script = dir.join("git");
         fs::write(
             &script,
             format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{real}' \"$@\"\n",
-                log.display()
+                log_path().display()
             ),
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut paths = vec![dir];
-        paths.extend(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        ));
-        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
-        log
-    })
+        PATH_SET.get_or_init(|| {
+            let mut paths = vec![dir];
+            paths.extend(std::env::split_paths(
+                &std::env::var_os("PATH").unwrap_or_default(),
+            ));
+            std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+        });
+    }
+    *holders += 1;
+    LoggingGit
 }
 fn logged_lines() -> usize {
-    fs::read_to_string(logging_git())
+    fs::read_to_string(log_path())
         .map(|l| l.lines().count())
         .unwrap_or(0)
 }
 /// Subcommands of the children run against `f`'s repository after the first `from` logged lines.
 fn children(f: &Fixture, from: usize) -> Vec<String> {
     let tag = format!("--git-dir={}", f.repo.git_dir().display());
-    fs::read_to_string(logging_git())
+    fs::read_to_string(log_path())
         .unwrap_or_default()
         .lines()
         .skip(from)
@@ -135,7 +160,7 @@ fn head_children(names: &[String]) -> usize {
 
 #[test]
 fn an_attached_head_is_read_in_the_tip_listing_with_no_separate_head_children() {
-    logging_git();
+    let _git = logging_git();
     let f = Fixture::new();
     commit(&f);
     let names = read_children(&f);
@@ -149,7 +174,7 @@ fn an_attached_head_is_read_in_the_tip_listing_with_no_separate_head_children() 
 
 #[test]
 fn a_detached_head_keeps_the_two_child_observation() {
-    logging_git();
+    let _git = logging_git();
     let f = Fixture::new();
     commit(&f);
     git(&f, &["checkout", "-q", "--detach"]);
@@ -160,7 +185,7 @@ fn a_detached_head_keeps_the_two_child_observation() {
 
 #[test]
 fn an_unborn_head_keeps_the_two_child_observation() {
-    logging_git();
+    let _git = logging_git();
     let f = Fixture::new();
     let names = read_children(&f);
     assert!(names.iter().any(|n| n == "for-each-ref"), "{names:?}");
@@ -169,7 +194,7 @@ fn an_unborn_head_keeps_the_two_child_observation() {
 
 #[test]
 fn write_admission_of_a_commit_without_legacy_directories_reads_the_roots_in_one_object_child() {
-    logging_git();
+    let _git = logging_git();
     let f = Fixture::new();
     commit(&f);
     let from = logged_lines();
@@ -194,7 +219,7 @@ fn count(names: &[String], verb: &str) -> usize {
 
 #[test]
 fn write_admission_of_an_attached_head_observes_head_in_the_ref_listing_alone() {
-    logging_git();
+    let _git = logging_git();
     let f = Fixture::new();
     commit(&f);
     let names = admit_children(&f);
@@ -204,7 +229,7 @@ fn write_admission_of_an_attached_head_observes_head_in_the_ref_listing_alone() 
 
 #[test]
 fn write_admission_of_a_detached_head_adds_the_two_child_observation_to_the_listing() {
-    logging_git();
+    let _git = logging_git();
     let f = Fixture::new();
     commit(&f);
     git(&f, &["checkout", "-q", "--detach"]);
@@ -215,7 +240,7 @@ fn write_admission_of_a_detached_head_adds_the_two_child_observation_to_the_list
 
 #[test]
 fn write_admission_of_an_unborn_head_adds_the_two_child_observation_to_the_listing() {
-    logging_git();
+    let _git = logging_git();
     let f = Fixture::new();
     let names = admit_children(&f);
     // The unborn observation itself lists the branches once more.
