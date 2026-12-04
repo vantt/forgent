@@ -5,7 +5,7 @@ description: "Follow-up to the stabilization tiers of ds-mqxkeqf44j at the super
 status: draft
 priority: P1
 blockedBy: []
-base: 1a873293546b77baea231f44e9750641a434810c
+base: 8e0f1b5f2d9964b7f1e23e58dec21745ece9b219
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -147,11 +147,16 @@ and p-xfydaawll4 (gemini model table; a stale name is already ruled out) were un
 diagnosis; they are worked here but stay out of `source`, closed at phase 12 only when phase 17 meets their done-when.
 p-vxklimatrs (hourly review fails on gemini) stays with tier 8 as an owner pick; phase 16 reads it as evidence.
 
-**Draft until the contract check reads acked questions.** q-bazhsottln is answered A and acked, but
-`scripts/plan-contract-check.mjs` reads acked questions through `questions list --acked`, a flag the host no longer
-takes, so it reports the question unknown and refuses every commit while this plan is `ready` (p-6haw7lnd3t; it also
-refused tier-9 lanes' sync merges). Tier-9 phase 15 fixes the check. Once that lands, the planner sets this plan back to
-`ready` with no other change; until then the plan is not admitted, which the two-plan cap already holds.
+**Claude first for `code:implement` since 2026-12-04** (`ce8a0f00dc`, q-ndntnkx57f option A, until the deepseek route
+finishes long briefs). Phase 16 reads runs from before and after that change separately; phase 17 restores the earlier
+order through `runner.modelPolicies` once its deepseek fix is proven, or names why not; criterion 18 compares ok rates
+per route, never the overall rate, which claude first lifts on its own. 
+
+**Draft until the contract check can read the question store.** q-bazhsottln is answered A and acked. Tier-9 phase 15
+(`6eae1b0a72`) moved the check from `questions list --acked` to `questions list --all --json`, but on this store that
+reply is about 171 KB and the host refuses it `reply-too-large` (limit 60000), so the check still cannot read the
+question and refuses the plan as `ready`. Once the check reads the store within the reply limit, the planner sets this
+plan to `ready` with no other change.
 
 Closed with evidence at close, no code: p-jsmlktofj4 (architecture case A4 is green under `npm test`: its cause is the
 addon staging the suite does at start, `plans/261121-2110-component-authority-doors/reports/delete-source.md:97`; full
@@ -258,7 +263,8 @@ Left out on purpose (rows of the sweep that are not stabilization items, or that
     report); `cargo test -p fgos-execution-engine`, `cargo test -p fgos-run-supervisor` and `cargo test -p
     fgos-run-result` pass; one real unit per changed route finished, its id recorded. Out fixes are named in the closing
     report and handed to the secretary, never done here.
-18. [debt-ok] The same metrics over a later window show a higher ok rate per route. Debt-ok: it needs a day of live runs
+18. [debt-ok] The same metrics over a later window show a higher ok rate per route (each route on its own: claude
+    first since `ce8a0f00dc` lifts the overall rate without any fix). Debt-ok: it needs a day of live runs
     after activation; the closing report records the counts or names the wait, and p-ufhofv22m3 stays open on it.
 
 ## Non-goals

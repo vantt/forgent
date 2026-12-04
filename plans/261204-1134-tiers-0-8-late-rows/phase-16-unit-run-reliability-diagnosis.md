@@ -19,6 +19,12 @@ no config and no store.
 Most work got done by failing over to claude. On 2026-12-04 gemini was never bound and deepseek ran to its timeout, so
 failover never reached claude; five tier-9 units were refused `lane-pool-full` twice (p-atqxw6gly4 Why).
 
+## Route change during the window
+
+Since `ce8a0f00dc` (2026-12-04, q-ndntnkx57f option A) `code:implement` binds claude first until the deepseek
+route finishes long briefs. Split every count of steps 1-4 at that commit's time: after it, deepseek and gemini get
+few `code:implement` units, so their failures show mostly in the runs before it and in other capabilities.
+
 ## Inputs
 
 - `fgos metrics runs --since 2026-11-28 --json` (rerun it; record the exact command and the totals it gives today).

@@ -45,7 +45,10 @@ A fix needing any other file, a `protectedConfigPaths` key (`runner.executors`, 
 3. One real unit per changed route, from a scratch directory: `fgos run "<one-line brief>" --capability code:implement`
    with the route forced by `--provider <id>`, plus one long-brief unit on the deepseek route if p-atqxw6gly4 is an in
    row. Record the unit run ids.
-4. Rerun `fgos metrics runs --since <phase start>` after the live units and record the counts.
+4. Route order: claude first for `code:implement` (`ce8a0f00dc`) was set until the deepseek route finishes long
+   briefs. When step 3 shows that (p-atqxw6gly4 fixed), restore the earlier order through `fgos config patch` with an
+   `@fgos:why` naming the unit id; otherwise leave it and name why in the report.
+5. Rerun `fgos metrics runs --since <phase start>` after the live units and record the counts per route.
 
 ## Verify
 
