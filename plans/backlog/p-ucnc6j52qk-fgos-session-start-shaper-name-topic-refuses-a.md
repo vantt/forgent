@@ -18,3 +18,5 @@ The BIND rule for shaper names creates the stub through the existing start door 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Seen again 2026-12-04 (owner asked for it to join the stabilizer plan, ds-mqxkeqf44j): opening the shaper for p-4pvvm7mrig was refused discussion-not-found. The hand-made stub then failed its first land (land-backlog-index-failed, missing required key id), because the required front matter (id, title, status, source, created) is written nowhere the secretary could find, and a discussion id has no mint kind. The stub this row creates must therefore carry valid front matter with a minted id; the file is no longer docs/discussions but plans/discussions. Place with the stabilizer plan.
