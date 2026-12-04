@@ -83,6 +83,7 @@ footprint:
   - packages/host-runtime/contracts/command-manifest.json
   - packages/host-runtime/contracts/command-routes.json
   - packages/run-supervisor/contracts/head-request.v1.json
+  - Cargo.lock
 lead: head:lead-forgent-261204-0825-tier-8-3db8d
 host: fg-server2-jdp2bv
 ---
@@ -254,7 +255,7 @@ Left out on purpose, each with its reason:
 | 4 | [The contract check reads acked questions and catches done sources](phase-04-contract-check.md) | - | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs | 1 | done |
 | 5 | [Runner drops its two small defects and its stale doc](phase-05-runner-small-defects.md) | - | src/runner/work-compat.mjs, test/runner/work-unit-for.test.mjs, docs/platform/runner/subcomponents/h-2e032393add1/spec.md, docs/platform/runner/spec.md | 1 | done |
 | 6 | [A freed lane opens the next planner; the lead skill is current](phase-06-supervisor-and-lead-skills.md) | - | core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-lead/SKILL.md | 1 | done |
-| 7 | [The keeper reaches the right session, the queue pages, widens stop flooding main](phase-07-keeper-queue-widen.md) | 1 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/queue.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/queue.rs, packages/supervision/rust/tests/portfolio.rs, `src/session-host/head-request.mjs`, `src/session-host/head-plan.mjs`, `test/session-host/head-request.test.mjs`, `src/cli/command-registry.mjs`, `packages/host-runtime/contracts/command-manifest.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/run-supervisor/contracts/head-request.v1.json` | 2 | ready |
+| 7 | [The keeper reaches the right session, the queue pages, widens stop flooding main](phase-07-keeper-queue-widen.md) | 1 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/queue.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/queue.rs, packages/supervision/rust/tests/portfolio.rs, `src/session-host/head-request.mjs`, `src/session-host/head-plan.mjs`, `test/session-host/head-request.test.mjs`, `src/cli/command-registry.mjs`, `packages/host-runtime/contracts/command-manifest.json`, `packages/host-runtime/contracts/command-routes.json`, `packages/run-supervisor/contracts/head-request.v1.json`, `Cargo.lock` | 2 | ready |
 | 8 | [Clippy is clean on supervision](phase-08-supervision-clippy.md) | 1, 2, 3, 7 | packages/supervision/rust/** | 3 | ready |
 | 9 | [The T8 model rows say what the code is](phase-09-model-rows.md) | 1, 2, 3, 4, 5, 6, 7, 8 | packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, test/architecture.test.mjs | 4 | draft |
 | 10 | [The T8 specs say what the code is](phase-10-specs.md) | 1, 2, 3, 4, 5, 6, 7, 8 | docs/platform/supervision/spec.md, docs/platform/work-state/spec.md, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/write-door/spec.md, docs/platform/distillery/spec.md, src/state/frontier.mjs | 4 | ready |
