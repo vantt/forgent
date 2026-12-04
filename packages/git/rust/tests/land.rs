@@ -1459,3 +1459,104 @@ fn land_doors_refuse_an_unfenced_workspace_without_writing_records() {
     assert_eq!(journal().inspect("fenced").unwrap().records().len(), before);
     assert!(journal().inspect("fresh").is_err());
 }
+
+/// Rewrites the recorded writer process of chain `id`: this process's own facts with `edit` applied.
+fn set_writer_process(f: &Fixture, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    edit(&mut facts);
+    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
+    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
+}
+
+/// A pid no kernel hands out (above Linux's largest `pid_max`), so a live process can never have reused it.
+const NEVER_A_PID: u64 = 4_194_305;
+
+fn land_as(f: &Fixture, writer: &str, id: &str) -> fgos_git::Result<LandSession> {
+    f.driver.prepare_land(
+        &f.repo,
+        vec![],
+        &f.request,
+        writer,
+        id,
+        &wal::OsFileSystem,
+        0,
+    )
+}
+
+#[test]
+fn a_land_whose_prior_pre_attempt_chain_belongs_to_a_dead_writer_closes_it_and_goes_on() {
+    let f = Fixture::new();
+    drop(land_as(&f, "ghost", "dead-prior").unwrap());
+    set_writer_process(&f, "dead-prior", |v| {
+        v["pid"] = serde_json::Value::from(NEVER_A_PID)
+    });
+
+    let session = land_as(&f, "fixture", "next").expect("a dead writer's chain blocks no one");
+    drop(session);
+    let chain = wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("dead-prior")
+        .unwrap();
+    assert!(matches!(
+        chain.outcome(),
+        Some(wal::Outcome::AbandonedBeforeAttempt)
+    ));
+}
+
+#[test]
+fn a_land_whose_prior_pre_attempt_chain_belongs_to_a_live_or_unjudged_writer_still_refuses() {
+    for unjudged in [false, true] {
+        let f = Fixture::new();
+        drop(land_as(&f, "ghost", "live-prior").unwrap());
+        if unjudged {
+            // A record that names no pid proves nothing either way.
+            set_writer_process(&f, "live-prior", |v| {
+                v.as_object_mut().unwrap().remove("pid");
+            });
+        }
+        let refused = land_as(&f, "fixture", "next").err().unwrap();
+        assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
+        let chain = wal::Wal::open(&f.repo)
+            .unwrap()
+            .inspect("live-prior")
+            .unwrap();
+        assert!(chain.outcome().is_none(), "the chain is left as it was");
+    }
+}
+
+#[test]
+fn a_dead_writers_chain_past_its_attempt_step_is_never_closed_by_a_later_land() {
+    let f = Fixture::new();
+    let session = land_as(&f, "ghost", "attempted").unwrap();
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    let chain = wal.inspect("attempted").unwrap();
+    let chain = wal
+        .append(
+            &chain,
+            wal::Phase::LandVerified {
+                evidence: evidence(&session),
+                checkout: None,
+            },
+        )
+        .unwrap();
+    drop(session);
+    wal.append(
+        &chain,
+        wal::Phase::TargetAttempt {
+            prior_target_attempt: None,
+            expected: chain.intent().expected.clone(),
+            next: chain.intent().next.clone(),
+        },
+    )
+    .unwrap();
+    set_writer_process(&f, "attempted", |v| {
+        v["pid"] = serde_json::Value::from(NEVER_A_PID)
+    });
+
+    let _ = land_as(&f, "fixture", "next");
+    let after = wal.inspect("attempted").unwrap();
+    assert!(after.outcome().is_none(), "an attempted chain is recovery's");
+}
