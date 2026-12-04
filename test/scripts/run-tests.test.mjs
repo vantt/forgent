@@ -347,6 +347,8 @@ test('declaredTestCases counts statement-level and describe-level cases and call
   assert.deepEqual(declaredTestCases(`${head}[1, 2].forEach((n) => test(String(n), () => {}));\n`), { declared: 0, dynamic: true });
   assert.deepEqual(declaredTestCases(`${head}test('a', async (t) => {\n  await t.test('sub', () => {});\n});\n`), { declared: 1, dynamic: false });
   assert.deepEqual(declaredTestCases("test('a', () => {});\n"), { declared: 0, dynamic: true }, 'a file that does not import node:test declares nothing');
+  assert.equal(declaredTestCases(`${head}describe('g', { skip: cond ? 'why' : false }, () => {\n  it('a', () => {});\n});\n`).dynamic, true, 'a suite skipped by option never reports its cases');
+  assert.equal(declaredTestCases(`${head}describe.skip('g', () => {\n  it('a', () => {});\n});\n`).dynamic, true, 'a skipped suite never reports its cases');
 });
 
 test('vanishedCases ignores a run filtered by name and a file with no recorded count log', () => {
