@@ -4,8 +4,8 @@
 //! human act, so nothing here writes. Only rc files that already exist are reported, and only `source` lines
 //! that name fgOS's own `fgos-shell-integration.sh` count: lines the person wrote are none of fgOS's business.
 //!
-//! The rules are those of the Node module this replaces for the verbs (`src/setup/shell-rc.mjs`); that module
-//! stays only for the repository's session-start hook, which prints the rc file names as context.
+//! The dead-line reader feeds the packaging doctor's `shell-rc-source-lines-live` warning; the sourcing reader
+//! feeds `fgos uninstall`.
 
 use std::io;
 use std::path::{Path, PathBuf};

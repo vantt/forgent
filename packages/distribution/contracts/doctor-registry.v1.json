@@ -90,6 +90,7 @@
       "legacy-node-payload-present",
       "active-release-matches-checkout",
       "activation-matches-pin",
+      "shell-rc-source-lines-live",
       "confinement-policies-declared",
       "confinement-backend-registry-readable",
       "confinement-orphaned-resources-reaped",
@@ -584,6 +585,11 @@
     {
       "id": "activation-matches-pin",
       "description": "the active release is the one the committed .fgos/distribution.json pin names (warns when it differs)",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "shell-rc-source-lines-live",
+      "description": "no shell rc file sources an fgOS integration script that no longer exists (warns; deleting the line is yours)",
       "owner": "rust:packaging"
     },
     {

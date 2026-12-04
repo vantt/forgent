@@ -19,6 +19,8 @@ use std::path::Path;
 
 /// The command that runs every registered fix.
 pub const FIX_COMMAND: &str = "fgos doctor --fix";
+/// What a failing row suggests in a project with no activation record: `--fix` cannot work before one exists.
+pub const ACTIVATE_COMMAND: &str = "fgctl init";
 
 /// The level of one row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -678,6 +680,7 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
         .iter()
         .flat_map(|fix| fix.repairs.iter().map(String::as_str))
         .collect();
+    let unactivated = fgos_host_runtime::activation::ready_activation(root).is_none();
     let mut rows = Vec::with_capacity(selected.len());
     let mut next: Vec<String> = Vec::new();
     for (entry, kind) in selected.iter().zip(&kinds) {
@@ -690,8 +693,14 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
                 let status = result.level();
                 let repair = match (&result.fix_command, status) {
                     (Some(command), _) => Some(FixField::Command(command.clone())),
+                    // A project nobody activated has no release for `--fix` to repair against: activation comes
+                    // first, so the row never sends the person back to `--fix`.
                     (None, Status::Fail) if repaired.contains(entry.id.as_str()) => {
-                        Some(FixField::Command(FIX_COMMAND.to_owned()))
+                        Some(FixField::Command(if unactivated {
+                            ACTIVATE_COMMAND.to_owned()
+                        } else {
+                            FIX_COMMAND.to_owned()
+                        }))
                     }
                     (None, Status::Fail) => Some(FixField::Nobody(())),
                     (None, _) => None,
@@ -1050,13 +1059,20 @@ mod tests {
                 judged(false, "only a person can fix this"),
             ),
         ]);
+        let root = crate::test_scratch::scratch("doctor-activated");
+        std::fs::create_dir_all(root.join(".fgos/installation")).unwrap();
+        std::fs::write(
+            fgos_host_runtime::activation::activation_record_path(&root),
+            r#"{"status":"ready"}"#,
+        )
+        .unwrap();
         let report = run(
             &registry(),
             &Owners {
                 native: &native,
                 bridge: &bridge,
             },
-            Path::new("/p"),
+            &root,
             Options::default(),
         );
         assert_eq!(report.ok, Some(false));
@@ -1098,6 +1114,29 @@ mod tests {
             1,
             "every bridged row is one call"
         );
+    }
+
+    #[test]
+    fn in_a_project_with_no_activation_a_failing_row_says_activation_comes_first_not_fix() {
+        let native = Scripted::new(vec![]);
+        let bridge = Scripted::bridge(vec![("beta", judged(false, "beta is broken"))]);
+        let root = crate::test_scratch::scratch("doctor-unactivated");
+        let report = run(
+            &registry(),
+            &Owners {
+                native: &native,
+                bridge: &bridge,
+            },
+            &root,
+            Options::default(),
+        );
+        assert_eq!(report.next.unwrap(), vec![ACTIVATE_COMMAND.to_owned()]);
+        let rows = report.checks.unwrap();
+        let beta = rows
+            .iter()
+            .find(|row| row.id.as_deref() == Some("beta"))
+            .unwrap();
+        assert_eq!(beta.fix.as_ref().unwrap().command(), Some(ACTIVATE_COMMAND));
     }
 
     #[test]

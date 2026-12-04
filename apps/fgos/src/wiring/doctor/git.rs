@@ -370,18 +370,25 @@ fn operation_journal(run: &Run, facts: &RepositoryFacts) -> RowResult {
     let journal = &facts.journal;
     let fence_missing = journal.initialized && !facts.activation_fence;
     // Without the fence no `fgos` fix can help: opening a missing WAL needs it, and a WAL that exists refuses every
-    // write without it. Only an activation places it, so the row's command is `fgctl upgrade` for a project that has a
-    // WAL (it was activated once) and `fgctl init` for one that has none.
-    let activation_command = (!facts.activation_fence).then_some(if journal.initialized {
-        "fgctl upgrade"
-    } else {
-        "fgctl init"
-    });
+    // write without it. Only an activation places it, so the row's command is `fgctl upgrade` for a project that was
+    // activated and already has a WAL, and `fgctl init` for one with no activation record (`upgrade` has no release
+    // to move there) or no WAL.
+    let activated = fgos_host_runtime::activation::ready_activation(&run.root).is_some();
+    let activation_command =
+        (!facts.activation_fence).then_some(if journal.initialized && activated {
+            "fgctl upgrade"
+        } else {
+            "fgctl init"
+        });
     // Every WAL-writing door refuses without the controller's activation fence, so a WAL without it is a hard stop.
     let mut verdict = row(
         vec![
             when(fence_missing, || {
-                "git-fence-missing: the Git WAL exists but the controller activation fence does not, so every Git write refuses; run `fgctl upgrade` for the active release (it places the fence)".to_owned()
+                if activated {
+                    "git-fence-missing: the Git WAL exists but the controller activation fence does not, so every Git write refuses; run `fgctl upgrade` for the active release (it places the fence)".to_owned()
+                } else {
+                    "git-fence-missing: the Git WAL exists but the controller activation fence does not, so every Git write refuses, and this project has no activation yet; run `fgctl init` first (it activates a release and places the fence)".to_owned()
+                }
             }),
             when(!journal.initialized, || {
                 if facts.activation_fence {
@@ -939,8 +946,23 @@ mod tests {
         assert_eq!(fixed(&f, "git-wal-dir").changed, Some(true));
         assert!(row_of(&f, "git-operation-journal").passed);
         std::fs::remove_dir_all(f.repo.join(".fgos/locks/activation.lock")).unwrap();
+        // No activation record: `fgctl upgrade` has no release to move, so the row names `fgctl init`.
         let row = row_of(&f, "git-operation-journal");
         assert!(!row.passed);
+        let text = message(&row);
+        assert!(
+            text.starts_with("git-fence-missing: ") && text.contains("fgctl init"),
+            "{text}"
+        );
+        assert_eq!(row.fix_command.as_deref(), Some("fgctl init"));
+        // An activated project that lost its fence is upgraded.
+        std::fs::create_dir_all(f.repo.join(".fgos/installation")).unwrap();
+        std::fs::write(
+            fgos_host_runtime::activation::activation_record_path(&f.repo),
+            r#"{"status":"ready"}"#,
+        )
+        .unwrap();
+        let row = row_of(&f, "git-operation-journal");
         let text = message(&row);
         assert!(
             text.starts_with("git-fence-missing: ") && text.contains("fgctl upgrade"),

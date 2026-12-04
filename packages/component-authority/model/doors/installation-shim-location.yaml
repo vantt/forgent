@@ -42,8 +42,8 @@ allowed:
     count: 4
     reason: the external-consumer proof asserts the record is absent after a refused install, outside any Node module
   - path: scripts/fgos-shell-integration.sh
-    count: 4
-    reason: "a shell script the user sources: tests for the shim in the project before it names fgos"
+    count: 1
+    reason: "a shell script the user sources: it reads the project's activation record to find the activated release"
   - path: scripts/lib/mailbox-behaviour-run.mjs
     count: 2
     reason: the behaviour harness spawns the shim of the workspace it builds
