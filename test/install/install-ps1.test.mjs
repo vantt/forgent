@@ -75,16 +75,6 @@ describe('install.ps1 e2e installer suite', { skip: powershell ? false : 'no Pow
 
     server = http.createServer((req, res) => {
       const url = req.url || '';
-      if (url === '/releases/latest' || url === '/releases/latest/') {
-        res.writeHead(302, { Location: `http://127.0.0.1:${port}/releases/tag/${version}` });
-        res.end();
-        return;
-      }
-      if (url === `/releases/tag/${version}`) {
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end('ok');
-        return;
-      }
       if (url.endsWith(tarballName)) {
         const body = Buffer.from(served.tarball);
         if (served.tampered) body[Math.floor(body.length / 2)] ^= 0xff;
@@ -151,11 +141,12 @@ describe('install.ps1 e2e installer suite', { skip: powershell ? false : 'no Pow
     });
   });
 
-  test('without FGCTL_VERSION the latest release is the one /releases/latest redirects to', async () => {
+  test('FGCTL_ASSET_BASE_URL names an asset directory, so with no version the installer refuses and names FGCTL_VERSION', async () => {
     await withDirs(async ({ installDir, env }) => {
       const res = await runInstaller(env);
-      assert.equal(res.status, 0, `stdout=${res.stdout} stderr=${res.stderr}`);
-      assert.equal(fs.readFileSync(path.join(installDir, 'fgctl.exe'), 'utf8'), marker);
+      assert.notEqual(res.status, 0);
+      assert.match(`${res.stdout}\n${res.stderr}`, /FGCTL_VERSION/);
+      assert.deepEqual(fs.readdirSync(installDir), []);
     });
   });
 

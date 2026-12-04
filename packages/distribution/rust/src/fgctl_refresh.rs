@@ -200,6 +200,38 @@ pub fn refresh_fgctl(
     })
 }
 
+/// The machine `fgctl`: the file the installers write, which is what later
+/// commands on this machine run. `FGCTL_INSTALL_DIR` names its directory, else
+/// the installers' default (`%LOCALAPPDATA%\fgos\bin` on Windows, else
+/// `~/.local/bin`). When no fgctl sits there (a binary run from a build tree or
+/// a custom place), the running binary is the only fgctl there is to refresh.
+pub fn machine_fgctl_path(running: &Path) -> PathBuf {
+    let env_dir = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let install_dir = env_dir("FGCTL_INSTALL_DIR").or_else(|| {
+        if cfg!(windows) {
+            if let Some(local) = env_dir("LOCALAPPDATA") {
+                return Some(local.join("fgos").join("bin"));
+            }
+        }
+        env_dir("HOME")
+            .or_else(|| env_dir("USERPROFILE"))
+            .map(|home| home.join(".local").join("bin"))
+    });
+    machine_fgctl_in(install_dir.as_deref(), running)
+}
+
+fn machine_fgctl_in(install_dir: Option<&Path>, running: &Path) -> PathBuf {
+    let name = if cfg!(windows) { "fgctl.exe" } else { "fgctl" };
+    install_dir
+        .map(|dir| dir.join(name))
+        .filter(|candidate| candidate.is_file())
+        .unwrap_or_else(|| running.to_path_buf())
+}
+
 /// [`refresh_fgctl`] against the release the workspace above `start_dir` has
 /// active, as `fgctl upgrade` leaves it.
 pub fn refresh_fgctl_for_workspace(
@@ -478,6 +510,23 @@ mod tests {
             std::fs::read(&installed).unwrap(),
             b"fgctl of a sealed older release"
         );
+    }
+
+    #[test]
+    fn the_machine_fgctl_is_the_installed_file_and_the_running_binary_only_when_none_is_installed()
+    {
+        let scratch = Scratch::new("machine_path");
+        let running = scratch.0.join("target-debug-fgctl");
+        let installed = install(&scratch.0, b"installed");
+        let machine_dir = scratch.0.join("machine");
+        let name = installed.file_name().unwrap();
+        let expected = machine_dir.join(name);
+        assert_eq!(machine_fgctl_in(Some(&machine_dir), &running), expected);
+        assert_eq!(
+            machine_fgctl_in(Some(&scratch.0.join("nowhere")), &running),
+            running
+        );
+        assert_eq!(machine_fgctl_in(None, &running), running);
     }
 
     #[cfg(unix)]

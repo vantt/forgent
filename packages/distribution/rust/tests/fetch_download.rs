@@ -1,14 +1,10 @@
 //! Network-free coverage of the verified release download: a `file://`
-//! asset base for the happy path and the refusals, and a loopback HTTP server
-//! for the "latest release" redirect.
+//! asset base for the happy path and the refusals.
 
 use fgos_distribution::fetch::{
     fetch_release, fetch_url, DownloadEndpoint, FetchError, MAX_CHECKSUMS_BYTES,
 };
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
 const TARGET: &str = "x86_64-unknown-linux-gnu";
@@ -120,14 +116,8 @@ fn plain_http_to_a_non_loopback_host_is_refused_before_any_request() {
         asset_base_url: Some("http://192.0.2.1/assets".to_string()),
         target: Some(TARGET.to_string()),
     };
-    // An exact tag downloads from the base; "latest" asks the base for its redirect.
-    for version in [Some("v1"), None] {
-        let err = fetch_release(&endpoint, version).unwrap_err();
-        assert!(
-            matches!(err, FetchError::InsecureUrl(_)),
-            "{version:?}: {err}"
-        );
-    }
+    let err = fetch_release(&endpoint, Some("v1")).unwrap_err();
+    assert!(matches!(err, FetchError::InsecureUrl(_)), "{err}");
 }
 
 #[test]
@@ -199,99 +189,15 @@ fn explicit_url_needs_a_sibling_checksum_entry() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Minimal loopback HTTP server: `routes` maps a request path to
-/// (status line, extra headers, body).
-fn serve(routes: HashMap<String, (&'static str, Vec<String>, Vec<u8>)>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut buf = [0u8; 4096];
-            let n = stream.read(&mut buf).unwrap_or(0);
-            let request = String::from_utf8_lossy(&buf[..n]).to_string();
-            let path = request
-                .lines()
-                .next()
-                .and_then(|l| l.split_whitespace().nth(1))
-                .unwrap_or("/")
-                .to_string();
-            let (status, headers, body) = routes.get(&path).cloned().unwrap_or((
-                "404 Not Found",
-                vec![],
-                b"not found".to_vec(),
-            ));
-            let mut head = format!(
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
-                body.len()
-            );
-            for h in headers {
-                head.push_str(&h);
-                head.push_str("\r\n");
-            }
-            head.push_str("\r\n");
-            let _ = stream.write_all(head.as_bytes());
-            let _ = stream.write_all(&body);
-        }
-    });
-    format!("http://{addr}")
-}
-
+/// `FGCTL_ASSET_BASE_URL` names an asset directory, never a repository, so the
+/// latest release cannot be looked up there.
 #[test]
-fn latest_follows_the_release_redirect_and_downloads_that_tag() {
-    let payload = b"latest-release".to_vec();
-    let asset = asset_name("v9.9.9");
-    let mut routes: HashMap<String, (&'static str, Vec<String>, Vec<u8>)> = HashMap::new();
-    routes.insert(
-        "/releases/latest".to_string(),
-        (
-            "302 Found",
-            vec!["Location: /releases/tag/v9.9.9".to_string()],
-            vec![],
-        ),
-    );
-    routes.insert(
-        "/releases/tag/v9.9.9".to_string(),
-        ("200 OK", vec![], b"page".to_vec()),
-    );
-    routes.insert(format!("/{asset}"), ("200 OK", vec![], payload.clone()));
-    routes.insert(
-        "/SHA256SUMS".to_string(),
-        (
-            "200 OK",
-            vec![],
-            format!("{}  {asset}\n", sha256_hex(&payload)).into_bytes(),
-        ),
-    );
-    let base = serve(routes);
-
+fn an_asset_base_with_no_version_is_refused_naming_fgctl_version() {
     let endpoint = DownloadEndpoint {
-        asset_base_url: Some(base),
-        target: Some(TARGET.to_string()),
-    };
-    let downloaded = fetch_release(&endpoint, None).unwrap();
-    assert_eq!(std::fs::read(&downloaded.tarball).unwrap(), payload);
-    assert!(
-        downloaded.origin.contains("v9.9.9"),
-        "{}",
-        downloaded.origin
-    );
-}
-
-#[test]
-fn latest_without_a_release_redirect_asks_for_an_explicit_version() {
-    let mut routes: HashMap<String, (&'static str, Vec<String>, Vec<u8>)> = HashMap::new();
-    routes.insert(
-        "/releases/latest".to_string(),
-        ("200 OK", vec![], b"no releases".to_vec()),
-    );
-    let base = serve(routes);
-
-    let endpoint = DownloadEndpoint {
-        asset_base_url: Some(base),
+        asset_base_url: Some("https://mirror.example/assets".to_string()),
         target: Some(TARGET.to_string()),
     };
     let err = fetch_release(&endpoint, None).unwrap_err();
-    assert!(matches!(err, FetchError::LatestUnresolved { .. }), "{err}");
+    assert!(matches!(err, FetchError::BaseNeedsVersion { .. }), "{err}");
     assert!(err.to_string().contains("FGCTL_VERSION"));
 }

@@ -88,10 +88,10 @@ function Install-Fgctl {
     if ($env:FGCTL_VERSION) {
         $version = $env:FGCTL_VERSION
     } else {
-        if ($baseOverride -like 'file://*') {
-            throw 'cannot resolve the latest release from a file:// base URL; set FGCTL_VERSION=<tag>'
+        if ($baseOverride) {
+            throw 'FGCTL_ASSET_BASE_URL names the directory that holds the release assets, so the latest version cannot be looked up there; set FGCTL_VERSION=<tag>'
         }
-        if ($baseOverride) { $latestUrl = "$baseOverride/releases/latest" } else { $latestUrl = 'https://github.com/vantt/forgent/releases/latest' }
+        $latestUrl = 'https://github.com/vantt/forgent/releases/latest'
         try {
             $resp = Invoke-WebRequest -Uri $latestUrl -Method Head -UseBasicParsing -TimeoutSec 120 -MaximumRedirection 10
         } catch {
