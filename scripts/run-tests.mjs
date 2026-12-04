@@ -166,6 +166,8 @@ export function declaredTestCases(source) {
       const call = shape.slice(j).match(CASE_CALL);
       if (!/[\w$.]/.test(shape[i - 1] ?? '') && call && ['test', 'it', 'describe', 'suite'].includes(word)) {
         const isCase = word === 'test' || word === 'it';
+        // A suite skipped (at call or by option) never reports the cases inside it, so its count is unknown.
+        if (!isCase && (call[1]?.includes('skip') || call[1]?.includes('todo') || /^[^]*?(?:=>|\bfunction\b)/.exec(shape.slice(j + call[0].length))?.[0].match(/\b(?:skip|todo)\b/))) dynamic = true;
         if (isCase) {
           const staticSite = ['top', 'describe-body'].includes(frames.at(-1)) && [null, ';', '}', '{'].includes(prev);
           if (staticSite) declared++; else dynamic = true;
