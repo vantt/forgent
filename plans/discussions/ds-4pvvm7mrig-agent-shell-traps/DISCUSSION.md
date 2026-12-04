@@ -5,6 +5,8 @@ status: settled
 source:
   - p-4pvvm7mrig
 created: 2026-12-04
+planner: head:planner-ds-4pvvm7mrig
+host: fg-server2-jdp2bv
 ---
 
 discussion: settled
