@@ -721,6 +721,27 @@ fn a_land_command_builds_into_the_shared_cargo_target_unless_the_caller_names_on
 }
 
 #[test]
+fn a_second_land_on_the_same_paths_is_not_refused_dirty_overlap_and_reports_no_checkout_warning() {
+    let f = Fixture::new();
+    f.topic("first", &[("a", "one\n")]);
+    let first = f
+        .land(&branch("first"), &config(vec![gate("true")]))
+        .unwrap();
+    assert!(first.checkout_warning.is_none());
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "one\n");
+    // Same bytes, new stat on the path the next land writes.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fs::write(f.main.join("a"), "one\n").unwrap();
+    f.topic("second", &[("a", "two\n")]);
+    let second = f
+        .land(&branch("second"), &config(vec![gate("true")]))
+        .unwrap();
+    assert!(second.checkout_warning.is_none());
+    assert_eq!(second.main_sha, f.remote_tip());
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "two\n");
+}
+
+#[test]
 fn a_retry_whose_trunk_moved_only_outside_every_gate_reuses_the_gates_it_passed_and_lands() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
@@ -3254,6 +3275,7 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         worktrees_kept: Vec::new(),
         worktree_list_error: None,
         push_record_warning: None,
+        checkout_warning: None,
         retained_note: None,
         branch_deleted: None,
         branch_kept: None,
@@ -3617,6 +3639,7 @@ fn blank_outcome() -> LandOutcome {
         worktrees_kept: vec![],
         worktree_list_error: None,
         push_record_warning: None,
+        checkout_warning: None,
         retained_note: None,
         branch_deleted: None,
         branch_kept: None,
