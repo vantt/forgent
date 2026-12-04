@@ -3533,6 +3533,48 @@ fn a_plan_close_leaves_a_source_row_the_plan_lists_under_keep_open_untouched() {
     );
 }
 
+#[test]
+fn a_plan_keep_open_entry_must_be_a_backlog_id_in_that_plan_source_and_applies_to_that_plan_only() {
+    let keep = |id: &str| {
+        plan_with_sources("done", &CITED).replace(
+            "created: 2026-01-01\n",
+            &format!("keepOpen:\n  - {id}\ncreated: 2026-01-01\n"),
+        )
+    };
+    for (entry, why) in [
+        ("p-bbbbbbbbbbb", "is not a backlog id"),
+        (ID_C, "is not in this plan's source"),
+    ] {
+        let f = Fixture::new();
+        running_plan_with_items(&f);
+        fs::write(f.main.join(PLAN_PATH), keep(entry)).unwrap();
+        let refusal = land_with_index(&f, &lead_paths(&[PLAN_PATH])).unwrap_err();
+        assert_eq!(refusal.code, "land-plan-keep-open-invalid");
+        assert!(refusal.detail.contains(entry), "{}", refusal.detail);
+        assert!(refusal.detail.contains(why), "{}", refusal.detail);
+    }
+
+    // Plan A keeps B open; plan B in the same land cites B without keeping it, so B closes.
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    let other = "plans/260101-0001-other/plan.md";
+    fs::create_dir_all(f.main.join("plans/260101-0001-other")).unwrap();
+    fs::write(f.main.join(other), plan_with_sources("running", &[ID_B])).unwrap();
+    git(&f.main, &["add", "."]);
+    git(&f.main, &["commit", "-qm", "other plan"]);
+    git(&f.main, &["push", "-q", "origin", "trunk"]);
+    fs::write(f.main.join(PLAN_PATH), keep(ID_B)).unwrap();
+    fs::write(f.main.join(other), plan_with_sources("done", &[ID_B])).unwrap();
+    let mut cmd = lead_paths(&[PLAN_PATH, other]);
+    cmd.footprint = Some(vec!["plans/*/plan.md".into()]);
+    land_with_index(&f, &cmd).unwrap();
+    assert_eq!(
+        fs::read_to_string(f.main.join(ITEM_B)).unwrap(),
+        item_text(ID_B, "done"),
+        "another plan's keepOpen does not hold this plan's source open"
+    );
+}
+
 fn blank_outcome() -> LandOutcome {
     LandOutcome {
         main_sha: String::new(),

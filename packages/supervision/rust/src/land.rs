@@ -1385,7 +1385,7 @@ impl Lander<'_> {
             } else {
                 Err(refuse(
                     "land-branch-unmerged",
-                    "it has commits not on the target",
+                    "it is not an ancestor of the target (a squash land keeps its branch)",
                 ))
             }
         })();
@@ -2859,7 +2859,6 @@ impl Lander<'_> {
             return Ok(Vec::new());
         }
         let mut ids = Vec::new();
-        let mut keep_open: Vec<String> = Vec::new();
         let unreadable = |e: std::io::Error| refuse("land-plan-unreadable", e.to_string());
         for entry in std::fs::read_dir(root.join("plans")).map_err(unreadable)? {
             let entry = entry.map_err(unreadable)?;
@@ -2886,10 +2885,31 @@ impl Lander<'_> {
             let front = frontmatter_entries(&file, &bytes).map_err(invalid)?;
             let entries = string_list(&front, "source").map_err(invalid)?;
             // A row the plan lists under `keepOpen` stays as it is: the plan says it is not done.
-            keep_open.extend(string_list(&front, "keepOpen").map_err(invalid)?);
+            // The list is this plan's own: it must name backlog ids this plan cites as source.
+            let keep_open = string_list(&front, "keepOpen").map_err(invalid)?;
+            for kept in &keep_open {
+                if matches!(
+                    (port.classify)(kept),
+                    BacklogRef::Invalid | BacklogRef::NotBacklog
+                ) {
+                    return Err(refuse(
+                        "land-plan-keep-open-invalid",
+                        format!("{file}: keepOpen entry '{kept}' is not a backlog id"),
+                    ));
+                }
+                if !entries.contains(kept) {
+                    return Err(refuse(
+                        "land-plan-keep-open-invalid",
+                        format!("{file}: keepOpen entry '{kept}' is not in this plan's source"),
+                    ));
+                }
+            }
             // A `p-` entry that is neither minted nor a legacy shape is a typo, not a source to skip.
             // Entries that are not backlog references (discussion paths, other ids) stay as they are.
             for entry in entries {
+                if keep_open.contains(&entry) {
+                    continue;
+                }
                 match (port.classify)(&entry) {
                     BacklogRef::Invalid => {
                         return Err(refuse(
@@ -2903,7 +2923,6 @@ impl Lander<'_> {
                 }
             }
         }
-        ids.retain(|(id, _)| !keep_open.contains(id));
         ids.sort();
         ids.dedup();
         let mut closed = Vec::new();
