@@ -142,18 +142,26 @@ test('R1, R2, R3, R6: A -> B upgrade then repair round-trips reported digest wit
   const hashesBefore = hashDirectory(workHistoryDir);
   assert.ok(Object.keys(hashesBefore).length >= 2, 'Must have at least 2 work-state files');
 
-  // Step 3: fgctl upgrade --from B, run by a stale machine fgctl: B's fgctl bytes plus one
-  // trailing byte, which still executes. The upgrade replaces the running binary with B's.
+  // Step 3: fgctl upgrade --from B, run by a different fgctl binary than the machine one. The
+  // machine fgctl (the one in FGCTL_INSTALL_DIR) is B's fgctl bytes plus one trailing byte; the
+  // upgrade refreshes that file, not the binary that ran it.
   const machineBin = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-upgrade-machine-bin-'));
   const staleFgctl = path.join(machineBin, path.basename(FGCTL_BIN));
   const releaseFgctl = fs.readFileSync(FGCTL_BIN);
   const staleBytes = Buffer.concat([releaseFgctl, Buffer.from([0])]);
   fs.writeFileSync(staleFgctl, staleBytes, { mode: 0o755 });
-  const upgradeRes = spawnSync(staleFgctl, ['upgrade', '--from', releaseDirB], {
+  const runnerBin = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-upgrade-runner-bin-'));
+  const otherFgctl = path.join(runnerBin, path.basename(FGCTL_BIN));
+  fs.copyFileSync(FGCTL_BIN, otherFgctl);
+  fs.chmodSync(otherFgctl, 0o755);
+  const otherBytes = fs.readFileSync(otherFgctl);
+  const upgradeRes = spawnSync(otherFgctl, ['upgrade', '--from', releaseDirB], {
     cwd: projDir,
-    env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: stateHome },
+    env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: stateHome, FGCTL_INSTALL_DIR: machineBin },
     encoding: 'utf8',
   });
+  assert.ok(fs.readFileSync(otherFgctl).equals(otherBytes), 'the binary that ran the upgrade is not the machine fgctl and stays untouched');
+  removeTree(runnerBin);
   assert.ok(activated(upgradeRes), `fgctl upgrade must activate: ${upgradeRes.stderr}`);
   assert.match(upgradeRes.stderr, /^fgctl: replaced .* with the release's fgctl \(sha256:[0-9a-f]{64}\); previous binary kept at .*\.prev$/m);
   assert.ok(fs.readFileSync(staleFgctl).equals(releaseFgctl), 'the machine fgctl now holds the release bytes');

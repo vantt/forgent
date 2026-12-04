@@ -206,9 +206,30 @@ fn validate_predecessor_scan(bytes: &[u8], exit_code: Option<i32>) -> Result<(),
             ));
         }
     }
-    if scan["unreadable"].as_u64() != Some(0) {
-        let named = scan["unreadableProcesses"]
-            .as_array()
+    // An unreadable process only blocks when it could be fgOS. One whose argv
+    // was read and runs nothing of fgOS (a shell, an editor, another tool's
+    // worker) cannot be a predecessor writer, however much else of it is hidden.
+    let could_hold: Vec<&serde_json::Value> = scan["unreadableProcesses"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter(|p| {
+                    let argv: Option<Vec<&str>> = p["argv"]
+                        .as_array()
+                        .map(|a| a.iter().map(|w| w.as_str().unwrap_or("")).collect());
+                    match argv {
+                        Some(argv) if !argv.is_empty() => runs_fgos(&argv),
+                        _ => true,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // A count with no list to judge it by still refuses.
+    let unlisted = scan["unreadable"].as_u64() != Some(0) && scan["unreadableProcesses"].is_null();
+    if !could_hold.is_empty() || unlisted {
+        let named = Some(&could_hold)
+            .filter(|list| !list.is_empty())
             .map(|list| {
                 list.iter()
                     .map(|p| {
@@ -233,7 +254,7 @@ fn validate_predecessor_scan(bytes: &[u8], exit_code: Option<i32>) -> Result<(),
             "git-predecessor-writer-live",
             format!(
                 "process scan incomplete: {} unreadable process(es) could be fgOS: {named}",
-                scan["unreadable"]
+                could_hold.len().max(usize::from(unlisted))
             ),
         ));
     }
@@ -314,6 +335,26 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("424242") && error.contains("node bin/fgos.mjs"));
+        // A hidden process whose argv was read and runs nothing of fgOS cannot hold the
+        // project; one whose argv is hidden, or runs fgOS, still refuses by pid.
+        let hidden = |argv: serde_json::Value| {
+            serde_json::json!({"v":1,"protocol":1,"result":"processes","unreadable":1,"processes":[],
+            "unreadableProcesses":[{"pid":777,"argv":argv,"reason":"cwd unreadable"}]})
+        };
+        let accepted = hidden(serde_json::json!(["/usr/bin/other-tool", "serve"]));
+        validate_predecessor_scan(&serde_json::to_vec(&accepted).unwrap(), Some(10)).unwrap();
+        for argv in [
+            serde_json::json!(null),
+            serde_json::json!(["node", "bin/fgos.mjs"]),
+        ] {
+            let refused = validate_predecessor_scan(
+                &serde_json::to_vec(&hidden(argv)).unwrap(),
+                Some(10),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(refused.contains("pid 777"), "{refused}");
+        }
         let shell = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[{"pid":1,"argv":["zsh","-c","fgos run x; fgctl upgrade"]}]});
         validate_predecessor_scan(&serde_json::to_vec(&shell).unwrap(), Some(10)).unwrap();
         let binary = serde_json::json!({"v":1,"protocol":1,"result":"ok","unreadable":0,"processes":[{"pid":2,"argv":["/opt/old/bin/fgos","run","x"]}]});

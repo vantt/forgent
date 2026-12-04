@@ -1,4 +1,6 @@
-use fgos_distribution::fgctl_refresh::{refresh_fgctl_for_workspace, FgctlRefresh};
+use fgos_distribution::fgctl_refresh::{
+    machine_fgctl_path, refresh_fgctl_for_workspace, FgctlRefresh,
+};
 use fgos_distribution::store::{
     list_releases, resolve_machine_release_store_root, stage_release, StageOutcome,
 };
@@ -48,7 +50,7 @@ fn current_dir_or_exit() -> PathBuf {
 /// itself stands.
 fn refresh_own_binary(cwd: &std::path::Path) {
     let installed = match std::env::current_exe() {
-        Ok(path) => path,
+        Ok(running) => machine_fgctl_path(&running),
         Err(err) => {
             eprintln!("Error: release activated, but fgctl cannot locate its own binary: {err}");
             std::process::exit(1);

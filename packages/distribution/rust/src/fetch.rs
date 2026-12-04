@@ -82,6 +82,8 @@ pub enum FetchError {
     InvalidTag(String),
     #[error("could not resolve the latest release from {url}: {detail}; set FGCTL_VERSION=<tag> (pre-releases are never \"latest\")")]
     LatestUnresolved { url: String, detail: String },
+    #[error("FGCTL_ASSET_BASE_URL ({base}) names the directory that holds the release assets, so the latest release cannot be looked up there; set FGCTL_VERSION=<tag>")]
+    BaseNeedsVersion { base: String },
     #[error("invalid source URL '{0}': expected http://, https:// or file:// ending in a .tar.gz file name, with no query or fragment")]
     InvalidUrl(String),
     #[error("refusing {0}: only https:// and file:// URLs are allowed, and http:// only for a loopback host (127.0.0.0/8, ::1, localhost)")]
@@ -435,13 +437,16 @@ fn ensure_within_cap(path: &Path, limit: u64, url: &str) -> Result<(), FetchErro
 }
 
 /// Resolves the tag of the latest (non-pre-release) release by following
-/// `<base>/releases/latest` and reading the final URL, as `install.sh` does.
+/// `<default repository>/releases/latest` and reading the final URL, as
+/// `install.sh` does. A configured asset base names an asset directory, not a
+/// repository, so it is refused: the caller must name the version.
 fn resolve_latest_tag(endpoint: &DownloadEndpoint) -> Result<String, FetchError> {
-    let base = match non_empty(&endpoint.asset_base_url) {
-        Some(b) => b.trim_end_matches('/').to_string(),
-        None => DEFAULT_RELEASE_REPO_URL.to_string(),
-    };
-    let latest_url = format!("{base}/releases/latest");
+    if let Some(b) = non_empty(&endpoint.asset_base_url) {
+        return Err(FetchError::BaseNeedsVersion {
+            base: b.trim_end_matches('/').to_string(),
+        });
+    }
+    let latest_url = format!("{DEFAULT_RELEASE_REPO_URL}/releases/latest");
     let out = run_curl(&["-o", null_device()], &latest_url, None)?;
     let effective = String::from_utf8_lossy(&out).to_string();
     let effective = effective.split(['?', '#']).next().unwrap_or("");
