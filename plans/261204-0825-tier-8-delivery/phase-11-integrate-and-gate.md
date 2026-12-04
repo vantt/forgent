@@ -1,5 +1,7 @@
 # Phase 11: Integrate, gate, close the rows
 
+Parked: the release check is red on apps/fgos/tests/cli_tests.rs:3484 (tier 9's `0314d859ee` names `fgctl init`; assertion not updated); lifts: plans/261204-0915-tier-9-surface
+
 Capability: `code:test`. Wave 5, after phases 1-10.
 
 ## Inputs

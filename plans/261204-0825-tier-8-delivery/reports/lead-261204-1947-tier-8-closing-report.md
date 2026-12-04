@@ -30,7 +30,17 @@ Phase 11 (integrate, gate, close the rows) is the closing step this report belon
 - `npm test`: three `test/setup/registrations.test.mjs` cases fail on tier 9's new doctor row
   `shell-rc-source-lines-live` (108 registry rows vs 107; Data Dictionary #7 and the doctor how-to miss the row). Tier 9's.
 
-The final result of the rerun is recorded below when it ends.
+Rerun at tip `2c4e1554b8` (main `b1d36f9511`, after the supervisor's view render `32ed34717a` and tier 9's
+`ccb7972bed`; ticket `c-4887-1796389356055`, 25 minutes): still red, neither failure in tier 8's code paths.
+
+- `cargo test --workspace`: `apps/fgos/tests/cli_tests.rs:3484`
+  `doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows_still_answer` expects only
+  `fgos doctor --fix` beside the Node line in `next`, but tier 9's `0314d859ee` now (intentionally, per its
+  `reports/lead-261204-1516-phase-05-doctor-notes.md`) names `fgctl init` for an unactivated project. The first run
+  hid it because cargo stopped at the `authority` binary. Deterministic; tier 9's to fix.
+- `npm test`: `test/scripts/test-select.test.mjs:700` `runShadow: an escalated (full) decision skips ...` got a null
+  comparison (base unresolvable through the git addon). It passed in the first run, and nothing it reads changed
+  between the two tips; treated as an environment flake and watched in the next rerun.
 
 ## Rows
 
@@ -96,5 +106,4 @@ itself, silently; hit five times here), p-grigol6jzj (workspace clippy red on fg
 
 ## Unresolved
 
-- The release check is red (two causes above, neither in tier 8's code paths except the stale views); the plan closes
-  only after the rerun is green.
+- The release check is red on tier 9's doctor assertion (and one suspected flake); the plan closes only after a green rerun.
