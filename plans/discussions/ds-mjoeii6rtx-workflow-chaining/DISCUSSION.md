@@ -26,19 +26,28 @@ Opened by the secretary (Miu) on the owner order of 2026-12-04, relayed by the s
 
 ## 1. Trạng thái hiện tại
 
-2026-12-04: opened from the split of `ds-3in4yb5thk`. Nothing settled yet here; the decisions listed above were taken in that discussion and are carried, not reopened. No shaper is assigned yet; the secretary arranges one when the owner asks.
+**Round 1, 2026-12-04 (shaper `workflow-chaining`).** I re-read today's code before designing (D8: learn what exists first). Main finding: since the parent discussion's scan of 2026-12-01, the two hand-offs have partly moved. The supervisor's **keeper** (`packages/supervision/rust/src/keeper.rs`, a domain-neutral scheduler over records `{item, step, needs}`) now carries the first one through the `discussions` scheduling source. The second one, ready plan to lead, is still hard-coded in `wake.rs`. Row B4 has the detail. So the seam has a natural home: it is what produces the keeper's records for an item. That is leaning L1 (row B1). It reuses the keeper and the guide's existing decision vocabulary (`should` / `mayInstead` / `listedRoutesOnly`), so nothing new gets invented.
+
+- **Settled here:** nothing new; the carried decisions in §4 are the frame.
+- **Leaning:** L1 (row B1): the seam's home and the shape of its smart part. L2 (row B6): the `ceiling` check sits in the seam.
+- **Open, waiting on the owner:** Q1 `q-viwofbw2u3` (row B5): the shaping, planning and delivery hops run as head sessions today, not as workflow definitions. What is "a workflow" for those hops? Only the definition format and B2's scope wait on it. B1's table shape, B4 and B6 go on.
+- **Open, not yet asked:** B2 (does the cutover keep `feature.yaml` as one long workflow or split it into short ones; follows from Q1), B3 (retirement order).
 
 ## 2. Mục tiêu & đề bài
 
-Today an item's workflows are hand-wired: the supervisor passes a settled discussion to a planner and a ready plan to a lead through code, and `workflowFor` is a lookup table. The owner wants workflows of one item to chain by declared artifacts, with one engine, so the next workflow is named by a seam and not by hard-coded hand-offs. The design of the seam's smart decision part is the open part.
+Today an item's workflows are hand-wired. A settled discussion reaches a planner through the keeper's `discussions` source and the supervisor's standing order, both written for that one artifact. A ready plan reaches a lead through `wake.rs` code. `workflowFor` is an empty lookup table (`domains/coding/registry.yaml` l.98) that only the frozen Work layer reads. The owner wants the workflows of one item to chain by declared artifacts: each workflow says what it takes in (an artifact type in a status) and what it puts out. One seam, `workflowFor`, then names the next workflow from the item and the artifact just produced. Its declared table is the default and the guard, and a smart decision part sits beside it. The seam also refuses a stage past the item's `ceiling`. It works the same for every domain, so marketing's short workflows chain the same way as coding's, and it runs on the one engine (D21). The hard-coded hand-offs and Work's second engine (the step machine, `runner/loop.mjs`, `operation-choice.mjs`, the four pools, the paper component `work-driver`) are then retired. The open design parts are the seam's decision part, what counts as a workflow for the head-run hops, and the order of the cutover and retirements.
 
 ## 3. Vấn đề rõ / chưa rõ
 
 | # | Point | State | Notes |
 |---|---|---|---|
-| B1 | Design of the seam's decision part beside the declared table | open | D23 says the table alone is not enough; the part is not designed. |
-| B2 | Finish the coding cutover to the one case engine | open | Workflow spec §10.2 holds the design; D21 says finish it, do not build a new engine. |
-| B3 | Which retirements ship with this set and in what order | open | Step machine, `runner/loop.mjs`, `operation-choice.mjs`, the four pools, `work-driver`; each retired test names its new owner or the removed behaviour. |
+| B1 | Design of the seam's decision part beside the declared table | Leaning L1 (round 1) | **L1, the seam's home:** the seam is the one scheduling-record source for items. For each item it reads the latest artifact and its status from set A's record, looks up the domain's route table (`workflowFor`, keyed by `workType` and the input "artifact type in status"), checks the `ceiling` (B6), and emits one keeper record whose `needs` names the runner of the next workflow. The keeper stays as it is: pure, domain-neutral, it decides only who acts and when within caps (`docs/platform/supervision/spec.md` "Keeper", "Scheduling records"). **L1, the smart part:** the table row reuses the guide's decision vocabulary, which already means "a default plus guarded alternatives": `should` (the default next workflow), `mayInstead` (allowed alternatives), `reason`, `listedRoutesOnly` (`src/workflow/guide-schema.mjs` l.104-226; `domains/coding/workflows/feature.yaml` guide part, workflow spec §10.2). One `should` and no condition: the record is emitted directly, with no judgement. Several routes, or a condition only judgement can read: the record carries a judgement need, and the supervisor agent picks, but only among `should`/`mayInstead`, `none`, or "ask the owner". No row at all: judgement, never a guess. This makes "table = default and guard, smart part beside it" (D23) concrete with no new vocabulary. **Why not inside the case engine:** the engine knows no portfolio (ds-ubqlutna6r A4) and is the engine side of D-ADR0076, while the keeper is already the domain-neutral "who acts next". `fgos authority locate` puts "names the next workflow" at component `workflow` (score 3001), so the owning row is still open between `workflow` (the table and definitions) and `supervision` (the source and keeper). Lean: definitions and table in `workflow`, the source in `supervision`, which reads them through the workflow door. |
+| B2 | Finish the coding cutover to the one case engine | Open, follows Q1 | Workflow spec §10.2 (l.505-576) holds the cutover design: `feature.yaml` keeps its lifecycle part until cutover and gains a guide part (milestones, activities, decisions, `must`). That design treats discovery → executing as **one** workflow. Under D23, an item runs several short workflows. So the cutover either keeps one long `coding/feature` (the seam then has only one hop inside coding) or splits it at the artifact joints (decision locked → plan validated → merged). D21 says finish this cutover, not build a new engine. Which form it takes depends on Q1. |
+| B3 | Which retirements ship with this set and in what order | Open | Still present on this branch: `src/runner/loop.mjs`, `src/runner/operation-choice.mjs`, `src/state/step-fsm.mjs`, `src/state/{discover,plan,retro,cleanup}-pool.mjs`, `src/runner/work-dispatch.mjs` (the only reader of `workflowFor`, l.516). `work-driver` is `status: planned`, `paths: []` (parent row 44 (a)). Constraint from the parent: deleting the frozen store falls to whichever of A, B, C finishes last (parent row 51). Each retired test names its new owner or says the behaviour was removed (design principle 8). Order not drafted yet. |
+| B4 | Today's hand-offs, as they are on 2026-12-04 | Clear (scan, round 1) | (1) **Settled discussion → planner:** the keeper's `discussions` source (`packages/supervision/rust/src/discussion_source.rs`) projects each settled discussion that no plan names as one standing planner record with one round (`docs/platform/supervision/spec.md` l.89). The wiring claims the planner into the discussion's frontmatter (`apps/fgos/src/wiring/supervision.rs` l.1016-1066, `internal claim-planner`). The supervisor skill's standing order also starts one (`core/skills/fgos-supervisor/SKILL.md` l.71-98). (2) **Ready plan → lead:** `wake.rs` `admit_ready` (l.499-610) picks plans with `status == "ready"`, admits them and calls `ports.start.start("lead", name)` in code. The `plans` source then keeps one `lead` step per running plan. (3) **Cases:** the `workflow-cases` source reads `fgos workflow records --json` (RUL-WF-42). **Consequence:** criterion 3 now means turning the `discussions` source and `admit_ready`'s lead start into two rows of the route table. Admission itself (footprint, budgets, capacity) stays in `admit_ready` and belongs to set C. Only the "which runner comes next" part moves to the seam. |
+| B5 | What "a workflow" is for the shaping, planning and delivery hops | Open, owner question Q1 `q-viwofbw2u3` | Today these hops are head personas (shaper, planner, lead) running skills, not workflow definitions. No YAML declares their input or output, and no case is opened for them. D23 needs every workflow to declare in and out. So either the hops get definitions that name a head as their runner (lean A), or they become case-engine workflows with the head as the case's conductor (B), or the declarations stay inside the sources (C). Real tie on owner intent: D21's "one engine" can be read narrowly (the steps inside a workflow) or widely (every hop). |
+| B6 | The `ceiling` check at the seam | Leaning L2 (round 1) | D7: a stage past the item's ceiling is never entered; a skipped stage counts as finished; person and system stops win. Under L1 the seam knows the next workflow and the stage(s) it covers (mapped onto set A's root stage list). If the first stage of the next workflow is past the ceiling, the seam emits no start record and the item rests at its current status. That is not an error and not a question; the item's display shows "stopped at ceiling". The ceiling value comes from set A's record and is written there by set C's pull (D7). |
+| B7 | A new item only when the subject changes (D3's second half) | Clear, carried | A workflow's output may also be zero or more new items with `discoveredFrom`. The seam does not chain into those. Each new item enters at Init and is pulled by set C. Nothing to design here beyond letting a workflow declare "new items" as an output kind. |
 
 ## 4. Quyết định đã chốt
 
@@ -51,11 +60,22 @@ Today an item's workflows are hand-wired: the supervisor passes a settled discus
 ## 5. Q&A log
 
 - 2026-12-04: opened by the secretary from the split. No round yet.
+- 2026-12-04 (round 1, shaper): scanned today's hand-offs (row B4). The keeper's `discussions` source and `wake.rs` `admit_ready` are the two hand-written instances of the seam. Proposed L1 (the seam is the item record source of the keeper; table rows reuse `should`/`mayInstead`/`listedRoutesOnly`; judgement only when the table is not decisive) and L2 (ceiling check in the seam). Parked Q1 `q-viwofbw2u3` on what counts as a workflow for the head-run hops (row B5).
 
 ## 6. Thiết kế đã chốt {#design}
 
-Nothing yet. The carried decisions above are the frame.
+Nothing settled yet. Working sketch of L1, for the owner to react to; it is not a decision:
+
+```mermaid
+flowchart LR
+  R[(Item record, set A:<br/>workType, latest artifact + status, ceiling)] --> S
+  T[workflowFor route table, per domain:<br/>input artifact+status → should / mayInstead] --> S
+  S{{Seam: item record source}} -->|one route, within ceiling| K[Keeper record: needs runner of next workflow]
+  S -->|several routes or condition| J[Judgement need: supervisor picks among listed routes, none, or ask owner]
+  S -->|past ceiling| H[No record: item rests]
+  K --> X[Keeper starts the runner within caps]
+```
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Not drafted. Tasks follow once points B1 to B3 hold.
+Not drafted. Tasks follow once B1, B2, B3 and B5 hold.
