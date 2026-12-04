@@ -14,3 +14,11 @@
 
 ## Criterion 3 re-measure (after activation)
 Over 24 hours, count wakes per event kind from the watcher tick spans (`fgos.watcher.tick`) and wake records (`fgos.supervisor.wake`). Before: `session-idle` 146 wakes/day (about 40%), `session-no-result` 116/day. Count `session-no-result` events as true or false by the rule in `core/watcher/README.md`.
+
+## Review fixes
+- **Blocking 1 not fixed; stopped as instructed.** `watcher-active.query.json` cannot express "a status change in the last N minutes, or running": Observe has no per-record age filter. `where`/`where_latest` take no `ts` condition, `having` sees only group aggregates (`age:ts` would also cut off long-running plans, which have no recent record), `without` anti-joins cannot keep a record because it is recent, and a query `since` cuts before `latest_per`, so a short window drops running plans. A status branch with no window keeps every done plan active forever. So the `status_changed_since` seam stays, and in production it still answers false (`QueryDefinitions` in `apps/fgos/src/wiring/supervision.rs`, outside scope). Options for the owner: (A) implement it there as a query over `fgos.plan.status` / `fgos.discussion.status` since the instant; (B) let the pace definition setting take a list so a second short-window pace query can be added, which needs a wiring change.
+- Blocking 2 fixed: `core/watcher/README.md` now says what `session-no-result` counts (every settled run, no verdict filter, limit 0) and lists a settle with a result and one settle per run id as false wakes; the status-commit line states the production gap.
+- Nit 3 fixed: the recovery-wake test uses `plan-no-progress` with no explicit action entry.
+- Nit 4 fixed: the status test asserts the `since` values asked (`[1000, 1100]`).
+- Nit 5: re-measure with `fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome --where fgos.supervisor.trigger=session-idle --agg count --since <start> --until <end>`. The `--where k=v` form is from `docs/platform/observe/spec.md`, not run here.
+- Test: `cargo test -p fgos-supervision --test watcher`: 30 passed.

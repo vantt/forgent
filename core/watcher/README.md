@@ -38,11 +38,20 @@ Plan changes read `fgos.plan.status` records: `fgos.plan.change` is `status` or 
 
 ## `session-no-result`
 
-`session-no-result` (`definitions/session-no-result.query.json`) counts `fgos.run.settled` records per `subject.id` and raises a row when one subject settled more than `watcher.sessionNoResultLimit` times. The reason is that a session ended again and again without leaving a result, so retrying it is not converging. The event takes the default action unless `watcher.actions.session-no-result` says otherwise.
+`session-no-result` (`definitions/session-no-result.query.json`) counts every `fgos.run.settled` record per `subject.id`, with no filter on the verdict, and raises a row when one subject settled more than `watcher.sessionNoResultLimit` times. The subject is a run, and the shipped limit is 0, so every settled run raises one row, passing runs included. The event takes the default action unless `watcher.actions.session-no-result` says otherwise.
 
-- **True wake:** the same subject settled more than the limit without a result, and its runs are still being retried or waited on. The supervisor reads the subject and stops or replaces it.
-- **False wake:** the subject has since ended for good (a plan done, a run abandoned), or its settled records are old history that the count still includes. Nothing needs the supervisor.
+- **True wake:** a run settled without a usable result and nothing has retried or replaced it. The supervisor reads the run and acts.
+- **False wake:** the run settled with a result (a pass is counted like any other settle); or it is the one settle of a run id, so there was nothing to retry; or the run's work has since ended for good (a plan done, a run abandoned). Nothing needs the supervisor.
 
-The unhandled-event fallback wakes only for kinds whose action is `wake-supervisor`. Set the action to `none` to silence this kind; the fallback no longer wakes the supervisor for it. A tick also turns full when a plan or discussion status commit reached the trunk since the last tick, so a status change on a quiet project is not held until the idle interval.
+The unhandled-event fallback wakes only for kinds whose action is `wake-supervisor`. Set the action to `none` to silence this kind; the fallback no longer wakes the supervisor for it.
 
-Re-measure after the release carrying this change is activated, over 24 hours (`fgos metrics query` over `fgos.watcher.tick`, `fgos.supervisor.wake`): count wakes by event kind, and count `session-no-result` events as true or false by the rule above.
+A tick also turns full when a plan or discussion status commit reached the trunk since the last tick, but only where the source asks `Definitions::status_changed_since`. The production source (`QueryDefinitions` in `apps/fgos/src/wiring/supervision.rs`) does not override it, so in production a status commit on a quiet project still waits for the idle interval. `watcher-active` cannot carry it: Observe has no per-record age filter, so a status branch there would keep every done plan active for good.
+
+Re-measure after the release carrying this change is activated, over 24 hours, once for each of the two windows (before and after activation):
+
+```sh
+fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
+  --where fgos.supervisor.trigger=session-idle --agg count --since <start> --until <end>
+```
+
+Repeat without the `--where` for wakes per trigger, and count `session-no-result` events as true or false by the rule above.

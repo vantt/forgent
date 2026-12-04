@@ -20,6 +20,8 @@ struct World {
     pace_rows: RefCell<Vec<Row>>,
     /// Whether a plan or discussion status commit reached the trunk since the last tick.
     status_changed: RefCell<bool>,
+    /// The `since` instants the status check was asked about, in order.
+    status_since: RefCell<Vec<i64>>,
     run_fails: RefCell<bool>,
     runs: RefCell<Vec<(Vec<String>, Option<i64>)>>,
     missing: RefCell<Vec<String>>,
@@ -118,7 +120,8 @@ impl Definitions for World {
     fn dead_head_sockets(&self) -> Result<Vec<DeadHeadSocket>, String> {
         Ok(self.dead_sockets.borrow().clone())
     }
-    fn status_changed_since(&self, _since: i64) -> Result<bool, String> {
+    fn status_changed_since(&self, since: i64) -> Result<bool, String> {
+        self.status_since.borrow_mut().push(since);
         Ok(*self.status_changed.borrow())
     }
 }
@@ -359,17 +362,21 @@ fn an_unhandled_session_idle_event_with_action_none_makes_no_recovery_wake_but_a
     at(&w, 1700);
     assert_eq!(run(&w, None, &s).wakes, 0);
     assert!(w.wakes.borrow().is_empty());
-    // A true idle lead raises a wake kind on the same project: it reaches the supervisor, and a
+    // A plan with no progress raises a kind on the default wake route, with no explicit action entry: it reaches the supervisor, and a
     // later tick's recovery wake names it, not the older none-action row.
-    w.rows.borrow_mut().push(row("lead-idle", "lead1", "t2"));
-    s.actions.insert("lead-idle".into(), Action::WakeSupervisor);
+    w.rows
+        .borrow_mut()
+        .push(row("plan-no-progress", "plans/p1", "t2"));
     at(&w, 2400);
     assert_eq!(run(&w, None, &s).wakes, 1);
     at(&w, 3100);
     assert_eq!(run(&w, None, &s).wakes, 1);
     assert_eq!(
         *w.wakes.borrow(),
-        vec!["lead-idle lead1".to_owned(), "lead-idle lead1".to_owned()]
+        vec![
+            "plan-no-progress plans/p1".to_owned(),
+            "plan-no-progress plans/p1".to_owned()
+        ]
     );
 }
 
@@ -392,6 +399,8 @@ fn a_status_commit_makes_the_next_idle_tick_a_full_one_and_the_idle_interval_hol
     assert_eq!(changed.mode, Mode::Active);
     assert_eq!(*w.fetches.borrow(), 1);
     assert!(w.runs.borrow().iter().any(|(d, _)| d == &[DEF.to_owned()]));
+    // Each check asks about the instant of the previous tick, so a commit between ticks is not missed.
+    assert_eq!(*w.status_since.borrow(), vec![1000, 1100]);
 }
 
 #[test]
