@@ -580,18 +580,22 @@ fn admit_ready(
                 Err(refused) => {
                     judgement = true;
                     publication_failed = true;
-                    // The door's code leads; the item and the rule follow so a reader sees what was refused,
-                    // then one `item=<id> rule=<rule>` pair for each backlog item the door named.
+                    // The door's code leads. When the door named backlog items, one `item=<id> rule=<rule>`
+                    // pair for each follows alone; with none named, the plan file stands in as the item.
                     let code = &refused.code;
-                    let mut record = format!(
-                        "publish-failed:{code} item=plans/{}/plan.md source=[{}] rule={code}",
-                        plans[i].dir,
-                        plans[i].source.join(",")
-                    );
-                    for named in &refused.items {
-                        record.push_str(&format!(" item={} rule={}", named.item, named.rule));
+                    if refused.items.is_empty() {
+                        format!(
+                            "publish-failed:{code} item=plans/{}/plan.md source=[{}] rule={code}",
+                            plans[i].dir,
+                            plans[i].source.join(",")
+                        )
+                    } else {
+                        let mut record = format!("publish-failed:{code}");
+                        for named in &refused.items {
+                            record.push_str(&format!(" item={} rule={}", named.item, named.rule));
+                        }
+                        record
                     }
-                    record
                 }
                 Ok(()) => {
                     // Reserve the footprint and both budgets even if the host refuses the start.

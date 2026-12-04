@@ -405,6 +405,13 @@ Plan outcome
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn refused(item: &str, rule: &str) -> fgos_supervision::land::RefusedItem {
+    fgos_supervision::land::RefusedItem {
+        item: item.to_owned(),
+        rule: rule.to_owned(),
+    }
+}
+
 #[test]
 fn test_check_portfolio_unknown_source() {
     let dir = temp_dir("portfolio-check-unknown-source");
@@ -440,6 +447,29 @@ created: 2026-11-20
         .errors
         .iter()
         .any(|e| e.contains("cites non-existent backlog item 'p-234567nonx'")));
+    assert!(report
+        .refused_items
+        .contains(&refused("p-234567nonx", "unknown-source")));
+
+    // A plan citing a missing item names it the same way.
+    let plan_dir = dir.join("plans").join("261120-0625-plan");
+    fs::create_dir_all(&plan_dir).unwrap();
+    fs::write(
+        plan_dir.join("plan.md"),
+        "---\ncontract: plan-v1\ntitle: Plan\nstatus: draft\nsource:\n  - p-345678nonx\n---\n",
+    )
+    .unwrap();
+    let report = check_portfolio(
+        &dir,
+        &CheckOptions {
+            check_index: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(report
+        .refused_items
+        .contains(&refused("p-345678nonx", "unknown-source")));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -477,6 +507,9 @@ fn test_check_portfolio_in_flight_uncited() {
         .errors
         .iter()
         .any(|e| e.contains("in-flight-uncited: backlog item 'p-rw5iadsp2p'")));
+    assert!(report
+        .refused_items
+        .contains(&refused("p-rw5iadsp2p", "in-flight-uncited")));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -668,6 +701,9 @@ source:
         .errors
         .iter()
         .any(|e| e.contains("drift-in-flight-plans-ended")));
+    assert!(report2
+        .refused_items
+        .contains(&refused("p-rw5iadsp2p", "drift-in-flight-plans-ended")));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -883,6 +919,29 @@ fn an_open_row_whose_area_names_no_component_is_an_error_of_that_row() {
         error.contains("platform-foundations"),
         "names the nearest id: {error}"
     );
+    assert_eq!(
+        report.refused_items,
+        vec![refused("p-aaaaaaaaaa", "area-not-a-component")]
+    );
+
+    // The commit's index refuses the row only when the row counts in the commit.
+    let committing = vec!["plans/backlog/p-aaaaaaaaaa-row.md".to_owned()];
+    match portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    ) {
+        Err(portfolio::CommitIndexError::Invalid { items, .. }) => {
+            assert_eq!(items, vec![refused("p-aaaaaaaaaa", "area-not-a-component")])
+        }
+        other => panic!("expected an invalid index, got {other:?}"),
+    }
+    assert!(portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &[],
+    )
+    .is_ok());
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -836,7 +836,18 @@ pub fn generate_backlog_index_for_commit(
         })
         .cloned()
         .collect();
-    let mut refused = report.refused_items.clone();
+    let dropped_ids: std::collections::HashSet<&str> = report
+        .items
+        .iter()
+        .filter(|it| !counts(&it.rel_path))
+        .map(|it| it.id.as_str())
+        .collect();
+    let mut refused: Vec<_> = report
+        .refused_items
+        .iter()
+        .filter(|r| !(r.rule == "area-not-a-component" && dropped_ids.contains(r.item.as_str())))
+        .cloned()
+        .collect();
     let mut seen = std::collections::HashSet::new();
     for it in &items {
         if !seen.insert(it.id.as_str()) {
@@ -1147,6 +1158,10 @@ pub fn check_portfolio(
                 if it.area == UNPLACED_AREA {
                     unplaced.push(it.id.as_str());
                 } else if !area_names_component(&model, &it.area) {
+                    refused_items.push(fgos_supervision::land::RefusedItem {
+                        item: it.id.clone(),
+                        rule: "area-not-a-component".to_owned(),
+                    });
                     errors.push(format!(
                         "{}: area-not-a-component: backlog item '{}' has area '{}'; {}",
                         it.rel_path.display(),
@@ -1180,6 +1195,10 @@ pub fn check_portfolio(
         for src in &d.source {
             if names_backlog_item(src) {
                 if !item_ids.contains(src.as_str()) {
+                    refused_items.push(fgos_supervision::land::RefusedItem {
+                        item: src.clone(),
+                        rule: "unknown-source".to_owned(),
+                    });
                     errors.push(format!(
                         "unknown-source: discussion {} cites non-existent backlog item '{}'",
                         d.id, src
@@ -1198,6 +1217,10 @@ pub fn check_portfolio(
         for src in &p.source {
             if names_backlog_item(src) {
                 if !item_ids.contains(src.as_str()) {
+                    refused_items.push(fgos_supervision::land::RefusedItem {
+                        item: src.clone(),
+                        rule: "unknown-source".to_owned(),
+                    });
                     errors.push(format!(
                         "unknown-source: plan {} cites non-existent backlog item '{}'",
                         p.dir, src
@@ -1218,6 +1241,10 @@ pub fn check_portfolio(
             let citing_d = discussions.iter().any(|d| d.source.contains(&it.id));
             let citing_p = plans.iter().any(|p| p.source.contains(&it.id));
             if !citing_d && !citing_p {
+                refused_items.push(fgos_supervision::land::RefusedItem {
+                    item: it.id.clone(),
+                    rule: "in-flight-uncited".to_owned(),
+                });
                 errors.push(format!(
                     "in-flight-uncited: backlog item '{}' is 'in-flight' but has no citing discussion or plan",
                     it.id
@@ -1293,6 +1320,10 @@ pub fn check_portfolio(
                 .iter()
                 .any(|d| d.status == "open" || d.status == "paused");
             if !has_active_disc {
+                refused_items.push(fgos_supervision::land::RefusedItem {
+                    item: it.id.clone(),
+                    rule: "drift-in-flight-plans-ended".to_owned(),
+                });
                 errors.push(format!(
                     "drift-in-flight-plans-ended: backlog item '{}' is 'in-flight' but all citing plans are ended and no open discussion cites it",
                     it.id

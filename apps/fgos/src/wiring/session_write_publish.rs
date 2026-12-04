@@ -110,8 +110,12 @@ pub fn publish_edit(
         if path_clean(main, path).is_ok_and(|clean| !clean)
             && std::fs::read_to_string(&walked).is_ok_and(|text| text == edited)
         {
-            fgos_durable_file::replace_durably(dir, name, original.as_bytes())
-                .map_err(|_| format!("{}:admission-restore-failed", why.refusal.code))?;
+            fgos_durable_file::replace_durably(dir, name, original.as_bytes()).map_err(|_| {
+                EditRefusal {
+                    code: format!("{}:admission-restore-failed", why.refusal.code),
+                    items: why.items.clone(),
+                }
+            })?;
         }
         // A push that lost the race leaves this trunk behind origin: pull it now, so this checkout reads the
         // winner's bytes. Best effort; the next catch-up retries a failure.

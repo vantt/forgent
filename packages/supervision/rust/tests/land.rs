@@ -3630,3 +3630,51 @@ fn a_branch_land_deletes_a_fully_merged_branch_and_reports_one_with_commits_not_
     assert_eq!(outcome.branch_deleted, None);
     assert_eq!(git(&f.main, &["rev-parse", "extra"]), tip);
 }
+
+fn refusing_index(
+    _root: &Path,
+    _committing: &[String],
+) -> Result<String, fgos_supervision::land::IndexError> {
+    Err(fgos_supervision::land::IndexError {
+        detail: "duplicate-id: backlog id 'p-aaaaaaaaaa' is used twice".to_owned(),
+        row_invalid: true,
+        items: vec![fgos_supervision::land::RefusedItem {
+            item: "p-aaaaaaaaaa".to_owned(),
+            rule: "duplicate-id".to_owned(),
+        }],
+    })
+}
+
+#[test]
+fn an_index_builder_refusal_reaches_the_land_refusal_with_its_items_and_row_flag() {
+    // Why no existing test owns it: the fixture generator only ever refused with prose, so the carrier
+    // from the generator's error to the land refusal was unproven.
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    fs::write(
+        f.main.join(PLAN_PATH),
+        plan_with_sources("running", &CITED) + "\nNote.\n",
+    )
+    .unwrap();
+    let next = || format!("idx-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut with_port = ports(&f.env, &next, 30_000);
+    with_port.backlog_index = Some(BacklogPort {
+        classify: &classify,
+        index: &refusing_index,
+    });
+    let refusal = land(
+        &paths(&[PLAN_PATH]),
+        &config(vec![gate("true")]),
+        &with_port,
+    )
+    .unwrap_err();
+    assert_eq!(refusal.code, "land-backlog-index-failed");
+    assert!(refusal.row_invalid);
+    assert_eq!(
+        refusal.items,
+        vec![fgos_supervision::land::RefusedItem {
+            item: "p-aaaaaaaaaa".to_owned(),
+            rule: "duplicate-id".to_owned(),
+        }]
+    );
+}

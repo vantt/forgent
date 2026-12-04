@@ -1061,7 +1061,7 @@ fn a_publication_refused_over_backlog_items_records_each_item_and_rule_after_the
         decisions(&f),
         vec![(
             "plan:alpha".into(),
-            "publish-failed:write-item-invalid item=plans/alpha/plan.md source=[] rule=write-item-invalid \
+            "publish-failed:write-item-invalid \
              item=p-aaaaaaaaaa rule=drift-done-item-plan-running item=p-bbbbbbbbbb rule=duplicate-id"
                 .into()
         )]
