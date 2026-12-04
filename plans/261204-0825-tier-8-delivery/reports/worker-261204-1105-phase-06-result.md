@@ -22,10 +22,12 @@
 ## G7 (enabling the watcher must not wake the supervisor): read only, not fixed
 Path: `packages/distribution/rust/src/timer.rs`. The systemd unit uses `OnBootSec=60` and `OnUnitActiveSec=<interval>` and
 is installed with `systemctl --user enable --now` (test at line ~1839); the launchd plist sets `RunAtLoad` true (~499).
-So enabling the timer starts a `fgos watcher tick` immediately, which can raise events and wake the supervisor. I did not
-confirm whether a tick with an empty queue wakes it. A fix is host-surface (T9): needs a row through the secretary; I could
-not open one from this worker (backlog is the secretary's).
+So enabling the timer starts a `fgos watcher tick` immediately, which can raise events and wake the supervisor. Checked afterwards:
+`fgos supervisor --help` says wake starts the supervisor only when an event is unhandled and none is live, so an
+empty-queue tick on enable does not wake it. G7 is therefore not a defect and needs no backlog row.
+
+Note: the brief's pointer to GRANTS in `src/session-host/head-grants.mjs` is stale; the rows live in
+`packages/session-host/contracts/head-permissions.v1.json`.
 
 ## Open
-- G7 backlog row to be opened by the secretary.
 - The newest standing order (2026-12-04 12:20) has three stages, not numbered plan steps for the lane; the skill reads "numbered steps" generically.

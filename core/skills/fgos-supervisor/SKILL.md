@@ -75,16 +75,18 @@ the newest dated section of `plans/standing-orders.md` and take its numbered ste
 plan's `source:` list names it (its row id or its plan dir, at any status but `withdrawn`) or its backlog row is `done`;
 the first step that is not is the next unplanned step. Then, from `fgos supervisor plans --json`:
 
-- At the cap, start nothing. The cap is the tighter of `maxLeads` in `fgos supervisor plans --json` (a running plan
-  counts once whether or not its lead is live, and a live lead no running plan accounts for counts too) and the owner's
-  order of 2026-12-01 12:50 (at most two plans in total, whatever lane they belong to). The lane is not free yet, and
-  the next `plan-done` or `lane-freed` runs this check again, so the step is not lost.
-- Below the cap, when the step's discussion is settled: start its one planner with
-  `fgos session start planner --name <discussion dir>`, and leave a planner that is already live alone (the verb
-  answers `already: true` and places nothing). The claim refusals and their one-raise rule are the "Settled
-  discussion" section's.
-- The step names no settled discussion: no planner can bind to it (`session start planner` takes a discussion
-  directory, and a name matching none answers `discussion-not-found` and places nothing). Raise
+- At the cap, start nothing. The cap is the tighter of `maxLeads` and 2 (the owner's order of 2026-12-01 12:50: at
+  most two plans in total, whatever lane). Count with the `leadsLive` field of `fgos supervisor plans --json`, not a
+  hand count. The lane is not free yet, and the next `plan-done` or `lane-freed` runs this check again, so the step is
+  not lost.
+- Below the cap, when the step's discussion is settled: run `fgos session list` first and start nothing when a planner
+  for that discussion is already live under any name (the keeper names its own planner `planner-<handle>`, so a name
+  you pick would not collide); treat `held-claimed` as that case. Otherwise start one with
+  `fgos session start planner --name ds-<id>` (names match `^[a-z0-9-]{1,32}$`; the `ds-<id>` part resolves to the
+  discussion by prefix). The claim refusals and their one-raise rule are the "Settled discussion" section's.
+- The step names no settled discussion: no planner can bind to it. First check that the order step is in force (an
+  order whose stages start only after named plans are done is not yet in force: start nothing). Then raise it once:
+  skip when an open `coordination-help` with this standing-order ref is already on the queue; otherwise raise
   `fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no settled discussion to plan it"`
   and mail `head:secretary-*` the same line: the secretary opens the discussion, and its planner follows from the
   keeper.
