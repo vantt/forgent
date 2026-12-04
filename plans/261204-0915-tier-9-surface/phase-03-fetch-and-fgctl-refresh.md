@@ -1,5 +1,7 @@
 # Phase 3: Fetch needs a version when a base is set; upgrade refreshes the machine fgctl
 
+Owner answer q-hpop5mji6y (A): the gc-test clause of step 3 is out; steps 1, 2 and the malformed-scan refusal close the phase; p-k4tf5aerpc stays open.
+
 Capability: `code:implement`. Wave 1. Rows: `p-g3erqtmmib`, `p-i3ljk3empb`, `p-k4tf5aerpc` (added 2026-12-04; its row says holder-lock, but the refusal comes from `git_gate.rs`).
 
 ## Inputs
