@@ -2,10 +2,10 @@
 // (run-tests.mjs) and every script that needs the addon import it, so none of them imports the launcher.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { nativeAddonLibraryName, hashFile } from '../build-rust-distribution.mjs';
+import { nativeAddonLibraryName, hashFile, computeArtifactDigest } from '../build-rust-distribution.mjs';
 import { devHostEnv, devHostManifest } from './dev-host-manifest.mjs';
 import { loadNativeAddon } from '../../src/native/door.mjs';
 import { ensureOrtStatic } from '../ort-static.mjs';
@@ -63,21 +63,34 @@ function pruneUnusedAddonDirectories(cwd, keep, now = Date.now()) {
  */
 export function reuseGitAddon(env = process.env, cwd = REPO_ROOT) {
   const digest = gitAddonSourceDigest(cwd);
+  const staged = intactGitAddon(cwd, digest, true);
+  if (!staged) return undefined;
+  Object.assign(env, devHostEnv({}, { fgosBin: staged.hostBin, checkoutRoot: cwd, manifestPath: staged.manifest }));
+  return staged;
+}
+
+/**
+ * The published directory of these sources when its files agree with one another (digest, manifest, addon bytes,
+ * host, legacy payload), or undefined. With `load` the addon is also loaded into this process; without it the
+ * check is by hash alone, so a process that already holds another addon can still tell a good directory from a broken one.
+ */
+function intactGitAddon(cwd, digest, load = false) {
   const directory = gitAddonDirectory(cwd, digest);
   const manifest = path.join(directory, 'manifest.json');
   try {
-    if (fs.readFileSync(path.join(directory, GIT_ADDON_SOURCE_DIGEST_FILE), 'utf8') === digest) {
-      const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-      loadNativeAddon({ descriptor: { manifest: value, releaseRoot: cwd } });
-      const hostBin = path.join(cwd, value.entries.fgos);
-      if (!fs.existsSync(hostBin)) throw new Error('staged host missing');
-      // bin/fgos.mjs is part of the manifest; a stale digest rebuilds it below.
-      if (value.components.legacyNode.digest !== hashFile(path.join(cwd, 'bin/fgos.mjs'))) throw new Error('legacy payload changed');
-      Object.assign(env, devHostEnv({}, { fgosBin: hostBin, checkoutRoot: cwd, manifestPath: manifest }));
-      return { manifest, hostBin, addon: path.join(cwd, value.components.nativeAddon.path) };
-    }
-  } catch {}
-  return undefined;
+    if (fs.readFileSync(path.join(directory, GIT_ADDON_SOURCE_DIGEST_FILE), 'utf8') !== digest) return undefined;
+    const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const addon = path.join(cwd, value.components.nativeAddon.path);
+    if (load) loadNativeAddon({ descriptor: { manifest: value, releaseRoot: cwd } });
+    else if (hashFile(addon).slice(7) !== value.components.nativeAddon.digest) return undefined;
+    const hostBin = path.join(cwd, value.entries.fgos);
+    if (!fs.existsSync(hostBin)) return undefined;
+    // bin/fgos.mjs is part of the manifest; a stale digest rebuilds it.
+    if (value.components.legacyNode.digest !== hashFile(path.join(cwd, 'bin/fgos.mjs'))) return undefined;
+    return { manifest, hostBin, addon };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -119,40 +132,72 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
   const library = nativeAddonLibraryName();
   const digest = gitAddonSourceDigest(cwd);
   const addonDir = gitAddonDirectory(cwd, digest);
-  fs.mkdirSync(addonDir, { recursive: true });
-  const addon = path.join(addonDir, 'fgos.node');
-  const temporaryAddon = `${addon}.${process.pid}.tmp`;
-  const bytes = fs.readFileSync(path.join(dir, 'debug', library));
-  if (!fs.existsSync(addon) || !fs.readFileSync(addon).equals(bytes)) {
-    fs.writeFileSync(temporaryAddon, bytes);
-    fs.renameSync(temporaryAddon, addon);
-  }
   // Never an inherited FGOS_HOST_BIN: a release host predates this checkout's sources.
   const sourceHost = ensureHostBin({ ...env, FGOS_HOST_BIN: '' }, cwd);
-  const hostBin = path.join(addonDir, process.platform === 'win32' ? 'fgos.exe' : 'fgos');
+  const addonBytes = fs.readFileSync(path.join(dir, 'debug', library));
   const hostBytes = fs.readFileSync(sourceHost);
-  if (!fs.existsSync(hostBin) || !fs.readFileSync(hostBin).equals(hostBytes)) {
-    const temporaryHost = `${hostBin}.${process.pid}.tmp`;
-    fs.writeFileSync(temporaryHost, hostBytes, { mode: 0o755 });
-    fs.renameSync(temporaryHost, hostBin);
+  // A published digest directory is immutable: another stage of the same sources (a different target dir or ort
+  // env, or a concurrent run) reuses it and never rewrites bytes a running suite has loaded.
+  const published = intactGitAddon(cwd, digest);
+  if (published) {
+    pruneUnusedAddonDirectories(cwd, addonDir);
+    Object.assign(env, devHostEnv({}, { fgosBin: published.hostBin, checkoutRoot: cwd, manifestPath: published.manifest }));
+    return { ...published, cargoEnv };
   }
-  // The complete release manifest of the staged host, the same shape `npm run fgos:dev` writes; the
-  // host's legacy route and the Node addon loader both read it through the one variable pair.
-  const manifest = path.join(addonDir, 'manifest.json');
-  const manifestBytes = `${JSON.stringify(devHostManifest({ checkoutRoot: cwd, fgosBin: hostBin, addonFile: addon }), null, 2)}\n`;
-  if (!fs.existsSync(manifest) || fs.readFileSync(manifest, 'utf8') !== manifestBytes) {
-    fs.writeFileSync(`${manifest}.${process.pid}.tmp`, manifestBytes);
-    fs.renameSync(`${manifest}.${process.pid}.tmp`, manifest);
-  }
-  // Written only when it changed, like the files above: a concurrent stage in this checkout must not move its mtime.
-  const digestFile = path.join(addonDir, GIT_ADDON_SOURCE_DIGEST_FILE);
-  if (!fs.existsSync(digestFile) || fs.readFileSync(digestFile, 'utf8') !== digest) {
-    fs.writeFileSync(`${digestFile}.${process.pid}.tmp`, digest);
-    fs.renameSync(`${digestFile}.${process.pid}.tmp`, digestFile);
+  fs.mkdirSync(path.dirname(addonDir), { recursive: true });
+  const privateDir = `${addonDir}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  const hostName = process.platform === 'win32' ? 'fgos.exe' : 'fgos';
+  try {
+    fs.mkdirSync(privateDir);
+    fs.writeFileSync(path.join(privateDir, 'fgos.node'), addonBytes);
+    fs.writeFileSync(path.join(privateDir, hostName), hostBytes, { mode: 0o755 });
+    // The complete release manifest of the staged host, the same shape `npm run fgos:dev` writes; the
+    // host's legacy route and the Node addon loader both read it through the one variable pair. It is
+    // built over the private files, then its paths are renamed to the directory it is published as.
+    const built = devHostManifest({ checkoutRoot: cwd, fgosBin: path.join(privateDir, hostName), addonFile: path.join(privateDir, 'fgos.node') });
+    fs.writeFileSync(path.join(privateDir, 'manifest.json'), `${JSON.stringify(republishedManifest(built, cwd, privateDir, addonDir), null, 2)}\n`);
+    fs.writeFileSync(path.join(privateDir, GIT_ADDON_SOURCE_DIGEST_FILE), digest);
+    publishAddonDirectory(privateDir, addonDir, () => intactGitAddon(cwd, digest));
+  } finally {
+    fs.rmSync(privateDir, { recursive: true, force: true });
   }
   pruneUnusedAddonDirectories(cwd, addonDir);
+  const addon = path.join(addonDir, 'fgos.node');
+  const hostBin = path.join(addonDir, hostName);
+  const manifest = path.join(addonDir, 'manifest.json');
   Object.assign(env, devHostEnv({}, { fgosBin: hostBin, checkoutRoot: cwd, manifestPath: manifest }));
   return { addon, manifest, hostBin, cargoEnv };
+}
+
+/** The manifest over files staged in `fromDir`, rewritten to name the same files inside `toDir` and re-digested. */
+function republishedManifest(manifest, cwd, fromDir, toDir) {
+  const from = path.relative(cwd, fromDir).split(path.sep).join('/');
+  const to = path.relative(cwd, toDir).split(path.sep).join('/');
+  const move = (file) => (file.startsWith(`${from}/`) ? `${to}${file.slice(from.length)}` : file);
+  const { artifactDigest, ...rest } = manifest;
+  rest.entries = { ...rest.entries, fgos: move(rest.entries.fgos) };
+  rest.components = { ...rest.components, nativeAddon: { ...rest.components.nativeAddon, path: move(rest.components.nativeAddon.path) } };
+  rest.files = rest.files.map(f => ({ ...f, path: move(f.path) })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { ...rest, artifactDigest: computeArtifactDigest(rest) };
+}
+
+/**
+ * Publishes `privateDir` as `target` with one rename. If another stage published first and its directory loads,
+ * that one stays untouched; a published directory that no longer loads is moved aside, never written into.
+ */
+function publishAddonDirectory(privateDir, target, loads) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      fs.renameSync(privateDir, target);
+      return;
+    } catch (err) {
+      if (!['EEXIST', 'ENOTEMPTY', 'EISDIR', 'ENOTDIR'].includes(err.code)) throw err;
+    }
+    if (loads()) return;
+    try { fs.renameSync(target, `${privateDir}.stale`); } catch {}
+    fs.rmSync(`${privateDir}.stale`, { recursive: true, force: true });
+  }
+  throw new Error(`git-addon-unavailable: cannot publish ${target}`);
 }
 
 /** One reuse-or-build door: reuses this checkout's staged addon if fresh, otherwise builds. */

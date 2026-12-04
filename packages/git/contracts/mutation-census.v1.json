@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "12e8e7eaefd480962781396ff99d1e1e221c71db2b204f2e834f9419c5d4ebc3",
+  "payloadDigest": "3fbc5604afd22ac5e18a5c34442d49b6693519a5da590f68c7eaa00856202e6d",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1398,7 +1398,7 @@
     "scripts/lib/doc-links.mjs": "a4f2720a80234e2f3d5000877efdf2be95dd7c5ca11eda519f025d65df711cd1",
     "scripts/lib/fgos-write-witness.mjs": "550fae7fb5d60089475b390d79d69742307f98103c5ac8eeca43a0a024bc7137",
     "scripts/lib/full-suite-queue.mjs": "da176b9ad8a796ec13ede755dd2c2b12e6e29d5b5b12874ca8e6ae06803e3aba",
-    "scripts/lib/git-addon-stage.mjs": "e9ac62a7781e92c83b1c7eeeaf7454b1e05181f50dd45ce61ed42f729db03500",
+    "scripts/lib/git-addon-stage.mjs": "e763692d85aaf9c4334039bb1e15f294a029624c43545aebe517d1682c191be9",
     "scripts/lib/git-dir-layout.mjs": "20ca3557d024f47fcf2eec4ce0c7aadc684fa5e234cbcb232265d1352bdd4849",
     "scripts/lib/git-ports.mjs": "92437a918786d9d5bc902c557ae2993e36167ab2e866afca0395d107e247a0b2",
     "scripts/lib/git-spawn-match.mjs": "45403263d2d8bbd51068f6db07866fe3cb15efd6bbf61bccb4a074322dfbceae",
@@ -4655,14 +4655,14 @@
     },
     {
       "path": "scripts/lib/git-addon-stage.mjs",
-      "line": 71,
+      "line": 84,
       "spawn": "loadNativeAddon -> src/git/index.mjs:10",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/lib/git-addon-stage.mjs",
-      "line": 246,
+      "line": 291,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
