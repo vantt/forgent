@@ -1,7 +1,5 @@
 # Phase 6: A freed lane opens the next planner; the lead skill is current
 
-Parked: lane-pool-full, every code:implement unit refused start on 2026-12-04 (event e70b360f6a22eccc); lifts: supervisor
-
 Capability: `code:implement`. Wave 1. Rows: `p-x27xexadzk` (option A sends it to this tier), `p-xdgjxoqluw` (F1 and
 G7).
 

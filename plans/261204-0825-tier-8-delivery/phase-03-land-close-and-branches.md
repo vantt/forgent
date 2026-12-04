@@ -1,7 +1,5 @@
 # Phase 3: The land door closes only what is done and deletes what it merged
 
-Parked: lane-pool-full, every code:implement unit refused start on 2026-12-04 (event e70b360f6a22eccc); lifts: supervisor
-
 Capability: `code:implement`. Wave 1. Rows: `p-eiach6wsc2`, `p-c34xgdfike`. Land it early: phase 11 closes this plan
 through the land door.
 

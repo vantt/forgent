@@ -1,7 +1,5 @@
 # Phase 5: Runner drops its two small defects and its stale doc
 
-Parked: lane-pool-full, every code:implement unit refused start on 2026-12-04 (event e70b360f6a22eccc); lifts: supervisor
-
 Capability: `code:implement`. Wave 1. Rows: `p-g7yn3j7q4x` (part 2 only; parts 1 and 3 are owner picks and the row stays
 open); DF4 at `work-compat.mjs:45` (handed on by tier 7); scan-tier-7 DF5.
 
