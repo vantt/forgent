@@ -8,6 +8,10 @@
 `node --test test/distribution/native-addon.test.mjs` -> 10 pass, 0 fail.
 
 ## Concerns
-- `scripts/test-select-mutate.mjs:48` removes `gitAddonDirectory(worktreePath)` (now only the current digest directory, not the root); `gitAddonRoot` is the right call there. Outside my write scope.
+- (Resolved in the fix round) `scripts/test-select-mutate.mjs` `unlinkSharedDirs` now removes `gitAddonRoot(worktreePath)` (every digest directory plus the per-checkout level); the `.fgos/runtime/git-addon`, `.fgos/runtime`, `.fgos` rmdir chain is unchanged and now finds each level empty.
+
+## Other callers of gitAddonDirectory (checked, no change needed)
+All call `gitAddonDirectory(cwd)` with the default digest, which fingerprints the current sources, the same key `ensureGitAddon` stages under: `scripts/run-rust-dev-host.mjs:103`, `scripts/run-tests.mjs:130`, `scripts/event-store/power-loss-driver.mjs:14`, `scripts/event-store/forge-probe.sh:30`, `scripts/event-store/power-loss.sh:65`. They resolve the staged directory as long as sources are unchanged since staging; a source edit after staging points at a missing digest directory and each reports the stale or missing addon. needsWrites: none.
+Re-verify after fix: `node --test test/distribution/native-addon.test.mjs` -> 10 pass, 0 fail.
 - `test/scripts/run-rust-dev-host-staging.test.mjs` run directly (without the runner env) shows 4 failures with `process-door-not-shipped`, an environment cause in the process door, not the addon dir; not confirmed against the base commit.
 - Keep window (6h) is my choice; the brief did not name one.

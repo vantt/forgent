@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { MANIFEST } from '../test/test-ownership.mjs';
 import { mutants } from '../test/test-ownership-mutants.mjs';
 import { REPO_ROOT, buildTestArgv, buildTestEnv } from './run-tests.mjs';
-import { ensureGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
+import { ensureGitAddon, gitAddonRoot } from './lib/git-addon-stage.mjs';
 import { getFailedTestsFromJunit } from './test-select-compare.mjs';
 import { createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
 import { repositoryDirs } from './lib/git-dir-layout.mjs';
@@ -44,8 +44,8 @@ export function unlinkSharedDirs(worktreePath) {
     const link = path.join(worktreePath, name);
     try { if (fs.lstatSync(link).isSymbolicLink()) fs.unlinkSync(link); } catch {}
   }
-  // The release `runRelatedCaptured` staged for the checkout's own native door, and the empty directories above it.
-  try { fs.rmSync(gitAddonDirectory(worktreePath), { recursive: true, force: true }); } catch {}
+  // Every release `runRelatedCaptured` staged for the checkout's own native door (all digest directories), and the empty directories above it.
+  try { fs.rmSync(gitAddonRoot(worktreePath), { recursive: true, force: true }); } catch {}
   for (const dir of ['.fgos/runtime/git-addon', '.fgos/runtime', '.fgos']) {
     try { fs.rmdirSync(path.join(worktreePath, dir)); } catch {}
   }
