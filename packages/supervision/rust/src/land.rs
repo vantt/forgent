@@ -1320,7 +1320,7 @@ impl Lander<'_> {
     }
 
     /// Footprint judgment: a tracked `.fgos/` file passes only when the footprint lists it literally.
-    /// A store file the door regenerates is never a branch edit, so listing it does not admit it.
+    /// A regenerated file is judged as before: a store path never passes.
     fn in_footprint(&self, path: &str, footprint: &[String]) -> Result<bool, LandRefusal> {
         let scope = fgos_write_scope::canonicalize_all(footprint)
             .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
