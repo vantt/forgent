@@ -183,7 +183,8 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
 /// Trims the shared land target to `budget` bytes, removing the oldest build outputs first, when it is over budget
 /// and `in_use` says no process holds it. Only entries of the profile output directories are removed, and only from
 /// a directory that carries `CACHEDIR.TAG`, the same mark `cargo clean` requires, so a path that is not a cargo
-/// target is never touched. The measure is taken from the files themselves, not from a stored figure.
+/// target is never touched. The caller serialises against builds (the land target branch's merge slot); this
+/// function takes no lock. The measure is taken from the files themselves, not from a stored figure.
 pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -> Trim {
     if !dir.join("CACHEDIR.TAG").is_file() {
         return Trim::WithinBudget { bytes: 0 };
@@ -202,17 +203,10 @@ pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -
     let Ok(profiles) = std::fs::read_dir(dir) else {
         return Trim::Failed(format!("{}: cannot be listed", dir.display()));
     };
-    // Cargo's own per-profile lock is held for the whole trim of that profile; a profile whose lock a build
-    // holds is skipped, so no output a build in flight uses is removed.
-    let mut held_locks = Vec::new();
     for profile in profiles.flatten() {
         let profile = profile.path();
         if !std::fs::symlink_metadata(&profile).is_ok_and(|meta| meta.is_dir()) {
             continue;
-        }
-        match lock_profile(&profile) {
-            ProfileLock::Held(guard) => held_locks.push(guard),
-            ProfileLock::Busy => continue,
         }
         for kind in TRIMMED_PROFILE_DIRS {
             // A symlinked output directory is never followed: only a real directory is listed.
@@ -245,37 +239,11 @@ pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -
             Err(error) => return Trim::Failed(format!("{}: {error}", path.display())),
         }
     }
-    drop(held_locks);
     Trim::Trimmed {
         before,
         after,
         removed,
     }
-}
-
-/// Whether a profile's cargo lock could be taken.
-enum ProfileLock {
-    /// Held until the guard drops; the guard is `None` when the profile has no lock file (no build ever ran).
-    Held(Option<std::fs::File>),
-    Busy,
-}
-
-/// Takes `<profile>/.cargo-lock` exclusively without waiting, the lock cargo takes (`flock`) for a build of that
-/// profile. The lock is released when the returned file closes.
-fn lock_profile(profile: &Path) -> ProfileLock {
-    let Ok(file) = std::fs::File::open(profile.join(".cargo-lock")) else {
-        return ProfileLock::Held(None);
-    };
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        // SAFETY: `flock` on a descriptor this function owns, with no pointer argument.
-        let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-        if !locked {
-            return ProfileLock::Busy;
-        }
-    }
-    ProfileLock::Held(Some(file))
 }
 
 /// Whether a process holds `dir`: a descriptor on the directory itself or on a cargo build lock under it. A process

@@ -288,6 +288,30 @@ fn land_target_budget(main: &Path) -> Option<u64> {
         .map(|gb| gb.saturating_mul(1024 * 1024 * 1024))
 }
 
+/// Takes the merge slot of the branch a land with no explicit target lands into (the project trunk), waiting not
+/// at all; the `Err` is the trim's reported state.
+fn hold_land_slot(main: &Path) -> Result<impl Sized, String> {
+    let (driver, repo) = fgos_git::GitDriver::open_at(main)
+        .map_err(|e| format!("failed: {}", e.cause))?
+        .ok_or_else(|| "failed: not a repository".to_owned())?;
+    let fgos_git::TrunkFact::Known { trunk, .. } = driver
+        .resolve_trunk(&repo, None)
+        .map_err(|e| format!("failed: {}", e.cause))?
+    else {
+        return Err("kept: land target unknown".to_owned());
+    };
+    let branch = trunk
+        .as_str()
+        .strip_prefix("refs/heads/")
+        .or_else(|| trunk.as_str().strip_prefix("refs/remotes/origin/"))
+        .ok_or_else(|| "kept: land target unknown".to_owned())?;
+    let dest = fgos_git::RefName::parse(&format!("refs/heads/{branch}"))
+        .map_err(|e| format!("failed: {e}"))?;
+    driver
+        .acquire_merge_slot(&repo, &dest, 0)
+        .map_err(|_| "kept: land in progress".to_owned())
+}
+
 /// Trims the shared land target to its budget through the targets door (oldest build outputs first, only while no
 /// process uses it) and says what happened; `null` when no budget is set or the target does not exist.
 pub(crate) fn trim_land_target(main: &Path) -> Value {
@@ -295,6 +319,12 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     let land = main.join(fgos_git::LAND_CARGO_TARGET);
     let Some(budget) = land_target_budget(main).filter(|_| land.is_dir()) else {
         return Value::Null;
+    };
+    // Every land gate builds into this target while its branch's merge slot is held, so holding the slot here
+    // (without waiting) keeps the trim from removing an output a gate in flight uses.
+    let _slot = match hold_land_slot(main) {
+        Ok(slot) => slot,
+        Err(state) => return json!({"state": state}),
     };
     match trim_to_budget(&land, budget, &in_use_by_process) {
         Trim::WithinBudget { bytes } => json!({"state": "within-budget", "bytes": bytes}),
