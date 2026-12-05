@@ -1,6 +1,6 @@
 # Phase 10: Settled run directories are pruned
 
-Capability: `code:implement`. Row: `p-tslryr3buq`. Waits on q-x6bzwitzql (reverses the owner's 2026-11-18 choice).
+Capability: `code:implement`. Row: `p-tslryr3buq`. Owner answered q-x6bzwitzql A on 2026-12-05, reversing the 2026-11-18 choice.
 
 ## Facts
 
@@ -15,7 +15,7 @@ are listed by `fgos_run_supervisor::assignment_layout`, and a closed attempt has
 `packages/run-supervisor/rust/src/controller/sweep.rs`, `packages/run-supervisor/rust/tests/controller_sweep.rs`,
 `core/config-standard/cleanup.yaml`, `core/config-schema/cleanup.schema.yaml`.
 
-## Steps (on q-x6bzwitzql A; on B nothing, and the row stays open with today's measurement)
+## Steps
 
 1. A retention age key (default 14 days) in the `cleanup` standard and schema.
 2. `sweep_attempts` removes a run directory only when it is closed, older than the age, and no tracked file under

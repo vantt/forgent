@@ -2,7 +2,8 @@
 contract: plan-v1
 title: "Stabilize speed, resources and flaky tests: capped reads and runs, one busy-retry helper, a spawn that cannot lose its error, a measured capacity gate, CI that catches races, and the measurements the owner needs"
 description: "Plan A2 of the owner's order of 2026-12-05 16:39: sections 4 and 5 of the open-backlog sweep, plus p-sejldapfcy moved from A1. Every row was checked open on main at 36ef70b11e; rows already fixed are closed with evidence; rows only a measurement can settle get one read-only report."
-status: draft
+status: ready
+base: 4e49a584556116ae602a72be76c949af37573f0a
 priority: P1
 blockedBy:
   - 261205-1653-stabilize-unit-runs-release-and-heads
@@ -210,13 +211,13 @@ the closing report puts the move to the owner as an addition (RUL104).
 7. [core] `packages/supervision/rust/tests/wake.rs` shows a lead admission, and `packages/run-supervisor/rust/tests/controller_launch.rs` a worker start, held while free
    memory or disk is under the floor, and admitted once it is above; the floors are in `core/config-standard/supervisor.yaml`
    and its schema; the supervision spec states the rule.
-8. [core] On q-qh7mdv4v6l A: gate steps and run-tests children run under the memory cap, and release checks use a
+8. [core] (q-qh7mdv4v6l answered A) Gate steps and run-tests children run under the memory cap, and release checks use a
    disk-backed temp dir; `packages/run-supervisor/rust/tests/head_request.rs` and `test/scripts/run-tests.test.mjs`
-   prove it. On B or C: the rows stay open with the answer recorded.
-9. [core] On q-4xaqvkcthy A: `packages/supervision/rust/tests/land.rs` shows a land that changes a crate running
-   `cargo test -p <crate>` and a red test refusing the land. On B: the row stays open with the answer recorded.
-10. [core] On q-x6bzwitzql A: `packages/run-supervisor/rust/tests/controller_sweep.rs` shows a settled, uncited run directory older than the age removed and a
-   live, unsettled or cited one kept. On B: the row stays open with today's measurement.
+   prove it.
+9. [core] (q-4xaqvkcthy answered A) `packages/supervision/rust/tests/land.rs` shows a land that changes a crate running
+   `cargo test -p <crate>` and a red test refusing the land.
+10. [core] (q-x6bzwitzql answered A) `packages/run-supervisor/rust/tests/controller_sweep.rs` shows a settled, uncited run directory older than the age removed and a
+   live, unsettled or cited one kept.
 11. [core] `reports/phase-11-measurements.md` gives, with the command used: warm and cold land build time and a
    release download's cost (p-vyzy7isj3z); where the last five plans' time went (p-mqxnwwhnf4); doctor and
    `lock-status` spawn counts and times (p-eiwz6yypdg); `bin/fgos.mjs --help` time and module count (p-7kxvzimrbp); two
@@ -232,7 +233,7 @@ the closing report puts the move to the owner as an addition (RUL104).
 - p-7ww4jlg745 (watch item), p-s7lnni5443 (done).
 - Building releases once and downloading them, a new wait record, lazy loading in `bin/fgos.mjs`: designs the phase-11
   numbers feed, each an addition for the owner.
-- Any `protectedConfigPaths` change beyond the two the owner answers (q-4xaqvkcthy `land`, q-qh7mdv4v6l `release`), any system
+- Any `protectedConfigPaths` change beyond the two the owner answered (q-4xaqvkcthy `land`, q-qh7mdv4v6l `release`), any system
   quota or systemd configuration change, any grant.
 - New Node files (`test/node-files-baseline.txt` only shrinks).
 
@@ -261,11 +262,11 @@ the closing report puts the move to the owner as an addition (RUL104).
 | 5 | [The quiesce scan reads a process table the test can fill](phase-05-quiesce-scan-process-table-port.md) | - | packages/distribution/rust/src/git_gate.rs, packages/holder-lock/rust/src/route.rs, packages/holder-lock/contracts/internal-route.quiesce-scan.v1.json, test/rust-host/fgctl-upgrade.test.mjs, apps/fgctl/tests/git_wal_activation_gate.rs | 1 | ready |
 | 6 | [Two tests that pass falsely or flake get their cause fixed](phase-06-projections-and-mailbox-tests.md) | - | test/setup/instruction-projections.test.mjs, test/scripts/mailbox-live-confined.test.mjs, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-06-tests.md | 1 | ready |
 | 7 | [Heads and workers start only while the machine has room](phase-07-measured-capacity-floors.md) | 3 | packages/process/rust/src/platform/linux.rs, packages/process/rust/src/facts.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/controller_launch.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md | 2 | ready |
-| 8 | [Heavy runs get a memory cap and a disk temp dir](phase-08-heavy-run-memory-and-temp.md) | 4 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml, .fgos/config.yaml | 2 | draft |
-| 9 | [A land that breaks a Rust test is refused](phase-09-land-gate-cargo-test.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, .fgos/config.yaml | 3 | draft |
-| 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | - | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 1 | draft |
+| 8 | [Heavy runs get a memory cap and a disk temp dir](phase-08-heavy-run-memory-and-temp.md) | 4 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml, .fgos/config.yaml | 2 | ready |
+| 9 | [A land that breaks a Rust test is refused](phase-09-land-gate-cargo-test.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, .fgos/config.yaml | 3 | ready |
+| 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | - | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 1 | ready |
 | 11 | [Measure what the owner decides on](phase-11-measurements.md) | - | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-11-measurements.md | 1 | ready |
-| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/** | 4 | draft |
+| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/** | 4 | ready |
 
 Phases 1-6, 10 and 11 share no file and may run at once; phase 7 follows phase 3 (both in `fgos-process`, and phase 3 may
 touch the crate's facts); phase 8 follows phase 4 (`head_request.rs` tests); phase 9 follows phase 8 (`.fgos/config.yaml`). Phase 11 measures on the tree before phases 1 and 10 land, and says which tree it measured. Phase 12's `plans/backlog/**` covers only the row files in the frontmatter. Capabilities: phases 1-10
@@ -288,7 +289,7 @@ and the three owner-gated keys.
 ### Cleanup
 
 Standing rule. Phase 11's measurement runs use scratch copies under `.fgos/runtime/tmp/`, removed before it reports.
-Phase 10 removes run directories only through its own door, after its test, and only on q-x6bzwitzql A.
+Phase 10 removes run directories only through its own door, after its test (q-x6bzwitzql answered A).
 
 ### Beyond the rule
 
@@ -300,17 +301,18 @@ Phase 10 removes run directories only through its own door, after its test, and 
 
 ### Split
 
-Split by file into parallel phases with one integration phase; the three owner-gated phases wait alone and the rest run.
+Split by file into parallel phases with one integration phase; the three owner-gated phases were answered A on 2026-12-05.
 No staged releases: each fix reverts with one revert of its landed commit.
 
 ## Owner questions
 
-- q-4xaqvkcthy — May land gates run cargo test on the crates a land changes (protected land key)?
-- q-qh7mdv4v6l — May heavy test runs get a memory cap and a disk-backed temp dir (protected release key)?
-- q-x6bzwitzql — Reverse the 11-18 "no retention" choice: prune `.fgos/assignments` run dirs now at 17 GB?
+All three answered by the owner on 2026-12-05, each with the recommended option:
 
-Each question's default: if no answer comes before the other phases are done, its phase leaves A2 and its rows stay
-open.
+- q-4xaqvkcthy — A: add one `land.gates` entry `cargo test {crates}` for the crates a land changes (phase 9).
+- q-qh7mdv4v6l — A: gate steps and run-tests children under a memory cap at 60% of RAM; release checks' `TMPDIR` on
+  disk (phase 8).
+- q-x6bzwitzql — A: reverses the 2026-11-18 "no retention" choice; settled, uncited run directories older than 14 days
+  are pruned (phase 10).
 
 ## Risks and rollback
 
@@ -320,9 +322,9 @@ open.
 - **Phase 5 adds a port to a fail-closed scan.** Production fills it from `/proc` as today; the existing refusal test
   stays the owning proof.
 - **Phase 10 deletes run directories.** Only settled, uncited and older than the age, after its test, and only on the
-  owner's A; a deleted directory cannot be restored, which is why it waits on the owner.
+  owner's answer A (q-x6bzwitzql); a deleted directory cannot be restored, so the keep rules are its test's core.
 - Rollback: revert the plan's landed commits.
 
 ## Outstanding questions
 
-q-4xaqvkcthy, q-qh7mdv4v6l, q-x6bzwitzql (see Owner questions).
+None.

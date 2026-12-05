@@ -1,7 +1,7 @@
 # Phase 9: A land that breaks a Rust test is refused
 
-Capability: `code:implement`. Row: `p-sejldapfcy`. Depends on phase 8 (`.fgos/config.yaml`). Waits on q-4xaqvkcthy
-(protected `land` key).
+Capability: `code:implement`. Row: `p-sejldapfcy`. Depends on phase 8 (`.fgos/config.yaml`). Owner answered
+q-4xaqvkcthy A on 2026-12-05 (protected `land` key).
 
 ## Facts
 
@@ -13,7 +13,7 @@ configurable `CARGO_TARGET_DIR` (`b5b2e09e29`); `.fgos/config.yaml` `land.gates`
 
 `packages/supervision/rust/src/land.rs`, `packages/supervision/rust/tests/land.rs`, `.fgos/config.yaml`.
 
-## Steps (on q-4xaqvkcthy A; on B nothing, and the row stays open with the answer)
+## Steps
 
 1. A `{crates}` placeholder next to `{tests}`: `-p <crate>` for each crate whose files the land changes (crate found
    from the nearest `Cargo.toml`), empty when no `.rs` changed, and the gate skipped then.
