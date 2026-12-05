@@ -1,7 +1,7 @@
 ---
 id: p-5dp7ira76a
 title: "A release check fails with git-addon-unavailable: digest mismatch when lands run during it, though p-lw2ozhscp5 is done"
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-05
@@ -21,3 +21,5 @@ A release check that runs while other lands rebuild the addon passes, or fails o
 Log: .fgos/runtime/head-tickets/supervisor-forgent/c-3835424-1796481043404.log lines 21373, 26136, 26171, 26814. Related: p-lw2ozhscp5, p-sh2geqn5zz.
 
 2026-12-05 23:01: release ticket c-756795-1796485485484 (main a5637706a4, 22:44-23:01) failed checks-failed with 1 of 6696 red, and only closing-block.test.mjs:155 this time: after init and a clean doctor it saw 'doctor fix', 'doctor check', 'doctor check' beyond the expected two calls. No git-addon-unavailable failures, and only plan-file lands ran during the window, so the closing-block failure looks like its own cause rather than the addon rebuild. Log: .fgos/runtime/head-tickets/supervisor-forgent/c-756795-1796485485484.log line 21372.
+
+Done 2026-12-06 by plan 261205-0611-stabilize-land-door-gate-and-reads, land bca9ae3369: the cause was the fixture writing the global config at umask 664 (since 8cbadfc21f), so config-global-permissions failed and init ran doctor --fix; the fixture helper now writes it 0600 as an install does.
