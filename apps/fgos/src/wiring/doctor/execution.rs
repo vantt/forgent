@@ -143,7 +143,8 @@ fn models_served_row(config: &Config, env: &[(String, String)]) -> RowOutcome {
         let mut unserved: Vec<String> = Vec::new();
         let mut skipped: Vec<String> = Vec::new();
         let mut compared = 0;
-        let mut asked: Vec<String> = Vec::new();
+        // Each CLI command is listed once; its listing (None: no usable list) serves every family that shares it.
+        let mut listings: Vec<(String, Option<String>)> = Vec::new();
         for (family, command) in family_cli_commands(runner) {
             let Some(command) = command else { continue };
             let Some(args) = model_list_args(&command) else {
@@ -152,37 +153,46 @@ fn models_served_row(config: &Config, env: &[(String, String)]) -> RowOutcome {
                 }
                 continue;
             };
-            if asked.contains(&command) {
-                continue;
-            }
-            match fgos_process::spawn::run_bounded(
-                &command,
-                args.iter().copied(),
-                env,
-                None,
-                None,
-                MODEL_LIST_TIMEOUT,
-            ) {
-                Ok(fgos_process::spawn::Outcome::Exited(output)) if output.status.success() => {
-                    let listing = String::from_utf8_lossy(&output.stdout);
-                    asked.push(command.clone());
-                    let has_token = listing
-                        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '|' | '*'))
-                        .any(|token| !token.is_empty());
-                    if !has_token {
-                        skipped.push(format!("{command} (its model list was empty)"));
-                        continue;
-                    }
+            let listing = match listings.iter().find(|(asked, _)| *asked == command) {
+                Some((_, listing)) => listing.clone(),
+                None => {
+                    let listing = match fgos_process::spawn::run_bounded(
+                        &command,
+                        args.iter().copied(),
+                        env,
+                        None,
+                        None,
+                        MODEL_LIST_TIMEOUT,
+                    ) {
+                        Ok(fgos_process::spawn::Outcome::Exited(output))
+                            if output.status.success() =>
+                        {
+                            Some(String::from_utf8_lossy(&output.stdout).into_owned())
+                        }
+                        _ => {
+                            skipped.push(format!("{command} (its model list did not answer)"));
+                            None
+                        }
+                    };
+                    listings.push((command.clone(), listing.clone()));
+                    listing
+                }
+            };
+            let Some(listing) = listing else { continue };
+            match unserved_model_cells(runner, &family, &listing) {
+                Some(cells) => {
                     compared += 1;
                     unserved.extend(
-                        unserved_model_cells(runner, &family, &listing)
+                        cells
                             .into_iter()
                             .map(|cell| format!("{cell} (cli {command})")),
                     );
                 }
-                _ => {
-                    asked.push(command.clone());
-                    skipped.push(format!("{command} (its model list did not answer)"));
+                None => {
+                    let note = format!("{command} (its model list was empty)");
+                    if !skipped.contains(&note) {
+                        skipped.push(note);
+                    }
                 }
             }
         }

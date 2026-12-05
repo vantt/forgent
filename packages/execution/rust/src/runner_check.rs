@@ -1073,12 +1073,15 @@ pub fn family_cli_commands(runner: &Value) -> Vec<(String, Option<String>)> {
 
 /// The cells (`family.tier`) of one family whose model id the CLI's model listing does not carry, each as
 /// `family.tier model`. A model counts as served when it is a whole token of the listing (a `name@pool` entry is
-/// judged by its model part).
-pub fn unserved_model_cells(runner: &Value, family: &str, listing: &str) -> Vec<String> {
+/// judged by its model part). `None` when the listing carries no token at all (nothing to compare against).
+pub fn unserved_model_cells(runner: &Value, family: &str, listing: &str) -> Option<Vec<String>> {
     let served: Vec<&str> = listing
         .split(|c: char| c.is_whitespace() || matches!(c, ',' | '|' | '*'))
         .filter(|token| !token.is_empty())
         .collect();
+    if served.is_empty() {
+        return None;
+    }
     let mut unserved = Vec::new();
     for (tier, cell) in fields_of(runner.get("modelPolicies").and_then(|p| p.get(family))) {
         let Ok(entries) = crate::tier_cell::parse_tier_cell(cell, family) else {
@@ -1090,7 +1093,7 @@ pub fn unserved_model_cells(runner: &Value, family: &str, listing: &str) -> Vec<
             }
         }
     }
-    unserved
+    Some(unserved)
 }
 
 // ---- patterns and loops ----------------------------------------------------------------------------------
@@ -1646,7 +1649,8 @@ mod tests {
         );
         assert_eq!(model_list_args("/bin/agy"), Some(&["models"][..]));
         assert_eq!(model_list_args("claude"), None);
-        let unserved = unserved_model_cells(&runner, "gemini", "gemini-flash-low\ngemini-pro\n");
+        let unserved =
+            unserved_model_cells(&runner, "gemini", "gemini-flash-low\ngemini-pro\n").unwrap();
         assert_eq!(unserved, vec!["gemini.standard gone-model".to_string()]);
     }
 }
