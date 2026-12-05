@@ -5,8 +5,8 @@ use napi::Result;
 use napi_derive::napi;
 use serde_json::{json, Value};
 /// The contract version `versions()` reports for this namespace: 1 is the first with `overlaps` and `collidingPairs`,
-/// 2 the first with `globsMeet`.
-pub const CONTRACT_VERSION: u32 = 2;
+/// 2 the first with `globsMeet`, 3 the first with `matchesIncludingStore`.
+pub const CONTRACT_VERSION: u32 = 3;
 
 #[allow(dead_code)] // exported through N-API
 #[napi]
@@ -33,6 +33,14 @@ fn dispatch(method: &str, args: &Value) -> Result<Value> {
         )?)
         .map_err(error)?)),
         "matches" => Ok(json!(fgos_write_scope::matches(
+            args["path"]
+                .as_str()
+                .ok_or_else(|| error("invalid query path"))?
+                .as_bytes(),
+            &strings("scope")?
+        )
+        .map_err(error)?)),
+        "matchesIncludingStore" => Ok(json!(fgos_write_scope::matches_including_store(
             args["path"]
                 .as_str()
                 .ok_or_else(|| error("invalid query path"))?

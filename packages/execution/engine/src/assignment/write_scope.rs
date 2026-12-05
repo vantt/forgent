@@ -13,9 +13,14 @@ pub fn canonicalize_writes(list: &[String]) -> Result<Vec<String>, WriteScopeErr
     fgos_write_scope::canonicalize_all(list)
 }
 
-/// Whether a repo-relative path lies in a scope.
+/// Whether a repo-relative path lies in a scope. A path of the run-state store (`.fgos`) is inside only when the scope
+/// lists it literally; a wildcard never reaches it.
 pub fn matches_write_scope(rel_path: &str, scope: &[String]) -> Result<bool, WriteScopeError> {
-    fgos_write_scope::matches(rel_path.as_bytes(), scope)
+    if rel_path == ".fgos" || rel_path.starts_with(".fgos/") {
+        fgos_write_scope::matches_including_store(rel_path.as_bytes(), scope)
+    } else {
+        fgos_write_scope::matches(rel_path.as_bytes(), scope)
+    }
 }
 
 /// Splits paths into those inside and those outside a scope, each in input order.
@@ -46,4 +51,24 @@ pub fn expand_generated(
     generated: &[(String, Vec<String>)],
 ) -> Result<Vec<String>, WriteScopeError> {
     fgos_write_scope::expand(writes, generated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_literally_declared_store_file_is_inside_and_other_store_paths_stay_outside() {
+        let scope = vec!["src/**".to_owned(), ".fgos/config.yaml".to_owned()];
+        let paths = vec![
+            "src/a.rs".to_owned(),
+            ".fgos/config.yaml".to_owned(),
+            ".fgos/other.yaml".to_owned(),
+        ];
+        let (inside, outside) = partition_paths(&paths, &scope).unwrap();
+        assert_eq!(inside, ["src/a.rs", ".fgos/config.yaml"]);
+        assert_eq!(outside, [".fgos/other.yaml"]);
+        let wild = vec![".fgos/**".to_owned()];
+        assert!(!matches_write_scope(".fgos/other.yaml", &wild).unwrap());
+    }
 }

@@ -3386,6 +3386,48 @@ fn a_literal_declared_directory_is_compared_beneath_it_next_to_a_glob_entry() {
 }
 
 #[test]
+fn a_land_that_changes_a_model_file_commits_the_regenerated_view_in_the_same_commit() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[("packages/component-authority/model/a.json", "{\"v\":2}\n")],
+    );
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "mkdir -p docs && cp packages/component-authority/model/a.json docs/view.md"
+                .into(),
+            files: vec!["docs/view.md".into()],
+            when: vec!["packages/component-authority/model/**".into()],
+        }),
+    };
+    let before = f.remote_tip();
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(
+        fs::read_to_string(f.main.join("docs/view.md")).unwrap(),
+        "{\"v\":2}\n"
+    );
+    // The view reaches the trunk in the same landing as the model change, never as a later one.
+    let mut changed: Vec<_> = git(
+        &f.main,
+        &[
+            "diff",
+            "--name-only",
+            &format!("{before}..{}", out.main_sha),
+        ],
+    )
+    .lines()
+    .map(str::to_owned)
+    .collect();
+    changed.sort();
+    assert_eq!(
+        changed,
+        ["docs/view.md", "packages/component-authority/model/a.json"]
+    );
+}
+
+#[test]
 fn a_symlinked_directory_under_a_walk_origin_refuses_naming_the_path() {
     let f = Fixture::new();
     f.topic("topic", &[("src.txt", "src\n")]);
