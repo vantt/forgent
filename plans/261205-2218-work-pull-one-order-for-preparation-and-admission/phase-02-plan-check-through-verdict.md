@@ -1,6 +1,8 @@
 # Phase 2: Plan contract check and planner rule use the portfolio verdict
 
-Status: ready. Capability: code:implement. Decisions: D3, D4, D15; criteria 4, 5.
+Parked: Rust half landed (febabdb3f3); the script half (branch work-pull-one-order-for-preparation-and-admission/p02) waits for a release activated with phases 1 and 2a, because scripts/plan-contract-check.mjs runs the activated host, which does not yet know resource-check --portfolio; lifts: supervisor (release activation).
+
+Status: parked (see the Parked line; report reports/lead-261206-0116-phase-02-plan-check-through-verdict.md). Capability: code:implement. Decisions: D3, D4, D15; criteria 4, 5.
 
 ## Inputs
 - Phase 1 on main: `fgos resource-check --portfolio --plan <dir> --json`.

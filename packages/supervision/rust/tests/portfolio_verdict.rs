@@ -149,3 +149,46 @@ fn an_unreadable_plan_directory_is_a_read_only_node_so_a_blocked_by_on_it_is_not
     let focused = portfolio_verdict(&plans, &["broken".to_owned()], Some("broken")).unwrap();
     assert_eq!(focused["verdict"], "accept");
 }
+
+/// The shared fixture portfolio: `plans/` under tests/fixtures/portfolio. The Node plan check runs the real host on
+/// the same directory and asserts the same finding codes (test/scripts/plan-contract-check.test.mjs).
+fn fixture_plans() -> Vec<Plan> {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/portfolio/plans");
+    let mut dirs: Vec<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    dirs.sort();
+    dirs.iter()
+        .map(|dir| {
+            let text = std::fs::read_to_string(root.join(dir).join("plan.md")).unwrap();
+            read_plan(dir, &text).expect("the fixture plan is readable")
+        })
+        .collect()
+}
+
+#[test]
+fn the_fixture_portfolio_reports_a_cycle_a_dangling_edge_and_an_overlap_but_nothing_for_a_finished_plan(
+) {
+    let answer = portfolio_verdict(&fixture_plans(), &[], None).unwrap();
+    assert_eq!(answer["verdict"], "reject");
+    let found = codes(&answer);
+    assert_eq!(
+        found
+            .iter()
+            .filter(|(code, _)| code == "cycle")
+            .map(|(_, nodes)| nodes.clone())
+            .collect::<Vec<_>>(),
+        vec![vec!["cycle-a".to_owned(), "cycle-b".to_owned()]]
+    );
+    assert!(found.contains(&("dangling-edge".to_owned(), vec!["dangling".to_owned()])));
+    assert!(found.iter().all(|(code, _)| matches!(
+        code.as_str(),
+        "cycle" | "dangling-edge" | "exclusion-reported"
+    )));
+    assert_eq!(
+        answer["collisions"],
+        json!([{"a": "overlap-one", "b": "overlap-two", "shared": ["src/shared/"]}])
+    );
+}
