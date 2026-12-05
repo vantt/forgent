@@ -4,7 +4,7 @@
 // only reads the payload of each CLI and answers in its protocol.
 //
 // The Codex hook row passes `--cli=codex`, which turns on the trap check for a CLI that cannot pin its
-// shell; agy is told by `--format=agy`. Without either, the call is judged as Claude Code's.
+// shell; agy is told by `--format=agy` (it runs its tool under bash, so no trap check). Without either, the call is judged as Claude Code's.
 //
 // Payloads: Claude Code and Codex send `{ tool_name, tool_input: { command }, cwd }` (Codex may
 // send the command as an argv array); the OMP and Pi extensions send the same shape; agy sends

@@ -198,7 +198,7 @@
         "event": "PreToolUse",
         "group": "fgos-delete-guard",
         "matcher": "run_command",
-        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"allow\\\"}\"; exit 0; }; P=$(cat); case \"$P\" in *\"xargs\"*|*\"clean\"*|*\"-delete\"*|*\"eval\"*|*\"bash\"*|*\"zsh\"*|*\"dash\"*|*\"ksh\"*|*\"*\"*|*\"in $\"*|*[!A-Za-z0-9]rm*|*\\\\[bfnrt]rm*|*[!A-Za-z0-9]sh*|*\\\\[bfnrt]sh*) printf \"%s\" \"$P\" | \"$S\" hook main-checkout-delete-guard --format=agy;; *) printf \"%s\\n\" \"{\\\"decision\\\":\\\"allow\\\"}\";; esac' sh '<ROOT>/.fgos/installation/bin/fgos'",
+        "command": "/bin/sh -c 'S=$1; [ -x \"$S\" ] || { printf \"%s\\n\" \"{\\\"decision\\\":\\\"allow\\\"}\"; exit 0; }; P=$(cat); case \"$P\" in *\"xargs\"*|*\"clean\"*|*\"-delete\"*|*\"eval\"*|*\"bash\"*|*\"zsh\"*|*\"dash\"*|*\"ksh\"*|*[!A-Za-z0-9]rm*|*\\\\[bfnrt]rm*|*[!A-Za-z0-9]sh*|*\\\\[bfnrt]sh*) printf \"%s\" \"$P\" | \"$S\" hook main-checkout-delete-guard --format=agy;; *) printf \"%s\\n\" \"{\\\"decision\\\":\\\"allow\\\"}\";; esac' sh '<ROOT>/.fgos/installation/bin/fgos'",
         "timeout": 10
       }
     ]

@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { judgeDeleteCommand } from '../../src/git/main-checkout-delete-guard.mjs';
+import { judgeDeleteCommand, deleteGuardRefusal } from '../../src/git/main-checkout-delete-guard.mjs';
 
 // The prefilter keyword list is data, read by the hook renderer and by this test alike.
 const prefilter = JSON.parse(fs.readFileSync(new URL('../../packages/distribution/contracts/delete-guard-prefilter.v1.json', import.meta.url), 'utf8'));
-// `traps` adds the extra list only the Codex and agy hook rows append.
+// `traps` adds the extra list only the Codex hook row appends.
 const prefilterMatches = (command, { traps = false } = {}) => [...prefilter.substrings, ...(traps ? prefilter.trapSubstrings : [])].some((kw) => command.includes(kw))
   || prefilter.words.some((kw) => new RegExp(`(?:^|[^A-Za-z0-9])${kw}`).test(command));
 
@@ -211,7 +211,7 @@ test('a word-split for-in list and an unquoted glob are refused for each cannot-
   const { plain } = layout();
   const splitList = 'IDS="a b c"; for i in $IDS; do echo "$i"; done';
   const optionGlob = 'grep -rn --include=*.rs needle .';
-  for (const cli of ['codex', 'agy']) {
+  for (const cli of ['codex']) {
     const split = trapJudge(splitList, cli, '/usr/bin/zsh', plain);
     assert.equal(split.blocked, true, `${cli} for-in`);
     assert.match(split.reasons.join('\n'), /for-in list.*array/);
@@ -232,7 +232,7 @@ test('a for-in scalar is refused when its value comes from a substitution, holds
 test('the zsh trap table stays off for pinned CLIs, for omp, and for a cannot-pin CLI whose shell is bash', () => {
   const { plain } = layout();
   for (const cmd of ['IDS="a b c"; for i in $IDS; do echo "$i"; done', 'grep -rn --include=*.rs needle .']) {
-    for (const [cli, shell] of [['claude', '/usr/bin/zsh'], ['pi', '/usr/bin/zsh'], ['omp', '/usr/bin/zsh'], ['codex', '/usr/bin/bash'], ['agy', '/bin/dash'], [undefined, '/usr/bin/zsh']]) {
+    for (const [cli, shell] of [['claude', '/usr/bin/zsh'], ['pi', '/usr/bin/zsh'], ['omp', '/usr/bin/zsh'], ['codex', '/usr/bin/bash'], ['agy', '/bin/dash'], ['agy', '/usr/bin/zsh'], [undefined, '/usr/bin/zsh']]) {
       assert.deepEqual(trapJudge(cmd, cli, shell, plain), { blocked: false, reasons: [] }, `${cli} ${shell} ${cmd}`);
     }
   }
@@ -304,7 +304,7 @@ test('an explicit bash -c or sh -c operand is not trapped, zsh -c still is', () 
 });
 
 // The hook script reads the payload of each CLI and tells the guard which CLI and shell it judges for.
-test('the hook passes the CLI and shell from the payload: codex and agy under zsh are trapped, claude and a bash argv are not', () => {
+test('the hook passes the CLI and shell from the payload: codex under zsh is trapped, agy, claude and a bash argv are not', () => {
   const { plain } = layout();
   const hook = new URL('../../scripts/main-checkout-delete-guard-hook.mjs', import.meta.url).pathname;
   const run = (payload, args = []) => spawnSync(process.execPath, [hook, ...args], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, HOME: '/nonexistent-home' } });
@@ -317,7 +317,11 @@ test('the hook passes the CLI and shell from the payload: codex and agy under zs
   assert.equal(run(codexPayload({ shell: '/usr/bin/zsh' })).status, 0, 'no --cli: judged as a pinned CLI');
   assert.equal(run({ tool_name: 'Bash', tool_input: { command: script }, cwd: plain }).status, 0, 'claude');
   const agy = run({ toolCall: { name: 'run_command', args: { CommandLine: script, Cwd: plain, shell: '/usr/bin/zsh' } } }, ['--format=agy']);
-  assert.match(agy.stdout, /"deny"/, 'agy under zsh');
+  assert.match(agy.stdout, /"allow"/, 'agy runs bash: not trapped even under a zsh login shell');
+  const refusal = run(codexPayload({ shell: '/usr/bin/zsh' }), ['--cli=codex']).stderr;
+  assert.match(refusal, /word-splitting trap:.*array/);
+  assert.doesNotMatch(refusal, /main checkout holds|Safe doors|ask the owner/, 'a trap refusal omits the mass-delete paragraph');
+  assert.match(deleteGuardRefusal(['rm -r x in /p']), /Safe doors/, 'a mass-delete refusal keeps it');
 });
 
 test('an unquoted ? or [ alone is not a glob trap', () => {
