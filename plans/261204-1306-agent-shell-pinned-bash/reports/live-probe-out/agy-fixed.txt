@@ -1,0 +1,4 @@
+```
+count=3 BASH=5.3.9(1)-release ZSH=
+```
+exit=0
