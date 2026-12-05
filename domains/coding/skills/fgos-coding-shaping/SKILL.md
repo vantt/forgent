@@ -58,8 +58,10 @@ the shared settled/paused exits.
   kind needs the owner's answered question, `--approved-by <q-id>`). Where
   the project has no model, `locate` answers `authority: inactive`: note
   `authority: inactive` and go on.
-- Commit the discussion files to the item's `fgw/<id>` branch (no item: the
-  plain worktree branch) at the end of every round that changed them.
+- Save the discussion files at the end of every round that changed them, by the
+  round-save rule of `fgos-shaping` (`fgos session save`, then
+  `fgos land --branch discussion/<dir>` once when settled or paused); never a
+  raw `git commit`, the shaper's git dir is read-only.
 - Each §4 entry on the item path is also recorded via a real
   `fgos decision --text "<D-ID>: <summary>" --rationale "..." --id <item-id>
   --relation none` (or `--relation supersedes:<old-D-ID>`; every write declares
@@ -118,6 +120,6 @@ is `fgos-coding-exploring`/`fgos-coding-planning`.
 
 Violating the letter of the rules is violating the spirit of the rules.
 
-No item: discussion files committed with `discussion: settled` or `paused`;
-stop. Item path: discussion converged and committed; invoke
+No item: discussion files saved and landed per `fgos-shaping` with `discussion: settled` or `paused`;
+stop. Item path: discussion converged and saved; invoke
 `fgos-coding-exploring` for each item whose `refs` points at this file.
