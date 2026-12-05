@@ -1,5 +1,7 @@
 # Phase 6: Integrate, gate, close the rows
 
+Parked: the integrated tree's full gate is red only on test/rust-host/closing-block.test.mjs:155 (row p-5dp7ira76a, failing since before this plan's lands), and criteria 2 and 7 need a head started after the 22:48 release (a release check that builds in the release target; a `fgos git status <ticket>` read, which timed out once); report `reports/lead-261205-2357-phase-06-first-gate.md`; lifts: supervisor (p-5dp7ira76a handled, then the closing check from a post-22:48 head)
+
 Capability: `code:test`. After phases 1-5 and 7-11.
 
 ## Files it may write
