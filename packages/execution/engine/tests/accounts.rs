@@ -1308,8 +1308,10 @@ fn the_session_probe_reads_what_the_run_left_and_names_the_fix() {
 // ---- rotation and the walk ----------------------------------------------------------------------------------------------
 
 #[test]
-fn a_rebind_after_a_lease_conflict_leaves_the_conflicted_candidates_own_attempts_untried_live_and_on_replay() {
-    let other = json!({ "executor": "other", "invocation": "cli", "pool": "p2", "leaseAccount": "b1" });
+fn a_rebind_after_a_lease_conflict_leaves_the_conflicted_candidates_own_attempts_untried_live_and_on_replay(
+) {
+    let other =
+        json!({ "executor": "other", "invocation": "cli", "pool": "p2", "leaseAccount": "b1" });
     let on = |account: &str| json!({ "executor": "pi", "invocation": "cli", "pool": "p1", "leaseAccount": account });
     let attempts = json!([
         { "assignmentId": "a0", "binding": other, "outcome": "execution-failure" },
@@ -1320,7 +1322,11 @@ fn a_rebind_after_a_lease_conflict_leaves_the_conflicted_candidates_own_attempts
     ]);
     let list = attempts.as_array().unwrap();
     let live = tried_bindings_past_conflict(list, 2);
-    assert_eq!(live, vec![other.clone()], "the conflicted candidate is not tried");
+    assert_eq!(
+        live,
+        vec![other.clone()],
+        "the conflicted candidate is not tried"
+    );
     let unit = json!({ "bindings": { "producer/1": attempts } });
     let walk = walk_state_of(&unit, "producer", "1", "a3");
     assert_eq!(walk["tried"], json!(live), "a resume replays the live walk");
@@ -1328,8 +1334,10 @@ fn a_rebind_after_a_lease_conflict_leaves_the_conflicted_candidates_own_attempts
 
 #[test]
 fn a_rebind_after_a_lease_conflict_onto_another_candidate_replays_the_live_walk() {
-    let other = json!({ "executor": "other", "invocation": "cli", "pool": "p2", "leaseAccount": "b1" });
-    let third = json!({ "executor": "third", "invocation": "cli", "pool": "p3", "leaseAccount": "c1" });
+    let other =
+        json!({ "executor": "other", "invocation": "cli", "pool": "p2", "leaseAccount": "b1" });
+    let third =
+        json!({ "executor": "third", "invocation": "cli", "pool": "p3", "leaseAccount": "c1" });
     let on = |account: &str| json!({ "executor": "pi", "invocation": "cli", "pool": "p1", "leaseAccount": account });
     let attempts = json!([
         { "assignmentId": "a0", "binding": other, "outcome": "execution-failure" },
@@ -1340,7 +1348,11 @@ fn a_rebind_after_a_lease_conflict_onto_another_candidate_replays_the_live_walk(
     ]);
     let list = attempts.as_array().unwrap();
     let live = tried_bindings_past_conflict(list, 2);
-    assert_eq!(live, vec![other.clone()], "the conflicted candidate is not tried");
+    assert_eq!(
+        live,
+        vec![other.clone()],
+        "the conflicted candidate is not tried"
+    );
     let unit = json!({ "bindings": { "producer/1": attempts } });
     let walk = walk_state_of(&unit, "producer", "1", "a3");
     assert_eq!(

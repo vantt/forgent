@@ -1964,8 +1964,8 @@ mod run_loop {
     }
 
     #[test]
-    fn a_resumed_commit_with_inherited_files_and_no_settled_round_refuses_by_name_and_commits_nothing()
-    {
+    fn a_resumed_commit_with_inherited_files_and_no_settled_round_refuses_by_name_and_commits_nothing(
+    ) {
         use std::os::unix::fs::PermissionsExt;
         let repo = Repo::new();
         let snapshot = repo.temp.join("unit-at-commit.json");
@@ -2008,7 +2008,10 @@ mod run_loop {
         let resumed = run_unit(&options, &host).unwrap();
         assert_ne!(resumed["outcome"], "pass", "{resumed:#}");
         let refused = &resumed["results"][0]["refused"];
-        assert_eq!(refused["reason"], "pre-existing-dirt-unrecorded", "{resumed:#}");
+        assert_eq!(
+            refused["reason"], "pre-existing-dirt-unrecorded",
+            "{resumed:#}"
+        );
         assert!(
             refused["detail"].as_str().unwrap().contains("b.txt"),
             "{resumed:#}"

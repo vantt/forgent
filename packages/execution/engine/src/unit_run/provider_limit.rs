@@ -17,7 +17,8 @@
 use serde_json::{json, Map, Value};
 
 use crate::accounts::rotation::{
-    failed_accounts_of, may_rotate_account, tried_bindings_of, tried_bindings_past_conflict, Rotation,
+    failed_accounts_of, may_rotate_account, tried_bindings_of, tried_bindings_past_conflict,
+    Rotation,
 };
 use crate::run_result::vocabulary::LEASE_CONFLICT_FAILURE_CODE;
 

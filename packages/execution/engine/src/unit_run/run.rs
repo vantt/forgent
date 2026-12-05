@@ -21,6 +21,7 @@ use fgos_execution::admission::{
     brief_never_reached, no_brief_delivered, normalize_case_ref, seat_launches_used,
     unit_run_settle, CaseAdmission, Recheck, UnitFacts, SEAT_LAUNCH_CEILING,
 };
+use fgos_execution::executor_model::with_default_executor;
 use fgos_execution::loops::{
     loop_runs_verify, verify_command_of, Command, LoopInput, LoopResult, LoopRun, RoleCall, Step,
 };
@@ -28,7 +29,6 @@ use fgos_execution::outcome::{
     evaluations_of, infrastructure, is_infrastructure, outcome_after_scope_rule, rebinds_on_resume,
     NOT_STARTED_OUTCOME,
 };
-use fgos_execution::executor_model::with_default_executor;
 use fgos_execution::run_result::attribution::PRE_EXISTING_DIRT_UNRECORDED;
 use fgos_execution::seat_resolver::{SeatLedger, VERIFY_SEAT};
 use fgos_git::{CommitBaseline, CommitRequest};
@@ -1306,13 +1306,9 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             "assignmentId": self.assignment_id(role, n),
         });
         let assignment_id = self.assignment_id(role, n);
-        let bound = self.host.bind(
-            &ask,
-            &self.bind_runner()?,
-            &role.session,
-            &accounts,
-            walk,
-        )?;
+        let bound = self
+            .host
+            .bind(&ask, &self.bind_runner()?, &role.session, &accounts, walk)?;
         match bound.account_read {
             Some(read) => {
                 self.account_reads.borrow_mut().insert(assignment_id, read);
@@ -1586,8 +1582,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                         && !not_started
                         && !ended_without_report =>
                 {
-                    self.host
-                        .account_rotation(&self.bind_runner()?, pool)
+                    self.host.account_rotation(&self.bind_runner()?, pool)
                 }
                 _ => None,
             };
