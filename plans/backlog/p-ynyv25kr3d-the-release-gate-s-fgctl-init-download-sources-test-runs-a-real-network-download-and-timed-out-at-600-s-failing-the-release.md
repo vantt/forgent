@@ -19,3 +19,4 @@ The release gate's run of test/rust-host/fgctl-init-download-sources.test.mjs do
 # Notes
 
 Release log: .fgos/runtime/head-tickets/supervisor-forgent/c-3339321-1796363144457.log. Help event db22fd1c985fb3a8. Releasing is paused until this is fixed or the owner chooses otherwise.
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land b1a94c6d3d.
