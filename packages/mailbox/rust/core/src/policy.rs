@@ -70,6 +70,8 @@ pub(crate) struct Admitted {
     /// The role the mail is held for: the sender's own role intent, or the
     /// role an ended head held when the mail answers it.
     pub to_role: Option<String>,
+    /// The sender's role as stamped on the mail: `from_role` when valid.
+    pub reply_role: Option<String>,
     /// Set when the mail went to the role of an ended session it named.
     pub inherited_role: Option<String>,
     pub to: WriterKey,
@@ -91,11 +93,14 @@ impl MailboxState {
         &self,
         query: &str,
         dead: &std::collections::BTreeSet<WriterKey>,
+        limits: &Limits,
     ) -> Option<(&crate::registry::Binding, String)> {
         let binding = self.bindings().find(|b| {
             dead.contains(&b.key) && (b.name.as_str() == query || b.key.as_str() == query)
         })?;
-        let role = self.stamped_role(&binding.key)?;
+        let role = self
+            .stamped_role(&binding.key)
+            .filter(|r| valid_role(r, limits))?;
         Some((binding, role))
     }
 
@@ -106,7 +111,11 @@ impl MailboxState {
         &self,
         role: &str,
         dead: &std::collections::BTreeSet<WriterKey>,
+        limits: &Limits,
     ) -> Option<&crate::registry::Binding> {
+        if !valid_role(role, limits) {
+            return None;
+        }
         self.messages
             .iter()
             .rev()
@@ -124,6 +133,20 @@ impl MailboxState {
             .reply_role
             .clone()
     }
+}
+
+/// Whether `role` is Identity's bounded `kind:name` form within the header
+/// length cap, so no JSON escaping can inflate a header.
+fn valid_role(role: &str, limits: &Limits) -> bool {
+    role.len() <= limits.frame.max_header_chars as usize
+        && role.split_once(':').is_some_and(|(kind, name)| {
+            !kind.is_empty()
+                && kind.bytes().all(|b| b.is_ascii_lowercase())
+                && !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        })
 }
 
 /// Whether `header` went from `to` to `from`'s current generation.
@@ -262,15 +285,7 @@ impl MailboxState {
             Recipient::Role { role, .. } | Recipient::RoleHeld { role, .. } => {
                 // Identity owns role resolution; admission only accepts its bounded
                 // kind:name alphabet so no JSON escaping can inflate a header.
-                let valid = role.split_once(':').is_some_and(|(kind, name)| {
-                    !kind.is_empty()
-                        && kind.bytes().all(|b| b.is_ascii_lowercase())
-                        && !name.is_empty()
-                        && name
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-                });
-                if !valid || role.len() > limits.frame.max_header_chars as usize {
+                if !valid_role(role, limits) {
                     return Err(Refusal::Alias(crate::delivery::AliasRefusal::Unknown {
                         candidates: Vec::new(),
                     }));
@@ -279,6 +294,13 @@ impl MailboxState {
             }
             _ => None,
         };
+        // The sender's own role goes through the same check; an invalid one
+        // is dropped, so it can never inflate a header.
+        let reply_role = req
+            .from_role
+            .as_deref()
+            .filter(|r| valid_role(r, limits))
+            .map(str::to_string);
         let mut inherited_role = None;
         let recipient = match &req.to {
             Recipient::Name(query) => match self.resolve_skipping(query, &req.dead_keys) {
@@ -287,7 +309,7 @@ impl MailboxState {
                     // A head the store judged dead that sent mail as a role
                     // holder: its name is the role's address, read by the
                     // role's next holder.
-                    match self.ended_role_binding(query, &req.dead_keys) {
+                    match self.ended_role_binding(query, &req.dead_keys, limits) {
                         Some((binding, held)) => {
                             inherited_role = Some(held);
                             binding
@@ -304,7 +326,7 @@ impl MailboxState {
             // latest ended head that held the role, for its next holder. A
             // role nobody ever held keeps the refusal it already had.
             Recipient::RoleHeld { role, otherwise } => {
-                match self.ended_binding_of_role(role, &req.dead_keys) {
+                match self.ended_binding_of_role(role, &req.dead_keys, limits) {
                     Some(binding) => {
                         inherited_role = Some(role.clone());
                         binding
@@ -331,6 +353,7 @@ impl MailboxState {
         self.check_share(account, &recipient.key, recipient.generation, role, limits)?;
         Ok(Admitted {
             to_role: role.map(str::to_string),
+            reply_role,
             inherited_role,
             to: recipient.key.clone(),
             to_name: recipient.name.clone(),

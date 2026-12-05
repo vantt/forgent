@@ -1623,6 +1623,10 @@ fn a_reply_to_a_role_alias_with_no_live_holder_is_held_for_the_role_and_claimed_
 
     let never_held = send_to(&scene, "head:supervisor-never", false);
     assert_eq!(never_held.status.code(), Some(1), "{never_held:?}");
+    assert!(
+        String::from_utf8_lossy(&never_held.stdout).starts_with("Refused: unknown-name."),
+        "{never_held:?}"
+    );
 
     drop(holder);
     let reply = send_to(&scene, ROLE, false);

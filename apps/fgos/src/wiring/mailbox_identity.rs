@@ -10,7 +10,9 @@
 //! socket, pid), resolved through Identity's one lookup and delivered only to
 //! a head this project's record holds. The mailbox crates never see
 //! Identity: this wiring hands the core either a head's key or a typed
-//! refusal (`Recipient::Key` or `Recipient::Refused`).
+//! refusal (`Recipient::Key` or `Recipient::Refused`); a role alias no live
+//! head holds goes as `Recipient::RoleHeld`, so the core holds the mail for
+//! the role's next holder when an ended head held it.
 //!
 //! Identity's directory is machine-wide and unauthenticated: any process of
 //! the same user can register a session or take a role (spec §8). So a

@@ -563,7 +563,7 @@ impl MailboxState {
             to: admitted.to,
             to_generation: admitted.to_generation,
             to_role: admitted.to_role,
-            reply_role: req.from_role,
+            reply_role: admitted.reply_role,
             reply_to: parent,
             reply_to_hint: req.reply_to,
             depth: admitted.depth,
