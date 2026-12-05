@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # fgos-shell-integration.sh -- bash functions for running fgos/fgos-runner
 # from any cwd inside a forgent checkout (main checkout or a linked git
 # worktree), without hardcoding a path (STR87 first slice, D1/D4).

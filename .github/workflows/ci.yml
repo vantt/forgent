@@ -150,6 +150,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Lint tracked shell scripts with the dialect each shebang names
+        # shellcheck is preinstalled on ubuntu runners. The shebang test in
+        # test/repo/tracked-shell-scripts.test.mjs guarantees each file names sh or bash.
+        run: |
+          status=0
+          while IFS= read -r f; do
+            case "$(head -n 1 "$f")" in
+              *bash*) dialect=bash ;;
+              *) dialect=sh ;;
+            esac
+            shellcheck --shell="$dialect" "$f" || status=1
+          done < <(git ls-files '*.sh' ':!:docs/**' ':!:plans/**')
+          exit "$status"
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
