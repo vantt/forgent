@@ -28,7 +28,7 @@ Nguồn: backlog `p-dcht2cwhlm` (P1); lệnh chủ dự án 2026-12-05 18:50 tro
   7. Thư mục model đọc từ cấu hình project qua một cửa (`p-glsrogszi7`, `p-yd2a2j6ruy`): một fixture project khác fgOS có authority `active` và cổng chạy (D7).
   8. Spec component-authority §4 mục 4 ghi luật mới; lịch sử quyết định ghi D1 thay đáp án q-rvwbfgqkyh A; hàng `component-authority` có thêm alias "architecture gate", "layering check" (§3 hàng 13).
   9. `cargo test --workspace` và `npm test` xanh.
-- **Open points:** không có. Đáp án Q1 chủ dự án trả lời trong chat 2026-12-05; question store cần ghi lại: `fgos questions answer q-ibpo55wijp --option A` (shaper không có quyền verb này).
+- **Open points:** không có. Đáp án Q1 đã ghi trong question store: `q-ibpo55wijp` A.
 - **Source ids:** `p-dcht2cwhlm`, `p-kconyfduxm`, `p-glsrogszi7`, `p-yd2a2j6ruy`; nền `ds-zfqskcns7j` (CAS-D23, CAS-D24, CAS-D25), `ds-at6x3xj2ng`, `ds-p4ne2byuez`; câu hỏi `q-ibpo55wijp`.
 
 ## 1. Trạng thái hiện tại
@@ -50,7 +50,7 @@ Chủ dự án ra lệnh: component authority là phép kiểm và đánh giá c
 | 5 | Release check | rõ, đã có chủ | Bản render cũ làm release check đỏ; `authority render` không gọi được qua socket của supervisor nên lead:SUPERVISOR render tay (`p-5bqyx2ukp7`, P1; thấy 2026-12-04 19:58, 21:33). Round 2: plan `261205-0611` phase 9 sửa (land model chạy render qua `land.regenerate`); plan của discussion này không làm lại, chỉ dựa vào kết quả đó. |
 | 6 | Project khác | rõ | `MODEL_DIR` cứng ở `packages/component-authority/rust/src/model.rs:15` nên ở mọi project khác authority luôn `inactive` (`p-glsrogszi7`); `portfolio.rs` có lối tìm model riêng (`p-yd2a2j6ruy`). Cổng hôm nay không phục vụ mission #1. |
 | 7 | Bước B đã có hình dạng chốt | rõ | CAS-D24 (`ds-zfqskcns7j`): `fgos authority check` bằng Rust, cửa land chạy trên file của diff, quét toàn bộ chạy tay hoặc CI, xoá test kiến trúc trùng cùng đợt, file không có reader báo `unchecked` kèm số đếm. Hàng `p-kconyfduxm` (P2, "sau khi A ổn định"). Hình dạng này chính là cổng land; không cần bàn lại. |
-| 8 | Q1: chặn vi phạm mới theo diff | rõ, D1 | Chủ dự án chọn A (chat 2026-12-05, `q-ibpo55wijp`). Thay đáp án q-rvwbfgqkyh A. |
+| 8 | Q1: chặn vi phạm mới theo diff | rõ, D1 | Chủ dự án chọn A (chat 2026-12-05; question store `q-ibpo55wijp` A). Thay đáp án q-rvwbfgqkyh A. |
 | 9 | Cổng land xây trên Node hay Rust | rõ, D2 | CAS-D24 đã chốt bước B Rust ở cửa land; nguyên tắc 4 (Rust trước) và cấm twin (spec §7 quyết định 2). Làm một lớp Node rồi port lại là việc vứt đi. Bước B kéo từ "sau" lên đầu đợt ổn định. Đảo lại nếu: bước B ước tính vượt khung đợt ổn định, khi đó hỏi chủ dự án. |
 | 10 | Cổng duyệt plan làm gì thêm | rõ, D5 | Plan thêm file hoặc component phải ghi, ở authority map, giá trị bốn layering của chỗ đặt code mới; checker gọi `fgos authority check --plan` (cùng luật, chạy trên cạnh dự kiến khai trong plan) và trả lại vi phạm trước khi có code. Đây là phần "giúp thiết kế cấu trúc tốt hơn": chỉ hướng lúc plan, chặn lúc land. Tạm: cần planner xác nhận plan có đủ dữ liệu cạnh dự kiến; nếu không, ở duyệt plan chỉ kiểm giá trị layering có hợp lệ và không mâu thuẫn ring/stack (như `declare` đã kiểm). |
 | 11 | Chấm điểm theo thời gian | rõ, D6 | Điểm = số vi phạm theo từng layering và luật, số dòng `exceptions`, số file `unchecked`, số file bị "giữ". Mỗi lần quét toàn bộ (release check) ghi một sự kiện đo vào event store (log, L1), không ghi file vào main (luật writes-to-main). `architecture-map.md` render xu hướng từ sự kiện; release check báo nếu một số đếm tăng giữa hai release. Mỗi lần chạy in top component tệ nhất kèm hàng backlog sửa nó, để secretary xếp các hàng tách code theo điểm. |
@@ -64,7 +64,7 @@ Chủ dự án ra lệnh: component authority là phép kiểm và đánh giá c
 
 | D-ID | Quyết định | Nguồn | Ngày |
 |---|---|---|---|
-| D1 | Ở cửa land, một cạnh vi phạm luật layering mà diff thêm vào (có ở head, không có ở base) bị từ chối, với mọi luật kể cả luật còn vi phạm cũ; cạnh cũ chỉ báo. Không baseline. Thay đáp án q-rvwbfgqkyh A và spec §4 mục 4. | chủ dự án, chat 2026-12-05 ("ok, chấp nhận A"), `q-ibpo55wijp` | 2026-12-05 |
+| D1 | Ở cửa land, một cạnh vi phạm luật layering mà diff thêm vào (có ở head, không có ở base) bị từ chối, với mọi luật kể cả luật còn vi phạm cũ; cạnh cũ chỉ báo. Không baseline. Thay đáp án q-rvwbfgqkyh A và spec §4 mục 4. | chủ dự án, chat 2026-12-05 ("ok, chấp nhận A") và question store `q-ibpo55wijp` A | 2026-12-05 |
 | D2 | Cổng là `fgos authority check` bằng Rust (bước B của CAS-D24), kéo lên đầu đợt ổn định; không làm lớp Node trước. | shaper, §3 hàng 9; CAS-D24, nguyên tắc 4 | 2026-12-05 |
 | D3 | 34 file "giữ" trở về giá trị thật trong cùng thay đổi bật D1 và xoá guard tay trùng luật. | shaper, hệ quả của D1, §3 hàng 14 | 2026-12-05 |
 | D4 | Một dòng `exceptions` mới trong diff phải có `reason` và tên hàng backlog sẽ gỡ nó, nếu không land bị từ chối; kết quả land liệt kê nó, điểm số đếm nó. | shaper, §3 hàng 15 | 2026-12-05 |
