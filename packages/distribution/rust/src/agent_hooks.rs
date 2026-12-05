@@ -13,6 +13,10 @@
 //!   place, never duplicated.
 //! - A malformed hook file is skipped and reported, never rewritten.
 //! - The check also probes that the shim runs, with benign input and a finite timeout.
+//! - The shell pin: next to its hooks a CLI's shell tool is pinned to the first `bash` on the installing
+//!   process's `PATH` where the CLI has a project setting for it (Claude Code `env.CLAUDE_CODE_SHELL` in
+//!   `.claude/settings.local.json`; pi `shellPath` in `.pi/settings.json`). Fill only, other keys untouched,
+//!   hook bytes unchanged. Codex, agy and omp have no such setting and report `cannot pin`.
 //!
 //! The bytes written equal what the earlier Node module wrote: `tests/goldens/agent-hooks-vectors.json` holds
 //! the vectors both owners were proved against, and the run supervisor's trust store hashes hook bytes.
@@ -1194,6 +1198,9 @@ pub struct InstallResult {
     /// The line naming a refused mailbox opt-in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mailbox: Option<String>,
+    /// What the install did about the CLI's shell pin; `None` for a CLI that cannot pin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell_pin: Option<String>,
 }
 
 fn table(root: &Path) -> Result<Vec<HookRow>, AgentHooksError> {
@@ -1217,6 +1224,7 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
             wired: false,
             skipped_existing: Some(OUTSIDE_PROJECT),
             mailbox: None,
+            shell_pin: None,
         });
     }
     let mut config = match read_json(&path)? {
@@ -1227,6 +1235,7 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
                 wired: false,
                 skipped_existing: Some("malformed"),
                 mailbox: None,
+                shell_pin: None,
             })
         }
     };
@@ -1257,6 +1266,7 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
         wired: true,
         skipped_existing: None,
         mailbox: mailbox_notice(&rows, cli, &opt_in),
+        shell_pin: None,
     })
 }
 
@@ -1283,6 +1293,7 @@ pub fn install_extension_hook(
             wired: false,
             skipped_existing: Some(OUTSIDE_PROJECT),
             mailbox: None,
+            shell_pin: None,
         });
     }
     let opt_in = mailbox_opt_in(root, env)?;
@@ -1292,6 +1303,7 @@ pub fn install_extension_hook(
             wired: true,
             skipped_existing: None,
             mailbox,
+            shell_pin: None,
         });
     }
     let source = extension_source(root, cli, opt_in == MailboxOptIn::On)?;
@@ -1300,15 +1312,21 @@ pub fn install_extension_hook(
         wired: true,
         skipped_existing: None,
         mailbox,
+        shell_pin: None,
     })
 }
 
 /// Wires one CLI of [`SUPPORTED_AGENTS`].
 pub fn install_hook(root: &Path, cli: &str, env: Env) -> Result<InstallResult, AgentHooksError> {
-    match cli {
-        "omp" | "pi" => install_extension_hook(root, cli, env),
-        _ => install_json_hooks(root, cli, env),
+    let mut result = match cli {
+        "omp" | "pi" => install_extension_hook(root, cli, env)?,
+        _ => install_json_hooks(root, cli, env)?,
+    };
+    // A skipped hook file (outside the project, malformed) leaves the CLI's project settings alone too.
+    if result.wired {
+        result.shell_pin = install_shell_pin(root, cli, env)?;
     }
+    Ok(result)
 }
 
 /// What a fix says of an install of `cli`'s hooks: what it wired and where, with the mailbox notice for the CLIs
@@ -1328,13 +1346,316 @@ pub fn install_message(cli: &str, result: &InstallResult) -> String {
             result.skipped_existing.unwrap_or("undefined")
         );
     }
-    match result
+    let wired = match result
         .mailbox
         .as_deref()
         .filter(|notice| with_mailbox && !notice.is_empty())
     {
         Some(notice) => format!("wired {what}; {notice}"),
         None => format!("wired {what}"),
+    };
+    match result.shell_pin.as_deref() {
+        Some(pin) => format!("{wired}; {pin}"),
+        None => wired,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The shell pin: the CLI's model shell tool runs one known bash
+// ---------------------------------------------------------------------------------------------------------
+
+struct PinFile {
+    parts: &'static [&'static str],
+    label: &'static str,
+}
+
+/// Where the pinned path sits inside a settings file.
+enum PinKey {
+    /// `env.<name>`
+    Env(&'static str),
+    /// a top-level key
+    Top(&'static str),
+}
+
+/// A CLI's project-level shell setting: the files that may hold it (the first is the one an install writes, a
+/// machine-local file where the CLI has one; later files are only read) and the key.
+struct PinSite {
+    files: &'static [PinFile],
+    key: PinKey,
+}
+
+/// The pin site of a CLI, or why it has none. Only Claude Code and pi have a project-level setting that
+/// selects the shell of their model shell tool; the others fall back to the delete guard's trap check.
+fn pin_site(cli: &str) -> Result<&'static PinSite, &'static str> {
+    static CLAUDE: PinSite = PinSite {
+        files: &[
+            PinFile {
+                parts: &[".claude", "settings.local.json"],
+                label: ".claude/settings.local.json",
+            },
+            PinFile {
+                parts: &[".claude", "settings.json"],
+                label: ".claude/settings.json",
+            },
+        ],
+        key: PinKey::Env("CLAUDE_CODE_SHELL"),
+    };
+    static PI: PinSite = PinSite {
+        files: &[PinFile {
+            parts: &[".pi", "settings.json"],
+            label: ".pi/settings.json",
+        }],
+        key: PinKey::Top("shellPath"),
+    };
+    match cli {
+        "claude" => Ok(&CLAUDE),
+        "pi" => Ok(&PI),
+        "codex" => Err("codex has no project setting that selects its shell"),
+        "agy" => Err("agy has no project setting that selects its shell"),
+        _ => Err("omp's shellPath does not reach its model shell tool"),
+    }
+}
+
+/// The first executable `bash` on the `PATH` of `env`, as a canonical absolute path.
+pub fn resolve_bash(env: &[(String, String)]) -> Option<PathBuf> {
+    let found = crate::agent_config::program_on_path("bash", env)?;
+    std::fs::canonicalize(&found).ok().or(Some(found))
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// Why `path` is not a usable bash pin: not absolute, missing or not executable, or not named `bash`.
+pub fn bash_problem(path: &str) -> Option<String> {
+    let p = Path::new(path);
+    if !p.is_absolute() {
+        return Some(format!("{path} is not an absolute path"));
+    }
+    if !is_executable_file(p) {
+        return Some(format!("{path} is missing or not executable"));
+    }
+    let stem = p.file_stem().and_then(OsStr::to_str).unwrap_or_default();
+    (!stem.eq_ignore_ascii_case("bash")).then(|| format!("{path} is not a bash"))
+}
+
+/// What a project's settings say about a CLI's shell pin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellPin {
+    Pinned {
+        path: String,
+        file: &'static str,
+    },
+    /// The CLI can pin and no file holds a value.
+    Absent {
+        file: &'static str,
+    },
+    /// A settings file is not a JSON object, or a value is not text.
+    Unreadable {
+        file: &'static str,
+    },
+    CannotPin {
+        reason: &'static str,
+    },
+}
+
+fn pin_value(config: &Map<String, Value>, key: &PinKey) -> Option<Value> {
+    match key {
+        PinKey::Env(name) => config.get("env")?.get(name).cloned(),
+        PinKey::Top(name) => config.get(*name).cloned(),
+    }
+}
+
+/// The one reader of a CLI's shell pin: the install, the check and the doctor row all use it. The first file
+/// that holds a value decides.
+pub fn read_shell_pin(root: &Path, cli: &str) -> ShellPin {
+    let site = match pin_site(cli) {
+        Ok(site) => site,
+        Err(reason) => return ShellPin::CannotPin { reason },
+    };
+    for file in site.files {
+        match read_json(&join_parts(root, file.parts)) {
+            Ok(Read::Absent) => {}
+            Ok(Read::Object(map)) => match pin_value(&map, &site.key) {
+                None => {}
+                Some(Value::String(path)) => {
+                    return ShellPin::Pinned {
+                        path,
+                        file: file.label,
+                    }
+                }
+                Some(_) => return ShellPin::Unreadable { file: file.label },
+            },
+            _ => return ShellPin::Unreadable { file: file.label },
+        }
+    }
+    ShellPin::Absent {
+        file: site.files[0].label,
+    }
+}
+
+/// Pins `cli`'s shell tool to the bash on the caller's `PATH`, fill only: a value that is absent or names a
+/// path that is gone is set; a value naming something that still runs is kept, whatever it names (the doctor
+/// row judges it). No other key is touched. `None` for a CLI that cannot pin.
+fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>, AgentHooksError> {
+    let Ok(site) = pin_site(cli) else {
+        return Ok(None);
+    };
+    let home = &site.files[0];
+    if leaves_project(root, home.parts)? {
+        return Ok(Some(format!("shell pin skipped: {OUTSIDE_PROJECT}")));
+    }
+    let path_env = vec![("PATH".to_owned(), env("PATH").unwrap_or_default())];
+    let Some(bash) = resolve_bash(&path_env) else {
+        return Ok(Some("shell pin not written: no bash on PATH".to_owned()));
+    };
+    let bash = bash.to_string_lossy().into_owned();
+    match read_shell_pin(root, cli) {
+        ShellPin::Pinned { path, .. } if is_executable_file(Path::new(&path)) => {
+            return Ok(Some(format!("shell pin kept: {path}")));
+        }
+        ShellPin::Unreadable { file } => {
+            return Ok(Some(format!(
+                "shell pin skipped: {file} is malformed or holds a non-text value"
+            )));
+        }
+        _ => {}
+    }
+    let file = join_parts(root, home.parts);
+    let mut config = match read_json(&file)? {
+        Read::Absent => Map::new(),
+        Read::Object(map) => map,
+        Read::Malformed | Read::Array(_) => {
+            return Ok(Some(format!(
+                "shell pin skipped: {} is malformed",
+                home.label
+            )))
+        }
+    };
+    match &site.key {
+        PinKey::Env(name) => {
+            if !matches!(config.get("env"), Some(Value::Object(_))) {
+                if config.contains_key("env") {
+                    return Ok(Some(format!(
+                        "shell pin skipped: env in {} is not an object",
+                        home.label
+                    )));
+                }
+                config.insert("env".into(), Value::Object(Map::new()));
+            }
+            if let Some(Value::Object(vars)) = config.get_mut("env") {
+                vars.insert((*name).into(), Value::String(bash.clone()));
+            }
+        }
+        PinKey::Top(name) => {
+            config.insert((*name).into(), Value::String(bash.clone()));
+        }
+    }
+    write_json_pretty(&file, &Value::Object(config))?;
+    Ok(Some(format!("shell pin set: {bash} in {}", home.label)))
+}
+
+/// The hook-row fix that rewrites a CLI's shell pin.
+fn shell_pin_fix_id(cli: &str) -> &'static str {
+    match cli {
+        "claude" => "dispatch-decide-hook-wired",
+        "codex" => "codex-hook-wired",
+        "agy" => "agy-hook-wired",
+        "omp" => "omp-hook-wired",
+        _ => "pi-hook-wired",
+    }
+}
+
+/// Whether the project wires `cli`: Claude Code always, the others when their directory exists.
+fn cli_is_wired(root: &Path, cli: &str) -> bool {
+    match cli {
+        "claude" => true,
+        "codex" => root.join(".codex").is_dir(),
+        "agy" => root.join(".agents").is_dir(),
+        "omp" => root.join(".omp").is_dir(),
+        _ => root.join(".pi").is_dir(),
+    }
+}
+
+/// The first line of `<bash> --version`, or why it could not be read.
+fn bash_version_line(
+    bash: &str,
+    env: &[(String, String)],
+    runner: &dyn ProcessRunner,
+) -> Result<String, String> {
+    let args = vec!["--version".to_owned()];
+    match runner.run(
+        OsStr::new(bash),
+        &args,
+        env,
+        None,
+        None,
+        Duration::from_secs(3),
+    ) {
+        Ok(fgos_process::spawn::Outcome::Exited(out)) if out.status.success() => {
+            let text = String::from_utf8_lossy(&out.stdout);
+            Ok(text.lines().next().unwrap_or_default().trim().to_owned())
+        }
+        Ok(fgos_process::spawn::Outcome::Exited(_)) => Err("`--version` failed".to_owned()),
+        Ok(fgos_process::spawn::Outcome::TimedOut { .. }) => Err("`--version` timed out".to_owned()),
+        Err(e) => Err(format!("cannot start: {e}")),
+    }
+}
+
+/// The doctor verdict of the shell pins: for each wired CLI the pinned bash and its version line. It fails when
+/// no bash is on the `PATH`, or a pinnable CLI has no pin, or its pin is not a runnable bash. A CLI that cannot
+/// pin is reported as covered by the delete guard's trap check, never as pinned.
+pub fn check_shell_pins(
+    root: &Path,
+    process_env: &[(String, String)],
+    runner: &dyn ProcessRunner,
+) -> HookCheck {
+    let mut failures = Vec::new();
+    let mut lines = Vec::new();
+    if resolve_bash(process_env).is_none() {
+        failures.push("no bash on PATH".to_owned());
+    }
+    for cli in SUPPORTED_AGENTS {
+        if !cli_is_wired(root, cli) {
+            continue;
+        }
+        let fix = shell_pin_fix_id(cli);
+        match read_shell_pin(root, cli) {
+            ShellPin::CannotPin { reason } => lines.push(format!(
+                "{cli}: cannot pin ({reason}); covered by the trap-check fallback"
+            )),
+            ShellPin::Absent { file } => failures.push(format!(
+                "{cli}: no shell pin in {file}; run `fgos doctor --fix --only {fix}`"
+            )),
+            ShellPin::Unreadable { file } => failures.push(format!(
+                "{cli}: {file} is malformed or holds a non-text shell pin; repair it by hand"
+            )),
+            ShellPin::Pinned { path, file } => {
+                if let Some(problem) = bash_problem(&path) {
+                    failures.push(format!(
+                        "{cli}: {file} pins {problem}; run `fgos doctor --fix --only {fix}`"
+                    ));
+                    continue;
+                }
+                match bash_version_line(&path, process_env, runner) {
+                    Ok(line) => lines.push(format!("{cli}: {path} ({line})")),
+                    Err(why) => failures.push(format!("{cli}: {path} {why}")),
+                }
+            }
+        }
+    }
+    if failures.is_empty() {
+        verdict(true, format!("shell pinned: {}", lines.join("; ")))
+    } else {
+        failures.extend(lines);
+        verdict(false, format!("shell pin: {}", failures.join("; ")))
     }
 }
 
@@ -2274,6 +2595,16 @@ mod tests {
             std::fs::create_dir_all(&home).unwrap();
             // each fixture is its own repository root
             std::fs::create_dir_all(root.join(".git")).unwrap();
+            // the one bash an install can find on this fixture's PATH
+            let bin = base.join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let bash = bin.join("bash");
+            std::fs::write(&bash, "#!/bin/sh\necho 'GNU bash, version 5.test'\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&bash, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
             Fixture { base, root, home }
         }
 
@@ -2339,9 +2670,10 @@ mod tests {
         }
 
         fn env(&self) -> impl Fn(&str) -> Option<String> + '_ {
-            move |key| {
-                matches!(key, "HOME" | "USERPROFILE")
-                    .then(|| self.home.to_string_lossy().into_owned())
+            move |key| match key {
+                "HOME" | "USERPROFILE" => Some(self.home.to_string_lossy().into_owned()),
+                "PATH" => Some(self.base.join("bin").to_string_lossy().into_owned()),
+                _ => None,
             }
         }
 
@@ -2451,7 +2783,7 @@ mod tests {
             let installed = install_hook(&fx.root, cli, &env).unwrap();
             let want = &case["install"];
             assert_eq!(
-                serde_json::to_value(&installed).unwrap(),
+                norm(serde_json::to_value(&installed).unwrap(), &fx),
                 want["result"],
                 "{id}: install result"
             );
@@ -2462,7 +2794,7 @@ mod tests {
             );
             let again = install_hook(&fx.root, cli, &env).unwrap();
             assert_eq!(
-                serde_json::to_value(&again).unwrap(),
+                norm(serde_json::to_value(&again).unwrap(), &fx),
                 case["reinstall"]["result"],
                 "{id}: second install"
             );
@@ -2867,10 +3199,19 @@ mod tests {
             wired: true,
             skipped_existing: None,
             mailbox: mailbox.map(str::to_owned),
+            shell_pin: None,
         };
         assert_eq!(
             install_message("claude", &wired(None)),
             "wired Claude Code hooks in .claude/settings.json"
+        );
+        let pinned = InstallResult {
+            shell_pin: Some("shell pin set: /usr/bin/bash in .claude/settings.local.json".into()),
+            ..wired(None)
+        };
+        assert_eq!(
+            install_message("claude", &pinned),
+            "wired Claude Code hooks in .claude/settings.json; shell pin set: /usr/bin/bash in .claude/settings.local.json"
         );
         assert_eq!(
             install_message("codex", &wired(Some("the mailbox opt-in is refused"))),
@@ -2892,8 +3233,180 @@ mod tests {
             wired: false,
             skipped_existing: Some("malformed"),
             mailbox: None,
+            shell_pin: None,
         };
         assert_eq!(install_message("pi", &skipped), "skipped: malformed");
+    }
+
+    fn pin_env(fx: &Fixture) -> Vec<(String, String)> {
+        vec![(
+            "PATH".into(),
+            fx.base.join("bin").to_string_lossy().into_owned(),
+        )]
+    }
+
+    fn settings_local(fx: &Fixture) -> Value {
+        let text = std::fs::read_to_string(fx.root.join(".claude").join("settings.local.json"))
+            .unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_install_fills_the_shell_pin_only_where_it_is_absent_or_names_a_path_that_is_gone() {
+        let fx = Fixture::new("pin-fill", "project");
+        let env = fx.env();
+        let bash = fx.base.join("bin").join("bash").to_string_lossy().into_owned();
+        // other keys and a user's own env stay
+        std::fs::create_dir_all(fx.root.join(".claude")).unwrap();
+        std::fs::write(
+            fx.root.join(".claude").join("settings.local.json"),
+            r#"{"permissions":{"allow":["Bash(ls)"]},"env":{"KEEP":"1","CLAUDE_CODE_SHELL":"/gone/bash"}}"#,
+        )
+        .unwrap();
+        let first = install_hook(&fx.root, "claude", &env).unwrap();
+        assert_eq!(
+            first.shell_pin.as_deref(),
+            Some(format!("shell pin set: {bash} in .claude/settings.local.json").as_str())
+        );
+        let doc = settings_local(&fx);
+        assert_eq!(doc["env"]["CLAUDE_CODE_SHELL"], bash.as_str());
+        assert_eq!(doc["env"]["KEEP"], "1");
+        assert_eq!(doc["permissions"]["allow"][0], "Bash(ls)");
+        // a value naming a bash that still runs is another's choice and stays
+        let other = fx.base.join("other-bash");
+        std::fs::write(&other, "#!/bin/sh\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut doc = settings_local(&fx);
+        doc["env"]["CLAUDE_CODE_SHELL"] = Value::String(other.to_string_lossy().into_owned());
+        std::fs::write(
+            fx.root.join(".claude").join("settings.local.json"),
+            doc.to_string(),
+        )
+        .unwrap();
+        let again = install_hook(&fx.root, "claude", &env).unwrap();
+        assert_eq!(
+            again.shell_pin,
+            Some(format!("shell pin kept: {}", other.display()))
+        );
+        assert_eq!(
+            settings_local(&fx)["env"]["CLAUDE_CODE_SHELL"],
+            other.to_string_lossy().as_ref()
+        );
+        // the hook rows are not touched by the pin
+        let shared = std::fs::read_to_string(fx.root.join(".claude").join("settings.json")).unwrap();
+        assert!(!shared.contains("CLAUDE_CODE_SHELL"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_install_reports_an_unwritable_pin_and_leaves_a_malformed_settings_file_alone() {
+        let fx = Fixture::new("pin-skip", "project");
+        std::fs::create_dir_all(fx.root.join(".claude")).unwrap();
+        std::fs::write(fx.root.join(".claude").join("settings.local.json"), "{ nope").unwrap();
+        let result = install_hook(&fx.root, "claude", &fx.env()).unwrap();
+        assert!(result.wired);
+        assert_eq!(
+            result.shell_pin.as_deref(),
+            Some("shell pin skipped: .claude/settings.local.json is malformed or holds a non-text value")
+        );
+        assert_eq!(
+            std::fs::read_to_string(fx.root.join(".claude").join("settings.local.json")).unwrap(),
+            "{ nope"
+        );
+        // no bash on PATH is a report, never a guess
+        let no_bash = |key: &str| (key == "HOME").then(|| fx.home.to_string_lossy().into_owned());
+        let fx2 = Fixture::new("pin-nobash", "project");
+        let result = install_hook(&fx2.root, "claude", &no_bash).unwrap();
+        assert_eq!(
+            result.shell_pin.as_deref(),
+            Some("shell pin not written: no bash on PATH")
+        );
+        assert!(!fx2.root.join(".claude").join("settings.local.json").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pi_is_pinned_through_its_project_settings_and_codex_agy_and_omp_report_they_cannot_pin() {
+        let fx = Fixture::new("pin-pi", "project");
+        let env = fx.env();
+        let bash = fx.base.join("bin").join("bash").to_string_lossy().into_owned();
+        assert!(install_hook(&fx.root, "pi", &env).unwrap().shell_pin.is_some());
+        assert_eq!(
+            read_shell_pin(&fx.root, "pi"),
+            ShellPin::Pinned {
+                path: bash,
+                file: ".pi/settings.json"
+            }
+        );
+        for cli in ["codex", "agy", "omp"] {
+            assert_eq!(install_hook(&fx.root, cli, &env).unwrap().shell_pin, None);
+            assert!(matches!(
+                read_shell_pin(&fx.root, cli),
+                ShellPin::CannotPin { .. }
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_pin_row_fails_for_an_absent_gone_or_non_bash_pin_and_when_no_bash_is_on_path() {
+        let fx = Fixture::new("pin-check", "project");
+        let env = fx.env();
+        let runner = test_runner::RetryOnBusy;
+        let penv = pin_env(&fx);
+        // nothing installed: claude is always wired and has no pin
+        let absent = check_shell_pins(&fx.root, &penv, &runner);
+        assert!(!absent.passed);
+        assert!(
+            absent.message.contains("claude: no shell pin in .claude/settings.local.json")
+                && absent.message.contains("--only dispatch-decide-hook-wired"),
+            "{}",
+            absent.message
+        );
+        // installed: the path and the first line of its version
+        install_hook(&fx.root, "claude", &env).unwrap();
+        let bash = fx.base.join("bin").join("bash");
+        let ok = check_shell_pins(&fx.root, &penv, &runner);
+        assert!(ok.passed, "{}", ok.message);
+        assert_eq!(
+            ok.message,
+            format!(
+                "shell pinned: claude: {} (GNU bash, version 5.test)",
+                bash.display()
+            )
+        );
+        // a wired CLI that cannot pin is covered by the fallback, not reported as pinned
+        std::fs::create_dir_all(fx.root.join(".codex")).unwrap();
+        let with_codex = check_shell_pins(&fx.root, &penv, &runner);
+        assert!(with_codex.passed);
+        assert!(with_codex
+            .message
+            .contains("codex: cannot pin (codex has no project setting that selects its shell); covered by the trap-check fallback"));
+        // the pin names a path that is gone
+        std::fs::remove_file(&bash).unwrap();
+        let gone = check_shell_pins(&fx.root, &penv, &runner);
+        assert!(!gone.passed);
+        assert!(gone.message.contains("is missing or not executable"), "{}", gone.message);
+        assert!(gone.message.contains("no bash on PATH"), "{}", gone.message);
+        // the pin names an executable that is not bash
+        let zsh = fx.base.join("zsh");
+        std::fs::write(&zsh, "#!/bin/sh\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&zsh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(
+            fx.root.join(".claude").join("settings.local.json"),
+            serde_json::json!({"env": {"CLAUDE_CODE_SHELL": zsh.to_string_lossy()}}).to_string(),
+        )
+        .unwrap();
+        let wrong = check_shell_pins(&fx.root, &penv, &runner);
+        assert!(!wrong.passed);
+        assert!(wrong.message.contains("is not a bash"), "{}", wrong.message);
     }
 
     /// The shim a hook test runs: it records its arguments in `calls` beside the project and exits with `code`.

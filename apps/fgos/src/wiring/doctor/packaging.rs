@@ -13,7 +13,8 @@ use fgos_distribution::agent_config::{
     claude_user_settings, program_on_path,
 };
 use fgos_distribution::agent_hooks::{
-    check_hook, install_hook, install_message, mailbox_opt_in, BoundedRunner, HookCheck, ProbeMemo,
+    check_hook, check_shell_pins, install_hook, install_message, mailbox_opt_in, BoundedRunner,
+    HookCheck, ProbeMemo,
 };
 use fgos_distribution::bin_cache::refresh_global_bin_cache;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
@@ -39,6 +40,7 @@ pub const ROWS: &[&str] = &[
     "agy-hook-wired",
     "omp-hook-wired",
     "pi-hook-wired",
+    "agent-shell-pinned",
     "agy-permissions-configured",
     "curl-available",
     "bwrap-available",
@@ -99,6 +101,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "agy-hook-wired" => agent_hook_row(root, "agy", &env, &memo),
                 "omp-hook-wired" => agent_hook_row(root, "omp", &env, &memo),
                 "pi-hook-wired" => agent_hook_row(root, "pi", &env, &memo),
+                "agent-shell-pinned" => shell_pinned_row(root, &env),
                 "agy-permissions-configured" => agy_permissions_row(&env),
                 "curl-available" => curl_row(&env),
                 "bwrap-available" => bwrap_row(&env),
@@ -243,6 +246,16 @@ fn agent_hook_row(
         Ok(HookCheck { passed, message }) => judged(passed, message),
         Err(failure) => judged(false, failure.to_string()),
     }
+}
+
+/// The shell pin of every wired agent CLI. It fails, never warns: a missing pin or bash is the failure, and its
+/// repair is the hook-row install fix of the CLI the message names.
+fn shell_pinned_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
+    if let Some(refusal) = project_root_refusal(root) {
+        return judged(false, refusal);
+    }
+    let HookCheck { passed, message } = check_shell_pins(root, env, &BoundedRunner);
+    judged(passed, message)
 }
 
 fn agent_hook_fix(root: &Path, id: &str, cli: &str) -> FixResult {
@@ -439,6 +452,42 @@ mod tests {
         let (passed, warned) = said_by(shell_rc_row(&env));
         assert!(passed && warned.starts_with("warning:"), "{warned}");
         assert!(warned.contains(&gone.display().to_string()), "{warned}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_pin_row_fails_without_a_pin_or_a_bash_and_passes_with_both() {
+        let fixture = crate::wiring::doctor::testkit::Fixture::new("shell-pin-row");
+        let root = fixture.temp.clone();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let bash = bin.join("bash");
+        std::fs::write(&bash, "#!/bin/sh\necho 'GNU bash, version 5.test'\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bash, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let env = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
+        let (passed, absent) = said_by(shell_pinned_row(&root, &env));
+        assert!(!passed && absent.contains("no shell pin"), "{absent}");
+        let canonical = std::fs::canonicalize(&bash).unwrap();
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::write(
+            root.join(".claude/settings.local.json"),
+            format!(
+                "{{\"env\":{{\"CLAUDE_CODE_SHELL\":\"{}\"}}}}",
+                canonical.display()
+            ),
+        )
+        .unwrap();
+        let (passed, pinned) = said_by(shell_pinned_row(&root, &env));
+        assert!(
+            passed && pinned.contains(&format!("{} (GNU bash, version 5.test)", canonical.display())),
+            "{pinned}"
+        );
+        let (passed, no_bash) = said_by(shell_pinned_row(&root, &[("PATH".to_owned(), String::new())]));
+        assert!(!passed && no_bash.contains("no bash on PATH"), "{no_bash}");
     }
 
     fn said_by(outcome: RowOutcome) -> (bool, String) {

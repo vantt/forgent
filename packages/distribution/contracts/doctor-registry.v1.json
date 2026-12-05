@@ -80,6 +80,7 @@
       "agy-hook-wired",
       "omp-hook-wired",
       "pi-hook-wired",
+      "agent-shell-pinned",
       "agy-permissions-configured",
       "curl-available",
       "bwrap-available",
@@ -274,6 +275,11 @@
     {
       "id": "pi-hook-wired",
       "description": ".pi/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "agent-shell-pinned",
+      "description": "each wired agent CLI's shell tool is pinned to an executable bash (Claude Code env.CLAUDE_CODE_SHELL in .claude/settings.local.json, pi shellPath in .pi/settings.json), reported with the first line of its --version; fails when a pin is absent, its path is not an executable bash, or no bash is on PATH; a CLI with no project-level shell setting (codex, agy, omp) is reported as covered by the trap-check fallback; repaired by the CLI's hook-row fix",
       "owner": "rust:packaging"
     },
     {
@@ -771,7 +777,10 @@
     },
     {
       "id": "dispatch-decide-hook-wired",
-      "owner": "rust:packaging"
+      "owner": "rust:packaging",
+      "repairs": [
+        "agent-shell-pinned"
+      ]
     },
     {
       "id": "codex-hook-wired",
@@ -787,7 +796,10 @@
     },
     {
       "id": "pi-hook-wired",
-      "owner": "rust:packaging"
+      "owner": "rust:packaging",
+      "repairs": [
+        "agent-shell-pinned"
+      ]
     },
     {
       "id": "lock-dirs",
