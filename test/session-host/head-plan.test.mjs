@@ -140,6 +140,13 @@ test('a planner whose name matches no discussion binds to the draft plan it name
   await assert.rejects(taskOfHead(root, 'shaper', 'proj-261118-1300', ports), { code: 'discussion-not-found' });
 });
 
+test('a planner name that matches several plans is plan-ambiguous, not discussion-not-found', async (t) => {
+  const root = discussionsIn(t, {});
+  const texts = { '261118-1300-one': planText('draft', ['src/a/**']), '261118-1300-two': planText('draft', ['src/b/**']) };
+  const ports = { handle: 'proj', listPlanDirs: async () => Object.keys(texts), readPlan: async (_root, dir) => texts[dir] ?? null };
+  await assert.rejects(taskOfHead(root, 'planner', 'proj-261118-1300', ports), { code: 'plan-ambiguous' });
+});
+
 test('a discussion that exists only on its branch tip resolves by its full name, and an absent one is still discussion-not-found', (t) => {
   const root = repoWith(t, { '261118-1045-p': ['running', ['src/a/**']] });
   const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' });

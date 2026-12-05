@@ -669,8 +669,11 @@ fn run_action(
                         reason: format!("no executor in the review pool can bind: {cause}"),
                         next_command: "fgos dispatch decide --for review --json".to_owned(),
                     };
-                    if ports.queue.raise(vec![blocked]).is_err() {
-                        r.errors += 1;
+                    match ports.queue.raise(vec![blocked]) {
+                        Ok(answers) => {
+                            r.raised += answers.iter().filter(|a| matches!(a, Raised::New)).count() as u64;
+                        }
+                        Err(_) => r.errors += 1,
                     }
                     return false;
                 }
