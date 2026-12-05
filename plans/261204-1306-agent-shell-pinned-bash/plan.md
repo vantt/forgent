@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "Agent shell tool calls run under one pinned bash; tracked scripts name and keep to their shell"
 description: "From the settled discussion ds-4pvvm7mrig (D1-D4): a trap report across zsh, bash, sh/dash, fish, PowerShell and Git Bash; fgOS pins each agent CLI's shell tool to the absolute bash path through the project settings it already writes, with a doctor row and a trap-check fallback for a CLI that cannot pin; one always-loaded rule; a shebang check in npm test and shellcheck in CI."
-status: ready
+status: running
 priority: P2
 blockedBy: []
-base: d9ea1022cfe31da341a5213932226b146c719e3a
+base: 724448a2c7e3a0c84ed93b10a87305be08489132
 footprint:
   - plans/261204-1306-agent-shell-pinned-bash/**
   - packages/distribution/rust/src/agent_hooks.rs
@@ -34,6 +34,8 @@ source:
   - plans/discussions/ds-4pvvm7mrig-agent-shell-traps/DISCUSSION.md
   - p-4pvvm7mrig
 created: 2026-12-04
+lead: head:lead-forgent-261204-1306-agent-f734a
+host: fg-server2-jdp2bv
 ---
 
 # Agent shell tool calls run under one pinned bash
