@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Stabilize unit runs, the release run and two head doors: repeated flags reach the worker, a retry keeps its files, a release applies the tree it checked, a planner can finish a draft plan"
 description: "Plan A1 of the owner's order of 2026-12-05 16:39: sections 1 and 2 of the open-backlog sweep plus four section-3 rows. Every row was checked open on main at 36ef70b11e; rows already fixed are closed with evidence, rows only a live window can prove are recorded, rows with no repository fix are named and left out."
-status: draft
+status: ready
 priority: P1
 blockedBy:
   - 261205-0611-stabilize-land-door-gate-and-reads
