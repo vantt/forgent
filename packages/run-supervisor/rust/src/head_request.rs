@@ -90,6 +90,10 @@ pub const SAVE_VERB: &str = "session save";
 /// table of `fgos_session_host::permissions` for the caller's persona and, when allowed, run by the host with no shell
 /// and no Node hop (`fgos_session_host::forwarder`).
 pub const FGOS_VERB: &str = "fgos";
+
+/// The variable the host verb is run with to learn the head's own cwd, where the head's release tickets live (the
+/// host runs in the shared project root, which is not that cwd for a head in a linked worktree).
+pub const HEAD_CWD_ENV: &str = "FGOS_HEAD_CWD";
 /// The frame verb that asks what the table says about an argv without running it: `args` is `{argv: [string]}`, the
 /// answer `{decision, reason}`. Answered by the supervisor itself, from the same function that decides a real call.
 pub const CAN_I_VERB: &str = "can-i";
@@ -2728,6 +2732,93 @@ fn record_signalable_here(record: &fgos_process::facts::Record) -> bool {
         }
 }
 
+/// The runner's pid and the clock ticks it started at, when the record carries both.
+fn runner_leader(record: &fgos_process::facts::Record) -> Option<(fgos_process::ProcId, u64)> {
+    Some((
+        record.pid?,
+        record.start_time.as_deref()?.parse::<u64>().ok()?,
+    ))
+}
+
+/// The processes that belong to a runner by session: those whose session id is the runner's pid and that started
+/// after the runner, each confirmed by its own identity. Linux keeps a session id from being reused while any
+/// member lives, so this never names a lookalike; it holds only on the boot and PID namespace the record was made
+/// in ([`record_signalable_here`]), otherwise it is empty. The runner itself is not a member. The one membership
+/// rule, shared by the stop of a dead runner's session and the read of a stuck ticket.
+pub fn runner_session_members(runner: &Value) -> Vec<fgos_process::facts::ProcTuple> {
+    use fgos_process::facts::{identity_of, relations};
+    let record = fgos_process::facts::Record::from_json(runner);
+    let Some((leader, started)) = runner_leader(&record) else {
+        return Vec::new();
+    };
+    if !record_signalable_here(&record) {
+        return Vec::new();
+    }
+    relations()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| {
+            r.session == leader.0 && r.pid != leader && !r.is_gone() && r.start_ticks >= started
+        })
+        .filter_map(|r| {
+            identity_of(r.pid).filter(|t| t.start_time.parse::<u64>().ok() == Some(r.start_ticks))
+        })
+        .collect()
+}
+
+/// Whether `id` is a request id a ticket file can carry: letters, digits, `.`, `_` and `-`, not starting with a
+/// dot, so it can never name a path.
+pub fn is_ticket_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && !id.starts_with('.')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The roots whose `.fgos/runtime/head-tickets` hold a head's tickets: the head's own cwd (a release writes there),
+/// the project root and the shared project root of a linked worktree, each once.
+pub fn ticket_roots(cwd: &Path, project_root: &Path) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for root in [
+        cwd.to_path_buf(),
+        project_root.to_path_buf(),
+        shared_project_root(project_root.to_path_buf()),
+    ] {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots
+}
+
+/// The ticket `id` of any head under `roots` (in root order, then head name): the head it was found under, its
+/// file and the JSON object it holds.
+pub fn find_ticket(roots: &[PathBuf], id: &str) -> Option<(String, PathBuf, Value)> {
+    if !is_ticket_id(id) {
+        return None;
+    }
+    for root in roots {
+        let tickets = root.join(".fgos/runtime/head-tickets");
+        for head in sorted_dir_entries(&tickets).unwrap_or_default() {
+            let file = head.path().join(format!("{id}.json"));
+            let ticket = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object);
+            if let Some(ticket) = ticket {
+                return Some((
+                    head.file_name().to_string_lossy().into_owned(),
+                    file,
+                    ticket,
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// Stops every process left in the session a dead runner led. The runner is `Dead`, so its pid is free; Linux keeps a
 /// session id from being reused while any member lives, so a process whose session id is the runner's pid and that
 /// started after the runner is the runner's own, never a lookalike chosen by name. That holds only on the kernel
@@ -2737,16 +2828,10 @@ fn record_signalable_here(record: &fgos_process::facts::Record) -> bool {
 /// suite can start one more child. A process that refuses a signal is set aside and the others still get theirs.
 fn stop_runner_session(runner: &Value) -> Result<(), String> {
     use fgos_process::control::{signal_by_identity, terminate_with_grace, SignalOutcome};
-    use fgos_process::facts::{identity_of, relation_of, relations, Verdict};
+    use fgos_process::facts::{relation_of, Verdict};
     use std::cell::RefCell;
     let record = fgos_process::facts::Record::from_json(runner);
-    let (Some(leader), Some(started)) = (
-        record.pid,
-        record
-            .start_time
-            .as_deref()
-            .and_then(|t| t.parse::<u64>().ok()),
-    ) else {
+    let Some((leader, _)) = runner_leader(&record) else {
         return Ok(());
     };
     if !record_signalable_here(&record) {
@@ -2757,17 +2842,9 @@ fn stop_runner_session(runner: &Value) -> Result<(), String> {
     }
     let refused: RefCell<Vec<(u32, SignalOutcome)>> = RefCell::new(Vec::new());
     let members = || -> Vec<fgos_process::facts::ProcTuple> {
-        relations()
-            .unwrap_or_default()
+        runner_session_members(runner)
             .into_iter()
-            .filter(|r| {
-                r.session == leader.0 && r.pid != leader && !r.is_gone() && r.start_ticks >= started
-            })
-            .filter(|r| !refused.borrow().iter().any(|(pid, _)| *pid == r.pid.0))
-            .filter_map(|r| {
-                identity_of(r.pid)
-                    .filter(|t| t.start_time.parse::<u64>().ok() == Some(r.start_ticks))
-            })
+            .filter(|t| !refused.borrow().iter().any(|(pid, _)| *pid == t.pid.0))
             .collect()
     };
     let alive = |list: Vec<fgos_process::facts::ProcTuple>| {
@@ -2838,26 +2915,10 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
     };
     let only = match request.args.get("id") {
         None | Some(Value::Null) => None,
-        Some(Value::String(id))
-            if !id.is_empty()
-                && id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) =>
-        {
-            Some(format!("{id}.json"))
-        }
+        Some(Value::String(id)) if is_ticket_id(id) => Some(format!("{id}.json")),
         Some(_) => return,
     };
-    let mut roots: Vec<PathBuf> = Vec::new();
-    for root in [
-        cfg.cwd.clone(),
-        cfg.project_root.clone(),
-        shared_project_root(cfg.project_root.clone()),
-    ] {
-        if !roots.contains(&root) {
-            roots.push(root);
-        }
-    }
+    let roots = ticket_roots(&cfg.cwd, &cfg.project_root);
     let mut release_dead = false;
     for root in &roots {
         let dir = root.join(".fgos/runtime/head-tickets").join(name);
@@ -3986,6 +4047,7 @@ fn run_verb(
     cmd.args(words)
         .env_clear()
         .envs(cfg.env.iter())
+        .env(HEAD_CWD_ENV, &cfg.cwd)
         .current_dir(&root);
     if let Some(caller) = bound_caller {
         for name in ENV_ORDER {
