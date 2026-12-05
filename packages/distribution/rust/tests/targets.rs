@@ -197,3 +197,42 @@ fn a_land_target_within_budget_is_left_alone_and_a_directory_without_the_cargo_m
     );
     assert!(land.join("debug/deps/oldest").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_output_directory_is_never_followed_by_a_trim() {
+    let (root, land) = filled_land_target();
+    let outside = root.0.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep"), [0u8; 100]).unwrap();
+    std::fs::create_dir_all(land.join("release")).unwrap();
+    std::os::unix::fs::symlink(&outside, land.join("release/deps")).unwrap();
+
+    let done = trim_to_budget(&land, 1, &|_| false);
+    assert!(matches!(done, Trim::Trimmed { removed: 3, .. }), "{done:?}");
+    assert!(
+        outside.join("keep").exists(),
+        "a file behind a symlinked output directory is never removed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_profile_whose_cargo_lock_a_build_holds_is_skipped_by_a_trim() {
+    use std::os::fd::AsRawFd;
+    let (_root, land) = filled_land_target();
+    let lock = std::fs::File::create(land.join("debug/.cargo-lock")).unwrap();
+    // SAFETY: `flock` on a descriptor this test owns, as a running cargo build holds it.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+
+    let done = trim_to_budget(&land, 10, &|_| false);
+    assert!(matches!(done, Trim::Trimmed { removed: 0, .. }), "{done:?}");
+    assert!(land.join("debug/deps/oldest").exists());
+
+    drop(lock);
+    let done = trim_to_budget(&land, 10, &|_| false);
+    assert!(matches!(done, Trim::Trimmed { removed: 3, .. }), "{done:?}");
+}

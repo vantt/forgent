@@ -993,38 +993,60 @@ fn kept_cause(recovered: &Value, id: &str) -> String {
 }
 
 #[test]
-fn a_dead_writers_candidate_whose_tip_is_on_the_destination_is_freed_unless_it_holds_other_dirt() {
+fn a_delivered_dead_writers_candidate_holding_an_untracked_file_the_destination_lacks_is_kept() {
     let f = Fixture::new();
     let worktree = finished_land_as(&f, "dead-delivered", "gone-session");
-    // The destination moved on from the candidate's tip and changed `b`; the candidate holds that same change.
     let tip = git(&worktree, &["rev-parse", "HEAD"]);
     deliver_to_trunk(&f, &tip);
-    let later = git(
-        &f.main,
-        &[
-            "commit-tree",
-            &format!("{tip}^{{tree}}"),
-            "-p",
-            &tip,
-            "-m",
-            "later",
-        ],
-    );
-    deliver_to_trunk(&f, &later);
     fs::write(worktree.join("stray-untracked"), "x\n").unwrap();
 
     let recovered = recover_proving(&f, &|w| w == "gone-session");
     // An untracked file the destination lacks is work it does not hold: kept, not freed.
     assert_eq!(recovered["freed"], json!([]), "{recovered}");
     assert!(worktree.exists());
-    assert!(
-        kept_cause(&recovered, "dead-delivered").contains("stray-untracked"),
-        "{recovered}"
+    let cause = kept_cause(&recovered, "dead-delivered");
+    assert!(cause.contains("stray-untracked"), "{cause}");
+    assert!(cause.contains(&worktree.display().to_string()), "{cause}");
+    assert!(cause.contains("git -C"), "{cause}");
+}
+
+#[test]
+fn a_candidate_delivered_by_tree_equality_with_dirt_the_destination_holds_is_reclaimed() {
+    let f = Fixture::new();
+    let worktree = finished_land_as(&f, "dead-by-tree", "gone-session");
+    let tip = git(&worktree, &["rev-parse", "HEAD"]);
+    // The destination holds the tip's tree through a different commit (the tip is not its ancestor), then
+    // changes `b` on top of it.
+    let same_tree = git(
+        &f.main,
+        &["commit-tree", &format!("{tip}^{{tree}}"), "-m", "same tree"],
     );
-    fs::remove_file(worktree.join("stray-untracked")).unwrap();
+    let scratch = f.temp.join("scratch-checkout");
+    git(
+        &f.main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            scratch.to_str().unwrap(),
+            &same_tree,
+        ],
+    );
+    fs::write(scratch.join("b"), "changed on the destination\n").unwrap();
+    git(&scratch, &["commit", "-qam", "change b"]);
+    let later = git(&scratch, &["rev-parse", "HEAD"]);
+    git(
+        &f.main,
+        &["worktree", "remove", "--force", scratch.to_str().unwrap()],
+    );
+    deliver_to_trunk(&f, &later);
+    // The candidate holds that same change to a tracked file, uncommitted: its release is refused as dirty, and
+    // only the reclaim, which proves the bytes equal the destination's, can free it.
+    fs::write(worktree.join("b"), "changed on the destination\n").unwrap();
 
     let recovered = recover_proving(&f, &|w| w == "gone-session");
-    assert_eq!(recovered["freed"], json!(["dead-delivered"]), "{recovered}");
+    assert_eq!(recovered["freed"], json!(["dead-by-tree"]), "{recovered}");
     assert!(!worktree.exists(), "a delivered candidate is removed");
 }
 

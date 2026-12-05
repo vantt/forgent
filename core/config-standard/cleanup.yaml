@@ -6,5 +6,5 @@ cleanup:
   ttlDays: 7
   # @fgos:doc Days a delivered child work item waits before cleanup; 0 reclaims at once because its content already lives on the root branch. Default: 0.
   leafTtlDays: 0
-  # @fgos:doc Size budget in GiB of the shared land build target (.fgos/runtime/land/cargo-target); after a delivered worktree removal, when the target is over it and no process uses it, the oldest build outputs are removed until it fits; 0 sets no budget. Default: 20.
-  landTargetBudgetGb: 20
+  # @fgos:doc Size budget in GiB of the shared land build target (.fgos/runtime/land/cargo-target); after a delivered worktree removal and after each land, when the target is over it and no process uses it, the oldest build outputs are removed until it fits; 0 sets no budget. The default holds about one full build. Minimum: 0. Default: 60.
+  landTargetBudgetGb: 60

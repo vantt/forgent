@@ -290,7 +290,7 @@ fn land_target_budget(main: &Path) -> Option<u64> {
 
 /// Trims the shared land target to its budget through the targets door (oldest build outputs first, only while no
 /// process uses it) and says what happened; `null` when no budget is set or the target does not exist.
-fn trim_land_target(main: &Path) -> Value {
+pub(crate) fn trim_land_target(main: &Path) -> Value {
     use fgos_distribution::targets::{in_use_by_process, trim_to_budget, Trim};
     let land = main.join(fgos_git::LAND_CARGO_TARGET);
     let Some(budget) = land_target_budget(main).filter(|_| land.is_dir()) else {
