@@ -1,6 +1,6 @@
 # Phase 6: Integrate, gate, close the rows
 
-Parked: the integrated tree's full gate is red only on test/rust-host/closing-block.test.mjs:155 (row p-5dp7ira76a, failing since before this plan's lands), and criteria 2 and 7 need a head started after the 22:48 release (a release check that builds in the release target; a `fgos git status <ticket>` read, which timed out once); report `reports/lead-261205-2357-phase-06-first-gate.md`; lifts: supervisor (p-5dp7ira76a handled, then the closing check from a post-22:48 head)
+Parked: criterion 2 is proved (release check c-1661-1796490124960, all builds in the release target, doc-tests green). The full gate is still red only on test/rust-host/closing-block.test.mjs (row p-5dp7ira76a, failing since before this plan's lands). Criterion 7's read no longer fails on size (a980376be6, in the 00:31 release) but hits verb-timeout at 60 s because the journal scan takes 36-59 s; it needs `fgos git compact` (coordination-help 3a942a81a1e8749f; the remote-transfer chains no door drains are row p-52fegurlvx). Reports `reports/lead-261205-2357-phase-06-first-gate.md`, `reports/lead-261206-0054-phase-06-second-gate-post-release.md`; lifts: supervisor (git compact run, and p-5dp7ira76a handled)
 
 Capability: `code:test`. After phases 1-5 and 7-11.
 
