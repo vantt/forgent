@@ -1,7 +1,7 @@
 ---
 id: p-q3vwjxfg6o
 title: Doc-tests of fgos_agent_start_context fail E0463 (cannot find crate fgos_agent_context_engine) in the shared release-check cargo target, but pass in a fresh target
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04
@@ -19,3 +19,4 @@ A release check on a tree whose doc-tests pass in a fresh target cannot fail E04
 # Notes
 
 Raised by the lead of 261204-0825-tier-8-delivery in supervision event e9ff971a083e0b8a. Not the same defect as p-5l2evsjdew. The hard-coded CARGO_TARGET_DIR in land.rs is an owner pick in tier 8.
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land 5f82a9421d.
