@@ -5640,3 +5640,49 @@ test('chooseStageOperation consumes fully-bound contract-corrupt RunResults as n
     assert.equal(choice.canAdvanceEdge, false, `${label}: a fully-bound corrupt result cannot advance`);
   }
 });
+
+test('an over-cap stored result.json is skipped like an unreadable one and the assignment\'s other runs are still chosen from', () => {
+  const tempDir = mkTempDir();
+  initRepo(tempDir);
+  initStore(storeOf(tempDir));
+  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
+
+  const docsRef = 'docs/history/over-cap-result';
+  const { resultPath, runDir, asgnDir, asgnId } = seedStoredValidatePlanResult(tempDir, {
+    id: 'tsk-over-cap-result',
+    docsRef,
+    withHash: true,
+    manifest: ['01', '02'],
+  });
+  // Run 02 is a fully bound but honestly failed result (the shape a non-zero
+  // exit produces) that is newer than run 01, so it would win if it were read.
+  // Its result.json is padded past RUN_RECORD_MAX_BYTES (8 MiB in
+  // src/runner/operation-choice.mjs), so it must be skipped and run 01 chosen.
+  const runRecordMaxBytes = 8 * 1024 * 1024;
+  const secondRunDir = path.join(asgnDir, 'runs', '02');
+  fs.mkdirSync(secondRunDir, { recursive: true });
+  fs.copyFileSync(path.join(runDir, 'agent-result.json'), path.join(secondRunDir, 'agent-result.json'));
+  fs.copyFileSync(path.join(runDir, 'agent-report.md'), path.join(secondRunDir, 'agent-report.md'));
+  const honest = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
+  const failedSecond = {
+    ...honest,
+    runId: `run_${asgnId}_02`,
+    status: 'failed',
+    confidence: 'failed',
+    evidence: { ...honest.evidence, artifacts: [path.join(secondRunDir, 'agent-report.md')] },
+    settleReports: [{ ...honest.settleReports[0], path: path.relative(tempDir, path.join(secondRunDir, 'agent-report.md')) }],
+    runtime: { exitCode: 1, stdoutLog: path.relative(tempDir, path.join(secondRunDir, 'stdout.log')), stderrLog: path.relative(tempDir, path.join(secondRunDir, 'stderr.log')) },
+    padding: 'x'.repeat(runRecordMaxBytes + 1024),
+  };
+  const secondResultPath = path.join(secondRunDir, 'result.json');
+  fs.writeFileSync(secondResultPath, JSON.stringify(failedSecond));
+  assert.ok(fs.statSync(secondResultPath).size > runRecordMaxBytes, 'run 02 result.json is over the cap');
+  const first = new Date(Date.now() + 5000);
+  const second = new Date(Date.now() + 10000);
+  fs.utimesSync(resultPath, first, first);
+  fs.utimesSync(secondResultPath, second, second);
+
+  const choice = choosePlanning(tempDir, planningWorkFor('tsk-over-cap-result', docsRef));
+  assert.equal(choice.canAdvanceEdge, true, 'the honest run 01 result is consumed because the newer failed run 02 is skipped as over-cap');
+  assert.equal(choice.reason, 'validation-passed-ready-for-planning-edge');
+});
