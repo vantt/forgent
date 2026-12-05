@@ -6,6 +6,8 @@ source:
   - p-755psfxpmh
   - p-xz3rns7o52
 created: 2026-11-26
+planner: head:planner-forgent-ds-ipvis4jkpc-work-pull
+host: fg-server2-jdp2bv
 ---
 
 discussion: settled
