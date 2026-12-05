@@ -222,6 +222,13 @@ test('a word-split for-in list and an unquoted glob are refused for each cannot-
   }
 });
 
+test('a for-in scalar is refused when its value comes from a substitution, holds whitespace or a glob, or is unknown', () => {
+  const { plain } = layout();
+  for (const cmd of ['X=$(ls); for i in $X; do echo "$i"; done', 'X=a*; for i in $X; do echo "$i"; done', 'X=a; X=$(ls); for i in $X; do echo "$i"; done', 'for i in $UNSET_NAME; do echo "$i"; done']) {
+    assert.equal(trapJudge(cmd, 'codex', '/usr/bin/zsh', plain).blocked, true, cmd);
+  }
+});
+
 test('the zsh trap table stays off for pinned CLIs, for omp, and for a cannot-pin CLI whose shell is bash', () => {
   const { plain } = layout();
   for (const cmd of ['IDS="a b c"; for i in $IDS; do echo "$i"; done', 'grep -rn --include=*.rs needle .']) {
@@ -242,6 +249,7 @@ test('quoted forms, array lists and a glob that matches a file pass under zsh', 
     'ids=(a b c); for i in $ids; do echo "$i"; done',
     'while read -r i; do echo "$i"; done <<< "$IDS"',
     'ls *.mjs',
+    'X=a; for i in $X; do echo "$i"; done',
     '[[ $f == *.rs ]] && echo rust',
   ]) {
     assert.deepEqual(trapJudge(cmd, 'codex', '/usr/bin/zsh', plain), { blocked: false, reasons: [] }, cmd);
@@ -301,8 +309,12 @@ test('the hook passes the CLI and shell from the payload: codex and agy under zs
   const hook = new URL('../../scripts/main-checkout-delete-guard-hook.mjs', import.meta.url).pathname;
   const run = (payload, args = []) => spawnSync(process.execPath, [hook, ...args], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, HOME: '/nonexistent-home' } });
   const script = 'IDS="a b c"; for i in $IDS; do echo "$i"; done';
-  assert.equal(run({ tool_name: 'exec_command', tool_input: { command: ['zsh', '-lc', script] }, cwd: plain }).status, 2, 'codex argv under zsh');
-  assert.equal(run({ tool_name: 'exec_command', tool_input: { command: ['bash', '-lc', script] }, cwd: plain }).status, 0, 'codex argv under bash');
+  // Shaped like the recorded Codex hook payload (packages/mailbox/contracts/fixtures/hooks/codex/post-tool-use.json):
+  // tool_name `Bash` and a string command; the hook row, not the payload, names the CLI.
+  const codexPayload = (extra = {}) => ({ session_id: 's', turn_id: 't', cwd: plain, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: script }, ...extra });
+  assert.equal(run(codexPayload({ shell: '/usr/bin/zsh' }), ['--cli=codex']).status, 2, 'codex row under zsh');
+  assert.equal(run(codexPayload({ shell: '/usr/bin/bash' }), ['--cli=codex']).status, 0, 'codex row under bash');
+  assert.equal(run(codexPayload({ shell: '/usr/bin/zsh' })).status, 0, 'no --cli: judged as a pinned CLI');
   assert.equal(run({ tool_name: 'Bash', tool_input: { command: script }, cwd: plain }).status, 0, 'claude');
   const agy = run({ toolCall: { name: 'run_command', args: { CommandLine: script, Cwd: plain, shell: '/usr/bin/zsh' } } }, ['--format=agy']);
   assert.match(agy.stdout, /"deny"/, 'agy under zsh');

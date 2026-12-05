@@ -3,6 +3,9 @@
 // checkout of a fgOS project. The judgement is src/git/main-checkout-delete-guard.mjs; this file
 // only reads the payload of each CLI and answers in its protocol.
 //
+// The Codex hook row passes `--cli=codex`, which turns on the trap check for a CLI that cannot pin its
+// shell; agy is told by `--format=agy`. Without either, the call is judged as Claude Code's.
+//
 // Payloads: Claude Code and Codex send `{ tool_name, tool_input: { command }, cwd }` (Codex may
 // send the command as an argv array); the OMP and Pi extensions send the same shape; agy sends
 // `{ toolCall: { name: 'run_command', args: { CommandLine, Cwd } }, workspacePaths }` and reads a
@@ -25,8 +28,6 @@ function scriptOf(command) {
   return command.join(' ');
 }
 
-const CODEX_TOOLS = new Set(['exec_command', 'shell', 'local_shell']);
-
 /** The shell a payload names: a per-call field, or the program of an argv such as ['zsh', '-lc', script]. */
 function shellOf(input) {
   for (const field of [input?.shell, input?.shell_path]) if (typeof field === 'string' && field) return field;
@@ -35,14 +36,19 @@ function shellOf(input) {
   return undefined;
 }
 
-function readCall(data, agyFormat) {
+/** The CLI the hook row names (`--cli=codex`); the payload never says which CLI sent it. */
+function cliArg(argv) {
+  const named = argv.find((arg) => arg.startsWith('--cli='));
+  return named ? named.slice('--cli='.length) || undefined : undefined;
+}
+
+function readCall(data, agyFormat, cli) {
   if (agyFormat || data?.toolCall !== undefined) {
     const args = data?.toolCall?.args ?? {};
     const cwd = typeof args.Cwd === 'string' && args.Cwd ? args.Cwd : Array.isArray(data?.workspacePaths) ? data.workspacePaths[0] : undefined;
     return { agy: true, cli: 'agy', shell: shellOf(args), tool: data?.toolCall?.name, script: scriptOf(args.CommandLine), cwd };
   }
   const input = data?.tool_input;
-  const cli = CODEX_TOOLS.has(data?.tool_name) ? 'codex' : undefined;
   return { agy: false, cli, shell: shellOf(input) ?? (typeof data?.shell === 'string' && data.shell ? data.shell : undefined), tool: data?.tool_name, script: scriptOf(input?.command), cwd: data?.cwd };
 }
 
@@ -50,7 +56,7 @@ const agyFormat = process.argv.includes('--format=agy');
 let call = { agy: agyFormat, script: null };
 let verdict = { blocked: false, reasons: [] };
 try {
-  call = readCall(JSON.parse(fs.readFileSync(0, 'utf8')), agyFormat);
+  call = readCall(JSON.parse(fs.readFileSync(0, 'utf8')), agyFormat, cliArg(process.argv));
   if (SHELL_TOOLS.has(call.tool) && typeof call.script === 'string') {
     verdict = judgeDeleteCommand(call.script, {
       cwd: typeof call.cwd === 'string' && call.cwd ? call.cwd : process.cwd(),

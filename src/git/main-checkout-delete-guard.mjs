@@ -312,7 +312,7 @@ export function judgeDeleteCommand(command, { cwd, env = process.env, cli, shell
   for (const dir of [cwd, env.CLAUDE_PROJECT_DIR]) if (typeof dir === 'string' && dir) noteRoots(path.resolve(dir));
   const vars = { HOME: env.HOME };
   const trapsOn = CANNOT_PIN_CLIS.has(cli) && path.basename(String(shell ?? loginShell())) === 'zsh';
-  const ctx = { reasons, knownRoots, noteRoots, trapsOn, arrays: new Set(), home: env.HOME };
+  const ctx = { reasons, knownRoots, noteRoots, trapsOn, arrays: new Set(), plainScalars: new Set(), home: env.HOME };
   analyze(String(command ?? ''), [typeof cwd === 'string' && cwd ? path.resolve(cwd) : UNKNOWN], vars, ctx, 0);
   return { blocked: reasons.length > 0, reasons: [...new Set(reasons)] };
 }
@@ -378,9 +378,12 @@ function globMatchesNothing(text, dir, home) {
   return current.length === 0;
 }
 
+/** A non-empty value with no whitespace, glob, brace, tilde or backslash character. */
+const PLAIN_LITERAL = /^[^\s*?[\]{}~\\]+$/;
+
 const ZSH_TRAPS = [
   { // for x in $LIST: zsh does not split a scalar
-    judge: (cmd, ctx) => cmd[0].text === 'for' && cmd[2]?.text === 'in' && cmd.slice(3).some((w) => w.scalar && !ctx.arrays.has(w.scalar)),
+    judge: (cmd, ctx) => cmd[0].text === 'for' && cmd[2]?.text === 'in' && cmd.slice(3).some((w) => w.scalar && !ctx.arrays.has(w.scalar) && !ctx.plainScalars.has(w.scalar)),
     hint: 'an unquoted $VAR as a for-in list is one word in zsh; use an array (quoted "${arr[@]}") or while read',
   },
   { // an unquoted glob operand: an option operand never matches, a path glob only when nothing matches
@@ -417,6 +420,9 @@ function analyze(script, startDirs, vars, ctx, depth) {
       for (const w of assignments) {
         const name = w.text.slice(0, w.text.indexOf('='));
         vars[name] = w.dynamic || w.glob ? UNKNOWN : w.text.slice(name.length + 1);
+        // A literal this command assigned without whitespace or glob characters is one word in bash and zsh alike.
+        if (!w.dynamic && PLAIN_LITERAL.test(w.text.slice(name.length + 1))) ctx.plainScalars.add(name);
+        else ctx.plainScalars.delete(name);
       }
       return;
     }

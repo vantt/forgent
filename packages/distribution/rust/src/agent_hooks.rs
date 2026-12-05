@@ -531,8 +531,11 @@ fn is_owned_form(command: &str, form: OwnedForm) -> bool {
                 && command.starts_with(&head)
                 && command.ends_with(&tail)
         }
-        OwnedForm::WrappedGuard(suffix) => wrapped_script_of(command)
-            .is_some_and(|script| script.contains(&format!(" hook {KIND_DELETE_GUARD}{suffix};"))),
+        OwnedForm::WrappedGuard(suffixes) => wrapped_script_of(command).is_some_and(|script| {
+            suffixes
+                .iter()
+                .any(|suffix| script.contains(&format!(" hook {KIND_DELETE_GUARD}{suffix};")))
+        }),
         OwnedForm::SessionRegister => {
             let tail = format!("\"$S\" {SESSION_REGISTER_ARGS} >/dev/null || true");
             wrapped_script_of(command).is_some_and(|script| script.ends_with(&tail))
@@ -562,7 +565,8 @@ fn wrapped_script_of(command: &str) -> Option<&str> {
 #[derive(Debug, Clone, Copy)]
 enum OwnedForm {
     ClaudeGuard,
-    WrappedGuard(&'static str),
+    /// A wrapped guard whose script ends in one of these argument suffixes (the current form, then earlier ones).
+    WrappedGuard(&'static [&'static str]),
     /// The session registration of Codex and agy: the guarded form, or the earlier bare shim command.
     SessionRegister,
 }
@@ -811,10 +815,10 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "codex",
             KIND_DELETE_GUARD,
             "PreToolUse",
-            wrapped_delete_guard(root, KIND_DELETE_GUARD, None),
+            wrapped_delete_guard(root, &format!("{KIND_DELETE_GUARD} --cli=codex"), None),
         )
         .matcher("^(Bash|shell|exec_command|local_shell)$")
-        .owned(OwnedForm::WrappedGuard("")),
+        .owned(OwnedForm::WrappedGuard(&[" --cli=codex", ""])),
         // Codex runs a hook command through the user's `$SHELL -c`; the guard's `exec` hands the shim the hook's own
         // process, so the caller check still sees the shim directly under that shell.
         HookRow::new(
@@ -873,7 +877,7 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
         )
         .group("fgos-delete-guard")
         .matcher("run_command")
-        .owned(OwnedForm::WrappedGuard(" --format=agy"))
+        .owned(OwnedForm::WrappedGuard(&[" --format=agy"]))
         .timeout(10),
     ]
 }

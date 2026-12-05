@@ -65,3 +65,23 @@ Guard logic in `src/git/main-checkout-delete-guard.mjs`; tests extended in `test
   `*"ksh"*|*"*"*|*"in $"*|*[!A-Za-z0-9]rm*`; the Claude row is unchanged. `launcher-digests.json` already equals main (no change needed).
 - Results: `cargo test -p fgos-distribution --target-dir /tmp/fgos-work/p05-target` all pass (262 in the lib, including the opted-in hook-table test);
   `node scripts/run-tests.mjs test/git/main-checkout-delete-guard.test.mjs` 26/26; `cargo fmt --all --check` clean.
+
+## Recheck fixes
+
+- Codex CLI detection: the recorded Codex hook payload (`packages/mailbox/contracts/fixtures/hooks/codex/post-tool-use.json`) has `tool_name` `Bash` and a string
+  command, so sniffing tool names never turned the trap check on for real calls. The Codex delete-guard row now runs `hook main-checkout-delete-guard --cli=codex`
+  (`agent_hooks.rs`), and `scripts/main-checkout-delete-guard-hook.mjs` reads `--cli=<name>`; the tool-name sniffing is removed. The row's owned form accepts the
+  new suffix and the earlier bare form, so an install replaces an old Codex guard in place (the `before` goldens 32-34 and 55 keep the old text and still migrate).
+  Contract row and the 13 cases of `agent-hooks-vectors.json` (install and reinstall outputs, 26 files) re-recorded by exact substitution on the rendered command;
+  `before` inputs untouched. The hook test now sends a payload shaped like that fixture: refused under zsh with `--cli=codex`, passed under bash, passed without `--cli`.
+  The payload carries no shell, so the guard falls back to the account login shell; the test supplies a top-level `shell` field to stay deterministic.
+- Trust store: `cargo test -p fgos-run-supervisor --test controller_trust_store` passes (3/3). `codex_hook_trust_hash` hashes each handler's command from the
+  current `.codex/hooks.json`. The supervisor does this at every worker launch through `seed_codex_hook_trust` (engine `transport_round/round.rs`) into the worker's
+  private config, so a worker always trusts the bytes now on disk and the changed command needs no step. Nothing in the install path (`agent_hooks.rs`) writes or
+  rehashes trust, so a person's own interactive Codex that trusted the old command is asked again by Codex itself after `fgos setup` rewrites the row.
+- For-in trap: `X=a; for i in $X` now passes (a literal this command assigned, non-empty, with no whitespace, glob, brace, tilde or backslash). A value from a
+  substitution, with whitespace or a glob, reassigned from a substitution, or never assigned here is still refused.
+- Known gaps: `for i in a $IDS` (variable not first) does not contain the ` in $` trap keyword, so the hook prefilter never runs the judge on it; a deliberate
+  trade against prefilter cost. `?` globs are not judged (deliberate, tested by `an unquoted ? or [ alone is not a glob trap`).
+- Results: `cargo test -p fgos-distribution --target-dir /tmp/fgos-work/p05-target` all pass; guard test 27/27; `cargo fmt --all --check` clean;
+  `git-one-door-scan` 0 undeclared.
