@@ -25,7 +25,7 @@ use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
     BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher,
-    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
+    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -1677,10 +1677,13 @@ fn release_check_refuses_a_path_that_is_not_a_linked_worktree_of_the_project_and
 }
 
 #[test]
-fn release_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_path() {
+fn release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target() {
     let recipe = json!({
         "reversible": false,
-        "checks": [["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/check-cargo-target\""]],
+        "checks": [
+            ["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/check-cargo-target\""],
+            ["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/check-cargo-target-2\""]
+        ],
         "apply": ["touch", "applied"]
     });
     let (served, worktree) = serve_lead("release-check-target", &recipe);
@@ -1698,11 +1701,18 @@ fn release_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_pa
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
+        .join(RELEASE_CARGO_TARGET);
+    let land_target = fs::canonicalize(&served.dir)
+        .unwrap()
         .join(fgos_git::LAND_CARGO_TARGET);
-    assert_eq!(
-        fs::read_to_string(served.dir.join("check-cargo-target")).unwrap(),
-        expected_target.to_string_lossy()
-    );
+    assert_ne!(expected_target, land_target);
+    for out in ["check-cargo-target", "check-cargo-target-2"] {
+        assert_eq!(
+            fs::read_to_string(served.dir.join(out)).unwrap(),
+            expected_target.to_string_lossy(),
+            "{out}"
+        );
+    }
     let name = served.dir.file_name().unwrap().to_string_lossy();
     let expected_checkout = fs::canonicalize(served.dir.parent().unwrap())
         .unwrap()
@@ -1722,7 +1732,7 @@ fn release_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_pa
 }
 
 #[test]
-fn release_run_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_path() {
+fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout() {
     let recipe = json!({
         "reversible": false,
         "checks": [["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/run-cargo-target\""]],
@@ -1764,7 +1774,7 @@ fn release_run_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_it
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
+        .join(RELEASE_CARGO_TARGET);
     assert_eq!(
         fs::read_to_string(served.dir.join("run-cargo-target")).unwrap(),
         expected_target.to_string_lossy()

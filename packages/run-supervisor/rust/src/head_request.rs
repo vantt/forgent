@@ -40,6 +40,11 @@ use crate::route::{refuse, Flags};
 
 /// The Node payload entry the route child runs.
 pub(crate) const ENTRY: &str = "src/session-host/head-request.mjs";
+/// The one Cargo target every release check builds into, under the main checkout next to the land door's target.
+/// Release checks run one at a time (`release.gate.ceiling` 1) and nothing else writes here, so a check's doc-tests
+/// never see a crate's rlib rewritten by another build.
+pub const RELEASE_CARGO_TARGET: &str = ".fgos/runtime/release/cargo-target";
+
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
 /// Largest request frame: a `session write` carries the whole new content of a granted file in one. Only a `session write`
@@ -2183,8 +2188,9 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/land/cargo-target` so every check shares the land
-    /// door's Cargo target. Without `dir` the argv runs from the project root with the inherited environment.
+    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
+    /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
+    /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
     fn recipe_command(
         &self,
         program: &str,
@@ -2240,7 +2246,7 @@ impl HostRelease {
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| self.cfg.cwd.clone());
-            let cargo_target = main.join(fgos_git::LAND_CARGO_TARGET);
+            let cargo_target = main.join(RELEASE_CARGO_TARGET);
             cmd.envs(
                 self.cfg
                     .env
