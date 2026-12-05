@@ -438,6 +438,7 @@ fn sync_prepare_keeps_a_trunk_only_store_change_and_restores_a_branch_store_chan
     git(&f.tree, &["update-index", "--skip-worktree", own]);
     fs::remove_dir_all(f.tree.join(".fgos")).unwrap();
     fs::write(f.main.join(trunk), "1\n2\n").unwrap();
+    fs::write(f.main.join(own), "1\ntrunk\n").unwrap();
     git(&f.main, &["commit", "-qam", "trunk store moves on"]);
     let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
     f.driver

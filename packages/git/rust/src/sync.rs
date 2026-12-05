@@ -285,6 +285,7 @@ impl GitDriver {
                 Ok(_) => (),
             }
         }
+        let branch_changed = self.branch_changed_paths(repo, &scope, target.as_str())?;
         let out = self.checkout_call(
             repo,
             &scope,
@@ -320,7 +321,6 @@ impl GitDriver {
         // A consumer declaration replaces that restore for its own paths. A
         // store path only the trunk changed keeps the merged blob; only paths
         // the branch changed since the merge base return to the producer's HEAD.
-        let branch_changed = self.branch_changed_paths(repo, &scope, target.as_str())?;
         let store: Vec<_> = touched
             .into_iter()
             .filter(|p| is_store_path(p))
@@ -382,6 +382,9 @@ impl GitDriver {
     }
     /// Paths the producer's HEAD changed since its merge base with the target;
     /// `None` when the histories share no base, so every store path restores.
+    /// Limited to `.fgos` so a non-UTF-8 path elsewhere cannot fail the sync.
+    /// Rename detection is off and not matched to the merge's: a trunk rename
+    /// of a branch-edited store file is accepted as rare.
     fn branch_changed_paths(
         &self,
         repo: &RepoHandle,
@@ -404,6 +407,8 @@ impl GitDriver {
                 "-z",
                 base.as_str(),
                 "HEAD",
+                "--",
+                ".fgos",
             ],
         )?;
         Ok(Some(
