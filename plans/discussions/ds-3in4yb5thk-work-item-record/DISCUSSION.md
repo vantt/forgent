@@ -5,6 +5,8 @@ status: settled
 source:
   - p-xz3rns7o52
 created: 2026-11-26
+planner: head:planner-ds-3in4yb5thk
+host: fg-server2-jdp2bv
 ---
 
 discussion: settled
