@@ -34,6 +34,8 @@ export const HEAD_SUPERVISOR_WIDEN_VERB = 'supervisor widen';
 
 const canonicalizeWriteEntry = (raw) => nativeDoor().writeScope('canonicalize', { raw });
 const matchesWriteScope = (candidate, scope) => nativeDoor().writeScope('matches', { path: candidate, scope });
+// The run-state store is never inside a plain scope; a literally listed tracked `.fgos` file is, through this matcher.
+const matchesWriteScopeIncludingStore = (candidate, scope) => nativeDoor().writeScope('matchesIncludingStore', { path: candidate, scope });
 
 const confined = (env) => env[CONFINED_MARKER_ENV] === '1';
 // `projectRoot` is a path or a function that finds it; only the unconfined branch resolves it, because the lookup probes
@@ -171,6 +173,7 @@ const scopeFor = (p, footprint) => {
   try {
     if (p.includes('*')) return footprint.some((f) => entryWithin(p, f)) ? p : null;
     const literal = canonicalizeWriteEntry(p);
+    if (literal === '.fgos' || literal.startsWith('.fgos/')) return footprint.some((f) => matchesWriteScopeIncludingStore(literal, [f])) ? p : null;
     if (footprint.some((f) => matchesWriteScope(literal, [f]) && matchesWriteScope(`${literal}/x`, [f]))) return p;
     return footprint.find((f) => matchesWriteScope(literal, [f])) ?? null;
   } catch (err) {

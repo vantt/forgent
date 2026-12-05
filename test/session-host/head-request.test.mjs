@@ -590,6 +590,17 @@ test('a literal run write a footprint glob covers as a path is accepted, and one
   assert.equal((await ask('run', { prompt: 'x', writes: ['docs/x.txt'] }, 't2', glob)).line.code, 'write-outside-footprint');
 });
 
+test('a literal run write of a tracked .fgos file the footprint lists is forwarded, and one only a wildcard covers is refused', async (t) => {
+  const { ask, ticketFile } = headCase(t);
+  const listed = { planOf: async () => ({ dir: 'p', footprint: ['src/a/**', '.fgos/config.yaml'] }) };
+  assert.equal((await ask('run', { prompt: 'x', writes: ['.fgos/config.yaml'] }, 't1', listed)).exit, 0);
+  const argv = JSON.parse(fs.readFileSync(ticketFile('t1'), 'utf8')).argv;
+  assert.equal(argv[argv.indexOf('--writes') + 1], '.fgos/config.yaml');
+  assert.equal((await ask('run', { prompt: 'x', writes: ['.fgos/other.yaml'] }, 't2', listed)).line.code, 'write-outside-footprint');
+  const wild = { planOf: async () => ({ dir: 'p', footprint: ['.fgos/**'] }) };
+  assert.equal((await ask('run', { prompt: 'x', writes: ['.fgos/other.yaml'] }, 't3', wild)).line.code, 'write-outside-footprint');
+});
+
 /** The real plan read (plan.md at the trunk tip) with the footprint the Rust host answers, which joins the plan with its pending widens. */
 function hostFootprint(effective) {
   const calls = [];

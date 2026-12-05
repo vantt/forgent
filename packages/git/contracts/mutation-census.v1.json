@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "616971cd4725c1029e78bc90ffdfc6e699b421b595fb33fc0c5a82a79b82a8cd",
+  "payloadDigest": "31ff23404dfab85e4bf88497b475e489b3a6c4b21727e994b5bc021e22641188",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -518,7 +518,7 @@
     "packages/execution/engine/src/assignment/mod.rs": "4a49aa8a8f23a30f0e6c713f965ce800915d9a1211b1c1edc14a67c1f182b03f",
     "packages/execution/engine/src/assignment/normalizer.rs": "184556413ae9c9940ea01eb951f877bc26a4aa6a67fbce3f5cded3c15d0f7a71",
     "packages/execution/engine/src/assignment/work_item_input.rs": "8adab769c829f0c03ad1fd87be3d8e83658f2e795231acc345d209329e198124",
-    "packages/execution/engine/src/assignment/write_scope.rs": "425ecab9a7e391933a76454c69f71a7d2729420a11ffee9b6720cb34bebade84",
+    "packages/execution/engine/src/assignment/write_scope.rs": "7d436a282c2e2c30fd64c29293d68b18d3469ae17a6844259776a889a271e1eb",
     "packages/execution/engine/src/assignment_runner/attempt.rs": "8ec03c540a0532972c610996ac18df6a9fcae8af8c661701c24eadc2d75d857f",
     "packages/execution/engine/src/assignment_runner/execute.rs": "25d11543e2b1d0823ab07617a626deed2e1b29c383e9dd12bc1f4ec2d0092e75",
     "packages/execution/engine/src/assignment_runner/inputs.rs": "061b8c69fdb951cd9e5ee45f5feb1268eb2803e3fcec49381339866fd1a0f60c",
@@ -674,7 +674,7 @@
     "packages/execution/node-addon/src/git/scoped_commit.rs": "ef678f3e81c00c53ec6ea367e811633d8a5a0fb60f27ee5fcce92d24bfff1136",
     "packages/execution/node-addon/src/git/sync.rs": "6a58473464ffe48629a324d31db6ca840f1882aea39adb30820326138af5a337",
     "packages/execution/node-addon/src/git/worktree.rs": "86d710c14b0ce3ed0379e54b8a996ed6cd107d0391669105c4fbdcd0523faa5c",
-    "packages/execution/node-addon/src/git/write_scope.rs": "fa8956e77cbc2f016edb5b15e8db88e3892894bf43e8bfb6ad8efb58829fd602",
+    "packages/execution/node-addon/src/git/write_scope.rs": "b28b2dacea8d8c77a822d1fa99bc4b03c0cd84461132597e1a521e59408891d5",
     "packages/execution/node-addon/src/graph.rs": "88c3b729a7c39d699fa4fc2bb495794c341046d79ac10b83c2881d373dd9f2bc",
     "packages/execution/node-addon/src/holder_lock.rs": "496200de4515802c05f6a21f80d34bd2af6b4dd211d28985a045937f7b6ae73f",
     "packages/execution/node-addon/src/lib.rs": "bcad1ba38a2f36b7fc317b97412987182315774ccea33131aaba770589d212db",
@@ -1269,7 +1269,7 @@
     "packages/supervision/rust/tests/definitions.rs": "ba2413d05a98f33081de86984f535b4a8541cc26406829f1f41bcc13025290fc",
     "packages/supervision/rust/tests/discussion_source.rs": "1f198be4b562846985bc059d2ab1d053af7adbeceba41148d2f2ccadc72c9c73",
     "packages/supervision/rust/tests/keeper.rs": "9faa1846d836ccef32d3e067d007430a06cd37e0c953d58d0b3acecf584342dc",
-    "packages/supervision/rust/tests/land.rs": "4c4e3cd1fad1b90484f295b28191e35477fa0d2deed01fe9c072ea84d7b622bc",
+    "packages/supervision/rust/tests/land.rs": "da1fb724f30fe92fd9f0b8822985fc3973dd5180b2728443ec254515a2d88c99",
     "packages/supervision/rust/tests/portfolio.rs": "e95e70499faf8a12f59c71da31a73465c0f82de95c49da8a7477db9bdff461b9",
     "packages/supervision/rust/tests/queue.rs": "6f849f994389fd3f506943fca4dc41de72fc5a5b87341bcdd51289c9a9e10342",
     "packages/supervision/rust/tests/sources.rs": "c307f8bad404f5aa4e0429ceeb055f8338b5109e4275cd3d7afe4f7f8c2704c8",
@@ -1504,7 +1504,7 @@
     "src/intake/verify-pattern-check.mjs": "227ec546c4461d268ce2413f3db9af76e4358c892d5e2225567a3c876c106ae6",
     "src/native/dispatch-depth.mjs": "28e6bc0fb4da4348694822c537078b38e066d15f8fb8d84a02fa3217dbe7612b",
     "src/native/dispatch-error.mjs": "d8eec6bd6afa2b88ba9bd7e0d125310ed6b0cac1d46a1c890cadf9823d6d5894",
-    "src/native/door.mjs": "58af91736116892b2b2f69b6425bc9e5f69ac5fad3f2ae20a8010eef8e21b545",
+    "src/native/door.mjs": "2f293fcb630bd0500dbadf6acf897cadcb91a19cc714fc7810683ca2b2eb4ed8",
     "src/native/execution-door.mjs": "dcc81dae3a8a905fe3b199f0e05fda0ab86a22190a97d6e300e3ecea522b737a",
     "src/native/legacy-view.mjs": "63b373dcfe4406ece71a8e6345b3a2e362280e2597fa597387e0fc8bfb324c8d",
     "src/native/process-identity.mjs": "2a9324b9f416af7dadfde723ea10526f97cbd3639d3b0a4abec2c970bd98d9b6",
@@ -1584,7 +1584,7 @@
     "src/session-host/head-list.mjs": "7d40c690fb68a1f31cf5d4b557bf9a996af1588da87a2ba8830884ee3961cf41",
     "src/session-host/head-plan.mjs": "802398276558ee1727a865077108dc3ca90e91c3ae3bf1952ccc7683a738f974",
     "src/session-host/head-request-client.mjs": "1b524e0e3f0a846c8f30de7689dc7dc42cf2b05b32c0b61150cd118c67ba4e44",
-    "src/session-host/head-request.mjs": "83c93ae4a659c16df8f507aaf06439acd3d1ac4862b27821b8e652b5f7e5d839",
+    "src/session-host/head-request.mjs": "a9f53ee530c65aacfef625fd767cbc94ebe59d933b9a8efc9cc8cf5b6cbcdcaf",
     "src/session-host/head-start.mjs": "62eb0bf5443ac059f1b13045186ff527a8f6814dc1c6d49623b9144ad7a0b99a",
     "src/session-host/head-stop.mjs": "844c1ca921007f21e6f43f76fafe7d519ea33259b874756bdc2fba762e05f6d7",
     "src/session-rotation/handoff-store.mjs": "a10197b2725021867f9de551e60f06a3a956d61a0b8311ff46a23b4587e25f8d",
@@ -4958,64 +4958,64 @@
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 761,
-      "spawn": "callHeadQuestions -> src/session-host/head-request.mjs:106",
-      "binary": "(configuration file data)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/session-host/head-request.mjs",
-      "line": 765,
-      "spawn": "landVerb -> src/session-host/head-request.mjs:348",
+      "line": 764,
+      "spawn": "callHeadQuestions -> src/session-host/head-request.mjs:108",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
       "line": 768,
-      "spawn": "widenVerb -> src/session-host/head-request.mjs:382",
+      "spawn": "landVerb -> src/session-host/head-request.mjs:351",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
       "line": 771,
-      "spawn": "runVerb -> src/session-host/head-request.mjs:506",
+      "spawn": "widenVerb -> src/session-host/head-request.mjs:385",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 777,
-      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:642",
+      "line": 774,
+      "spawn": "runVerb -> src/session-host/head-request.mjs:509",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
       "line": 780,
-      "spawn": "stopVerb -> src/session-host/head-request.mjs:675",
+      "spawn": "worktreeCreate -> src/session-host/head-request.mjs:645",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
       "line": 783,
-      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:695",
+      "spawn": "stopVerb -> src/session-host/head-request.mjs:678",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 787,
-      "spawn": "hostCall -> src/session-host/head-request.mjs:221",
+      "line": 786,
+      "spawn": "metricsRecordVerb -> src/session-host/head-request.mjs:698",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-request.mjs",
-      "line": 845,
-      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:780",
+      "line": 790,
+      "spawn": "hostCall -> src/session-host/head-request.mjs:224",
+      "binary": "(configuration file data)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "src/session-host/head-request.mjs",
+      "line": 848,
+      "spawn": "runHeadRequest -> src/session-host/head-request.mjs:783",
       "binary": "(env FGOS_HEAD_REQUEST_HOST_BIN)",
       "class": "configured-binary"
     },
