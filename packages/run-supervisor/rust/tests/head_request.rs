@@ -2837,6 +2837,187 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
     assert_eq!(fs::read_to_string(served.dir.join("argv")).unwrap(), before);
 }
 
+#[test]
+fn a_ticket_read_through_git_status_reaches_the_host_for_lead_and_supervisor_and_is_refused_to_a_head_without_the_row(
+) {
+    for (persona, role, code) in [
+        ("lead", "head:lead-x", "done"),
+        ("supervisor", "head:supervisor-x", "done"),
+        ("shaper", "head:shaper-x", "argv-not-allowed"),
+    ] {
+        let served = serve_config(
+            "ticket-read",
+            r#"cat > /dev/null; echo "$@" >> "$OUT/argv"; echo '{"data":{"ticket":{"record":{"id":"t1"}}}}'"#,
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(5),
+            |mut cfg| {
+                cfg.persona = persona.to_string();
+                cfg.role = role.to_string();
+                cfg
+            },
+        );
+        let reply = ask_argv(&served.socket, &["git", "status", "t1"]);
+        if code == "done" {
+            assert_eq!(reply["result"], "done", "{persona}: {reply}");
+            assert_eq!(reply["data"]["ticket"]["record"]["id"], "t1");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+                "git status t1 --json",
+                "{persona}"
+            );
+        } else {
+            assert_eq!(reply["code"], code, "{persona}: {reply}");
+            assert!(
+                reply["detail"]
+                    .as_str()
+                    .is_some_and(|d| d.contains("read-not-granted")),
+                "{persona}: {reply}"
+            );
+            assert!(!served.dir.join("argv").exists(), "{persona}: the host ran");
+        }
+    }
+}
+
+// The ticket-read proof above uses a script host; this one runs the real `fgos git status <ticket>` through the
+// socket against a release ticket stored under the head's own linked worktree (not the shared project root), for
+// the two personas that may read it, and shows the read changes nothing.
+#[test]
+fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_and_changes_nothing()
+{
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let host = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("fgos");
+    assert!(
+        host.is_file(),
+        "build the host first: cargo build -p fgos --bin fgos"
+    );
+    for (persona, role) in [
+        ("lead", "head:lead-ticket-proof"),
+        ("supervisor", "head:supervisor-ticket-proof"),
+    ] {
+        let served = serve(
+            &format!("ticket-read-real-{persona}"),
+            DONE_LINE,
+            Ok(true),
+            &[],
+            Duration::from_secs(30),
+        );
+        let main = &served.dir;
+        let home = main.join("home");
+        fs::create_dir_all(&home).unwrap();
+        commit_in(main);
+        fs::create_dir_all(main.join(".git/fgos/events/locks")).unwrap();
+        for path in [".git/fgos", ".git/fgos/events/locks"] {
+            fs::set_permissions(main.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        fs::create_dir_all(main.join(".fgos")).unwrap();
+        let worktree = main.join("linked");
+        let added = std::process::Command::new("git")
+            .args(["worktree", "add", "-q", "--detach"])
+            .arg(&worktree)
+            .current_dir(main)
+            .output()
+            .unwrap();
+        assert!(
+            added.status.success(),
+            "{}",
+            String::from_utf8_lossy(&added.stderr)
+        );
+        // A running release-check ticket whose runner is this test process, with a log that holds control bytes.
+        let me = fgos_process::facts::self_identity().expect("own identity");
+        let dir = worktree.join(".fgos/runtime/head-tickets/lead-ticket-proof");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("t1.json"),
+            json!({"id": "t1", "verb": "release check", "state": "running",
+                "runner": me.to_record().to_json(), "cwd": worktree})
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("t1.log"),
+            "step one\n\u{1b}[31mstep two failed\u{1b}[0m\n",
+        )
+        .unwrap();
+        let listing = || {
+            let mut files: Vec<(PathBuf, Vec<u8>)> = fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .map(|p| {
+                    let bytes = fs::read(&p).unwrap();
+                    (p, bytes)
+                })
+                .collect();
+            files.sort();
+            files
+        };
+        let before = listing();
+
+        let state = main.join("state");
+        fgos_identity::machine::mint_here(&state).unwrap();
+        let mut envelope = session_envelope(&worktree, &host);
+        envelope["session"]["projectRoot"] = json!(main);
+        envelope["session"]["role"] = json!(role);
+        envelope["session"]["persona"] = json!(persona);
+        envelope["steps"] = json!([{"env": {
+            "PATH": std::env::var("PATH").unwrap(), "HOME": home, "FGOS_STATE_ROOT": state,
+        }}]);
+        register(&state, "att-own", &[role]);
+        let (_, server) = HeadRequests::from_envelope(&envelope, main, &state, &no_publisher())
+            .unwrap()
+            .unwrap();
+        let socket = main.join("project.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let client = std::thread::spawn(move || ask_argv(&socket, &["git", "status", "t1"]));
+        while !client.is_finished() {
+            server.poll(&listener);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let reply = client.join().unwrap();
+        assert_eq!(reply["result"], "done", "{persona}: {reply}");
+        let data = &reply["data"];
+        let ticket = &data["ticket"];
+        assert_eq!(ticket["head"], "lead-ticket-proof", "{persona}: {reply}");
+        assert_eq!(ticket["record"]["id"], "t1");
+        assert!(
+            ticket["journal"]
+                .as_str()
+                .is_some_and(|j| j.starts_with("none for this verb")),
+            "{persona}: {ticket}"
+        );
+        assert!(
+            data["pendingOperations"].is_array() || data["pendingOperations"].is_object(),
+            "{persona}: the journal part is read: {data}"
+        );
+        assert_eq!(
+            ticket["log"]["tail"], "step one\n[31mstep two failed[0m\n",
+            "{persona}"
+        );
+        assert_eq!(ticket["processes"]["runner"], "alive", "{persona}");
+        assert!(ticket["processes"]["pids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["pid"] == std::process::id()));
+        assert_eq!(
+            before,
+            listing(),
+            "{persona}: the read changed the ticket directory"
+        );
+    }
+}
+
 // The argv-window proof above uses a script host and cannot observe store admission or topology.
 // This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
 #[test]
