@@ -20,9 +20,13 @@ The save door works; the coding shaping skill never sent the shaper to it.
 - Real-git proof: `cargo test -p fgos session_write_publish` passes 2 tests, including the new one: a new
   `plans/discussions/topic/DISCUSSION.md` in a `discussion/topic` worktree is saved by two rounds, leaving a clean
   tree, two commits ahead of main, main unmoved.
-- Raw `git commit` probe in this sandbox: not run. The harness refused the call ("This command requires approval")
-  in this non-interactive session, so no git refusal text was captured. Exact text is not recorded here.
-- `fgos land --branch discussion/<dir>` through the socket: not run (no socket). Not proved by this report.
+- Raw `git commit` probe, captured by the lead from a confined head shell on this worktree: `git commit` answered
+  `fatal: Unable to create '/home/vantt/projects/forgent/.git/worktrees/261205-0611-stabilize-land-door-gate-and-reads-p11/index.lock': Read-only file system`,
+  and HEAD stayed unchanged.
+- Land of the saved branch: the same owning proof now also lands `discussion/topic` through `fgos_supervision::land::land`
+  (the entry `fgos land --branch` calls) against a bare origin with a passing gate, and main then holds
+  `plans/discussions/topic/DISCUSSION.md` with both rounds. No new dependency was needed. The socket transport of
+  `fgos land --branch` itself is not exercised by this proof.
 
 ## Change
 
@@ -34,7 +38,6 @@ The save door works; the coding shaping skill never sent the shaper to it.
 
 ## Not done
 
-- `npm run build:skills` was refused (approval needed), so `.agents/skills/fgos-coding-shaping/SKILL.md` and
-  `plugins/fgOS/skills/fgos-coding-shaping/SKILL.md` are not regenerated, and the skill drift check was not run.
-  Someone with approval must run `npm run build:skills` and the drift check before landing.
+- Rendered skills regenerated with `node scripts/build-skill-wrappers.mjs`; only the two `fgos-coding-shaping`
+  renders changed, and `node --test test/setup/skill-wrappers.test.mjs` passes (46/46).
 - `cargo test -p fgos-run-supervisor` not needed: `head_request.rs` unchanged.
