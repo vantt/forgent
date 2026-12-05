@@ -3,12 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { judgeDeleteCommand } from '../../src/git/main-checkout-delete-guard.mjs';
 
 // The prefilter keyword list is data, read by the hook renderer and by this test alike.
 const prefilter = JSON.parse(fs.readFileSync(new URL('../../packages/distribution/contracts/delete-guard-prefilter.v1.json', import.meta.url), 'utf8'));
-const prefilterMatches = (command) => prefilter.substrings.some((kw) => command.includes(kw))
+// `traps` adds the extra list only the Codex and agy hook rows append.
+const prefilterMatches = (command, { traps = false } = {}) => [...prefilter.substrings, ...(traps ? prefilter.trapSubstrings : [])].some((kw) => command.includes(kw))
   || prefilter.words.some((kw) => new RegExp(`(?:^|[^A-Za-z0-9])${kw}`).test(command));
 
 // The guard reads the checkout layout from the filesystem: a main checkout has a `.git` directory
@@ -195,4 +197,132 @@ test('a shell or eval running a computed script, and a quoted command name, are 
 test('a directory outside any checkout is never judged', () => {
   const { plain } = layout();
   assert.equal(judge('git clean -fdx; rm -rf *; find . -delete', plain).blocked, false);
+});
+
+// A CLI fgOS cannot pin runs the account's shell. Under zsh a scalar for-in list stays one word and
+// an unquoted glob that matches nothing aborts; bash and the pinned CLIs split and pass them through.
+const trapJudge = (command, cli, shell, cwd) => {
+  const verdict = judgeDeleteCommand(command, { cwd, env: { HOME: '/nonexistent-home' }, cli, shell });
+  if (verdict.blocked) assert.equal(prefilterMatches(command, { traps: true }), true, `the prefilter would skip a refused command: ${command}`);
+  return verdict;
+};
+
+test('a word-split for-in list and an unquoted glob are refused for each cannot-pin CLI running zsh, with a fix hint', () => {
+  const { plain } = layout();
+  const splitList = 'IDS="a b c"; for i in $IDS; do echo "$i"; done';
+  const optionGlob = 'grep -rn --include=*.rs needle .';
+  for (const cli of ['codex', 'agy']) {
+    const split = trapJudge(splitList, cli, '/usr/bin/zsh', plain);
+    assert.equal(split.blocked, true, `${cli} for-in`);
+    assert.match(split.reasons.join('\n'), /for-in list.*array/);
+    const glob = trapJudge(optionGlob, cli, '/usr/bin/zsh', plain);
+    assert.equal(glob.blocked, true, `${cli} glob`);
+    assert.match(glob.reasons.join('\n'), /glob.*quote it/);
+    assert.equal(trapJudge('ls *.no-such-suffix', cli, '/usr/bin/zsh', plain).blocked, true, `${cli} unmatched glob`);
+  }
+});
+
+test('a for-in scalar is refused when its value comes from a substitution, holds whitespace or a glob, or is unknown', () => {
+  const { plain } = layout();
+  for (const cmd of ['X=$(ls); for i in $X; do echo "$i"; done', 'X=a*; for i in $X; do echo "$i"; done', 'X=a; X=$(ls); for i in $X; do echo "$i"; done', 'for i in $UNSET_NAME; do echo "$i"; done']) {
+    assert.equal(trapJudge(cmd, 'codex', '/usr/bin/zsh', plain).blocked, true, cmd);
+  }
+});
+
+test('the zsh trap table stays off for pinned CLIs, for omp, and for a cannot-pin CLI whose shell is bash', () => {
+  const { plain } = layout();
+  for (const cmd of ['IDS="a b c"; for i in $IDS; do echo "$i"; done', 'grep -rn --include=*.rs needle .']) {
+    for (const [cli, shell] of [['claude', '/usr/bin/zsh'], ['pi', '/usr/bin/zsh'], ['omp', '/usr/bin/zsh'], ['codex', '/usr/bin/bash'], ['agy', '/bin/dash'], [undefined, '/usr/bin/zsh']]) {
+      assert.deepEqual(trapJudge(cmd, cli, shell, plain), { blocked: false, reasons: [] }, `${cli} ${shell} ${cmd}`);
+    }
+  }
+});
+
+test('quoted forms, array lists and a glob that matches a file pass under zsh', () => {
+  const { plain } = layout();
+  fs.writeFileSync(path.join(plain, 'a.mjs'), '');
+  for (const cmd of [
+    'grep -rn "--include=*.rs" needle .',
+    "grep -rn '--include=*.rs' needle .",
+    'IDS="a b c"; for i in "$IDS"; do echo "$i"; done',
+    'for i in "${ids[@]}"; do echo "$i"; done',
+    'ids=(a b c); for i in $ids; do echo "$i"; done',
+    'while read -r i; do echo "$i"; done <<< "$IDS"',
+    'ls *.mjs',
+    'X=a; for i in $X; do echo "$i"; done',
+    '[[ $f == *.rs ]] && echo rust',
+  ]) {
+    assert.deepEqual(trapJudge(cmd, 'codex', '/usr/bin/zsh', plain), { blocked: false, reasons: [] }, cmd);
+  }
+});
+
+test('a glob with a directory part passes under zsh when it matches, and is refused only when a segment matches nothing', () => {
+  const { plain } = layout();
+  fs.mkdirSync(path.join(plain, 'src/git'), { recursive: true });
+  fs.mkdirSync(path.join(plain, 'packages/distribution/contracts'), { recursive: true });
+  fs.writeFileSync(path.join(plain, 'src/git/a.mjs'), '');
+  fs.mkdirSync(path.join(plain, 'home'));
+  fs.writeFileSync(path.join(plain, 'home/dotless'), '');
+  const home = path.join(plain, 'home');
+  const run = (cmd) => {
+    const verdict = judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: home }, cli: 'codex', shell: '/usr/bin/zsh' });
+    if (verdict.blocked) assert.equal(prefilterMatches(cmd, { traps: true }), true, `the prefilter would skip a refused command: ${cmd}`);
+    return verdict;
+  };
+  for (const cmd of ['ls src/git/*.mjs', 'ls packages/*/contracts', 'for f in src/*; do :; done', 'ls ~/*', 'ls ./src/g*/a.mjs']) {
+    assert.deepEqual(run(cmd), { blocked: false, reasons: [] }, cmd);
+  }
+  for (const cmd of ['ls src/git/*.rs', 'ls nodir/*.mjs', 'ls packages/*/nothing']) {
+    assert.equal(run(cmd).blocked, true, cmd);
+  }
+  // A glob it cannot decide passes instead of guessing.
+  for (const cmd of ['ls src/**/*.mjs', 'ls ~other/*']) {
+    assert.deepEqual(run(cmd), { blocked: false, reasons: [] }, cmd);
+  }
+});
+
+test('a glob after cd is matched in the directory the and-list moved to, and passes when that directory is unknown', () => {
+  const { plain } = layout();
+  const target = path.join(plain, 'packages/distribution/rust/src');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'lib.rs'), '');
+  const run = (cmd) => judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: '/nonexistent-home' }, cli: 'codex', shell: '/usr/bin/zsh' });
+  assert.deepEqual(run('cd packages/distribution/rust/src && ls *.rs'), { blocked: false, reasons: [] });
+  assert.equal(run('cd packages/distribution/rust/src && ls *.mjs').blocked, true);
+  assert.equal(run('ls *.rs').blocked, true, 'the original directory has no .rs file');
+  assert.deepEqual(run('cd "$SOMEWHERE" && ls *.mjs'), { blocked: false, reasons: [] });
+});
+
+test('an explicit bash -c or sh -c operand is not trapped, zsh -c still is', () => {
+  const { plain } = layout();
+  const run = (cmd) => judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: '/nonexistent-home' }, cli: 'codex', shell: '/usr/bin/zsh' });
+  const body = 'for i in $IDS; do ls *.nomatch; done';
+  for (const sh of ['bash', 'sh']) {
+    assert.deepEqual(run(`${sh} -c '${body}'`), { blocked: false, reasons: [] }, sh);
+  }
+  assert.equal(run(`zsh -c '${body}'`).blocked, true);
+});
+
+// The hook script reads the payload of each CLI and tells the guard which CLI and shell it judges for.
+test('the hook passes the CLI and shell from the payload: codex and agy under zsh are trapped, claude and a bash argv are not', () => {
+  const { plain } = layout();
+  const hook = new URL('../../scripts/main-checkout-delete-guard-hook.mjs', import.meta.url).pathname;
+  const run = (payload, args = []) => spawnSync(process.execPath, [hook, ...args], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, HOME: '/nonexistent-home' } });
+  const script = 'IDS="a b c"; for i in $IDS; do echo "$i"; done';
+  // Shaped like the recorded Codex hook payload (packages/mailbox/contracts/fixtures/hooks/codex/post-tool-use.json):
+  // tool_name `Bash` and a string command; the hook row, not the payload, names the CLI.
+  const codexPayload = (extra = {}) => ({ session_id: 's', turn_id: 't', cwd: plain, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: script }, ...extra });
+  assert.equal(run(codexPayload({ shell: '/usr/bin/zsh' }), ['--cli=codex']).status, 2, 'codex row under zsh');
+  assert.equal(run(codexPayload({ shell: '/usr/bin/bash' }), ['--cli=codex']).status, 0, 'codex row under bash');
+  assert.equal(run(codexPayload({ shell: '/usr/bin/zsh' })).status, 0, 'no --cli: judged as a pinned CLI');
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: script }, cwd: plain }).status, 0, 'claude');
+  const agy = run({ toolCall: { name: 'run_command', args: { CommandLine: script, Cwd: plain, shell: '/usr/bin/zsh' } } }, ['--format=agy']);
+  assert.match(agy.stdout, /"deny"/, 'agy under zsh');
+});
+
+test('an unquoted ? or [ alone is not a glob trap', () => {
+  const { plain } = layout();
+  for (const cmd of ['ls a?.no', 'ls a[12].no']) {
+    assert.deepEqual(judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: '/nonexistent-home' }, cli: 'codex', shell: '/usr/bin/zsh' }), { blocked: false, reasons: [] }, cmd);
+  }
 });

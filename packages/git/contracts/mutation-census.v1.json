@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "872e12599bc3dd1f747e8dba2af784441d5de3744315207518d5462dfedea6e7",
+  "payloadDigest": "4e0ab801a11e27f77a29819fdee9c57facdc19a97690b220e4ab44fbf151f624",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -361,7 +361,7 @@
     "packages/convention/rust/tests/golden.rs": "1b71da8cea27b56719dda523ae66c2d2a25c41df80477c251142fb032daeff23",
     "packages/distribution/rust/examples/print-workspace-shim.rs": "767a8d526d1b030dd4327509a63c9e194ed03fe2ae5a2a263682cd62724dc6d4",
     "packages/distribution/rust/src/agent_config.rs": "5b63e181917275ef35bf04ddb207428e42210721692d165ceaa168e477c3b5c6",
-    "packages/distribution/rust/src/agent_hooks.rs": "5cc3c5792dd744c822ac9c27928dbcdc17c3666dc2e5fb1a3899ee9149e2f0b8",
+    "packages/distribution/rust/src/agent_hooks.rs": "c7eec3f4aa01ca60be292dd35fe34cc0d042d59cf58417251839b48a9a62a9cb",
     "packages/distribution/rust/src/bin_cache.rs": "61732e61ebfcda7d6ea52c34c05603b23655b57212616b9c26214f51525bab2c",
     "packages/distribution/rust/src/canonical.rs": "1ed17ee314cadcd425f25919740a7d80b7596871986c9940094fdd2cf4b7542a",
     "packages/distribution/rust/src/coexistence.rs": "6d9ad8ed722734b4a2c6151dcf4a87f64d1cc37354d3b40754d3f95038684c9e",
@@ -1425,7 +1425,7 @@
     "scripts/lib/test-git-config-guard.mjs": "6a00f9c92c54eb11fb35ca67250e3cf05a199376e86e9b7fa160caed5be506e2",
     "scripts/lib/test-shards.mjs": "040e5c6eb57759c52db91e3afe74cad04693a12a4d7da8ac66139f357f711976",
     "scripts/list-doc-anchors.mjs": "fe4d901d266dc9d93e8a405051b618210f17808cc10f29663d48ad55a13e253f",
-    "scripts/main-checkout-delete-guard-hook.mjs": "1441b87ef8661132314d89ec1d534a6049cfcf2bc088ca789e5a50fd68ec02be",
+    "scripts/main-checkout-delete-guard-hook.mjs": "e71fe736c076adef125b64c026c8641c530a27bb5aba3d1094c6c193e341f671",
     "scripts/measure-p08-performance.mjs": "2ab686e2e3f880f584a2f9278a6bbb27a49d71effcdb65215f1cbd3865099e3e",
     "scripts/measure-verify-cost.mjs": "97768198548908742f0687b069fbe77dfc35839a88e4906f3813afbdd5918abc",
     "scripts/merge-test-shards.mjs": "bd5868bb24fd51a042ddabca60d8a3d5bca12c33b4837e54fb19fbfe10001c77",
@@ -1477,7 +1477,7 @@
     "src/git/index.mjs": "78851f079189dec58e60b2aaed2a03b0c1a2f478b5dee2d2768c0d2453bcd088",
     "src/git/inspect.mjs": "eb23c9a0301514dca91ceabfc112cec1e372b32246c742620cedfd8074444f55",
     "src/git/land.mjs": "5c8be6d907474aa6aa9d1df4887df7c24d738d0b08e993ed1cd41f5bdc8fdef8",
-    "src/git/main-checkout-delete-guard.mjs": "b623ca1da51a2a0ac5cdd53a16faf98fa59fbb40626e2cfdb0e194ce807b7470",
+    "src/git/main-checkout-delete-guard.mjs": "e2e3980859557f3547690663dd84e6928d84c34f7bf23cf1f73043147f9afd83",
     "src/git/native.mjs": "3a86255cd7b3d703bc7b688795ee3c0805f9d9f670ed6ee683dafdbc3a5a69d2",
     "src/git/recovery.mjs": "99b790e07c7f5d6418c6b9b933a3f019a1a2af3c3aecf0877a0affe1b3dcf4a8",
     "src/git/refs.mjs": "866806a304b6d064ab2b97cdbc3da7a91b03d8fa473ec9c71609bbc5248aa0be",
@@ -2899,7 +2899,7 @@
     },
     {
       "path": "packages/distribution/rust/src/agent_hooks.rs",
-      "line": 1660,
+      "line": 1692,
       "spawn": "Command::new <- packages/process/rust/src/spawn.rs:141",
       "binary": "? OsStr::new(bash)",
       "siteId": "bash_version_line:4bbd8bac7b082ceac4324ef5c881f3c2b6f55f2ea655ffa1186c9b4b74cf4c8b",
@@ -2910,7 +2910,7 @@
     },
     {
       "path": "packages/distribution/rust/src/agent_hooks.rs",
-      "line": 3605,
+      "line": 3646,
       "spawn": "Command::new",
       "binary": "/bin/sh",
       "class": "rust-test"
@@ -3998,7 +3998,7 @@
       "spawn": "Command::new",
       "binary": "fgos",
       "class": "argv-runner",
-      "resolvedAt": "packages/distribution/rust/src/agent_hooks.rs:2059"
+      "resolvedAt": "packages/distribution/rust/src/agent_hooks.rs:2091"
     },
     {
       "path": "packages/process/rust/src/spawn.rs",

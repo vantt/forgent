@@ -32,6 +32,14 @@
 // directories judged here often do not exist (a `cd` into a worktree that failed to be created),
 // and the hook runs before every shell call, so it never starts a git process.
 //
+// Word-splitting traps (a separate small table, `ZSH_TRAPS`): a CLI whose shell fgOS cannot pin
+// (codex, agy) runs the account's own shell, which may be zsh. There an unquoted `$VAR` as a
+// `for ... in` list stays one word, and an unquoted glob that matches nothing aborts the command.
+// The caller names the CLI (`cli`); the guard reads that CLI's shell (`shell`, default the account's
+// login shell, which is where codex takes it from, never `$SHELL`) and judges these two forms only
+// when it is zsh. Pinned CLIs run bash and omp's plain tool runs an embedded bash-compatible
+// engine, so neither is judged. Array lists (`"${a[@]}"`, `$arr` after `arr=(...)`) pass.
+//
 // Directory tracking: `cd T` joined by `&&` narrows the directory to T, since the rest of the
 // and-list runs only when `cd` succeeded; a pipeline binds tighter, so `|` keeps it. Any `;`,
 // newline, `||` or `&` puts the directory the and-list started in back into play, because after a
@@ -39,6 +47,7 @@
 // A subshell or command substitution keeps its `cd` to itself.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 
@@ -85,11 +94,12 @@ function* lex(src, vars) {
   let word = null;
   // Where the next heredoc body starts (the line after the one being read), or null when none is pending.
   let bodyAt = null;
-  const startWord = () => { if (!word) word = { text: '', dynamic: false, glob: false, quoted: false, subs: [] }; };
+  const startWord = () => { if (!word) word = { text: '', dynamic: false, glob: false, wild: false, scalar: null, quoted: false, subs: [] }; };
   const endWord = () => { if (word) items.push({ type: 'word', ...word }); word = null; };
 
   const expandVar = (name) => {
     startWord();
+    if (!word.quoted) word.scalar = name;
     if (Object.hasOwn(vars, name) && vars[name] !== UNKNOWN) word.text += vars[name];
     else word.dynamic = true;
   };
@@ -185,6 +195,7 @@ function* lex(src, vars) {
     }
     startWord();
     if ('*?[{'.includes(c)) word.glob = true;
+    if (c === '*') word.wild = true;
     if (c === '~' && word.text === '' && (src[i + 1] === '/' || src[i + 1] === undefined || /[\s;&|)]/.test(src[i + 1]))) {
       if (vars.HOME) word.text += vars.HOME; else word.dynamic = true;
     } else {
@@ -287,9 +298,10 @@ function commandWords(words) {
 
 /**
  * Judges `command` as a shell would run it from `cwd`. Returns `{ blocked, reasons }`; each reason
- * names the form and the main checkout it would delete in.
+ * names the form and the main checkout it would delete in. `cli` names the calling agent CLI and
+ * `shell` its shell (default: the account's login shell); together they switch the zsh trap table on.
  */
-export function judgeDeleteCommand(command, { cwd, env = process.env } = {}) {
+export function judgeDeleteCommand(command, { cwd, env = process.env, cli, shell } = {}) {
   const reasons = [];
   const knownRoots = new Set();
   const noteRoots = (dir) => {
@@ -299,8 +311,90 @@ export function judgeDeleteCommand(command, { cwd, env = process.env } = {}) {
   };
   for (const dir of [cwd, env.CLAUDE_PROJECT_DIR]) if (typeof dir === 'string' && dir) noteRoots(path.resolve(dir));
   const vars = { HOME: env.HOME };
-  analyze(String(command ?? ''), [typeof cwd === 'string' && cwd ? path.resolve(cwd) : UNKNOWN], vars, { reasons, knownRoots, noteRoots }, 0);
+  const trapsOn = CANNOT_PIN_CLIS.has(cli) && path.basename(String(shell ?? loginShell())) === 'zsh';
+  const ctx = { reasons, knownRoots, noteRoots, trapsOn, arrays: new Set(), plainScalars: new Set(), home: env.HOME };
+  analyze(String(command ?? ''), [typeof cwd === 'string' && cwd ? path.resolve(cwd) : UNKNOWN], vars, ctx, 0);
   return { blocked: reasons.length > 0, reasons: [...new Set(reasons)] };
+}
+
+// ---------------------------------------------------------------------------
+// zsh traps: what bash splits or leaves literal, zsh keeps whole or aborts on
+// ---------------------------------------------------------------------------
+
+// CLIs fgOS cannot pin to bash. omp is absent on purpose: its plain tool runs an embedded
+// bash-compatible engine, where both forms behave as in bash. agy's default shell is unverified
+// (the research leaves a POSIX default as a named gap), so the caller passes `shell` when it can
+// read one from the payload; without it agy falls back to the account's login shell like codex,
+// whose shell really is the account's pw_shell.
+const CANNOT_PIN_CLIS = new Set(['codex', 'agy']);
+
+function loginShell() {
+  try { return os.userInfo().shell ?? ''; } catch { return ''; }
+}
+
+/** The directory the command runs in, when the and-list pins exactly one (`cd T &&` narrows it). */
+function knownDir(dirs) {
+  return dirs.length === 1 && dirs[0] !== UNKNOWN ? dirs[0] : undefined;
+}
+
+/** Whether a glob of * and ? matches nothing, expanded segment by segment from dir (zsh aborts
+ * then). Only a proven miss counts: a glob it cannot decide (no known directory, brackets, braces,
+ * `**`, an unreadable directory) passes. */
+function globMatchesNothing(text, dir, home) {
+  if (/[[{\\]|\*\*/.test(text)) return false;
+  let rest = text;
+  let starts;
+  if (rest.startsWith('~/')) { if (!home) return false; starts = [home]; rest = rest.slice(2); }
+  else if (rest.startsWith('~')) return false;
+  else if (rest.startsWith('/')) starts = ['/'];
+  else if (dir === undefined) return false;
+  else starts = [dir];
+  const segments = rest.split('/').filter((seg) => seg !== '');
+  const mustBeDir = text.endsWith('/');
+  let current = starts;
+  for (let k = 0; k < segments.length; k++) {
+    const seg = segments[k];
+    const needDir = k < segments.length - 1 || mustBeDir;
+    const next = [];
+    for (const base of current) {
+      if (!/[*?]/.test(seg)) {
+        const full = path.join(base, seg);
+        const st = statOrNull(full);
+        if (st && (!needDir || st.isDirectory())) next.push(full);
+        continue;
+      }
+      const re = new RegExp(`^${seg.replace(/[.+^$()|]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
+      let names;
+      try { names = fs.readdirSync(base); } catch (e) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') continue; return false; }
+      for (const f of names) {
+        if (!re.test(f) || (f.startsWith('.') && !seg.startsWith('.'))) continue;
+        const full = path.join(base, f);
+        if (!needDir || statOrNull(full)?.isDirectory()) next.push(full);
+      }
+    }
+    current = next;
+    if (current.length === 0) return true;
+  }
+  return current.length === 0;
+}
+
+/** A non-empty value with no whitespace, glob, brace, tilde or backslash character. */
+const PLAIN_LITERAL = /^[^\s*?[\]{}~\\]+$/;
+
+const ZSH_TRAPS = [
+  { // for x in $LIST: zsh does not split a scalar
+    judge: (cmd, ctx) => cmd[0].text === 'for' && cmd[2]?.text === 'in' && cmd.slice(3).some((w) => w.scalar && !ctx.arrays.has(w.scalar) && !ctx.plainScalars.has(w.scalar)),
+    hint: 'an unquoted $VAR as a for-in list is one word in zsh; use an array (quoted "${arr[@]}") or while read',
+  },
+  { // an unquoted glob operand: an option operand never matches, a path glob only when nothing matches
+    judge: (cmd, ctx, dirs) => !['[[', 'case'].includes(cmd[0].text) && cmd.slice(cmd[0].text === 'for' ? 3 : 1).some((w) => w.wild && !w.dynamic
+      && (w.text.startsWith('-') || globMatchesNothing(w.text, knownDir(dirs), ctx.home))),
+    hint: "an unquoted glob that matches nothing aborts the command in zsh; quote it ('--include=*.rs') or use find or while read",
+  },
+];
+
+function zshTraps(cmd, ctx, dirs) {
+  for (const trap of ZSH_TRAPS) if (trap.judge(cmd, ctx, dirs)) ctx.reasons.push(`word-splitting trap: ${trap.hint}`);
 }
 
 function analyze(script, startDirs, vars, ctx, depth) {
@@ -326,11 +420,15 @@ function analyze(script, startDirs, vars, ctx, depth) {
       for (const w of assignments) {
         const name = w.text.slice(0, w.text.indexOf('='));
         vars[name] = w.dynamic || w.glob ? UNKNOWN : w.text.slice(name.length + 1);
+        // A literal this command assigned without whitespace or glob characters is one word in bash and zsh alike.
+        if (!w.dynamic && PLAIN_LITERAL.test(w.text.slice(name.length + 1))) ctx.plainScalars.add(name);
+        else ctx.plainScalars.delete(name);
       }
       return;
     }
     const cmd = commandWords(current);
     if (cmd.length === 0) return;
+    if (ctx.trapsOn) zshTraps(cmd, ctx, dirs);
     const name = base(cmd[0]);
     if (cmd[0].text === 'for' || cmd[0].text === 'case' || cmd[0].text === 'select') return;
     if (name === 'cd' || name === 'pushd' || name === 'popd') {
@@ -347,6 +445,8 @@ function analyze(script, startDirs, vars, ctx, depth) {
   for (const item of items) {
     if (item.type === 'word') { words.push(item); continue; }
     if (item.type === 'heredoc') { heredocs.push(item); continue; }
+    const arrayName = item.op === '(' && words.length ? /^([A-Za-z_][A-Za-z0-9_]*)\+?=$/.exec(words.at(-1).text) : null;
+    if (arrayName && !words.at(-1).quoted) ctx.arrays.add(arrayName[1]);
     runCommand();
     if (item.op === '(') { stack.push({ dirs, chainBase }); chainBase = [...dirs]; continue; }
     if (item.op === ')') { const saved = stack.pop(); if (saved) ({ dirs, chainBase } = saved); continue; }
@@ -404,7 +504,12 @@ function judgeCommand(cmd, dirs, vars, ctx, depth, heredocs = []) {
     const script = at >= 0 ? args[at + 1] : heredocs.at(-1);
     if (script) {
       if (script.dynamic) refuseInMain(`${name} with a computed script`, dirs, true);
-      else analyze(script.text, dirs, { ...vars }, ctx, depth + 1);
+      else {
+        // The operand runs in the shell it names: bash and sh split and pass unmatched globs as
+        // bash does, so only an explicit zsh keeps the zsh traps.
+        const inner = name === 'zsh' ? ctx : { ...ctx, trapsOn: false };
+        analyze(script.text, dirs, { ...vars }, inner, depth + 1);
+      }
     } else if (at < 0 && !args.some((w) => !w.text.startsWith('-'))) {
       refuseInMain(`${name} reading its script from standard input`, dirs, true);
     }

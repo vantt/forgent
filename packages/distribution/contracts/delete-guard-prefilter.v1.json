@@ -1,6 +1,6 @@
 {
   "contract": "delete-guard-prefilter.v1",
-  "note": "The keyword list the main-checkout delete guard judges (substrings anywhere, words only at the start of a word). agent_hooks.rs renders the shell case patterns and the JavaScript regular expression of the omp and pi extensions from it; regExpSource, caseGlobs and vectors were recorded from the earlier Node renderer and pin both the Rust renderer and test/git/main-checkout-delete-guard.test.mjs, which reads substrings and words from here.",
+  "note": "The keyword list the main-checkout delete guard judges (substrings anywhere, words only at the start of a word). agent_hooks.rs renders the shell case patterns and the JavaScript regular expression of the omp and pi extensions from it; regExpSource, caseGlobs and vectors were recorded from the earlier Node renderer and pin both the Rust renderer and test/git/main-checkout-delete-guard.test.mjs, which reads substrings and words from here. trapSubstrings are appended only by the Codex and agy hook rows, whose guard also judges the zsh trap table; trapCaseGlobs and trapVectors pin that longer list, and the Claude row and the omp and pi extensions keep the list above.",
   "substrings": [
     "xargs",
     "clean",
@@ -15,80 +15,40 @@
     "rm",
     "sh"
   ],
+  "trapSubstrings": [
+    "*",
+    "in $"
+  ],
   "regExpSource": "xargs|clean|\\-delete|eval|bash|zsh|dash|ksh|(?:^|[^A-Za-z0-9])(?:rm|sh)",
   "caseGlobs": "*\"xargs\"*|*\"clean\"*|*\"-delete\"*|*\"eval\"*|*\"bash\"*|*\"zsh\"*|*\"dash\"*|*\"ksh\"*|*[!A-Za-z0-9]rm*|*\\\\[bfnrt]rm*|*[!A-Za-z0-9]sh*|*\\\\[bfnrt]sh*",
+  "trapCaseGlobs": "*\"xargs\"*|*\"clean\"*|*\"-delete\"*|*\"eval\"*|*\"bash\"*|*\"zsh\"*|*\"dash\"*|*\"ksh\"*|*\"*\"*|*\"in $\"*|*[!A-Za-z0-9]rm*|*\\\\[bfnrt]rm*|*[!A-Za-z0-9]sh*|*\\\\[bfnrt]sh*",
   "vectors": [
-    {
-      "command": "rm -rf /tmp/x",
-      "matches": true
-    },
-    {
-      "command": "ls -la",
-      "matches": false
-    },
-    {
-      "command": "sudo rm x",
-      "matches": true
-    },
-    {
-      "command": "echo permission_mode",
-      "matches": false
-    },
-    {
-      "command": "git clean -fdx",
-      "matches": true
-    },
-    {
-      "command": "find . -delete",
-      "matches": true
-    },
-    {
-      "command": "xargs rm",
-      "matches": true
-    },
-    {
-      "command": "bash -c \"x\"",
-      "matches": true
-    },
-    {
-      "command": "echo \"a\nsh b\"",
-      "matches": true
-    },
-    {
-      "command": "zsh",
-      "matches": true
-    },
-    {
-      "command": "eval \"$x\"",
-      "matches": true
-    },
-    {
-      "command": "cat a | dash",
-      "matches": true
-    },
-    {
-      "command": "ksh x",
-      "matches": true
-    },
-    {
-      "command": "echo harmless",
-      "matches": false
-    },
-    {
-      "command": "printf shell",
-      "matches": true
-    },
-    {
-      "command": "confirm",
-      "matches": false
-    },
-    {
-      "command": "ash",
-      "matches": false
-    },
-    {
-      "command": "r\"m\" x",
-      "matches": false
-    }
+    { "command": "rm -rf /tmp/x", "matches": true },
+    { "command": "ls -la", "matches": false },
+    { "command": "sudo rm x", "matches": true },
+    { "command": "echo permission_mode", "matches": false },
+    { "command": "git clean -fdx", "matches": true },
+    { "command": "find . -delete", "matches": true },
+    { "command": "xargs rm", "matches": true },
+    { "command": "bash -c \"x\"", "matches": true },
+    { "command": "echo \"a\nsh b\"", "matches": true },
+    { "command": "zsh", "matches": true },
+    { "command": "eval \"$x\"", "matches": true },
+    { "command": "cat a | dash", "matches": true },
+    { "command": "ksh x", "matches": true },
+    { "command": "echo harmless", "matches": false },
+    { "command": "printf shell", "matches": true },
+    { "command": "confirm", "matches": false },
+    { "command": "ash", "matches": false },
+    { "command": "r\"m\" x", "matches": false },
+    { "command": "ls /forgent --force", "matches": false },
+    { "command": "grep -r --include=*.rs foo .", "matches": false }
+  ],
+  "trapVectors": [
+    { "command": "for i in $IDS; do echo $i; done", "matches": true },
+    { "command": "grep -r --include=*.rs foo .", "matches": true },
+    { "command": "ls src/*.mjs", "matches": true },
+    { "command": "ls /forgent --force", "matches": false },
+    { "command": "echo harmless", "matches": false }
   ]
 }

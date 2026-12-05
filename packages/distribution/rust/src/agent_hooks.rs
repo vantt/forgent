@@ -209,6 +209,8 @@ fn standard_path(dotted: &str) -> Vec<fgos_config::Segment> {
 pub struct Prefilter {
     substrings: Vec<String>,
     words: Vec<String>,
+    /// Extra substrings only the Codex and agy rows add: the shell constructs their zsh trap table judges.
+    trap_substrings: Vec<String>,
 }
 
 impl Prefilter {
@@ -241,6 +243,7 @@ impl Prefilter {
             Prefilter {
                 substrings: list("substrings"),
                 words: list("words"),
+                trap_substrings: list("trapSubstrings"),
             }
         })
     }
@@ -291,9 +294,33 @@ impl Prefilter {
     /// The same check as `case` patterns over a tool call's JSON payload: a word keyword also follows a JSON
     /// escape (`\n` before a shell on the next line).
     pub fn case_globs(&self) -> String {
+        self.globs(false)
+    }
+
+    /// The case patterns of the Codex and agy rows: the common list plus the trap substrings.
+    pub fn trap_case_globs(&self) -> String {
+        self.globs(true)
+    }
+
+    /// Whether a command carries a keyword of the common list or, with `traps`, of the trap list.
+    pub fn matches_with(&self, command: &str, traps: bool) -> bool {
+        self.matches(command)
+            || (traps
+                && self
+                    .trap_substrings
+                    .iter()
+                    .any(|kw| command.contains(kw.as_str())))
+    }
+
+    fn globs(&self, traps: bool) -> String {
         let mut parts: Vec<String> = self
             .substrings
             .iter()
+            .chain(if traps {
+                self.trap_substrings.as_slice()
+            } else {
+                &[]
+            })
             .map(|kw| format!("*\"{kw}\"*"))
             .collect();
         for kw in &self.words {
@@ -370,11 +397,12 @@ fn guarded_script(shim_ref: &str, run: &str, allow: Option<&str>) -> String {
 
 /// The delete guard's shell command: only a payload with a keyword reaches the shim, and its answer and exit
 /// code pass through. `allow` also answers a call the shell lets through itself.
-fn delete_guard_script(shim_ref: &str, args: &str, allow: Option<&str>) -> String {
+/// `traps` adds the keywords of the zsh trap table, which only the Codex and agy rows need.
+fn delete_guard_script(shim_ref: &str, args: &str, allow: Option<&str>, traps: bool) -> String {
     let otherwise = allow.map_or(String::new(), |a| format!(" *) {};;", allow_answer(a)));
     let run = format!(
         "P=$(cat); case \"$P\" in {}) printf \"%s\" \"$P\" | \"$S\" hook {args};;{otherwise} esac",
-        Prefilter::bundled().case_globs()
+        Prefilter::bundled().globs(traps)
     );
     guarded_script(shim_ref, &run, allow)
 }
@@ -390,7 +418,7 @@ fn wrapped_script(root: &Path, script: &str) -> String {
 }
 
 fn wrapped_delete_guard(root: &Path, args: &str, allow: Option<&str>) -> String {
-    wrapped_script(root, &delete_guard_script("$1", args, allow))
+    wrapped_script(root, &delete_guard_script("$1", args, allow, true))
 }
 
 /// A Codex or agy row that starts the shim with `args`; `exec` hands the shim the hook's own process, so its
@@ -503,8 +531,11 @@ fn is_owned_form(command: &str, form: OwnedForm) -> bool {
                 && command.starts_with(&head)
                 && command.ends_with(&tail)
         }
-        OwnedForm::WrappedGuard(suffix) => wrapped_script_of(command)
-            .is_some_and(|script| script.contains(&format!(" hook {KIND_DELETE_GUARD}{suffix};"))),
+        OwnedForm::WrappedGuard(suffixes) => wrapped_script_of(command).is_some_and(|script| {
+            suffixes
+                .iter()
+                .any(|suffix| script.contains(&format!(" hook {KIND_DELETE_GUARD}{suffix};")))
+        }),
         OwnedForm::SessionRegister => {
             let tail = format!("\"$S\" {SESSION_REGISTER_ARGS} >/dev/null || true");
             wrapped_script_of(command).is_some_and(|script| script.ends_with(&tail))
@@ -534,7 +565,8 @@ fn wrapped_script_of(command: &str) -> Option<&str> {
 #[derive(Debug, Clone, Copy)]
 enum OwnedForm {
     ClaudeGuard,
-    WrappedGuard(&'static str),
+    /// A wrapped guard whose script ends in one of these argument suffixes (the current form, then earlier ones).
+    WrappedGuard(&'static [&'static str]),
     /// The session registration of Codex and agy: the guarded form, or the earlier bare shim command.
     SessionRegister,
 }
@@ -717,7 +749,7 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "claude",
             KIND_DELETE_GUARD,
             "PreToolUse",
-            delete_guard_script(&claude_shim(), KIND_DELETE_GUARD, None),
+            delete_guard_script(&claude_shim(), KIND_DELETE_GUARD, None, false),
         )
         .matcher("Bash")
         .owned(OwnedForm::ClaudeGuard),
@@ -783,10 +815,10 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "codex",
             KIND_DELETE_GUARD,
             "PreToolUse",
-            wrapped_delete_guard(root, KIND_DELETE_GUARD, None),
+            wrapped_delete_guard(root, &format!("{KIND_DELETE_GUARD} --cli=codex"), None),
         )
         .matcher("^(Bash|shell|exec_command|local_shell)$")
-        .owned(OwnedForm::WrappedGuard("")),
+        .owned(OwnedForm::WrappedGuard(&[" --cli=codex", ""])),
         // Codex runs a hook command through the user's `$SHELL -c`; the guard's `exec` hands the shim the hook's own
         // process, so the caller check still sees the shim directly under that shell.
         HookRow::new(
@@ -845,7 +877,7 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
         )
         .group("fgos-delete-guard")
         .matcher("run_command")
-        .owned(OwnedForm::WrappedGuard(" --format=agy"))
+        .owned(OwnedForm::WrappedGuard(&[" --format=agy"]))
         .timeout(10),
     ]
 }
@@ -2811,12 +2843,21 @@ mod tests {
         let p = Prefilter::bundled();
         assert_eq!(p.reg_exp_source(), doc["regExpSource"].as_str().unwrap());
         assert_eq!(p.case_globs(), doc["caseGlobs"].as_str().unwrap());
+        assert_eq!(p.trap_case_globs(), doc["trapCaseGlobs"].as_str().unwrap());
         for v in doc["vectors"].as_array().unwrap() {
             let command = v["command"].as_str().unwrap();
             assert_eq!(
-                p.matches(command),
+                p.matches_with(command, false),
                 v["matches"].as_bool().unwrap(),
                 "{command}"
+            );
+        }
+        for v in doc["trapVectors"].as_array().unwrap() {
+            let command = v["command"].as_str().unwrap();
+            assert_eq!(
+                p.matches_with(command, true),
+                v["matches"].as_bool().unwrap(),
+                "trap list: {command}"
             );
         }
     }
