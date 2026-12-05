@@ -871,8 +871,21 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             } else {
                 call.flags().positional.clone()
             };
+        // `--writes`, `--paths` and `--test` repeat: the shared parser keeps only the last use unless told so.
+        let repeated = {
+            let tail = &cli_args[1..];
+            let flag_tokens = tail
+                .iter()
+                .position(|t| t == "--")
+                .map_or(tail, |at| &tail[..at]);
+            fgos_host_runtime::cli_args::parse_args_repeating(
+                flag_tokens,
+                &["--writes", "--paths", "--test"],
+            )
+            .map_err(|e| format!("bad-args: {e:?}"))?
+        };
         let list = |flag: &str| -> Result<Option<Vec<String>>, String> {
-            let found = match call.flags().flag(flag) {
+            let found = match repeated.flag(flag) {
                 None => return Ok(None),
                 Some(FlagValue::One(FlagScalar::Str(t))) => vec![t.clone()],
                 Some(FlagValue::Many(items)) => items
@@ -1826,6 +1839,31 @@ mod confined_tests {
                 verb: "supervisor widen",
                 args: json!({"plan": "p", "phase": "2", "paths": ["a.md", "b/c.md", "d.md"], "criterion": 3})
             }
+        );
+    }
+
+    #[test]
+    fn a_repeated_writes_paths_or_test_flag_reaches_the_worker_whole() {
+        assert_eq!(
+            built(&["run", "p", "--writes", "a.md", "--writes", "b/c.md,d.md"]).args["writes"],
+            json!(["a.md", "b/c.md", "d.md"])
+        );
+        assert_eq!(
+            built(&[
+                "land",
+                "--paths",
+                "a.md",
+                "--paths",
+                "b.md",
+                "--message",
+                "docs: x"
+            ])
+            .args["paths"],
+            json!(["a.md", "b.md"])
+        );
+        assert_eq!(
+            built(&["land", "feature", "--test", "a.test", "--test", "b.test"]).args["tests"],
+            json!(["a.test", "b.test"])
         );
     }
 
