@@ -1,7 +1,7 @@
 ---
 id: p-3rynn6ad5a
 title: test-select-mutate's real-mutant integration test fails intermittently on cargo build -p fgos (exit 101) in full gates
-status: proposed
+status: done
 priority: P2
 area: unplaced
 created: 2026-12-02
@@ -19,3 +19,5 @@ The test passes in 10 consecutive full gates, or its cargo failure is classified
 # Notes
 
 Seen by the lead of plan 261201-1536-provider-stop-moves-the-walk-on, release check ticket c-22486-1796172077034 (log .fgos/runtime/head-tickets/lead-forgent-261201-1536-provid-2b20f/c-22486-1796172077034.log). stdout and stderr are null in the error, so the cause is not visible. Related: p-l54vuzupa5 (mutation checkout size), p-qkrdwo5xj6.
+
+Done by plan 261204-1134-tiers-0-8-late-rows phase 9, landed at e9eb44b4d7 (2026-12-04). `ensureHostBin` now captures cargo's stderr, echoes it and carries it (with the exit status) on the error, so a red run prints cargo's own words instead of null. Proof `a failed host build carries its stderr on the error`.

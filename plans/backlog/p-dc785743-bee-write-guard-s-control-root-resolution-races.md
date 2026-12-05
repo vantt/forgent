@@ -1,7 +1,7 @@
 ---
 id: p-dc785743
 title: bee write-guard's control-root resolution races against concurrent sessions for git/write checks in
-status: proposed
+status: dropped
 priority: P2
 area: unplaced
 created: 2026-11-21
@@ -18,3 +18,5 @@ A worktree session's own git add/commit/Edit calls resolve the intake-gate phase
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped by plan 261204-1134-tiers-0-8-late-rows: bee was removed in e999986332; no code names its control root.
