@@ -7,6 +7,7 @@
 //! lock or a ref.
 use crate::invocation_root::{read_repo_facts, realpath_or_self, RepoFacts};
 use crate::wal::{self, Wal};
+use crate::worktree::CandidateReclaim;
 use crate::{plain_path, GitDriver, OperationError, RepoHandle, ResolveRepo, WorktreeIssue};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -844,6 +845,13 @@ pub(crate) fn settle_pending_chain(
     }
 }
 
+/// The refusals of a candidate's own state that `free_retained_land` judges from the checkout itself.
+const REFUSED_CANDIDATE_STATES: [&str; 3] = [
+    "worktree-dirty-preserved",
+    "worktree-delivery-unproven",
+    "resource-recovery-required",
+];
+
 /// Releases the candidate worktree and pins of every finished Land chain the caller's writer started, the same
 /// acknowledgement a land's own consumer gives; a chain whose checkout still reconciles loses its worktree and keeps
 /// its pins. A finished chain of another writer loses only its worktree, and only when `writer_is_dead` proves that
@@ -884,21 +892,37 @@ pub(crate) fn free_retained_land(
                 &wal::OsFileSystem,
             )
         };
-        match result {
-            Ok(deferred) if deferred.is_empty() => freed.push(id.to_owned()),
-            Ok(deferred) => kept.push(Kept {
-                operation_id: id.to_owned(),
-                cause: deferred.join("; "),
-                writer: None,
-                dead: false,
-            }),
-            Err(error) => kept.push(Kept {
-                operation_id: id.to_owned(),
-                cause: error.cause,
-                writer: (!own).then(|| owner.to_owned()),
-                dead: false,
-            }),
-        }
+        let (cause, named) = match result {
+            Ok(deferred) if deferred.is_empty() => {
+                freed.push(id.to_owned());
+                continue;
+            }
+            Ok(deferred) => (deferred.join("; "), None),
+            Err(error) => (error.cause, (!own).then(|| owner.to_owned())),
+        };
+        // The writer's right to settle the chain is proven by now; a refusal that names the candidate's own
+        // state is judged from that state, never left as a bare code.
+        let cause = if REFUSED_CANDIDATE_STATES
+            .iter()
+            .any(|code| cause.contains(code))
+        {
+            match driver.reclaim_refused_land_candidate(repo, &writer, id, &cause) {
+                Ok(CandidateReclaim::Freed) => {
+                    freed.push(id.to_owned());
+                    continue;
+                }
+                Ok(CandidateReclaim::Kept(note)) => note,
+                Err(error) => format!("{cause}; reclaim failed: {}", error.cause),
+            }
+        } else {
+            cause
+        };
+        kept.push(Kept {
+            operation_id: id.to_owned(),
+            cause,
+            writer: named,
+            dead: false,
+        });
     }
     Ok(freed)
 }

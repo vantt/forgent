@@ -974,3 +974,93 @@ fn reading_the_status_never_creates_a_state_root_that_is_gone() {
     assert_eq!(status, json!({"repository": {"notARepository": true}}));
     assert!(!gone.exists());
 }
+
+/// Moves the destination branch to `commit` without touching any checkout, as a land that delivered it would.
+fn deliver_to_trunk(f: &Fixture, commit: &str) {
+    git(&f.main, &["update-ref", "refs/heads/trunk", commit]);
+}
+
+fn kept_cause(recovered: &Value, id: &str) -> String {
+    recovered["kept"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["operationId"] == id)
+        .unwrap_or_else(|| panic!("{id} is not named in {recovered}"))["cause"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_dead_writers_candidate_whose_tip_is_on_the_destination_is_freed_unless_it_holds_other_dirt() {
+    let f = Fixture::new();
+    let worktree = finished_land_as(&f, "dead-delivered", "gone-session");
+    // The destination moved on from the candidate's tip and changed `b`; the candidate holds that same change.
+    let tip = git(&worktree, &["rev-parse", "HEAD"]);
+    deliver_to_trunk(&f, &tip);
+    let later = git(
+        &f.main,
+        &[
+            "commit-tree",
+            &format!("{tip}^{{tree}}"),
+            "-p",
+            &tip,
+            "-m",
+            "later",
+        ],
+    );
+    deliver_to_trunk(&f, &later);
+    fs::write(worktree.join("stray-untracked"), "x\n").unwrap();
+
+    let recovered = recover_proving(&f, &|w| w == "gone-session");
+    // An untracked file the destination lacks is work it does not hold: kept, not freed.
+    assert_eq!(recovered["freed"], json!([]), "{recovered}");
+    assert!(worktree.exists());
+    assert!(
+        kept_cause(&recovered, "dead-delivered").contains("stray-untracked"),
+        "{recovered}"
+    );
+    fs::remove_file(worktree.join("stray-untracked")).unwrap();
+
+    let recovered = recover_proving(&f, &|w| w == "gone-session");
+    assert_eq!(recovered["freed"], json!(["dead-delivered"]), "{recovered}");
+    assert!(!worktree.exists(), "a delivered candidate is removed");
+}
+
+#[test]
+fn a_dead_writers_candidate_whose_commits_are_not_on_the_destination_is_kept_and_named() {
+    let f = Fixture::new();
+    let worktree = finished_land_as(&f, "dead-unmerged", "gone-session");
+    fs::write(worktree.join("c"), "unique work\n").unwrap();
+    git(&worktree, &["commit", "-qam", "unique candidate work"]);
+
+    let recovered = recover_proving(&f, &|w| w == "gone-session");
+    assert_eq!(recovered["freed"], json!([]), "{recovered}");
+    assert!(worktree.exists(), "undelivered work is never deleted");
+    let cause = kept_cause(&recovered, "dead-unmerged");
+    assert!(cause.contains("unique candidate work"), "{cause}");
+    assert!(cause.contains(&worktree.display().to_string()), "{cause}");
+    assert!(cause.contains("fgos worktree remove"), "{cause}");
+    assert!(cause.contains("--delivered-to"), "{cause}");
+}
+
+#[test]
+fn a_dead_writers_candidate_with_dirt_the_destination_lacks_is_kept_and_names_the_files() {
+    let f = Fixture::new();
+    let worktree = finished_land_as(&f, "dead-dirty", "gone-session");
+    let tip = git(&worktree, &["rev-parse", "HEAD"]);
+    deliver_to_trunk(&f, &tip);
+    fs::write(worktree.join("d"), "never committed\n").unwrap();
+
+    let recovered = recover_proving(&f, &|w| w == "gone-session");
+    assert_eq!(recovered["freed"], json!([]), "{recovered}");
+    assert_eq!(
+        fs::read_to_string(worktree.join("d")).unwrap(),
+        "never committed\n",
+        "dirty work is preserved"
+    );
+    let cause = kept_cause(&recovered, "dead-dirty");
+    assert!(cause.contains("dirty file"), "{cause}");
+    assert!(cause.contains("fgos worktree remove"), "{cause}");
+}

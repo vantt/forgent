@@ -1,7 +1,7 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:fgos:config-schema:cleanup:v1
 $comment: "owner: work-state"
-description: "When delivered work items have their worktree and branch reclaimed."
+description: "When delivered work items have their worktree and branch reclaimed, and how large the shared land build target may grow."
 type: object
 properties:
   ttlDays:
@@ -10,3 +10,7 @@ properties:
   leafTtlDays:
     description: Days a delivered child work item waits before cleanup; 0 reclaims at once because its content already lives on the root branch.
     type: integer
+  landTargetBudgetGb:
+    description: Size budget in GiB of the shared land build target; over it and idle, the oldest build outputs are removed until it fits; 0 sets no budget.
+    type: integer
+    minimum: 0

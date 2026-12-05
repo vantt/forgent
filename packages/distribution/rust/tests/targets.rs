@@ -1,4 +1,4 @@
-use fgos_distribution::targets::{list, reap, Outcome, Reaped};
+use fgos_distribution::targets::{list, reap, trim_to_budget, Outcome, Reaped, Trim};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -126,4 +126,74 @@ fn a_failed_clean_is_reported_not_swallowed() {
         outcome_of(&done, "closed-lane"),
         &Outcome::Failed("cargo missing".to_owned())
     );
+}
+
+/// A land target holding three profile outputs of 100 bytes each (oldest first), a one-byte marker outside the
+/// trimmed directories and the `CACHEDIR.TAG` cargo requires: 301 bytes in all.
+fn filled_land_target() -> (Scratch, PathBuf) {
+    let root = Scratch::new();
+    let land = root.0.join("cargo-target");
+    let deps = land.join("debug/deps");
+    std::fs::create_dir_all(&deps).unwrap();
+    std::fs::write(land.join("CACHEDIR.TAG"), "").unwrap();
+    std::fs::write(land.join("debug/.marker"), "x").unwrap();
+    for (age, name) in [(3, "oldest"), (2, "middle"), (1, "newest")] {
+        let file = deps.join(name);
+        std::fs::write(&file, [0u8; 100]).unwrap();
+        let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age * 1000);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+    (root, land)
+}
+
+#[test]
+fn an_idle_land_target_over_budget_loses_its_oldest_outputs_until_it_fits() {
+    let (_root, land) = filled_land_target();
+    let done = trim_to_budget(&land, 250, &|_| false);
+    assert_eq!(
+        done,
+        Trim::Trimmed {
+            before: 301,
+            after: 201,
+            removed: 1
+        }
+    );
+    assert!(!land.join("debug/deps/oldest").exists());
+    assert!(land.join("debug/deps/middle").exists());
+    assert!(land.join("debug/deps/newest").exists());
+    assert!(
+        land.join("debug/.marker").exists(),
+        "only profile output entries are trimmed"
+    );
+}
+
+#[test]
+fn a_land_target_in_use_is_kept_whole_even_over_budget() {
+    let (_root, land) = filled_land_target();
+    assert_eq!(
+        trim_to_budget(&land, 10, &|_| true),
+        Trim::InUse { bytes: 301 }
+    );
+    assert!(land.join("debug/deps/oldest").exists());
+}
+
+#[test]
+fn a_land_target_within_budget_is_left_alone_and_a_directory_without_the_cargo_mark_is_never_touched(
+) {
+    let (_root, land) = filled_land_target();
+    assert_eq!(
+        trim_to_budget(&land, 301, &|_| false),
+        Trim::WithinBudget { bytes: 301 }
+    );
+    std::fs::remove_file(land.join("CACHEDIR.TAG")).unwrap();
+    assert_eq!(
+        trim_to_budget(&land, 1, &|_| false),
+        Trim::WithinBudget { bytes: 0 }
+    );
+    assert!(land.join("debug/deps/oldest").exists());
 }
