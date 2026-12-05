@@ -25,10 +25,26 @@ required and these legs cannot block a merge.
 - Text-level checks on the file (node, regex per job block) passed: no tab characters; both new jobs carry `needs: [test, rust-workspace]`, `continue-on-error: true` and the pinned rust-cache SHA; jobs `test` and `rust-workspace` exist, so the `needs` targets resolve; every line in the new blocks has a plain key/list/comment shape.
 - The new jobs copy the indentation of the existing jobs. Parser-level validity is still unconfirmed; the first CI run is the real check.
 
-## Left for the lead after CI runs
+## First run (lead, after the land)
 
-- The first-run URL.
-- The per-leg failure list (which of macOS and Windows fail, and at which step).
+Landed on main at `be14cec3c3`. First run: https://github.com/vantt/forgent/actions/runs/47496882529
+
+- Order holds: `rust-workspace` finished 08:10:29 and `test` 08:25:38 (UTC); both legs started 08:25:40.
+- Both legs failed at `cargo test` (compile), after about two minutes.
+- The run's result was `failure`, decided by Linux jobs that failed independently of this phase: `shell-lint`,
+  `cargo (workspace)` (clippy in `fgos-observe`), `cargo test --locked (herdr-dashboard)` (lock file), and the Windows
+  addon-reproducibility builds. So this run proves the order but cannot show on its own that a failing leg leaves the
+  result alone. That half rests on job-level `continue-on-error: true` (parsed and checked above). At phase 11 the lead
+  reads the first main run whose Linux jobs pass; its result settles it.
+
+## Per-leg failures (one backlog row each, asked of the secretary)
+
+1. macOS: `fgos-run-supervisor` does not compile. `head_request.rs:2268` calls `Command::pre_exec`, but
+   `use std::os::unix::process::CommandExt` is gated `#[cfg(target_os = "linux")]` (line 18). Lines date from
+   2026-11-25, not this plan.
+2. Windows: `fgos-git` does not compile. It uses Unix-only APIs without a cfg gate: `std::os::unix::fs::MetadataExt`
+   in `wal.rs` `same_entry` (lines 3567-3570), and `libc::EACCES`/`libc::EROFS` in `driver.rs:1771`. Lines date from
+   2026-11-29 and 2026-12-03, not this plan.
 
 ## Notes
 

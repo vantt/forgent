@@ -1,6 +1,5 @@
 # Phase 8: CI runs macOS and Windows as a stage after Linux that blocks nothing
 
-Parked: writes .github/workflows/ci.yml, which plan 261204-1306 phase 2 writes; that plan has not started and waits on 261204-1134 closing; lifts: plans/261204-1306-agent-shell-pinned-bash
 
 Capability: `code:implement`. Row: `p-jiiyn2oteu` (stays open: promoting a leg to required is an owner pick when a leg
 is green).
