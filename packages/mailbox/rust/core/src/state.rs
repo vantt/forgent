@@ -158,7 +158,10 @@ pub struct RemoteRefusal {
 
 impl Serialize for MailboxState {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let version = if self.messages.iter().any(|header| header.to_role.is_some()) {
+        let version = if self
+            .messages
+            .iter()
+            .any(|header| header.to_role.is_some() || header.reply_role.is_some()) {
             SNAPSHOT_SCHEMA_VERSION
         } else {
             2

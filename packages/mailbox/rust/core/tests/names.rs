@@ -330,7 +330,7 @@ fn a_name_whose_only_binding_is_judged_dead_is_unknown_and_a_shared_prefix_resol
 /// role is still refused as unknown.
 #[test]
 fn a_reply_to_an_ended_role_holder_reaches_the_next_holder_of_the_role() {
-    use fgos_mailbox_core::{Checkpoint, Generation, Recipient};
+    use fgos_mailbox_core::{Checkpoint, Generation};
     let limits = spec_limits();
     let mut ids = SeqIds::default();
     let mut state = MailboxState::new();
@@ -339,13 +339,15 @@ fn a_reply_to_an_ended_role_holder_reaches_the_next_holder_of_the_role() {
     let first_name = register_new(&mut state, request("s1", "claude", Some("s1"), "hs1"), t(1), &limits, &mut ids);
     register_new(&mut state, request("plain", "claude", Some("pl"), "hp"), t(1), &limits, &mut ids);
 
-    // The asking session was woken through the role, so it held the role's mail.
-    let mut wake = plain("a", &first_name, "wake");
-    wake.to = Recipient::Role { role: role.into(), key: key("s1") };
-    state.send(wake, t(2), &limits, &mut ids).unwrap();
+    // No mail was ever addressed to the role. The session holds the role in
+    // Identity, which the caller stamps on the mail the session sends.
     let g1 = Generation::FIRST;
-    let claim = state.claim(&key("s1"), g1, Checkpoint::Step, t(3), &limits, &mut ids);
-    state.finish(&key("s1"), g1, &claim.token.unwrap(), t(3));
+    let mut ask = plain("s1", "a", "question");
+    ask.from_role = Some(role.into());
+    state.send(ask, t(2), &limits, &mut ids).unwrap();
+    let mut plain_ask = plain("plain", "a", "question");
+    plain_ask.from_role = None;
+    state.send(plain_ask, t(2), &limits, &mut ids).unwrap();
 
     // It ends; the store judges it dead. The reply names the ended session.
     let dead: std::collections::BTreeSet<_> = [key("s1"), key("plain")].into_iter().collect();
@@ -353,6 +355,8 @@ fn a_reply_to_an_ended_role_holder_reaches_the_next_holder_of_the_role() {
     reply.dead_keys = dead.clone();
     let sent = state.send(reply, t(4), &limits, &mut ids).unwrap();
     assert_eq!(state.message(&sent.id).unwrap().to_role.as_deref(), Some(role));
+    assert_eq!(sent.to_inherited_role.as_deref(), Some(role));
+    assert!(!sent.to_nudge);
 
     // A later session of the role reads it.
     register_new(&mut state, request("s2", "claude", Some("s2"), "hs2"), t(5), &limits, &mut ids);

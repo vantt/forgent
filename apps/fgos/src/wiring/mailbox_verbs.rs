@@ -24,6 +24,7 @@ use super::mailbox_body;
 use super::mailbox_config::project_mailbox;
 use super::mailbox_identity::{
     address, handle_conflicts, head_roles_of, identified, is_alias, register_confined_head,
+    sender_role,
     session_of, state_root, Addressed,
 };
 use super::mailbox_remote;
@@ -840,6 +841,14 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                     None => (Recipient::Name(to.clone()), None),
                 }
             };
+            // The sender's head role as Identity holds it now, stamped on the
+            // mail so a reply to this session's name reaches the role's next
+            // holder once the session has ended.
+            let from_role = state_root().and_then(|root| {
+                let heads = verbs::heads(&fgos_dir, &loaded.limits).ok()?;
+                let me = heads.iter().find(|head| head.key == from)?;
+                sender_role(&root, &me.key, &me.cli, Some(&me.head))
+            });
             let candidates = match &recipient {
                 Recipient::Refused(refusal) => Some(typed_candidates(refusal)),
                 Recipient::Name(_) | Recipient::Key(_) | Recipient::Role { .. } => None,
@@ -851,6 +860,7 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                 wake: *wake,
                 reply_to: reply_to.as_deref().map(MessageId::from_text),
                 need_ack,
+                from_role,
                 dead_keys: Default::default(),
                 stop_drains: TestedClis::embedded().stop_drains(),
                 nudge_clis: TestedClis::embedded().nudge_clis(),

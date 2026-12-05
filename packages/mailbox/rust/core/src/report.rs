@@ -32,7 +32,13 @@ pub enum VersionClause {
 /// sees it only at its next tool call.
 pub fn delivery_report(outcome: &SendOutcome, version: &VersionClause, limits: &Limits) -> String {
     let id = escape_header(outcome.id.as_str(), limits);
-    let to = escape_header(outcome.to.as_str(), limits);
+    let to = escape_header(
+        outcome
+            .to_inherited_role
+            .as_deref()
+            .unwrap_or_else(|| outcome.to.as_str()),
+        limits,
+    );
     let mut lines = vec![fill(
         section("report.recorded"),
         &[("id", &id), ("to", &to)],

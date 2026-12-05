@@ -99,6 +99,21 @@ pub fn head_roles_of(state_root: &Path, handle: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The head role Identity gives the sender (`head` is its binding's stored
+/// head), the one stamped on its mail as the reply address; the first in
+/// name order when it holds several, `None` when it holds none.
+pub fn sender_role(
+    state_root: &Path,
+    key: &WriterKey,
+    cli: &Cli,
+    head: Option<&Record>,
+) -> Option<String> {
+    let info = session_of(state_root, key, cli, head)?;
+    let mut roles = head_roles_of(state_root, &info.handle);
+    roles.sort();
+    roles.into_iter().next()
+}
+
 /// Identity's reference to a head process: its pid and start time, when the
 /// record has both.
 fn head_ref(record: &Record) -> Option<HeadRef> {

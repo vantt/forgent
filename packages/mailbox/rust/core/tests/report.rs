@@ -17,6 +17,7 @@ fn outcome(effective_wake: bool, wake_dropped: Option<WakeDrop>) -> SendOutcome 
     SendOutcome {
         id: MessageId::from_text("a1b2"),
         to: name("forgent-claude-7f"),
+        to_inherited_role: None,
         to_generation: Generation::FIRST,
         to_cli: fgos_mailbox_core::Cli::new("claude").unwrap(),
         to_head: "{}".to_string(),

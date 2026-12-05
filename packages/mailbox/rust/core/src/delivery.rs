@@ -49,6 +49,10 @@ pub struct SendRequest<'a> {
     /// caller validates the number; a reply to a message that itself asked
     /// for one cannot ask (the core refuses `ack-on-ack`).
     pub need_ack: Option<u64>,
+    /// The sender's head role as Identity holds it, stamped on the mail so a
+    /// reply to the sender's name still reaches the role after the sender
+    /// ends. `None` when the sender holds no head role.
+    pub from_role: Option<String>,
     /// Keys whose head the store judged `Dead`: name resolution skips them
     /// (owner decision Q2, option B). Empty when the store judged none.
     pub dead_keys: BTreeSet<WriterKey>,
@@ -105,6 +109,9 @@ pub enum AliasRefusal {
 pub struct SendOutcome {
     pub id: MessageId,
     pub to: ShortName,
+    /// The role the mail went to instead of the ended session it named, when
+    /// a reply to a name that no longer resolves was sent to the role.
+    pub to_inherited_role: Option<String>,
     pub to_generation: Generation,
     /// The recipient's CLI and head process text, as its binding holds
     /// them: what a store needs to read the recipient's CLI version.
@@ -524,6 +531,9 @@ impl MailboxState {
         let to_nudge = req.nudge_clis.contains(&admitted.to_cli);
         let nudge_outstanding = self.wake_outstanding(&admitted.to, admitted.to_generation);
         let to_key = admitted.to.clone();
+        // A reply sent to the role goes to whoever holds it next: the ended
+        // session's pane has nothing to nudge.
+        let inherited = admitted.inherited_role.is_some();
         let (effective_wake, wake_dropped) = self.effective_wake(
             &WakeParties {
                 account: &account,
@@ -546,6 +556,7 @@ impl MailboxState {
             to: admitted.to,
             to_generation: admitted.to_generation,
             to_role: admitted.to_role,
+            reply_role: req.from_role,
             reply_to: parent,
             reply_to_hint: req.reply_to,
             depth: admitted.depth,
@@ -565,6 +576,7 @@ impl MailboxState {
         let outcome = SendOutcome {
             id: header.id.clone(),
             to: admitted.to_name,
+            to_inherited_role: admitted.inherited_role,
             to_generation: header.to_generation,
             to_cli: admitted.to_cli,
             to_head: admitted.to_head,
@@ -573,7 +585,7 @@ impl MailboxState {
             effective_wake,
             wake_dropped,
             to_stop_drains,
-            to_nudge,
+            to_nudge: to_nudge && !inherited,
             to_key,
             nudge_outstanding,
             ack_within_sec: req.need_ack,

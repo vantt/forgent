@@ -70,6 +70,8 @@ pub(crate) struct Admitted {
     /// The role the mail is held for: the sender's own role intent, or the
     /// role an ended head held when the mail answers it.
     pub to_role: Option<String>,
+    /// Set when the mail went to the role of an ended session it named.
+    pub inherited_role: Option<String>,
     pub to: WriterKey,
     pub to_name: ShortName,
     pub to_generation: Generation,
@@ -82,9 +84,8 @@ pub(crate) struct Admitted {
 
 impl MailboxState {
     /// The binding a typed name or key names exactly, when the store judged
-    /// its head dead and mail was last addressed to it as a role holder, with
-    /// that role. The role comes from the mail the head received, never from
-    /// a table of its own.
+    /// its head dead and its latest mail carried a head role Identity gave
+    /// it at send time (`reply_role`), with that role.
     fn ended_role_binding(
         &self,
         query: &str,
@@ -97,8 +98,8 @@ impl MailboxState {
             .messages
             .iter()
             .rev()
-            .find(|h| h.to == binding.key && h.to_role.is_some())?
-            .to_role
+            .find(|h| h.from == binding.key && h.reply_role.is_some())?
+            .reply_role
             .clone()?;
         Some((binding, role))
     }
@@ -262,8 +263,9 @@ impl MailboxState {
             Recipient::Name(query) => match self.resolve_skipping(query, &req.dead_keys) {
                 Ok(binding) => binding,
                 Err(ResolveRefusal::Unknown { candidates }) => {
-                    // A head the store judged dead that held a role: its name
-                    // is the role's address, read by the role's next holder.
+                    // A head the store judged dead that sent mail as a role
+                    // holder: its name is the role's address, read by the
+                    // role's next holder.
                     match self.ended_role_binding(query, &req.dead_keys) {
                         Some((binding, held)) => {
                             inherited_role = Some(held);
@@ -296,6 +298,7 @@ impl MailboxState {
         self.check_share(account, &recipient.key, recipient.generation, role, limits)?;
         Ok(Admitted {
             to_role: role.map(str::to_string),
+            inherited_role,
             to: recipient.key.clone(),
             to_name: recipient.name.clone(),
             to_generation: recipient.generation,
