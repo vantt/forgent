@@ -507,6 +507,7 @@
     "error": {
      "name": "RunnerConfigError",
      "category": "validation",
+     "code": "config-runner-invalid",
      "message": "runner config ($ROOT/project/.fgos runner) declares retired \"rigorToTier\": rigor no longer chooses a tier; delete the key and declare \"tier\" per capability, role, persona or seat."
     }
    }
@@ -524,6 +525,7 @@
     "error": {
      "name": "RunnerConfigError",
      "category": "validation",
+     "code": "config-runner-invalid",
      "message": "runner config ($ROOT/project/.fgos runner) declares retired \"readOnlyExecutorRedirects\": read-only posture is enforced by OS confinement; delete the key."
     }
    }
@@ -1021,6 +1023,7 @@
     "error": {
      "name": "RunnerConfigError",
      "category": "validation",
+     "code": "config-runner-invalid",
      "message": "runner config ($ROOT/project/.fgos/config.yaml:30 loops.reviewed.bounds.bogus) is not a parameter read by the \"reviewed\" loop.",
      "path": "runner.loops.reviewed.bounds.bogus",
      "paths": [
@@ -1068,6 +1071,7 @@
     "error": {
      "name": "RunnerConfigError",
      "category": "validation",
+     "code": "config-runner-invalid",
      "message": "runner config ($ROOT/project/.fgos/config.yaml:31 loops.reviewed.bounds.bogus) is not a parameter read by the \"reviewed\" loop.",
      "path": "runner.loops.reviewed.bounds.bogus",
      "paths": [
