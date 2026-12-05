@@ -104,7 +104,7 @@ same change that switches the land gate on, and the 34 "held" files get their tr
    expected edge that breaks a rule is returned (D5). Proven in `test/scripts/plan-contract-check.test.mjs`.
 6. [core] `fgos authority check --all --record` records one measure event (counts by layering and rule, `exceptions`,
    `unchecked`), reports every count that rose against the previous measure, and prints the worst components with
-   their backlog rows; the release check runs it (D6; release entry waits on q- listed under Owner questions).
+   their backlog rows; the release check runs it (D6; the release entry waits on q-jgsdgjkkjz).
 7. [core] The model directory is read from the project's configuration through one door used by every reader
    (`authority.rs`, `portfolio.rs`, `context_engine/owners.rs`, `decision-index.mjs`); a fixture project other than
    fgOS has authority `active` and `fgos authority check --diff` runs and refuses there (D7). `git grep -n MODEL_DIR`
@@ -185,7 +185,7 @@ Standing rule, plus: the probe branch and its worktree of phase 8 are removed by
 | item | question |
 |---|---|
 | One `land.gates` entry running `fgos authority check --diff {base}` (protected key `land`; phase 7) | q-ibpo55wijp |
-| One `release.checks` entry running `fgos authority check --all --record` (protected key `release`; phase 6) | q- pending, see Owner questions |
+| One `release.checks` entry running `fgos authority check --all --record` (protected key `release`; phase 6) | q-jgsdgjkkjz |
 
 ### Split
 
@@ -195,8 +195,8 @@ refuses, and phase 7 reverts with one revert of its commit.
 
 ## Owner questions
 
-- Pending: one question on the `release.checks` entry (phase 6), asked after this plan lands as `draft`; its id is
-  written here when asked. Only phase 6 waits; the plan stays `draft` until it is answered.
+- q-jgsdgjkkjz (open): "Add one release check that scores the architecture and records the score each release?"
+  Only step 4 of phase 6 waits; the plan stays `draft` until it is answered, and every other phase is `ready`.
 - q-ibpo55wijp (answered A, 2026-12-05): block new violations from the diff at the land door; covers the land gate
   entry of phase 7.
 
