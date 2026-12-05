@@ -1,6 +1,6 @@
 # Phase 1: Portfolio verdict through the referee, one door
 
-Status: ready. Capability: code:implement. Decisions: D3, D4, D8, D15; criteria 3, 4.
+Status: done (landed 2f11a8d377, 2026-12-05; report reports/lead-261205-2339-phase-01-portfolio-verdict.md). Capability: code:implement. Decisions: D3, D4, D8, D15; criteria 3, 4.
 
 ## Inputs
 - `docs/platform/resource-referee/spec.md` and `packages/resource-referee/rust/src/lib.rs` (`evaluate(facts, ruleset, policy)`, `Class::{Blocking, Advisory}`).
