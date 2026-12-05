@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Stabilize installing fgOS on other projects: scratch clones arm no timers, timer units render the same anywhere, init refuses a broad root and a fresh clone activates, doctor --fix shows before it writes, duplicate hooks are found, upgrade config faults are named"
 description: "Plan A3 of the owner's order of 2026-12-05 16:39: section 6 of the open-backlog sweep (installing and running fgOS on other projects, mission #1). Every row was checked open on main at bb2258bd29; work on other machines stays with the owner."
-status: draft
+status: ready
 priority: P1
 blockedBy:
   - 261205-1653-stabilize-speed-resources-and-flaky-tests
