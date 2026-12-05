@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import { globalConfigPath, writeGlobalConfig } from '../helpers/config-fixture.mjs';
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
 import { releaseTargetForHost } from '../../src/util/release-targets.mjs';
@@ -127,14 +128,10 @@ function modelSource() {
   return localModelSource;
 }
 
-// Writes `<HOME>/.fgos/config.yaml` with the model source unless the run's HOME already holds a global config.
+// Writes the model source into the run's global config unless the run's HOME already holds one.
 function pinModelSource(home) {
-  if (!home) return;
-  const dir = path.join(home, '.fgos');
-  const file = path.join(dir, 'config.yaml');
-  if (fs.existsSync(file)) return;
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, `docLocate:\n  modelSource: ${JSON.stringify(modelSource())}\n`, { mode: 0o600 });
+  if (!home || fs.existsSync(globalConfigPath(home))) return;
+  writeGlobalConfig(home, { docLocate: { modelSource: modelSource() } });
 }
 
 function seedModels(stateHome) {
