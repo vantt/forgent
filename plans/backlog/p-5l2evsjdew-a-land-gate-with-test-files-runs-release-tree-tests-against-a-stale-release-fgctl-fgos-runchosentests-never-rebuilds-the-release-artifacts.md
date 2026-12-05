@@ -1,7 +1,7 @@
 ---
 id: p-5l2evsjdew
 title: "A land gate with --test files runs release-tree tests against a stale release fgctl/fgos: runChosenTests never rebuilds the release artifacts"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04

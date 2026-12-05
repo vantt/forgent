@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Stabilize land, heads and units: a land leaves main clean, chosen gate tests use fresh release binaries, the contract check fits the head's reply limit, head question reads are fast, a failed session write restores its file, a resumed unit commits or names inherited edits, dead land candidates and the land target are reclaimed, macOS and Windows CI run without blocking, fgos-git is clippy clean, a renamed head closes its questions"
 description: "The owner's order of 2026-12-04 23:2x relayed by the supervisor: after plans 261204-1134 and 261204-1306, one small stabilization plan holding exactly nine unplanned backlog rows, P1 then P2. Fix sites checked on main at cdb4229138 by two read-only scouts."
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 06a1ce2ebb25c7ee4f454498a59cb31cf713c844
@@ -61,6 +61,7 @@ footprint:
   - packages/execution/engine/tests/settlement.rs
   - packages/execution/contracts/settlement/settle.json
   - packages/config/contracts/fixtures/registry-defaults.v1.json
+  - packages/config/contracts/fixtures/repo-differences.v1.json
 lead: head:lead-forgent-261204-2320-stabil-6d61a
 host: fg-server2-jdp2bv
 ---
@@ -160,7 +161,7 @@ reuses `ensureReleaseArtifacts`, phase 3 reads through the host's existing `ques
 | 8 | [macOS and Windows CI as a stage after Linux that blocks nothing](phase-08-ci-macos-windows-stage.md) | - | .github/workflows/ci.yml | 1 | done |
 | 9 | [fgos-git is clippy clean](phase-09-git-clippy-clean.md) | - | packages/git/rust/src/driver.rs, packages/git/rust/src/publication.rs | 1 | done |
 | 10 | [A renamed head acks and cancels its questions](phase-10-renamed-head-closes-its-questions.md) | - | packages/questions/rust/src/usecase.rs, packages/questions/rust/tests/store_usecases.rs, apps/fgos/src/wiring/supervision.rs | 1 | done |
-| 11 | [Integrate, gate, close the rows](phase-11-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | plans/261204-2320-stabilize-land-heads-units/reports/**, changelog.d/**, plans/backlog/p-afcct2wcum-*.md, plans/backlog/p-5l2evsjdew-*.md, plans/backlog/p-6haw7lnd3t-*.md, plans/backlog/p-owuhoifa2p-*.md, plans/backlog/p-j4tqea7c6h-*.md, plans/backlog/p-vnqtytfaes-*.md, plans/backlog/p-jiiyn2oteu-*.md, plans/backlog/p-grigol6jzj-*.md, plans/backlog/p-siwamt2owf-*.md | 3 | draft |
+| 11 | [Integrate, gate, close the rows](phase-11-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | plans/261204-2320-stabilize-land-heads-units/reports/**, changelog.d/**, plans/backlog/p-afcct2wcum-*.md, plans/backlog/p-5l2evsjdew-*.md, plans/backlog/p-6haw7lnd3t-*.md, plans/backlog/p-owuhoifa2p-*.md, plans/backlog/p-j4tqea7c6h-*.md, plans/backlog/p-vnqtytfaes-*.md, plans/backlog/p-jiiyn2oteu-*.md, plans/backlog/p-grigol6jzj-*.md, plans/backlog/p-siwamt2owf-*.md, `packages/config/contracts/fixtures/repo-differences.v1.json` | 3 | done |
 
 Phases 1-6 and 8-10 share no file. Phase 7 follows phase 1 (both write `packages/supervision/rust/src/land.rs`).
 Capabilities: phases 1-10 `code:implement`, phase 11 `code:test`.

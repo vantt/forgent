@@ -1,7 +1,7 @@
 ---
 id: p-j4tqea7c6h
 title: A head's `fgos questions` read takes 6-12 s through its request socket on a loaded host while native commands answer in 0 s; find the wait and fix it (session host, priority high; owner 2026-12-04)
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-12-04
