@@ -365,6 +365,11 @@ const GRANTED_WRITES: [&str; 7] = [
     "link/*",
 ];
 
+/// The release directory name the activation record's artifactDigest selects.
+fn digest_of(digit: &str) -> String {
+    format!("sha256:{}", digit.repeat(64))
+}
+
 #[test]
 fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation_falls_back() {
     // This owns release selection at the socket boundary; the payload proof owns nested host calls.
@@ -379,8 +384,11 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
             Duration::from_secs(5),
             |mut cfg| {
                 let project = cfg.cwd.clone();
-                for release in ["one", "two"] {
-                    let bin = project.join("state/releases").join(release).join("bin");
+                for (release, digit) in [("one", "1"), ("two", "2")] {
+                    let bin = project
+                        .join("state/releases")
+                        .join(digest_of(digit))
+                        .join("bin");
                     fs::create_dir_all(&bin).unwrap();
                     let host = bin.join("fgos");
                     fs::write(&host, format!("#!/bin/sh\necho '{{\"result\":\"done\",\"data\":{{\"release\":\"{release}\"}}}}'\n")).unwrap();
@@ -390,13 +398,15 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
                 fs::create_dir_all(&installation).unwrap();
                 fs::write(
                     installation.join("activation.json"),
-                    json!({"status":"ready", "releasePath":project.join("state/releases/one")})
+                    json!({"status":"ready", "artifactDigest":digest_of("1"), "releasePath":project.join("state/releases").join(digest_of("1"))})
                         .to_string(),
                 )
                 .unwrap();
                 if !dev {
                     cfg.host_bin = project
-                        .join("state/releases/one/bin/fgos")
+                        .join("state/releases")
+                        .join(digest_of("1"))
+                        .join("bin/fgos")
                         .to_string_lossy()
                         .into_owned();
                 }
@@ -416,7 +426,7 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
         let record = server.dir.join(".fgos/installation/activation.json");
         fs::write(
             &record,
-            json!({"status":"ready", "releasePath":server.dir.join("state/releases/two")})
+            json!({"status":"ready", "artifactDigest":digest_of("2"), "releasePath":server.dir.join("state/releases").join(digest_of("2"))})
                 .to_string(),
         )
         .unwrap();
@@ -426,7 +436,7 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
         );
         for bad in [
             "not json".to_string(),
-            json!({"status":"ready", "releasePath":server.dir.join("state/releases/gone")})
+            json!({"status":"ready", "artifactDigest":digest_of("3"), "releasePath":server.dir.join("state/releases").join(digest_of("3"))})
                 .to_string(),
         ] {
             fs::write(&record, bad).unwrap();
@@ -452,7 +462,7 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
 #[test]
 fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the_envelope() {
     let project = state_root("release-handover", false);
-    let release = project.join("state/releases/release");
+    let release = project.join("state/releases").join(digest_of("4"));
     fs::create_dir_all(release.join("bin")).unwrap();
     let host = release.join("bin/fgos");
     fs::copy(support::supervisor::internal_harness(), &host).unwrap();
@@ -469,7 +479,7 @@ fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the
     fs::create_dir_all(&installation).unwrap();
     fs::write(
         installation.join("activation.json"),
-        json!({"status":"ready","releasePath":release}).to_string(),
+        json!({"status":"ready","artifactDigest":digest_of("4"),"releasePath":release}).to_string(),
     )
     .unwrap();
     let mut envelope = json!({"v":3,"protocolId":1,"cwd":project,"hostBin":"/old-release/bin/fgos","payloadRoot":"/old-release/payload","session":{"requestSocketPath":"/unused"},"steps":[{"stepId":"finalize-home"}]});
