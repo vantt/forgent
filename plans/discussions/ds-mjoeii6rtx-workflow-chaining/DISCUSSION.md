@@ -1,13 +1,29 @@
 ---
 id: ds-mjoeii6rtx
 title: "Chaining an item's workflows: declared artifacts in and out, and the workflowFor seam"
-status: open
+status: settled
 source:
   - p-xz3rns7o52
 created: 2026-12-04
 ---
 
-discussion: open
+discussion: settled
+
+## Hand-off to the planner {#handoff}
+
+- **Outcome:** an item's short workflows chain by declared artifacts. Each workflow declares its input (an artifact type in a status) and its output. The workflow engine's next-workflow selector names the next workflow from the item's record and the `workflowFor` table, never enters a stage past the item's `ceiling`, and the supervisor only triggers the runner. All of this runs on the one case engine, and Work's second engine is retired (DB1-DB8).
+- **Constraints:** L1-L10. Build nothing new, standardise what exists (owner, round 3): no new engine, no new component, no new door. The short workflows use the existing definition format (`src/workflow/definition.mjs`, `domains/<d>/workflows/*.yaml`), the selector extends the existing scheduling projection (`src/workflow/records.mjs`), and the keeper's existing `workflow-cases` source carries its records. Owning component: `workflow` (`fgos authority locate`). A contract change moves every caller and deletes the old path in the same change (L10, RUL104). Each retired test names its new owner or the removed behaviour (design principle 8). Retirements ship with a `changelog.d/` entry.
+- **Non-goals:** the item record, its store and status design (set A, `ds-3in4yb5thk`); which items are pulled, how many, and who writes `ceiling` (set C, `ds-ipvis4jkpc` / work-pull); admission (footprint, budgets, capacity) staying in `admit_ready`; the gateway MCP surface.
+- **Acceptance criteria** (the marks of 3 and 4 are carried from `ds-3in4yb5thk`; the others are unmarked and so count as `core` until the owner marks them):
+  1. Coding runs as six short workflows (`discover`, `shape`, `plan`, `deliver`, `retro`, `cleanup`), each declaring input and output in the existing definition format. `feature.yaml`'s and `bugfix.yaml`'s lifecycle parts are gone; bugfix differs only by route rows (DB2, DB4).
+  2. `workflowFor` in `domains/coding/registry.yaml` is filled, keyed by `workType` and input "artifact in status", in the guide vocabulary (`should`, `mayInstead`, `listedRoutesOnly`). A one-route row starts the runner without judgement; several routes, a condition, or no row yields a judgement need limited to the listed routes, `none` or "ask the owner" (DB3).
+  3. `[core]` (from `ds-3in4yb5thk`) The supervisor's two hard-coded hand-offs, settled discussion → planner and ready plan → lead, run through the seam; the keeper's `discussions` source and `admit_ready`'s lead start are deleted in the same change (DB3, DB6).
+  4. `[core]` (from `ds-3in4yb5thk`) A stage past the item's `ceiling` is never entered: the selector makes no start record and the item shows "stopped at ceiling", with no error and no question (DB5).
+  5. `loop.mjs` + `bin/fgos-runner.mjs`, `operation-choice.mjs`, `work-dispatch.mjs`, the four pools, the Work-driven branches of `fgos step` and `fgos discover`, and the `work-driver` row are deleted in one step, after every behaviour they hold has been marked present, moved or dropped (DB6, DB8).
+  6. `npm test` and `cargo test --workspace` are green.
+- **Open points that block only some parts:** T3 reads set A's item record through its read port, so T3 and later wait for set A's record (or for its read port's shape). T6 (`step-fsm.mjs` with the frozen store) falls to whichever of sets A, B, C finishes last. Where `fanout-batch.mjs`'s `workUnitFor` moves is the planner's call (row B3).
+- **Source ids:** p-xz3rns7o52; parent `ds-3in4yb5thk` (D7, D21, D23, D29-D31).
+- `discussion: settled`
 
 ## Seed
 
@@ -26,16 +42,18 @@ Opened by the secretary (Miu) on the owner order of 2026-12-04, relayed by the s
 
 ## 1. Trạng thái hiện tại
 
+**Settled, 2026-12-05 (round 4).** The owner answered Q3 = A in chat: the `ceiling` check sits in the engine's selector. Every point now has a D-ID (DB1-DB8, §4). The hand-off block at the top goes to a planner; T3 onward waits on set A's record.
+
 **Round 4, 2026-12-05.** B6 is the only point left. The lean L2 (`ceiling` checked in the engine's selector) has held unchanged since round 1, but the owner's OK is required before settling (relayed by lead:SUPERVISOR). So it went to the store as Q3 `q-adz2y723ce`, lean A. Once it is answered, the shaper mints D-IDs for B1, B2, B3/B8, B5, B6, B7 and B9, writes the settle block (criteria 3 and 4 carried from `ds-3in4yb5thk`) and hands off to a planner.
 
 **Round 3, 2026-12-05.** The shaper scanned the retirement targets and drafted their order as L4 (row B3): two one-step cuts, one with the seam and one with the coding cutover, then `step-fsm.mjs` with the frozen store. The B8 list (six short coding workflows) and its point 1 (discover writes a discussion) are put to the owner as one batched question Q2, with the leans as the default. Round 2's owner answers (B5 = A, B2 = short) still hold.
 
-- **Settled here:** nothing minted yet. B5 = A and B2 = short are owner answers, to be locked as D-IDs once they hold another round.
+- **Settled:** DB1-DB8 (§4), minted in round 4.
 - **Answered (owner, round 3):** Q2 = A: the six short coding workflows (B8), discover writes a short discussion (B8 point 1), and the retirement order of two one-step cuts plus `step-fsm.mjs` last (B3). Q2 `q-kncjdkeysp` closed as answered in chat.
 - **Answered (owner, round 3):** B1: the next-workflow selector lives in the workflow engine (its scheduling-record projection); the supervisor only triggers.
-- **Leaning:** L2 (row B6): the `ceiling` check sits in the engine's selector. Parked as Q3 `q-adz2y723ce` (owner OK needed before settling).
+- **Answered (owner, round 4):** Q3 `q-adz2y723ce` = A: the `ceiling` check sits in the engine's selector (DB5).
 - **Owner constraint (round 3):** build nothing new; standardise what exists (Q&A log, 2026-12-05).
-- **Open:** B6 only, waiting on Q3 `q-adz2y723ce`; then the discussion can settle.
+- **Open:** nothing in the design. T3 onward waits on set A's record (hand-off block).
 
 ## 2. Mục tiêu & đề bài
 
@@ -50,7 +68,7 @@ Today an item's workflows are hand-wired. A settled discussion reaches a planner
 | B3 | Which retirements ship with this set and in what order | Answered: A (owner, round 3, Q2) | **Scan, 2026-12-05 (importers on this branch):** `src/runner/loop.mjs` (1743 lines) is entered only by `bin/fgos-runner.mjs` (`package.json` bin `fgos-runner`). `src/runner/operation-choice.mjs` (2460) is entered by `loop.mjs` and the `fgos step` verb (`src/verbs/state/step.mjs` l.6). `src/runner/work-dispatch.mjs` (524, the only `workflowFor` reader) is entered by `loop.mjs`, `operation-choice.mjs` and `src/runner/fanout-batch.mjs` l.6, which the `fgos-fanout` skill calls with `node src/runner/fanout-batch.mjs`. The four pools chain into each other and into `src/intake/discovery.mjs` (the `fgos discover` verb). `src/state/step-fsm.mjs` is imported by the frozen store (`src/state/store.mjs` l.15). `work-driver` is a component row (`packages/component-authority/model/components.yaml` l.990). **L4, two cuts, each one step that deletes what it replaces (L10):** (1) **With the seam:** the `discussions` source's planner start and `admit_ready`'s lead start become route rows; their hand-written "who runs next" code is deleted in the same change (admission stays in `admit_ready`, set C). (2) **With the coding cutover (B2, B8):** `feature.yaml`'s and `bugfix.yaml`'s lifecycle parts go; `loop.mjs` + `bin/fgos-runner.mjs`, `operation-choice.mjs`, `work-dispatch.mjs`, the four pools, the Work-driven branches of the `fgos step` and `fgos discover` verbs, and the `work-driver` row go together, because they only call each other. `fanout-batch.mjs`'s one use (`workUnitFor`) must move first: to the case engine's unit builder, or the skill calls `fgos run`/`fgos workflow start` instead; which one is a planner call, not an owner one. (3) **Last of A, B, C (parent row 51):** `step-fsm.mjs` goes with the frozen store. Each retired test names its new owner or says the behaviour was removed (design principle 8). Why not staged: every module in cut 2 has no caller outside the cut, so a one-step cut has a clean reverse path (revert one commit) and no shim is needed (ready-plan-runs-unattended, "cost of waiting vs cost of being wrong"). |
 | B4 | Today's hand-offs, as they are on 2026-12-04 | Clear (scan, round 1) | (1) **Settled discussion → planner:** the keeper's `discussions` source (`packages/supervision/rust/src/discussion_source.rs`) projects each settled discussion that no plan names as one standing planner record with one round (`docs/platform/supervision/spec.md` l.89). The wiring claims the planner into the discussion's frontmatter (`apps/fgos/src/wiring/supervision.rs` l.1016-1066, `internal claim-planner`). The supervisor skill's standing order also starts one (`core/skills/fgos-supervisor/SKILL.md` l.71-98). (2) **Ready plan → lead:** `wake.rs` `admit_ready` (l.499-610) picks plans with `status == "ready"`, admits them and calls `ports.start.start("lead", name)` in code. The `plans` source then keeps one `lead` step per running plan. (3) **Cases:** the `workflow-cases` source reads `fgos workflow records --json` (RUL-WF-42). **Consequence:** criterion 3 now means turning the `discussions` source and `admit_ready`'s lead start into two rows of the route table. Admission itself (footprint, budgets, capacity) stays in `admit_ready` and belongs to set C. Only the "which runner comes next" part moves to the seam. |
 | B5 | What "a workflow" is for the shaping, planning and delivery hops | Answered: A (owner, round 2) | **Owner 2026-12-04: "b5 A".** Each hop is a small declared workflow with input, output and its runner (a head persona, or a case for unit-level work); heads keep working as today; D21's one engine governs the steps inside a workflow. Q1 `q-viwofbw2u3` closed as answered in chat. Background: Today these hops are head personas (shaper, planner, lead) running skills, not workflow definitions. No YAML declares their input or output, and no case is opened for them. D23 needs every workflow to declare in and out. So either the hops get definitions that name a head as their runner (lean A), or they become case-engine workflows with the head as the case's conductor (B), or the declarations stay inside the sources (C). Real tie on owner intent: D21's "one engine" can be read narrowly (the steps inside a workflow) or widely (every hop). |
-| B6 | The `ceiling` check at the seam | Leaning L2 (round 1); asked as Q3 `q-adz2y723ce` (round 4) | Since B1 put the selector in the engine, L2 means the check is one condition in that selector (option A of Q3); the alternatives were the keeper refusing at start (B) or each workflow's first step refusing (C). D7: a stage past the item's ceiling is never entered; a skipped stage counts as finished; person and system stops win. Under L1 the seam knows the next workflow and the stage(s) it covers (mapped onto set A's root stage list). If the first stage of the next workflow is past the ceiling, the seam emits no start record and the item rests at its current status. That is not an error and not a question; the item's display shows "stopped at ceiling". The ceiling value comes from set A's record and is written there by set C's pull (D7). |
+| B6 | The `ceiling` check at the seam | Settled DB5 (owner, Q3 = A, round 4) | Since B1 put the selector in the engine, L2 means the check is one condition in that selector (option A of Q3); the alternatives were the keeper refusing at start (B) or each workflow's first step refusing (C). D7: a stage past the item's ceiling is never entered; a skipped stage counts as finished; person and system stops win. Under L1 the seam knows the next workflow and the stage(s) it covers (mapped onto set A's root stage list). If the first stage of the next workflow is past the ceiling, the seam emits no start record and the item rests at its current status. That is not an error and not a question; the item's display shows "stopped at ceiling". The ceiling value comes from set A's record and is written there by set C's pull (D7). |
 | B7 | A new item only when the subject changes (D3's second half) | Clear, carried | A workflow's output may also be zero or more new items with `discoveredFrom`. The seam does not chain into those. Each new item enters at Init and is pulled by set C. Nothing to design here beyond letting a workflow declare "new items" as an output kind. |
 | B8 | Which short workflows coding has (owner: "gồm workflows nào?") | Answered: A (owner, round 3, Q2): the six below; discover writes a discussion | Built from the root stage list (parent D10, D20), the four lifecycle steps that `feature.yaml` and `bugfix.yaml` both have today (discovery, exploring, planning, executing), the §10.2 milestones, and today's hand-offs (B4). **Six workflows, four artifacts:** (1) `coding/discover`, stage Discover, runner a case (an agent alone, no owner): in = item leaving Init (`workType` pinned); out = a short-form discussion, `settled` when the verdict is clear, `open` when the owner is needed (activity `judge-ambiguity`). (2) `coding/shape`, stage Exploring, runner a shaper head: in = discussion `open`; out = discussion `settled`. (3) `coding/plan`, stage Plan, runner a planner head: in = discussion `settled`; out = plan `ready` (milestone `plan-validated`). (4) `coding/deliver`, stage Execute, runner a lead head that runs units as cases (`implement-item`, `review-item`, `fix-verify-red`, `integrate`): in = plan `ready`; out = plan `done` once merged (milestones `child-verified`, `integrated`, `approved`, `merged`; merge stays at the approve door). (5) `coding/retro`, stage Retrospective, optional per D20: in = plan `done`; out = a learning record (the `fgos-coding-knowledge` compound-learn of today's `statusSkills`). (6) `coding/cleanup`, stage Cleanup, optional per D20: in = plan `done` (after retro when declared); out = a cleanup record (worktrees and branches removed through `fgos worktree remove --delivered-to`). **Per `workType`, only routes differ, not workflows:** `bugfix.yaml` has the same four steps as `feature.yaml`, so it is retired into route rows (for example a bug whose discover verdict is clear goes straight to `plan`). The open point in the list: point (1), whether discover's output is a discussion (one artifact type for "decisions", reused by shape) or a separate discovery report. Lean: a discussion, so the seam has one artifact type per joint. |
 | B9 | Harvest the old Work layer before cut 2 (owner, round 3: "extract logic và chuyển qua hệ mới những gì hay và tinh túy") | Decided by the shaper on the owner's ask (round 3) | Cut 2 deletes nothing until every behaviour of the old modules has one of three dispositions: **already in the engine** (name the owning code and proof), **moved** (into the engine or a short workflow, through its existing door, keeping its test as the owning proof), or **dropped** (say why). First pass, 2026-12-05, from module headers and a search of `src/workflow/`: already present: per-step `verify` (`src/workflow/steps.mjs` l.48), round cap (`records.mjs` `maxRounds`), rigor, CAS writes. Candidates to move: worker-discovered work reports and the verdict block (`loop.mjs` `parseDiscoveredBlocks`, `parseVerdictBlock`; RUL45; nothing in `src/workflow/` reads them yet) to the `discover`/`deliver` workflows; review evidence checks (`operation-choice.mjs` `hasValidReviewEvidenceRefs`, `extractMediumPlusRisks`, `deriveCandidateReviewRefs`) to `deliver`'s review step; the cleanup TTL gate (`cleanup-pool.mjs`) to `cleanup`; the anti-loop visit counter and miss breaker (`anti-loop.mjs`) checked against the round cap. Goes to set C, not here: pool ordering (`rankImpact`, deps and lineage readiness). The full inventory is the first step of T5 and is the planner's to finish. |
@@ -62,6 +80,14 @@ Today an item's workflows are hand-wired. A settled discussion reaches a planner
 | D23 (carried) | Workflows of one item join by standardised artifacts; `workflowFor` stays and becomes a decision seam. | 2026-12-01 | `ds-3in4yb5thk` D23 |
 | D21 (carried) | One engine for every workflow. | 2026-11-29 | `ds-3in4yb5thk` D21 |
 | D29-D31 (split) | This discussion is set B of the split of `ds-3in4yb5thk`; it stays `open`. | 2026-12-04 | owner order, via the shaper of `ds-3in4yb5thk` |
+| DB1 | Each hop (shaping, planning, delivery) is a small declared workflow with input, output and runner (a head persona, or a case for unit-level work). Heads keep working as today, and the one engine governs the steps inside a workflow. | 2026-12-04 | owner round 2 (B5 = A), held rounds 3-4 |
+| DB2 | The coding cutover splits the long workflow at its artifact joints into short workflows, and §10.2's guide part is shared out among them. | 2026-12-04 | owner round 2 (B2 = short), held rounds 3-4 |
+| DB3 | The next-workflow selector lives in the workflow engine, inside its scheduling projection (`records.mjs`), and reads the item's `workType`, latest artifact and status, and `ceiling` from set A's record. The supervisor only triggers the runner within caps, through the `workflow-cases` source. Table rows use the guide vocabulary; judgement only picks among listed routes, `none` or "ask the owner"; with no row it is judgement, never a guess. | 2026-12-05 | owner round 3 (B1), held round 4 |
+| DB4 | Coding has six short workflows joined by four artifacts: discover (case) → discussion; shape (shaper) open → settled; plan (planner) settled → plan ready; deliver (lead) ready → done; retro and cleanup optional after done. Bugfix becomes route rows. | 2026-12-05 | owner round 3 (Q2 = A, B8), held round 4 |
+| DB5 | The `ceiling` check is one condition in the engine's selector: past the ceiling, it makes no start record, and the item rests and shows "stopped at ceiling". This is not an error and not a question. | 2026-12-05 | lean since round 1; owner Q3 `q-adz2y723ce` = A, round 4 |
+| DB6 | Retirements come in three one-step cuts: (1) the hand-offs with the seam; (2) the Work engine modules with the coding cutover; (3) `step-fsm.mjs` with the frozen store, last of A, B, C. No shims. | 2026-12-05 | owner round 3 (Q2 = A, B3), held round 4 |
+| DB7 | A workflow may also output new items with `discoveredFrom`. The seam never chains into them; they enter at Init and set C pulls them. | 2026-12-04 | carried D3, clear since round 1 |
+| DB8 | Cut 2 deletes nothing until every behaviour of the old Work modules has been marked present, moved or dropped (the harvest of row B9). | 2026-12-05 | owner ask round 3, held round 4 |
 
 ## 5. Q&A log
 
@@ -73,10 +99,15 @@ Today an item's workflows are hand-wired. A settled discussion reaches a planner
 - 2026-12-05 (round 3, owner in chat): "A." Q2 = A; closed in the store as answered in chat. §7 tasks drafted.
 - 2026-12-05 (round 3, owner in chat): asked whether the good logic of the old Work layer is extracted and moved. It was not in the design; added row B9 (harvest before cut 2) and gated T5 on it.
 - 2026-12-05 (round 4, shaper): lead:SUPERVISOR relayed that the owner must OK B6 before settling. Parked Q3 `q-adz2y723ce` (options: A in the engine's selector, recommended; B at the keeper on start; C in each workflow's first step). Default: keep A as the lean and draft the settle block, but do not settle without the answer.
+- 2026-12-05 (round 4, owner in chat): "A" on Q3. B6 settled as DB5; Q3 closed as answered in chat. DB1-DB8 minted, §6 regenerated, hand-off block written, marker set to `settled`.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Nothing settled yet. Working sketch after the owner's B1 answer (round 3); final once B6 holds:
+An item moves through short workflows, and each one declares what it takes in (an artifact type in a status) and what it puts out (DB1). For coding there are six, joined by four artifacts (DB4): `discover` (a case) writes a short discussion, `settled` when the verdict is clear or `open` when the owner is needed; `shape` (a shaper head) takes it from `open` to `settled`; `plan` (a planner head) turns a settled discussion into a `ready` plan; `deliver` (a lead head running unit cases) takes the plan to `done` once merged; `retro` and `cleanup` are optional after `done`. Bugfix uses the same workflows with different route rows. All of them use the existing definition format and run on the one case engine (DB2, owner constraint: build nothing new).
+
+When a workflow puts out an artifact, the workflow engine's scheduling projection (`src/workflow/records.mjs`) works out what comes next for that one item (DB3). It reads the item's `workType`, latest artifact and status, and `ceiling` from set A's record, then looks up `workflowFor`. If the next workflow's first stage is past the ceiling, it emits nothing and the item rests, showing "stopped at ceiling" (DB5). If one route applies, it emits a record naming the runner. If several routes, a condition or no row applies, it emits a judgement need, and the supervisor agent picks only among the listed routes, `none`, or "ask the owner". The keeper reads these records through the existing `workflow-cases` source and starts runners within caps; admission stays in `admit_ready` (set C). New items a workflow discovers carry `discoveredFrom` and are never chained (DB7).
+
+Today's hand-written hand-offs (the keeper's `discussions` source and `admit_ready`'s lead start) become route rows and are deleted in the same change (cut 1). Work's second engine goes in cut 2, after the harvest (DB8), and `step-fsm.mjs` goes last with the frozen store (DB6).
 
 ```mermaid
 flowchart LR
@@ -86,14 +117,22 @@ flowchart LR
     E{{Next-workflow selector<br/>in records.mjs projection}}
   end
   E -->|one route, within ceiling| K[Record: needs runner of next workflow]
-  E -->|several routes or condition| J[Judgement need: supervisor picks among listed routes, none, or ask owner]
-  E -->|past ceiling| H[No record: item rests]
+  E -->|several routes, condition or no row| J[Judgement need: supervisor picks among listed routes, none, or ask owner]
+  E -->|past ceiling| H[No record: item rests, stopped at ceiling]
   K --> X[Supervisor keeper, via workflow-cases source:<br/>only triggers the runner within caps]
+  J --> X
+```
+
+```mermaid
+flowchart LR
+  I[Item leaves Init] --> D[discover · case] -->|discussion open| S[shape · shaper] -->|discussion settled| P[plan · planner]
+  D -->|discussion settled| P
+  P -->|plan ready| L[deliver · lead] -->|plan done| RT[retro · optional] --> C[cleanup · optional]
 ```
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Draft, built on Q2 = A and the owner constraint "build nothing new" (round 3). Final once B6 holds.
+Final (DB1-DB8). Built on the owner constraint "build nothing new". Each task's verify: `npm test` and `cargo test --workspace` green, plus the acceptance criterion named in the hand-off block.
 
 | T | Task | Owner area | Depends on |
 |---|---|---|---|
