@@ -2201,7 +2201,10 @@ fn scoped_commit_takes_a_literally_declared_store_file_but_not_other_store_paths
         "declared config"
     );
     assert_eq!(
-        git(&f.tree, &["ls-tree", "--name-only", "HEAD", ".fgos/other.yaml"]),
+        git(
+            &f.tree,
+            &["ls-tree", "--name-only", "HEAD", ".fgos/other.yaml"]
+        ),
         ""
     );
 }

@@ -846,7 +846,10 @@ fn a_footprint_listed_store_file_lands_and_an_unlisted_or_wildcard_covered_one_i
     let mut cmd = branch("topic");
     cmd.footprint = Some(vec![".fgos/config.yaml".into()]);
     f.land(&cmd, &config(vec![gate("true")])).unwrap();
-    assert_eq!(git(&f.main, &["show", "trunk:.fgos/config.yaml"]), "gate: 1");
+    assert_eq!(
+        git(&f.main, &["show", "trunk:.fgos/config.yaml"]),
+        "gate: 1"
+    );
 
     let g = Fixture::new();
     g.topic("other", &[(".fgos/other.yaml", "x: 1\n")]);
