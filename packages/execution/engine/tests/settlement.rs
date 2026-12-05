@@ -1133,6 +1133,26 @@ fn settle_dirt_with_claim(
     claim_status: &str,
     claim_text: Option<&str>,
 ) -> (Value, Value) {
+    settle_dirt_with_own_writes(
+        passing,
+        snapshot_state,
+        in_scope,
+        claim_status,
+        claim_text,
+        &[],
+    )
+}
+
+/// As `settle_dirt_with_claim`; `own_writes` are files the round wrote itself, so they are dirty after the run and
+/// not before it.
+fn settle_dirt_with_own_writes(
+    passing: bool,
+    snapshot_state: Snapshots,
+    in_scope: InScope,
+    claim_status: &str,
+    claim_text: Option<&str>,
+    own_writes: &[&str],
+) -> (Value, Value) {
     let root = scratch("pre-existing-dirt");
     let run_dir = root.join("run");
     std::fs::create_dir_all(run_dir.join("outbox")).unwrap();
@@ -1172,6 +1192,11 @@ fn settle_dirt_with_claim(
         snapshots.insert("src/c.rs".into(), (true, Some("c-before".into())));
         dirty.push("src/c.rs".into());
     }
+    let mut dirty_after = dirty.clone();
+    for own in own_writes {
+        std::fs::write(root.join(own), "own work").unwrap();
+        dirty_after.push((*own).to_string());
+    }
     match in_scope {
         InScope::Edited => {
             std::fs::write(root.join("src/a.rs"), "inherited and finished").unwrap();
@@ -1208,7 +1233,7 @@ fn settle_dirt_with_claim(
         git_before_source: "pre-launch",
         git_after: None,
         dirty_before: &dirty,
-        dirty_after: Some(&dirty),
+        dirty_after: Some(&dirty_after),
         dirty_before_snapshots: (!matches!(snapshot_state, Snapshots::Missing))
             .then_some(&snapshots),
         input_digests: None,
@@ -1335,7 +1360,49 @@ fn a_baseline_with_no_dirty_snapshots_refuses_inherited_work_unrecorded_even_for
             disposition_of(&evidence, "src/a.rs")["code"],
             "pre-existing-dirt-unrecorded"
         );
+        // The file outside the writes is still named: the evidence shape never turns on whether a before-state was
+        // recorded, because that file is never committed either way.
+        assert_eq!(
+            disposition_of(&evidence, "docs/b.md")["kind"],
+            "outside-writes"
+        );
     }
+    // A round that also wrote a file of its own did work, so the inherited in-scope file beside it cannot be left
+    // out of the evidence: it is refused unrecorded, never silently excluded from the commit.
+    let (evidence, result) = settle_dirt_with_own_writes(
+        true,
+        Snapshots::Missing,
+        InScope::Edited,
+        "done",
+        None,
+        &["src/own.rs"],
+    );
+    assert_eq!(result["evidence"]["changedFiles"], json!(["src/own.rs"]));
+    assert_eq!(
+        result["classification"]["policy"]["code"],
+        "pre-existing-dirt-unrecorded",
+    );
+    assert_eq!(
+        disposition_of(&evidence, "src/a.rs")["code"],
+        "pre-existing-dirt-unrecorded"
+    );
+    assert_eq!(disposition_of(&evidence, "src/a.rs")["kind"], "refused");
+    assert_eq!(
+        disposition_of(&evidence, "docs/b.md")["kind"],
+        "outside-writes"
+    );
+    for d in evidence["preExistingDirt"].as_array().unwrap() {
+        assert_ne!(d["disposition"]["kind"], "commit", "{d}");
+    }
+    assert!(
+        evidence["preExistingDirt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["path"] != "src/own.rs"),
+        "the file the round wrote itself is not inherited dirt: {}",
+        evidence["preExistingDirt"]
+    );
 }
 
 #[cfg(unix)]

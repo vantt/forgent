@@ -1926,6 +1926,12 @@ mod run_loop {
     /// settled here by the real settlement over the checkout: the run result is what settlement wrote to
     /// `result.json`, `preExistingDirt` included, never a hand-built shape.
     fn producer_finishes_inherited_b(seat: &SeatDispatch<'_>) -> Value {
+        settle_inherited_round(seat, &[], true)
+    }
+
+    /// As `producer_finishes_inherited_b`, with files the unit wrote itself beside the inherited one (the unit's
+    /// writes cover them), and optionally no before-state recorded for the inherited file.
+    fn settle_inherited_round(seat: &SeatDispatch<'_>, own: &[&str], record_before: bool) -> Value {
         use fgos_execution_engine::settlement::{
             settle_run_outcome, FaultRecordInput, ProviderFaultSink, SettleInput, SettlementGit,
             SettlementPorts,
@@ -1953,6 +1959,9 @@ mod run_loop {
         };
         let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
         fs::write(tree.join("b.txt"), "b\n").unwrap();
+        for f in own {
+            fs::write(tree.join(f), "own\n").unwrap();
+        }
         let run_dir = tree.join("../settled-run");
         fs::create_dir_all(run_dir.join("outbox")).unwrap();
         fs::write(
@@ -1979,17 +1988,25 @@ mod run_loop {
         else {
             panic!("run control not acquired");
         };
+        let writes: Vec<&str> = std::iter::once("b.txt")
+            .chain(own.iter().copied())
+            .collect();
         let assignment = json!({ "assignmentId": "asgn", "role": "producer", "operation": "edit",
-            "mutation": "mutates-repo", "writes": ["b.txt"] });
+            "mutation": "mutates-repo", "writes": writes });
         let dirty = vec!["b.txt".to_string()];
+        let after: Vec<String> = std::iter::once("b.txt".to_string())
+            .chain(own.iter().map(|f| f.to_string()))
+            .collect();
         let mut snapshots = std::collections::BTreeMap::new();
-        snapshots.insert(
-            "b.txt".to_string(),
-            (
-                true,
-                Some(fgos_execution::handoff::sha256_hex(b"inherited\n")),
-            ),
-        );
+        if record_before {
+            snapshots.insert(
+                "b.txt".to_string(),
+                (
+                    true,
+                    Some(fgos_execution::handoff::sha256_hex(b"inherited\n")),
+                ),
+            );
+        }
         let claim = run_dir.join("outbox/result-1.json");
         let ports = SettlementPorts {
             git: &NoGit,
@@ -2013,8 +2030,12 @@ mod run_loop {
             git_before_source: "pre-launch",
             git_after: None,
             dirty_before: &dirty,
-            dirty_after: Some(&dirty),
-            dirty_before_snapshots: Some(&snapshots),
+            dirty_after: Some(&after),
+            dirty_before_snapshots: if record_before {
+                Some(&snapshots)
+            } else {
+                None
+            },
             input_digests: None,
             resolved_executor_id: None,
             effective_policy: None,
@@ -2078,6 +2099,76 @@ mod run_loop {
         assert_eq!(repo.head_subject(), "feat(x): add b");
         assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "b");
         assert_eq!(git(&repo.tree, &["status", "--porcelain"]), "");
+    }
+
+    fn two_file_unit() -> Value {
+        json!({ "id": "u1", "objective": "add b and c", "capability": "code:implement",
+            "writes": ["b.txt", "c.txt"], "inputs": [] })
+    }
+
+    #[test]
+    fn a_passing_run_commits_the_inherited_file_together_with_a_file_the_unit_wrote_itself() {
+        let repo = Repo::new();
+        dirty_b(&repo);
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|seat: &SeatDispatch<'_>| settle_inherited_round(seat, &["c.txt"], true)),
+        );
+        let mut options = host.options(two_file_unit());
+        options["caseRef"] = json!({ "caseId": "case-1", "activity": "build" });
+        let result = run_unit(&options, &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        assert_eq!(
+            result["results"][0]["commit"]["files"],
+            json!(["b.txt", "c.txt"]),
+            "{result:#}"
+        );
+        assert_eq!(git(&repo.tree, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn a_passing_run_with_inherited_edits_and_no_recorded_before_state_refuses_by_name_and_commits_nothing(
+    ) {
+        let repo = Repo::new();
+        dirty_b(&repo);
+        let before = repo.head_subject();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|seat: &SeatDispatch<'_>| settle_inherited_round(seat, &["c.txt"], false)),
+        );
+        let mut options = host.options(two_file_unit());
+        options["caseRef"] = json!({ "caseId": "case-1", "activity": "build" });
+        let result = run_unit(&options, &host).unwrap();
+        // A policy refusal is the settled outcome on both the run and the round, and it is settled, never a pass.
+        assert_eq!(result["outcome"], "policy-refusal", "{result:#}");
+        let producer = &result["results"][0];
+        assert_eq!(producer["outcome"], "policy-refusal", "{producer:#}");
+        assert_eq!(
+            producer["runResult"]["classification"]["policy"]["code"],
+            "pre-existing-dirt-unrecorded",
+            "{producer:#}"
+        );
+        assert_eq!(
+            producer["runResult"]["evidence"]["preExistingDirt"],
+            json!([{
+                "path": "b.txt",
+                "beforeHash": Value::Null,
+                "afterHash": fgos_execution::handoff::sha256_hex(b"b\n"),
+                "disposition": { "kind": "refused", "code": "pre-existing-dirt-unrecorded" },
+            }]),
+            "{producer:#}"
+        );
+        assert!(producer.get("commit").is_none(), "{producer:#}");
+        assert_eq!(repo.head_subject(), before, "nothing was committed");
+        assert_eq!(
+            git(&repo.tree, &["status", "--porcelain"]),
+            "?? b.txt\n?? c.txt",
+            "the inherited file and the round's own file both stay uncommitted"
+        );
     }
 
     #[test]

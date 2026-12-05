@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3fbc5604afd22ac5e18a5c34442d49b6693519a5da590f68c7eaa00856202e6d",
+  "payloadDigest": "aaab50ac89a8b723b9d33cb5eedb6deb8cb2709dfe67518133d216d61a002455",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -599,7 +599,7 @@
     "packages/execution/engine/src/planning/recovery.rs": "06170eb23b1ec24ad85b4611e56ca5ef6c78153026fff21c76f6c4a5f7850a8b",
     "packages/execution/engine/src/settlement/evidence.rs": "6ff790051fc04f6d0b35181a82bf57a07b6e4e69dadec3060bfaf22a1109d9fd",
     "packages/execution/engine/src/settlement/mod.rs": "7bf58aa096181be0a6acf5ff8c5c18e5cd01f96796a578eb31876e328dd786ad",
-    "packages/execution/engine/src/settlement/pipeline.rs": "d8963e40dea86c5c3d178e9aa113aa0fb429d7e15a8271eb70b758db9114d24f",
+    "packages/execution/engine/src/settlement/pipeline.rs": "d9fb07ea9fc6cd90991cdde7bf2071b7cda7f28b5527ba63085c694787e44a4b",
     "packages/execution/engine/src/settlement/ports.rs": "4e9406d1057f673a6597c05d48fe57a62e98c36c58bf24401a98bc4e24e2f818",
     "packages/execution/engine/src/steps/cleanup_trust.rs": "31e1c9d60116176d30736ed90b161bb12dd183479cdafa811c6f0673537fa66e",
     "packages/execution/engine/src/steps/finalize_home.rs": "a3561972018c9c3e0c6ecd5cf1751d6f3b0351e4f3a770d9908af25ffc05c6ac",
@@ -649,10 +649,10 @@
     "packages/execution/engine/tests/credentials_sqlite.rs": "1d3a17e00b64a2f9efcfb1b6c676e97b5dc1237d9a36b91be009e26002805c43",
     "packages/execution/engine/tests/handoff.rs": "d5d7f887187b6d50808e345deceed88196d57d9e9001899629830dc78efae131",
     "packages/execution/engine/tests/planning.rs": "58cb6ca1f397ec67cb0ba89d7f3b380208d1ff14dadd94df6a0be2bebdc7822d",
-    "packages/execution/engine/tests/settlement.rs": "410b70279ddff41d58286960382cd3d5f0daf9a8ed2ec1e2f6cf1b4f2ceaff93",
+    "packages/execution/engine/tests/settlement.rs": "af1cce15189dc73949a21ba0c8ff3b34c2aa7bd1e7f8d7087a169f382a248e4f",
     "packages/execution/engine/tests/transport.rs": "df814ba577505861a1e3251497398fe9466d8d15068382a68f7384f59c02c2ae",
     "packages/execution/engine/tests/transport_round.rs": "2658e91a378073a6b10a0911923673d867d7334aa5e644af55ffa4e02695a8ea",
-    "packages/execution/engine/tests/unit_run.rs": "a14edf1409dbfb9d53116b564c9e12b33ee706bf1a7d26c68ca2403849178a3a",
+    "packages/execution/engine/tests/unit_run.rs": "9caab868c8bf0c6776ab498cbea7227561e93c4a5a84d019bdbd361cb4903dae",
     "packages/execution/node-addon/build.rs": "fcbd1ff3f627a7553fa1704dc6f558998daff8bc256015c37aace62cc49ce584",
     "packages/execution/node-addon/examples/e3_fixture.rs": "f3a98f5c8de968be2109b9958a5a7d0efeca7fa5000493278277d7bba035a75a",
     "packages/execution/node-addon/src/agent_protocol.rs": "2ce97fafe42160657665c87ef6b5a4cdf657ab5d6ac83a8ee289c9b8fe2996fe",
@@ -3218,7 +3218,7 @@
     },
     {
       "path": "packages/execution/engine/tests/settlement.rs",
-      "line": 1405,
+      "line": 1472,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
