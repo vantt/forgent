@@ -1,6 +1,6 @@
 # Phase 3: Admission holds on the verdict's named findings
 
-Status: ready. Capability: code:implement. Decisions: D3, D4, D15, D21; criterion 3.
+Status: done (landed 8796167308, 2026-12-06; report reports/lead-261206-0116-phase-03-admission-uses-verdict.md). Capability: code:implement. Decisions: D3, D4, D15, D21; criterion 3.
 
 ## Inputs
 - Phase 1 on main: `portfolio_verdict`.
