@@ -269,7 +269,7 @@
     "gemini",
     "flagship"
    ],
-   "reason": "the standard names a model agy serves (gemini-3.8-flash-high); the pinned authoring source predates gemini running only through agy and names gemini-4-argon-high, which agy refuses"
+   "reason": "the standard names a model agy serves (gemini-4-hydrogen-xhigh); the pinned authoring source predates gemini running only through agy and names gemini-4-argon-high, which agy no longer serves"
   },
   {
    "path": [
@@ -278,7 +278,43 @@
     "gemini",
     "frontier"
    ],
-   "reason": "the standard names a model agy serves (gemini-3.8-flash-high); the pinned authoring source predates gemini running only through agy and names gemini-4-argon-high, which agy refuses"
+   "reason": "the standard names a model agy serves (gemini-4-hydrogen-xhigh); the pinned authoring source predates gemini running only through agy and names gemini-4-argon-high, which agy no longer serves"
+  },
+  {
+   "path": [
+    "runner",
+    "modelPolicies",
+    "gemini",
+    "nano"
+   ],
+   "reason": "the standard names a model agy serves (gemini-4-hydrogen-low); the pinned authoring source names gemini-3.8-flash-low, which agy no longer serves"
+  },
+  {
+   "path": [
+    "runner",
+    "modelPolicies",
+    "gemini",
+    "mini"
+   ],
+   "reason": "the standard names a model agy serves (gemini-4-hydrogen-low); the pinned authoring source names gemini-3.8-flash-low, which agy no longer serves"
+  },
+  {
+   "path": [
+    "runner",
+    "modelPolicies",
+    "gemini",
+    "standard"
+   ],
+   "reason": "the standard names a model agy serves (gemini-4-hydrogen-medium); the pinned authoring source names gemini-3.8-flash-medium, which agy no longer serves"
+  },
+  {
+   "path": [
+    "runner",
+    "modelPolicies",
+    "gemini",
+    "advanced"
+   ],
+   "reason": "the standard names a model agy serves (gemini-4-hydrogen-high); the pinned authoring source names gemini-3.8-flash-high, which agy no longer serves"
   },
   {
    "path": [
