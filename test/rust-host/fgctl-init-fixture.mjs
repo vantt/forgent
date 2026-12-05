@@ -92,16 +92,42 @@ export function injectTailFailure(stateHome) {
  * failure keeps its real status.
  */
 // `fgctl init` runs `fgos doctor --fix`, whose doc-locate-model fix fetches the embedding model into
-// `<stateHome>/models/` when it is missing. Every test's state home is new, so each run downloaded the
-// model from huggingface.co and the files hit the 600 s watchdog whenever the network was slow. The
-// machine's own verified copy is hard-linked in first (a copy when linking fails); the fix still checks
-// every file's size and sha256, so a missing or corrupt seed is fetched as before.
+// `<stateHome>/models/` when it is missing. Every test's state home is new, so a run that found nothing seeded
+// downloaded the model from huggingface.co, and the files hit the 600 s watchdog whenever the network was slow.
+// Two layers keep these runs off the network:
+//  1. the machine's own verified copy is hard-linked into the state home (a copy when linking fails), which makes
+//     the fix a no-op; the fix still checks every file's size and sha256;
+//  2. the run's global config names a local folder as `docLocate.modelSource`, so a missing or corrupt seed is
+//     imported from that folder or reported missing, and is never fetched from a remote host.
 // The test process's HOME is a temporary directory (process-tmp-root.mjs), so the machine copy is found from
 // the account's home in the password database.
+// FGCTL_TEST_MODEL_SOURCE names another source for one run (an unreachable `https://` root proves no test waits on
+// a remote host); the seed is skipped then, so the fix has to use that source.
 const MACHINE_MODELS = path.join(os.userInfo().homedir, '.local', 'state', 'fgos', 'models');
+const SOURCE_OVERRIDE = process.env.FGCTL_TEST_MODEL_SOURCE;
+
+// The model source of every run: the machine copy when this machine has one, otherwise an empty folder in the test
+// process's private temp root (removed with it), so the fix reports the model missing instead of fetching it.
+let localModelSource = null;
+function modelSource() {
+  if (SOURCE_OVERRIDE) return SOURCE_OVERRIDE;
+  if (fs.existsSync(MACHINE_MODELS)) return MACHINE_MODELS;
+  localModelSource ??= fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-no-model-'));
+  return localModelSource;
+}
+
+// Writes `<HOME>/.fgos/config.yaml` with the model source unless the run's HOME already holds a global config.
+function pinModelSource(home) {
+  if (!home) return;
+  const dir = path.join(home, '.fgos');
+  const file = path.join(dir, 'config.yaml');
+  if (fs.existsSync(file)) return;
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, `docLocate:\n  modelSource: ${JSON.stringify(modelSource())}\n`, { mode: 0o600 });
+}
 
 function seedModels(stateHome) {
-  if (!stateHome || !fs.existsSync(MACHINE_MODELS)) return;
+  if (SOURCE_OVERRIDE || !stateHome || !fs.existsSync(MACHINE_MODELS)) return;
   const target = path.join(stateHome, 'models');
   if (fs.existsSync(target)) return;
   const link = (from, to) => {
@@ -122,13 +148,15 @@ function seedModels(stateHome) {
 
 export function runFgctlRaw(args, { cwd, stateHome, env = {} } = {}) {
   seedModels(stateHome);
+  const runEnv = {
+    ...withoutActiveRelease(process.env),
+    FGOS_STATE_HOME: stateHome,
+    ...env,
+  };
+  pinModelSource(runEnv.HOME);
   return spawnSync(FGCTL_BIN, args, {
     cwd,
-    env: {
-      ...withoutActiveRelease(process.env),
-      FGOS_STATE_HOME: stateHome,
-      ...env,
-    },
+    env: runEnv,
     encoding: 'utf8',
   });
 }
