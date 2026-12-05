@@ -1419,7 +1419,9 @@ fn pin_site(cli: &str) -> Result<&'static PinSite, &'static str> {
                             .iter()
                             .map(|part| {
                                 part.as_str()
-                                    .unwrap_or_else(|| panic!("a `shellPin.{cli}` part is not text"))
+                                    .unwrap_or_else(|| {
+                                        panic!("a `shellPin.{cli}` part is not text")
+                                    })
                                     .to_owned()
                             })
                             .collect();
@@ -1488,7 +1490,9 @@ fn judge_pin(path: &str, env: &[(String, String)], runner: &dyn ProcessRunner) -
     }
     match bash_version_line(path, env, runner) {
         Ok(line) if line.to_ascii_lowercase().contains("bash") => PinJudgment::Bash(line),
-        Ok(line) => PinJudgment::ByHand(format!("{path} is not a bash (`--version` says `{line}`)")),
+        Ok(line) => {
+            PinJudgment::ByHand(format!("{path} is not a bash (`--version` says `{line}`)"))
+        }
         Err(why) => PinJudgment::ByHand(format!("{path} {why}")),
     }
 }
@@ -1666,7 +1670,9 @@ fn bash_version_line(
             Ok(text.lines().next().unwrap_or_default().trim().to_owned())
         }
         Ok(fgos_process::spawn::Outcome::Exited(_)) => Err("`--version` failed".to_owned()),
-        Ok(fgos_process::spawn::Outcome::TimedOut { .. }) => Err("`--version` timed out".to_owned()),
+        Ok(fgos_process::spawn::Outcome::TimedOut { .. }) => {
+            Err("`--version` timed out".to_owned())
+        }
         Err(e) => Err(format!("cannot start: {e}")),
     }
 }
@@ -1706,20 +1712,18 @@ pub fn check_shell_pins(
             ShellPin::Unreadable { file } => failures.push(format!(
                 "{cli}: {file} is malformed or holds a non-text shell pin; repair it by hand"
             )),
-            ShellPin::Pinned { path, file } => {
-                match judge_pin(&path, process_env, runner) {
-                    PinJudgment::Bash(line) => lines.push(format!("{cli}: {path} ({line})")),
-                    PinJudgment::Gone(problem) => {
-                        fixable = true;
-                        failures.push(format!(
-                            "{cli}: {file} pins {problem}; run `fgos doctor --fix --only {fix}`"
-                        ))
-                    }
-                    PinJudgment::ByHand(problem) => failures.push(format!(
-                        "{cli}: {file} pins {problem}; repair it by hand"
-                    )),
+            ShellPin::Pinned { path, file } => match judge_pin(&path, process_env, runner) {
+                PinJudgment::Bash(line) => lines.push(format!("{cli}: {path} ({line})")),
+                PinJudgment::Gone(problem) => {
+                    fixable = true;
+                    failures.push(format!(
+                        "{cli}: {file} pins {problem}; run `fgos doctor --fix --only {fix}`"
+                    ))
                 }
-            }
+                PinJudgment::ByHand(problem) => {
+                    failures.push(format!("{cli}: {file} pins {problem}; repair it by hand"))
+                }
+            },
         }
     }
     if failures.is_empty() {
@@ -3335,8 +3339,8 @@ mod tests {
     }
 
     fn settings_local(fx: &Fixture) -> Value {
-        let text = std::fs::read_to_string(fx.root.join(".claude").join("settings.local.json"))
-            .unwrap();
+        let text =
+            std::fs::read_to_string(fx.root.join(".claude").join("settings.local.json")).unwrap();
         serde_json::from_str(&text).unwrap()
     }
 
@@ -3345,7 +3349,12 @@ mod tests {
     fn an_install_fills_the_shell_pin_only_where_it_is_absent_or_names_a_path_that_is_gone() {
         let fx = Fixture::new("pin-fill", "project");
         let env = fx.env();
-        let bash = fx.base.join("bin").join("bash").to_string_lossy().into_owned();
+        let bash = fx
+            .base
+            .join("bin")
+            .join("bash")
+            .to_string_lossy()
+            .into_owned();
         // other keys and a user's own env stay
         std::fs::create_dir_all(fx.root.join(".claude")).unwrap();
         std::fs::write(
@@ -3406,9 +3415,17 @@ mod tests {
                 note.starts_with("shell pin left in place:") && note.ends_with("repair it by hand"),
                 "{note}"
             );
-            assert_eq!(settings_local(&fx)["env"]["CLAUDE_CODE_SHELL"], value.as_str());
-            let row = check_shell_pins(&fx.root, &pin_env(&fx), &test_runner::RetryOnBusy, &the_fix);
-            assert!(!row.passed && row.message.contains("repair it by hand"), "{}", row.message);
+            assert_eq!(
+                settings_local(&fx)["env"]["CLAUDE_CODE_SHELL"],
+                value.as_str()
+            );
+            let row =
+                check_shell_pins(&fx.root, &pin_env(&fx), &test_runner::RetryOnBusy, &the_fix);
+            assert!(
+                !row.passed && row.message.contains("repair it by hand"),
+                "{}",
+                row.message
+            );
             assert!(!row.message.contains("--only"), "{}", row.message);
             assert!(row.by_hand_only, "{}", row.message);
         }
@@ -3426,7 +3443,8 @@ mod tests {
             ShellPin::Absent { .. }
         ));
         // the hook rows are not touched by the pin
-        let shared = std::fs::read_to_string(fx.root.join(".claude").join("settings.json")).unwrap();
+        let shared =
+            std::fs::read_to_string(fx.root.join(".claude").join("settings.json")).unwrap();
         assert!(!shared.contains("CLAUDE_CODE_SHELL"));
     }
 
@@ -3435,7 +3453,11 @@ mod tests {
     fn an_install_reports_an_unwritable_pin_and_leaves_a_malformed_settings_file_alone() {
         let fx = Fixture::new("pin-skip", "project");
         std::fs::create_dir_all(fx.root.join(".claude")).unwrap();
-        std::fs::write(fx.root.join(".claude").join("settings.local.json"), "{ nope").unwrap();
+        std::fs::write(
+            fx.root.join(".claude").join("settings.local.json"),
+            "{ nope",
+        )
+        .unwrap();
         let result = install_hook(&fx.root, "claude", &fx.env()).unwrap();
         assert!(result.wired);
         assert_eq!(
@@ -3454,7 +3476,11 @@ mod tests {
             result.shell_pin.as_deref(),
             Some("shell pin not written: no bash on PATH")
         );
-        assert!(!fx2.root.join(".claude").join("settings.local.json").exists());
+        assert!(!fx2
+            .root
+            .join(".claude")
+            .join("settings.local.json")
+            .exists());
     }
 
     #[cfg(unix)]
@@ -3462,8 +3488,16 @@ mod tests {
     fn pi_is_pinned_through_its_project_settings_and_codex_agy_and_omp_report_they_cannot_pin() {
         let fx = Fixture::new("pin-pi", "project");
         let env = fx.env();
-        let bash = fx.base.join("bin").join("bash").to_string_lossy().into_owned();
-        assert!(install_hook(&fx.root, "pi", &env).unwrap().shell_pin.is_some());
+        let bash = fx
+            .base
+            .join("bin")
+            .join("bash")
+            .to_string_lossy()
+            .into_owned();
+        assert!(install_hook(&fx.root, "pi", &env)
+            .unwrap()
+            .shell_pin
+            .is_some());
         assert_eq!(
             read_shell_pin(&fx.root, "pi"),
             ShellPin::Pinned {
@@ -3491,7 +3525,9 @@ mod tests {
         let absent = check_shell_pins(&fx.root, &penv, &runner, &the_fix);
         assert!(!absent.passed);
         assert!(
-            absent.message.contains("claude: no shell pin in .claude/settings.local.json")
+            absent
+                .message
+                .contains("claude: no shell pin in .claude/settings.local.json")
                 && absent.message.contains("--only the-fix"),
             "{}",
             absent.message
@@ -3519,7 +3555,11 @@ mod tests {
         std::fs::remove_file(&bash).unwrap();
         let gone = check_shell_pins(&fx.root, &penv, &runner, &the_fix);
         assert!(!gone.passed);
-        assert!(gone.message.contains("is missing or not executable"), "{}", gone.message);
+        assert!(
+            gone.message.contains("is missing or not executable"),
+            "{}",
+            gone.message
+        );
         assert!(gone.message.contains("no bash on PATH"), "{}", gone.message);
         // the pin names an executable that is not bash
         let zsh = fx.base.join("zsh");
