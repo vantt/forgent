@@ -412,19 +412,25 @@ fn units_of_plan(plan: &fgos_supervision::portfolio::Plan) -> Result<Vec<Unit>, 
         .enumerate()
         .map(|(i, phase)| {
             check_id(&phase.id, i, "phase")?;
+            // A finished phase is still a node (a dependsOn on it is not dangling) but claims nothing.
+            let ended = phase.status == "done" || phase.status == "withdrawn";
             Ok(Unit {
                 id: phase.id.clone(),
-                claims: Some(
-                    phase
-                        .footprint
-                        .iter()
-                        .map(|entry| Claim {
-                            space: "path".into(),
-                            reference: entry.clone(),
-                        })
-                        .collect(),
-                ),
-                read_only: false,
+                claims: if ended {
+                    None
+                } else {
+                    Some(
+                        phase
+                            .footprint
+                            .iter()
+                            .map(|entry| Claim {
+                                space: "path".into(),
+                                reference: entry.clone(),
+                            })
+                            .collect(),
+                    )
+                },
+                read_only: ended,
                 depends_on: phase.depends_on.clone(),
                 layer: Some(u64::from(phase.wave)),
             })
@@ -1043,6 +1049,30 @@ mod tests {
             (exit, data["verdict"].as_str()),
             (reject_exit(), Some("reject"))
         );
+    }
+
+    #[test]
+    fn a_done_phase_claims_nothing_so_two_ready_phases_beside_it_do_not_collide_with_it() {
+        let s = Scratch::new("done-phase");
+        s.put(
+            "p/plan.md",
+            &plan_text(
+                "ready",
+                &[
+                    "| old | finished | - | src/a/ | 1 | done |",
+                    "| x | one | - | src/a/file.mjs | 1 | draft |",
+                    "| y | two | - | src/a/other.mjs | 1 | draft |",
+                    "| z | three | old | src/z/ | 2 | draft |",
+                ],
+            ),
+        );
+        let mut request = s.request();
+        request.plan = Some("p/".into());
+        let (data, exit) = run(&request).unwrap();
+        assert_eq!(data["verdict"], "accept", "{data}");
+        assert_eq!(exit, 0);
+        assert_eq!(data["collisions"], json!([]));
+        assert!(!codes(&data).iter().any(|c| c == "exclusion-in-one-layer"));
     }
 
     #[test]

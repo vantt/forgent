@@ -176,19 +176,8 @@ const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(
 const links = (c) => c.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
 const plain = (c) => links(c).replace(/[`*]/g, '').trim();
 const idList = (c) => plain(c).split(/[,;]/).map((s) => s.trim()).filter((s) => s && !/^(-|none|—|n\/a)$/i.test(s));
-// One footprint entry: only backticks around the whole entry, or a link whose text is the whole entry, are unwrapped.
-// Every other character stays (a `*` is a glob), and nothing inside a code span is touched.
-function unwrapEntry(entry) {
-  let s = entry.trim();
-  for (;;) {
-    const code = /^`([^`]*)`$/.exec(s);
-    if (code) return code[1].trim();
-    const link = /^\[([^\[\]]*)\]\(([^)]*)\)$/.exec(s);
-    if (!link) return s;
-    s = link[1].trim();
-  }
-}
-const pathList = (c) => c.split(/,|<br\s*\/?>/i).map(unwrapEntry).filter(Boolean);
+// A footprint cell with no entry is a table shape error; whether each entry is a repo-relative path or glob is the referee's judgement.
+const hasEntries = (c) => c.split(/,|<br\s*\/?>/i).some((e) => e.trim() !== '');
 
 /**
  * The phase table of `body`: the one markdown table whose header names a footprint column, as `{ header, rows }`.
@@ -238,7 +227,7 @@ function checkPhaseTable(body, errors, status, dir) {
   if (missing.length) { errors.push(`phase table lacks columns: ${missing.join(', ')}`); return; }
   const at = (name) => table.header.indexOf(name);
   const phases = table.rows.map((r) => ({
-    id: plain(r[at('id')] ?? ''), deps: idList(r[at('dependson')] ?? ''), footprint: pathList(r[at('footprint')] ?? ''),
+    id: plain(r[at('id')] ?? ''), deps: idList(r[at('dependson')] ?? ''), hasFootprint: hasEntries(r[at('footprint')] ?? ''),
     wave: plain(r[at('wave')] ?? ''), status: plain(r[at('status')] ?? '').toLowerCase(),
     file: /\]\(([^)\s]+)\)/.exec(r[at('title')] ?? '')?.[1],
   }));
@@ -251,7 +240,7 @@ function checkPhaseTable(body, errors, status, dir) {
     const wave = WAVE.test(p.wave) ? Number(p.wave) : NaN;
     p.wave = Number.isSafeInteger(wave) && wave >= 1 && wave <= 0xffffffff ? wave : NaN;
     if (Number.isNaN(p.wave)) errors.push(`phase ${p.id}: wave must be an integer from 1`);
-    if (!p.footprint.length) errors.push(`phase ${p.id}: footprint is empty`);
+    if (!p.hasFootprint) errors.push(`phase ${p.id}: footprint is empty`);
     if (!PHASE_STATUSES.includes(p.status)) errors.push(`phase ${p.id}: status "${p.status}" is not one of ${PHASE_STATUSES.join(', ')}`);
     else if (p.status === 'parked') {
       const text = p.file && dir ? readIfFile(path.join(dir, p.file)) : undefined;
@@ -267,7 +256,13 @@ function checkPhaseTable(body, errors, status, dir) {
   if (HISTORICAL.has(status) || errors.length > start) return;
   if (!phases.some((p) => !HISTORICAL.has(p.status))) return;
   try {
-    errors.push(...blockingErrorsOf(REFEREE.plan(dir), 'phases'));
+    const answer = REFEREE.plan(dir);
+    // A footprint entry that is not a repo-relative path or glob fails a plan only once it is ready or running.
+    if (!strict) {
+      answer.findings = answer.findings.filter((f) => f.code !== 'footprint-entry-invalid');
+      if (!answer.findings.some((f) => f.class === 'blocking')) answer.verdict = 'accept';
+    }
+    errors.push(...blockingErrorsOf(answer, 'phases'));
   } catch (e) { errors.push(`cannot judge the phases: ${e.message}`); }
 }
 
@@ -489,7 +484,7 @@ function legacyStatusErrors(status) {
 /**
  * Checks one plan directory against the contract.
  * @param {string} dir plan directory (holds plan.md)
- * @param {{ plansRoot?: string }} [opts] where `blockedBy` names are looked up; default the parent of `dir`
+ * @param {{ plansRoot?: string }} [opts] where the backlog rows are looked up; default the parent of `dir`
  * @returns {{ dir: string, legacy: boolean, unparseable?: boolean, meta: object, errors: string[] }} `legacy` is a plan without the contract marker
  */
 export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) } = {}) {
@@ -518,7 +513,6 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   }
   if (!PRIORITIES.includes(meta.priority)) errors.push(`priority must be one of ${PRIORITIES.join(', ')}`);
   if (!Array.isArray(meta.blockedBy) || !strings(meta.blockedBy)) errors.push('blockedBy must be a list of plan directory names');
-  else for (const b of meta.blockedBy) if (!fs.existsSync(path.join(plansRoot, b, 'plan.md'))) errors.push(`blockedBy names unknown plan ${b}`);
   if (!Array.isArray(meta.source) || !strings(meta.source)) {
     errors.push('source must be a list of paths or backlog ids');
   } else if (typeof meta.created === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(meta.created) && meta.created >= BACKLOG_SOURCE_REQUIRED_FROM) {

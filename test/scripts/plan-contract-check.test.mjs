@@ -140,9 +140,13 @@ test('footprint and base are required once a plan is ready', () => {
   assert.deepEqual(checkPlanDir(path.join(draft, 'ok')).errors, []);
 });
 
-test('blockedBy must name a plan directory that exists', () => {
+test('a blockedBy naming no plan is not judged by the script: only the referee reports it, once', () => {
   const r = root({ a: planText({ fm: { blockedBy: '[missing-plan]' } }) });
-  assert.ok(checkPlanDir(path.join(r, 'a')).errors.includes('blockedBy names unknown plan missing-plan'));
+  assert.deepEqual(checkPlanDir(path.join(r, 'a')).errors, []);
+  withPortfolio(reject(finding('dangling-edge', ['a'], 'blockedBy names no plan')), () => {
+    const found = checkAll(r);
+    assert.deepEqual(found.results[0].errors, ['plans: dangling-edge (a): blockedBy names no plan']);
+  });
 });
 
 // The phases of one plan are judged by one call, `fgos resource-check --plan <dir>`: a blocking finding is an error that
@@ -170,6 +174,22 @@ test('the phases of a plan are judged by the referee and each blocking finding i
     assert.ok(errorsOf(planText({ rows })).includes('phases: the referee rejected without naming a finding'));
     REFEREE.plan = () => { throw new Error('Rust host binary unavailable'); };
     assert.ok(errorsOf(planText({ rows })).includes('cannot judge the phases: Rust host binary unavailable'));
+  } finally { REFEREE.plan = before; }
+});
+
+test('an invalid footprint entry fails a ready or running plan only, never a draft', () => {
+  const before = REFEREE.plan;
+  REFEREE.plan = () => reject(finding('footprint-entry-invalid', ['1'], '../outside'));
+  try {
+    for (const status of ['ready', 'running']) {
+      const text = planText({ fm: { status, lead: 'lead:S6A' }, rows: [`| 1 | a | - | \`../outside\` | 1 | ${status === 'ready' ? 'ready' : 'draft'} |`] });
+      assert.deepEqual(errorsOf(text).filter((e) => e.startsWith('phases:')), ['phases: footprint-entry-invalid (1): ../outside'], status);
+    }
+    const draft = planText({ fm: { status: 'draft' }, rows: ['| 1 | a | - | `../outside` | 1 | draft |'] });
+    assert.deepEqual(errorsOf(draft).filter((e) => e.startsWith('phases:')), []);
+    // Another blocking finding still fails a draft.
+    REFEREE.plan = () => reject(finding('footprint-entry-invalid', ['1']), finding('exclusion-in-one-layer', ['1', '2'], 'shared'));
+    assert.deepEqual(errorsOf(draft).filter((e) => e.startsWith('phases:')), ['phases: exclusion-in-one-layer (1, 2): shared']);
   } finally { REFEREE.plan = before; }
 });
 
@@ -288,6 +308,28 @@ const PORTFOLIO = {
   ],
   collisions: [{ a: 'one', b: 'two', shared: ['src/x/'] }],
 };
+
+// The verdict semantics are owned by the referee: the same fixture portfolio is read by
+// packages/supervision/rust/tests/portfolio_verdict.rs, and here the REAL host (the one built from this checkout, which
+// `node scripts/run-tests.mjs <file>` stages as FGOS_HOST_BIN) must name the same finding codes.
+test('the real host judges the shared fixture portfolio with the finding codes the referee tests assert', () => {
+  assert.ok(process.env.FGOS_HOST_BIN, 'FGOS_HOST_BIN names no working-tree host; run this file through node scripts/run-tests.mjs');
+  const plansRoot = fileURLToPath(new URL('../../packages/supervision/rust/tests/fixtures/portfolio/plans', import.meta.url));
+  const answer = HOST_REFEREE.portfolio(plansRoot);
+  assert.equal(answer.verdict, 'reject');
+  const found = answer.findings.map((f) => [f.code, f.nodes]);
+  assert.deepEqual(found.filter(([code]) => code === 'cycle'), [['cycle', ['cycle-a', 'cycle-b']]]);
+  assert.ok(found.some(([code, nodes]) => code === 'dangling-edge' && nodes.join() === 'dangling'));
+  assert.ok(found.every(([code]) => ['cycle', 'dangling-edge', 'exclusion-reported'].includes(code)), JSON.stringify(found));
+  assert.deepEqual(answer.collisions, [{ a: 'overlap-one', b: 'overlap-two', shared: ['src/shared/'] }]);
+  // The same answer through the script: a done plan is the target of a blockedBy and is neither dangling nor overlapping.
+  // (The file's default referee answers for the host; this one case puts the real host behind the seam.)
+  const errors = withPortfolio((focus) => HOST_REFEREE.portfolio(plansRoot, focus), () => checkAll(plansRoot));
+  const forPlan = (name) => errors.results.find((r) => path.basename(r.dir) === name).errors;
+  assert.equal(forPlan('dangling').filter((e) => e.startsWith('plans: dangling-edge (dangling)')).length, 1);
+  assert.ok(!forPlan('after-finished').some((e) => e.startsWith('plans:')));
+  assert.deepEqual(errors.overlaps, [{ a: 'overlap-one', b: 'overlap-two', shared: ['src/shared/'] }]);
+});
 
 test('--all reads one portfolio verdict: blocking findings fail the plans they name, an overlap is only a warning, a nameless finding fails the run', () => {
   const r = root(Object.fromEntries(['a', 'b', 'c', 'd', 'one', 'two'].map((n) => [n, planText({ fm: { lead: 'lead:S6A' } })])));

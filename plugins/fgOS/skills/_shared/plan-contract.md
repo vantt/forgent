@@ -136,8 +136,8 @@ The phase table has exactly these columns (order free):
   `fgos resource-check --portfolio --plan plans/<dir>`: it judges this plan against every other plan
   (a `blockedBy` cycle, a `blockedBy` naming no plan, an empty or invalid footprint are blocking; an overlap
   with another active plan is advice). The check script calls the same two verbs, so what it reports is what
-  you see. In a project without fgOS,
-  apply the same overlap rule by hand as stated above.
+  you see. Where fgOS is installed, never judge overlap by hand: the referee is the only judge. Only a
+  project without fgOS applies the overlap rule by hand, as stated above.
 - **Waves**: a phase's wave is later than the wave of everything it depends on. Every phase
   whose dependencies are met starts at once; layers stay serial (a lower layer lands before
   the one above it starts).
