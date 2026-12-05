@@ -619,7 +619,8 @@ mod tests {
     #[test]
     fn an_activation_pointing_at_a_binary_that_does_not_answer_is_a_host_error_never_a_pass() {
         let root = temp("writer-dead");
-        let release = root.join("releases/release");
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let release = root.join("releases").join(&digest);
         fs::create_dir_all(release.join("bin")).unwrap();
         fs::create_dir_all(root.join(".fgos/installation")).unwrap();
         // The activation is only honoured inside the release root, so the root's releases directory is it.
@@ -633,7 +634,7 @@ mod tests {
         fs::write(
             root.join(".fgos/installation/activation.json"),
             format!(
-                "{{\"status\":\"ready\",\"releasePath\":\"{}\"}}",
+                "{{\"status\":\"ready\",\"artifactDigest\":\"{digest}\",\"releasePath\":\"{}\"}}",
                 release.display()
             ),
         )
