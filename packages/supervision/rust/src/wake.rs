@@ -4,7 +4,9 @@
 use crate::{
     keeper::{self, Action, Decision, Raise},
     land::RefusedItem,
-    portfolio::{admission_hold, collisions, head_name, order, supervisor_name, Plan},
+    portfolio::{
+        admission_hold, admission_verdict, collisions, head_name, order, supervisor_name, Plan,
+    },
     queue::{Queue, QueueError, RaisedEvent},
     supervisor::lead_load,
 };
@@ -81,7 +83,16 @@ pub trait StopSession {
 pub trait Portfolio {
     /// One trunk snapshot: readable plans and refused ready-plan directories requiring judgement.
     fn read(&self) -> Result<(Vec<Plan>, Vec<String>), String>;
+    /// The same snapshot with every unreadable plan directory (kept as read-only verdict nodes) apart from the
+    /// subset requiring judgement. A reader that cannot tell them apart reports its refused directories as both.
+    fn read_all(&self) -> Result<PortfolioSnapshot, String> {
+        self.read()
+            .map(|(plans, refused)| (plans, refused.clone(), refused))
+    }
 }
+
+/// `(plans, unreadable directories, unreadable directories requiring judgement)`.
+pub type PortfolioSnapshot = (Vec<Plan>, Vec<String>, Vec<String>);
 
 /// Admission's config and machine lane snapshot, read only through their owning doors.
 #[derive(Debug, Clone, Copy)]
@@ -442,15 +453,15 @@ fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[Strin
 /// Start the supervisor if there is work for it and none is live.
 pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -> WakeOutcome {
     let ports = context.admission_ports();
-    let needs_judgement = match ports.portfolio.read() {
-        Ok((plans, refused)) => {
+    let needs_judgement = match ports.portfolio.read_all() {
+        Ok((plans, unreadable, refused)) => {
             let done: Vec<String> = plans
                 .iter()
                 .filter(|p| p.status == "done")
                 .map(|p| p.dir.clone())
                 .collect();
             close_finished(ports, trigger, &plans, &done);
-            admit_ready(ports, trigger, plans, &done, !refused.is_empty())
+            admit_ready(ports, trigger, plans, &done, &unreadable, &refused)
         }
         Err(_) => true,
     };
@@ -501,8 +512,14 @@ fn admit_ready(
     trigger: Trigger,
     mut plans: Vec<Plan>,
     done: &[String],
-    mut judgement: bool,
+    unreadable: &[String],
+    refused: &[String],
 ) -> bool {
+    // Judgement comes from the refused ready plans only; every unreadable directory is still a verdict node.
+    let mut judgement = !refused.is_empty();
+    // One portfolio verdict per wake: unreadable directories stay read-only nodes, so a `blockedBy` on one is
+    // not dangling.
+    let verdict = admission_verdict(&plans, unreadable);
     let Some(project) = ports.project.project() else {
         return false;
     };
@@ -551,7 +568,7 @@ fn admit_ready(
         };
         let mut outcome = "nothing-admissible";
         let mut publication_failed = false;
-        let reason = if let Some(reason) = admission_hold(&plans[i], done, &machine) {
+        let reason = if let Some(reason) = admission_hold(&plans[i], done, &machine, &verdict) {
             if reason != "held-blocked" && !reason.starts_with("held-other-machine:") {
                 judgement = true;
             }

@@ -5,6 +5,7 @@
 use std::sync::OnceLock;
 
 use crate::pending::PendingWiden;
+use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
 
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
 
@@ -400,84 +401,110 @@ pub fn without_parked(plan: &Plan) -> Plan {
     bare
 }
 
-/// Why a plan's own footprint cannot be compared: `footprint-empty` when it names no path,
-/// `footprint-entry-invalid` when an entry is not a repo-relative path or glob. `None` when the
-/// footprint is comparable.
-pub fn footprint_problem(plan: &Plan) -> Option<&'static str> {
-    if plan.footprint.is_empty() {
-        return Some("footprint-empty");
-    }
-    fgos_write_scope::canonicalize_all(&plan.footprint)
-        .is_err()
-        .then_some("footprint-entry-invalid")
+/// The portfolio verdict admission reads: one referee answer over every plan, or the refusal to compute it.
+pub type Verdict = Result<serde_json::Value, EvalRefusal>;
+
+/// One verdict over the portfolio, for admission and the read view; the wake computes it once per wake.
+/// `unreadable` names the plan directories that could not be read, kept as read-only nodes.
+pub fn admission_verdict(plans: &[Plan], unreadable: &[String]) -> Verdict {
+    portfolio_verdict(plans, unreadable, None)
 }
 
-/// A ready plan's overlaps with running plans, naming the ready plan's shared entries.
-/// Uncomparable footprints yield no advice; overlap never holds admission.
-pub fn running_overlaps(plan: &Plan, plans: &[Plan]) -> Vec<(String, Vec<String>)> {
-    if plan.status != "ready" || footprint_problem(plan).is_some() {
-        return Vec::new();
-    }
-    plan_overlaps(plan, plans, |r| r.status == "running")
+/// The code of the first blocking finding of `verdict` that holds `plan`. A blocking finding that names no
+/// node (a truncated input) holds every plan: it never reads as accept.
+fn blocking_code(verdict: &serde_json::Value, plan: &str) -> Option<String> {
+    verdict["findings"]
+        .as_array()?
+        .iter()
+        .filter(|f| f["class"] == "blocking")
+        .find(|f| {
+            f["nodes"]
+                .as_array()
+                .is_none_or(|nodes| nodes.is_empty() || nodes.iter().any(|n| n == plan))
+        })
+        .and_then(|f| f["code"].as_str().map(str::to_owned))
 }
 
-/// An active (ready or running) plan's overlaps with every other active plan,
-/// naming the shared entries.
-pub fn active_overlaps(plan: &Plan, plans: &[Plan]) -> Vec<(String, Vec<String>)> {
-    if (!is_active(&plan.status)) || footprint_problem(plan).is_some() {
-        return Vec::new();
-    }
-    plan_overlaps(plan, plans, |r| is_active(&r.status))
-}
-
-fn is_active(status: &str) -> bool {
-    status == "ready" || status == "running"
-}
-
-fn plan_overlaps(
+/// `plan`'s overlaps with the other plans `keep` accepts, from the collision advice of `verdict`: for each
+/// colliding peer, `plan`'s own entries that may overlap an entry of the peer, never the other direction, so the
+/// answer does not depend on which of the two comes first in the portfolio. A plan the verdict blocks, and a
+/// verdict that could not be computed, yield none; overlap never holds admission.
+pub fn plan_overlaps(
+    verdict: &Verdict,
     plan: &Plan,
     plans: &[Plan],
-    filter: impl Fn(&Plan) -> bool,
+    keep: &dyn Fn(&Plan) -> bool,
 ) -> Vec<(String, Vec<String>)> {
-    plans
-        .iter()
-        .filter(|r| r.dir != plan.dir && filter(r) && footprint_problem(r).is_none())
-        .filter_map(|r| {
-            let items = [plan, r].map(|p| fgos_write_scope::Item {
-                id: p.dir.clone(),
-                scopes: p.footprint.clone(),
-            });
-            fgos_write_scope::colliding_pairs(&items)
-                .pairs
-                .into_iter()
-                .next()
-                .map(|pair| (pair.b, pair.shared))
+    let Ok(answer) = verdict else {
+        return Vec::new();
+    };
+    if blocking_code(answer, &plan.dir).is_some() {
+        return Vec::new();
+    }
+    let item = |p: &Plan| fgos_write_scope::Item {
+        id: p.dir.clone(),
+        scopes: p.footprint.clone(),
+    };
+    answer["collisions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|pair| {
+            let sides = [pair["a"].as_str()?, pair["b"].as_str()?];
+            let other_dir = match sides {
+                [a, b] if a == plan.dir => b,
+                [a, b] if b == plan.dir => a,
+                _ => return None,
+            };
+            let other = plans.iter().find(|p| p.dir == other_dir && keep(p))?;
+            let found = fgos_write_scope::colliding_pairs(&[item(plan), item(other)]);
+            let shared = found.pairs.into_iter().next()?.shared;
+            Some((other.dir.clone(), shared))
         })
         .collect()
 }
 
-/// Plans a supervisor may start now, in input order: status `ready`, every `blockedBy` plan in
-/// `done_dirs`, and a footprint that can be compared. Overlaps are advice only; a plan with an
-/// empty or invalid footprint is not admissible.
-pub fn admissible<'a>(plans: &'a [Plan], done_dirs: &[String], machine: &str) -> Vec<&'a Plan> {
+/// Plans a supervisor may start now, in input order: status `ready` and no admission hold under `verdict`.
+/// Overlaps are advice only.
+pub fn admissible<'a>(
+    plans: &'a [Plan],
+    done_dirs: &[String],
+    machine: &str,
+    verdict: &Verdict,
+) -> Vec<&'a Plan> {
     plans
         .iter()
-        .filter(|p| p.status == "ready" && admission_hold(p, done_dirs, machine).is_none())
+        .filter(|p| p.status == "ready" && admission_hold(p, done_dirs, machine, verdict).is_none())
         .collect()
 }
 
-/// The admission classifier shared by the read view and the wake door. An invalid footprint
-/// needs judgement; an unmet dependency holds admission, but footprint overlap does not. A plan
-/// whose `host` names another machine than `machine` (the admitting machine's Identity id) is
-/// held `held-other-machine:<host>`; that machine admits it.
-pub fn admission_hold(plan: &Plan, done_dirs: &[String], machine: &str) -> Option<String> {
+/// The admission classifier shared by the read view and the wake door. A plan whose `host` names another
+/// machine than `machine` (the admitting machine's Identity id) is held `held-other-machine:<host>`; that
+/// machine admits it. A blocking finding of the portfolio verdict naming the plan holds it `held-<code>`
+/// (`held-cycle`, `held-dangling-edge`, `held-footprint-empty`, `held-footprint-entry-invalid`); a verdict
+/// that could not be computed holds every plan `held-verdict-refused:<code>`, never reading as accept. An
+/// unmet dependency is a wait, `held-blocked`; footprint overlap never holds.
+pub fn admission_hold(
+    plan: &Plan,
+    done_dirs: &[String],
+    machine: &str,
+    verdict: &Verdict,
+) -> Option<String> {
     if let Some(host) = plan.host.as_deref().filter(|h| *h != machine) {
         return Some(format!("held-other-machine:{host}"));
+    }
+    match verdict {
+        Err(refusal) => return Some(format!("held-verdict-refused:{}", refusal.code)),
+        Ok(answer) => {
+            if let Some(code) = blocking_code(answer, &plan.dir) {
+                return Some(format!("held-{code}"));
+            }
+        }
     }
     if !plan.blocked_by.iter().all(|b| done_dirs.contains(b)) {
         return Some("held-blocked".to_owned());
     }
-    footprint_problem(plan).map(str::to_owned)
+    None
 }
 
 /// Where a `running` plan is watched from, by its `host`.
