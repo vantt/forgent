@@ -2,6 +2,16 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-05 18:50: component authority becomes an active architecture gate, early in the stability work
+
+Owner order, given to the secretary in chat.
+
+**Order.** Component authority is the check and quality assessment of the system's foundation architecture. In the stability plan it must be present early and must actively act as gatekeeper, helping to assess and to design a structure that gets better over time. It is not a drafted refactor to run later.
+
+**What the secretary did.** Opened backlog row p-dcht2cwhlm (P1), which lists the open component-authority rows it gathers. Opens a shaper for one discussion on what the gate checks, when it runs, what it blocks, and how quality is rated over time. Asks the supervisor to hold component-authority rows out of the Refactor group of the open backlog sweep and to place the plan that follows early in the stability order, right after the plans already approved (261205-0611, then A1 and A2). That placement is the secretary's ordering; the owner can change it.
+
+**To undo.** Mark p-dcht2cwhlm dropped and delete this entry.
+
 ## 2026-12-05 10:06: when 1134 closes, admit 1306 before 0611
 
 Order of the secretary, within the owner's approved list, at the supervisor's relay. It changes only the admission order of two plans already approved.

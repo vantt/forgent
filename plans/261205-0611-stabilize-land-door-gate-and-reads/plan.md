@@ -2,11 +2,11 @@
 contract: plan-v1
 title: "Stabilize the land door, the release gate and two reads: a footprint-listed .fgos file lands, a stale shared build directory and a remote download cannot turn a green release red, the timer resolves the launcher's release, operation choice reads results through a cap"
 description: "The owner's order of 2026-12-05 06:10 relayed by the supervisor: one more small stabilization plan, run after 261204-2320, holding the new unplanned stability rows p-v5ee3ud76g, p-q3vwjxfg6o, p-ynyv25kr3d (P1), p-ah335xpqcj, p-q5zrq4pisc (P2). Fix sites checked on main at f61795e1b4."
-status: ready
+status: running
 priority: P1
 blockedBy:
   - 261204-2320-stabilize-land-heads-units
-base: 5a7ae50b0416410522692651f0f339e97997811d
+base: 1b9873790234e57c32c89195d5b3a0c6af93f5f6
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -60,6 +60,8 @@ footprint:
   - plans/backlog/p-5bqyx2ukp7-*.md
   - plans/backlog/p-ym7iigm6yp-*.md
   - plans/backlog/p-xfesr7xwgr-*.md
+lead: head:lead-forgent-261205-0611-stabil-be5d3
+host: fg-server2-jdp2bv
 ---
 
 # Stabilize the land door, the release gate and two reads

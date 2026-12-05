@@ -1,7 +1,7 @@
 # Phase 8: Heavy runs get a memory cap and a disk temp dir
 
 Capability: `code:implement`. Rows: `p-qetjbjkmwr`, `p-q7rjys3wgu`. Depends on phase 4 (`head_request.rs` tests).
-Waits on q-qh7mdv4v6l (protected `release` key).
+Owner answered q-qh7mdv4v6l A on 2026-12-05 (protected `release` key).
 
 ## Facts
 
@@ -19,7 +19,7 @@ Waits on q-qh7mdv4v6l (protected `release` key).
 `scripts/run-tests.mjs`, `test/scripts/run-tests.test.mjs`, `core/config-standard/release.yaml`,
 `core/config-schema/release.schema.yaml`, `.fgos/config.yaml`.
 
-## Steps (on q-qh7mdv4v6l A; on B only steps 1-2; on C nothing, and the rows stay open with the answer)
+## Steps
 
 1. A `release.gate` memory key (percent of RAM, default 60) in the standard and schema; `gate_step_argv` sets
    `MemoryMax` on the gate step's scope from it.
