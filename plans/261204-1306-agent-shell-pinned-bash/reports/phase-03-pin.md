@@ -79,3 +79,5 @@ files. This change touches neither (it edits no hook bytes and no codex file), s
 Test results (`--target-dir /tmp/fgos-work/p03-target`):
 - `cargo test -p fgos-distribution`: all green (262 lib tests plus the integration suites). The first run failed on the recorded-case test because `by_hand_only` was serialized; fixed with `skip_serializing_if`.
 - `cargo test -p fgos --bin fgos -- wiring::doctor::tests packaging`: 16 passed, 0 failed.
+- Land scan fix attempt: the `bash --version` probe (`bash_version_line`, agent_hooks.rs:1656) stays `unresolved-binary` because the scan follows `judge_pin`'s callers and cannot evaluate the pin path read out of `ShellPin::Pinned { path }`. Routing it through `.as_ref()` only moved the miss to three caller sites, so no existing pattern carries it. It needs one `configured-binary` declaration (the pin path is project settings data), listed as a needed write; the source is unchanged.
+- land fix part 2: declared the bash_version_line pinned-shell probe as configured-binary in git-one-door-declarations.v1.json; scan reports 0 undeclared.
