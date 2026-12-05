@@ -1,7 +1,5 @@
 # Phase 6: Integrate, prove live per CLI, record, gate
 
-Parked: branch agent-shell-pinned-bash/p06 (tip 14c7f8c037) is ready but its land needs `fgos git recover` (land-abandoned-writer-mismatch); main is red outside this plan (fgos-config authoring_equivalence, test/runner/loop.test.mjs wgi-8), so the final release check cannot go green; codex/agy live proof awaits the owner; lifts: supervisor (recover + land), q-t63b4m43wy
-
 Capability: `code:test`. Wave 4, after phases 2-5. Criteria 2, 6 (live proofs), all criteria (closing check).
 
 ## Inputs

@@ -5,6 +5,8 @@ status: settled
 source:
   - p-dcht2cwhlm
 created: 2026-12-05
+planner: head:planner-ds-qboehybkhj
+host: fg-server2-jdp2bv
 ---
 
 # Component authority thành cổng kiến trúc chủ động, sớm trong đợt ổn định

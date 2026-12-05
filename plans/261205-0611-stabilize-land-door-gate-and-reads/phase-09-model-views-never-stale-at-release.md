@@ -1,5 +1,7 @@
 # Phase 9: Stale component-authority views no longer block a release check
 
+Parked: the activated release's run door refuses the `.fgos/config.yaml` write (`write-outside-footprint`) until a release carrying phase 1 (9ae2ee7a65) is activated; lifts: supervisor (a release with phase 1 activated)
+
 Capability: `code:implement`. Row: `p-5bqyx2ukp7`. Depends on phase 1 (a `.fgos/config.yaml` edit lands only after it)
 and phase 8 (both may write the permission table). Owner answer to q-vzneisaq66 (2026-12-05 09:51): **A**. Shape A is built; B is kept below only as the rejected
 option:

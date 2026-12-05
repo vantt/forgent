@@ -33,7 +33,7 @@
 // and the hook runs before every shell call, so it never starts a git process.
 //
 // Word-splitting traps (a separate small table, `ZSH_TRAPS`): a CLI whose shell fgOS cannot pin
-// (codex, agy) runs the account's own shell, which may be zsh. There an unquoted `$VAR` as a
+// (codex) runs the account's own shell, which may be zsh. There an unquoted `$VAR` as a
 // `for ... in` list stays one word, and an unquoted glob that matches nothing aborts the command.
 // The caller names the CLI (`cli`); the guard reads that CLI's shell (`shell`, default the account's
 // login shell, which is where codex takes it from, never `$SHELL`) and judges these two forms only
@@ -322,11 +322,11 @@ export function judgeDeleteCommand(command, { cwd, env = process.env, cli, shell
 // ---------------------------------------------------------------------------
 
 // CLIs fgOS cannot pin to bash. omp is absent on purpose: its plain tool runs an embedded
-// bash-compatible engine, where both forms behave as in bash. agy's default shell is unverified
-// (the research leaves a POSIX default as a named gap), so the caller passes `shell` when it can
-// read one from the payload; without it agy falls back to the account's login shell like codex,
-// whose shell really is the account's pw_shell.
-const CANNOT_PIN_CLIS = new Set(['codex', 'agy']);
+// bash-compatible engine, where both forms behave as in bash. agy is absent on live evidence
+// (2026-12-05, agy 1.5.25, login shell /usr/bin/zsh, SHELL=/usr/bin/zsh): its shell tool ran the
+// word-split probe under bash 5.3.9 ('count=3 BASH=5.3.9(1)-release ZSH='), so it is not a
+// zsh-trap CLI. Codex really runs the account's pw_shell, so it stays.
+const CANNOT_PIN_CLIS = new Set(['codex']);
 
 function loginShell() {
   try { return os.userInfo().shell ?? ''; } catch { return ''; }
@@ -601,6 +601,10 @@ function judgeCommand(cmd, dirs, vars, ctx, depth, heredocs = []) {
 
 /** The refusal shown to the agent: what was refused, why, and the doors that are safe. */
 export function deleteGuardRefusal(reasons) {
+  // A trap refusal is about shell word-splitting, not a mass delete: print only the trap line and its fix hint.
+  if (reasons.length > 0 && reasons.every((r) => r.startsWith('word-splitting trap:'))) {
+    return `BLOCKED by the fgOS main-checkout delete guard: ${reasons.join('; ')}.`;
+  }
   return [
     `BLOCKED by the fgOS main-checkout delete guard: ${reasons.join('; ')}.`,
     'The main checkout holds what git cannot restore (.fgos, .claude, target, node_modules); one mass delete there, for example after a cd that failed, wipes it.',

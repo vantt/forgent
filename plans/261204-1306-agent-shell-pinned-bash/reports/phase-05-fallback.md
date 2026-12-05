@@ -85,3 +85,11 @@ Guard logic in `src/git/main-checkout-delete-guard.mjs`; tests extended in `test
   trade against prefilter cost. `?` globs are not judged (deliberate, tested by `an unquoted ? or [ alone is not a glob trap`).
 - Results: `cargo test -p fgos-distribution --target-dir /tmp/fgos-work/p05-target` all pass; guard test 27/27; `cargo fmt --all --check` clean;
   `git-one-door-scan` 0 undeclared.
+
+## Follow-up: agy runs bash
+
+- Evidence (2026-12-05, agy 1.5.25, account login shell `/usr/bin/zsh`, `SHELL=/usr/bin/zsh`; `reports/live-probe-out/agy-trap.txt`, `agy-fixed.txt`): agy runs its shell tool under bash 5.3.9 (`count=3 BASH=5.3.9(1)-release ZSH=` for the word-split probe). It is not a zsh-trap CLI; the earlier assumption that agy defaults to the login shell refused a correct command (`agy-trap-lead-session.txt`).
+- Change: `CANNOT_PIN_CLIS` is `codex` only (agy excluded like omp, comment cites the evidence). The agy delete-guard hook row no longer appends the trap keyword list (`wrapped_delete_guard` takes a `traps` flag; only codex passes true). The hook script still detects agy by `--format=agy` but no longer turns traps on. `agent-hooks.v1.json` and `agent-hooks-vectors.json` agy rows re-recorded from the renderer; the owned-form migration matches by suffix, so an installed agy row carrying the trap list is replaced in place.
+- Refusal text: a refusal whose reasons are all word-splitting traps prints only the trap line and its fix hint, without the mass-delete paragraph.
+- Tests: agy under zsh is not trapped, codex still is; the refusal-text test checks the trap refusal omits the mass-delete paragraph while a mass-delete refusal keeps it.
+- Results: guard test 27/27; `cargo test -p fgos-distribution` pass; `cargo fmt --all --check` clean; `git-one-door-scan` 0 undeclared.

@@ -80,6 +80,28 @@ fn every_persona_may_send_mail_and_read_its_own_inbox_without_a_rotation_read_ex
 }
 
 #[test]
+fn only_the_supervisor_catches_the_main_checkout_up_through_land() {
+    let verdict = decide("supervisor", &argv("land --catch-up")).unwrap();
+    assert_eq!(verdict.decision, Decision::Allow);
+    let rule = verdict.rule.unwrap();
+    assert_eq!(rule.policy, Policy::Forward);
+    assert_eq!(rule.prefix.join(" "), "land --catch-up");
+    // The secretary inherits the supervisor's rows and the other heads the base row: all are refused.
+    for persona in ["head", "lead", "planner", "shaper", "secretary"] {
+        assert_eq!(
+            decision(persona, "land --catch-up"),
+            Decision::Deny,
+            "{persona}"
+        );
+    }
+    // A land without the flag keeps the row it always had.
+    assert_eq!(
+        decision("supervisor", "land --paths a --message m"),
+        Decision::Allow
+    );
+}
+
+#[test]
 fn the_most_specific_prefix_wins() {
     // `questions` reads and is allowed; `questions answer` is a longer prefix and is denied to a planner.
     assert_eq!(decision("planner", "questions --all"), Decision::Allow);
@@ -104,6 +126,24 @@ fn an_argv_no_row_matches_is_ask() {
         decision("lead", "worktree remove ../w --delivered-to main"),
         Decision::Ask
     );
+}
+
+#[test]
+fn only_the_lead_and_supervisor_read_a_stuck_ticket_through_git_status() {
+    for persona in ["lead", "supervisor"] {
+        let verdict = decide(persona, &argv("git status t-1")).unwrap();
+        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+        let rule = verdict.rule.unwrap();
+        assert!(rule.read && rule.policy == Policy::Forward, "{persona}");
+    }
+    // A persona without the row is refused as a read it lacks, and nothing is asked.
+    for persona in ["head", "planner", "shaper"] {
+        let verdict = decide(persona, &argv("git status t-1")).unwrap();
+        assert_eq!(verdict.decision, Decision::Deny, "{persona}");
+        assert!(verdict.rule.is_none(), "{persona}");
+    }
+    // The secretary inherits the supervisor's rows but is not granted this one until the owner says so.
+    assert_eq!(decision("secretary", "git status t-1"), Decision::Deny);
 }
 
 #[test]
@@ -202,6 +242,7 @@ fn only_the_read_rows_may_be_used_before_a_rotation_successor_holds_the_role() {
     assert_eq!(
         readers,
         [
+            "git status",
             "questions",
             "session list",
             "session read",

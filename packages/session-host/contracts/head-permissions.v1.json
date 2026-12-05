@@ -28,6 +28,7 @@
         { "prefix": "questions ack", "decision": "allow", "policy": "node" },
         { "prefix": "questions cancel", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "deny", "policy": "node" },
+        { "prefix": "land --catch-up", "decision": "deny" },
         { "prefix": "backlog add", "decision": "allow" },
         { "prefix": "activate", "decision": "deny" },
         { "prefix": "release activate", "decision": "deny" },
@@ -48,6 +49,7 @@
         { "prefix": "worktree create", "decision": "allow", "policy": "node" },
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
         { "prefix": "release check", "decision": "allow", "policy": "native" },
+        { "prefix": "git status", "decision": "allow", "read": true },
         { "prefix": "request result", "decision": "allow", "policy": "node" }
       ]
     },
@@ -85,6 +87,7 @@
         { "prefix": "session stop", "decision": "allow", "policy": "node" },
         { "prefix": "session write", "decision": "allow", "policy": "native" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
+        { "prefix": "land --catch-up", "decision": "allow", "refuseFlags": ["--branch", "--paths", "--test", "--message", "--footprint", "--target", "--squash"] },
         { "prefix": "request result", "decision": "allow", "policy": "node" },
         { "prefix": "release run", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor plans", "decision": "allow", "read": true },
@@ -103,6 +106,7 @@
         { "prefix": "metrics prune", "decision": "allow" },
         { "prefix": "config patch", "decision": "allow", "append": ["--project-only"], "refuseFlags": ["--global", "--project-only"] },
         { "prefix": "worktree remove --delivered-to", "decision": "allow", "args": { "--delivered-to": ["main"] } },
+        { "prefix": "git status", "decision": "allow", "read": true },
         { "prefix": "git recover", "decision": "allow" },
         { "prefix": "dispatch probe-account", "decision": "allow" }
       ]
@@ -114,6 +118,8 @@
       "peers": true,
       "rules": [
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
+        { "prefix": "land --catch-up", "decision": "deny" },
+        { "prefix": "git status", "decision": "deny", "read": true },
         { "prefix": "supervisor done", "decision": "deny", "policy": "node" }
       ]
     }

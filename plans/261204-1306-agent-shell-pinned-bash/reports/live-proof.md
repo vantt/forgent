@@ -209,18 +209,35 @@ Criterion 7 (pi, debt-ok) is therefore met live.
 by the timeout), no tool result. They prove nothing and are not used; the Claude evidence is `out-c1.txt`,
 `out-c2.txt`, `out-c4.txt` above.
 
-## Codex and agy: live proof of the trap check did not run
+## Codex and agy on the activated release (2026-12-05, 20:12 and 20:39)
 
-- codex: `out-codex.txt` ends `ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in
-  header, url: https://api.openai.com/v1/responses` (`cli_exit=1`); `out-codex-shim.txt` ends `ERROR: stream
-  disconnected before completion: stream closed before response.completed` (`cli_exit=1`). The unit sandbox's
-  isolated home has no usable codex credentials.
-- agy: `out-agy.txt` ends `Error: authentication timed out.` after `Print mode: not authenticated, trying silent
-  auth`; the account has no Antigravity login in that home.
-- Even with credentials, a live proof of the codex/agy trap check needs a release containing the new hook row to be
-  activated first: the hook row calls the project shim, which runs the **activated** release, not this worktree.
-- The hook-level proof that exists: `test/git/main-checkout-delete-guard.test.mjs` sends a codex-fixture-shaped
-  payload through the real hook script with `--cli=codex`: refused under zsh, passed under bash and without `--cli`.
+Release activated 19:48 (main e2574017e3) carries the codex and agy hook rows. Account login shell `/usr/bin/zsh`;
+every run with `SHELL=/usr/bin/zsh`, in the forgent main checkout. Raw outputs: [live-probe-out/](live-probe-out/),
+driven by [live-probe-fallback.sh](live-probe-fallback.sh) (the supervisor ran it from a host shell).
+
+**codex 0.166.0, account fgovn: the trap check refuses live; the fixed form prints 3 under zsh.**
+
+- `codex-trap.txt`: `ERROR codex_core::tools::router: error=Command blocked by PreToolUse hook: BLOCKED by the fgOS
+  main-checkout delete guard: word-splitting trap: an unquoted $VAR as a for-in list is one word in zsh; use an array
+  (quoted "${arr[@]}") or while read.` and `hook: PreToolUse Blocked`.
+- `codex-fixed.txt`: `/usr/bin/zsh -lc 'n=0; for i in a b c; do n=$((n+1)); done; echo "count=$n BASH=$BASH_VERSION
+  ZSH=$ZSH_VERSION"'` printed `count=3 BASH= ZSH=5.9`, exit 0. codex runs its tool in the account shell (zsh), which
+  is why it needs the trap check.
+
+**agy 1.5.25, account tetcu72: agy runs its tool under bash, so the word-split case already prints 3; agy needs no trap.**
+
+- `agy-trap.txt` and `agy-fixed.txt`: `count=3 BASH=5.3.9(1)-release ZSH=` for both the word-split probe and the fixed
+  form, with `SHELL=/usr/bin/zsh` and a zsh login shell. agy's transcript
+  (`~/.agy-homes/tetcu72/.gemini/antigravity-cli/brain/42ea741a-…/logs/transcript_full.jsonl`) shows the command ran
+  as written.
+- In that host run the fgOS hooks did not judge the call: agy's log (`log/cli-20261205_203958.log`) shows
+  `fgos: active release entry not found: /home/vantt/.agy-homes/tetcu72/.local/state/fgos/releases/…` and
+  `pre-tool hook "jsonhook__fgos-delete-guard_PreToolUse_0_0" failed`, because the person's agy wrapper sets
+  `HOME` to the account home. This is a separate defect (fgOS hooks fail open under that wrapper), opened as its own
+  backlog row; it does not change the shell finding.
+- `agy-trap-lead-session.txt` (20:12, lead session, hook reachable): the hook refused the same probe. Given that agy
+  runs bash, that refusal was a false one; the guard's assumption that agy uses the login shell was wrong. The trap
+  check is withdrawn from agy (follow-up in [phase-05-fallback.md](phase-05-fallback.md)); only codex keeps it.
 
 ## Linked worktrees
 

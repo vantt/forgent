@@ -7,3 +7,5 @@
   14/16), so no two phases of one wave share a path.
 - `fgos dispatch decide --for impact-analysis`: `in-process`, GitNexus present, not stale.
 - Owner question filed: q-2ce655f3sc (head grants for the new `fgos backlog` verbs), blocks phase 11 only.
+- 2026-12-05 21:15: owner answered q-2ce655f3sc with A (grant at head level); written into phase 11 and plan.md, phase 11
+  unparked, plan set `ready`.

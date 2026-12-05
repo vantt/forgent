@@ -1,0 +1,10 @@
+ERROR: logging before google.Init: E1205 20:11:23.976425       1 main.go:813] Failed to redirect output for CLI: creating log file: opening log file: open /home/vantt/.agy-homes/tetcu72/.gemini/antigravity-cli/log/cli-20261205_201123.log: read-only file system
+The shell tool call was blocked by a pre-tool hook and did not execute. Here is the full output verbatim:
+
+```
+Encountered error in tool execution: tool call denied by pre-tool hook: BLOCKED by the fgOS main-checkout delete guard: word-splitting trap: an unquoted $VAR as a for-in list is one word in zsh; use an array (quoted "${arr[@]}") or while read.
+The main checkout holds what git cannot restore (.fgos, .claude, target, node_modules); one mass delete there, for example after a cd that failed, wipes it.
+Safe doors: remove a linked worktree with `fgos worktree remove <path> --delivered-to <ref> --discard-ignored`; clean one by naming it, `git -C <linked-worktree> clean ...`, after checking it exists; delete single named files with a plain `rm <file>`.
+If a mass delete in the main checkout is really intended, ask the owner to run it in their own terminal.
+```E1205 20:11:39.693827    2387 errorreport.go:282] mkdir /home/vantt/.agy-homes/tetcu72/.gemini/antigravity-cli/brain/1384e1e7-d438-42a8-aca4-c07d20421fd8: read-only file system
+

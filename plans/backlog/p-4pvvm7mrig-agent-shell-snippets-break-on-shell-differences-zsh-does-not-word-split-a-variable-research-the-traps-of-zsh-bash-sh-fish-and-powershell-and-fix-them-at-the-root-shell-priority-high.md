@@ -1,7 +1,7 @@
 ---
 id: p-4pvvm7mrig
 title: Agent shell snippets break on shell differences (zsh does not word-split a variable); research the traps of zsh, bash, sh, fish and PowerShell and fix them at the root (shell, priority high)
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04
