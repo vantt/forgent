@@ -714,9 +714,7 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         input.dirty_before_snapshots,
         settlement_cwd,
         declared_coverage,
-        // Inherited files are the whole of the round's work only for a run that claimed work; a run with no claim
-        // has nothing to judge, and a path it lost stays the lost-path warning.
-        changed.changed_files.is_empty() && artifacts.agent_claim.is_some(),
+        changed.changed_files.is_empty() && artifacts.agent_claim.is_none(),
     )?;
     let (mut policy, mut facts) = judge(&pre_existing_dirt)?;
     let refused_by_name = facts
@@ -993,18 +991,19 @@ fn pre_existing_dirt_of(
     snapshots: Option<&BTreeMap<String, (bool, Option<String>)>>,
     cwd: &Path,
     write_scope: Option<&[String]>,
-    inherited_is_only_work: bool,
+    round_did_nothing: bool,
 ) -> Result<Vec<PreExistingDirt>> {
     let (false, Some(scope)) = (read_only, write_scope) else {
         return Ok(Vec::new());
     };
-    // A baseline that recorded no before-state cannot judge inherited files. When they are all the round did, that
-    // is refused by name (every in-scope file reads as unrecorded); beside other work they stay out of the commit.
+    // A baseline that recorded no before-state cannot judge inherited files, so every in-scope one reads as
+    // unrecorded and is refused by name: never committed around, whether or not the round did other work. A run
+    // that claimed nothing and changed nothing has nothing to judge, and a path it lost stays the lost-path warning.
     let no_snapshots = BTreeMap::new();
     let snaps = match snapshots {
         Some(snaps) => snaps,
-        None if inherited_is_only_work => &no_snapshots,
-        None => return Ok(Vec::new()),
+        None if round_did_nothing => return Ok(Vec::new()),
+        None => &no_snapshots,
     };
     // `""` reads as absent, the convention the attribution maps share.
     let before: BTreeMap<String, String> = snaps
@@ -1037,6 +1036,11 @@ fn pre_existing_dirt_of(
         {
             d.disposition = DirtDisposition::Refused(PRE_EXISTING_DIRT_SYMLINK.to_string());
         }
+    }
+    if snapshots.is_none() {
+        // Files outside the writes are never committed either way; without a recorded before-state they are not
+        // listed, only the in-scope ones that are refused by name.
+        dirt.retain(|d| d.disposition != DirtDisposition::OutsideWrites);
     }
     Ok(dirt)
 }
