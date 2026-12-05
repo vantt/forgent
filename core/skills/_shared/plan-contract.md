@@ -131,8 +131,12 @@ The phase table has exactly these columns (order free):
 - **Footprint check** (an overlap check between phases, not a check of what a phase creates; that is the
   Authority map): before fixing the phase table, run `fgos resource-check --units <file.json>` on the
   draft (before the phase files exist) and `fgos resource-check --plan <plan dir>` after; fix the
-  colliding pairs, cycles and layers it reports before you set a wave. In a project without fgOS,
-  apply the same overlap rule by hand as stated above.
+  colliding pairs, cycles and layers it reports before you set a wave. Before setting `ready`, also run
+  `fgos resource-check --portfolio --plan plans/<dir>`: it judges this plan against every other plan
+  (a `blockedBy` cycle, a `blockedBy` naming no plan, an empty or invalid footprint are blocking; an overlap
+  with another active plan is advice). The check script calls the same two verbs, so what it reports is what
+  you see. Where fgOS is installed, never judge overlap by hand: the referee is the only judge. Only a
+  project without fgOS applies the overlap rule by hand, as stated above.
 - **Waves**: a phase's wave is later than the wave of everything it depends on. Every phase
   whose dependencies are met starts at once; layers stay serial (a lower layer lands before
   the one above it starts).
@@ -164,9 +168,11 @@ The phase table has exactly these columns (order free):
 - The land door runs the check on every landed plan (`node scripts/plan-contract-check.mjs --plan`);
   a marked plan that breaks the contract cannot land, a legacy plan warns on the missing marker and fails
   only a legacy or missing status, and a land that drops `contract: plan-v1` from a marked plan is refused.
-- Cross-plan footprint overlap: overlap with another `ready` or `running` plan is a warning
-  naming the plan and paths, never an error, and conflicts are met at land; `blockedBy` is for
-  a real ordering, never a workaround for a shared file.
+- Cross-plan order and footprint overlap: the resource referee (`fgos resource-check --portfolio`) is the one
+  judge, for the check script and for admission alike. Overlap with another `ready` or `running` plan is a
+  warning naming the plan and paths, never an error, and conflicts are met at land; a cycle or a dangling
+  `blockedBy` is an error. Where no host binary resolves the check fails by name and never judges by hand;
+  `blockedBy` is for a real ordering, never a workaround for a shared file.
 - A plan blocked by an owner question stays `draft` as a whole, but every phase the answer
   does not touch is marked `ready` in the phase table and may start. List the blocked phase
   and its question; do not hold the others.

@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "ac9916435ba3af386f0bc38864ef3814a0b0cb1bea3b38671100ded4a3353f3e",
+  "payloadDigest": "bea4c1fe27e33d03d04cccade9a3b444ab1670e6bc66e69fddd58d9ea3abfd3d",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -173,7 +173,7 @@
     "core/skills/_shared/friction-capture.md": "00818dbeb569135c20b00396c1062ef236b2ce407320484a232f8a19e7b06f8d",
     "core/skills/_shared/head-mail.md": "44da9c85cd9e37d09dfb6785d5b6df6781fbed74b8654d96f3c118e9d1b6befc",
     "core/skills/_shared/owner-communication.md": "a0755a0de32af028744b1aed449640708eb29950ffe0c084a757c850386ac400",
-    "core/skills/_shared/plan-contract.md": "dbb73c0c77d1964e370fc4bcf0bf4c54ea0bcea6b1e91d79ab48e5051e64e0ca",
+    "core/skills/_shared/plan-contract.md": "16f982fd4c0884388f08149f9f8878d63a2993fe0aae4fc39d25b6e5206cf131",
     "core/skills/_shared/planning-capability-awareness.md": "ce99c330fbfdf552d696184bad7c1f0733b0bff4baaa86036cf167657a4ed43a",
     "core/skills/_shared/write-door.md": "6acf69358c09e1345b1b61112bbe3dde6b9bcc64793c398cf2f2d704c976ce2d",
     "core/skills/distill/CREATION-LOG.md": "15a662efd1f47e8ba07be655d4f3397e45901f9666676584c264c43511943486",
@@ -1433,7 +1433,7 @@
     "scripts/merge-test-shards.mjs": "bd5868bb24fd51a042ddabca60d8a3d5bca12c33b4837e54fb19fbfe10001c77",
     "scripts/ort-static.mjs": "306426ce23822f5187c447fd07f30fc150181e7c1539b7f5a38d5d6645b0d4b2",
     "scripts/package-release-assets.mjs": "60efb629a7ebfe1143445557c55abfa4b3269286a0498754a28dddb662a70fd0",
-    "scripts/plan-contract-check.mjs": "b220c307dca2a8acfc9eff7ae52b4b085abe73a0382cd1efd6dd7304c36bf3bf",
+    "scripts/plan-contract-check.mjs": "0b9d09e0ec02ea397f595ba3a43781a628c20f2a2c6354d1289f6f7355ce44aa",
     "scripts/prepare-release.mjs": "9bfc454f0a5c90f4ad121c107fbe16f16d7e60a5f03e7c1b35641ce3bc561c69",
     "scripts/previous-release-tag.mjs": "d79809904f630061da723099f65817f18367462d1d9d64982426c58eb05d6a0f",
     "scripts/probe-storytelling-material.mjs": "b2991c1c14879193953d901e9122a9e511136a91907949643b7f1af008590df4",
@@ -4716,7 +4716,14 @@
     },
     {
       "path": "scripts/plan-contract-check.mjs",
-      "line": 285,
+      "line": 136,
+      "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/plan-contract-check.mjs",
+      "line": 304,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
