@@ -2,8 +2,9 @@
 //! Pure: the run loop performs the answer. Ported from `answerProviderLimit` (`runner/execution/run.mjs`); the
 //! account facts (`failed_accounts_of`, `tried_bindings_of`, `may_rotate_account`) are `accounts::rotation`'s.
 //!
-//! - A lease that could not take the named account (nothing ran): `{ rebind }` from a fresh account view, unless the
-//!   account was pinned or lost more than [`MAX_LEASE_CONFLICTS`] times in a row (`{ stop }`).
+//! - A lease that could not take the named account (nothing ran): `{ rebind }` from a fresh account view, carrying the
+//!   bindings the seat already tried so the walk never returns to a candidate an earlier attempt of it ran on,
+//!   unless the account was pinned or lost more than [`MAX_LEASE_CONFLICTS`] times in a row (`{ stop }`).
 //! - A writing seat that changed the worktree (`changed`) is never run again on top of that work.
 //! - A full machine lane pool (`pool_full`): `{ stop }` at once; a retry or another candidate waits on the same pool.
 //! - A lost brief: `{ rebind }` on the same candidate, at most [`MAX_BRIEF_RETRIES`] times per round.
@@ -139,7 +140,16 @@ pub fn answer_provider_limit(ask: &LimitAsk<'_>) -> Value {
                 "detail": format!("the seat's account could not be leased {} times in a row", MAX_LEASE_CONFLICTS + 1),
             } } });
         }
-        return json!({ "rebind": { "from": bound, "reason": "lease-conflict", "failedAccounts": failed_accounts_of(ask.attempts) } });
+        // A lease conflict names no account of its own to avoid (the account it asked for was never leased), so the
+        // binding says nothing about the candidates the seat already ran on: `tried` carries them, or the fresh view
+        // would offer again the executor whose attempt just timed out. A first-attempt conflict has none, and its
+        // rebind stays the plain `{ from, reason, failedAccounts }`.
+        let mut rebind = json!({ "from": bound, "reason": "lease-conflict", "failedAccounts": failed_accounts_of(ask.attempts) });
+        let tried = tried_bindings_of(ask.attempts, ask.attempt_no + 1);
+        if !tried.is_empty() {
+            rebind["tried"] = json!(tried);
+        }
+        return json!({ "rebind": rebind });
     }
     let mut rotations_spent = 0usize;
     let mut at = ask.attempt_no;

@@ -1193,6 +1193,57 @@ mod run_loop_vectors {
         );
     }
 
+    /// The lease-conflict rebind carries the bindings the seat already tried, so the walk that reads `tried` never
+    /// names again a candidate an earlier attempt of the seat ran on. Two rows: a first-attempt conflict has nothing
+    /// tried and its answer is the shape Node recorded, and a conflict after another candidate's attempt carries
+    /// that candidate.
+    #[test]
+    fn a_lease_conflict_rebind_carries_what_the_seat_already_tried() {
+        let bound = json!({ "executor": "pi", "invocation": "cli", "transport": "stdio", "pool": "p1", "leaseAccount": "a1" });
+        let timed_out = json!({ "executor": "other", "invocation": "cli", "transport": "process", "pool": "p2", "leaseAccount": "b1" });
+        let conflicted =
+            json!({ "executor": "pi", "invocation": "cli", "transport": "stdio", "pool": "p1" });
+        let result = json!({ "runResult": { "classification": { "failure": { "code": "provider-capacity-lease-conflict" } } } });
+        let answer = |attempts: &[Value], attempt_no: usize| {
+            answer_provider_limit(&LimitAsk {
+                result: &result,
+                bound: &bound,
+                attempts,
+                attempt_no,
+                brief_not_delivered: false,
+                not_started: false,
+                ended_without_report: false,
+                pool_full: false,
+                rotation: None,
+                changed: None,
+            })
+        };
+        // The seat's first attempt: the lease conflict is all there is, and the answer is the recorded shape.
+        let first = answer(
+            &[json!({ "binding": bound, "outcome": "provider-limit", "leaseConflict": true })],
+            0,
+        );
+        assert_eq!(first["rebind"]["reason"], "lease-conflict", "{first:#}");
+        assert!(
+            first["rebind"].get("tried").is_none(),
+            "a first-attempt conflict has nothing tried: {first:#}"
+        );
+        // A first candidate timed out, the second could not lease its account: the rebind still carries the first.
+        let second = answer(
+            &[
+                json!({ "binding": timed_out, "outcome": "execution-failure", "endedWithoutReport": true }),
+                json!({ "binding": conflicted, "outcome": "provider-limit", "leaseConflict": true }),
+            ],
+            1,
+        );
+        assert_eq!(second["rebind"]["reason"], "lease-conflict", "{second:#}");
+        assert_eq!(
+            second["rebind"]["tried"],
+            json!([timed_out]),
+            "the rebind names the candidate that already ran: {second:#}"
+        );
+    }
+
     #[test]
     fn the_runner_config_snapshot_and_its_hash_match_what_node_made() {
         for case in v()["snapshot"].as_array().unwrap() {
@@ -3364,6 +3415,126 @@ mod run_loop {
             assert_eq!(attempts[1]["binding"]["executor"], "member-two");
             assert_eq!(attempts[1]["outcome"], "pass");
         }
+    }
+
+    /// The walk after a candidate that timed out and a candidate that could not lease its account: the rebind must
+    /// not name again the candidate the seat already ran on. The bind here ranks like the crate: the candidate after
+    /// the last tried one, skipping a candidate whose only account already failed in this walk, and with nothing
+    /// tried it starts at the first candidate (so a rebind that forgets `tried` lands back on the timed-out one).
+    #[test]
+    fn a_seat_between_a_timed_out_candidate_and_a_lease_conflict_never_returns_to_the_timed_out_one(
+    ) {
+        let repo = Repo::new();
+        const MEMBERS: [(&str, &str, &str, &str); 3] = [
+            ("member-one", "openrouter", "a1", "openrouter"),
+            ("member-two", "anthropic", "b1", "anthropic"),
+            ("member-three", "anthropic", "b2", "anthropic"),
+        ];
+        let host = Host {
+            receipts: true,
+            bind_fn: Some(Box::new(|_, walk| {
+                let tried: Vec<String> = walk
+                    .get("tried")
+                    .and_then(Value::as_array)
+                    .map(|t| {
+                        t.iter()
+                            .filter_map(|b| b.get("executor").and_then(Value::as_str))
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let failed: Vec<(String, String)> = walk
+                    .get("failedAccounts")
+                    .and_then(Value::as_array)
+                    .map(|f| {
+                        f.iter()
+                            .map(|p| {
+                                (
+                                    p.get("pool")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    p.get("account")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let start = tried
+                    .last()
+                    .and_then(|last| MEMBERS.iter().position(|m| m.0 == last))
+                    .map_or(0, |at| at + 1);
+                let pick = MEMBERS[start..]
+                    .iter()
+                    .find(|(executor, pool, account, _)| {
+                        !tried.iter().any(|t| t == executor)
+                            && !failed.iter().any(|(p, a)| p == pool && a == account)
+                    })
+                    .unwrap_or_else(|| panic!("no candidate left for walk {walk:#}"));
+                json!({
+                    "executor": pick.0, "invocation": "cli", "transport": "process",
+                    "provider": pick.3, "pool": pick.1, "leaseAccount": pick.2,
+                })
+            })),
+            ..Host::new(
+                &repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new({
+                    let finish = second_member_finishes(
+                        repo.temp.clone(),
+                        repo.temp.join("runtime-lease-conflict-after-timeout"),
+                        repo.temp.join("locks-lease-conflict-after-timeout"),
+                    );
+                    move |seat: &SeatDispatch<'_>| {
+                        if seat.assignment_id.ends_with("/1") {
+                            return started_without_report(seat, "resource", "execution-timeout");
+                        }
+                        if seat.assignment_id.ends_with("/1-fb1") {
+                            write_receipt(
+                                seat,
+                                json!({ "outcome": "exited", "gateExit": { "exitCode": 1 } }),
+                            );
+                            return json!({
+                                "classification": {
+                                    "execution": { "status": "failed", "exitCode": 1 },
+                                    "assessment": { "verdict": "not-applicable" },
+                                    "failure": { "family": "provider", "code": "provider-capacity-lease-conflict" },
+                                    "outcome": { "category": "infra", "reason": "infra-exec-failed" },
+                                },
+                                "evidence": { "changedFiles": [] },
+                            });
+                        }
+                        finish(seat)
+                    }
+                }),
+            )
+        };
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let dispatched = host.dispatched.lock().unwrap().clone();
+        assert_eq!(
+            dispatched.len(),
+            3,
+            "a lease conflict after a timeout binds a third candidate, never the timed-out one back: {dispatched:?}"
+        );
+        for (index, suffix) in ["/producer/1", "/producer/1-fb1", "/producer/1-fb2"]
+            .iter()
+            .enumerate()
+        {
+            assert!(dispatched[index].ends_with(suffix), "{dispatched:?}");
+        }
+        let record = record_of(&repo, &result);
+        let attempts = &record["bindings"]["producer/1"];
+        assert_eq!(attempts[0]["binding"]["executor"], "member-one");
+        assert_eq!(attempts[0]["endedWithoutReport"], true, "{attempts:#}");
+        assert_eq!(attempts[1]["binding"]["executor"], "member-two");
+        assert_eq!(attempts[1]["leaseConflict"], true, "{attempts:#}");
+        assert_eq!(attempts[2]["binding"]["executor"], "member-three");
+        assert_eq!(attempts[2]["outcome"], "pass");
     }
 
     #[test]
