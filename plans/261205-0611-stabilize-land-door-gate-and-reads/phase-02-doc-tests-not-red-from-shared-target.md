@@ -1,5 +1,7 @@
 # Phase 2: A stale shared gate build directory cannot turn a green tree's doc-tests red
 
+Parked: the full fix (release checks on their own reused build directory) or a narrower lock is the owner's choice; cause proven, branch `stabilize-land-door-gate-and-reads/p02` kept in its worktree; lifts: q-zcv6rdywvm
+
 Capability: `code:implement`. Row: `p-q3vwjxfg6o`. Depends on phase 1 (both may write
 `packages/supervision/rust/src/land.rs`).
 
