@@ -36,15 +36,18 @@ while [ $# -gt 0 ]; do
   esac
 done
 CHECKOUT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck disable=SC2016  # the sudo hint must show a literal $PATH
 NODE="$(command -v node)" || { echo 'e1: node is not on PATH; run it as sudo env "PATH=$PATH" scripts/git/e1-power-cut.sh ...' >&2; exit 1; }
 die() { echo "e1: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "needs root (dm-log-writes, mount)"
 case "$KIND" in publication|scoped|both) ;; *) die "--kind must be publication, scoped or both" ;; esac
 [ -n "$WORK" ] || die "--work <dir on the ext4 disk under test> is required"
+# shellcheck disable=SC2015  # die must run when either test fails; it exits
 [ -n "$RUN_AS" ] && [ "$RUN_AS" != root ] || die "--user <the checkout's owner> is required (Git refuses repositories of another owner)"
 [ -x "$REPLAY_LOG" ] || die "replay-log not found: build xfstests (git clone https://git.kernel.org/pub/scm/fs/xfs/xfstests-dev.git && make -C xfstests-dev) and pass --replay-log xfstests-dev/src/log-writes/replay-log"
 # replay-log prints its usage and exits 1 for --help; under pipefail read the text, not the status.
 usage="$("$REPLAY_LOG" --help 2>&1 || true)"
+# shellcheck disable=SC2015  # die must run when either grep fails; it exits
 grep -q -- '--next-fua' <<<"$usage" && grep -q -- '--find' <<<"$usage" || die "$REPLAY_LOG lacks --find/--next-fua"
 modprobe dm-log-writes 2>/dev/null || true
 dmsetup targets | grep -q '^log-writes' || die "kernel has no dm-log-writes target"
@@ -109,7 +112,7 @@ run_kind() {
   done
   wait "$workload_child" || die "$kind workload failed"
   umount "$MNT"
-  dmsetup message "$LW" 0 mark done
+  dmsetup message "$LW" 0 mark "done"
   dmsetup remove --retry "$LW"
 
   # 2. Mark positions: ack-i is acknowledged at every replay point after its entry.

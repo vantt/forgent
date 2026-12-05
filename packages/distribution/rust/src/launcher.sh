@@ -108,7 +108,7 @@ _fgos_field() {
   _fgos_v=${_fgos_v#*\"}
   _fgos_v=${_fgos_v%%\"*}
 }
-_fgos_status= _fgos_digest= _fgos_has_status= _fgos_has_digest=
+_fgos_status='' _fgos_digest='' _fgos_has_status='' _fgos_has_digest=''
 while IFS= read -r _fgos_line || [ -n "$_fgos_line" ]; do
   if [ -z "$_fgos_has_status" ] && _fgos_field status "$_fgos_line"; then _fgos_status=$_fgos_v; _fgos_has_status=1; fi
   if [ -z "$_fgos_has_digest" ] && _fgos_field artifactDigest "$_fgos_line"; then _fgos_digest=$_fgos_v; _fgos_has_digest=1; fi

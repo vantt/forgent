@@ -54,6 +54,7 @@ done
 
 die() { echo "power-loss: $*" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || die "run as root: sudo env \"PATH=\$PATH\" $0"
+# shellcheck disable=SC2015  # die must run when either test fails; it exits
 [ -n "${SUDO_UID:-}" ] && [ "$SUDO_UID" != 0 ] || die "run through sudo from your own account; the store runs as that user"
 for tool in dmsetup losetup mkfs.ext4 findmnt blockdev setpriv node git; do
   command -v "$tool" >/dev/null || die "missing $tool"
@@ -66,6 +67,7 @@ manifest=$(cd "$checkout" && "$node" --input-type=module -e "const [{ gitAddonDi
 [ -f "$manifest" ] || die "build the addon first as yourself: node scripts/git-addon.mjs"
 
 user_home=$(getent passwd "$SUDO_UID" | cut -d: -f6)
+# shellcheck disable=SC2153  # SUDO_GID is set by sudo, like SUDO_UID
 as_user() { setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups env HOME="$user_home" "$@"; }
 as_user mkdir -p "$image_dir"
 image_dir=$(cd "$image_dir" && pwd)

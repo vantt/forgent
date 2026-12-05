@@ -160,7 +160,7 @@ jobs:
               *bash*) dialect=bash ;;
               *) dialect=sh ;;
             esac
-            shellcheck --shell="$dialect" "$f" || status=1
+            shellcheck -x --shell="$dialect" "$f" || status=1
           done < <(git ls-files '*.sh' ':!:docs/**' ':!:plans/**')
           exit "$status"
 

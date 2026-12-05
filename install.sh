@@ -99,6 +99,7 @@ parse_args() {
         exit 0
         ;;
       --version)
+        # shellcheck disable=SC2015  # usage_error must run when either test fails; it exits
         [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--version needs a release tag"
         VERSION="$2"
         shift
@@ -244,12 +245,14 @@ download_file() {
       ;;
     *)
       if command -v curl >/dev/null 2>&1; then
+        # shellcheck disable=SC2086  # the *_ARGS variables hold several words and must split
         $HARD_TIMEOUT_CMD curl -fsSL $CURL_TIMEOUT_ARGS $CURL_SAFE_ARGS --max-filesize "$dl_max" -o "$dl_dest" "$dl_url" || return 1
       elif command -v wget >/dev/null 2>&1; then
         case "$dl_url" in
           https://*) ;;
           *) die "without curl, only https:// URLs can be downloaded safely (wget cannot limit redirects); install curl to use $dl_url" ;;
         esac
+        # shellcheck disable=SC2086  # WGET_TIMEOUT_ARGS holds several words and must split
         $HARD_TIMEOUT_CMD wget -q $WGET_TIMEOUT_ARGS -O "$dl_dest" "$dl_url" || return 1
       else
         die "curl or wget is required to download assets; install curl and run this installer again"
@@ -265,8 +268,10 @@ download_file() {
 resolve_latest_version() {
   latest_url="$DEFAULT_REPO_URL/releases/latest"
   if command -v curl >/dev/null 2>&1; then
+    # shellcheck disable=SC2086  # the *_ARGS variables hold several words and must split
     effective_url="$($HARD_TIMEOUT_CMD curl -fsSL $CURL_TIMEOUT_ARGS $CURL_SAFE_ARGS -o /dev/null -w '%{url_effective}' "$latest_url")" || effective_url=""
   elif command -v wget >/dev/null 2>&1; then
+    # shellcheck disable=SC2086  # WGET_TIMEOUT_ARGS holds several words and must split
     effective_url="$($HARD_TIMEOUT_CMD wget $WGET_TIMEOUT_ARGS --spider -S "$latest_url" 2>&1 | grep -i '^[[:space:]]*Location:' | tail -n 1 | awk '{print $2}')" || effective_url=""
   else
     die "curl or wget is required to resolve the latest release; install curl, or pass --version <tag>"
