@@ -34,3 +34,16 @@ Spec and changelog: `docs/platform/packaging-distribution/spec.md` §6.5 and the
 - A person's own interactive Codex that trusted the old hook command is asked again by Codex after `fgos setup` rewrites the row.
 - `test/architecture.test.mjs` "every door row holds" needs the Rust host binary and was not runnable in the phase 5 sandbox; `wiring::doctor::confinement::*` tests failed in the phase 3 sandbox (not investigated). The release check is the proof for both.
 - agy's current POSIX default shell and the account `pw_shell` versus `$SHELL` for codex were never observed live.
+
+## Gate at close (2026-12-05 21:35)
+
+- Every phase landed; the last code change is 6ce87865 (agy runs bash, so only codex keeps the zsh trap check; trap
+  refusals print only the trap line). Its land gate ran `test/git/main-checkout-delete-guard.test.mjs` (27/27), and the
+  unit ran `cargo test -p fgos-distribution` and `cargo fmt --all --check` green.
+- The last full release check (ticket c-78640-1796471326682, tip 14c7f8c037) was red only on two failures outside this
+  plan, both present on main without it: `fgos-config --test authoring_equivalence` (fixed by the stranded branch
+  stabilize-land-heads-units/p11, owner question q-65dh26obul) and `test/runner/loop.test.mjs` "wgi-8" (backlog
+  p-xzc4voe4zh). The earlier run (c-75387) had `cargo test --workspace` green.
+- The plan is closed on the supervisor's instruction (relaying the owner, 21:05) once criterion 6 was met live;
+  q-t63b4m43wy was cancelled as moot.
+- Follow-up opened by the lead: p-yb3bs5bfdc (fgOS hooks fail open in agy when the account wrapper sets HOME).
