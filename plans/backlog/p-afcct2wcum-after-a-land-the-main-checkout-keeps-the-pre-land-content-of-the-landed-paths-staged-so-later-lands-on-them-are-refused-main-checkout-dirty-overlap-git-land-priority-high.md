@@ -1,7 +1,7 @@
 ---
 id: p-afcct2wcum
 title: After a land, the main checkout keeps the pre-land content of the landed paths staged, so later lands on them are refused main-checkout-dirty-overlap (git land, priority high)
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-04

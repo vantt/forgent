@@ -1,7 +1,7 @@
 ---
 id: p-grigol6jzj
 title: CI's workspace clippy step is red on three fgos-git lints, so -D warnings keeps no other crate clean
-status: proposed
+status: done
 priority: P2
 area: git
 created: 2026-12-04

@@ -1,7 +1,7 @@
 ---
 id: p-6haw7lnd3t
 title: plan-contract-check asks the host for questions list --acked, which no longer exists, so every acked beyond-the-rule question reads unknown and refuses commits
-status: proposed
+status: done
 priority: P1
 area: work-state
 created: 2026-12-04

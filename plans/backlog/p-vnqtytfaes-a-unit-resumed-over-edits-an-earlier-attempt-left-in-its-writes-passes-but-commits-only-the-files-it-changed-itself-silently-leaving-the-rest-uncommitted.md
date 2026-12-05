@@ -1,7 +1,7 @@
 ---
 id: p-vnqtytfaes
 title: A unit resumed over edits an earlier attempt left in its writes passes but commits only the files it changed itself, silently leaving the rest uncommitted
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-12-04
