@@ -464,9 +464,11 @@ fn an_irreversible_recipe_files_a_question_with_the_apply_argv_and_applies_nothi
 
 #[test]
 fn a_rollback_that_activated_but_is_not_ready_counts_as_rolled_back_with_the_reason() {
-    let mut fixture = Fixture::with(reversible());
+    let mut recipe = reversible();
+    recipe["rollback"] = json!(["fgctl", "repair"]);
+    let mut fixture = Fixture::with(recipe.clone());
     fixture.failing = vec!["probe"];
-    fixture.not_ready = vec!["fixture-fgctl repair"];
+    fixture.not_ready = vec!["fgctl repair"];
     match run(&fixture, RunOptions::default()).outcome {
         Outcome::RolledBack { reason } => {
             assert!(reason.contains("probe exited 1"), "{reason}");
@@ -475,10 +477,30 @@ fn a_rollback_that_activated_but_is_not_ready_counts_as_rolled_back_with_the_rea
         other => panic!("expected rolled back, got {other:?}"),
     }
 
-    let mut fixture = Fixture::with(reversible());
+    let mut fixture = Fixture::with(recipe);
     *fixture.step.borrow_mut() = Some("applying".into());
-    fixture.not_ready = vec!["fixture-fgctl repair"];
+    fixture.not_ready = vec!["fgctl repair"];
     assert_eq!(run_rollback(&fixture).code(), "rolled-back");
+}
+
+#[test]
+fn exit_two_from_a_rollback_is_rolled_back_only_when_the_command_is_fgctl() {
+    for (program, code, line) in [
+        ("fgctl", "rolled-back", "fgctl repair"),
+        ("make", "rollback-failed", "make repair"),
+    ] {
+        let mut recipe = reversible();
+        recipe["rollback"] = json!([program, "repair"]);
+        let mut fixture = Fixture::with(recipe.clone());
+        fixture.failing = vec!["probe"];
+        fixture.not_ready = vec![line];
+        assert_eq!(run(&fixture, RunOptions::default()).outcome.code(), code);
+
+        let mut fixture = Fixture::with(recipe);
+        *fixture.step.borrow_mut() = Some("applying".into());
+        fixture.not_ready = vec![line];
+        assert_eq!(run_rollback(&fixture).code(), code);
+    }
 }
 
 #[test]
