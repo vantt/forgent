@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Work pull: one machine-computed order for preparing backlog items and admitting ready plans, gated by the item's ceiling and the referee's portfolio verdict"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: 649313ec39ec4ec11a63e472fcdf1ef2b50b2dcd
