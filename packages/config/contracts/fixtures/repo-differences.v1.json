@@ -442,6 +442,10 @@
  ],
  "standard-only": [
   [
+   "cleanup",
+   "landTargetBudgetGb"
+  ],
+  [
    "dispatch"
   ],
   [
