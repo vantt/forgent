@@ -6,7 +6,7 @@ Nguồn: backlog `p-dcht2cwhlm` (P1); lệnh chủ dự án 2026-12-05 18:50 tro
 
 ## 1. Trạng thái hiện tại
 
-2026-12-05 round 1 (head:shaper-component-authority-active-gate). Không có câu hỏi treo nào của discussion này khi mở. Đã dò hiện trạng (§3 hàng 1-7) và đề xuất một hình dạng cổng (§6, nháp). Chưa chốt D-ID nào.
+2026-12-05 round 2 (head:shaper-component-authority-active-gate, sau rotation). Q1 `q-ibpo55wijp` vẫn treo. Round 2 đối chiếu §7 với các plan ổn định mới trên main: `p-5bqyx2ukp7` (render qua cửa) đã thuộc plan `261205-0611` phase 9 (đang chạy, q-vzneisaq66 A: mỗi land model tự render qua `land.regenerate`), nên rút khỏi §7. `p-glsrogszi7`, `p-yd2a2j6ruy`, `p-kconyfduxm` không thuộc plan nào. Chưa chốt D-ID nào.
 
 Điểm mấu chốt tìm được: luật layering hiện chỉ chặn khi số vi phạm về 0 (spec §4 mục 4; đáp án q-rvwbfgqkyh A). `hexagon` còn 225 + 478 vi phạm, `orchestration-ring` 4, `domain-scope` 1, nên theo luật hiện tại các luật này **không bao giờ chặn** cho tới khi mọi hàng tách code xong. Đó là lý do component authority đang là sổ ghi, không phải cổng. Đề xuất: chặn **cạnh vi phạm mới do diff sinh ra** ở cửa land, báo cáo cạnh cũ, và chấm điểm theo thời gian bằng số đếm (§6).
 
@@ -28,7 +28,7 @@ Chủ dự án ra lệnh: component authority là phép kiểm và đánh giá c
 | 2 | Luật nào chặn, luật nào chỉ báo | rõ | `stack` order-downward: 0 vi phạm, chặn. `hexagon` order-downward 225, port-wiring 478, `orchestration-ring` 4 (`src/runner/operation-choice.mjs`), `domain-scope` 1 (`src/workflow/propose-classify.mjs`): chỉ báo theo q-rvwbfgqkyh A; guard tay cũ vẫn chặn. Nguồn: `plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md`. 34 file bị "giữ" giá trị hexagon sai để không vỡ guard cũ. |
 | 3 | Luật "chặn khi về 0" khiến cổng không bao giờ bật | rõ | Spec §4 mục 4: "The rule blocks only once its count is zero". Với 700+ vi phạm hexagon, việc về 0 phụ thuộc mọi hàng tách code (`p-3kjg52xfaa`, `p-4vrkzdsrop`, `p-fzuhplcgan`, `p-eoxnl7prii`, `p-5tpnkvzorq`, P2-P3). Trong lúc đó code mới có thể thêm vi phạm mà không ai chặn. |
 | 4 | Duyệt plan kiểm gì | rõ | `plan-contract-check.mjs` chỉ kiểm mục authority map có tên hàng thật hoặc dòng `declare:`, và overlap có survivor. Không kiểm file mới sẽ xếp ở đâu trên các layering. |
-| 5 | Release check | rõ | Bản render cũ làm release check đỏ; `authority render` không gọi được qua socket của supervisor nên lead:SUPERVISOR render tay (`p-5bqyx2ukp7`, P1; thấy 2026-12-04 19:58, 21:33). |
+| 5 | Release check | rõ, đã có chủ | Bản render cũ làm release check đỏ; `authority render` không gọi được qua socket của supervisor nên lead:SUPERVISOR render tay (`p-5bqyx2ukp7`, P1; thấy 2026-12-04 19:58, 21:33). Round 2: plan `261205-0611` phase 9 sửa (land model chạy render qua `land.regenerate`); plan của discussion này không làm lại, chỉ dựa vào kết quả đó. |
 | 6 | Project khác | rõ | `MODEL_DIR` cứng ở `packages/component-authority/rust/src/model.rs:15` nên ở mọi project khác authority luôn `inactive` (`p-glsrogszi7`); `portfolio.rs` có lối tìm model riêng (`p-yd2a2j6ruy`). Cổng hôm nay không phục vụ mission #1. |
 | 7 | Bước B đã có hình dạng chốt | rõ | CAS-D24 (`ds-zfqskcns7j`): `fgos authority check` bằng Rust, cửa land chạy trên file của diff, quét toàn bộ chạy tay hoặc CI, xoá test kiến trúc trùng cùng đợt, file không có reader báo `unchecked` kèm số đếm. Hàng `p-kconyfduxm` (P2, "sau khi A ổn định"). Hình dạng này chính là cổng land; không cần bàn lại. |
 | 8 | **Q1: chặn vi phạm mới theo diff** | mở, đã hỏi `q-ibpo55wijp` | Đề xuất: ở land, một cạnh vi phạm luật layering mà diff **thêm vào** (không có ở base) thì chặn, với mọi luật kể cả luật còn vi phạm cũ; cạnh cũ chỉ báo. Không cần baseline lưu trữ (so base với head của diff), nên giữ đúng settled fact 11 "không có danh sách vi phạm, không baseline". Lối thoát duy nhất: một dòng `exceptions` có lý do trong mô hình, land cùng diff, hiện trong điểm số. Đổi đáp án q-rvwbfgqkyh A ("luật còn vi phạm thì chỉ báo"), nên hỏi chủ dự án. |
@@ -46,6 +46,7 @@ Chủ dự án ra lệnh: component authority là phép kiểm và đánh giá c
 
 ## 5. Q&A log
 
+- 2026-12-05 round 2: sau rotation. Q1 vẫn treo. Đối chiếu §7 với plan trên main: rút `p-5bqyx2ukp7` (plan `261205-0611` phase 9 làm); `261205-1709` (cài lên project khác) không chứa `p-glsrogszi7`/`p-yd2a2j6ruy`, nên hai hàng ở lại Đợt 1. Plan của discussion này dựa vào `land.regenerate` của plan `261205-0611` làm điểm gắn có sẵn của land door, không mở cửa mới.
 - 2026-12-05 11:50 round 1: mở discussion từ `p-dcht2cwhlm`. Dò mô hình, spec, ba discussion nền, 14 hàng backlog. Đề xuất hình dạng §6. Hỏi chủ dự án Q1 qua question store: `q-ibpo55wijp`.
 
 ## 6. Thiết kế đã chốt {#design}
@@ -56,7 +57,7 @@ Chủ dự án ra lệnh: component authority là phép kiểm và đánh giá c
 |---|---|---|---|
 | Duyệt plan (`plan-contract-check`) | Chỗ đặt code mới mà plan khai | Giá trị layering sai hoặc mâu thuẫn; cạnh dự kiến vi phạm (nếu plan khai được) | Component sẽ xấu đi |
 | Land (land door, theo diff) | File của diff, so base với head | Cạnh vi phạm mới (Q1); file không có chủ; contract không provider; door bị vượt | Vi phạm cũ còn lại trên file chạm tới |
-| Release check (quét toàn bộ) | Toàn repo | Render cũ (tự render qua cửa, `p-5bqyx2ukp7`) | Điểm số, xu hướng, top component tệ, ghi sự kiện đo |
+| Release check (quét toàn bộ) | Toàn repo | Render cũ (đã tự render ở land model, plan `261205-0611`) | Điểm số, xu hướng, top component tệ, ghi sự kiện đo |
 
 ```mermaid
 flowchart LR
@@ -78,7 +79,6 @@ Nháp thứ tự, chốt sau Q1. Nhóm theo cái cổng cần để chạy đư�
 
 ### Đợt 1: cổng chạy được {#task-gate-runs}
 - `p-kconyfduxm` bước B: `fgos authority check` Rust, `--diff` ở land, `--all` ở release; xoá test kiến trúc trùng cùng đợt.
-- `p-5bqyx2ukp7` render qua cửa (release check không còn cần render tay).
 - `p-glsrogszi7` + `p-yd2a2j6ruy` model dir từ cấu hình project, một cửa.
 - Verify nháp: `cargo test --workspace` + `npm test`; một diff thử thêm cạnh hexagon ngược chiều bị land từ chối.
 
