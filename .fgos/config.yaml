@@ -358,10 +358,10 @@ land:
   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
   regenerate:
     # @fgos:doc Shell command that regenerates the files.
-    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
-    run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census
+    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries, and the component views from the model (owner answer q-vzneisaq66 A)
+    run: npm run build:skills && node scripts/export-command-selectors.mjs && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render
     # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches in the candidate before or after the run.
-    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02)
+    # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02), and the seven component views (owner answer q-vzneisaq66 A)
     files:
       - packages/git/contracts/mutation-census.v1.json
       - packages/host-runtime/contracts/command-routes.json
@@ -371,6 +371,13 @@ land:
       - plugins/fgOS/skills/**
       - .fgos/instructions/effective/rules.json
       - AGENTS.md
+      - docs/platform/component-boundary.md
+      - docs/platform/README.md
+      - docs/platform/governance.md
+      - docs/platform/system-overview/spec.md
+      - docs/platform/observe/spec.md
+      - docs/platform/workflow/spec.md
+      - docs/platform/architecture-map.md
     # @fgos:doc Path globs; the command runs only if a landed path matches one. Absent runs it on every landing.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     when:
