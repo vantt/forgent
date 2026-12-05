@@ -1087,7 +1087,8 @@ fn two_overlapping_ready_plans_are_both_admitted_in_one_wake() {
 #[test]
 fn a_dependency_hold_is_recorded_and_never_needs_an_llm() {
     let mut f = admission_fixture(2, 2);
-    for p in &mut f.plans {
+    f.plans.push(plan("unfinished", "draft"));
+    for p in f.plans.iter_mut().filter(|p| p.status == "ready") {
         p.blocked_by.push("unfinished".into());
     }
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
@@ -1111,8 +1112,42 @@ fn a_ready_plan_with_an_invalid_footprint_goes_to_judgement() {
     let mut f = admission_fixture(2, 2);
     f.plans[0].footprint.clear();
     assert_eq!(f.wake(), WakeOutcome::Started);
-    assert_eq!(decisions(&f)[1].1, "footprint-empty");
+    assert_eq!(decisions(&f)[1].1, "held-footprint-empty");
     assert_eq!(f.admitted.borrow().len(), 1);
+}
+
+#[test]
+fn a_ready_plan_in_a_blocked_by_cycle_is_held_by_name_and_goes_to_judgement() {
+    let mut f = admission_fixture(2, 2);
+    // alpha and beta wait on each other: neither can ever be done, so this is a conflict, not a wait.
+    f.plans[0].blocked_by.push("alpha".into());
+    f.plans[1].blocked_by.push("beta".into());
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert!(f.admitted.borrow().is_empty());
+    assert!(decisions(&f).iter().all(|(_, reason)| reason == "held-cycle"));
+    assert_eq!(f.events.borrow().len(), 1, "the event is kept for judgement");
+}
+
+#[test]
+fn a_blocked_by_naming_no_plan_is_held_as_a_dangling_edge_and_goes_to_judgement() {
+    let mut f = admission_fixture(2, 2);
+    f.plans[0].blocked_by.push("renamed-away".into());
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert_eq!(decisions(&f)[0].1, "admitted");
+    assert_eq!(decisions(&f)[1].1, "held-dangling-edge");
+}
+
+#[test]
+fn a_ready_plan_overlapping_a_running_plan_is_admitted_and_the_overlap_is_reported() {
+    let mut f = admission_fixture(3, 2);
+    f.plans.push(plan("gamma", "running"));
+    f.plans[1].footprint = vec!["gamma/".into()];
+    f.plans[0].footprint = vec!["beta/".into()];
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(f.admitted.borrow().len(), 2, "overlap never holds a plan");
+    let view = supervisor::plans(&f.plans, &[], &[], HANDLE, "p1", &|_| Holder::NotLive, 3, M);
+    let row = view.rows.iter().find(|r| r.dir == "alpha").unwrap();
+    assert_eq!(row.overlaps, vec![("gamma".to_owned(), vec!["gamma/".to_owned()])]);
 }
 
 #[test]

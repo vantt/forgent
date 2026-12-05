@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use fgos_supervision::portfolio::{
-    active_overlaps, admissible, admitted_text, claimed_discussion_text, collisions,
-    footprint_problem, head_name, name_tag, order, planner_claim, read_plan, running_overlaps,
+    admissible, admission_hold, admission_verdict, admitted_text, claimed_discussion_text,
+    collisions, head_name, name_tag, order, planner_claim, read_plan, running_overlaps,
     supervisor_name, widened_text, Plan, PlannerClaim,
 };
 
@@ -155,14 +155,10 @@ fn plans_from_the_origin_month_floor_on_come_first_whatever_their_priority() {
 
 #[test]
 fn a_plan_blocked_by_a_plan_that_is_not_done_is_not_admissible() {
-    let plans = vec![plan(
-        "x",
-        "ready",
-        "P1",
-        "2026-11-01",
-        &["dep"],
-        &["src/x/"],
-    )];
+    let plans = vec![
+        plan("dep", "draft", "P1", "2026-11-01", &[], &["src/d/"]),
+        plan("x", "ready", "P1", "2026-11-01", &["dep"], &["src/x/"]),
+    ];
     assert!(admissible(&plans, &[], "m1").is_empty());
     assert_eq!(admissible(&plans, &["dep".to_string()], "m1").len(), 1);
 }
@@ -202,7 +198,7 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
     assert_eq!(json["plans"][1]["admissible"], true);
     assert_eq!(
         json["plans"][1]["overlaps"],
-        serde_json::json!([{"plan": "run", "paths": ["src/a/inner.mjs"]}])
+        serde_json::json!([{"plan": "run", "paths": ["src/a/**"]}])
     );
     for i in [0, 2] {
         assert!(json["plans"][i].get("overlaps").is_none());
@@ -315,6 +311,12 @@ enum Verdict {
     Refused,
 }
 
+/// The admission hold of `plans[at]` under the portfolio verdict (a held footprint, never a wait).
+fn hold_of(plans: &[Plan], at: usize) -> Option<String> {
+    let verdict = admission_verdict(plans, &[]);
+    admission_hold(&plans[at], &[], "m1", &verdict)
+}
+
 fn verdict(a: &[&str], b: &[&str]) -> Verdict {
     let run = |status: &str, name: &str, f: &[&str]| plan(name, status, "P1", "2026-11-01", &[], f);
     // Only the candidate's own footprint decides refusal; build both sides without a table check.
@@ -322,10 +324,10 @@ fn verdict(a: &[&str], b: &[&str]) -> Verdict {
     let mut theirs = run("running", "theirs", &["y/"]);
     mine.footprint = a.iter().map(|s| s.to_string()).collect();
     theirs.footprint = b.iter().map(|s| s.to_string()).collect();
-    if footprint_problem(&mine).is_some() || footprint_problem(&theirs).is_some() {
+    let plans = vec![theirs, mine];
+    if hold_of(&plans, 0).is_some() || hold_of(&plans, 1).is_some() {
         return Verdict::Refused;
     }
-    let plans = vec![theirs, mine];
     if !running_overlaps(&plans[1], &plans).is_empty() {
         Verdict::Overlap
     } else {
@@ -373,8 +375,8 @@ fn the_footprint_rule_outcomes_are_recorded_against_the_removed_rule() {
     }
     // An empty list: the removed rule found no overlap; now the plan is refused as empty.
     assert_eq!(
-        footprint_problem(&plan("e", "ready", "P1", "2026-11-01", &[], &[])),
-        Some("footprint-empty")
+        hold_of(&[plan("e", "ready", "P1", "2026-11-01", &[], &[])], 0).as_deref(),
+        Some("held-footprint-empty")
     );
 }
 
@@ -385,10 +387,10 @@ fn a_plan_with_a_malformed_footprint_entry_is_not_admissible_and_names_its_reaso
         plan("free", "ready", "P1", "2026-11-02", &[], &["src/b/"]),
     ];
     assert_eq!(
-        footprint_problem(&plans[0]),
-        Some("footprint-entry-invalid")
+        hold_of(&plans, 0).as_deref(),
+        Some("held-footprint-entry-invalid")
     );
-    assert_eq!(footprint_problem(&plans[1]), None);
+    assert_eq!(hold_of(&plans, 1), None);
     assert!(running_overlaps(&plans[0], &plans).is_empty());
     let dirs: Vec<&str> = admissible(&plans, &[], "m1")
         .iter()
@@ -403,7 +405,7 @@ fn a_plan_with_an_empty_footprint_is_not_admissible_and_names_its_reason() {
         plan("none", "ready", "P1", "2026-11-01", &[], &[]),
         plan("free", "ready", "P1", "2026-11-02", &[], &["src/b/"]),
     ];
-    assert_eq!(footprint_problem(&plans[0]), Some("footprint-empty"));
+    assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-footprint-empty"));
     assert!(running_overlaps(&plans[0], &plans).is_empty());
     let dirs: Vec<&str> = admissible(&plans, &[], "m1")
         .iter()
@@ -424,11 +426,18 @@ fn only_comparable_running_plans_contribute_overlap_advice() {
         assert!(running_overlaps(&plans[1], &plans).is_empty(), "{status}");
     }
     plans[0].status = "running".into();
-    for footprint in [vec![], vec!["src/**".into(), "/abs".into()]] {
-        plans[0].footprint = footprint;
-        assert_eq!(admissible(&plans, &[], "m1").len(), 1);
-        assert!(running_overlaps(&plans[1], &plans).is_empty());
-    }
+    // A peer with no footprint claims nothing, so there is nothing to overlap.
+    plans[0].footprint = vec![];
+    assert_eq!(admissible(&plans, &[], "m1").len(), 1);
+    assert!(running_overlaps(&plans[1], &plans).is_empty());
+    // A peer with one invalid entry is blocked itself and never holds this plan; its valid entry still
+    // overlaps, and the overlap is reported.
+    plans[0].footprint = vec!["src/**".into(), "/abs".into()];
+    assert_eq!(admissible(&plans, &[], "m1").len(), 1);
+    assert_eq!(
+        running_overlaps(&plans[1], &plans),
+        vec![("peer".to_owned(), vec!["src/**".to_owned()])]
+    );
 }
 
 // ---- the honest phase-table reader ---------------------------------------------------------------
@@ -756,49 +765,6 @@ fn widened_text_refuses_invalid_footprint_entries() {
         let err = widened_text(&original, "1", &[bad], 1).unwrap_err();
         assert_eq!(err.code(), "footprint-entry-invalid", "{bad}");
     }
-}
-
-#[test]
-fn active_overlaps_compares_ready_and_running_plans_and_skips_self() {
-    let plans = vec![
-        plan(
-            "mine",
-            "running",
-            "P1",
-            "2026-11-01",
-            &[],
-            &["src/shared/**"],
-        ),
-        plan(
-            "peer_running",
-            "running",
-            "P1",
-            "2026-11-02",
-            &[],
-            &["src/shared/a.rs"],
-        ),
-        plan(
-            "peer_ready",
-            "ready",
-            "P1",
-            "2026-11-03",
-            &[],
-            &["src/shared/b.rs"],
-        ),
-        plan(
-            "peer_done",
-            "done",
-            "P1",
-            "2026-11-04",
-            &[],
-            &["src/shared/c.rs"],
-        ),
-    ];
-    let overlaps = active_overlaps(&plans[0], &plans);
-    let dirs: Vec<&str> = overlaps.iter().map(|(d, _)| d.as_str()).collect();
-    assert_eq!(dirs, ["peer_running", "peer_ready"]);
-    assert_eq!(overlaps[0].1, ["src/shared/**"]);
-    assert_eq!(overlaps[1].1, ["src/shared/**"]);
 }
 
 #[test]

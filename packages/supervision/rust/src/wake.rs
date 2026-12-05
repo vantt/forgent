@@ -4,7 +4,9 @@
 use crate::{
     keeper::{self, Action, Decision, Raise},
     land::RefusedItem,
-    portfolio::{admission_hold, collisions, head_name, order, supervisor_name, Plan},
+    portfolio::{
+        admission_hold, admission_verdict, collisions, head_name, order, supervisor_name, Plan,
+    },
     queue::{Queue, QueueError, RaisedEvent},
     supervisor::lead_load,
 };
@@ -450,7 +452,7 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
                 .map(|p| p.dir.clone())
                 .collect();
             close_finished(ports, trigger, &plans, &done);
-            admit_ready(ports, trigger, plans, &done, !refused.is_empty())
+            admit_ready(ports, trigger, plans, &done, &refused)
         }
         Err(_) => true,
     };
@@ -501,8 +503,12 @@ fn admit_ready(
     trigger: Trigger,
     mut plans: Vec<Plan>,
     done: &[String],
-    mut judgement: bool,
+    refused: &[String],
 ) -> bool {
+    let mut judgement = !refused.is_empty();
+    // One portfolio verdict per wake: refused directories stay read-only nodes, so a `blockedBy` on one is
+    // not dangling.
+    let verdict = admission_verdict(&plans, refused);
     let Some(project) = ports.project.project() else {
         return false;
     };
@@ -551,7 +557,7 @@ fn admit_ready(
         };
         let mut outcome = "nothing-admissible";
         let mut publication_failed = false;
-        let reason = if let Some(reason) = admission_hold(&plans[i], done, &machine) {
+        let reason = if let Some(reason) = admission_hold(&plans[i], done, &machine, &verdict) {
             if reason != "held-blocked" && !reason.starts_with("held-other-machine:") {
                 judgement = true;
             }
