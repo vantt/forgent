@@ -540,12 +540,12 @@ runner:
         model: haiku
         effort: high
     gemini:
-      nano: gemini-3.8-flash-low
-      standard: gemini-3.8-flash-medium
-      advanced: gemini-3.8-flash-high
-      flagship: gemini-3.8-flash-high
-      frontier: gemini-3.8-flash-high
-      mini: gemini-3.8-flash-low
+      nano: gemini-4-hydrogen-low
+      standard: gemini-4-hydrogen-medium
+      advanced: gemini-4-hydrogen-high
+      flagship: gemini-4-hydrogen-xhigh
+      frontier: gemini-4-hydrogen-xhigh
+      mini: gemini-4-hydrogen-low
     openai:
       nano:
         model: gpt-6-luna
