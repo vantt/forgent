@@ -2,6 +2,16 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-05 21:16: plan order confirmed, and a small plan for p-7voq66pfrn runs before the head-permission group
+
+Owner answers, relayed by lead:SUPERVISOR and recorded here by the secretary.
+
+**Order.** The plan order is: `261205-0611`, then `261205-1653-stabilize-unit-runs-release-and-heads`, then `261205-1653-stabilize-speed-resources-and-flaky-tests`, then the component-authority gate plan, then the small plan for `p-gyn72duyeg`. `261205-1709` runs in parallel only when no file overlaps. The gate plan's land-door phase waits for the land-door phases of `261205-0611`; that is a technical constraint, not the order.
+
+**Order.** `p-7voq66pfrn` (no head can create a discussion) gets one small separate plan that runs before the head-permission group (`p-6ock5utzfd` and its group).
+
+**To undo.** Delete this entry.
+
 ## 2026-12-05 18:50: component authority becomes an active architecture gate, early in the stability work
 
 Owner order, given to the secretary in chat.
