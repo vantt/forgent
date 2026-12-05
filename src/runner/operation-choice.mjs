@@ -21,12 +21,16 @@ import { workUnitFor } from './work-dispatch.mjs';
 import { loadRunnerConfigForDir, runUnitInHost, isReadOnlyAssignment, validateAgentResultClaim, isSubstantiveReportText, resolveWorkerArtifactPath, interpretRunResult, runOutcome, stampDeclaredAssignment, assignmentDir, listAssignmentRuns } from '../native/execution-door.mjs';
 import { createCaseAdmissionPort } from '../workflow/case-admission-port.mjs';
 import { detectTrunk, compareCommits } from './worktree.mjs';
+import { readAgentFileSync } from '../native/proof-helpers.mjs';
 
 // Non-enumerable stamp the cross-pass scan attaches to a consumed runResult:
 // the dispatched member dir the result was physically read from. Evidence
 // scoping derives from this runner-owned location; result.json fields are
 // post-settle writable and never locate evidence.
 const CONSUMING_RUN_DIR = Symbol('fgos:consumingRunDir');
+
+// Byte cap for a worker-written run.json / result.json read back here; an over-cap file is skipped like an unreadable one.
+const RUN_RECORD_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
  * Check whether plan.md exists for a given work item.
@@ -193,9 +197,9 @@ function findLatestAssignmentRunResult({ work, repoRoot, stage, resultKind = 'ga
             let expectedRunId;
             const runJsonPath = path.join(runsDir, runSub, 'run.json');
             if (fs.existsSync(runJsonPath)) {
-              try { expectedRunId = JSON.parse(fs.readFileSync(runJsonPath, 'utf8'))?.runId; } catch {}
+              try { expectedRunId = JSON.parse(readAgentFileSync(runJsonPath, RUN_RECORD_MAX_BYTES).toString('utf8'))?.runId; } catch {}
             }
-            runResult = interpretRunResult(JSON.parse(fs.readFileSync(resultJsonPath, 'utf8')), { expectedRunId });
+            runResult = interpretRunResult(JSON.parse(readAgentFileSync(resultJsonPath, RUN_RECORD_MAX_BYTES).toString('utf8')), { expectedRunId });
           } catch {
             continue;
           }

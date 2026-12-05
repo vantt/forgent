@@ -5640,3 +5640,29 @@ test('chooseStageOperation consumes fully-bound contract-corrupt RunResults as n
     assert.equal(choice.canAdvanceEdge, false, `${label}: a fully-bound corrupt result cannot advance`);
   }
 });
+
+test('an over-cap stored result.json is skipped like an unreadable one and the assignment\'s other runs are still chosen from', () => {
+  const tempDir = mkTempDir();
+  initRepo(tempDir);
+  initStore(storeOf(tempDir));
+  seedTaskSpecs(tempDir, ['validate-plan', 'shape-plan']);
+
+  const docsRef = 'docs/history/over-cap-result';
+  const { resultPath, asgnDir } = seedStoredValidatePlanResult(tempDir, {
+    id: 'tsk-over-cap-result',
+    docsRef,
+    withHash: true,
+    manifest: ['01', '02'],
+  });
+  // Run 02 is dispatched but its result.json is far past any sane read cap.
+  const secondRunDir = path.join(asgnDir, 'runs', '02');
+  fs.mkdirSync(secondRunDir, { recursive: true });
+  const honest = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
+  const oversized = { ...honest, runId: `run_${path.basename(asgnDir)}_02`, status: 'failed', confidence: 'failed', padding: 'x'.repeat(16 * 1024 * 1024) };
+  fs.writeFileSync(path.join(secondRunDir, 'result.json'), JSON.stringify(oversized));
+  const future = new Date(Date.now() + 5000);
+  fs.utimesSync(resultPath, future, future);
+
+  const choice = choosePlanning(tempDir, planningWorkFor('tsk-over-cap-result', docsRef));
+  assert.equal(choice.canAdvanceEdge, true, 'the honest run 01 result is still consumed when run 02 is skipped as over-cap');
+});
