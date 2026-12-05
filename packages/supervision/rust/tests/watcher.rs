@@ -943,7 +943,11 @@ fn a_review_with_no_bindable_executor_starts_none_and_raises_one_event_per_cause
         at(&w, t);
         run(&w, None, &s);
     }
-    assert_eq!(*w.reviews.borrow(), 0, "nothing starts while no executor can bind");
+    assert_eq!(
+        *w.reviews.borrow(),
+        0,
+        "nothing starts while no executor can bind"
+    );
     let count = |w: &World| {
         w.raised
             .borrow()

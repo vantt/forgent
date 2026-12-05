@@ -671,7 +671,8 @@ fn run_action(
                     };
                     match ports.queue.raise(vec![blocked]) {
                         Ok(answers) => {
-                            r.raised += answers.iter().filter(|a| matches!(a, Raised::New)).count() as u64;
+                            r.raised +=
+                                answers.iter().filter(|a| matches!(a, Raised::New)).count() as u64;
                         }
                         Err(_) => r.errors += 1,
                     }
