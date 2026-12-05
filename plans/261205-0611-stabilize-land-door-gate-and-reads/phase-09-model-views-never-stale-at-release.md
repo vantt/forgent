@@ -1,7 +1,5 @@
 # Phase 9: Stale component-authority views no longer block a release check
 
-Parked: the land test and every door fix are on main (32dd5f445c); the one `land.regenerate` change in `.fgos/config.yaml` (append `&& fgos authority render` to `run`, add the seven rendered views to `files`) cannot be made by a unit, because a provisioned worktree marks the file skip-worktree and leaves it absent (p-z5swnbvzm2), so it is a hand step in the main checkout; lifts: supervisor (the change landed with `fgos land --paths .fgos/config.yaml`)
-
 Capability: `code:implement`. Row: `p-5bqyx2ukp7`. Depends on phase 1 (a `.fgos/config.yaml` edit lands only after it)
 and phase 8 (both may write the permission table). Owner answer to q-vzneisaq66 (2026-12-05 09:51): **A**. Shape A is built; B is kept below only as the rejected
 option:
