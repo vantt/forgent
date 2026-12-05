@@ -2880,6 +2880,52 @@ fn a_ticket_read_through_git_status_reaches_the_host_for_lead_and_supervisor_and
     }
 }
 
+#[test]
+fn a_catch_up_land_reaches_the_host_verb_for_the_supervisor_alone_and_carries_its_busy_answer_back()
+{
+    for (persona, role, expect) in [
+        ("supervisor", "head:supervisor-x", "forwarded"),
+        ("lead", "head:lead-x", "argv-not-allowed"),
+        ("secretary", "head:secretary-x", "argv-not-allowed"),
+    ] {
+        let served = serve_config(
+            "land-catch-up",
+            r#"cat > /dev/null; echo "$@" >> "$OUT/argv"; echo '{"error":{"code":"lock-busy","message":"merge slot held"}}'; exit 1"#,
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(5),
+            |mut cfg| {
+                cfg.persona = persona.to_string();
+                cfg.role = role.to_string();
+                cfg
+            },
+        );
+        let reply = ask_argv(&served.socket, &["land", "--catch-up"]);
+        if expect == "forwarded" {
+            assert_eq!(
+                fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+                "land --catch-up --json",
+                "{persona}: {reply}"
+            );
+            assert_ne!(
+                reply["result"], "done",
+                "{persona}: the host's busy answer is not success: {reply}"
+            );
+            assert!(
+                reply.to_string().contains("lock-busy"),
+                "{persona}: {reply}"
+            );
+            // Any other flag with it is refused before the host runs.
+            let other = ask_argv(&served.socket, &["land", "--catch-up", "--paths", "a"]);
+            assert_eq!(other["code"], "argv-not-allowed", "{other}");
+        } else {
+            assert_eq!(reply["code"], expect, "{persona}: {reply}");
+            assert!(!served.dir.join("argv").exists(), "{persona}: the host ran");
+        }
+    }
+}
+
 // The ticket-read proof above uses a script host; this one runs the real `fgos git status <ticket>` through the
 // socket against a release ticket stored under the head's own linked worktree (not the shared project root), for
 // the two personas that may read it, and shows the read changes nothing.
