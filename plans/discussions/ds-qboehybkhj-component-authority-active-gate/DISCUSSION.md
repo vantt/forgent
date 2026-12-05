@@ -1,3 +1,12 @@
+---
+id: ds-qboehybkhj
+title: "Component authority as an active architecture gate early in the stability work"
+status: settled
+source:
+  - p-dcht2cwhlm
+created: 2026-12-05
+---
+
 # Component authority thành cổng kiến trúc chủ động, sớm trong đợt ổn định
 
 discussion: settled
@@ -7,7 +16,7 @@ Nguồn: backlog `p-dcht2cwhlm` (P1); lệnh chủ dự án 2026-12-05 18:50 tro
 ## Hand-off to the planner
 
 - **Outcome:** component authority là cổng kiến trúc có hiệu lực từ đầu đợt ổn định. Một lệnh Rust `fgos authority check` (bước B của CAS-D24, kéo lên sớm) chạy ở ba chỗ với cùng luật: (1) duyệt plan kiểm chỗ đặt code mới; (2) cửa land chặn mọi cạnh vi phạm layering mà diff thêm vào, kể cả với luật còn nợ cũ, còn nợ cũ chỉ báo (D1); (3) release check quét toàn bộ, ghi một sự kiện đo vào event store và báo số đếm nào tăng. Cổng chạy được trên project khác, không chỉ repo fgOS.
-- **Constraints:** Rust, một lệnh, không twin Node (D2; spec §7 quyết định 2). Không baseline, không danh sách vi phạm lưu sẵn: so base với head của diff (settled fact 11). Bốn chủ và các loại luật giữ nguyên (CAS-D25, settled fact 9). Test kiến trúc Node trùng luật bị xoá trong cùng thay đổi (CAS-D24, L10). Phase chạm cửa land đợi các phase land door của plan `261205-0611` land trước (cùng file land door của `supervision`); cổng gắn vào chỗ cửa land đang chạy gate, không mở cửa thứ hai (L10). Ranh giới sứ mệnh D-ADR0035.
+- **Constraints:** Rust, một lệnh, không twin Node (D2; spec §7 quyết định 2). Không baseline, không danh sách vi phạm lưu sẵn: so base với head của diff (settled fact 11). Bốn chủ và các loại luật giữ nguyên (CAS-D25, settled fact 9). Test kiến trúc Node trùng luật bị xoá trong cùng thay đổi (CAS-D24, L10). Phase chạm cửa land đợi các phase land door của plan `261205-0611` land trước (cùng file land door của `supervision`); vị trí trong thứ tự ổn định: ngay sau plan `261205-0611`, như câu hỏi seed số 4 đề nghị; cổng gắn vào chỗ cửa land đang chạy gate, không mở cửa thứ hai (L10). Ranh giới sứ mệnh D-ADR0035.
 - **Non-goals:** các hàng tách code (Đợt 3 ở §7: plan riêng, xếp theo điểm của cổng); `p-5bqyx2ukp7` (plan `261205-0611` phase 9 làm); các hàng làm cổng kiểm đúng sự thật ở Đợt 2 §7 (plan kế tiếp, secretary xếp); quyền runtime; đổi loại luật; baseline.
 - **Acceptance criteria** (chưa đánh dấu nên đều tính `core`; chủ dự án đánh dấu `debt-ok` nếu muốn):
   1. Một test Rust và một lần chạy thật: land của một diff thêm cạnh vi phạm `hexagon` bị từ chối, thông báo nêu luật và cạnh; cạnh cũ trên cùng file chỉ hiện trong báo cáo. Báo cáo đóng plan ghi ít nhất một vi phạm thật bị từ chối hoặc gắn cờ (doneWhen của `p-dcht2cwhlm`).
