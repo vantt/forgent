@@ -1,0 +1,7 @@
+- set: runner.capabilities.code:implement.prefer
+  value:
+    - executor: gemini
+      invocation: agy-herdr-bwrap
+    - executor: deepseek
+    - executor: glm
+    - claude

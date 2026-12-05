@@ -45,3 +45,41 @@ comparison, so "pre-existing" is **unconfirmed**. The lead should re-run them ho
   `run-supervisor/.../supervise.rs`, `tests/lanes.rs`, `tests/fixtures/pi-stream-sample.jsonl`).
 
 Status: DONE_WITH_CONCERNS
+
+## Live proof on the activated release (lead, 2026-12-05)
+
+Release `sha256:069465880f…` (activation `act_000001a244229720`, 2026-12-05 02:57Z), built from main `5a02783f2d`,
+which contains `b94181da91` and `29358a48b5`. Each unit was a read-only `code:implement` unit with `--provider` naming
+the route, `--plan` this plan and `--phase 17`.
+
+| Route | Unit run | Brief | Result |
+|---|---|---|---|
+| claude | `unit-run-1796439909536-7f674e12` | one line (provider_limit.rs walk flags) | pass on claude, 28 s |
+| glm | `unit-run-1796439915922-50bb1c9d` | one line (supervise.rs meter kinds) | pass on glm, 48 s |
+| deepseek | `unit-run-1796439921225-95b2f71d` | long brief: check every in row of the phase-16 fix list against six source files | pass on deepseek, 32 m 24 s, `stoppedBy: agent`, no failover, no output-limit stop |
+
+Gemini was not run: both of its pools are quarantined on real quota replies until 2026-12-08 (phase-16 report), and
+the gemini row of the fix list stays out.
+
+The deepseek unit's own reading agrees with this report: every in fix is present and no named guard is missing. It
+adds two observations, kept as notes and not fixes: the "prior worker is closed" precondition is enforced on the launch
+path (`controller/launch.rs`), not in the walk decision; and `poolFull` outranks a lease conflict (`run.rs`).
+
+### Route order (step 4)
+
+The long-brief unit finished on deepseek, so the order `ce8a0f00dc` set goes back as owner answer q-ndntnkx57f
+option A said. A confined lead cannot write config; the exact argv is filed as owner question **q-hmffpruio3**:
+`fgos config patch plans/261204-1134-tiers-0-8-late-rows/reports/phase-17-route-order.patch.yaml --reason "…"`
+(the patch restores `[gemini agy-herdr-bwrap, deepseek, glm, claude]` for `code:implement`).
+
+### Metrics (step 5)
+
+`fgos metrics runs --since <t> --json`, by executor:
+
+| Window | claude | deepseek | glm |
+|---|---|---|---|
+| since the code landed, 2026-12-04T17:15Z (old bytes were still active until 02:57Z) | 43: ok 31, blocked 12 | 7: ok 1, provider_limited 6 | 7: ok 1, exec_failed 6 |
+| since activation, 2026-12-05T02:57Z | 1: ok 1 | 1: ok 1 | 1: ok 1 |
+
+Only the second window runs the new bytes, and it holds only the three proof units. Criterion 18 (a higher ok rate per
+route over a later window) needs a day of live runs and is recorded as debt in the closing report.
