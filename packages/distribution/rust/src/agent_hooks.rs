@@ -209,7 +209,7 @@ fn standard_path(dotted: &str) -> Vec<fgos_config::Segment> {
 pub struct Prefilter {
     substrings: Vec<String>,
     words: Vec<String>,
-    /// Extra substrings only the Codex and agy rows add: the shell constructs their zsh trap table judges.
+    /// Extra substrings only the Codex row adds: the shell constructs their zsh trap table judges.
     trap_substrings: Vec<String>,
 }
 
@@ -297,7 +297,7 @@ impl Prefilter {
         self.globs(false)
     }
 
-    /// The case patterns of the Codex and agy rows: the common list plus the trap substrings.
+    /// The case patterns of the Codex row: the common list plus the trap substrings.
     pub fn trap_case_globs(&self) -> String {
         self.globs(true)
     }
@@ -397,7 +397,7 @@ fn guarded_script(shim_ref: &str, run: &str, allow: Option<&str>) -> String {
 
 /// The delete guard's shell command: only a payload with a keyword reaches the shim, and its answer and exit
 /// code pass through. `allow` also answers a call the shell lets through itself.
-/// `traps` adds the keywords of the zsh trap table, which only the Codex and agy rows need.
+/// `traps` adds the keywords of the zsh trap table, which only the Codex row needs (agy runs its tool under bash).
 fn delete_guard_script(shim_ref: &str, args: &str, allow: Option<&str>, traps: bool) -> String {
     let otherwise = allow.map_or(String::new(), |a| format!(" *) {};;", allow_answer(a)));
     let run = format!(
@@ -417,8 +417,8 @@ fn wrapped_script(root: &Path, script: &str) -> String {
     format!("/bin/sh -c '{script}' sh {}", shim_operand(root))
 }
 
-fn wrapped_delete_guard(root: &Path, args: &str, allow: Option<&str>) -> String {
-    wrapped_script(root, &delete_guard_script("$1", args, allow, true))
+fn wrapped_delete_guard(root: &Path, args: &str, allow: Option<&str>, traps: bool) -> String {
+    wrapped_script(root, &delete_guard_script("$1", args, allow, traps))
 }
 
 /// A Codex or agy row that starts the shim with `args`; `exec` hands the shim the hook's own process, so its
@@ -815,7 +815,12 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             "codex",
             KIND_DELETE_GUARD,
             "PreToolUse",
-            wrapped_delete_guard(root, &format!("{KIND_DELETE_GUARD} --cli=codex"), None),
+            wrapped_delete_guard(
+                root,
+                &format!("{KIND_DELETE_GUARD} --cli=codex"),
+                None,
+                true,
+            ),
         )
         .matcher("^(Bash|shell|exec_command|local_shell)$")
         .owned(OwnedForm::WrappedGuard(&[" --cli=codex", ""])),
@@ -873,6 +878,7 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
                 root,
                 &format!("{KIND_DELETE_GUARD} --format=agy"),
                 Some(AGY_ALLOW),
+                false,
             ),
         )
         .group("fgos-delete-guard")
