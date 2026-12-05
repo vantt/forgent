@@ -11,7 +11,7 @@ Nguồn: backlog `p-dcht2cwhlm` (P1); lệnh chủ dự án 2026-12-05 18:50 tro
 Điểm mấu chốt tìm được: luật layering hiện chỉ chặn khi số vi phạm về 0 (spec §4 mục 4; đáp án q-rvwbfgqkyh A). `hexagon` còn 225 + 478 vi phạm, `orchestration-ring` 4, `domain-scope` 1, nên theo luật hiện tại các luật này **không bao giờ chặn** cho tới khi mọi hàng tách code xong. Đó là lý do component authority đang là sổ ghi, không phải cổng. Đề xuất: chặn **cạnh vi phạm mới do diff sinh ra** ở cửa land, báo cáo cạnh cũ, và chấm điểm theo thời gian bằng số đếm (§6).
 
 Đang mở:
-- Q1 `q-ibpo55wijp` (đã hỏi chủ dự án 2026-12-05, xem §3 hàng 8; mặc định nếu chưa trả lời tới 2026-12-06 12:00: giữ A tạm, settle phần còn lại): chặn vi phạm mới theo diff thay cho "chỉ báo tới khi về 0". Đổi một đáp án cũ của chủ dự án nên phải hỏi.
+- Q1 `q-ibpo55wijp` (đã hỏi chủ dự án 2026-12-05, xem §3 hàng 8; mặc định nếu chưa trả lời tới 2026-12-06 12:00: lấy phương án A của Q1 (chặn vi phạm mới) làm tạm, settle phần còn lại, giao planner với Q1 là điểm mở duy nhất, chỉ chặn phase chặn-land): chặn vi phạm mới theo diff thay cho "chỉ báo tới khi về 0". Đổi một đáp án cũ của chủ dự án nên phải hỏi.
 - Thứ tự các hàng backlog (§7), nháp; chốt sau khi Q1 có đáp án.
 
 Không chặn bởi Q1: §3 hàng 9-12 (shaper tự quyết trong khung lệnh, ghi ở đây để chủ dự án đọc).
