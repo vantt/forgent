@@ -410,7 +410,8 @@ pub fn admission_verdict(plans: &[Plan], unreadable: &[String]) -> Verdict {
     portfolio_verdict(plans, unreadable, None)
 }
 
-/// The code of the first blocking finding of `verdict` that names `plan`.
+/// The code of the first blocking finding of `verdict` that holds `plan`. A blocking finding that names no
+/// node (a truncated input) holds every plan: it never reads as accept.
 fn blocking_code(verdict: &serde_json::Value, plan: &str) -> Option<String> {
     verdict["findings"]
         .as_array()?
@@ -419,52 +420,61 @@ fn blocking_code(verdict: &serde_json::Value, plan: &str) -> Option<String> {
         .find(|f| {
             f["nodes"]
                 .as_array()
-                .is_some_and(|nodes| nodes.iter().any(|n| n == plan))
+                .is_none_or(|nodes| nodes.is_empty() || nodes.iter().any(|n| n == plan))
         })
         .and_then(|f| f["code"].as_str().map(str::to_owned))
 }
 
-/// A ready plan's overlaps with running plans, naming the shared entries, from the verdict's collision
-/// advice. A plan the verdict blocks yields no advice; overlap never holds admission.
-pub fn running_overlaps(plan: &Plan, plans: &[Plan]) -> Vec<(String, Vec<String>)> {
-    if plan.status != "ready" {
-        return Vec::new();
-    }
-    let Ok(verdict) = portfolio_verdict(plans, &[], Some(&plan.dir)) else {
+/// `plan`'s overlaps with the other plans `keep` accepts, from the collision advice of `verdict`: for each
+/// colliding peer, the peer's own entries that may overlap an entry of `plan`, never the other direction, so the
+/// answer does not depend on which of the two comes first in the portfolio. A plan the verdict blocks, and a
+/// verdict that could not be computed, yield none; overlap never holds admission.
+pub fn plan_overlaps(
+    verdict: &Verdict,
+    plan: &Plan,
+    plans: &[Plan],
+    keep: &dyn Fn(&Plan) -> bool,
+) -> Vec<(String, Vec<String>)> {
+    let Ok(answer) = verdict else {
         return Vec::new();
     };
-    if blocking_code(&verdict, &plan.dir).is_some() {
+    if blocking_code(answer, &plan.dir).is_some() {
         return Vec::new();
     }
-    let running = |dir: &str| plans.iter().any(|p| p.dir == dir && p.status == "running");
-    verdict["collisions"]
+    let item = |p: &Plan| fgos_write_scope::Item {
+        id: p.dir.clone(),
+        scopes: p.footprint.clone(),
+    };
+    answer["collisions"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|pair| {
-            let other = [&pair["a"], &pair["b"]]
-                .into_iter()
-                .filter_map(|n| n.as_str())
-                .find(|n| *n != plan.dir)?;
-            let shared = pair["shared"]
-                .as_array()?
-                .iter()
-                .filter_map(|s| s.as_str().map(str::to_owned))
-                .collect();
-            running(other).then(|| (other.to_owned(), shared))
+            let sides = [pair["a"].as_str()?, pair["b"].as_str()?];
+            let other_dir = match sides {
+                [a, b] if a == plan.dir => b,
+                [a, b] if b == plan.dir => a,
+                _ => return None,
+            };
+            let other = plans.iter().find(|p| p.dir == other_dir && keep(p))?;
+            let found = fgos_write_scope::colliding_pairs(&[item(other), item(plan)]);
+            let shared = found.pairs.into_iter().next()?.shared;
+            Some((other.dir.clone(), shared))
         })
         .collect()
 }
 
-/// Plans a supervisor may start now, in input order: status `ready` and no admission hold. Overlaps are
-/// advice only.
-pub fn admissible<'a>(plans: &'a [Plan], done_dirs: &[String], machine: &str) -> Vec<&'a Plan> {
-    let verdict = admission_verdict(plans, &[]);
+/// Plans a supervisor may start now, in input order: status `ready` and no admission hold under `verdict`.
+/// Overlaps are advice only.
+pub fn admissible<'a>(
+    plans: &'a [Plan],
+    done_dirs: &[String],
+    machine: &str,
+    verdict: &Verdict,
+) -> Vec<&'a Plan> {
     plans
         .iter()
-        .filter(|p| {
-            p.status == "ready" && admission_hold(p, done_dirs, machine, &verdict).is_none()
-        })
+        .filter(|p| p.status == "ready" && admission_hold(p, done_dirs, machine, verdict).is_none())
         .collect()
 }
 

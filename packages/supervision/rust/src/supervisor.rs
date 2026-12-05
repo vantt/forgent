@@ -1,7 +1,10 @@
 //! The supervisor's read and drain verbs as library functions the host calls: `plans`,
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
-    portfolio::{admissible, all_parked, head_name, placement, running_overlaps, Placement, Plan},
+    portfolio::{
+        admissible, admission_verdict, all_parked, head_name, placement, plan_overlaps, Placement,
+        Plan,
+    },
     queue::{QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };
@@ -85,13 +88,15 @@ pub fn lead_load(
         .count()
 }
 
-/// The portfolio rows in the order given (the caller orders them), with `holder` answering who
+/// The portfolio rows in the order given (the caller orders them); `unreadable` names the plan directories
+/// that could not be read, kept as read-only verdict nodes. With `holder` answering who
 /// holds a role now and `project_id` this project's id. `roles` are the project's lead roles, so
 /// `leads_live` is the count admission holds on: running plans plus live leads no running plan
 /// accounts for. Lane freedom is not read here; `fgos slots` owns it.
 #[allow(clippy::too_many_arguments)]
 pub fn plans(
     plans: &[Plan],
+    unreadable: &[String],
     done_dirs: &[String],
     roles: &[String],
     project_handle: &str,
@@ -100,7 +105,9 @@ pub fn plans(
     max_leads: usize,
     machine: &str,
 ) -> PlansView {
-    let open = admissible(plans, done_dirs, machine);
+    // One verdict for the whole view, over the same nodes the wake reads, so the two agree.
+    let verdict = admission_verdict(plans, unreadable);
+    let open = admissible(plans, done_dirs, machine, &verdict);
     let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
     let rows = plans
         .iter()
@@ -146,7 +153,11 @@ pub fn plans(
                 status: p.status.clone(),
                 priority: p.priority.clone(),
                 admissible: open.iter().any(|a| a.dir == p.dir),
-                overlaps: running_overlaps(p, plans),
+                overlaps: if p.status == "ready" {
+                    plan_overlaps(&verdict, p, plans, &|o| o.status == "running")
+                } else {
+                    Vec::new()
+                },
                 head_name: name,
                 lead_live,
                 lead_unnamed: running && !elsewhere && p.lead.is_none(),

@@ -855,14 +855,21 @@ impl watcher::Portfolio for HostPortfolio {
 
 impl wake::Portfolio for HostPortfolio {
     fn read(&self) -> Result<(Vec<Plan>, Vec<String>), String> {
-        self.read_with_refusals().map(|(plans, refused)| {
-            let ready_refusals = refused
+        self.read_all()
+            .map(|(plans, _, needs_judgement)| (plans, needs_judgement))
+    }
+
+    /// Every refused directory is a read-only verdict node; only a refused ready plan needs judgement.
+    fn read_all(&self) -> Result<wake::PortfolioSnapshot, String> {
+        let (plans, refused) = self.read_with_refusals()?;
+        let dirs = |only_judgement: bool| -> Vec<String> {
+            refused
                 .iter()
-                .filter(|r| r["needsJudgement"] == true)
+                .filter(|r| !only_judgement || r["needsJudgement"] == true)
                 .filter_map(|r| r["dir"].as_str().map(str::to_owned))
-                .collect();
-            (plans, ready_refusals)
-        })
+                .collect()
+        };
+        Ok((plans, dirs(false), dirs(true)))
     }
 }
 
@@ -3852,14 +3859,25 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     .map_err(|why| refused(why.code(), why))?;
 
     let host = HostPortfolio { root: main.clone() };
-    let (all_plans, _) = host
-        .read_with_refusals()
-        .map_err(|e| refused("portfolio-unreadable", e))?;
+    let (mut all_plans, _, unreadable) =
+        wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
 
     let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
     let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
         .map_err(|why| refused(why.code(), why))?;
-    let overlaps = portfolio::active_overlaps(&candidate_plan, &all_plans);
+    // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice
+    // against every other active plan is the overlap list.
+    all_plans.retain(|p| p.dir != candidate_plan.dir);
+    all_plans.push(candidate_plan.clone());
+    let verdict = portfolio::Verdict::Ok(
+        fgos_supervision::portfolio_verdict::portfolio_verdict(
+            &all_plans,
+            &unreadable,
+            Some(&candidate_plan.dir),
+        )
+        .map_err(|e| refused(e.code, e.detail))?,
+    );
+    let overlaps = portfolio::plan_overlaps(&verdict, &candidate_plan, &all_plans, &|_| true);
     let overlaps_json = overlaps
         .into_iter()
         .map(|(p, paths)| json!({ "plan": p, "paths": paths }))
@@ -4498,8 +4516,13 @@ pub fn answer(
             };
             let roles = wake::Identity::lead_roles(&identity, &project.id)
                 .map_err(|e| refused("identity-unreadable", e))?;
+            let unreadable_dirs: Vec<String> = unreadable
+                .iter()
+                .filter_map(|u| u["dir"].as_str().map(str::to_owned))
+                .collect();
             let view = supervisor::plans(
                 &plans,
+                &unreadable_dirs,
                 &HostPortfolio::done(&plans),
                 &roles,
                 &project.handle,

@@ -41,18 +41,31 @@ plans and today's rule gave the same hold, so nothing changes. They are real fin
 
 ## Behaviour differences in advice (not admission)
 
-- The overlap list in `fgos supervisor plans` now comes from the verdict's collision advice. It names the
-  running plan's shared entries (for example `src/a/**`), where the old rule named the ready plan's entries
-  (`src/a/inner.mjs`). Same pair, different side of the shared entry.
+- The overlap list in `fgos supervisor plans` now comes from one verdict computed once for the view
+  (`portfolio::plan_overlaps`). It always names the peer's own entries that overlap the plan (for example
+  `src/a/**` of the running plan), where the old rule named the ready plan's entries (`src/a/inner.mjs`). Same
+  pair, different side of the shared entry; the side no longer depends on which plan comes first in the portfolio.
+- `supervisor widen` reports its overlaps the same way: a verdict over the portfolio with the widened plan
+  replacing its own entry, focused on it, and its collision advice against every other active plan.
 - A running peer with one invalid entry and one valid entry is now reported as an overlap on its valid entry
   (the old rule ignored the peer). The peer is itself blocked by the verdict; it never holds the ready plan.
 - A `blockedBy` that names no plan is now `held-dangling-edge` and needs judgement; before it was
   `held-blocked`, a silent wait that could never end.
 
+## Known gap
+
+A ready plan that depends on a cycle member, without being in the cycle itself, stays `held-blocked`: the cycle
+finding names only the members, and the dependent waits on a plan that can never be done.
+
 ## Retired tests and their owners
 
+- `running_overlaps` was deleted (it ignored its plan's own footprint and recomputed the verdict per row). The
+  read view takes overlaps from one verdict computed once. Its tests in `tests/portfolio.rs` now go through
+  `plan_overlaps`; the collision facts themselves are owned by `tests/portfolio_verdict.rs`.
+
 - `active_overlaps_compares_ready_and_running_plans_and_skips_self` (`tests/portfolio.rs`): `active_overlaps` was
-  deleted and had no caller outside the test. Its behaviour (collisions between active plans, finished plans
+  deleted; it had one caller outside the test, `supervisor widen`, which now reads the verdict's collision advice
+  through `plan_overlaps`. Its behaviour (collisions between active plans, finished plans
   excluded) is owned by `two_active_plans_sharing_a_path_are_reported_as_a_collision` and
   `a_finished_plan_claims_nothing_and_a_blocked_by_on_it_is_not_dangling` in `tests/portfolio_verdict.rs`.
 - `footprint_problem` was deleted. Its cases moved to the same tests, now asserting `held-footprint-empty` and
