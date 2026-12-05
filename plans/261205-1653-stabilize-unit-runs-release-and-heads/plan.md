@@ -2,11 +2,11 @@
 contract: plan-v1
 title: "Stabilize unit runs, the release run and two head doors: repeated flags reach the worker, a retry keeps its files, a release applies the tree it checked, a planner can finish a draft plan"
 description: "Plan A1 of the owner's order of 2026-12-05 16:39: sections 1 and 2 of the open-backlog sweep plus four section-3 rows. Every row was checked open on main at 36ef70b11e; rows already fixed are closed with evidence, rows only a live window can prove are recorded, rows with no repository fix are named and left out."
-status: ready
+status: running
 priority: P1
 blockedBy:
   - 261205-0611-stabilize-land-door-gate-and-reads
-base: 1b3b838dcf8d36e1d9ef891616c4afd3c47585b4
+base: 1faf68a144d14c26c070b2a4d08d8992b527f1a5
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/reports/supervisor-261205-1545-open-backlog-sweep.md
@@ -134,6 +134,8 @@ footprint:
   - plans/backlog/p-4bkfiw7d3j-*.md
   - plans/backlog/p-47dtc3qfi5-*.md
   - plans/backlog/p-atqxw6gly4-*.md
+lead: head:lead-forgent-261205-1653-stabil-262cf
+host: fg-server2-jdp2bv
 ---
 
 # Stabilize unit runs, the release run and two head doors
