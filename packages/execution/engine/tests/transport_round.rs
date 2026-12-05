@@ -762,72 +762,68 @@ fn the_trust_decision_is_read_from_the_accounts_store_and_written_where_the_agen
 }
 
 #[test]
-fn a_confined_claude_round_with_a_private_home_carries_trust_for_its_workspace_and_every_added_dir() {
-    let tmp = scratch("claude-private-home-trust");
+fn the_private_config_store_of_a_confined_claude_launch_carries_trust_for_its_workspace_and_every_added_dir(
+) {
+    use fgos_execution_engine::confinement::driver::bwrap::seed_private_claude_trust;
+    let tmp = scratch("claude-private-store-trust");
     let repo = tmp.join("repo");
     let work = repo.join("work");
     let extra = tmp.join("extra");
-    let operator_home = tmp.join("operator-home");
-    let private_home = tmp.join("private-home");
-    for dir in [&work, &extra, &operator_home, &private_home] {
+    let operator_store = tmp.join("operator").join(".claude.json");
+    let private_store = tmp.join("private-home");
+    for dir in [
+        &work,
+        &extra,
+        &private_store,
+        operator_store.parent().unwrap(),
+    ] {
         std::fs::create_dir_all(dir).unwrap();
     }
-    let mut projects = Map::new();
-    projects.insert(
-        repo.to_string_lossy().into_owned(),
-        json!({"hasTrustDialogAccepted": true}),
+    let operator_json =
+        json!({ "projects": { repo.to_string_lossy(): { "hasTrustDialogAccepted": true } } })
+            .to_string();
+    std::fs::write(&operator_store, &operator_json).unwrap();
+    // Login files the driver copied are already in the private store; trust is merged beside them.
+    std::fs::write(private_store.join(".credentials.json"), "{}").unwrap();
+
+    let failed = seed_private_claude_trust(
+        &private_store,
+        &operator_store,
+        &repo.to_string_lossy(),
+        &repo.to_string_lossy(),
+        &[
+            extra.to_string_lossy().into_owned(),
+            work.to_string_lossy().into_owned(),
+        ],
     );
-    std::fs::write(
-        operator_home.join(".claude.json"),
-        json!({ "projects": projects }).to_string(),
-    )
-    .unwrap();
-    let now_iso = || NOW.to_string();
-    let now_ms = || 1_795_082_400_000i64;
-    let offset = |_: i64| 0i32;
-    let ensure = |_: &Env, _: &str| -> Result<WorkerSession, WorkerSessionError> {
-        Err(WorkerSessionError::new("unused", "no session in this test"))
-    };
-    let sweeper = ProcSweeper::default();
-    let diagnostic = |_: &str| {};
-    let effects = RoundEffects {
-        now_iso: &now_iso,
-        now_ms: &now_ms,
-        local_offset_seconds: &offset,
-        ensure_session: &ensure,
-        sweeper: &sweeper,
-        tmp_dir: tmp.clone(),
-        home_dir: operator_home.clone(),
-        diagnostic: &diagnostic,
-    };
-    let mut round = Round::open(&tmp.join("run"), Some("w1"), None, None, "agent-a", &now_iso);
-    let full_env = Env::from([("HOME".to_string(), operator_home.to_string_lossy().into_owned())]);
-    let worker_env = Env::from([("HOME".to_string(), private_home.to_string_lossy().into_owned())]);
-    let trust_store = json!({"kind": "claude-json"});
-    let also = vec![extra.to_string_lossy().into_owned()];
-    seed_workspace_trust(
-        &mut round,
-        &TrustSeed {
-            trust_store: &trust_store,
-            cwd: &work,
-            repo_root: Some(&repo),
-            full_env: &full_env,
-            worker_env: Some(&worker_env),
-            account_source: None,
-            also_trust: &also,
-        },
-        &effects,
-    );
+    assert!(failed.is_empty(), "{failed:?}");
     let private: Value =
-        serde_json::from_str(&std::fs::read_to_string(private_home.join(".claude.json")).unwrap())
+        serde_json::from_str(&std::fs::read_to_string(private_store.join(".claude.json")).unwrap())
             .unwrap();
-    for dir in [&work, &extra] {
+    for dir in [&repo, &work, &extra] {
         assert_eq!(
             private["projects"][dir.to_string_lossy().as_ref()]["hasTrustDialogAccepted"],
             json!(true),
             "{dir:?} in {private}"
         );
     }
+    assert!(private_store.join(".credentials.json").exists());
+    assert_eq!(
+        std::fs::read_to_string(&operator_store).unwrap(),
+        operator_json
+    );
+
+    // A repo the operator does not trust is not trusted on its behalf.
+    let other = tmp.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let failed = seed_private_claude_trust(
+        &private_store,
+        &operator_store,
+        &other.to_string_lossy(),
+        &other.to_string_lossy(),
+        &[],
+    );
+    assert_eq!(failed, vec![other.to_string_lossy().into_owned()]);
 }
 
 fn confine(
