@@ -68,3 +68,14 @@ Ran (`--target-dir /tmp/fgos-work/p03-target`): `cargo test -p fgos-distribution
 Trust store: `packages/run-supervisor/rust/src/controller/trust_store.rs` (test
 `packages/run-supervisor/rust/tests/controller_trust_store.rs`) hashes only codex `hooks.json` handlers and global trust
 files. This change touches neither (it edits no hook bytes and no codex file), so those tests were not run.
+
+## Recheck fixes
+
+1. A `agent-shell-pinned` row whose failures are all hand-repair cases (`HookCheck.by_hand_only`) carries the manual fix text `SHELL_PIN_BY_HAND` instead of the engine's `fgos doctor --fix`. `by_hand_only` is not serialized when false, so the recorded hook-case JSON stays byte-identical.
+2. Install test: a `bash` on PATH that prints a zsh version gets no pin ("shell pin not written: no bash on PATH").
+3. `hook_row_of_cli` panics on an unknown CLI instead of falling back to the pi row.
+4. The install path judges bash and pins through `pin_runner()` (`RetryOnBusy` in tests, `BoundedRunner` otherwise). Its doc comment was also moved back onto `install_shell_pin`.
+
+Test results (`--target-dir /tmp/fgos-work/p03-target`):
+- `cargo test -p fgos-distribution`: all green (262 lib tests plus the integration suites). The first run failed on the recorded-case test because `by_hand_only` was serialized; fixed with `skip_serializing_if`.
+- `cargo test -p fgos --bin fgos -- wiring::doctor::tests packaging`: 16 passed, 0 failed.

@@ -85,8 +85,13 @@ fn hook_row_of_cli(cli: &str) -> &'static str {
     HOOK_ROWS
         .iter()
         .find(|(name, _)| *name == cli)
-        .map_or("pi-hook-wired", |(_, row)| *row)
+        .map(|(_, row)| *row)
+        .unwrap_or_else(|| panic!("no hook row for CLI {cli}"))
 }
+
+/// The fix field of a shell pin row whose failures only a person can repair.
+const SHELL_PIN_BY_HAND: &str =
+    "repair the shell pin by hand as the message says; `fgos doctor --fix` leaves it in place";
 
 pub const GROUP: Rows = Rows {
     rows: ROWS,
@@ -263,7 +268,9 @@ fn agent_hook_row(
         &BoundedRunner,
         Some(memo),
     ) {
-        Ok(HookCheck { passed, message }) => judged(passed, message),
+        Ok(HookCheck {
+            passed, message, ..
+        }) => judged(passed, message),
         Err(failure) => judged(false, failure.to_string()),
     }
 }
@@ -274,8 +281,19 @@ fn shell_pinned_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
     if let Some(refusal) = project_root_refusal(root) {
         return judged(false, refusal);
     }
-    let HookCheck { passed, message } = check_shell_pins(root, env, &BoundedRunner, &hook_row_of_cli);
-    judged(passed, message)
+    let HookCheck {
+        passed,
+        message,
+        by_hand_only,
+    } = check_shell_pins(root, env, &BoundedRunner, &hook_row_of_cli);
+    // A pin only a person can repair must not carry the engine's `doctor --fix` pointer: that fix leaves it alone.
+    match judged(passed, message) {
+        RowOutcome::Judged(mut row) if by_hand_only => {
+            row.fix_command = Some(SHELL_PIN_BY_HAND.to_owned());
+            RowOutcome::Judged(row)
+        }
+        other => other,
+    }
 }
 
 fn agent_hook_fix(root: &Path, id: &str, cli: &str) -> FixResult {
@@ -496,6 +514,20 @@ mod tests {
             !passed && absent.contains("--only dispatch-decide-hook-wired"),
             "{absent}"
         );
+        // a pin that is not a bash is repaired by hand: the fix field says so, not `doctor --fix`
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::write(
+            root.join(".claude").join("settings.local.json"),
+            r#"{"env":{"CLAUDE_CODE_SHELL":"bash"}}"#,
+        )
+        .unwrap();
+        match shell_pinned_row(&root, &env) {
+            RowOutcome::Judged(row) => {
+                assert!(!row.passed);
+                assert_eq!(row.fix_command.as_deref(), Some(SHELL_PIN_BY_HAND));
+            }
+            RowOutcome::Unavailable { message, .. } => panic!("{message}"),
+        }
     }
 
     fn said_by(outcome: RowOutcome) -> (bool, String) {

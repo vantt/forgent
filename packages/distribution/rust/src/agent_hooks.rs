@@ -1560,6 +1560,19 @@ fn scan_pin_files(root: &Path, site: &'static PinSite) -> (ShellPin, Read) {
     )
 }
 
+/// The runner that judges a pin on the install path: tests start scripts written a moment earlier, and that
+/// start can be refused as busy, so they retry as the check side does.
+fn pin_runner() -> &'static dyn ProcessRunner {
+    #[cfg(test)]
+    {
+        &test_runner::RetryOnBusy
+    }
+    #[cfg(not(test))]
+    {
+        &BoundedRunner
+    }
+}
+
 /// Pins `cli`'s shell tool to the bash on the caller's `PATH`, fill only: a value naming an executable bash is
 /// kept; an absent value, or one whose path is missing or not executable, is replaced; a value that names
 /// anything else (not a bash, a relative path) is left in place for the person to fix, and the doctor row
@@ -1573,13 +1586,14 @@ fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>,
         return Ok(Some(format!("shell pin skipped: {OUTSIDE_PROJECT}")));
     }
     let path_env = vec![("PATH".to_owned(), env("PATH").unwrap_or_default())];
-    let Some(bash) = resolve_bash(&path_env, &BoundedRunner) else {
+    let runner = pin_runner();
+    let Some(bash) = resolve_bash(&path_env, runner) else {
         return Ok(Some("shell pin not written: no bash on PATH".to_owned()));
     };
     let bash = bash.to_string_lossy().into_owned();
     let (pin, home_read) = scan_pin_files(root, site);
     match pin {
-        ShellPin::Pinned { path, .. } => match judge_pin(&path, &path_env, &BoundedRunner) {
+        ShellPin::Pinned { path, .. } => match judge_pin(&path, &path_env, runner) {
             PinJudgment::Bash(_) => return Ok(Some(format!("shell pin kept: {path}"))),
             PinJudgment::ByHand(problem) => {
                 return Ok(Some(format!(
@@ -1669,8 +1683,10 @@ pub fn check_shell_pins(
 ) -> HookCheck {
     let mut failures = Vec::new();
     let mut lines = Vec::new();
+    let mut fixable = false;
     if resolve_bash(process_env, runner).is_none() {
         failures.push("no bash on PATH".to_owned());
+        fixable = true;
     }
     for cli in SUPPORTED_AGENTS {
         if !cli_is_wired(root, cli) {
@@ -1681,18 +1697,24 @@ pub fn check_shell_pins(
             ShellPin::CannotPin { reason } => lines.push(format!(
                 "{cli}: cannot pin ({reason}); covered by the trap-check fallback"
             )),
-            ShellPin::Absent { file } => failures.push(format!(
-                "{cli}: no shell pin in {file}; run `fgos doctor --fix --only {fix}`"
-            )),
+            ShellPin::Absent { file } => {
+                fixable = true;
+                failures.push(format!(
+                    "{cli}: no shell pin in {file}; run `fgos doctor --fix --only {fix}`"
+                ))
+            }
             ShellPin::Unreadable { file } => failures.push(format!(
                 "{cli}: {file} is malformed or holds a non-text shell pin; repair it by hand"
             )),
             ShellPin::Pinned { path, file } => {
                 match judge_pin(&path, process_env, runner) {
                     PinJudgment::Bash(line) => lines.push(format!("{cli}: {path} ({line})")),
-                    PinJudgment::Gone(problem) => failures.push(format!(
-                        "{cli}: {file} pins {problem}; run `fgos doctor --fix --only {fix}`"
-                    )),
+                    PinJudgment::Gone(problem) => {
+                        fixable = true;
+                        failures.push(format!(
+                            "{cli}: {file} pins {problem}; run `fgos doctor --fix --only {fix}`"
+                        ))
+                    }
                     PinJudgment::ByHand(problem) => failures.push(format!(
                         "{cli}: {file} pins {problem}; repair it by hand"
                     )),
@@ -1704,7 +1726,9 @@ pub fn check_shell_pins(
         verdict(true, format!("shell pinned: {}", lines.join("; ")))
     } else {
         failures.extend(lines);
-        verdict(false, format!("shell pin: {}", failures.join("; ")))
+        let mut check = verdict(false, format!("shell pin: {}", failures.join("; ")));
+        check.by_hand_only = !fixable;
+        check
     }
 }
 
@@ -2134,10 +2158,17 @@ pub(crate) mod test_runner {
 pub struct HookCheck {
     pub passed: bool,
     pub message: String,
+    /// Failed, and every failure is one only a person can repair (a doctor fix leaves it in place).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand_only: bool,
 }
 
 fn verdict(passed: bool, message: String) -> HookCheck {
-    HookCheck { passed, message }
+    HookCheck {
+        passed,
+        message,
+        by_hand_only: false,
+    }
 }
 
 fn row_present(config: &Map<String, Value>, row: &HookRow) -> bool {
@@ -3379,7 +3410,21 @@ mod tests {
             let row = check_shell_pins(&fx.root, &pin_env(&fx), &test_runner::RetryOnBusy, &the_fix);
             assert!(!row.passed && row.message.contains("repair it by hand"), "{}", row.message);
             assert!(!row.message.contains("--only"), "{}", row.message);
+            assert!(row.by_hand_only, "{}", row.message);
         }
+        // a `bash` on PATH that prints a zsh version is no bash: the install writes no pin
+        let zsh_fx = Fixture::new("pin-zsh-on-path", "project");
+        let fake = zsh_fx.base.join("bin").join("bash");
+        std::fs::write(&fake, "#!/bin/sh\necho 'zsh 5.9'\n").unwrap();
+        let written = install_hook(&zsh_fx.root, "claude", &zsh_fx.env()).unwrap();
+        assert_eq!(
+            written.shell_pin.as_deref(),
+            Some("shell pin not written: no bash on PATH")
+        );
+        assert!(matches!(
+            read_shell_pin(&zsh_fx.root, "claude"),
+            ShellPin::Absent { .. }
+        ));
         // the hook rows are not touched by the pin
         let shared = std::fs::read_to_string(fx.root.join(".claude").join("settings.json")).unwrap();
         assert!(!shared.contains("CLAUDE_CODE_SHELL"));
