@@ -77,3 +77,14 @@ deferred:
 
 - B1's test title says "ready phases" although its rows are `draft`.
 - Phase units use `claims: None` while plan units use an empty list.
+
+## Landed
+
+- The Rust half landed as `febabdb3f3`.
+- The supervisor activated a release from main `cf478a1d0b` at 03:02. The activated host then answered
+  `resource-check --portfolio` with a verdict.
+- `p02` was merged with main (`3445a32cad`, no conflicts). In the merged branch, `plan-contract-check.test.mjs` passed
+  54/54 and `plan-contract-check.mjs --plan` printed ok.
+- Release check `c-478676`: `cargo test --workspace` was green. `npm test` passed 6669 with 1 failure,
+  `closing-block.test.mjs:155`, the known main failure `p-5dp7ira76a`.
+- The script half landed as `e30b0cb5cd`, and its worktree was removed.
