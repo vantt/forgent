@@ -8,6 +8,7 @@ use crate::delivery::{Recipient, Refusal, SendRequest};
 use crate::envelope::{Header, MessageState};
 use crate::ids::{Cli, Generation, IdSource, MessageId, ShortName, WriterKey};
 use crate::limits::Limits;
+use crate::names::ResolveRefusal;
 use crate::state::MailboxState;
 use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,9 @@ pub struct RemoteAck<'a> {
 
 /// What a send that passed every check records.
 pub(crate) struct Admitted {
+    /// The role the mail is held for: the sender's own role intent, or the
+    /// role an ended head held when the mail answers it.
+    pub to_role: Option<String>,
     pub to: WriterKey,
     pub to_name: ShortName,
     pub to_generation: Generation,
@@ -74,6 +78,30 @@ pub(crate) struct Admitted {
     /// Index of the derived parent in the header list.
     pub parent: Option<usize>,
     pub depth: u32,
+}
+
+impl MailboxState {
+    /// The binding a typed name or key names exactly, when the store judged
+    /// its head dead and mail was last addressed to it as a role holder, with
+    /// that role. The role comes from the mail the head received, never from
+    /// a table of its own.
+    fn ended_role_binding(
+        &self,
+        query: &str,
+        dead: &std::collections::BTreeSet<WriterKey>,
+    ) -> Option<(&crate::registry::Binding, String)> {
+        let binding = self.bindings().find(|b| {
+            dead.contains(&b.key) && (b.name.as_str() == query || b.key.as_str() == query)
+        })?;
+        let role = self
+            .messages
+            .iter()
+            .rev()
+            .find(|h| h.to == binding.key && h.to_role.is_some())?
+            .to_role
+            .clone()?;
+        Some((binding, role))
+    }
 }
 
 /// Whether `header` went from `to` to `from`'s current generation.
@@ -229,8 +257,23 @@ impl MailboxState {
             }
             _ => None,
         };
+        let mut inherited_role = None;
         let recipient = match &req.to {
-            Recipient::Name(query) => self.resolve_skipping(query, &req.dead_keys)?,
+            Recipient::Name(query) => match self.resolve_skipping(query, &req.dead_keys) {
+                Ok(binding) => binding,
+                Err(ResolveRefusal::Unknown { candidates }) => {
+                    // A head the store judged dead that held a role: its name
+                    // is the role's address, read by the role's next holder.
+                    match self.ended_role_binding(query, &req.dead_keys) {
+                        Some((binding, held)) => {
+                            inherited_role = Some(held);
+                            binding
+                        }
+                        None => return Err(ResolveRefusal::Unknown { candidates }.into()),
+                    }
+                }
+                Err(other) => return Err(other.into()),
+            },
             Recipient::Key(key) | Recipient::Role { key, .. } => {
                 self.resolve_key(key, &req.dead_keys)?
             }
@@ -248,9 +291,11 @@ impl MailboxState {
             .map_or(0, |h| h.depth.saturating_add(1));
         check_depth(depth, limits)?;
         self.check_loop(account, &recipient.key, now, limits)?;
+        let role = role.or(inherited_role.as_deref());
         self.check_queue(&recipient.key, recipient.generation, role, limits)?;
         self.check_share(account, &recipient.key, recipient.generation, role, limits)?;
         Ok(Admitted {
+            to_role: role.map(str::to_string),
             to: recipient.key.clone(),
             to_name: recipient.name.clone(),
             to_generation: recipient.generation,

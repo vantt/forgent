@@ -545,10 +545,7 @@ impl MailboxState {
             from: req.from,
             to: admitted.to,
             to_generation: admitted.to_generation,
-            to_role: match req.to {
-                Recipient::Role { role, .. } => Some(role),
-                _ => None,
-            },
+            to_role: admitted.to_role,
             reply_to: parent,
             reply_to_hint: req.reply_to,
             depth: admitted.depth,
