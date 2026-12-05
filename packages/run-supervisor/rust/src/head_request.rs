@@ -40,6 +40,11 @@ use crate::route::{refuse, Flags};
 
 /// The Node payload entry the route child runs.
 pub(crate) const ENTRY: &str = "src/session-host/head-request.mjs";
+/// The one Cargo target every release check builds into, under the main checkout next to the land door's target.
+/// Release checks run one at a time (`release.gate.ceiling` 1) and nothing else writes here, so a check's doc-tests
+/// never see a crate's rlib rewritten by another build.
+pub const RELEASE_CARGO_TARGET: &str = ".fgos/runtime/release/cargo-target";
+
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
 /// Largest request frame: a `session write` carries the whole new content of a granted file in one. Only a `session write`
@@ -2183,8 +2188,9 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/land/cargo-target` so every check shares the land
-    /// door's Cargo target. Without `dir` the argv runs from the project root with the inherited environment.
+    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
+    /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
+    /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
     fn recipe_command(
         &self,
         program: &str,
@@ -2236,7 +2242,11 @@ impl HostRelease {
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).env_clear();
         if let Some(tmp) = &tmp {
-            let cargo_target = self.shared_cargo_target();
+            let main = fgos_git::main_checkout_root(&self.cfg.cwd)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| self.cfg.cwd.clone());
+            let cargo_target = main.join(RELEASE_CARGO_TARGET);
             cmd.envs(
                 self.cfg
                     .env
@@ -2275,54 +2285,6 @@ impl HostRelease {
             });
         }
         Ok((cmd, log))
-    }
-
-    /// The land door's Cargo target of the main checkout, which every check shares.
-    fn shared_cargo_target(&self) -> PathBuf {
-        fgos_git::main_checkout_root(&self.cfg.cwd)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| self.cfg.cwd.clone())
-            .join(fgos_git::LAND_CARGO_TARGET)
-    }
-
-    /// The gate lock of the shared Cargo target. A check that runs `cargo test` holds it exclusive, so no other
-    /// gate rewrites a crate's `.rlib` while its doc-tests run (cargo drops its own build lock before rustdoc
-    /// starts, and a doc-test then fails with "extern location ... does not exist"); every other check holds it
-    /// shared, so checks and land gates still run side by side. The land gate (`fgos-supervision`, `land.rs`)
-    /// takes the same file shared.
-    fn hold_target_gate(&self, argv: &[String]) -> Result<fgos_holder_lock::Handle, String> {
-        use fgos_holder_lock::{
-            Acquire, Mode, Resource, Wait, BUSY_CEILING_MS, DEFAULT_KILL_WAIT_MS,
-        };
-        let target = self.shared_cargo_target();
-        std::fs::create_dir_all(&target)
-            .map_err(|e| format!("the shared cargo target is not writable: {e}"))?;
-        let mode = if runs_cargo_test(argv) {
-            Mode::Ex
-        } else {
-            Mode::Sh
-        };
-        let resource = Resource::new("cargo-target-gate", target.join(TARGET_GATE_LOCK));
-        match fgos_holder_lock::acquire(
-            &resource,
-            mode,
-            Wait::Ms(BUSY_CEILING_MS),
-            DEFAULT_KILL_WAIT_MS,
-        ) {
-            Acquire::Acquired(handle) => Ok(handle),
-            Acquire::Timeout { waited_ms } => Err(format!(
-                "the shared cargo target gate stayed held for {waited_ms} ms"
-            )),
-            Acquire::Held { reason, .. } => Err(format!(
-                "the shared cargo target gate is held: {}",
-                reason.as_str()
-            )),
-            Acquire::Unavailable { reason, detail } => Err(format!(
-                "the shared cargo target gate is unavailable: {}: {detail}",
-                reason.as_str()
-            )),
-        }
     }
 
     fn question(
@@ -3343,11 +3305,6 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
         let Some((program, args)) = argv.split_first() else {
             return Err("an empty argv".to_string());
         };
-        // Only a check checkout builds into the shared target; the gate is held until the step ends.
-        let _gate = match dir {
-            Some(_) => Some(self.hold_target_gate(argv)?),
-            None => None,
-        };
         let (command, _log) = self
             .recipe_command(program, args, dir)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
@@ -3411,24 +3368,6 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
             ));
         }
     }
-}
-
-/// The lock file of the shared Cargo target's gate, inside that target (`fgos-supervision` names the same file).
-const TARGET_GATE_LOCK: &str = "gate.lock";
-
-/// Whether an argv runs `cargo test` (a leading `+toolchain` is skipped): the one rule that makes a check hold the
-/// target gate exclusive.
-fn runs_cargo_test(argv: &[String]) -> bool {
-    let Some((program, args)) = argv.split_first() else {
-        return false;
-    };
-    Path::new(program)
-        .file_name()
-        .is_some_and(|name| name == "cargo")
-        && args
-            .iter()
-            .find(|arg| !arg.starts_with('+'))
-            .is_some_and(|arg| arg == "test")
 }
 
 /// Writes the ticket whole or not at all through the durable-file door (`exclusive` installs without replacing,

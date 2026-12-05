@@ -25,7 +25,7 @@ use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
     BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal, WritePublisher,
-    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
+    BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -1677,10 +1677,13 @@ fn release_check_refuses_a_path_that_is_not_a_linked_worktree_of_the_project_and
 }
 
 #[test]
-fn release_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_path() {
+fn release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target() {
     let recipe = json!({
         "reversible": false,
-        "checks": [["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/check-cargo-target\""]],
+        "checks": [
+            ["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/check-cargo-target\""],
+            ["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/check-cargo-target-2\""]
+        ],
         "apply": ["touch", "applied"]
     });
     let (served, worktree) = serve_lead("release-check-target", &recipe);
@@ -1698,11 +1701,18 @@ fn release_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_pa
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
+        .join(RELEASE_CARGO_TARGET);
+    let land_target = fs::canonicalize(&served.dir)
+        .unwrap()
         .join(fgos_git::LAND_CARGO_TARGET);
-    assert_eq!(
-        fs::read_to_string(served.dir.join("check-cargo-target")).unwrap(),
-        expected_target.to_string_lossy()
-    );
+    assert_ne!(expected_target, land_target);
+    for out in ["check-cargo-target", "check-cargo-target-2"] {
+        assert_eq!(
+            fs::read_to_string(served.dir.join(out)).unwrap(),
+            expected_target.to_string_lossy(),
+            "{out}"
+        );
+    }
     let name = served.dir.file_name().unwrap().to_string_lossy();
     let expected_checkout = fs::canonicalize(served.dir.parent().unwrap())
         .unwrap()
@@ -1722,7 +1732,7 @@ fn release_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_pa
 }
 
 #[test]
-fn release_run_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_its_path() {
+fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout() {
     let recipe = json!({
         "reversible": false,
         "checks": [["sh", "-c", "printf '%s' \"$CARGO_TARGET_DIR\" > \"$OUT/run-cargo-target\""]],
@@ -1764,7 +1774,7 @@ fn release_run_checks_carry_shared_cargo_target_dir_and_keep_checkout_records_it
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
+        .join(RELEASE_CARGO_TARGET);
     assert_eq!(
         fs::read_to_string(served.dir.join("run-cargo-target")).unwrap(),
         expected_target.to_string_lossy()
@@ -5779,138 +5789,4 @@ fn a_dead_release_runner_of_another_boot_is_settled_without_signalling_its_sessi
         !left.is_empty(),
         "a process of a session id from another boot was signalled"
     );
-}
-
-/// The gate lock of the shared Cargo target of a served project, as a test holder takes it.
-fn hold_target_gate(served: &Served, mode: fgos_holder_lock::Mode) -> fgos_holder_lock::Handle {
-    let target = fs::canonicalize(&served.dir)
-        .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
-    fs::create_dir_all(&target).unwrap();
-    let resource = fgos_holder_lock::Resource::new("cargo-target-gate", target.join("gate.lock"));
-    // A wait, not one try: a test in this process that forks at that moment holds a copy of the descriptor until its
-    // child execs, which is a few milliseconds.
-    match fgos_holder_lock::acquire(&resource, mode, fgos_holder_lock::Wait::Ms(5000), 1000) {
-        fgos_holder_lock::Acquire::Acquired(handle) => handle,
-        other => panic!("the gate was not free: {other:?}"),
-    }
-}
-
-/// Whether a shared holder gets the gate within `wait_ms`.
-fn gate_is_free_shared(served: &Served, wait_ms: u64) -> bool {
-    let target = fs::canonicalize(&served.dir)
-        .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
-    let resource = fgos_holder_lock::Resource::new("cargo-target-gate", target.join("gate.lock"));
-    matches!(
-        fgos_holder_lock::acquire(
-            &resource,
-            fgos_holder_lock::Mode::Sh,
-            fgos_holder_lock::Wait::Ms(wait_ms),
-            1000
-        ),
-        fgos_holder_lock::Acquire::Acquired(_)
-    )
-}
-
-#[test]
-fn a_check_that_is_not_cargo_test_waits_for_an_exclusive_target_gate_and_runs_beside_a_shared_one()
-{
-    let recipe = json!({
-        "reversible": false,
-        "checks": [["sh", "-c", "touch \"$OUT/check-ran\""]],
-        "apply": ["touch", "applied"]
-    });
-    let (served, worktree) = serve_lead("release-check-gate-wait", &recipe);
-
-    // A shared holder (another check or a land gate) does not hold the check back.
-    let shared = hold_target_gate(&served, fgos_holder_lock::Mode::Sh);
-    let reply = check_request(
-        &served.socket,
-        "chk-shared",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    assert_eq!(reply["result"], "done", "{reply}");
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/chk-shared.json"),
-    );
-    assert_eq!(settled["state"], "done", "{settled}");
-    assert!(served.dir.join("check-ran").exists());
-    drop(shared);
-    fs::remove_file(served.dir.join("check-ran")).unwrap();
-
-    // An exclusive holder (a `cargo test` check) keeps the writer from starting until it ends.
-    let exclusive = hold_target_gate(&served, fgos_holder_lock::Mode::Ex);
-    let reply = check_request(
-        &served.socket,
-        "chk-wait",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    assert_eq!(reply["result"], "done", "{reply}");
-    std::thread::sleep(Duration::from_millis(1200));
-    assert!(
-        !served.dir.join("check-ran").exists(),
-        "the writer ran while the exclusive holder held the gate"
-    );
-    drop(exclusive);
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/chk-wait.json"),
-    );
-    assert_eq!(settled["state"], "done", "{settled}");
-    assert!(served.dir.join("check-ran").exists());
-    let _ = fs::remove_dir_all(&worktree);
-}
-
-#[test]
-fn a_cargo_test_check_holds_the_target_gate_exclusive_until_it_ends() {
-    use std::os::unix::fs::PermissionsExt;
-    // A stand-in `cargo`: the rule reads the program's file name and its first argument.
-    let bin = std::env::temp_dir().join(format!("fgos-gate-exclusive-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&bin);
-    fs::create_dir_all(&bin).unwrap();
-    let cargo = bin.join("cargo");
-    fs::write(
-        &cargo,
-        "#!/bin/sh\ntouch \"${0%/*}/started\"\nsleep 2\ntouch \"${0%/*}/ended\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
-    let recipe = json!({
-        "reversible": false,
-        "checks": [[cargo.to_string_lossy(), "test"]],
-        "apply": ["touch", "applied"]
-    });
-    let (served, worktree) = serve_lead("release-check-gate-exclusive", &recipe);
-    let reply = check_request(
-        &served.socket,
-        "chk-excl",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    assert_eq!(reply["result"], "done", "{reply}");
-    let until = Instant::now() + Duration::from_secs(20);
-    while !bin.join("started").exists() {
-        assert!(Instant::now() < until, "the cargo test check never started");
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    assert!(
-        !gate_is_free_shared(&served, 0),
-        "a writer got the gate while a cargo test check ran"
-    );
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/chk-excl.json"),
-    );
-    assert_eq!(settled["state"], "done", "{settled}");
-    assert!(bin.join("ended").exists());
-    assert!(
-        gate_is_free_shared(&served, 5000),
-        "the gate stayed held after the check ended"
-    );
-    let _ = fs::remove_dir_all(&bin);
-    let _ = fs::remove_dir_all(&worktree);
 }

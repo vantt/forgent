@@ -750,38 +750,6 @@ fn ref_name(text: &str) -> Result<RefName, LandRefusal> {
     RefName::parse(text).map_err(|e| refuse("land-request-invalid", format!("{text}: {e}")))
 }
 
-/// The gate lock file inside the shared Cargo target. The release check (`fgos-run-supervisor`, `head_request.rs`)
-/// takes it exclusive around a `cargo test`; the land gate takes it shared.
-pub const TARGET_GATE_LOCK: &str = "gate.lock";
-
-/// Hold the gate of the Cargo target `target` shared until the returned handle drops; waits at most the head's
-/// busy ceiling for a release check that runs `cargo test`.
-pub fn hold_target_gate_shared(target: &Path) -> Result<fgos_holder_lock::Handle, String> {
-    use fgos_holder_lock::{Acquire, Mode, Resource, Wait, BUSY_CEILING_MS, DEFAULT_KILL_WAIT_MS};
-    std::fs::create_dir_all(target)
-        .map_err(|e| format!("the shared cargo target is not writable: {e}"))?;
-    let resource = Resource::new("cargo-target-gate", target.join(TARGET_GATE_LOCK));
-    match fgos_holder_lock::acquire(
-        &resource,
-        Mode::Sh,
-        Wait::Ms(BUSY_CEILING_MS),
-        DEFAULT_KILL_WAIT_MS,
-    ) {
-        Acquire::Acquired(handle) => Ok(handle),
-        Acquire::Timeout { waited_ms } => Err(format!(
-            "the shared cargo target gate stayed held for {waited_ms} ms"
-        )),
-        Acquire::Held { reason, .. } => Err(format!(
-            "the shared cargo target gate is held: {}",
-            reason.as_str()
-        )),
-        Acquire::Unavailable { reason, detail } => Err(format!(
-            "the shared cargo target gate is unavailable: {}: {detail}",
-            reason.as_str()
-        )),
-    }
-}
-
 fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -1467,17 +1435,6 @@ impl Lander<'_> {
         // Every land builds against one Cargo target that outlives its candidate checkout, so the crates it
         // already built are not built again; a caller that names its own target keeps it.
         let shared = self.ports.repo.trusted_main_root().join(LAND_CARGO_TARGET);
-        // Held shared while the command runs: a release check running `cargo test` holds the same file
-        // exclusive, so this command never rewrites a crate's rlib under that check's doc-tests. A caller that
-        // names its own target does not touch the shared one and takes no gate.
-        let _gate = if std::env::var_os("CARGO_TARGET_DIR").is_none() {
-            Some(
-                hold_target_gate_shared(&shared)
-                    .map_err(|e| refuse(code, format!("{shown}: {e}")))?,
-            )
-        } else {
-            None
-        };
         let run = format!(
             "[ -n \"$CARGO_TARGET_DIR\" ] || export CARGO_TARGET_DIR={}; {command}",
             shell_quote(&shared.to_string_lossy())
