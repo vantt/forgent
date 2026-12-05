@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "efee3846cfe90116e5f2f5bfa933d2730ed5a735b5556bf53d4681761367bb1c",
+  "payloadDigest": "3c7074dbf23db6073b5bc11f247e0ede010e53091eddcf66670a6bc50523b6dc",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -106,7 +106,7 @@
     "apps/fgos/src/wiring/seat_binding.rs": "1c4a0d6388dd7df7a3f57c29d99b9a3d7437008f8870890394ac186294a50c67",
     "apps/fgos/src/wiring/session_rotation_hook.rs": "06324afd31598e38357cd8a4c3599ae35c20b48ada6126328e7b62e78c7e4baa",
     "apps/fgos/src/wiring/session_rotation_hook_unsupported.rs": "a02dbd8ee5af50c05f69b4aabbd5c4c4cbe36e0fe261e463997abd04176e4c4a",
-    "apps/fgos/src/wiring/session_write_publish.rs": "6f38a813ee29cfe112869121c51f9fd95e5a0101460dac21c1b25e84c4541b67",
+    "apps/fgos/src/wiring/session_write_publish.rs": "36da21e014a67046691e8c69505dde3d73ca0bd6c5090c200215245d89049ec7",
     "apps/fgos/src/wiring/start_context.rs": "7a24a7f0b0ce664ed77cb34d75ec5bb2625d31067f09ba249fecdefafc5feaf8",
     "apps/fgos/src/wiring/supervision.rs": "7cf2c2f897bbcd2910fc0e7630337caf5468826c35d55fc0b97a735415b56b0d",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
@@ -230,7 +230,7 @@
     "domains/coding/skills/fgos-coding-planning/references/bootstrap-and-lane.md": "3d105acc669252ba60d02244b944b77812ddbd65d3087035cc5fcf4e95bd98bd",
     "domains/coding/skills/fgos-coding-planning/references/split-and-child-specs.md": "4aa4ea1dd71b23a1d27b0f1ee7582b70f4934ddf2bc3b7960e8f1825b432d7a1",
     "domains/coding/skills/fgos-coding-planning/references/verify-sync-and-gap.md": "7ad546c77786cdad2c6577f75c8912c9a8ac6a2eb091ba483593fa9e42711aea",
-    "domains/coding/skills/fgos-coding-shaping/SKILL.md": "dc6ddf085cc34f3b7c0e50868f97667d3538cdc220a48e42df31a93f89b7bf7d",
+    "domains/coding/skills/fgos-coding-shaping/SKILL.md": "0382e5365002df49ed09bdf4ff75c2eaa49a2023cc3eab2deb7c84799697fa6b",
     "domains/coding/skills/fgos-coding-validating/SKILL.md": "3a857fd8280dfe19931f866e14e5da246d437e6a751394c0b83c38bb6557d212",
     "domains/coding/skills/fgos-coding-validating/references/bootstrap-and-reality-gate.md": "f4e9eafea0979351a847b456c2c658d806f5a98d558884d25e6bc8d7252f4221",
     "domains/coding/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md": "a6309b897ca51eed64c361807c084c32e03a33e8da26d89b5932513fe985dfc7",

@@ -707,4 +707,142 @@ mod tests {
         assert_eq!(git(&work, &["rev-parse", "head/x"]), oid);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn save_commits_a_new_discussion_file_each_round_so_the_discussion_branch_is_clean_and_lands_as_is(
+    ) {
+        let root = std::env::temp_dir().join(format!("fgos-save-disc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let main = root.join("main");
+        let work = root.join("work");
+        let state = root.join("state");
+        std::fs::create_dir_all(&main).unwrap();
+        fgos_holder_lock::state_root::create_state_root(&state).unwrap();
+        let fence = main.join(".fgos/locks/activation.lock");
+        std::fs::create_dir_all(&fence).unwrap();
+        std::fs::write(
+            fence.join("TOMBSTONE"),
+            r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+        )
+        .unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["config", "user.name", "t"]);
+        git(&main, &["config", "user.email", "t@example.test"]);
+        std::fs::write(main.join("a.md"), "a\n").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-q", "-m", "base"]);
+        let origin = root.join("origin.git");
+        git(&root, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+        git(
+            &main,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
+        git(&main, &["push", "-q", "origin", "main"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "discussion/topic",
+                work.to_str().unwrap(),
+            ],
+        );
+        let main_tip = git(&main, &["rev-parse", "main"]);
+
+        let dir = work.join("plans/discussions/topic");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("DISCUSSION.md"), "round 1\n").unwrap();
+        let paths = vec!["plans/discussions/topic/DISCUSSION.md".to_owned()];
+        save_in(
+            &state,
+            &work,
+            &paths,
+            "docs(discussion): round 1",
+            "head:shaper",
+        )
+        .expect("round saved");
+        std::fs::write(dir.join("DISCUSSION.md"), "round 1\nround 2\n").unwrap();
+        save_in(
+            &state,
+            &work,
+            &paths,
+            "docs(discussion): round 2",
+            "head:shaper",
+        )
+        .expect("second round saved");
+
+        assert_eq!(
+            git(&work, &["status", "--porcelain"]),
+            "",
+            "nothing left uncommitted"
+        );
+        assert_eq!(
+            git(
+                &work,
+                &[
+                    "rev-list",
+                    "--count",
+                    &format!("{main_tip}..discussion/topic")
+                ]
+            ),
+            "2"
+        );
+        assert_eq!(
+            git(&work, &["merge-base", "main", "discussion/topic"]),
+            main_tip,
+            "a straight descendant of main, so landing it needs no other step"
+        );
+        assert_eq!(git(&main, &["rev-parse", "main"]), main_tip);
+
+        // The land door's own entry (what `fgos land --branch` calls) lands the saved branch with no other step.
+        let driver = GitDriver::new(&state).expect("git driver");
+        let repo = match driver.resolve_repo(&main, &main).expect("resolve repo") {
+            ResolveRepo::Repository(repo) => repo,
+            ResolveRepo::NotARepository => panic!("main is a repository"),
+        };
+        let grant = RemoteGrant {
+            name: REMOTE.to_owned(),
+            pinned_url: Inspect::remote_url(&driver, &repo, REMOTE).expect("origin url"),
+        };
+        let dead = |_: &str| false;
+        let ports = LandPorts {
+            git: &driver,
+            repo: &repo,
+            remote: &grant,
+            writer: "head:shaper",
+            operation_id: &operation_id,
+            runner: &ShellRunner,
+            writer_is_dead: &dead,
+            log_dir: &main.join(".fgos").join("runtime").join("land"),
+            wait_ms: WAIT_MS,
+            slot_wait_ms: WAIT_MS,
+            backlog_index: None,
+            worktree_removal: None,
+        };
+        let config = LandConfig {
+            gates: vec![Gate {
+                run: "true".to_owned(),
+                when: Vec::new(),
+            }],
+            regenerate: None,
+        };
+        let command = LandCommand {
+            branch: Some("discussion/topic".to_owned()),
+            target: Some("main".to_owned()),
+            message: "land discussion/topic".to_owned(),
+            ..LandCommand::default()
+        };
+        let landed = land(&command, &config, &ports).expect("discussion branch lands");
+        assert_eq!(git(&main, &["rev-parse", "main"]), landed.main_sha);
+        assert_eq!(
+            git(
+                &main,
+                &["show", "main:plans/discussions/topic/DISCUSSION.md"]
+            ),
+            "round 1\nround 2"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
