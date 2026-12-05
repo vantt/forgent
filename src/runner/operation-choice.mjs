@@ -29,7 +29,7 @@ import { readAgentFileSync } from '../native/proof-helpers.mjs';
 // post-settle writable and never locate evidence.
 const CONSUMING_RUN_DIR = Symbol('fgos:consumingRunDir');
 
-// Byte cap for a worker-written run.json / result.json read back here; an over-cap file is skipped like an unreadable one.
+// Byte cap for a run.json / result.json read back here. The runner writes these files and a worker can change them; an over-cap file is skipped like an unreadable one.
 const RUN_RECORD_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
