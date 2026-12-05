@@ -19,3 +19,4 @@ A shaper's round commit and its discussion land both go through its own door, fr
 # Notes
 
 Owner asked lead:SUPERVISOR at 2026-12-05 13:11 to fix it. The planner adds this row to plan 261205-0611 with the other head-rights rows.
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land 758a874c2d.
