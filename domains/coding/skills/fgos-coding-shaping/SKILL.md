@@ -60,8 +60,8 @@ the shared settled/paused exits.
   `authority: inactive` and go on.
 - Save the discussion files at the end of every round that changed them, by the
   round-save rule of `fgos-shaping` (`fgos session save`, then
-  `fgos land --branch discussion/<dir>` once when settled or paused); never a
-  raw `git commit`, the shaper's git dir is read-only.
+  `fgos land --branch discussion/<dir>` once when settled or paused); never
+  commit by hand: the shaper's git dir is read-only.
 - Each §4 entry on the item path is also recorded via a real
   `fgos decision --text "<D-ID>: <summary>" --rationale "..." --id <item-id>
   --relation none` (or `--relation supersedes:<old-D-ID>`; every write declares
