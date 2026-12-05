@@ -1,6 +1,6 @@
 # Phase 2: A stale shared gate build directory cannot turn a green tree's doc-tests red
 
-Parked: the full fix (release checks on their own reused build directory) or a narrower lock is the owner's choice; cause proven, branch `stabilize-land-door-gate-and-reads/p02` kept in its worktree; lifts: q-zcv6rdywvm
+Owner answer to q-zcv6rdywvm (2026-12-05 21:08, via the secretary): **A**. Release checks build in one dedicated, persistent target of their own, reused by every check (release checks already run one at a time), never in the shared land target; no lock on the shared target. This replaces Step 2's lock example and the "never a fresh build directory per check" constraint is kept (one directory, not one per check). Cause: `reports/lead-261205-2039-phase-02-e0463-cause.md`.
 
 Capability: `code:implement`. Row: `p-q3vwjxfg6o`. Depends on phase 1 (both may write
 `packages/supervision/rust/src/land.rs`).
