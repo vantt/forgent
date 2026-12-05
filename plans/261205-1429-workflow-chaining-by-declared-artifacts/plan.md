@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Chain an item's short workflows by declared artifacts through the workflowFor seam in the engine, and retire Work's second engine"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 base: ae5e7dea6e4645469586ce9694adeb28b9aa1015
