@@ -12,13 +12,16 @@ import {
   BACKLOG_SOURCE_REQUIRED_FROM,
   FOOTPRINT_REQUIRED_FROM,
   IDENTITY,
+  HOST_REFEREE,
   QUESTIONS,
+  REFEREE,
   answeredStatesOf,
+  blockingErrorsOf,
+  overlapWarningsOf,
   shownStateOf,
   questionRowsOf,
   STATUSES,
   UNATTENDED_RUN_REQUIRED_FROM,
-  activeOverlaps,
   checkAll,
   checkPlanDir,
   main,
@@ -31,6 +34,15 @@ const SHA = 'a'.repeat(40);
 // The model comes from the host (`fgos authority model --json`); these cases answer for it. Unless a case says
 // otherwise the project has no model, so the Authority-map rule is skipped and the cases below it test their own rules.
 AUTHORITY.read = () => ({ authority: 'inactive' });
+
+// Footprint, order and cycle judgement comes from the host referee (`fgos resource-check`); its rules are owned by the
+// referee's own tests (packages/supervision/rust/tests/portfolio_verdict.rs, apps/fgos/src/wiring/resource_check.rs).
+// These cases answer for it, and unless one says otherwise the referee accepts and sees no overlap.
+const ACCEPT = { verdict: 'accept', findings: [], collisions: [] };
+const finding = (code, nodes, evidence = 'e', cls = 'blocking') => ({ code, class: cls, check: 'x', nodes, evidence });
+const reject = (...findings) => ({ verdict: 'reject', findings, collisions: [] });
+REFEREE.plan = () => ACCEPT;
+REFEREE.portfolio = () => ACCEPT;
 
 const SECTIONS = '## Outcome\nx\n## Acceptance criteria\nx\n## Non-goals\nx\n## Owner questions\nnone\n## Risks and rollback\nx\n';
 const table = (rows) => `## Phases\n\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n${rows.join('\n')}\n\n`;
@@ -133,24 +145,35 @@ test('blockedBy must name a plan directory that exists', () => {
   assert.ok(checkPlanDir(path.join(r, 'a')).errors.includes('blockedBy names unknown plan missing-plan'));
 });
 
-test('phases of one wave with overlapping footprints are an error', () => {
-  const rows = ['| 1 | a | - | `src/a/` | 1 | ready |', '| 2 | b | - | `src/a/file.mjs` | 1 | ready |'];
-  const r = root({ p: planText({ rows }) });
-  assert.ok(checkPlanDir(path.join(r, 'p')).errors.some((e) => e.includes('share wave 1')));
-  // A done wave is history: a done phase, or any phase of a done plan, is not checked; an active pair still is.
-  const doneRows = ['| 1 | a | - | `src/a/` | 1 | done |', '| 2 | b | - | `src/a/file.mjs` | 1 | ready |', '| 3 | c | - | `src/a/other.mjs` | 1 | ready |'];
-  const shared = checkPlanDir(path.join(root({ p: planText({ rows: doneRows }) }), 'p')).errors.filter((e) => e.includes('share wave'));
-  assert.deepEqual(shared, []);
-  const activeRows = ['| 1 | a | - | `src/a/` | 1 | done |', '| 2 | b | - | `src/a/file.mjs` | 1 | ready |', '| 3 | c | - | `src/a/` | 1 | running |'];
-  assert.ok(checkPlanDir(path.join(root({ p: planText({ rows: activeRows }) }), 'p')).errors.some((e) => e.includes('phases 2 and 3 share wave 1')));
-  const donePlan = root({ p: planText({ fm: { status: 'done' }, rows }) });
-  assert.equal(checkPlanDir(path.join(donePlan, 'p')).errors.filter((e) => e.includes('share wave')).length, 0);
+// The phases of one plan are judged by one call, `fgos resource-check --plan <dir>`: a blocking finding is an error that
+// names its code, nodes and evidence; a plan whose phases are all history, or whose table is already refused, is not sent.
+test('the phases of a plan are judged by the referee and each blocking finding is an error naming its code and phases', () => {
+  const asked = [];
+  const before = REFEREE.plan;
+  REFEREE.plan = (dir) => { asked.push(path.basename(dir)); return reject(finding('exclusion-in-one-layer', ['1', '2'], 'shared src/a/'), finding('declared-layer-order', ['2'], 'x', 'advisory')); };
+  try {
+    const rows = ['| 1 | a | - | `src/a/` | 1 | ready |', '| 2 | b | - | `src/a/file.mjs` | 1 | ready |'];
+    const r = root({ p: planText({ rows }) });
+    assert.deepEqual(asked, []);
+    assert.deepEqual(checkPlanDir(path.join(r, 'p')).errors, ['phases: exclusion-in-one-layer (1, 2): shared src/a/']);
+    assert.deepEqual(asked, ['p']);
+    // History is never sent: every phase done, or a done plan.
+    asked.length = 0;
+    const doneRows = rows.map((row) => row.replace('ready', 'done'));
+    assert.deepEqual(checkPlanDir(path.join(root({ p: planText({ rows: doneRows }) }), 'p')).errors, []);
+    assert.deepEqual(checkPlanDir(path.join(root({ p: planText({ fm: { status: 'done' }, rows }) }), 'p')).errors, []);
+    // A table the shape rules refuse is not sent either.
+    assert.ok(checkPlanDir(path.join(root({ p: planText({ rows: ['| 1 | a | - | `src/a/` | 0 | ready |'] }) }), 'p')).errors.includes('phase 1: wave must be an integer from 1'));
+    assert.deepEqual(asked, []);
+    // A bare reject still fails, and a referee that cannot answer is an error, never a clean pass.
+    REFEREE.plan = () => ({ verdict: 'reject', findings: [], collisions: [] });
+    assert.ok(errorsOf(planText({ rows })).includes('phases: the referee rejected without naming a finding'));
+    REFEREE.plan = () => { throw new Error('Rust host binary unavailable'); };
+    assert.ok(errorsOf(planText({ rows })).includes('cannot judge the phases: Rust host binary unavailable'));
+  } finally { REFEREE.plan = before; }
 });
 
-test('a phase must sit in a later wave than its dependency, and the table needs its columns', () => {
-  const rows = ['| 1 | a | - | `src/a/` | 1 | ready |', '| 2 | b | 1 | `src/b/` | 1 | ready |'];
-  const r = root({ p: planText({ rows }) });
-  assert.ok(checkPlanDir(path.join(r, 'p')).errors.some((e) => e.includes('later wave')));
+test('a table needs its columns', () => {
   const noWave = planText().replace('| wave ', '');
   const r2 = root({ q: noWave });
   assert.ok(checkPlanDir(path.join(r2, 'q')).errors.some((e) => e.startsWith('phase table lacks columns: wave')));
@@ -161,35 +184,8 @@ test('a phase must sit in a later wave than its dependency, and the table needs 
 const errorsOf = (text) => checkPlanDir(path.join(root({ p: text }), 'p')).errors;
 const phaseRows = (...footprints) => footprints.map((f, n) => `| ${n + 1} | t | - | ${f} | 1 | ready |`);
 
-test('two globs in one directory, and a glob and a file there, are a same-wave overlap (the old rule cut at the first star and called them disjoint)', () => {
-  assert.ok(errorsOf(planText({ rows: phaseRows('`apps/t/tests/q_*.rs`', '`apps/t/tests/s_*.rs`') })).some((e) => e.includes('share wave 1')));
-  assert.ok(errorsOf(planText({ rows: phaseRows('`apps/t/tests/q_*.rs`', '`apps/t/tests/q_a.rs`') })).some((e) => e.includes('share wave 1')));
-  assert.deepEqual(errorsOf(planText({ rows: phaseRows('`apps/t/a/*.rs`', '`apps/t/b/q.rs`') })), []);
-});
-
-test('a claim the write-scope package drops as too long or too large fails the overlap check by name, same-wave and cross-plan', () => {
-  const long = `src/${'x'.repeat(1030)}`;
-  assert.ok(errorsOf(planText({ rows: phaseRows(`\`${long}\``, `\`${long}\``) })).some((e) => e.includes('entry-too-long')));
-  const many = Array.from({ length: 513 }, (_, n) => `d${n}/`);
-  assert.ok(errorsOf(planText({ rows: phaseRows(`\`${many.join('`, `')}\``, '`d0/x`') })).some((e) => e.includes('scope-too-large')));
-  const active = (footprint) => ({ dir: 'plans/p', legacy: false, meta: { status: 'ready', footprint } });
-  assert.throws(() => activeOverlaps([active([...many.slice(0, 512), 'hot/']), active(['hot/x'])]), /scope-too-large/);
-  assert.throws(() => activeOverlaps([active([long]), active([long])]), /entry-too-long/);
-});
-
-test('a footprint cell keeps every star and unwraps only whole-entry backticks or links', () => {
-  assert.deepEqual(errorsOf(planText({ rows: phaseRows('`src/**`, [docs/](d)') })), []);
-  // `**src/a/*.mjs**` is not a whole-entry wrapper: its stars stay, so it is an entry that is not a repo path.
-  assert.ok(errorsOf(planText({ rows: phaseRows('**src/a/*.mjs**') })).some((e) => e.includes('"**src/a/*.mjs**"')));
-});
-
-test('a footprint entry that does not canonicalize is refused at ready and not before', () => {
-  for (const bad of ['`../x`', '`/abs`', '`a\\b`', '`ab**`', '`.`']) {
-    assert.ok(errorsOf(planText({ rows: phaseRows(bad) })).some((e) => e.includes('is not a repo-relative path or glob')), bad);
-  }
-  assert.ok(errorsOf(planText({ fm: { footprint: '[../x]' } })).some((e) => e.startsWith('footprint entry "../x"')));
-  const draft = planText({ fm: { status: 'draft' }, rows: ['| 1 | t | - | `../x` | 1 | draft |'] });
-  assert.deepEqual(errorsOf(draft), []);
+test('a phase with an empty footprint cell is refused by the table shape rules before the referee is asked', () => {
+  assert.ok(errorsOf(planText({ rows: phaseRows('', '`src/b/`') })).includes('phase 1: footprint is empty'));
 });
 
 test('a malformed phase table is refused for every status; a missing table only for ready or running', () => {
@@ -273,35 +269,120 @@ test('--plan accepts several plan directories and checks each', () => {
   assert.ok(outMixed.some((l) => l.startsWith('ERROR bad:')));
 });
 
-// Owns cross-plan reporting and exit codes; write-scope owns matching, and the same-wave test owns phase refusal.
-test('cross-plan overlap is a warning naming the other plan and the shared paths, for ready and running plans alike', () => {
-  for (const statuses of [['ready', 'ready'], ['ready', 'running'], ['running', 'running']]) {
-    const r = root({
-      one: planText({ fm: { status: statuses[0], lead: 'lead:S6A', footprint: '[src/a/, docs/shared.md, src/only-one/]' } }),
-      two: planText({ fm: { status: statuses[1], lead: 'lead:S6B', footprint: '[src/a/file.mjs, docs/shared.md, src/only-two/]' } }),
-    });
-    assert.deepEqual(checkAll(r).overlaps, [{ a: 'one', b: 'two', shared: ['src/a/', 'docs/shared.md'] }]);
-    for (const [checked, other, shared] of [
-      ['one', 'two', 'src/a/, docs/shared.md'],
-      ['two', 'one', 'src/a/file.mjs, docs/shared.md'],
-    ]) {
-      const out = [];
-      assert.equal(main(['--plan', path.join(r, checked)], (l) => out.push(l)), 0);
-      assert.deepEqual(out, [
-        `WARN ${checked}: footprint overlaps another active plan ${other} on ${shared}`,
-        `ok ${checked}`,
-      ]);
-    }
+// The portfolio fixture asks for the finding codes the referee's own portfolio tests assert (cycle, dangling-edge,
+// the advisory exclusion-reported overlap, footprint-empty), so the script and the referee name the same findings.
+const withPortfolio = (answer, fn) => {
+  const before = REFEREE.portfolio;
+  const asked = [];
+  REFEREE.portfolio = (plansRoot, focus) => { asked.push(focus); return typeof answer === 'function' ? answer(focus) : answer; };
+  try { return fn(asked); } finally { REFEREE.portfolio = before; }
+};
+const PORTFOLIO = {
+  verdict: 'reject',
+  findings: [
+    finding('cycle', ['a', 'b'], 'a -> b -> a'),
+    finding('dangling-edge', ['c'], 'blockedBy names no plan'),
+    finding('footprint-empty', ['d'], 'no footprint'),
+    finding('exclusion-reported', ['one', 'two'], 'shared src/x/', 'advisory'),
+    finding('cycle', [], 'no plan named'),
+  ],
+  collisions: [{ a: 'one', b: 'two', shared: ['src/x/'] }],
+};
+
+test('--all reads one portfolio verdict: blocking findings fail the plans they name, an overlap is only a warning, a nameless finding fails the run', () => {
+  const r = root(Object.fromEntries(['a', 'b', 'c', 'd', 'one', 'two'].map((n) => [n, planText({ fm: { lead: 'lead:S6A' } })])));
+  withPortfolio(PORTFOLIO, (asked) => {
+    const found = checkAll(r);
+    assert.deepEqual(asked, [undefined]);
+    const errorsFor = (n) => found.results.find((x) => path.basename(x.dir) === n).errors;
+    assert.deepEqual(errorsFor('a'), ['plans: cycle (a, b): a -> b -> a']);
+    assert.deepEqual(errorsFor('b'), ['plans: cycle (a, b): a -> b -> a']);
+    assert.deepEqual(errorsFor('c'), ['plans: dangling-edge (c): blockedBy names no plan']);
+    assert.deepEqual(errorsFor('d'), ['plans: footprint-empty (d): no footprint']);
+    assert.deepEqual(errorsFor('one'), []);
+    assert.deepEqual(found.overlaps, [{ a: 'one', b: 'two', shared: ['src/x/'] }]);
+    assert.deepEqual(found.portfolioErrors, ['plans: cycle: no plan named']);
+    const out = [];
+    assert.equal(main(['--all', '--root', r], (l) => out.push(l)), 1);
+    assert.ok(out.includes('ERROR a: plans: cycle (a, b): a -> b -> a'));
+    assert.ok(out.includes('WARN active plans one and two share src/x/'));
+  });
+  withPortfolio({ ...ACCEPT, collisions: [{ a: 'one', b: 'two', shared: ['src/x/', 'docs/y.md'] }] }, () => {
     const out = [];
     assert.equal(main(['--all', '--root', r], (l) => out.push(l)), 0);
-    assert.deepEqual(out.filter((l) => l.startsWith('WARN')), ['WARN active plans one and two share src/a/, docs/shared.md']);
+    assert.deepEqual(out.filter((l) => l.startsWith('WARN')), ['WARN active plans one and two share src/x/, docs/y.md']);
     assert.ok(!out.some((l) => l.startsWith('ERROR')));
+  });
+});
+
+test('--plan asks the referee about that plan alone: blocking findings are errors, an overlap is a warning naming the other plan and the shared paths', () => {
+  const r = root({ one: planText({ fm: { lead: 'lead:S6A' } }), two: planText({ fm: { lead: 'lead:S6B' } }) });
+  const answer = { verdict: 'accept-with-advice', findings: [finding('exclusion-reported', ['one', 'two'], 'x', 'advisory')], collisions: [{ a: 'one', b: 'two', shared: ['src/a/', 'docs/shared.md'] }] };
+  withPortfolio(answer, (asked) => {
+    for (const [checked, other] of [['one', 'two'], ['two', 'one']]) {
+      const out = [];
+      assert.equal(main(['--plan', path.join(r, checked)], (l) => out.push(l)), 0);
+      assert.deepEqual(out, [`WARN ${checked}: footprint overlaps another active plan ${other} on src/a/, docs/shared.md`, `ok ${checked}`]);
+    }
+    assert.deepEqual(asked, ['one', 'two']);
+  });
+  withPortfolio(reject(finding('dangling-edge', ['one'], 'blockedBy names no plan')), () => {
+    const out = [];
+    assert.equal(main(['--plan', path.join(r, 'one')], (l) => out.push(l)), 1);
+    assert.deepEqual(out, ['ERROR one: plans: dangling-edge (one): blockedBy names no plan']);
+  });
+  assert.deepEqual(overlapWarningsOf({ collisions: [] }, 'one'), []);
+  assert.deepEqual(blockingErrorsOf(ACCEPT, 'plans'), []);
+});
+
+test('a referee that cannot answer fails the plan by name and never falls back to a rule of the script', () => {
+  const r = root({ one: planText({ fm: { lead: 'lead:S6A' } }) });
+  withPortfolio(() => { throw new Error('Rust host binary unavailable'); }, () => {
+    const out = [];
+    assert.equal(main(['--plan', path.join(r, 'one')], (l) => out.push(l)), 1);
+    assert.deepEqual(out, ['ERROR one: cannot judge the plans together: Rust host binary unavailable']);
+    const all = [];
+    assert.equal(main(['--all', '--root', r], (l) => all.push(l)), 1);
+    assert.ok(all.includes('ERROR cannot judge the plans together: Rust host binary unavailable'));
+  });
+  // The real seam: no host binary resolves, so it throws by name; it also needs a directory named plans to read.
+  const hadBin = Object.hasOwn(process.env, 'FGOS_HOST_BIN');
+  const binBefore = process.env.FGOS_HOST_BIN;
+  process.env.FGOS_HOST_BIN = path.join(r, 'no-such-host');
+  try {
+    assert.throws(() => HOST_REFEREE.plan(path.join(r, 'one')), /Rust host binary unavailable/);
+    assert.throws(() => HOST_REFEREE.portfolio(r), /named plans/);
+  } finally {
+    if (hadBin) process.env.FGOS_HOST_BIN = binBefore; else delete process.env.FGOS_HOST_BIN;
   }
 });
 
-test('a pair scan that stops at its cap is an error, never a clean verdict', () => {
-  const rows = Array.from({ length: 460 }, (_, n) => `| ${n + 1} | t | - | \`src/a/\` | 1 | ready |`);
-  assert.ok(errorsOf(planText({ rows })).some((e) => e.startsWith('footprint overlap scan stopped at its')));
+test('the real seam runs the host as `resource-check <args> --json`, reads a reject verdict from a non-zero exit, and refuses an answer with no verdict', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-contract-host-'));
+  const plansRoot = path.join(dir, 'plans');
+  fs.mkdirSync(path.join(plansRoot, 'one'), { recursive: true });
+  const host = path.join(dir, 'fake-host.sh');
+  const body = JSON.stringify({ contract: 'fgos.v1', data: reject(finding('cycle', ['one'], 'loop')) });
+  fs.writeFileSync(host, `#!/bin/sh\necho "$@ | $PWD" >> '${path.join(dir, 'calls.txt')}'\nif [ "$FAKE_MODE" = none ]; then echo 'resource-check: usage: nope' >&2; exit 2; fi\nprintf '%s' '${body}'\nexit 3\n`, { mode: 0o755 });
+  const hadBin = Object.hasOwn(process.env, 'FGOS_HOST_BIN');
+  const binBefore = process.env.FGOS_HOST_BIN;
+  process.env.FGOS_HOST_BIN = host;
+  try {
+    const answer = HOST_REFEREE.portfolio(plansRoot, 'one');
+    assert.equal(answer.verdict, 'reject');
+    assert.deepEqual(blockingErrorsOf(answer, 'plans'), ['plans: cycle (one): loop']);
+    HOST_REFEREE.plan(path.join(plansRoot, 'one'));
+    const calls = fs.readFileSync(path.join(dir, 'calls.txt'), 'utf8').trim().split('\n');
+    assert.deepEqual(calls, [
+      `resource-check --portfolio --plan one --json | ${fs.realpathSync(dir)}`,
+      `resource-check --plan ${path.join(plansRoot, 'one')} --json | ${fs.realpathSync(process.cwd())}`,
+    ]);
+    process.env.FAKE_MODE = 'none';
+    assert.throws(() => HOST_REFEREE.portfolio(plansRoot), /gave no verdict \(exit 2\): resource-check: usage: nope/);
+  } finally {
+    delete process.env.FAKE_MODE;
+    if (hadBin) process.env.FGOS_HOST_BIN = binBefore; else delete process.env.FGOS_HOST_BIN;
+  }
 });
 
 test('--all fails on a legacy plan with a legacy or missing status and passes once it holds a plan-v1 status', () => {

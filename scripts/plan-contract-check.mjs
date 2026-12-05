@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // plan-contract-check.mjs -- the mechanical check of the plan contract
 // (core/skills/_shared/plan-contract.md). It reads plan frontmatter only through the
-// YAML door (src/util/yaml.mjs) and never edits a plan. Cross-plan footprint
-// overlaps are warnings only; same-wave overlaps inside one plan remain errors.
+// YAML door (src/util/yaml.mjs) and never edits a plan. Footprint overlap, order and cycles are judged by one
+// door, the host's `fgos resource-check` (a plan's phases with `--plan`, every plan with `--portfolio`): a
+// blocking finding is an error, an overlap between active plans stays a warning. No host, no judgement: the
+// check fails by name and never falls back to a rule of its own.
 //
 //   node scripts/plan-contract-check.mjs --plan plans/<dir>... one or more plans; legacy plans warn on the
 //                                                             missing marker and fail only on a legacy or
@@ -14,11 +16,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cutFrontmatter, readFrontmatter } from '../src/util/yaml.mjs';
-import { nativeDoor } from '../src/native/door.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { PLAN_SECTIONS, acceptanceCriteriaLines, hasSection, readUnattendedRun } from '../src/portfolio/plan-sections.mjs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { invokeHost, resolveHostBin } from '../src/util/host-bin.mjs';
 
 // The YAML door and the write-scope package both answer through the native addon; a checkout stages its own.
@@ -119,26 +120,57 @@ function doneBacklogRows(source, backlogDir) {
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s.trim() !== '');
 
 /**
- * The pairs among `items` ({id, footprint}) whose footprints may touch the same path, by the `write-scope`
- * package's rule (a directory contains its files, a glob meets what it matches). An unreadable entry is left out of
- * the comparison (readable entries of the same item still count); a truncated scan, or a claim the package dropped as too large or too long, throws, never a partial answer.
- * @returns {Array<{ a: string, b: string, shared: string[] }>}
+ * Where the check gets the footprint, order and cycle judgement: the host's `fgos resource-check ... --json`, never a
+ * rule of its own. `plan(dir)` judges one plan's phases; `portfolio(plansRoot, focus)` judges every plan under
+ * `plansRoot`, narrowed to the plan named `focus` when given. Each answers the referee's document (`verdict`,
+ * `findings`, `collisions`) or throws; a `reject` is an answer, not a failure. Without a host binary both throw by
+ * name. A test replaces both.
  */
-function collisions(items) {
-  const found = nativeDoor().writeScope('collidingPairs', { items: items.map(({ id, footprint }) => ({ id, scopes: footprint })) });
-  if (found.truncated) throw new Error(`footprint overlap scan stopped at its ${found.truncated.reason} (${found.truncated.limit}): the overlaps are not complete`);
-  // An entry the package dropped (`scope-too-large`, `entry-too-long`, or any code this reader does not know) is a
-  // claim that was never compared, so the answer is not complete. Only an unreadable entry (`entry-invalid`, and the
-  // `scope-empty` of an item holding nothing else) is left out: `unreadableEntries` reports it by name.
-  const dropped = found.problems.find((problem) => !['entry-invalid', 'scope-empty'].includes(problem.code));
-  if (dropped) throw new Error(`footprint overlap scan dropped a claim (${dropped.code}${dropped.entry === undefined ? '' : `: ${dropped.entry.slice(0, 40)}`}): the overlaps are not complete`);
-  return found.pairs;
+export const HOST_REFEREE = {
+  /** One host call run in `cwd`: the `data` of the answer (an fgos.v1 envelope or a bare document). */
+  call(args, cwd) {
+    const hostBin = resolveHostBin();
+    if (!hostBin) {
+      throw new Error('Rust host binary unavailable: footprint, order and cycle judgement is `fgos resource-check` and has no fallback');
+    }
+    const ran = spawnSync(hostBin, ['resource-check', ...args, '--json'], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+    if (ran.error) throw new Error(`fgos resource-check ${args.join(' ')} could not run: ${ran.error.message}`);
+    let doc;
+    try { doc = JSON.parse(ran.stdout); } catch {
+      throw new Error(`fgos resource-check ${args.join(' ')} gave no verdict (exit ${ran.status}): ${(ran.stderr || ran.stdout).trim().slice(0, 300)}`);
+    }
+    const data = doc?.contract === 'fgos.v1' ? doc.data : doc;
+    if (typeof data?.verdict !== 'string' || !Array.isArray(data.findings)) {
+      throw new Error(`fgos resource-check ${args.join(' ')} gave no verdict (exit ${ran.status}): ${(ran.stderr || '').trim().slice(0, 300)}`);
+    }
+    return data;
+  },
+  plan(dir) { return HOST_REFEREE.call(['--plan', path.resolve(dir)], process.cwd()); },
+  portfolio(plansRoot, focus) {
+    const root = path.resolve(plansRoot);
+    // The door reads the `plans/` directory of its working directory.
+    if (path.basename(root) !== 'plans') throw new Error(`the cross-plan judgement reads a directory named plans, not ${path.basename(root)}`);
+    return HOST_REFEREE.call(['--portfolio', ...(focus ? ['--plan', focus] : [])], path.dirname(root));
+  },
+};
+/** The seam the check reads through; a test replaces its `plan` and `portfolio`, never `HOST_REFEREE`. */
+export const REFEREE = { plan: (dir) => HOST_REFEREE.plan(dir), portfolio: (root, focus) => HOST_REFEREE.portfolio(root, focus) };
+
+const shown = (value) => (typeof value === 'string' ? value : JSON.stringify(value) ?? '').slice(0, 200);
+
+/** The errors of a referee answer: one per blocking finding, naming code, nodes and evidence; a bare reject still fails. */
+export function blockingErrorsOf(answer, scope) {
+  const errors = answer.findings.filter((f) => f.class === 'blocking')
+    .map((f) => `${scope}: ${f.code}${f.nodes?.length ? ` (${f.nodes.join(', ')})` : ''}${f.evidence === undefined ? '' : `: ${shown(f.evidence)}`}`);
+  if (answer.verdict === 'reject' && !errors.length) errors.push(`${scope}: the referee rejected without naming a finding`);
+  return errors;
 }
 
-/** The entries of `footprint` that are not a repo-relative path or glob. */
-const unreadableEntries = (footprint) => footprint.filter((entry) => {
-  try { nativeDoor().writeScope('canonicalize', { raw: entry }); return false; } catch { return true; }
-});
+/** The warnings of a portfolio answer for plan `dir`: one per overlap with another active plan, with the entries shared. */
+export function overlapWarningsOf(answer, dir) {
+  return (answer.collisions ?? []).filter((c) => c.a === dir || c.b === dir)
+    .map((c) => `footprint overlaps another active plan ${c.a === dir ? c.b : c.a} on ${c.shared.join(', ')}`);
+}
 
 const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
 const links = (c) => c.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
@@ -197,6 +229,7 @@ const HISTORICAL = new Set(['done', 'withdrawn']);
  * from 1, a duplicate id); a missing table is an error only for a plan that is `ready` or `running`.
  */
 function checkPhaseTable(body, errors, status, dir) {
+  const start = errors.length;
   const table = findPhaseTable(body);
   const strict = status === 'ready' || status === 'running';
   if (!table) { if (strict) errors.push('no phase table with a footprint column'); return; }
@@ -224,27 +257,18 @@ function checkPhaseTable(body, errors, status, dir) {
       const text = p.file && dir ? readIfFile(path.join(dir, p.file)) : undefined;
       if (text === undefined || !PARKED_LINE.test(firstLineAfterH1(text))) errors.push(`phase ${p.id}: a parked phase's file carries \`Parked: <reason>; lifts: <q-id | plan dir | persona>\` directly under its H1`);
     }
-    if (status === 'ready') {
-      for (const entry of unreadableEntries(p.footprint)) errors.push(`phase ${p.id}: footprint entry ${JSON.stringify(entry)} is not a repo-relative path or glob`);
-    }
   }
   for (const p of phases) for (const d of p.deps) {
-    const dep = byId.get(d);
-    if (!dep) errors.push(`phase ${p.id}: depends on unknown phase ${d}`);
-    else if (dep.wave >= p.wave) errors.push(`phase ${p.id} (wave ${p.wave}) depends on ${d} (wave ${dep.wave}): a phase runs in a later wave than its dependencies`);
+    if (!byId.has(d)) errors.push(`phase ${p.id}: depends on unknown phase ${d}`);
   }
-  // Same-wave overlap is a rule about phases that can still run together: a finished or withdrawn phase, and
-  // every phase of a finished or withdrawn plan, is history that no lane can change.
-  if (HISTORICAL.has(status)) return;
-  const live = phases.filter((p) => !HISTORICAL.has(p.status));
-  const waves = new Set(live.map((p) => p.wave).filter(Number.isInteger));
-  for (const wave of waves) {
-    const same = live.filter((p) => p.wave === wave && p.footprint.length);
-    // Ids may repeat in a malformed table (already an error); the scan keys on position.
-    let pairs;
-    try { pairs = collisions(same.map((p, n) => ({ id: String(n), footprint: p.footprint }))); } catch (e) { errors.push(e.message); continue; }
-    for (const { a, b } of pairs) errors.push(`phases ${same[Number(a)].id} and ${same[Number(b)].id} share wave ${wave} but their footprints overlap`);
-  }
+  // Order, layers, overlap and footprint entries are the referee's judgement, for phases that can still run: a
+  // finished or withdrawn phase, and every phase of a finished or withdrawn plan, is history no lane can change.
+  // A table the shape rules above already refuse is not sent.
+  if (HISTORICAL.has(status) || errors.length > start) return;
+  if (!phases.some((p) => !HISTORICAL.has(p.status))) return;
+  try {
+    errors.push(...blockingErrorsOf(REFEREE.plan(dir), 'phases'));
+  } catch (e) { errors.push(`cannot judge the phases: ${e.message}`); }
 }
 
 /**
@@ -525,9 +549,6 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   if (meta.status === 'running' && meta.lead === undefined) {
     errors.push('a running plan names its lead: write `lead: <role>` with status running');
   }
-  if (meta.status === 'ready' && strings(meta.footprint ?? [])) {
-    for (const entry of unreadableEntries(meta.footprint ?? [])) errors.push(`footprint entry ${JSON.stringify(entry)} is not a repo-relative path or glob`);
-  }
   for (const [name] of PLAN_SECTIONS) if (!hasSection(body, name)) errors.push(`missing section: ${name}`);
   checkPhaseTable(body, errors, meta.status, dir);
   const mapRequired = typeof meta.created === 'string' && meta.created >= AUTHORITY_MAP_REQUIRED_FROM;
@@ -541,21 +562,31 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
   return { dir, legacy: false, meta, errors, warnings };
 }
 
-/** Checks every plan directory under `root`; returns per-plan results plus cross-plan footprint overlaps. */
+/**
+ * Checks every plan directory under `root`; returns per-plan results plus the referee's portfolio answer, read once
+ * over every plan (`portfolio`; `error` instead when it could not be read). Blocking findings are added to the
+ * errors of each marked plan they name; a finding naming no plan is in `portfolioErrors`. Overlaps between active
+ * plans are `overlaps`, a warning pair each.
+ */
 export function checkAll(root) {
   const results = [];
   for (const name of fs.readdirSync(root).sort()) {
     const dir = path.join(root, name);
     if (fs.statSync(dir).isDirectory() && fs.existsSync(path.join(dir, 'plan.md'))) results.push(checkPlanDir(dir, { plansRoot: root }));
   }
-  return { results, overlaps: activeOverlaps(results) };
-}
-
-/** Warning pairs of ready or running contract plans, with shared entries of `a` (an incomplete scan throws). */
-export function activeOverlaps(results) {
-  const active = results.filter((r) => !r.legacy && ['ready', 'running'].includes(r.meta.status) && strings(r.meta.footprint ?? []) && r.meta.footprint?.length);
-  return collisions(active.map((r, n) => ({ id: String(n), footprint: r.meta.footprint })))
-    .map(({ a, b, shared }) => ({ a: path.basename(active[Number(a)].dir), b: path.basename(active[Number(b)].dir), shared }));
+  const out = { results, overlaps: [], portfolioErrors: [] };
+  let answer;
+  try { answer = REFEREE.portfolio(root); } catch (e) { out.portfolioErrors.push(`cannot judge the plans together: ${e.message}`); return out; }
+  const marked = new Map(results.filter((r) => !r.legacy).map((r) => [path.basename(r.dir), r]));
+  out.overlaps = (answer.collisions ?? []).map(({ a, b, shared }) => ({ a, b, shared }));
+  for (const f of answer.findings.filter((x) => x.class === 'blocking')) {
+    const owners = (f.nodes ?? []).map((n) => marked.get(n)).filter(Boolean);
+    const [error] = blockingErrorsOf({ verdict: 'accept', findings: [f] }, 'plans');
+    if (!owners.length && !f.nodes?.length) out.portfolioErrors.push(error);
+    for (const r of owners) r.errors.push(error);
+  }
+  if (answer.verdict === 'reject' && !answer.findings.some((f) => f.class === 'blocking')) out.portfolioErrors.push(...blockingErrorsOf(answer, 'plans'));
+  return out;
 }
 
 function parseArgs(argv) {
@@ -596,15 +627,19 @@ export function main(argv, out = console.log) {
       for (const p of plans) {
         const dir = path.resolve(p);
         const r = checkPlanDir(dir, { plansRoot: flags.root ? path.resolve(flags.root) : undefined });
-        const errors = resultErrors(r);
+        const errors = [...resultErrors(r)];
         const warnings = [
           ...(r.warnings ?? []),
           ...(r.legacy ? r.errors.map((e) => `legacy plan: ${e}`) : []),
         ];
-        // The checked plan is first, so each touching pair's shared entries belong to it.
-        const others = r.legacy ? [] : activeOverlaps([r, ...siblings(dir, flags.root)]).filter(({ a }) => a === path.basename(dir));
-        for (const { b, shared } of others) {
-          warnings.push(`footprint overlaps another active plan ${b} on ${shared.join(', ')}`);
+        // The referee judges this plan against every other one; a legacy plan is not a contract node.
+        if (!r.legacy) {
+          const name = path.basename(dir);
+          try {
+            const answer = REFEREE.portfolio(flags.root ? path.resolve(flags.root) : path.dirname(dir), name);
+            errors.push(...blockingErrorsOf(answer, 'plans'));
+            warnings.push(...overlapWarningsOf(answer, name));
+          } catch (e) { errors.push(`cannot judge the plans together: ${e.message}`); }
         }
         for (const e of errors) out(`ERROR ${path.basename(dir)}: ${e}`);
         for (const w of warnings) out(`WARN ${path.basename(dir)}: ${w}`);
@@ -613,10 +648,11 @@ export function main(argv, out = console.log) {
       }
       return anyError ? 1 : 0;
     }
-    const { results, overlaps: clashes } = checkAll(path.resolve(flags.root ?? 'plans'));
+    const { results, overlaps: clashes, portfolioErrors } = checkAll(path.resolve(flags.root ?? 'plans'));
     const legacy = results.filter((r) => r.legacy);
     const marked = results.filter((r) => !r.legacy);
     const failing = marked.filter((r) => resultErrors(r).length);
+    for (const e of portfolioErrors) out(`ERROR ${e}`);
     for (const r of failing) for (const e of resultErrors(r)) out(`ERROR ${path.basename(r.dir)}: ${e}`);
     for (const r of marked) for (const w of r.warnings ?? []) out(`WARN ${path.basename(r.dir)}: ${w}`);
     for (const { a, b, shared } of clashes) out(`WARN active plans ${a} and ${b} share ${shared.join(', ')}`);
@@ -629,19 +665,11 @@ export function main(argv, out = console.log) {
     }
     const broken = legacy.filter((r) => r.unparseable).length;
     out(`plans ${results.length}: under contract ${marked.length} (failing ${failing.length}), legacy ${legacy.length}${failingLegacy.length ? ` (failing ${failingLegacy.length})` : ''} (${broken} with frontmatter that is not valid YAML; ${failingLegacy.length ? 'would migrate to' : 'by status'} ${Object.entries(byStatus).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'})`);
-    return failing.length || failingLegacy.length ? 1 : 0;
+    return failing.length || failingLegacy.length || portfolioErrors.length ? 1 : 0;
   } catch (e) {
     out(`plan-contract-check: ${e.message}`);
     return 2;
   }
-}
-
-function siblings(dir, root) {
-  const plansRoot = root ? path.resolve(root) : path.dirname(dir);
-  return fs.readdirSync(plansRoot).sort()
-    .map((n) => path.join(plansRoot, n))
-    .filter((d) => d !== dir && fs.existsSync(path.join(d, 'plan.md')))
-    .map((d) => checkPlanDir(d, { plansRoot }));
 }
 
 if (isMainModule(import.meta.url)) process.exit(main(process.argv.slice(2)));
