@@ -34,7 +34,7 @@ use fgos_execution_engine::accounts::pin::{
 };
 use fgos_execution_engine::accounts::rotation::{
     credential_fault_pools, failed_accounts_of, inspect_account_rotation, kept_binding_of,
-    may_rotate_account, tried_bindings_of, walk_state_of, Rotation,
+    may_rotate_account, tried_bindings_of, tried_bindings_past_conflict, walk_state_of, Rotation,
 };
 use fgos_execution_engine::accounts::session_probe::{
     describe_session_keep, session_category, session_probe_invocation, SESSION_PROBE_CATEGORIES,
@@ -1306,6 +1306,25 @@ fn the_session_probe_reads_what_the_run_left_and_names_the_fix() {
 }
 
 // ---- rotation and the walk ----------------------------------------------------------------------------------------------
+
+#[test]
+fn a_rebind_after_a_lease_conflict_leaves_the_conflicted_candidates_own_attempts_untried_live_and_on_replay() {
+    let other = json!({ "executor": "other", "invocation": "cli", "pool": "p2", "leaseAccount": "b1" });
+    let on = |account: &str| json!({ "executor": "pi", "invocation": "cli", "pool": "p1", "leaseAccount": account });
+    let attempts = json!([
+        { "assignmentId": "a0", "binding": other, "outcome": "execution-failure" },
+        { "assignmentId": "a1", "binding": on("x0"), "outcome": "provider-limit" },
+        { "assignmentId": "a2", "binding": on("x1"), "outcome": "provider-limit", "leaseConflict": true,
+          "fallbackFrom": { "kind": "account-rotation" } },
+        { "assignmentId": "a3", "binding": on("x2"), "fallbackFrom": { "kind": "lease-conflict" } },
+    ]);
+    let list = attempts.as_array().unwrap();
+    let live = tried_bindings_past_conflict(list, 2);
+    assert_eq!(live, vec![other.clone()], "the conflicted candidate is not tried");
+    let unit = json!({ "bindings": { "producer/1": attempts } });
+    let walk = walk_state_of(&unit, "producer", "1", "a3");
+    assert_eq!(walk["tried"], json!(live), "a resume replays the live walk");
+}
 
 #[test]
 fn rotation_and_the_walk_state_follow_the_attempt_chain_as_node_read_it() {
