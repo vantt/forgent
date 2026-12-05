@@ -761,6 +761,75 @@ fn the_trust_decision_is_read_from_the_accounts_store_and_written_where_the_agen
     }
 }
 
+#[test]
+fn a_confined_claude_round_with_a_private_home_carries_trust_for_its_workspace_and_every_added_dir() {
+    let tmp = scratch("claude-private-home-trust");
+    let repo = tmp.join("repo");
+    let work = repo.join("work");
+    let extra = tmp.join("extra");
+    let operator_home = tmp.join("operator-home");
+    let private_home = tmp.join("private-home");
+    for dir in [&work, &extra, &operator_home, &private_home] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let mut projects = Map::new();
+    projects.insert(
+        repo.to_string_lossy().into_owned(),
+        json!({"hasTrustDialogAccepted": true}),
+    );
+    std::fs::write(
+        operator_home.join(".claude.json"),
+        json!({ "projects": projects }).to_string(),
+    )
+    .unwrap();
+    let now_iso = || NOW.to_string();
+    let now_ms = || 1_795_082_400_000i64;
+    let offset = |_: i64| 0i32;
+    let ensure = |_: &Env, _: &str| -> Result<WorkerSession, WorkerSessionError> {
+        Err(WorkerSessionError::new("unused", "no session in this test"))
+    };
+    let sweeper = ProcSweeper::default();
+    let diagnostic = |_: &str| {};
+    let effects = RoundEffects {
+        now_iso: &now_iso,
+        now_ms: &now_ms,
+        local_offset_seconds: &offset,
+        ensure_session: &ensure,
+        sweeper: &sweeper,
+        tmp_dir: tmp.clone(),
+        home_dir: operator_home.clone(),
+        diagnostic: &diagnostic,
+    };
+    let mut round = Round::open(&tmp.join("run"), Some("w1"), None, None, "agent-a", &now_iso);
+    let full_env = Env::from([("HOME".to_string(), operator_home.to_string_lossy().into_owned())]);
+    let worker_env = Env::from([("HOME".to_string(), private_home.to_string_lossy().into_owned())]);
+    let trust_store = json!({"kind": "claude-json"});
+    let also = vec![extra.to_string_lossy().into_owned()];
+    seed_workspace_trust(
+        &mut round,
+        &TrustSeed {
+            trust_store: &trust_store,
+            cwd: &work,
+            repo_root: Some(&repo),
+            full_env: &full_env,
+            worker_env: Some(&worker_env),
+            account_source: None,
+            also_trust: &also,
+        },
+        &effects,
+    );
+    let private: Value =
+        serde_json::from_str(&std::fs::read_to_string(private_home.join(".claude.json")).unwrap())
+            .unwrap();
+    for dir in [&work, &extra] {
+        assert_eq!(
+            private["projects"][dir.to_string_lossy().as_ref()]["hasTrustDialogAccepted"],
+            json!(true),
+            "{dir:?} in {private}"
+        );
+    }
+}
+
 fn confine(
     confinement: Option<&Value>,
     mode: Option<&str>,

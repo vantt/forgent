@@ -429,6 +429,14 @@ pub fn trust_store_paths(
             );
             let target = if differs("CLAUDE_CONFIG_DIR") {
                 Path::new(&worker_env.unwrap()["CLAUDE_CONFIG_DIR"]).join(".claude.json")
+            } else if differs("HOME")
+                && worker_env
+                    .and_then(|e| e.get("CLAUDE_CONFIG_DIR"))
+                    .is_none_or(|d| d.is_empty())
+            {
+                // With no config directory set, claude keeps its config in `$HOME/.claude.json`: a private HOME
+                // is the private store.
+                Path::new(&worker_env.unwrap()["HOME"]).join(".claude.json")
             } else {
                 real.clone()
             };
