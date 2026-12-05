@@ -32,6 +32,14 @@
 // directories judged here often do not exist (a `cd` into a worktree that failed to be created),
 // and the hook runs before every shell call, so it never starts a git process.
 //
+// Word-splitting traps (a separate small table, `ZSH_TRAPS`): a CLI whose shell fgOS cannot pin
+// (codex, agy) runs the account's own shell, which may be zsh. There an unquoted `$VAR` as a
+// `for ... in` list stays one word, and an unquoted glob that matches nothing aborts the command.
+// The caller names the CLI (`cli`); the guard reads that CLI's shell (`shell`, default the account's
+// login shell, which is where codex takes it from, never `$SHELL`) and judges these two forms only
+// when it is zsh. Pinned CLIs run bash and omp's plain tool runs an embedded bash-compatible
+// engine, so neither is judged. Array lists (`"${a[@]}"`, `$arr` after `arr=(...)`) pass.
+//
 // Directory tracking: `cd T` joined by `&&` narrows the directory to T, since the rest of the
 // and-list runs only when `cd` succeeded; a pipeline binds tighter, so `|` keeps it. Any `;`,
 // newline, `||` or `&` puts the directory the and-list started in back into play, because after a
@@ -39,6 +47,7 @@
 // A subshell or command substitution keeps its `cd` to itself.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fgosDirFromRoot } from '../util/fgos-file-registry.mjs';
 
@@ -85,11 +94,12 @@ function* lex(src, vars) {
   let word = null;
   // Where the next heredoc body starts (the line after the one being read), or null when none is pending.
   let bodyAt = null;
-  const startWord = () => { if (!word) word = { text: '', dynamic: false, glob: false, quoted: false, subs: [] }; };
+  const startWord = () => { if (!word) word = { text: '', dynamic: false, glob: false, wild: false, scalar: null, quoted: false, subs: [] }; };
   const endWord = () => { if (word) items.push({ type: 'word', ...word }); word = null; };
 
   const expandVar = (name) => {
     startWord();
+    if (!word.quoted) word.scalar = name;
     if (Object.hasOwn(vars, name) && vars[name] !== UNKNOWN) word.text += vars[name];
     else word.dynamic = true;
   };
@@ -185,6 +195,7 @@ function* lex(src, vars) {
     }
     startWord();
     if ('*?[{'.includes(c)) word.glob = true;
+    if ('*?['.includes(c)) word.wild = true;
     if (c === '~' && word.text === '' && (src[i + 1] === '/' || src[i + 1] === undefined || /[\s;&|)]/.test(src[i + 1]))) {
       if (vars.HOME) word.text += vars.HOME; else word.dynamic = true;
     } else {
@@ -287,9 +298,10 @@ function commandWords(words) {
 
 /**
  * Judges `command` as a shell would run it from `cwd`. Returns `{ blocked, reasons }`; each reason
- * names the form and the main checkout it would delete in.
+ * names the form and the main checkout it would delete in. `cli` names the calling agent CLI and
+ * `shell` its shell (default: the account's login shell); together they switch the zsh trap table on.
  */
-export function judgeDeleteCommand(command, { cwd, env = process.env } = {}) {
+export function judgeDeleteCommand(command, { cwd, env = process.env, cli, shell } = {}) {
   const reasons = [];
   const knownRoots = new Set();
   const noteRoots = (dir) => {
@@ -299,8 +311,47 @@ export function judgeDeleteCommand(command, { cwd, env = process.env } = {}) {
   };
   for (const dir of [cwd, env.CLAUDE_PROJECT_DIR]) if (typeof dir === 'string' && dir) noteRoots(path.resolve(dir));
   const vars = { HOME: env.HOME };
-  analyze(String(command ?? ''), [typeof cwd === 'string' && cwd ? path.resolve(cwd) : UNKNOWN], vars, { reasons, knownRoots, noteRoots }, 0);
+  const trapsOn = CANNOT_PIN_CLIS.has(cli) && path.basename(String(shell ?? loginShell())) === 'zsh';
+  const ctx = { reasons, knownRoots, noteRoots, trapsOn, arrays: new Set(), cwd };
+  analyze(String(command ?? ''), [typeof cwd === 'string' && cwd ? path.resolve(cwd) : UNKNOWN], vars, ctx, 0);
   return { blocked: reasons.length > 0, reasons: [...new Set(reasons)] };
+}
+
+// ---------------------------------------------------------------------------
+// zsh traps: what bash splits or leaves literal, zsh keeps whole or aborts on
+// ---------------------------------------------------------------------------
+
+// CLIs fgOS cannot pin to bash. omp is absent on purpose: its plain tool runs an embedded
+// bash-compatible engine, where both forms behave as in bash.
+const CANNOT_PIN_CLIS = new Set(['codex', 'agy']);
+
+function loginShell() {
+  try { return os.userInfo().shell ?? ''; } catch { return ''; }
+}
+
+/** Whether a glob made of * and ? matches nothing in dir (zsh aborts then). A glob it cannot read
+ * as one directory level counts as unmatched, since nothing proves a match. */
+function globMatchesNothing(text, dir) {
+  if (dir === undefined || text.includes('/') || /[[{]/.test(text)) return true;
+  const body = text.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  const re = new RegExp(`^${body}$`);
+  try { return !fs.readdirSync(dir).some((f) => re.test(f) && (text.startsWith('.') || !f.startsWith('.'))); } catch { return true; }
+}
+
+const ZSH_TRAPS = [
+  { // for x in $LIST: zsh does not split a scalar
+    judge: (cmd, ctx) => cmd[0].text === 'for' && cmd[2]?.text === 'in' && cmd.slice(3).some((w) => w.scalar && !ctx.arrays.has(w.scalar)),
+    hint: 'an unquoted $VAR as a for-in list is one word in zsh; use an array (quoted "${arr[@]}") or while read',
+  },
+  { // an unquoted glob operand: an option operand never matches, a path glob only when nothing matches
+    judge: (cmd, ctx) => !['[[', 'case'].includes(cmd[0].text) && cmd.slice(cmd[0].text === 'for' ? 3 : 1).some((w) => w.wild && !w.dynamic
+      && (w.text.startsWith('-') || globMatchesNothing(w.text, typeof ctx.cwd === 'string' && ctx.cwd ? path.resolve(ctx.cwd) : undefined))),
+    hint: "an unquoted glob that matches nothing aborts the command in zsh; quote it ('--include=*.rs') or use find or while read",
+  },
+];
+
+function zshTraps(cmd, ctx) {
+  for (const trap of ZSH_TRAPS) if (trap.judge(cmd, ctx)) ctx.reasons.push(`word-splitting trap: ${trap.hint}`);
 }
 
 function analyze(script, startDirs, vars, ctx, depth) {
@@ -331,6 +382,7 @@ function analyze(script, startDirs, vars, ctx, depth) {
     }
     const cmd = commandWords(current);
     if (cmd.length === 0) return;
+    if (ctx.trapsOn) zshTraps(cmd, ctx);
     const name = base(cmd[0]);
     if (cmd[0].text === 'for' || cmd[0].text === 'case' || cmd[0].text === 'select') return;
     if (name === 'cd' || name === 'pushd' || name === 'popd') {
@@ -347,6 +399,8 @@ function analyze(script, startDirs, vars, ctx, depth) {
   for (const item of items) {
     if (item.type === 'word') { words.push(item); continue; }
     if (item.type === 'heredoc') { heredocs.push(item); continue; }
+    const arrayName = item.op === '(' && words.length ? /^([A-Za-z_][A-Za-z0-9_]*)\+?=$/.exec(words.at(-1).text) : null;
+    if (arrayName && !words.at(-1).quoted) ctx.arrays.add(arrayName[1]);
     runCommand();
     if (item.op === '(') { stack.push({ dirs, chainBase }); chainBase = [...dirs]; continue; }
     if (item.op === ')') { const saved = stack.pop(); if (saved) ({ dirs, chainBase } = saved); continue; }

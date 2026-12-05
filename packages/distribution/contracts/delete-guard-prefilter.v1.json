@@ -9,14 +9,16 @@
     "bash",
     "zsh",
     "dash",
-    "ksh"
+    "ksh",
+    "*"
   ],
   "words": [
     "rm",
-    "sh"
+    "sh",
+    "for"
   ],
-  "regExpSource": "xargs|clean|\\-delete|eval|bash|zsh|dash|ksh|(?:^|[^A-Za-z0-9])(?:rm|sh)",
-  "caseGlobs": "*\"xargs\"*|*\"clean\"*|*\"-delete\"*|*\"eval\"*|*\"bash\"*|*\"zsh\"*|*\"dash\"*|*\"ksh\"*|*[!A-Za-z0-9]rm*|*\\\\[bfnrt]rm*|*[!A-Za-z0-9]sh*|*\\\\[bfnrt]sh*",
+  "regExpSource": "xargs|clean|\\-delete|eval|bash|zsh|dash|ksh|\\*|(?:^|[^A-Za-z0-9])(?:rm|sh|for)",
+  "caseGlobs": "*\"xargs\"*|*\"clean\"*|*\"-delete\"*|*\"eval\"*|*\"bash\"*|*\"zsh\"*|*\"dash\"*|*\"ksh\"*|*\"*\"*|*[!A-Za-z0-9]rm*|*\\\\[bfnrt]rm*|*[!A-Za-z0-9]sh*|*\\\\[bfnrt]sh*|*[!A-Za-z0-9]for*|*\\\\[bfnrt]for*",
   "vectors": [
     {
       "command": "rm -rf /tmp/x",
@@ -89,6 +91,14 @@
     {
       "command": "r\"m\" x",
       "matches": false
+    },
+    {
+      "command": "for i in $IDS; do echo $i; done",
+      "matches": true
+    },
+    {
+      "command": "grep -r --include=*.rs foo .",
+      "matches": true
     }
   ]
 }

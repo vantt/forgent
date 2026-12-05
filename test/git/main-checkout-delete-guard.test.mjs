@@ -196,3 +196,52 @@ test('a directory outside any checkout is never judged', () => {
   const { plain } = layout();
   assert.equal(judge('git clean -fdx; rm -rf *; find . -delete', plain).blocked, false);
 });
+
+// A CLI fgOS cannot pin runs the account's shell. Under zsh a scalar for-in list stays one word and
+// an unquoted glob that matches nothing aborts; bash and the pinned CLIs split and pass them through.
+const trapJudge = (command, cli, shell, cwd) => {
+  const verdict = judgeDeleteCommand(command, { cwd, env: { HOME: '/nonexistent-home' }, cli, shell });
+  if (verdict.blocked) assert.equal(prefilterMatches(command), true, `the prefilter would skip a refused command: ${command}`);
+  return verdict;
+};
+
+test('a word-split for-in list and an unquoted glob are refused for each cannot-pin CLI running zsh, with a fix hint', () => {
+  const { plain } = layout();
+  const splitList = 'IDS="a b c"; for i in $IDS; do echo "$i"; done';
+  const optionGlob = 'grep -rn --include=*.rs needle .';
+  for (const cli of ['codex', 'agy']) {
+    const split = trapJudge(splitList, cli, '/usr/bin/zsh', plain);
+    assert.equal(split.blocked, true, `${cli} for-in`);
+    assert.match(split.reasons.join('\n'), /for-in list.*array/);
+    const glob = trapJudge(optionGlob, cli, '/usr/bin/zsh', plain);
+    assert.equal(glob.blocked, true, `${cli} glob`);
+    assert.match(glob.reasons.join('\n'), /glob.*quote it/);
+    assert.equal(trapJudge('ls *.no-such-suffix', cli, '/usr/bin/zsh', plain).blocked, true, `${cli} unmatched glob`);
+  }
+});
+
+test('the zsh trap table stays off for pinned CLIs, for omp, and for a cannot-pin CLI whose shell is bash', () => {
+  const { plain } = layout();
+  for (const cmd of ['IDS="a b c"; for i in $IDS; do echo "$i"; done', 'grep -rn --include=*.rs needle .']) {
+    for (const [cli, shell] of [['claude', '/usr/bin/zsh'], ['pi', '/usr/bin/zsh'], ['omp', '/usr/bin/zsh'], ['codex', '/usr/bin/bash'], ['agy', '/bin/dash'], [undefined, '/usr/bin/zsh']]) {
+      assert.deepEqual(trapJudge(cmd, cli, shell, plain), { blocked: false, reasons: [] }, `${cli} ${shell} ${cmd}`);
+    }
+  }
+});
+
+test('quoted forms, array lists and a glob that matches a file pass under zsh', () => {
+  const { plain } = layout();
+  fs.writeFileSync(path.join(plain, 'a.mjs'), '');
+  for (const cmd of [
+    'grep -rn "--include=*.rs" needle .',
+    "grep -rn '--include=*.rs' needle .",
+    'IDS="a b c"; for i in "$IDS"; do echo "$i"; done',
+    'for i in "${ids[@]}"; do echo "$i"; done',
+    'ids=(a b c); for i in $ids; do echo "$i"; done',
+    'while read -r i; do echo "$i"; done <<< "$IDS"',
+    'ls *.mjs',
+    '[[ $f == *.rs ]] && echo rust',
+  ]) {
+    assert.deepEqual(trapJudge(cmd, 'codex', '/usr/bin/zsh', plain), { blocked: false, reasons: [] }, cmd);
+  }
+});
