@@ -1988,8 +1988,11 @@ mod run_loop {
         else {
             panic!("run control not acquired");
         };
+        let writes: Vec<&str> = std::iter::once("b.txt")
+            .chain(own.iter().copied())
+            .collect();
         let assignment = json!({ "assignmentId": "asgn", "role": "producer", "operation": "edit",
-            "mutation": "mutates-repo", "writes": ["b.txt", "c.txt"] });
+            "mutation": "mutates-repo", "writes": writes });
         let dirty = vec!["b.txt".to_string()];
         let after: Vec<String> = std::iter::once("b.txt".to_string())
             .chain(own.iter().map(|f| f.to_string()))
@@ -2126,7 +2129,8 @@ mod run_loop {
     }
 
     #[test]
-    fn a_passing_run_with_inherited_edits_and_no_recorded_before_state_refuses_by_name_and_commits_nothing() {
+    fn a_passing_run_with_inherited_edits_and_no_recorded_before_state_refuses_by_name_and_commits_nothing(
+    ) {
         let repo = Repo::new();
         dirty_b(&repo);
         let before = repo.head_subject();
@@ -2139,9 +2143,32 @@ mod run_loop {
         let mut options = host.options(two_file_unit());
         options["caseRef"] = json!({ "caseId": "case-1", "activity": "build" });
         let result = run_unit(&options, &host).unwrap();
-        assert_ne!(result["outcome"], "pass", "{result:#}");
-        assert!(result.to_string().contains("b.txt"), "{result:#}");
-        assert_eq!(repo.head_subject(), before);
+        // A policy refusal is the settled outcome on both the run and the round, and it is settled, never a pass.
+        assert_eq!(result["outcome"], "policy-refusal", "{result:#}");
+        let producer = &result["results"][0];
+        assert_eq!(producer["outcome"], "policy-refusal", "{producer:#}");
+        assert_eq!(
+            producer["runResult"]["classification"]["policy"]["code"],
+            "pre-existing-dirt-unrecorded",
+            "{producer:#}"
+        );
+        assert_eq!(
+            producer["runResult"]["evidence"]["preExistingDirt"],
+            json!([{
+                "path": "b.txt",
+                "beforeHash": Value::Null,
+                "afterHash": fgos_execution::handoff::sha256_hex(b"b\n"),
+                "disposition": { "kind": "refused", "code": "pre-existing-dirt-unrecorded" },
+            }]),
+            "{producer:#}"
+        );
+        assert!(producer.get("commit").is_none(), "{producer:#}");
+        assert_eq!(repo.head_subject(), before, "nothing was committed");
+        assert_eq!(
+            git(&repo.tree, &["status", "--porcelain"]),
+            "?? b.txt\n?? c.txt",
+            "the inherited file and the round's own file both stay uncommitted"
+        );
     }
 
     #[test]

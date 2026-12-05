@@ -708,13 +708,19 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         });
         Ok((policy, facts))
     };
+    // A run that claimed nothing and changed nothing has nothing to judge: its inherited files stay out of the
+    // evidence. A no-claim run whose changed files are its edited sync conflicts did work, so it is judged like any
+    // other and its inherited in-scope files cannot be silently excluded.
+    let round_did_nothing = changed.changed_files.is_empty()
+        && artifacts.agent_claim.is_none()
+        && scope.edited_sync_conflicts.is_empty();
     let mut pre_existing_dirt = pre_existing_dirt_of(
         read_only,
         input.dirty_before,
         input.dirty_before_snapshots,
         settlement_cwd,
         declared_coverage,
-        changed.changed_files.is_empty() && artifacts.agent_claim.is_none(),
+        round_did_nothing,
     )?;
     let (mut policy, mut facts) = judge(&pre_existing_dirt)?;
     let refused_by_name = facts
@@ -999,6 +1005,8 @@ fn pre_existing_dirt_of(
     // A baseline that recorded no before-state cannot judge inherited files, so every in-scope one reads as
     // unrecorded and is refused by name: never committed around, whether or not the round did other work. A run
     // that claimed nothing and changed nothing has nothing to judge, and a path it lost stays the lost-path warning.
+    // A file outside the writes is named in every case: it is never committed, so the evidence shape does not turn
+    // on whether a before-state was recorded.
     let no_snapshots = BTreeMap::new();
     let snaps = match snapshots {
         Some(snaps) => snaps,
@@ -1036,11 +1044,6 @@ fn pre_existing_dirt_of(
         {
             d.disposition = DirtDisposition::Refused(PRE_EXISTING_DIRT_SYMLINK.to_string());
         }
-    }
-    if snapshots.is_none() {
-        // Files outside the writes are never committed either way; without a recorded before-state they are not
-        // listed, only the in-scope ones that are refused by name.
-        dirt.retain(|d| d.disposition != DirtDisposition::OutsideWrites);
     }
     Ok(dirt)
 }
