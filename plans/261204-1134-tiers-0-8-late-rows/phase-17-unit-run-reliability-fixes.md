@@ -1,5 +1,7 @@
 # Phase 17: The fixes phase 16 names, so a slow or limited route gives the unit up fast
 
+Parked: code landed (b94181da91, 29358a48b5) and main is green at 7bff86c655; steps 3-5 need a release carrying it activated; lifts: supervisor (release run and activation)
+
 Capability: `code:implement`. Wave 2, after phases 13, 14 and 16. Rows: `p-ufhofv22m3`, and `p-atqxw6gly4` and
 `p-xfydaawll4` where the fix list says the fix closes them.
 
