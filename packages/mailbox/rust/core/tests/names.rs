@@ -335,9 +335,27 @@ fn a_reply_to_an_ended_role_holder_reaches_the_next_holder_of_the_role() {
     let mut ids = SeqIds::default();
     let mut state = MailboxState::new();
     let role = "head:supervisor-forgent";
-    register_new(&mut state, request("a", "codex", Some("aa"), "ha"), t(1), &limits, &mut ids);
-    let first_name = register_new(&mut state, request("s1", "claude", Some("s1"), "hs1"), t(1), &limits, &mut ids);
-    register_new(&mut state, request("plain", "claude", Some("pl"), "hp"), t(1), &limits, &mut ids);
+    register_new(
+        &mut state,
+        request("a", "codex", Some("aa"), "ha"),
+        t(1),
+        &limits,
+        &mut ids,
+    );
+    let first_name = register_new(
+        &mut state,
+        request("s1", "claude", Some("s1"), "hs1"),
+        t(1),
+        &limits,
+        &mut ids,
+    );
+    register_new(
+        &mut state,
+        request("plain", "claude", Some("pl"), "hp"),
+        t(1),
+        &limits,
+        &mut ids,
+    );
 
     // No mail was ever addressed to the role. The session holds the role in
     // Identity, which the caller stamps on the mail the session sends.
@@ -354,20 +372,42 @@ fn a_reply_to_an_ended_role_holder_reaches_the_next_holder_of_the_role() {
     let mut reply = plain("a", &first_name, "the answer");
     reply.dead_keys = dead.clone();
     let sent = state.send(reply, t(4), &limits, &mut ids).unwrap();
-    assert_eq!(state.message(&sent.id).unwrap().to_role.as_deref(), Some(role));
+    assert_eq!(
+        state.message(&sent.id).unwrap().to_role.as_deref(),
+        Some(role)
+    );
     assert_eq!(sent.to_inherited_role.as_deref(), Some(role));
     assert!(!sent.to_nudge);
 
     // A later session of the role reads it.
-    register_new(&mut state, request("s2", "claude", Some("s2"), "hs2"), t(5), &limits, &mut ids);
+    register_new(
+        &mut state,
+        request("s2", "claude", Some("s2"), "hs2"),
+        t(5),
+        &limits,
+        &mut ids,
+    );
     let later = state.claim_with_roles(
-        &key("s2"), g1, Checkpoint::Step, t(6), &limits, &mut ids,
+        &key("s2"),
+        g1,
+        Checkpoint::Step,
+        t(6),
+        &limits,
+        &mut ids,
         &|binding, r| r == role && binding.key == key("s2"),
     );
-    assert_eq!(later.items.iter().map(|i| i.id.clone()).collect::<Vec<_>>(), vec![sent.id]);
+    assert_eq!(
+        later.items.iter().map(|i| i.id.clone()).collect::<Vec<_>>(),
+        vec![sent.id]
+    );
 
     // A name that was never a role holder stays unknown.
-    let plain_name = state.binding(&key("plain")).unwrap().name.as_str().to_string();
+    let plain_name = state
+        .binding(&key("plain"))
+        .unwrap()
+        .name
+        .as_str()
+        .to_string();
     let mut stray = plain("a", &plain_name, "nobody");
     stray.dead_keys = dead;
     assert!(matches!(

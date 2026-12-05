@@ -1583,6 +1583,63 @@ fn the_record_a_head_registers_from_its_hook_finds_it_by_its_pane_and_its_frames
     assert!(context.contains("| from the secretary"), "{context}");
 }
 
+/// A role holder's send carries the role Identity gave it; once the holder
+/// has ended, a reply to the role alias (all a confined lead may address)
+/// finds no live holder, is held for the role, and the role's next holder
+/// reads it at its drain. A role nobody ever held is still refused.
+#[test]
+fn a_reply_to_a_role_alias_with_no_live_holder_is_held_for_the_role_and_claimed_by_its_next_holder()
+{
+    const ROLE: &str = "head:supervisor-held";
+    const HOLDER: &str = "00000000-0000-4000-8000-0000000000cd";
+    let (scene, root) = scene_with_head("reply-held-role");
+    let receiver = name_of_key(&scene, WRITER);
+    let holder = CodexHead::start(&scene, HOLDER);
+    let info = identity_of(&root, "CODEX_THREAD_ID", HOLDER);
+    let entry = fgos_identity::directory::Entry::new(
+        info.id,
+        info.handle,
+        "codex".to_string(),
+        None,
+        None,
+        vec![ROLE.to_string()],
+        fgos_identity::current::os_record(holder.pid()),
+    );
+    fgos_identity::directory::register(&root, entry, true, &fgos_process::facts::judge_here)
+        .unwrap();
+    let sent = scene.run(
+        &scene.main(),
+        Some(HOLDER),
+        &["mailbox", "send", "--to", &receiver, "wake"],
+        b"",
+    );
+    assert_eq!(sent.status.code(), Some(0), "{sent:?}");
+    let snapshot: serde_json::Value = serde_json::from_slice(
+        &fs::read(scene.mailbox_dir().join("record/snapshot.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snapshot["messages"][0]["reply_role"], ROLE);
+    assert_eq!(snapshot["schema_version"], 4);
+
+    let never_held = send_to(&scene, "head:supervisor-never", false);
+    assert_eq!(never_held.status.code(), Some(1), "{never_held:?}");
+
+    drop(holder);
+    let reply = send_to(&scene, ROLE, false);
+    assert_eq!(reply.status.code(), Some(0), "{reply:?}");
+    assert_eq!(
+        scene.message_states(),
+        vec!["recorded".to_string(), "recorded".to_string()]
+    );
+
+    // The next holder of the role drains it.
+    register_identity(&root, "CLAUDE_CODE_SESSION_ID", WRITER, &[ROLE]);
+    let drained = scene.claude_hook("post-tool-use", &post_tool_use());
+    assert_eq!(drained.status.code(), Some(0), "{drained:?}");
+    let context = injected(&drained);
+    assert!(context.contains("| hi"), "{context}");
+}
+
 #[test]
 fn a_registering_call_whose_handle_identity_already_holds_for_another_id_registers_nothing_and_records_ident_handle_in_use(
 ) {

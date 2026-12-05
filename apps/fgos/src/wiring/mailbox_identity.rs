@@ -66,6 +66,11 @@ pub fn is_alias(to: &str) -> bool {
     (to.contains('@') || to.contains('/') || is_role_alias(to)) && !fgos_mailbox_core::is_group(to)
 }
 
+/// Whether `to` names a role (`head:*`, `lead:*`) rather than one session.
+pub fn names_role(to: &str) -> bool {
+    is_role_alias(to)
+}
+
 /// The Identity session of a mailbox head: its full id and handle, derived
 /// by Identity from the head's key, CLI and process, the binding's stored
 /// head, exactly as the registration passed it, so a shared session
@@ -89,13 +94,7 @@ pub fn session_of(
 /// entry is gone or holds none.
 pub fn head_roles_of(state_root: &Path, handle: &str) -> Vec<String> {
     by_handle(state_root, handle, &judge_here)
-        .map(|listed| {
-            listed
-                .roles
-                .into_iter()
-                .filter(|role| role.starts_with("head:") || role.starts_with("lead:"))
-                .collect()
-        })
+        .map(|listed| head_roles(listed.roles))
         .unwrap_or_default()
 }
 
@@ -108,10 +107,35 @@ pub fn sender_role(
     cli: &Cli,
     head: Option<&Record>,
 ) -> Option<String> {
-    let info = session_of(state_root, key, cli, head)?;
-    let mut roles = head_roles_of(state_root, &info.handle);
+    let mut roles = session_of(state_root, key, cli, head)
+        .map(|info| head_roles_of(state_root, &info.handle))
+        .unwrap_or_default();
+    if roles.is_empty() {
+        // A session Identity records under the CLI session the key names
+        // (pi, omp, a confined head) is found by that id, the same clause
+        // that names a head of this record in `is_head`.
+        roles = resolve(state_root, key.as_str(), &judge_here, None, &HerdrTabs)
+            .ok()
+            .filter(|listed| {
+                listed
+                    .ids
+                    .as_ref()
+                    .and_then(|ids| ids.cli_session.as_ref())
+                    .is_some_and(|cli| cli.id == key.as_str())
+            })
+            .map(|listed| head_roles(listed.roles))
+            .unwrap_or_default();
+    }
     roles.sort();
     roles.into_iter().next()
+}
+
+/// The head and lead roles among `roles`.
+fn head_roles(roles: Vec<String>) -> Vec<String> {
+    roles
+        .into_iter()
+        .filter(|role| role.starts_with("head:") || role.starts_with("lead:"))
+        .collect()
 }
 
 /// Identity's reference to a head process: its pid and start time, when the

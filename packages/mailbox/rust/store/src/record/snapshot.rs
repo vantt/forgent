@@ -212,6 +212,7 @@ fn largest_header_bytes(limits: &Limits) -> u64 {
                 "id": id,
                 "offers": limits.max_offers,
                 "recorded_at": u64::MAX,
+                "reply_role": "r".repeat(limits.frame.max_header_chars as usize),
                 "reply_to": id,
                 "reply_to_hint": id,
                 "state": state,

@@ -77,6 +77,13 @@ pub enum Recipient {
     Key(WriterKey),
     /// Role intent resolved by Identity, whose holder is supplied at drain.
     Role { role: String, key: WriterKey },
+    /// A role alias Identity resolves to no live head: held for the role's
+    /// next holder on the binding of the ended head that last held it. When
+    /// no head ever held the role it is refused with `otherwise`.
+    RoleHeld {
+        role: String,
+        otherwise: AliasRefusal,
+    },
     /// An alias the caller could not turn into exactly one head of this
     /// record: refused with it in place of resolution.
     Refused(AliasRefusal),
@@ -494,7 +501,7 @@ impl MailboxState {
                     Recipient::Key(key) | Recipient::Role { key, .. } => {
                         self.binding(key).map(|b| b.key.clone())
                     }
-                    Recipient::Refused(_) => None,
+                    Recipient::Refused(_) | Recipient::RoleHeld { .. } => None,
                 };
                 let to = recipient.map_or_else(
                     || UNRESOLVED.to_string(),
