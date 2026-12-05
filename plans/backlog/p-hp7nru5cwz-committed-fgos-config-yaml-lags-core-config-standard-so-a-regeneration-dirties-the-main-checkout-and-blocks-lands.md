@@ -19,3 +19,5 @@ The committed .fgos/config.yaml matches its render from core/config-standard, an
 # Notes
 
 Evidence: plans/reports/supervisor-261205-2214-wake-drain.md, help event 5d4a69286a1d5b9a, cancelled question q-xmspvxvbb4.
+
+Repeat seen 22:15-22:25 on 2026-12-05 (help event 861611ab88bc0cb9): `fgctl upgrade` re-rendered the `@fgos:doc` lines of .fgos/config.yaml in the main checkout, which left the checkout dirty, so every land that writes config.yaml was refused main-checkout-dirty-overlap. `fgos land --paths .fgos/config.yaml` then answered land-paths-empty even though `git diff HEAD` showed the change. That is the same symptom as dropped row p-dcntoale6b, whose merge target p-gnx7adt4xt is done, so it is still open here. The workaround was to land branch chore/config-cleanup-docline (4e0031cba1).
