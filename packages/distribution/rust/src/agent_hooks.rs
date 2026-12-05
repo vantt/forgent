@@ -1416,10 +1416,14 @@ fn pin_site(cli: &str) -> Result<&'static PinSite, &'static str> {
     }
 }
 
-/// The first executable `bash` on the `PATH` of `env`, as a canonical absolute path.
-pub fn resolve_bash(env: &[(String, String)]) -> Option<PathBuf> {
+/// The first executable `bash` on the `PATH` of `env`, as a canonical absolute path, when running it with
+/// `--version` shows a bash (a `bash` that is really zsh or busybox is no bash).
+fn resolve_bash(env: &[(String, String)], runner: &dyn ProcessRunner) -> Option<PathBuf> {
     let found = crate::agent_config::program_on_path("bash", env)?;
-    std::fs::canonicalize(&found).ok().or(Some(found))
+    let found = std::fs::canonicalize(&found).unwrap_or(found);
+    judge_pin(&found.to_string_lossy(), env, runner)
+        .is_bash()
+        .then_some(found)
 }
 
 #[cfg(unix)]
@@ -1433,22 +1437,42 @@ fn is_executable_file(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Why `path` is not a usable bash pin: not absolute, missing or not executable, or not named `bash`.
-pub fn bash_problem(path: &str) -> Option<String> {
+/// What running a pinned path shows.
+enum PinJudgment {
+    /// An absolute executable whose `--version` first line names bash; carries that line.
+    Bash(String),
+    /// An absolute path that is missing or not executable: the install may replace it.
+    Gone(String),
+    /// A relative path, a program that does not show a bash, or one that will not run: only a person
+    /// repairs it.
+    ByHand(String),
+}
+
+impl PinJudgment {
+    fn is_bash(&self) -> bool {
+        matches!(self, Self::Bash(_))
+    }
+}
+
+/// Judges `path` as a bash pin by running `<path> --version`; a file name alone proves nothing.
+fn judge_pin(path: &str, env: &[(String, String)], runner: &dyn ProcessRunner) -> PinJudgment {
     let p = Path::new(path);
     if !p.is_absolute() {
-        return Some(format!("{path} is not an absolute path"));
+        return PinJudgment::ByHand(format!("{path} is not an absolute path"));
     }
     if !is_executable_file(p) {
-        return Some(format!("{path} is missing or not executable"));
+        return PinJudgment::Gone(format!("{path} is missing or not executable"));
     }
-    let stem = p.file_stem().and_then(OsStr::to_str).unwrap_or_default();
-    (!stem.eq_ignore_ascii_case("bash")).then(|| format!("{path} is not a bash"))
+    match bash_version_line(path, env, runner) {
+        Ok(line) if line.to_ascii_lowercase().contains("bash") => PinJudgment::Bash(line),
+        Ok(line) => PinJudgment::ByHand(format!("{path} is not a bash (`--version` says `{line}`)")),
+        Err(why) => PinJudgment::ByHand(format!("{path} {why}")),
+    }
 }
 
 /// What a project's settings say about a CLI's shell pin.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ShellPin {
+enum ShellPin {
     Pinned {
         path: String,
         file: &'static str,
@@ -1475,7 +1499,7 @@ fn pin_value(config: &Map<String, Value>, key: &PinKey) -> Option<Value> {
 
 /// The one reader of a CLI's shell pin: the install, the check and the doctor row all use it. The first file
 /// that holds a value decides.
-pub fn read_shell_pin(root: &Path, cli: &str) -> ShellPin {
+fn read_shell_pin(root: &Path, cli: &str) -> ShellPin {
     let site = match pin_site(cli) {
         Ok(site) => site,
         Err(reason) => return ShellPin::CannotPin { reason },
@@ -1501,9 +1525,10 @@ pub fn read_shell_pin(root: &Path, cli: &str) -> ShellPin {
     }
 }
 
-/// Pins `cli`'s shell tool to the bash on the caller's `PATH`, fill only: a value that is absent or names a
-/// path that is gone is set; a value naming something that still runs is kept, whatever it names (the doctor
-/// row judges it). No other key is touched. `None` for a CLI that cannot pin.
+/// Pins `cli`'s shell tool to the bash on the caller's `PATH`, fill only: a value naming an executable bash is
+/// kept; an absent value, or one whose path is missing or not executable, is replaced; a value that names
+/// anything else (not a bash, a relative path) is left in place for the person to fix, and the doctor row
+/// fails on it. No other key is touched. `None` for a CLI that cannot pin.
 fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>, AgentHooksError> {
     let Ok(site) = pin_site(cli) else {
         return Ok(None);
@@ -1513,14 +1538,20 @@ fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>,
         return Ok(Some(format!("shell pin skipped: {OUTSIDE_PROJECT}")));
     }
     let path_env = vec![("PATH".to_owned(), env("PATH").unwrap_or_default())];
-    let Some(bash) = resolve_bash(&path_env) else {
+    let Some(bash) = resolve_bash(&path_env, &BoundedRunner) else {
         return Ok(Some("shell pin not written: no bash on PATH".to_owned()));
     };
     let bash = bash.to_string_lossy().into_owned();
     match read_shell_pin(root, cli) {
-        ShellPin::Pinned { path, .. } if is_executable_file(Path::new(&path)) => {
-            return Ok(Some(format!("shell pin kept: {path}")));
-        }
+        ShellPin::Pinned { path, .. } => match judge_pin(&path, &path_env, &BoundedRunner) {
+            PinJudgment::Bash(_) => return Ok(Some(format!("shell pin kept: {path}"))),
+            PinJudgment::ByHand(problem) => {
+                return Ok(Some(format!(
+                    "shell pin left in place: {problem}; repair it by hand"
+                )))
+            }
+            PinJudgment::Gone(_) => {}
+        },
         ShellPin::Unreadable { file } => {
             return Ok(Some(format!(
                 "shell pin skipped: {file} is malformed or holds a non-text value"
@@ -1619,7 +1650,7 @@ pub fn check_shell_pins(
 ) -> HookCheck {
     let mut failures = Vec::new();
     let mut lines = Vec::new();
-    if resolve_bash(process_env).is_none() {
+    if resolve_bash(process_env, runner).is_none() {
         failures.push("no bash on PATH".to_owned());
     }
     for cli in SUPPORTED_AGENTS {
@@ -1638,15 +1669,14 @@ pub fn check_shell_pins(
                 "{cli}: {file} is malformed or holds a non-text shell pin; repair it by hand"
             )),
             ShellPin::Pinned { path, file } => {
-                if let Some(problem) = bash_problem(&path) {
-                    failures.push(format!(
+                match judge_pin(&path, process_env, runner) {
+                    PinJudgment::Bash(line) => lines.push(format!("{cli}: {path} ({line})")),
+                    PinJudgment::Gone(problem) => failures.push(format!(
                         "{cli}: {file} pins {problem}; run `fgos doctor --fix --only {fix}`"
-                    ));
-                    continue;
-                }
-                match bash_version_line(&path, process_env, runner) {
-                    Ok(line) => lines.push(format!("{cli}: {path} ({line})")),
-                    Err(why) => failures.push(format!("{cli}: {path} {why}")),
+                    )),
+                    PinJudgment::ByHand(problem) => failures.push(format!(
+                        "{cli}: {file} pins {problem}; repair it by hand"
+                    )),
                 }
             }
         }
@@ -3275,7 +3305,7 @@ mod tests {
         assert_eq!(doc["permissions"]["allow"][0], "Bash(ls)");
         // a value naming a bash that still runs is another's choice and stays
         let other = fx.base.join("other-bash");
-        std::fs::write(&other, "#!/bin/sh\n").unwrap();
+        std::fs::write(&other, "#!/bin/sh\necho 'GNU bash, version 5.other'\n").unwrap();
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -3296,6 +3326,32 @@ mod tests {
             settings_local(&fx)["env"]["CLAUDE_CODE_SHELL"],
             other.to_string_lossy().as_ref()
         );
+        // a value naming a program that is no bash, or a relative path, stays for the person to fix
+        let zsh = fx.base.join("zsh");
+        std::fs::write(&zsh, "#!/bin/sh\necho 'zsh 5.9'\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&zsh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for value in [zsh.to_string_lossy().into_owned(), "bash".to_owned()] {
+            let mut doc = settings_local(&fx);
+            doc["env"]["CLAUDE_CODE_SHELL"] = Value::String(value.clone());
+            std::fs::write(
+                fx.root.join(".claude").join("settings.local.json"),
+                doc.to_string(),
+            )
+            .unwrap();
+            let left = install_hook(&fx.root, "claude", &env).unwrap();
+            let note = left.shell_pin.unwrap();
+            assert!(
+                note.starts_with("shell pin left in place:") && note.ends_with("repair it by hand"),
+                "{note}"
+            );
+            assert_eq!(settings_local(&fx)["env"]["CLAUDE_CODE_SHELL"], value.as_str());
+            let row = check_shell_pins(&fx.root, &pin_env(&fx), &test_runner::RetryOnBusy);
+            assert!(!row.passed && row.message.contains("repair it by hand"), "{}", row.message);
+            assert!(!row.message.contains("--only"), "{}", row.message);
+        }
         // the hook rows are not touched by the pin
         let shared = std::fs::read_to_string(fx.root.join(".claude").join("settings.json")).unwrap();
         assert!(!shared.contains("CLAUDE_CODE_SHELL"));

@@ -779,6 +779,7 @@
       "id": "dispatch-decide-hook-wired",
       "owner": "rust:packaging",
       "repairs": [
+        "dispatch-decide-hook-wired",
         "agent-shell-pinned"
       ]
     },
@@ -798,6 +799,7 @@
       "id": "pi-hook-wired",
       "owner": "rust:packaging",
       "repairs": [
+        "pi-hook-wired",
         "agent-shell-pinned"
       ]
     },

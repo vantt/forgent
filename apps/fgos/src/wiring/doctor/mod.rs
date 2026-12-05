@@ -571,6 +571,16 @@ mod tests {
     }
 
     #[test]
+    fn a_hook_fix_that_also_repairs_the_shell_pin_still_repairs_its_own_hook_row() {
+        let registry = registry().unwrap();
+        for id in ["dispatch-decide-hook-wired", "pi-hook-wired"] {
+            let fix = registry.fixes.iter().find(|f| f.id == id).unwrap();
+            assert!(fix.repairs.iter().any(|r| r == id), "{id} lost its own row");
+            assert!(fix.repairs.iter().any(|r| r == "agent-shell-pinned"));
+        }
+    }
+
+    #[test]
     fn the_registry_splits_the_rows_and_fixes_between_rust_and_the_bridge_as_measured() {
         let registry = registry().unwrap();
         let count = |step: &str| {
@@ -580,12 +590,12 @@ mod tests {
                 .filter(|row| row.owner.kind == OwnerKind::Bridge && row.owner.label == step)
                 .count()
         };
-        assert_eq!(registry.rows.len(), 121);
+        assert_eq!(registry.rows.len(), 122);
         assert_eq!(
             (count("S5"), count("S6a"), count("S6b"), count("S7")),
             (0, 0, 6, 7)
         );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 108);
+        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 109);
         assert_eq!(registry.fixes.len(), 31);
         assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 1);
     }
