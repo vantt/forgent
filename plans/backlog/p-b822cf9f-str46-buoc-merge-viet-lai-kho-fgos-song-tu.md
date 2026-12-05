@@ -1,7 +1,7 @@
 ---
 id: p-b822cf9f
 title: "STR46 buoc merge: viet lai kho .fgos song tu checkout chinh, cung luc ma moi dap xuong main"
-status: proposed
+status: dropped
 priority: P2
 area: unplaced
 created: 2026-11-21
@@ -18,3 +18,5 @@ Chay tu /home/vantt/projects/forgent/repo (checkout chinh), KHONG tu worktree st
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-12-05 (owner order 2026-12-05 16:39, backlog cleanup): the premise is gone. The migration script scripts/migrate-actor-to-role.mjs it names no longer exists.

@@ -372,7 +372,7 @@ proof lands, and any override is recorded there first.
 
 ## Dev / Source Activation
 
-**Status: conserved selected V1 design; not implemented.** The claim below is restored now; it is not a claim that the release activation schema accepts `activationKind`, or that `fgctl` can activate a source checkout. Plan C (`plans/261006-1445-fgctl-dev-activation/`) remains draft/unscheduled implementation work, not a dependency of documentation cutover. `npm run fgos:dev` is an invocation bridge, not this activation mechanism.
+**Status: conserved selected V1 design; not implemented.** The claim below is restored now; it is not a claim that the release activation schema accepts `activationKind`, or that `fgctl` can activate a source checkout. Plan C (`plans/261006-1445-fgctl-dev-activation/`) was withdrawn on 2026-12-05 because `npm run fgos:dev` covers running working-tree code; this design stays unimplemented and is not a dependency of documentation cutover. `npm run fgos:dev` is an invocation bridge, not this activation mechanism.
 
 
 fgOS self-development needs a dogfood path that does not require nested repos

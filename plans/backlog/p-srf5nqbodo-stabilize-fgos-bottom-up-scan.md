@@ -1,7 +1,7 @@
 ---
 id: p-srf5nqbodo
 title: "Stabilize fgOS step by step: scan the layers and components bottom-up with small read-only agents, list the backlog that blocks each layer, and settle it before moving up (platform, priority P1; source: owner order 2026-11-30)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-11-30
@@ -18,3 +18,5 @@ A settled discussion that (a) defines the order of the layers and components fro
 # Notes
 
 Owner order via the secretary, 2026-11-30 (11:13). Standing orders: `plans/standing-orders.md` (no new plans, two running at once). Related: p-2lb5zjj7wq, p-2a3mlt6ufk, plan 261130-0840.
+
+Done 2026-12-05 (owner order 2026-12-05, component-authority backlog check): the settled discussion plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md carries the layer order and the ordered hand-off to the supervisor; no new plan was opened by it.

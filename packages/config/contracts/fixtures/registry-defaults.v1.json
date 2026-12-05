@@ -9,7 +9,8 @@
   },
   "cleanup": {
    "ttlDays": 7,
-   "leafTtlDays": 0
+   "leafTtlDays": 0,
+   "landTargetBudgetGb": 60
   },
   "workerSlots": {
    "ceiling": 4

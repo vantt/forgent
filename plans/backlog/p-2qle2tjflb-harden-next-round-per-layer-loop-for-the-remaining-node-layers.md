@@ -1,7 +1,7 @@
 ---
 id: p-2qle2tjflb
 title: "HARDEN vòng tiếp: làm cứng từng tầng còn Node theo vòng lặp của HARDEN, Work để cuối (HARDEN, priority P1; source: ds-wham5txfkv Closing note round 4, owner order 2026-11-23)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-11-23
@@ -31,3 +31,5 @@ A settled discussion "HARDEN vòng tiếp" exists, fixing the layer order, the b
 # Notes
 
 Source of the order: the owner's message to Miu, 2026-11-23.
+
+Done 2026-12-05 (owner order 2026-12-05, component-authority backlog check): the settled discussion plans/discussions/ds-wqsrwmiier-harden-next-round/DISCUSSION.md exists with its hand-off to the planner released 2026-11-24.

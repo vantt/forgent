@@ -93,6 +93,19 @@ pub struct WorktreeCreate {
     pub base: Oid,
     pub session_id: Option<String>,
 }
+/// What reclaiming a refused land candidate did: removed, or kept with a note that names its path, its work not on
+/// the destination and the verb that recovers or removes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CandidateReclaim {
+    Freed,
+    Kept(String),
+}
+/// How one dirty path of a candidate stands against the destination.
+enum DirtState {
+    OnDestination,
+    StagedOnDestination,
+    Other,
+}
 #[derive(Debug)]
 pub struct WorktreeDelivery {
     pub expected_tip: Oid,
@@ -1341,6 +1354,309 @@ impl GitDriver {
             vec![proof.evidence_digest.clone()],
         )?;
         Ok(discarded_ignored)
+    }
+    /// Decides from its real state what a land candidate whose release was refused (`worktree-dirty-preserved`,
+    /// `worktree-delivery-unproven` or `resource-recovery-required`) is. A candidate whose tip is on the destination
+    /// (by ancestry or by content) and whose dirt, if any, is exactly what the destination holds is removed through
+    /// the one removal door, the same one `fgos worktree remove --delivered-to` uses. Anything else is kept and
+    /// named with its path, its commits not on the destination, its dirty files and the verb that recovers or
+    /// removes it. Nothing is deleted that the destination does not already hold.
+    pub(crate) fn reclaim_refused_land_candidate(
+        &self,
+        repo: &RepoHandle,
+        writer: &str,
+        id: &str,
+        cause: &str,
+    ) -> Result<CandidateReclaim> {
+        let (path, destination, identity) = {
+            let wal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem)?;
+            let chain = wal.inspect(id)?;
+            let OperationKind::Land(land) = &chain.intent().kind else {
+                return Err(failure("not-land-operation"));
+            };
+            (
+                land.candidate.worktree.clone(),
+                land.request.destination.clone(),
+                wal.repository_identity().to_owned(),
+            )
+        };
+        let named = path.display().to_string();
+        let inspect = format!("inspect it with `git -C {named} status`");
+        let Ok(path) = path.canonicalize() else {
+            return Ok(CandidateReclaim::Kept(format!(
+                "{cause}; candidate {named} cannot be resolved on disk; {inspect}"
+            )));
+        };
+        let handle = self.worktree_handle(repo, &path)?;
+        let Some((dest_ref, dest_oid)) = self.resolve_literal_ref(repo, &destination)? else {
+            return Ok(CandidateReclaim::Kept(format!(
+                "{cause}; candidate {named} cannot be judged: destination {destination} cannot be read; {inspect}"
+            )));
+        };
+        let target = match self.resolve_repo(&path, repo.trusted_main_root())? {
+            ResolveRepo::Repository(r) => r,
+            _ => return Err(recovery("worktree-registration-missing")),
+        };
+        let delivered = self
+            .delivery_by_ancestry_or_content(repo, &handle.tip, &dest_oid)
+            .is_ok();
+        let dirt = self
+            .status(
+                &target,
+                Untracked::All,
+                Submodules::Configured,
+                Ignored::Excluded,
+                None,
+                4096,
+            )?
+            .entries;
+        let mut on_destination = Vec::new();
+        let mut staged = Vec::new();
+        let mut other_dirt = Vec::new();
+        for entry in &dirt {
+            let label = String::from_utf8_lossy(&entry.path).into_owned();
+            match self.dirt_against_destination(repo, &path, &dest_oid, &handle.tip, entry)? {
+                DirtState::OnDestination => on_destination.push(entry),
+                DirtState::StagedOnDestination => staged.push(label),
+                DirtState::Other => other_dirt.push(label),
+            }
+        }
+        let verbs = format!(
+            "{inspect}; once its work is on {dest}, remove it with `fgos worktree remove {named} --delivered-to {dest} --discard-ignored`",
+            dest = dest_ref.as_str(),
+        );
+        if !delivered || !other_dirt.is_empty() || !staged.is_empty() {
+            let mut held = Vec::new();
+            if !delivered {
+                let unmerged = self.checked(
+                    repo,
+                    &[
+                        "log",
+                        "--format=%h %s",
+                        "-n",
+                        "5",
+                        handle.tip.as_str(),
+                        "--not",
+                        dest_oid.as_str(),
+                        "--",
+                    ],
+                    Policy::Inspect,
+                )?;
+                let unmerged: Vec<String> = String::from_utf8_lossy(&unmerged)
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
+                held.push(format!(
+                    "tip {} is not on {} (unmerged commits: {})",
+                    handle.tip.as_str(),
+                    dest_ref.as_str(),
+                    if unmerged.is_empty() {
+                        "none listed".to_owned()
+                    } else {
+                        unmerged.join("; ")
+                    }
+                ));
+            }
+            let listed =
+                |files: &[String]| files.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+            if !other_dirt.is_empty() {
+                held.push(format!(
+                    "{} dirty file(s) the destination does not hold: {}",
+                    other_dirt.len(),
+                    listed(&other_dirt)
+                ));
+            }
+            if !staged.is_empty() {
+                held.push(format!(
+                    "{} staged file(s) equal to the destination but still staged (unstage with `git -C {named} restore --staged -- <file>`): {}",
+                    staged.len(),
+                    listed(&staged)
+                ));
+            }
+            return Ok(CandidateReclaim::Kept(format!(
+                "{cause}; candidate {named} holds work not on {}: {}; {verbs}",
+                dest_ref.as_str(),
+                held.join("; ")
+            )));
+        }
+        // The removal runs under the destination's merge slot, as a land's own release does; a slot another
+        // holder has keeps the candidate for a later pass.
+        let slot = match self.acquire_merge_slot(repo, &dest_ref, 0) {
+            Ok(slot) => slot,
+            Err(e) => {
+                return Ok(CandidateReclaim::Kept(format!(
+                    "{cause}; candidate {named} is delivered to {} but the merge slot is not free ({}); {verbs}",
+                    dest_ref.as_str(),
+                    e.cause
+                )))
+            }
+        };
+        // No file is rewritten before the checkout is proven idle: liveness and custody first, then the
+        // settling, all under the worktree-admin scope (dropped before the removal door takes its own).
+        {
+            let scope = self.worktree_scope(repo, slot.lend()?)?;
+            let mut warned = BTreeSet::new();
+            let idle = self
+                .worktree_not_live(&path, &mut warned)
+                .and_then(|()| self.worktree_custody(repo, &scope, &path));
+            if let Err(e) = idle {
+                return Ok(CandidateReclaim::Kept(format!(
+                    "{cause}; candidate {named} is delivered to {} but is in use ({}); {verbs}",
+                    dest_ref.as_str(),
+                    e.cause
+                )));
+            }
+            for entry in on_destination {
+                self.settle_dirt_to_tip(&path, &handle.tip, &target, entry)?;
+            }
+        }
+        let proof = WorktreeDelivery {
+            expected_tip: handle.tip.clone(),
+            delivered_to: dest_oid.clone(),
+            evidence_digest: wal::canonical_digest(&(
+                identity.as_str(),
+                id,
+                "land-candidate-delivered",
+                dest_oid.as_str(),
+                writer,
+            ))?,
+        };
+        // The id carries the destination's oid as the evidence digest does, so a retry after the destination
+        // moved opens a new removal instead of conflicting with an interrupted one.
+        let removal_id = format!(
+            "lr-{}",
+            wal::canonical_digest(&("land-cleanup", id, "delivered", dest_oid.as_str(), writer))?
+        );
+        let removed = self.remove_land_candidate(
+            repo,
+            slot.lend()?,
+            &path,
+            &proof,
+            writer,
+            &removal_id,
+            None,
+            IgnoredBytes::Discard,
+        );
+        match removed {
+            Ok(_) => Ok(CandidateReclaim::Freed),
+            Err(e) if e.cause.contains("resource-recovery-required") => {
+                Ok(CandidateReclaim::Kept(format!(
+                    "{cause}; candidate {named} is delivered to {} but operation {} on it is unsettled; run `fgos git recover`, then {verbs}",
+                    dest_ref.as_str(),
+                    e.operation_id.as_deref().unwrap_or("(unnamed)"),
+                )))
+            }
+            Err(e) => Ok(CandidateReclaim::Kept(format!(
+                "{cause}; candidate {named} is delivered to {} but its removal was refused ({}); {verbs}",
+                dest_ref.as_str(),
+                e.cause
+            ))),
+        }
+    }
+    /// Judges one dirty path of a candidate against what the destination holds at that path (a deleted file
+    /// against a path the destination lacks counts as held). A change the destination holds in content and mode
+    /// is `OnDestination`; one that is staged and otherwise equal is `StagedOnDestination` (unstaging is not
+    /// this door's to do); a conflict, a non-plain file, a differing executable bit or anything else is `Other`.
+    fn dirt_against_destination(
+        &self,
+        repo: &RepoHandle,
+        root: &Path,
+        dest: &Oid,
+        tip: &Oid,
+        entry: &StatusEntry,
+    ) -> Result<DirtState> {
+        if entry.unmerged {
+            return Ok(DirtState::Other);
+        }
+        let staged = !entry.untracked && entry.index != b'.';
+        let name = String::from_utf8_lossy(&entry.path).into_owned();
+        let file = root.join(byte_path(&entry.path)?);
+        // The mode and blob oid a commit holds at the path, if any.
+        let entry_at = |commit: &Oid| -> Option<(String, String)> {
+            let listed = self
+                .checked(
+                    repo,
+                    &["ls-tree", commit.as_str(), "--", &name],
+                    Policy::Inspect,
+                )
+                .ok()?;
+            let line = String::from_utf8_lossy(&listed).into_owned();
+            let (mode, rest) = line.split_once(' ')?;
+            let (_, rest) = rest.split_once(' ')?;
+            let (oid, _) = rest.split_once('\t')?;
+            Some((mode.to_owned(), oid.to_owned()))
+        };
+        let at_destination = entry_at(dest);
+        let equal = if missing(&file)? {
+            // A tracked file the candidate deleted is delivered only when the destination lacks it too.
+            !staged && at_destination.is_none() && entry_at(tip).is_some()
+        } else if !fs::symlink_metadata(&file).map_err(failure)?.is_file() {
+            false
+        } else if let Some((mode, oid)) = at_destination {
+            let hashed = self.checked(
+                repo,
+                &["hash-object", "--no-filters", "--", &text(&file)?],
+                Policy::Inspect,
+            )?;
+            // A change of the executable bit is a change the destination must hold in mode too.
+            #[cfg(unix)]
+            let mode_held = {
+                use std::os::unix::fs::PermissionsExt;
+                let executable =
+                    fs::metadata(&file).map_err(failure)?.permissions().mode() & 0o111 != 0;
+                executable == (mode == "100755")
+            };
+            #[cfg(not(unix))]
+            let mode_held = {
+                let _ = mode;
+                true
+            };
+            oid == String::from_utf8_lossy(&hashed).trim() && mode_held
+        } else {
+            false
+        };
+        Ok(match (equal, staged) {
+            (true, false) => DirtState::OnDestination,
+            (true, true) => DirtState::StagedOnDestination,
+            (false, _) => DirtState::Other,
+        })
+    }
+    /// Puts one dirty path proven equal to the destination back to the candidate tip's content (an untracked
+    /// file is removed), so the checkout is clean for the removal door.
+    fn settle_dirt_to_tip(
+        &self,
+        root: &Path,
+        tip: &Oid,
+        target: &RepoHandle,
+        entry: &StatusEntry,
+    ) -> Result<()> {
+        let file = root.join(byte_path(&entry.path)?);
+        if entry.untracked {
+            return fs::remove_file(&file).map_err(failure);
+        }
+        let name = String::from_utf8_lossy(&entry.path).into_owned();
+        let blob = self.checked(
+            target,
+            &["cat-file", "blob", &format!("{}:{name}", tip.as_str())],
+            Policy::Inspect,
+        )?;
+        let listed = self.checked(
+            target,
+            &["ls-tree", tip.as_str(), "--", &name],
+            Policy::Inspect,
+        )?;
+        fs::write(&file, blob).map_err(failure)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let bits = if listed.starts_with(b"100755") {
+                0o755
+            } else {
+                0o644
+            };
+            fs::set_permissions(&file, fs::Permissions::from_mode(bits)).map_err(failure)?;
+        }
+        Ok(())
     }
     #[allow(clippy::too_many_arguments)]
     pub fn relocate_worktree(

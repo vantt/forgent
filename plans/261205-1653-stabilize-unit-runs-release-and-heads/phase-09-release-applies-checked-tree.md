@@ -1,0 +1,48 @@
+# Phase 9: A release run applies the tree it checked; fgctl exit codes mean one thing
+
+Capability: `code:implement`. Rows: `p-qejablaj6w`, `p-xagoeec2i4`, `p-yfpixqfmdq`.
+
+## Facts
+
+- The release recipe's apply step is `fgctl upgrade` with no source; with none, `upgrade_workspace_resolving`
+  (`packages/distribution/rust/src/init.rs`, about :1795) downloads GitHub's newest release, v0.1.0. The 2026-12-05
+  00:31Z run did that (ticket `c-289331-1796430702291`). Its rollback (`fgctl repair`) activated, then exited 2 "not
+  ready" (`InitError::NotReady`), and the release run reads exit 2 as `rollback-failed`.
+- fgctl exit 2 means both usage (`EXIT_USAGE`, `apps/fgctl/src/help.rs:9`) and "activated but not ready";
+  `packages/host-runtime/contracts/exit-codes.v1.json` gives usage 4.
+- Activating a release older than the `git-wal-v1` addon is refused (`require_git_addon`,
+  `packages/distribution/rust/src/verify.rs`, about :236) with no next step; option (a) of p-yfpixqfmdq is decided:
+  keep refusing and name the step.
+- The run is driven by `HostRelease::run` / `recipe_command` in `packages/run-supervisor/rust/src/head_request.rs` and
+  `steps` / `run_checks` in `packages/session-host/rust/src/release.rs`. Upgrade from a local path keeps the pin
+  (`dd43f091f2`).
+
+## Files
+
+`packages/distribution/rust/src/init.rs`, `verify.rs`, `release_rows.rs`, `apps/fgctl/src/help.rs`,
+`apps/fgctl/tests/cli_surface.rs`, `apps/fgctl/tests/git_wal_activation_gate.rs`, `test/install/install-sh.test.mjs`,
+`test/rust-host/fgctl-init-fixture.mjs`, `packages/session-host/rust/src/release.rs`,
+`packages/session-host/rust/tests/release.rs`, `packages/run-supervisor/rust/src/head_request.rs`,
+`packages/run-supervisor/rust/tests/head_request.rs`, `docs/platform/packaging-distribution/spec.md`.
+
+## Steps
+
+1. The release run passes the checked tree to the apply step as its source, through the environment the recipe step
+   already gets (for example `FGCTL_FROM`), in `head_request.rs`; the recipe in `.fgos/config.yaml` is not edited. If
+   the apply cannot take the source without a recipe change, stop and ask (`release` is protected).
+2. `fgctl upgrade` called from a release run with no source refuses instead of downloading.
+3. `EXIT_USAGE` becomes 4; "activated but not ready" stays 2. Move every caller `rg` finds (`EXIT_USAGE` and exit-2
+   assertions under `apps/fgctl`, `packages/distribution`, `test/install`, `test/rust-host`); one found outside the
+   footprint goes through `fgos supervisor widen`.
+4. `release.rs` reads a rollback that activated and answers "not ready" as rolled back, with the reason.
+5. The old-release refusal names its next step (rc.5's `install.sh` plus the config restore).
+6. The packaging spec states the exit codes and the release apply's source.
+
+## Verify
+
+`cargo test -p fgos-distribution -p fgctl -p fgos-session-host -p fgos-run-supervisor` and
+`node --test test/install/install-sh.test.mjs` pass.
+
+## Rollback
+
+Revert the phase commit.

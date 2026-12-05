@@ -1,6 +1,5 @@
 # Phase 7: Dead land candidates are reclaimed or refused with the next verb; the land target has a size budget
 
-Parked: writes packages/distribution/rust/tests/targets.rs inside plan 261204-1306 phase 3's footprint; that plan has not started and waits on 261204-1134 closing; lifts: plans/261204-1306-agent-shell-pinned-bash
 
 Capability: `code:implement`. Row: `p-owuhoifa2p`. Depends on phase 1 (both write `packages/supervision/rust/src/land.rs`).
 

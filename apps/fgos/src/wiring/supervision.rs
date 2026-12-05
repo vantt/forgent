@@ -3720,6 +3720,9 @@ fn run_land(
             "code": k.code,
         })).collect::<Vec<_>>(),
     });
+    // The land has settled: the shared land target is trimmed to its budget when it is over it and idle. The
+    // trim reports its own failure in the value and never fails the land.
+    outcome_json["landTarget"] = super::worktree::trim_land_target(&main);
     if let Some(err) = &landed.worktree_list_error {
         outcome_json["worktreeListError"] = json!(err);
     }

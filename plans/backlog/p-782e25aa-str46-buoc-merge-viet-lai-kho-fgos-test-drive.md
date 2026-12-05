@@ -1,7 +1,7 @@
 ---
 id: p-782e25aa
 title: "STR46 buoc merge: viet lai kho fgos-test-drive tu ngoai worktree str46"
-status: proposed
+status: dropped
 priority: P2
 area: unplaced
 created: 2026-11-21
@@ -18,3 +18,5 @@ Kho /home/vantt/projects/fgos-test-drive/.fgos KHONG viet duoc tu worktree str46
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-12-05 (owner order 2026-12-05 16:39, backlog cleanup): the premise is gone. /home/vantt/projects/fgos-test-drive/.fgos no longer exists on this machine.

@@ -1,7 +1,7 @@
 ---
 title: "Portfolio and plan driving (DRAFT, not ready)"
 description: "Draft design for the project's portfolio (backlog, program portfolio, plans) as the generic source of truth that short-lived driving roles run from; kept as a draft because it touches the Work layer."
-status: draft
+status: withdrawn
 priority: P2
 created: 2026-11-17
 tags: [portfolio, planning, driving, supervisor, work-layer]
