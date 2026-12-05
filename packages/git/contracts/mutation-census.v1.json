@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "31ff23404dfab85e4bf88497b475e489b3a6c4b21727e994b5bc021e22641188",
+  "payloadDigest": "bb0b9963e84766f8a403b9b860c55dbf463b39921ebba2ee2a57cb4292a728f1",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -767,7 +767,7 @@
     "packages/execution/rust/tests/golden_executor_model.rs": "f52cab72c6a89473556322ba6b4e0dc1a144676f904e7230db67c8744828b195",
     "packages/execution/rust/tests/run_result.rs": "2b31cf2c00471e316d70d0766dca43269da5958434413364937a81f0b4256f72",
     "packages/git/rust/src/driver.rs": "de5a80cbc43c0e578f01de5cc386c088a9e4f877ea56e156a443aa1c6fc9dd47",
-    "packages/git/rust/src/incidents.rs": "a02398991b7f159ca278d1fcff62785cab4d17674fa1b66520aa9267346ab50f",
+    "packages/git/rust/src/incidents.rs": "d05ba5a79de982f9e677904e7d0bcf542278c625874e6b2a7e899a431b2f3490",
     "packages/git/rust/src/inspect.rs": "ce1afc1356601a1e21b6480a325a7ad4b0bf877157feaffb468253c4d065894c",
     "packages/git/rust/src/invocation_root.rs": "a1edecc7c4fcfec9d9d53086b7ae0856c9deb61a2f37df20719b94957f7543aa",
     "packages/git/rust/src/land.rs": "735a88eb62d6479616d5a764f757a845d053ec5308beba3b4e4323ac30b60f5b",
@@ -794,7 +794,7 @@
     "packages/git/rust/tests/head_in_listing.rs": "395b1827e018682b19a6b12809f94270695a9c6279019f84ae6252a50ee056d1",
     "packages/git/rust/tests/head_switch.rs": "80bc218829537dd16e25afec1b721cf8b8924457f1aebea91888f4c63137f8af",
     "packages/git/rust/tests/head_tree.rs": "8d97e1c8768e17ff462df7739aaa089a80a5e99efbc249ae993b48e060ae7d97",
-    "packages/git/rust/tests/incidents.rs": "5aef589d52ed83f415dcac3c92584629783f362793c9fa6f3126e8a0536ab630",
+    "packages/git/rust/tests/incidents.rs": "8167fca0f0554aa156a9da423dd58cffbc83873902602e4c9a03b91390212625",
     "packages/git/rust/tests/inspect.rs": "c143f1360a666a9f11d6bb115e6f44444ffb705522f43ff9c876a80f3750522e",
     "packages/git/rust/tests/land.rs": "9dc41b391443688921a56483e20b1ae4b3715477dac36a32bc106b145e3f33a0",
     "packages/git/rust/tests/land_crash_matrix.rs": "b9966b12809a43cba8f874925a833a6b84c519b39c3258cc250d21ffe08fe022",
