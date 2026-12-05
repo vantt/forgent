@@ -1,6 +1,10 @@
-//! The activated host is named only when the record is ready and the release is inside the release root.
+//! The activated host is named only when the record is ready and its `artifactDigest` names a release inside
+//! the release root, the way the launcher resolves it.
 use fgos_host_runtime::activation::activated_host_bin;
 use std::path::{Path, PathBuf};
+
+const HEX_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const HEX_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fgos-activation-{tag}-{}", std::process::id()));
@@ -21,11 +25,18 @@ fn stage_release(release: &Path) -> PathBuf {
     bin
 }
 
-fn write_record(project: &Path, status: &str, release: &Path) {
+fn write_record(project: &Path, status: &str, digest: &str, release: Option<&Path>) {
     let record = project.join(".fgos").join("installation");
     std::fs::create_dir_all(&record).unwrap();
-    let value = serde_json::json!({"status": status, "releasePath": release});
+    let mut value = serde_json::json!({"status": status, "artifactDigest": digest});
+    if let Some(release) = release {
+        value["releasePath"] = serde_json::json!(release);
+    }
     std::fs::write(record.join("activation.json"), value.to_string()).unwrap();
+}
+
+fn digest(hex: &str) -> String {
+    format!("sha256:{hex}")
 }
 
 #[test]
@@ -34,24 +45,77 @@ fn the_host_is_named_only_when_ready_and_inside_the_release_root() {
     let root = scratch("root");
     assert_eq!(activated_host_bin(&project, &root), None);
 
-    let release = root.join("v1");
+    let release = root.join(digest(HEX_A));
     let bin = stage_release(&release);
-    write_record(&project, "pending", &release);
+    write_record(&project, "pending", &digest(HEX_A), Some(&release));
     assert_eq!(activated_host_bin(&project, &root), None);
 
-    write_record(&project, "ready", &release);
+    write_record(&project, "ready", &digest(HEX_A), Some(&release));
+    assert_eq!(activated_host_bin(&project, &root), Some(bin.clone()));
+
+    // The launcher ignores releasePath: a record without it resolves to the same release.
+    write_record(&project, "ready", &digest(HEX_A), None);
     assert_eq!(activated_host_bin(&project, &root), Some(bin));
 
-    // A release outside the release root is refused.
-    let elsewhere = scratch("elsewhere").join("v1");
-    stage_release(&elsewhere);
-    write_record(&project, "ready", &elsewhere);
+    // The release must exist under the root: an absent digest names no host.
+    write_record(&project, "ready", &digest(HEX_B), None);
+    assert_eq!(activated_host_bin(&project, &root), None);
+}
+
+#[test]
+fn the_sha256_dash_directory_is_the_fallback_the_launcher_reads() {
+    let project = scratch("dash-project");
+    let root = scratch("dash-root");
+    let release = root.join(format!("sha256-{HEX_A}"));
+    let bin = stage_release(&release);
+    write_record(&project, "ready", &digest(HEX_A), Some(&release));
+    assert_eq!(activated_host_bin(&project, &root), Some(bin));
+}
+
+#[test]
+fn a_release_path_that_disagrees_with_the_artifact_digest_is_refused() {
+    let project = scratch("dis-project");
+    let root = scratch("dis-root");
+    stage_release(&root.join(digest(HEX_A)));
+    let other = root.join(digest(HEX_B));
+    stage_release(&other);
+
+    // The digest names release A, releasePath names release B: plain fgos would run A, so nothing is followed.
+    write_record(&project, "ready", &digest(HEX_A), Some(&other));
     assert_eq!(activated_host_bin(&project, &root), None);
 
-    // The release root itself is not a release: only a strict child of it is.
-    stage_release(&root);
-    write_record(&project, "ready", &root);
+    // A releasePath outside the root is refused too.
+    let elsewhere = scratch("dis-elsewhere").join("v1");
+    stage_release(&elsewhere);
+    write_record(&project, "ready", &digest(HEX_A), Some(&elsewhere));
     assert_eq!(activated_host_bin(&project, &root), None);
+}
+
+#[test]
+fn a_bad_digest_or_relative_release_root_is_refused() {
+    let project = scratch("bad-project");
+    let root = scratch("bad-root");
+    stage_release(&root.join(digest(HEX_A)));
+    stage_release(&root.join("evil"));
+
+    let upper = HEX_A.to_uppercase();
+    for bad in [
+        "../evil".to_string(),
+        "evil".to_string(),
+        "sha256:".to_string(),
+        format!("sha256:{}", &HEX_A[..63]),
+        format!("sha256:{HEX_A}0"),
+        digest(&upper),
+        format!("sha256-{HEX_A}"),
+        format!("sha256:{}/../../evil", &HEX_A[..40]),
+    ] {
+        write_record(&project, "ready", &bad, None);
+        assert_eq!(activated_host_bin(&project, &root), None, "digest {bad}");
+    }
+
+    write_record(&project, "ready", &digest(HEX_A), None);
+    assert!(activated_host_bin(&project, &root).is_some());
+    assert_eq!(activated_host_bin(&project, Path::new("releases")), None);
 }
 
 #[cfg(unix)]
@@ -62,17 +126,17 @@ fn a_release_link_or_binary_link_escaping_its_root_is_refused() {
     let outside = scratch("esc-outside").join("v1");
     stage_release(&outside);
 
-    // The release path is a link inside the root that leads outside it.
-    let link = root.join("linked");
+    // The digest directory is a link inside the root that leads outside it.
+    let link = root.join(digest(HEX_A));
     std::os::unix::fs::symlink(&outside, &link).unwrap();
-    write_record(&project, "ready", &link);
+    write_record(&project, "ready", &digest(HEX_A), Some(&link));
     assert_eq!(activated_host_bin(&project, &root), None);
 
     // The binary inside a release is a link leading outside that release.
-    let release = root.join("v2");
+    let release = root.join(digest(HEX_B));
     let bin = stage_release(&release);
     std::fs::remove_file(&bin).unwrap();
     std::os::unix::fs::symlink(outside.join("bin").join("fgos"), &bin).unwrap();
-    write_record(&project, "ready", &release);
+    write_record(&project, "ready", &digest(HEX_B), Some(&release));
     assert_eq!(activated_host_bin(&project, &root), None);
 }

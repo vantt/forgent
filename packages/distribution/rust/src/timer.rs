@@ -895,8 +895,9 @@ fn plan(schedule: Schedule, project_root: &Path, found: Option<Found>, env: &Tim
             schedule.no_scheduler()
         ));
     };
-    // The activated release recorded for this project (`activated_host_bin` reads its `releasePath`); never
-    // the project's tier-0 shim. It does not yet follow the launcher's digest-under-state-root lookup.
+    // The activated release for this project, chosen by the launcher's rule: `<state root>/releases/
+    // <artifactDigest>`, with a disagreeing `releasePath` refused, so the timer runs the release plain `fgos`
+    // runs; never the project's tier-0 shim.
     let Some(bin) = (env.host_bin)(project_root) else {
         return Plan::Skip(
             "no activated fgos host resolves here, so the timer cannot name one".to_string(),

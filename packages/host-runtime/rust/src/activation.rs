@@ -26,18 +26,41 @@ pub fn ready_activation(project_root: &Path) -> Option<serde_json::Value> {
     (activation["status"].as_str() == Some("ready")).then_some(activation)
 }
 
-/// The executable host inside the project's activated release, never a shim or PATH result.
-/// A release whose real path lies outside `release_root` (a symlinked escape included) is refused.
+/// The executable host of the project's activated release, never a shim or PATH result.
+///
+/// The release is chosen by the launcher's rule (`packages/distribution/rust/src/launcher.sh:118-134`): the
+/// record's `artifactDigest` must be `sha256:` plus 64 lowercase hex digits (lines 118-120) and `release_root`
+/// (the `<state root>/releases` store) absolute (line 132); the release is `release_root/<artifactDigest>`,
+/// or `release_root/sha256-<hex>` when that directory is absent (lines 133-134). A `releasePath` in the record
+/// that names any other release is refused, not followed, so this and plain `fgos` always run the same
+/// release. A release or binary whose real path escapes `release_root` or the release is refused.
 pub fn activated_host_bin(project_root: &Path, release_root: &Path) -> Option<PathBuf> {
     let activation = ready_activation(project_root)?;
-    let release = activation["releasePath"]
-        .as_str()
-        .filter(|p| !p.is_empty())?;
-    let base = std::path::absolute(release).ok()?;
+    let hex = activation["artifactDigest"]
+        .as_str()?
+        .strip_prefix("sha256:")
+        .filter(|hex| {
+            hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })?;
+    if !release_root.is_absolute() {
+        return None;
+    }
+    let digest_dir = release_root.join(format!("sha256:{hex}"));
+    let base = if digest_dir.is_dir() {
+        digest_dir
+    } else {
+        release_root.join(format!("sha256-{hex}"))
+    };
     let real_base = std::fs::canonicalize(&base).ok()?;
     let real_root = std::fs::canonicalize(release_root).ok()?;
     if real_base == real_root || !real_base.starts_with(&real_root) {
         return None;
+    }
+    if let Some(recorded) = activation["releasePath"].as_str().filter(|p| !p.is_empty()) {
+        let recorded = std::fs::canonicalize(std::path::absolute(recorded).ok()?).ok()?;
+        if recorded != real_base {
+            return None;
+        }
     }
     ["fgos", "fgos.exe"]
         .iter()
