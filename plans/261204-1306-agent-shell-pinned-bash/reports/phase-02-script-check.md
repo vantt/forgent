@@ -51,3 +51,7 @@ Inline `# shellcheck disable=` (each directly above the line, with its reason):
 Per settled decision D3 the npm shebang test checks the shebang only. Its planted-failure proof is therefore a file with
 no shebang or a zsh shebang (both fail; `#!/bin/sh` and `#!/usr/bin/env bash` pass). A planted `#!/bin/sh` file using `[[`
 passes the shebang test and is caught by shellcheck (`--shell=sh`, SC3010, exit 1; verified by the lead on the host). The npm test's own planted-failure proof is a missing or zsh shebang.
+
+## Follow-up
+- The shellcheck SC1007 fix in the launcher's `launcher.sh` body (`a= b=` to `a='' b=''`) changed the launcher bytes, so `launcher::tests::the_bodies_are_the_bytes_the_earlier_module_wrote` failed against the pinned digest.
+- Updated the `sh` digest in `packages/distribution/rust/tests/goldens/launcher-digests.json` to `9014030b32cb37ed6a012843f08b4766316c37f956a6781b20cb255e56258c35`, the value the test's own `digest()` computed. The `cmd` digest is unchanged and the test is unmodified. Only `launcher.rs` references the golden.

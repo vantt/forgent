@@ -32,6 +32,7 @@ footprint:
   - changelog.d/**
   - scripts/lib/git-one-door-declarations.v1.json
   - packages/component-authority/model/doors/packaging-doctor-judgments.yaml
+  - scripts/main-checkout-delete-guard-hook.mjs
 source:
   - plans/discussions/ds-4pvvm7mrig-agent-shell-traps/DISCUSSION.md
   - p-4pvvm7mrig
@@ -114,7 +115,7 @@ noise for the script check and the CI step; those two are repository rules of th
 | 2 | [Tracked scripts name their shell: shebang test and CI shellcheck](phase-02-tracked-script-check.md) | - | test/repo/tracked-shell-scripts.test.mjs, .github/workflows/ci.yml, install.sh, scripts/**/*.sh, packages/process/rust/tests/fixtures/**, packages/run-supervisor/rust/tests/fixtures/**, packages/terminal-control/rust/tests/fixtures/**, test/fixtures/git-one-door/**, test/rust-host/fixtures/**, dogfood-fixture/scripts/**, plugins/fgOS/skills/terminal/*.sh, plugins/fgOS/skills/terminal-close/*.sh, packages/distribution/rust/src/launcher.sh, plans/261204-1306-agent-shell-pinned-bash/reports/phase-02-script-check.md | 1 | done |
 | 3 | [Pin each agent CLI's shell tool to bash, with the doctor row](phase-03-pin-agent-shell.md) | 1 | packages/distribution/rust/src/agent_hooks.rs, packages/distribution/rust/tests/**, packages/distribution/contracts/agent-hooks.v1.json, packages/distribution/contracts/doctor-registry.v1.json, apps/fgos/src/wiring/doctor/packaging.rs, apps/fgos/src/wiring/doctor/mod.rs, plans/261204-1306-agent-shell-pinned-bash/reports/phase-03-pin.md, `scripts/lib/git-one-door-declarations.v1.json`, `packages/component-authority/model/doors/packaging-doctor-judgments.yaml` | 2 | done |
 | 4 | [Always-loaded agent shell rule](phase-04-agent-shell-rule.md) | 1 | core/instructions/agent-shell-commands.md, plans/261204-1306-agent-shell-pinned-bash/reports/phase-04-rule.md | 2 | done |
-| 5 | [Trap-check fallback for a CLI that cannot pin](phase-05-trap-check-fallback.md) | 1, 3 | src/git/main-checkout-delete-guard.mjs, test/git/main-checkout-delete-guard.test.mjs, packages/distribution/contracts/delete-guard-prefilter.v1.json, plans/261204-1306-agent-shell-pinned-bash/reports/phase-05-fallback.md | 3 | ready |
+| 5 | [Trap-check fallback for a CLI that cannot pin](phase-05-trap-check-fallback.md) | 1, 3 | src/git/main-checkout-delete-guard.mjs, test/git/main-checkout-delete-guard.test.mjs, packages/distribution/contracts/delete-guard-prefilter.v1.json, plans/261204-1306-agent-shell-pinned-bash/reports/phase-05-fallback.md, `scripts/main-checkout-delete-guard-hook.mjs` | 3 | ready |
 | 6 | [Integrate, prove live per CLI, record, gate](phase-06-integrate-and-prove.md) | 2, 3, 4, 5 | plans/261204-1306-agent-shell-pinned-bash/reports/live-proof.md, plans/261204-1306-agent-shell-pinned-bash/reports/closing.md, docs/platform/packaging-distribution/spec.md, changelog.d/** | 4 | ready |
 
 Phases 1 and 2 share no file and start at once. Phases 3 and 4 both read phase 1's report (the pin facts and the trap
