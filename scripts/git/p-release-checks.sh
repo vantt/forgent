@@ -21,7 +21,7 @@ done
 [ -n "$WORK" ] || { echo "--work <fresh dir> is required" >&2; exit 2; }
 CHECKOUT="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir -p "$WORK"; WORK="$(cd "$WORK" && pwd)"
-cd "$CHECKOUT"
+cd "$CHECKOUT" || exit 1
 VERDICTS="$WORK/p-release-verdicts.txt"; : > "$VERDICTS"
 FAILED=0
 # The release-profile host, fgctl and addon the rollback row stages, built as `npm test` builds them.
@@ -29,6 +29,7 @@ RELEASE="${CARGO_TARGET_DIR:-$CHECKOUT/target}/release"
 cargo build --locked --release -p fgos -p fgctl -p fgos-node-addon > "$WORK/release-build.log" 2>&1 \
   || { echo "release build failed (see $WORK/release-build.log)" >&2; exit 1; }
 # Node rows run with the addon and host `npm test` hands its files (FGOS_HOST_BIN and the dev manifest).
+# shellcheck disable=SC2015  # the failure branch must run when staging or the executable test fails; it exits
 { read -r FGOS_HOST_BIN && read -r FGOS_ACTIVE_MANIFEST_PATH; } < <(node --input-type=module -e "
 const { ensureGitAddon } = await import('./scripts/git-addon.mjs');
 const env = { ...process.env, FGOS_HOST_BIN: '' };

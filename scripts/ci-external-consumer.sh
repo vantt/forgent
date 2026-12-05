@@ -83,6 +83,7 @@ fi
 TMP_BASE="$(mktemp -d 2>/dev/null || mktemp -d -t 'fgos-ci-consumer')"
 PORT_FILE="$TMP_BASE/port"
 
+# shellcheck disable=SC2317  # cleanup runs indirectly through the EXIT trap
 cleanup() {
   if [ -n "${SERVER_PID:-}" ]; then
     kill "$SERVER_PID" 2>/dev/null || true
@@ -192,6 +193,7 @@ VERSION_OUTPUT="$(
 # A verb that loads a runtime dependency (workflow imports the yaml package) must run from the
 # installed release alone. `version` above never imports it, so only this step catches a release
 # tree that shipped without its dependencies.
+# shellcheck disable=SC2015  # the fallback to true must cover a failed cd as well as a failed verb
 WORKFLOW_OUTPUT="$(
   cd "$TEMP_PROJECT" &&
   .fgos/installation/bin/fgos workflow status 2>&1 || true
@@ -227,6 +229,7 @@ fi
 # Gate 1 already proved these archive bytes are authentic.
 MANIFEST_DIGEST="$(archive_manifest_digest "$FGOS_TARBALL")"
 
+# shellcheck disable=SC2016  # the JavaScript source is passed literally; node reads its own template strings
 node -e '
   const versionJson = JSON.parse(process.argv[1]);
   const manifestDigest = (process.argv[2] || "").trim();
@@ -251,7 +254,7 @@ node -e '
     process.exit(1);
   }
 ' "$VERSION_OUTPUT" "$MANIFEST_DIGEST" || {
-  echo "Step failed: inline assertion for version --runtime-json (host == "rust" and digest match)" >&2
+  echo "Step failed: inline assertion for version --runtime-json (host == \"rust\" and digest match)" >&2
   exit 1
 }
 
@@ -271,6 +274,7 @@ DOCTOR_JSON="$(cd "$TEMP_PROJECT" && PATH="$TEMP_INSTALL_DIR:$PATH" .fgos/instal
   echo "Step failed: .fgos/installation/bin/fgos doctor --json" >&2
   exit 1
 }
+# shellcheck disable=SC2016  # the JavaScript source is passed literally; node reads its own template strings
 node -e '
   const report = JSON.parse(process.argv[1]).data;
   if (report?.ok !== true) {
@@ -495,6 +499,7 @@ else
       echo "Step failed: fgos doctor --json on the project upgraded from $PREV_TAG" >&2
       exit 1
     }
+    # shellcheck disable=SC2016  # the JavaScript source is passed literally; node reads its own template strings
     node -e '
       const failing = (JSON.parse(process.argv[1]).data?.checks || []).filter((row) => row.status === "fail" && /^config-/.test(row.id));
       if (failing.length) {

@@ -26,11 +26,14 @@ done
 die() { echo "p-space: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "needs root (losetup, mount, dmsetup)"
 [ -n "$WORK" ] || die "--work <dir> is required"
+# shellcheck disable=SC2015  # die must run when either test fails; it exits
 [ -n "$RUN_AS" ] && [ "$RUN_AS" != root ] || die "--user <the checkout's owner> is required"
 CHECKOUT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck disable=SC2016  # the sudo hint must show a literal $PATH
 NODE="$(command -v node)" || { echo 'p-space: node is not on PATH; run it as sudo env "PATH=$PATH" scripts/git/p-space.sh ...' >&2; exit 1; }
 mkdir -p "$WORK/out"; WORK="$(cd "$WORK" && pwd)"; chown "$RUN_AS" "$WORK/out"
 LOOPS=() MOUNTS=() FLAKEY=fgos-p-space-flakey
+# shellcheck disable=SC2317  # cleanup runs indirectly through the EXIT trap
 cleanup() {
   set +e
   for m in "${MOUNTS[@]}"; do mountpoint -q "$m" && umount "$m"; done

@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # fgOS terminal -- shared client of the terminal-control port for the herdr
 # pane adapter. Sourced by terminal/rename.sh and terminal-close/close.sh;
 # never run on its own. The port is the internal route
