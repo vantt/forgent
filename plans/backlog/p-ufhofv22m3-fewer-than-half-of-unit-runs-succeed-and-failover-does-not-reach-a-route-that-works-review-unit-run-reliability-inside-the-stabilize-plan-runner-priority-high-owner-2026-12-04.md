@@ -1,7 +1,7 @@
 ---
 id: p-ufhofv22m3
 title: "Fewer than half of unit runs succeed and failover does not reach a route that works: review unit run reliability inside the stabilize plan (runner, priority high; owner 2026-12-04)"
-status: done
+status: proposed
 priority: P1
 area: unplaced
 created: 2026-12-04
