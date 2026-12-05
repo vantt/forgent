@@ -3,7 +3,9 @@ contract: plan-v1
 title: "The work item record: an item's structured facts in the Event Store behind the one `fgos backlog` door, a fast view, three-layer status, goals; frontmatter and backlog.md rendered from it"
 status: ready
 priority: P1
-blockedBy: []
+blockedBy:
+  - 261205-1709-stabilize-install-and-other-projects
+  - 261205-2102-component-authority-active-gate
 footprint:
   - plans/261125-2137-domain-agnostic-item-component/**
   - packages/component-authority/model/**
