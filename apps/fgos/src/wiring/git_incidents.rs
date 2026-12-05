@@ -537,19 +537,25 @@ fn answer(request: &GitRequest) -> Result<Answer, ProviderError> {
     };
     let (state_root, _) = fgos_holder_lock::state_root();
     let data = match request.operation {
-        GitOperation::Status => match request.ticket.as_deref() {
-            None => serde_json::to_value(read_git_status(&state_root, &root)),
-            Some(id) => match read_ticket(&ticket_roots(request, &root), id) {
-                Ok(ticket) => serde_json::to_value(read_git_status(&state_root, &root))
-                    .map(|status| with_ticket(status, ticket)),
-                Err(message) => {
-                    return Ok(Answer::Refused(CategorisedRefusal::new(
-                        "validation",
-                        message,
-                    )))
-                }
-            },
-        },
+        GitOperation::Status => {
+            let ticket = match request.ticket.as_deref() {
+                None => None,
+                Some(id) => match read_ticket(&ticket_roots(request, &root), id) {
+                    Ok(ticket) => Some(ticket),
+                    Err(message) => {
+                        return Ok(Answer::Refused(CategorisedRefusal::new(
+                            "validation",
+                            message,
+                        )))
+                    }
+                },
+            };
+            let status = serde_json::to_value(read_git_status(&state_root, &root));
+            match ticket {
+                None => status,
+                Some(ticket) => status.map(|status| with_ticket(status, ticket)),
+            }
+        }
         GitOperation::Recover => {
             let own = own_writer();
             let confirmed = match confirmed_dead_writers(
