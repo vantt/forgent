@@ -1,8 +1,8 @@
 # Phase 9: Stale component-authority views no longer block a release check
 
 Capability: `code:implement`. Row: `p-5bqyx2ukp7`. Depends on phase 1 (a `.fgos/config.yaml` edit lands only after it)
-and phase 8 (both may write the permission table). Waits on the owner's answer to q-vzneisaq66 (plan Beyond the
-rule), which picks the shape:
+and phase 8 (both may write the permission table). Owner answer to q-vzneisaq66 (2026-12-05 09:51): **A**. Shape A is built; B is kept below only as the rejected
+option:
 
 - **A (at the cause, recommended):** `land.regenerate` in `.fgos/config.yaml` also runs `fgos authority render` when a landed path is
   under `packages/component-authority/model/`, so a model change never lands without its views and no one renders by
@@ -20,7 +20,7 @@ hand. The land door already regenerates derived files after a land through `land
 
 ## Steps
 
-1. Apply the shape the owner chose, and nothing else in the protected key or the table.
+1. Add the one `land.regenerate` entry of shape A, and nothing else in `land` or the permission table.
 2. Test: A, a land that changes a model file lands its rendered views in the same commit
    (`packages/supervision/rust/tests/land.rs`); B, a supervisor `authority render` through the socket is allowed and a
    lead's is refused (`packages/session-host/rust/tests/permissions.rs`).

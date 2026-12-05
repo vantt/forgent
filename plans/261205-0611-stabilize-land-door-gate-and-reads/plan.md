@@ -2,11 +2,11 @@
 contract: plan-v1
 title: "Stabilize the land door, the release gate and two reads: a footprint-listed .fgos file lands, a stale shared build directory and a remote download cannot turn a green release red, the timer resolves the launcher's release, operation choice reads results through a cap"
 description: "The owner's order of 2026-12-05 06:10 relayed by the supervisor: one more small stabilization plan, run after 261204-2320, holding the new unplanned stability rows p-v5ee3ud76g, p-q3vwjxfg6o, p-ynyv25kr3d (P1), p-ah335xpqcj, p-q5zrq4pisc (P2). Fix sites checked on main at f61795e1b4."
-status: draft
+status: ready
 priority: P1
 blockedBy:
   - 261204-2320-stabilize-land-heads-units
-base: f6abe6966c28502068b34955a810e85ae0e8567a
+base: 5a7ae50b0416410522692651f0f339e97997811d
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/standing-orders.md
@@ -15,6 +15,9 @@ source:
   - p-ah335xpqcj
   - p-q5zrq4pisc
   - p-gujymqbnry
+  - p-ytkdj7qfho
+  - p-5bqyx2ukp7
+  - p-ym7iigm6yp
 created: 2026-12-05
 footprint:
   - plans/261205-0611-stabilize-land-door-gate-and-reads/**
@@ -37,6 +40,9 @@ footprint:
   - apps/fgos/src/routing.rs
   - apps/fgos/src/wiring/git_incidents.rs
   - .fgos/config.yaml
+  - core/skills/fgos-supervisor/SKILL.md
+  - .agents/skills/fgos-supervisor/SKILL.md
+  - plugins/fgOS/skills/fgos-supervisor/SKILL.md
   - changelog.d/**
   - plans/backlog/p-v5ee3ud76g-*.md
   - plans/backlog/p-q3vwjxfg6o-*.md
@@ -46,6 +52,7 @@ footprint:
   - plans/backlog/p-gujymqbnry-*.md
   - plans/backlog/p-ytkdj7qfho-*.md
   - plans/backlog/p-5bqyx2ukp7-*.md
+  - plans/backlog/p-ym7iigm6yp-*.md
 ---
 
 # Stabilize the land door, the release gate and two reads
@@ -55,8 +62,7 @@ small stabilization plan, run after `261204-2320`, holding the new unplanned sta
 door's footprint check skips `.fgos/` paths), p-q3vwjxfg6o (doc-tests fail E0463 in the shared gate build directory),
 p-ynyv25kr3d (the release gate's fgctl download test does a real network download). P2: p-ah335xpqcj
 (`activated_host_bin` ignores the launcher's digest rule), p-q5zrq4pisc (operation choice reads stored results with no
-cap). Not p-ldv3buicjb (work-item restructuring, waits for the next-plans discussion) and not p-ym7iigm6yp (the owner's A
-or B is pending). p-fkx5mdmt42 is a duplicate of p-vnqtytfaes (plan `261204-2320` phase 6) and is dropped as such on
+cap). Not p-ldv3buicjb (work-item restructuring, waits for the next-plans discussion). p-fkx5mdmt42 is a duplicate of p-vnqtytfaes (plan `261204-2320` phase 6) and is dropped as such on
 its own, not by this plan. After this plan the work stops for the owner's next-plans discussion.
 
 **Amended 2026-12-05 06:2x** with the owner's second order (06:1x, "đồng ý, mở 3 dòng và đưa vào plan nhỏ"): Miu's three
@@ -65,7 +71,13 @@ p-ytkdj7qfho (a confined head cannot read why a land, release or gate is stuck):
 views block release checks until lead:SUPERVISOR renders by hand): phase 9. Phases 8 and 9 each change something
 protected (a new read row in the head permission table; `land.regenerate` or a supervisor grant), so each waits on one
 owner question, q-4u4ew5k73z and q-vzneisaq66, and the plan stays `draft` until both are answered; every other phase is
-`ready`. p-ytkdj7qfho and p-5bqyx2ukp7 stay out of `source` because an answer may drop their phase.
+`ready`.
+
+**Amended 2026-12-05 09:5x** with the owner's answers relayed by the supervisor (09:51): q-4u4ew5k73z A (lead and supervisor;
+whether the secretary persona joins the row is a separate owner question, and the planner widens phase 8 only on its
+answer); q-vzneisaq66 A (each model land renders its views through `land.regenerate`); and
+p-ym7iigm6yp A (the supervisor's socket forwards `fgos land --catch-up`, supervisor only, under the merge slot), added
+as phase 10 and recorded as q-t7z2kp3z5b. p-ytkdj7qfho, p-5bqyx2ukp7 and p-ym7iigm6yp are now in `source`.
 
 **Order.** `blockedBy: 261204-2320`: the owner ordered this plan after it, and its phases 1-2 write the land door and
 the release check that `2320` phases 1, 5 and 7 change. Once `2320` is done, every running-plan phase that writes these
@@ -85,8 +97,11 @@ key), in which case phase 2 stops and asks, and the row stays open.
 5. **Operation choice reads stored results through a byte cap** and skips an over-cap one (p-q5zrq4pisc).
 6. **A reply to a supervisor wake reaches the supervisor role's mailbox** and the next live supervisor reads it
    (p-gujymqbnry).
-7. **A confined head can read why a land, release or gate is stuck,** read-only (p-ytkdj7qfho, as q-4u4ew5k73z allows).
-8. **Stale component views no longer block a release check** (p-5bqyx2ukp7, in the shape q-vzneisaq66 picks).
+7. **A lead or the supervisor can read why a land, release or gate is stuck,** read-only (p-ytkdj7qfho,
+   q-4u4ew5k73z A).
+8. **Stale component views no longer block a release check:** a model land renders its views (p-5bqyx2ukp7, q-vzneisaq66 A).
+9. **The supervisor runs `fgos land --catch-up` through its socket,** supervisor only, under the merge slot
+   (p-ym7iigm6yp, q-t7z2kp3z5b).
 
 ## Acceptance criteria
 
@@ -106,18 +121,20 @@ key), in which case phase 2 stops and asks, and the row stays open.
    chosen from; it passes.
 6. [core] A mailbox test shows a reply sent after the asking supervisor session ended delivered to the role's mailbox
    and read by a later session, and a never-known name still refused `unknown-name`; the mailbox crates' tests pass.
-7. [core] Per q-4u4ew5k73z's answer: a test shows the read through the socket returning the ticket record, journal entry,
-   log tail and live PIDs and changing nothing, and a persona without the row refused `read-not-granted`; or, on C, the
-   phase is dropped and the row stays open.
-8. [core] Per q-vzneisaq66's answer: A, `packages/supervision/rust/tests/land.rs` shows a model change landing with its
-   rendered views; B, a supervisor `authority render` through the socket allowed and a lead's refused. [debt-ok] part:
+7. [core] A test shows the read through the socket returning the ticket record, journal entry, log tail and live PIDs
+   for the lead and supervisor personas and changing nothing, and another persona refused
+   `read-not-granted`.
+8. [core] `packages/supervision/rust/tests/land.rs` shows a model change landing with its rendered views in the same
+   commit. [debt-ok] part:
    `fgos authority render --check` clean after the next model land, in the closing report.
-9. [core] Each `source` row is set `done` with its commit; `npm test` and `cargo test --workspace` are green on the
+9. [core] Through the socket the supervisor's `land --catch-up` runs under the merge slot and another persona's is
+   refused; the supervisor skill names it as a verb it runs.
+10. [core] Each `source` row is set `done` with its commit; `npm test` and `cargo test --workspace` are green on the
    merged tree (`fgos release check --worktree <integration worktree>`).
 
 ## Non-goals
 
-- p-ldv3buicjb and p-ym7iigm6yp.
+- p-ldv3buicjb.
 - Any change to a `protectedConfigPaths` key (`release`, `land`, `runner.executors`, confinement) or a grant, beyond the
   two the owner answers (q-4u4ew5k73z, q-vzneisaq66).
 - A fresh build directory per check, or skipping doc-tests (phase 2 fixes the cause).
@@ -136,7 +153,8 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 | Capped read of stored results | runner | survivor: `readAgentFileSync`; retired: the two whole-file reads |
 | Reply to an ended head session reaches its role | agent-mailbox | survivor: the mailbox's name rules; nothing new |
 | Stuck-ticket read for heads | git, session-host | survivor: an existing read door (tickets or `git status`) and the permission table; added: one read row |
-| Model views rendered with their land (or by the supervisor) | component-authority, supervision | survivor: `land.regenerate` (A) or the permission table (B); added: one entry |
+| Model views rendered with their land | component-authority, supervision | survivor: `land.regenerate`; added: one entry |
+| Supervisor catch-up through the socket | session-host, supervision | survivor: the host's `land::catch_up` under the merge slot; added: one permission row |
 
 ## Phases
 
@@ -147,15 +165,16 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 | 3 | [The fgctl download-sources test never waits on a remote download](phase-03-download-test-offline.md) | - | test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-init-download-sources.test.mjs | 1 | ready |
 | 4 | [The activated host binary is resolved by the launcher's rule](phase-04-activated-host-bin-launcher-rule.md) | - | packages/host-runtime/rust/src/activation.rs, packages/host-runtime/rust/tests/activation.rs, packages/distribution/rust/src/timer.rs | 1 | ready |
 | 5 | [Operation choice reads stored run results through a byte cap](phase-05-operation-choice-bounded-reads.md) | - | src/runner/operation-choice.mjs, test/runner/operation-choice.test.mjs | 1 | ready |
-| 6 | [Integrate, gate, close the rows](phase-06-integrate-and-gate.md) | 1, 2, 3, 4, 5, 7, 8, 9 | plans/261205-0611-stabilize-land-door-gate-and-reads/reports/**, changelog.d/**, plans/backlog/p-v5ee3ud76g-*.md, plans/backlog/p-q3vwjxfg6o-*.md, plans/backlog/p-ynyv25kr3d-*.md, plans/backlog/p-ah335xpqcj-*.md, plans/backlog/p-q5zrq4pisc-*.md, plans/backlog/p-gujymqbnry-*.md, plans/backlog/p-ytkdj7qfho-*.md, plans/backlog/p-5bqyx2ukp7-*.md | 5 | draft |
+| 6 | [Integrate, gate, close the rows](phase-06-integrate-and-gate.md) | 1, 2, 3, 4, 5, 7, 8, 9, 10 | plans/261205-0611-stabilize-land-door-gate-and-reads/reports/**, changelog.d/**, plans/backlog/p-v5ee3ud76g-*.md, plans/backlog/p-q3vwjxfg6o-*.md, plans/backlog/p-ynyv25kr3d-*.md, plans/backlog/p-ah335xpqcj-*.md, plans/backlog/p-q5zrq4pisc-*.md, plans/backlog/p-gujymqbnry-*.md, plans/backlog/p-ytkdj7qfho-*.md, plans/backlog/p-5bqyx2ukp7-*.md, plans/backlog/p-ym7iigm6yp-*.md | 6 | draft |
 | 7 | [A reply to a supervisor wake reaches the supervisor role](phase-07-wake-replies-reach-the-role.md) | - | packages/mailbox/rust/** | 1 | ready |
-| 8 | [A confined head can read why a land, release or gate is stuck](phase-08-heads-read-a-stuck-land.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/git_incidents.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 3 | draft |
-| 9 | [Stale component views no longer block a release check](phase-09-model-views-never-stale-at-release.md) | 1, 8 | .fgos/config.yaml, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/supervision/rust/tests/land.rs | 4 | draft |
+| 8 | [A confined head can read why a land, release or gate is stuck](phase-08-heads-read-a-stuck-land.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/git_incidents.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 3 | ready |
+| 9 | [Stale component views no longer block a release check](phase-09-model-views-never-stale-at-release.md) | 1, 8 | .fgos/config.yaml, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/supervision/rust/tests/land.rs | 4 | ready |
+| 10 | [The supervisor runs fgos land --catch-up through its socket](phase-10-supervisor-catch-up-through-socket.md) | 8, 9 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md | 5 | ready |
 
 Phases 1, 3, 4, 5 and 7 share no file and may run at once; phase 2 follows phase 1 (both may write the land door);
 phase 8 follows phase 2 (`head_request.rs`); phase 9 follows phase 1 (its `.fgos/config.yaml` edit lands only once
-the footprint check sees listed `.fgos/` files) and phase 8 (the permission table). Phases 8 and 9 are `draft` until
-their questions are answered. Capabilities: phases 1-5 and 7-9 `code:implement`, phase 6 `code:test`.
+the footprint check sees listed `.fgos/` files) and phase 8 (the permission table); phase 10 follows phases 8 and 9 (the permission table, `routing.rs`,
+`head_request.rs`). Capabilities: phases 1-5 and 7-10 `code:implement`, phase 6 `code:test`.
 
 Prior art reused: `matches_including_store` (the land door's regeneration check); the release check's build step;
 `seedModels` (`055a4e04ae`) and `docLocate.modelSource`'s local folder; the launcher's digest rule; `readAgentFileSync`.
@@ -178,8 +197,9 @@ reports; the live shared build directory is never edited by hand.
 
 | item | question |
 |---|---|
-| A new read row in the head permission table for the stuck-ticket read (phase 8) | q-4u4ew5k73z |
-| One `land.regenerate` entry running `fgos authority render` (A) or a supervisor `authority render` grant (B) (phase 9) | q-vzneisaq66 |
+| A new read row for the lead and supervisor personas for the stuck-ticket read (phase 8) | q-4u4ew5k73z |
+| One `land.regenerate` entry running `fgos authority render` on model lands (phase 9) | q-vzneisaq66 |
+| One forwarded `land --catch-up` row for the supervisor persona (phase 10) | q-t7z2kp3z5b |
 
 Phase 2 still stops and asks at run time if its fix needs the `release` recipe.
 
@@ -190,7 +210,8 @@ door and reverts with one revert of its landed commit.
 
 ## Owner questions
 
-q-4u4ew5k73z (phase 8) and q-vzneisaq66 (phase 9), filed 2026-12-05; the plan is `draft` until both are answered.
+q-4u4ew5k73z (phase 8), q-vzneisaq66 (phase 9) and q-t7z2kp3z5b (phase 10), answered by the owner in the supervisor's
+chat 2026-12-05 09:51 and recorded in the question store by the secretary.
 Phase 2 may produce one at run time (the `release` recipe).
 
 ## Risks and rollback
