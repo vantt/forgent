@@ -72,7 +72,14 @@ pub(crate) fn parse(ruleset: &Value) -> Result<Vec<Rule>, Refusal> {
             .ok_or_else(|| Refusal::new("check-unknown", "ruleset.rules.check", Some(i)))?;
         let known = FLOOR
             .iter()
-            .chain(["declared-layers-valid", "max-layer-width", "exclusions-reported"].iter())
+            .chain(
+                [
+                    "declared-layers-valid",
+                    "max-layer-width",
+                    "exclusions-reported",
+                ]
+                .iter(),
+            )
             .find(|c| **c == name);
         let Some(&check) = known else {
             return Err(Refusal::new(

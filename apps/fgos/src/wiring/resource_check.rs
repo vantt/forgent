@@ -554,8 +554,8 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
     };
     for name in names {
         let label = format!("plan directory {}", escape_text(&name));
-        let outcome = read_beneath(&root.join(&name), Path::new("plan.md"), &label).and_then(
-            |(bytes, _)| {
+        let outcome =
+            read_beneath(&root.join(&name), Path::new("plan.md"), &label).and_then(|(bytes, _)| {
                 let text = String::from_utf8(bytes).map_err(|_| {
                     refuse(
                         "input-not-utf8",
@@ -564,8 +564,7 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
                 })?;
                 fgos_supervision::portfolio::read_plan(&name, &text)
                     .map_err(|why| refuse(why.code(), format!("plan {}", escape_text(&name))))
-            },
-        );
+            });
         match outcome {
             Ok(mut plan) => {
                 let pending = store
@@ -576,9 +575,9 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
                 read.plans.push(plan);
             }
             Err(Refused(message)) if message.contains("input-missing") => {}
-            Err(Refused(message)) => read.refused.push(
-                json!({"dir": name, "code": code_of_refusal(&message), "detail": message}),
-            ),
+            Err(Refused(message)) => read
+                .refused
+                .push(json!({"dir": name, "code": code_of_refusal(&message), "detail": message})),
         }
     }
     Ok(read)
@@ -1040,7 +1039,10 @@ mod tests {
 
         s.put("plans/bad/plan.md", &blocked("gone"));
         let (data, exit) = run(&request).unwrap();
-        assert_eq!((exit, data["verdict"].as_str()), (reject_exit(), Some("reject")));
+        assert_eq!(
+            (exit, data["verdict"].as_str()),
+            (reject_exit(), Some("reject"))
+        );
     }
 
     #[test]

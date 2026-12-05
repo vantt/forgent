@@ -386,9 +386,9 @@ pub fn portfolio_verdict(
         let object = answer.as_object_mut().expect("a verdict is an object");
         if let Some(Value::Array(findings)) = object.get_mut("findings") {
             findings.retain(|f| {
-                f["nodes"].as_array().is_none_or(|nodes| {
-                    nodes.is_empty() || nodes.iter().any(|n| n == plan)
-                })
+                f["nodes"]
+                    .as_array()
+                    .is_none_or(|nodes| nodes.is_empty() || nodes.iter().any(|n| n == plan))
             });
             let kind = fgos_resource_referee::derive_kind(
                 findings.iter().any(|f| f["class"] == "blocking"),
