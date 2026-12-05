@@ -105,6 +105,7 @@ and to keep stable).
 | `claims-declared` | yes | blocking | none | every unit declares claims or `readOnly`; entries canonicalize; per-item limits hold |
 | `facts-not-truncated` | yes | blocking | none | no fact was cut short by a cap |
 | `no-exclusion-in-one-layer` | yes | blocking | none | no colliding pair sits in one declared layer, and once any unit declares a layer no colliding pair has an end without one |
+| `exclusions-reported` | no | advisory | none | every colliding pair is reported once with both units and the shared paths, layers declared or not |
 | `declared-layers-valid` | no | blocking | none | every unit is declared in a layer later than all it depends on |
 | `max-layer-width` | no | advisory | `max` (integer from 1, required) | no declared layer holds more than `max` non-read-only units |
 
@@ -131,6 +132,7 @@ attribute check (phase size, risk) and alone-in-layer.
 | `facts-truncated` | blocking | `facts-not-truncated` | the `truncated` fact is set |
 | `exclusion-in-one-layer` | blocking | `no-exclusion-in-one-layer` | a colliding pair is declared in one layer |
 | `exclusion-layer-undeclared` | blocking | `no-exclusion-in-one-layer` | some unit declares a layer and an end of a colliding pair declares none, so the pair cannot be shown to sit in different layers |
+| `exclusion-reported` | per rule | `exclusions-reported` | a colliding pair exists (evidence: the shared paths) |
 | `layer-order-violation` | per rule | `declared-layers-valid` | a unit is not later than a unit it depends on |
 | `layer-missing` | per rule | `declared-layers-valid` | some unit declares a layer and this one does not |
 | `layer-width-exceeded` | per rule | `max-layer-width` | a declared layer is wider than `max` |

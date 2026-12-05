@@ -171,6 +171,21 @@ fn no_exclusion_in_one_layer(f: &Facts) -> Vec<Finding> {
         .collect()
 }
 
+fn exclusions_reported(f: &Facts, class: Class) -> Vec<Finding> {
+    f.exclusions
+        .iter()
+        .map(|e| {
+            finding(
+                "exclusion-reported",
+                class,
+                "exclusions-reported",
+                vec![e.a.clone(), e.b.clone()],
+                json!({ "shared": e.shared }),
+            )
+        })
+        .collect()
+}
+
 fn declared_layers_valid(f: &Facts, class: Class) -> Vec<Finding> {
     const CHECK: &str = "declared-layers-valid";
     if f.nodes.iter().all(|n| n.layer.is_none()) {
@@ -250,6 +265,9 @@ pub(crate) fn run(f: &Facts, rules: &[Rule]) -> Vec<Finding> {
     add(claims_declared(f));
     add(facts_not_truncated(f));
     add(no_exclusion_in_one_layer(f));
+    for r in rules.iter().filter(|r| r.check == "exclusions-reported") {
+        add(exclusions_reported(f, r.class));
+    }
     for r in rules.iter().filter(|r| r.check == "declared-layers-valid") {
         add(declared_layers_valid(f, r.class));
     }

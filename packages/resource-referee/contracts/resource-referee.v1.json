@@ -112,6 +112,15 @@
       "note": "Vacuous when no node declares a layer. Once any node declares one, a colliding pair with an end that declares none is the blocking `exclusion-layer-undeclared`, so omitting layers never switches the check off."
     },
     {
+      "check": "exclusions-reported",
+      "floor": false,
+      "defaultClass": "advisory",
+      "params": {},
+      "reads": "exclusions",
+      "codes": [ "exclusion-reported" ],
+      "note": "One finding per colliding pair, naming both nodes and the shared paths, whether or not any unit declares a layer. Chosen only by a ruleset that wants collisions reported as advice; the floor still judges layered collisions."
+    },
+    {
       "check": "declared-layers-valid",
       "floor": false,
       "defaultClass": "blocking",

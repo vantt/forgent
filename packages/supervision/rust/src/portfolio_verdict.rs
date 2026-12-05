@@ -11,9 +11,11 @@ use std::collections::HashMap;
 /// The claim spaces of the referee contract.
 pub const SPACES: [&str; 4] = ["path", "ref", "port", "resource"];
 
-/// The ruleset of the portfolio verdict, as data: the referee floor only (cycles, dangling edges, empty and
-/// invalid footprints are blocking). No layer is declared, so no layer rule applies.
-pub const PORTFOLIO_RULESET: &str = r#"{"rules":[]}"#;
+/// The ruleset of the portfolio verdict, as data: the referee floor (cycles, dangling edges, empty and
+/// invalid footprints are blocking) plus collisions reported as advice. No layer is declared, so no layer
+/// rule applies.
+pub const PORTFOLIO_RULESET: &str =
+    r#"{"rules":[{"check":"exclusions-reported","class":"advisory"}]}"#;
 /// The policy source the portfolio verdict echoes.
 pub const PORTFOLIO_POLICY_SOURCE: &str = "portfolio-default";
 

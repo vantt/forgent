@@ -105,6 +105,7 @@ fn two_active_plans_sharing_a_path_are_reported_as_a_collision() {
         answer["collisions"],
         json!([{"a": "a", "b": "b", "shared": ["src/shared"]}])
     );
+    assert_eq!(answer["verdict"], "accept-with-advice");
 }
 
 #[test]
