@@ -70,10 +70,14 @@ pub struct JournalFacts {
     pub ledger_days_left: Option<u64>,
     pub oldest_unresolved: Option<OldestUnresolved>,
     pub errors: Vec<String>,
-    /// Each finished chain still on disk, oldest first. Status lists them; the doctor row only counts them.
+    /// The newest finished chains still on disk (at most `STATUS_LIST_LIMIT`), newest first. Status lists them; the doctor row only counts them.
     #[serde(skip)]
     pub chains: Vec<RetainedChain>,
 }
+
+/// The most entries a status lists of one unbounded collection (finished chains, retained Land candidates); the
+/// counts beside each list stay exact, so the whole document fits one head-request reply.
+pub const STATUS_LIST_LIMIT: usize = 20;
 
 /// A finished operation chain still on disk, with the journal's own reason it is still there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -189,26 +193,35 @@ fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts
     let ledger_oldest_at_ms = scan.oldest_ledger.map(|time| unix_millis(time) as u64);
     let mut chains = Vec::new();
     if per_chain && scan.retained_terminal > 0 && scan.complete {
-        // A chain that cannot be read already shows in the scan's errors.
-        for chain in journal
-            .retained(crate::wal::WAL_SCAN_BOUND)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|chain| chain.outcome().is_some())
-        {
-            let id = chain.last().operation_id.clone();
+        // Only the newest finished chains are read: a chain that will not be listed costs one directory stat,
+        // not a read. A chain that cannot be read already shows in the scan's errors.
+        let mut finished: Vec<(std::time::SystemTime, &str)> = scan
+            .entries
+            .iter()
+            .filter(|entry| entry.terminal && entry.error.is_none())
+            .filter_map(|entry| {
+                let at = journal.last_change(&entry.operation_id)?;
+                Some((at, entry.operation_id.as_str()))
+            })
+            .collect();
+        finished.sort_by(|a, b| b.cmp(a));
+        for (at, id) in finished {
+            if chains.len() >= STATUS_LIST_LIMIT {
+                break;
+            }
+            let Ok(chain) = journal.inspect(id) else {
+                continue;
+            };
+            if chain.outcome().is_none() {
+                continue;
+            }
             chains.push(RetainedChain {
                 kind: chain.intent().kind.name().to_owned(),
                 cause: retained_cause(&chain),
-                last_written_at_ms: journal
-                    .last_change(&id)
-                    .map(|time| unix_millis(time) as u64),
-                operation_id: id,
+                last_written_at_ms: Some(unix_millis(at) as u64),
+                operation_id: id.to_owned(),
             });
         }
-        chains.sort_by(|a, b| {
-            (a.last_written_at_ms, &a.operation_id).cmp(&(b.last_written_at_ms, &b.operation_id))
-        });
     }
     Ok(JournalFacts {
         ledger_oldest_at_ms,
@@ -346,8 +359,10 @@ pub struct Retention {
     pub ledger_capacity_warning: bool,
     pub ledger_entries: usize,
     pub ledger_days_left: Option<u64>,
-    /// Each retained chain with the journal's cause, oldest first.
+    /// The newest retained chains with the journal's cause, newest first, at most `STATUS_LIST_LIMIT`.
     pub chains: Vec<RetainedChain>,
+    pub chains_listed: usize,
+    pub chains_omitted: usize,
 }
 
 /// The journal as a status reports it.
@@ -375,6 +390,8 @@ impl From<JournalFacts> for JournalSummary {
                 ledger_capacity_warning: journal.ledger_capacity_warning,
                 ledger_entries: journal.ledger_entries,
                 ledger_days_left: journal.ledger_days_left,
+                chains_listed: journal.chains.len(),
+                chains_omitted: journal.retained_chains.saturating_sub(journal.chains.len()),
                 chains: journal.chains,
             },
         }
@@ -392,9 +409,35 @@ pub struct PendingOperation {
 
 /// Finished Land operations whose candidate worktree and pins are still held.
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RetainedLand {
+    /// The newest candidates, newest first, at most `STATUS_LIST_LIMIT`.
     pub candidates: Value,
+    pub candidates_total: usize,
+    pub candidates_omitted: usize,
     pub complete: Value,
+}
+
+fn newest_candidates(listing: &Value) -> RetainedLand {
+    let mut all: Vec<Value> = listing["candidates"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let total = all.len();
+    let key = |v: &Value| {
+        (
+            v["updatedAtMs"].as_u64(),
+            v["operationId"].as_str().map(str::to_owned),
+        )
+    };
+    all.sort_by(|a, b| key(b).cmp(&key(a)));
+    all.truncate(STATUS_LIST_LIMIT);
+    RetainedLand {
+        candidates_omitted: total - all.len(),
+        candidates_total: total,
+        candidates: Value::Array(all),
+        complete: listing["complete"].clone(),
+    }
 }
 
 /// A repository's open incidents, one part per kind. A part that cannot be read answers `{ error }` in place and
@@ -557,10 +600,7 @@ pub fn read_git_status(state_root: &Path, cwd: &Path) -> GitStatus {
     });
     let retained_land = driver
         .list_retained_land(&repo, crate::wal::WAL_SCAN_BOUND)
-        .map(|listing| RetainedLand {
-            candidates: listing["candidates"].clone(),
-            complete: listing["complete"].clone(),
-        })
+        .map(|listing| newest_candidates(&listing))
         .map_err(FactError::from);
     GitStatus::Report(Box::new(StatusReport {
         repository: Part::Read(RepositoryFacts {

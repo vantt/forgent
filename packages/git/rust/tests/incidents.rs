@@ -56,7 +56,7 @@ fn a_clean_repository_reads_empty_in_every_part() {
     assert_eq!(status["pendingOperations"], json!([]));
     assert_eq!(
         status["retainedLand"],
-        json!({"candidates": [], "complete": true})
+        json!({"candidates": [], "candidatesTotal": 0, "candidatesOmitted": 0, "complete": true})
     );
     assert_eq!(status["worktrees"]["issues"], json!([]));
     assert_eq!(status["worktrees"]["pendingOperations"], json!([]));
@@ -304,6 +304,58 @@ fn finished_land_as(f: &Fixture, id: &str, writer: &str) -> PathBuf {
     let worktree = interrupt_land_as(f, id, writer);
     f.driver.recover_land(&f.repo, vec![], writer, id).unwrap();
     worktree
+}
+
+#[test]
+fn status_lists_only_the_newest_chains_and_candidates_with_exact_totals_inside_one_reply() {
+    let f = Fixture::new();
+    let total = incidents::STATUS_LIST_LIMIT + 5;
+    for n in 0..total {
+        finished_land_as(&f, &format!("chain-{n:03}"), WRITER);
+    }
+    let report = status(&f);
+    let newest: Vec<String> = (total - incidents::STATUS_LIST_LIMIT..total)
+        .rev()
+        .map(|n| format!("chain-{n:03}"))
+        .collect();
+    let retention = &report["journal"]["retention"];
+    let chain_ids: Vec<String> = retention["chains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["operationId"].as_str().unwrap().to_owned())
+        .collect();
+    // Each land also leaves a lock chain, so the journal holds more finished chains than lands.
+    let retained = retention["retainedChains"].as_u64().unwrap() as usize;
+    assert!(retained >= total, "{retention}");
+    assert_eq!(chain_ids.len(), incidents::STATUS_LIST_LIMIT);
+    let written: Vec<u64> = retention["chains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["lastWrittenAtMs"].as_u64().unwrap())
+        .collect();
+    assert!(written.windows(2).all(|w| w[0] >= w[1]), "{written:?}");
+    assert_eq!(
+        retention["chainsListed"],
+        json!(incidents::STATUS_LIST_LIMIT)
+    );
+    assert_eq!(
+        retention["chainsOmitted"],
+        json!(retained - incidents::STATUS_LIST_LIMIT)
+    );
+    let land = &report["retainedLand"];
+    let candidate_ids: Vec<String> = land["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["operationId"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(candidate_ids, newest, "newest candidates, newest first");
+    assert_eq!(land["candidatesTotal"], json!(total));
+    assert_eq!(land["candidatesOmitted"], json!(5));
+    // Both lists are capped, so the document size no longer grows with the number of chains.
+    assert!(report.to_string().len() < 60_000);
 }
 
 fn pin_present(f: &Fixture, id: &str) -> bool {
