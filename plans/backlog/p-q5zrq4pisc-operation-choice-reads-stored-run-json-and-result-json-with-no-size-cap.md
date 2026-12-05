@@ -19,3 +19,4 @@ Both reads go through a bounded read (a byte cap, refusing or skipping an over-c
 # Notes
 
 Source: plans/261204-0825-tier-8-delivery/reports/lead-261204-1947-tier-8-closing-report.md. Reuse an existing capped-read helper if one exists rather than adding a new one.
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land 9eb6adb7bd.
