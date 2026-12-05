@@ -2,6 +2,12 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-05 10:06: when 1134 closes, admit 1306 before 0611
+
+Order of the secretary, within the owner's approved list, at the supervisor's relay. It changes only the admission order of two plans already approved.
+
+**Order.** When `261204-1134` closes, admit `261204-1306` BEFORE `261205-0611`. Why: phases 7 and 8 of `261204-2320` are parked on phases 3 and 2 of `261204-1306`; if `261205-0611` took the slot first, `261204-2320` would sit half done until it finished.
+
 ## 2026-12-05 06:10: one more small stabilization plan for five new rows, after 261204-2320, then stop
 
 Owner order, given to lead:SUPERVISOR in chat (his words: "gom các dòng ổn định mới vào một plan nhỏ luôn") and recorded here by the secretary at the supervisor's relay. It adds one plan to the 23:2x order below and changes nothing else in it.
