@@ -5,6 +5,7 @@ status: ready
 priority: P1
 blockedBy:
   - 261205-0611-stabilize-land-door-gate-and-reads
+  - 261205-1653-stabilize-speed-resources-and-flaky-tests
 base: aaf6b266ae3f380c38a60362e4e8a8848bd90b69
 source:
   - plans/discussions/ds-qboehybkhj-component-authority-active-gate/DISCUSSION.md
