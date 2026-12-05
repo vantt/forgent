@@ -11,7 +11,11 @@ Capability: `code:test`. Wave 4, after phases 2-5. Criteria 2, 6 (live proofs), 
 ## Files it may write
 
 `reports/live-proof.md`, `reports/closing.md`, `docs/platform/packaging-distribution/spec.md`, one `changelog.d/`
-fragment.
+fragment, and the scratch subtree `.fgos/runtime/tmp/agent-shell-live-proof/**` (untracked; the lead widens the
+footprint for it before the run, because phase 1's worker could not create scratch projects inside a report-only
+write scope). The live observations phase 1 left open (interpreter path and version, setting source and trust
+posture, a control that shows the probe is sensitive to shell choice; for codex the account shell versus `$SHELL`,
+for omp the embedded tool versus `!`) are recorded here; see `reports/agent-shell-traps.md` §6.
 
 ## Steps
 
