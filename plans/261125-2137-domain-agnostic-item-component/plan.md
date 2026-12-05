@@ -217,16 +217,15 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
 | 8 | [The grown fgos backlog door](phase-08-backlog-door.md) | 6, 7 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json | 5 | ready |
 | 9 | [Checkpoint render and reverse load at land](phase-09-land-render-and-reverse-load.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/convention/contracts/** | 6 | ready |
 | 10 | [Retire Work's item authority and goal verbs](phase-10-retire-work-authority.md) | 8 | src/state/**, src/cli/command-registry.mjs, bin/fgos.mjs, test/state/**, test/cli/**, test/e2e/**, test/node-files-baseline.txt, core/skills/_shared/owner-communication.md, changelog.d/261205-work-goal-and-item-verbs-retired.md | 6 | ready |
-| 11 | [Heads record their own facts](phase-11-holders-record-facts.md) | 8 | core/skills/fgos-secretary/**, core/skills/fgos-supervisor/**, core/skills/fgos-shaping/**, core/skills/fgos-lead/**, domains/coding/skills/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, src/session-host/head-grants.mjs, test/session-host/**, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 6 | parked |
+| 11 | [Heads record their own facts](phase-11-holders-record-facts.md) | 8 | core/skills/fgos-secretary/**, core/skills/fgos-supervisor/**, core/skills/fgos-shaping/**, core/skills/fgos-lead/**, domains/coding/skills/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, src/session-host/head-grants.mjs, test/session-host/**, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/** | 6 | ready |
 | 12 | [Integration kit: schema and guide block](phase-12-integration-kit.md) | 8 | packages/work-item/contracts/backlog-door.v1.json, core/instructions/work-item-door.md, core/instructions/index.yaml, AGENTS.md, .fgos/instructions/** | 6 | ready |
 | 13 | [Initial load and the 298 frozen items](phase-13-initial-load-and-frozen-import.md) | 9, 10 | plans/backlog/**, plans/261125-2137-domain-agnostic-item-component/reports/frozen-work-triage.md | 7 | ready |
 | 14 | [Closed items move to the archive](phase-14-closed-items-archive.md) | 13 | plans/backlog/**, plans/backlog-archive/**, plans/**/*.md, docs/** | 8 | ready |
 | 15 | [Spec, decision record, changelog](phase-15-docs-and-decision.md) | 9, 10 | docs/platform/work-state/**, docs/platform/system-overview/spec.md, docs/decisions/index.md, docs/reading-map.md, changelog.d/261205-work-item-record.md | 7 | ready |
 | 16 | [Integration](phase-16-integration.md) | 11, 12, 14, 15 | plans/261125-2137-domain-agnostic-item-component/reports/** | 9 | ready |
 
-Phase 11 is parked on the owner's q-2ce655f3sc (new head grants); every other phase is independent of that answer.
-Phase 16 waits on 11, so the plan ends only once it is answered; if the answer is late, phases 1-10 and 12-15 still
-land.
+Phase 11's grants were answered by the owner on q-2ce655f3sc (2026-12-05: A, grant at head level); no phase waits
+on an owner answer except phase 15's mint (Host steps).
 
 Layering: the contracts (4) land before the crate (5); the crate's pure modules (5, 6, 7) land before the door that
 wires them (8); the door before its land hook (9), the retirements (10), the heads (11) and the kit (12); the
@@ -274,7 +273,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| new head grants: allow `fgos backlog set/link/import` and read rows `show/query` in `head-permissions.v1.json` (phase 11) | q-2ce655f3sc |
+| new head grants: allow `fgos backlog set/link/import` and read rows `show/query` in `head-permissions.v1.json` (phase 11) | q-2ce655f3sc (answered 2026-12-05: A, grant at head level) |
 
 Not beyond the rule, with the reverse path: the store writes of phases 8 and 13 are events on the machine ref
 `refs/fgos/events/<machine>` (D28); the reverse path is a compensating event per item, or retiring the
@@ -288,8 +287,8 @@ releases, because nothing outside forgent reads the frozen store (row 7) and eve
 
 ## Owner questions
 
-- q-2ce655f3sc: Let every head run the new `fgos backlog set|link|import` write verbs, as `backlog add` today?
-  Blocks phase 11 only.
+- q-2ce655f3sc (answered 2026-12-05 by the owner via the secretary): A, grant `backlog set|link|import` allow and
+  `backlog show|query` read at the `head` level. Phase 11 carries it.
 
 ## Risks and rollback
 
@@ -301,7 +300,6 @@ releases, because nothing outside forgent reads the frozen store (row 7) and eve
 | Removing `statusLabels` breaks a Work reader still in use | medium | phase 3 moves every caller in one change (§6 3.8) and runs `npm test` |
 | Retiring `fgos goal` or a Work verb breaks the gateway's MCP bindings | medium | phase 10 retires no verb the gateway binds; it lists them in its report and raises the rebind (host step) |
 | The archive move leaves a broken link | low | phase 14 runs a link check over `plans/` and `docs/` before and after; zero new broken links |
-| Owner answer on grants is late | low | only phase 11 (and 16) wait |
 
 Rollback: each phase lands as its own commit set; `git revert` in reverse wave order. Store events are compensated
 by later events or by retiring the stream (see Unattended run). Nothing outside the repository and the machine's
@@ -309,4 +307,4 @@ event ref changes.
 
 ## Outstanding questions
 
-- q-2ce655f3sc: Let every head run the new `fgos backlog set|link|import` write verbs, as `backlog add` today?
+None
