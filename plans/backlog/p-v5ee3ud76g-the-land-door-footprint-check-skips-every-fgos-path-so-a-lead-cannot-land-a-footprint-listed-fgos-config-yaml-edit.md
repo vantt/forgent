@@ -19,3 +19,4 @@ A lead lands a branch whose footprint names a tracked .fgos/ file through its no
 # Notes
 
 Raised in supervision event 518bd73faa171cfa. Phase 17 of the same plan (runner.modelPolicies) will hit it too. Related: p-gnx7adt4xt (done, rules.json only).
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land 9ae2ee7a65 and 32dd5f445c.
