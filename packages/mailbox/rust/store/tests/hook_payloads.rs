@@ -204,6 +204,7 @@ impl Drain {
                     wake,
                     reply_to: None,
                     need_ack: None,
+                    from_role: None,
                     dead_keys: Default::default(),
                     stop_drains: self.stop_drains.clone(),
                     nudge_clis: Default::default(),

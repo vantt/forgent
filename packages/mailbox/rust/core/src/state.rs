@@ -28,11 +28,13 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, VecDeque};
 
 /// The newest snapshot shape this core reads and writes.
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 3;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 4;
 
 /// The oldest version this core still reads. Writes use version 2 until
-/// a header carries role intent, then version 3. Version 2 added remote state;
-/// version 3 adds role intent. Legacy headers remain fixed addresses,
+/// a header carries role intent (`to_role`), then version 3, and version 4
+/// once a header carries the sender's reply role (`reply_role`). Version 2
+/// added remote state; version 3 adds role intent; version 4 adds the reply
+/// role, which a version 3 reader cannot parse. Legacy headers remain fixed addresses,
 /// because their original role intent cannot be recovered safely.
 const OLDEST_READABLE_VERSION: u32 = 1;
 
@@ -158,8 +160,14 @@ pub struct RemoteRefusal {
 
 impl Serialize for MailboxState {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let version = if self.messages.iter().any(|header| header.to_role.is_some()) {
-            SNAPSHOT_SCHEMA_VERSION
+        let version = if self
+            .messages
+            .iter()
+            .any(|header| header.reply_role.is_some())
+        {
+            4
+        } else if self.messages.iter().any(|header| header.to_role.is_some()) {
+            3
         } else {
             2
         };

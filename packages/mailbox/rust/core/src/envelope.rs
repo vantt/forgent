@@ -57,6 +57,11 @@ pub struct Header {
     /// Identity role intent; legacy snapshots and fixed addresses have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_role: Option<String>,
+    /// The head role Identity gave the sender when it sent, stamped by the
+    /// caller: where a reply goes once the sender's name no longer resolves,
+    /// so the role's next holder reads it. `None` for a sender holding none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_role: Option<String>,
     /// The derived parent (spec §5.4); only this link feeds the guards.
     pub reply_to: Option<MessageId>,
     /// The caller's `--reply-to`, validated and kept for display only.

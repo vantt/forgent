@@ -8,6 +8,7 @@ use crate::delivery::{Recipient, Refusal, SendRequest};
 use crate::envelope::{Header, MessageState};
 use crate::ids::{Cli, Generation, IdSource, MessageId, ShortName, WriterKey};
 use crate::limits::Limits;
+use crate::names::ResolveRefusal;
 use crate::state::MailboxState;
 use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,13 @@ pub struct RemoteAck<'a> {
 
 /// What a send that passed every check records.
 pub(crate) struct Admitted {
+    /// The role the mail is held for: the sender's own role intent, or the
+    /// role an ended head held when the mail answers it.
+    pub to_role: Option<String>,
+    /// The sender's role as stamped on the mail: `from_role` when valid.
+    pub reply_role: Option<String>,
+    /// Set when the mail went to the role of an ended session it named.
+    pub inherited_role: Option<String>,
     pub to: WriterKey,
     pub to_name: ShortName,
     pub to_generation: Generation,
@@ -74,6 +82,71 @@ pub(crate) struct Admitted {
     /// Index of the derived parent in the header list.
     pub parent: Option<usize>,
     pub depth: u32,
+}
+
+impl MailboxState {
+    /// The binding whose short name or key is exactly `query`, with the head
+    /// role stamped on its latest role-carrying mail (`reply_role`), when the
+    /// store judged that head dead; `None` when the binding is live or its
+    /// mail never carried a role.
+    fn ended_role_binding(
+        &self,
+        query: &str,
+        dead: &std::collections::BTreeSet<WriterKey>,
+        limits: &Limits,
+    ) -> Option<(&crate::registry::Binding, String)> {
+        let binding = self.bindings().find(|b| {
+            dead.contains(&b.key) && (b.name.as_str() == query || b.key.as_str() == query)
+        })?;
+        let role = self
+            .stamped_role(&binding.key)
+            .filter(|r| valid_role(r, limits))?;
+        Some((binding, role))
+    }
+
+    /// The binding of the head the store judged dead whose latest role-stamped
+    /// mail names `role`, the most recent such head: where mail for a role
+    /// with no live holder is kept until the role's next holder drains.
+    fn ended_binding_of_role(
+        &self,
+        role: &str,
+        dead: &std::collections::BTreeSet<WriterKey>,
+        limits: &Limits,
+    ) -> Option<&crate::registry::Binding> {
+        if !valid_role(role, limits) {
+            return None;
+        }
+        self.messages
+            .iter()
+            .rev()
+            .filter(|h| h.reply_role.as_deref() == Some(role) && dead.contains(&h.from))
+            .find(|h| self.stamped_role(&h.from).as_deref() == Some(role))
+            .and_then(|h| self.binding(&h.from))
+    }
+
+    /// The role stamped on the latest mail `key` sent that carried one.
+    fn stamped_role(&self, key: &WriterKey) -> Option<String> {
+        self.messages
+            .iter()
+            .rev()
+            .find(|h| &h.from == key && h.reply_role.is_some())?
+            .reply_role
+            .clone()
+    }
+}
+
+/// Whether `role` is Identity's bounded `kind:name` form within the header
+/// length cap, so no JSON escaping can inflate a header.
+fn valid_role(role: &str, limits: &Limits) -> bool {
+    role.len() <= limits.frame.max_header_chars as usize
+        && role.split_once(':').is_some_and(|(kind, name)| {
+            !kind.is_empty()
+                && kind.bytes().all(|b| b.is_ascii_lowercase())
+                && !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        })
 }
 
 /// Whether `header` went from `to` to `from`'s current generation.
@@ -209,18 +282,10 @@ impl MailboxState {
     ) -> Result<Admitted, Refusal> {
         check_sender_key(&req.from, limits)?;
         let role = match &req.to {
-            Recipient::Role { role, .. } => {
+            Recipient::Role { role, .. } | Recipient::RoleHeld { role, .. } => {
                 // Identity owns role resolution; admission only accepts its bounded
                 // kind:name alphabet so no JSON escaping can inflate a header.
-                let valid = role.split_once(':').is_some_and(|(kind, name)| {
-                    !kind.is_empty()
-                        && kind.bytes().all(|b| b.is_ascii_lowercase())
-                        && !name.is_empty()
-                        && name
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-                });
-                if !valid || role.len() > limits.frame.max_header_chars as usize {
+                if !valid_role(role, limits) {
                     return Err(Refusal::Alias(crate::delivery::AliasRefusal::Unknown {
                         candidates: Vec::new(),
                     }));
@@ -229,10 +294,45 @@ impl MailboxState {
             }
             _ => None,
         };
+        // The sender's own role goes through the same check; an invalid one
+        // is dropped, so it can never inflate a header.
+        let reply_role = req
+            .from_role
+            .as_deref()
+            .filter(|r| valid_role(r, limits))
+            .map(str::to_string);
+        let mut inherited_role = None;
         let recipient = match &req.to {
-            Recipient::Name(query) => self.resolve_skipping(query, &req.dead_keys)?,
+            Recipient::Name(query) => match self.resolve_skipping(query, &req.dead_keys) {
+                Ok(binding) => binding,
+                Err(ResolveRefusal::Unknown { candidates }) => {
+                    // A head the store judged dead that sent mail as a role
+                    // holder: its name is the role's address, read by the
+                    // role's next holder.
+                    match self.ended_role_binding(query, &req.dead_keys, limits) {
+                        Some((binding, held)) => {
+                            inherited_role = Some(held);
+                            binding
+                        }
+                        None => return Err(ResolveRefusal::Unknown { candidates }.into()),
+                    }
+                }
+                Err(other) => return Err(other.into()),
+            },
             Recipient::Key(key) | Recipient::Role { key, .. } => {
                 self.resolve_key(key, &req.dead_keys)?
+            }
+            // A role alias with no live holder: held on the binding of the
+            // latest ended head that held the role, for its next holder. A
+            // role nobody ever held keeps the refusal it already had.
+            Recipient::RoleHeld { role, otherwise } => {
+                match self.ended_binding_of_role(role, &req.dead_keys, limits) {
+                    Some(binding) => {
+                        inherited_role = Some(role.clone());
+                        binding
+                    }
+                    None => return Err(Refusal::Alias(otherwise.clone())),
+                }
             }
             Recipient::Refused(refusal) => return Err(Refusal::Alias(refusal.clone())),
         };
@@ -248,9 +348,13 @@ impl MailboxState {
             .map_or(0, |h| h.depth.saturating_add(1));
         check_depth(depth, limits)?;
         self.check_loop(account, &recipient.key, now, limits)?;
+        let role = role.or(inherited_role.as_deref());
         self.check_queue(&recipient.key, recipient.generation, role, limits)?;
         self.check_share(account, &recipient.key, recipient.generation, role, limits)?;
         Ok(Admitted {
+            to_role: role.map(str::to_string),
+            reply_role,
+            inherited_role,
             to: recipient.key.clone(),
             to_name: recipient.name.clone(),
             to_generation: recipient.generation,

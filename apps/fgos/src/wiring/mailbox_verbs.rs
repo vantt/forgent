@@ -23,8 +23,8 @@ mod typed_wake;
 use super::mailbox_body;
 use super::mailbox_config::project_mailbox;
 use super::mailbox_identity::{
-    address, handle_conflicts, head_roles_of, identified, is_alias, register_confined_head,
-    session_of, state_root, Addressed,
+    address, handle_conflicts, head_roles_of, identified, is_alias, names_role,
+    register_confined_head, sender_role, session_of, state_root, Addressed,
 };
 use super::mailbox_remote;
 use crate::exit_codes;
@@ -775,12 +775,13 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             let versions = version_sources(loaded.hook.hook.max_read_bytes);
             let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
             register_confined_heads(&fgos_dir, &record, &loaded.limits, wait, &from, Some(to));
+            let heads_read = verbs::heads(&fgos_dir, &loaded.limits);
             let (recipient, role_holder) = if is_alias(to) {
-                let heads = match verbs::heads(&fgos_dir, &loaded.limits) {
-                    Ok(heads) => heads,
-                    Err(text) => return failed(text, *json, warning),
+                let heads = match &heads_read {
+                    Ok(heads) => heads.as_slice(),
+                    Err(text) => return failed(text.clone(), *json, warning),
                 };
-                match address(state_root().as_deref(), &fgos_dir, to, &heads) {
+                match address(state_root().as_deref(), &fgos_dir, to, heads) {
                     Addressed::Head { key, role_holder } => {
                         let recipient = match &role_holder {
                             Some((role, _)) => Recipient::Role {
@@ -821,18 +822,30 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                                 }
                             }
                         }
-                        (Recipient::Refused(refusal), None)
+                        // A role no live head holds: the core keeps the mail
+                        // for the role's next holder when a head held it
+                        // before, and otherwise refuses it as it is here.
+                        match refusal {
+                            refusal @ AliasRefusal::Unknown { .. } if names_role(to) => (
+                                Recipient::RoleHeld {
+                                    role: to.clone(),
+                                    otherwise: refusal,
+                                },
+                                None,
+                            ),
+                            refusal => (Recipient::Refused(refusal), None),
+                        }
                     }
                 }
             } else {
                 // Exact short name, exact key, then any identifier of an Identity record, then the core's
                 // prefixes: an exact answer always beats a prefix.
-                let heads = verbs::heads(&fgos_dir, &loaded.limits).unwrap_or_default();
+                let heads = heads_read.as_ref().map_or(&[][..], Vec::as_slice);
                 let exact = heads
                     .iter()
                     .any(|head| head.name.as_str() == to || head.key.as_str() == to);
                 match (!exact)
-                    .then(|| identified(state_root().as_deref(), &fgos_dir, to, &heads))
+                    .then(|| identified(state_root().as_deref(), &fgos_dir, to, heads))
                     .flatten()
                 {
                     Some(Addressed::Head { key, .. }) => (Recipient::Key(key), None),
@@ -840,8 +853,22 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                     None => (Recipient::Name(to.clone()), None),
                 }
             };
+            // The sender's head role as Identity holds it now, stamped on the
+            // mail so a reply to this session's name reaches the role's next
+            // holder once the session has ended.
+            let from_role = state_root().and_then(|root| {
+                let me = heads_read
+                    .as_ref()
+                    .ok()?
+                    .iter()
+                    .find(|head| head.key == from)?;
+                sender_role(&root, &me.key, &me.cli, Some(&me.head))
+            });
             let candidates = match &recipient {
-                Recipient::Refused(refusal) => Some(typed_candidates(refusal)),
+                Recipient::Refused(refusal)
+                | Recipient::RoleHeld {
+                    otherwise: refusal, ..
+                } => Some(typed_candidates(refusal)),
                 Recipient::Name(_) | Recipient::Key(_) | Recipient::Role { .. } => None,
             };
             let req = SendRequest {
@@ -851,6 +878,7 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                 wake: *wake,
                 reply_to: reply_to.as_deref().map(MessageId::from_text),
                 need_ack,
+                from_role,
                 dead_keys: Default::default(),
                 stop_drains: TestedClis::embedded().stop_drains(),
                 nudge_clis: TestedClis::embedded().nudge_clis(),
@@ -875,7 +903,7 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             if let Some(path) = sent.path {
                 data["path"] = json!(path);
             }
-            if let Some(candidates) = candidates {
+            if let (false, Some(candidates)) = (sent.recorded, candidates) {
                 data["candidates"] = candidates;
             }
             MailboxAnswer {

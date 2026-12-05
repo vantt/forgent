@@ -236,7 +236,7 @@ fn a_version_1_snapshot_reads_as_the_current_version_with_no_remote_state() {
 /// The shape's owning proof: role intent alone requires the new version,
 /// including after delivery; stripping that intent needs only version 2 again.
 #[test]
-fn snapshots_use_version_two_until_a_header_carries_role_intent() {
+fn snapshots_use_version_two_until_role_intent_then_three_then_four_for_a_reply_role() {
     let mut pair = common::Pair::new(t(100));
     assert_eq!(
         serde_json::to_value(&pair.state).unwrap()["schema_version"],
@@ -266,6 +266,15 @@ fn snapshots_use_version_two_until_a_header_carries_role_intent() {
         serde_json::to_value(without_roles).unwrap()["schema_version"],
         2
     );
+    // A header carrying the sender's reply role needs version 4: a version 3
+    // reader would fail to parse the field instead of refusing it as newer.
+    let mut stamped = plain("a", common::B_NAME, "stamped");
+    stamped.from_role = Some("head:supervisor-main".into());
+    pair.try_send(stamped, t(104)).unwrap();
+    let value = serde_json::to_value(&pair.state).unwrap();
+    assert_eq!(value["schema_version"], 4);
+    let reread: MailboxState = serde_json::from_value(value).unwrap();
+    assert_eq!(reread, pair.state);
 }
 
 /// A binding no longer keeps the head's native handle (a Codex thread id; the

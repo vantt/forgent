@@ -98,6 +98,8 @@ The wake lifetime cap toward this recipient is reached; it will see this at its 
 Its CLI has no channel that can wake it; the wake was not used.
 [report.role-holder]
 delivered to the current holder of {{role}}, {{handle}}
+[report.role-held]
+held for {{role}}: no live session holds it yet; its next holder reads it.
 [refusal.policy]
 Refused: {{code}} ({{limit}}). Do not retry; ask your user.
 [refusal.loop]

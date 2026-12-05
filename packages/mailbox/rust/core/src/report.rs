@@ -32,21 +32,33 @@ pub enum VersionClause {
 /// sees it only at its next tool call.
 pub fn delivery_report(outcome: &SendOutcome, version: &VersionClause, limits: &Limits) -> String {
     let id = escape_header(outcome.id.as_str(), limits);
-    let to = escape_header(outcome.to.as_str(), limits);
+    let to = escape_header(
+        outcome
+            .to_inherited_role
+            .as_deref()
+            .unwrap_or_else(|| outcome.to.as_str()),
+        limits,
+    );
     let mut lines = vec![fill(
         section("report.recorded"),
         &[("id", &id), ("to", &to)],
     )];
-    lines.push(
-        section(if !outcome.to_stop_drains && !outcome.to_nudge {
-            "report.turn.no-stop"
-        } else if outcome.effective_wake && outcome.to_stop_drains {
-            "report.turn.wake"
-        } else {
-            "report.turn"
-        })
-        .to_string(),
-    );
+    if outcome.to_inherited_role.is_some() {
+        // The mail waits for the role's next holder; the session it was
+        // addressed through has ended and reads nothing.
+        lines.push(fill(section("report.role-held"), &[("role", &to)]));
+    } else {
+        lines.push(
+            section(if !outcome.to_stop_drains && !outcome.to_nudge {
+                "report.turn.no-stop"
+            } else if outcome.effective_wake && outcome.to_stop_drains {
+                "report.turn.wake"
+            } else {
+                "report.turn"
+            })
+            .to_string(),
+        );
+    }
     match version {
         VersionClause::Tested => {}
         VersionClause::Untested(text) => lines.push(fill(

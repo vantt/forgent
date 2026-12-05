@@ -256,6 +256,7 @@ impl MailboxState {
             to,
             to_generation,
             to_role: None,
+            reply_role: None,
             reply_to: None,
             reply_to_hint: None,
             depth: 0,
