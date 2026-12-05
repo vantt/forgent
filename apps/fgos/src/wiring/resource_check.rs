@@ -13,10 +13,10 @@ use fgos_host_runtime::{
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
+use fgos_supervision::portfolio_verdict::{self, Claim, Unit};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Component, Path, PathBuf};
@@ -49,7 +49,7 @@ const DEFAULT_POLICY_SOURCE: &str = "shipped-default";
 const MAX_PRINTED_BYTES: usize = fgos_resource_referee::MAX_ENTRY_BYTES;
 
 /// The claim spaces of the referee contract; any other space is refused by name.
-const SPACES: [&str; 4] = ["path", "ref", "port", "resource"];
+const SPACES: [&str; 4] = portfolio_verdict::SPACES;
 
 /// Exit status of a `reject` verdict: a conflict between units, distinct from an input refusal (validation).
 fn reject_exit() -> i32 {
@@ -63,6 +63,8 @@ pub struct ResourceCheckRequest {
     pub plan: Option<String>,
     pub units: Option<String>,
     pub policy: Option<String>,
+    /// `--portfolio`: judge every plan under `plans/` instead of one plan or a units file.
+    pub portfolio: bool,
     pub json: bool,
     /// A usage error found while reading the flags (a flag that needs a value, used bare).
     pub usage: Option<String>,
@@ -87,6 +89,7 @@ pub fn project_resource_check_request(args: &[OsString]) -> ResourceCheckRequest
         plan,
         units,
         policy,
+        portfolio: call.parsed().flag("portfolio").is_some(),
         json: call.parsed().flag("json").is_some(),
         usage,
     }
@@ -251,59 +254,6 @@ fn parse_json(bytes: &[u8], label: &str) -> Result<Value, Refused> {
 // ---------------------------------------------------------------------------------------------------------------
 // Units
 // ---------------------------------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-struct Claim {
-    space: String,
-    reference: String,
-}
-
-#[derive(Debug, Clone)]
-struct Unit {
-    id: String,
-    claims: Option<Vec<Claim>>,
-    read_only: bool,
-    depends_on: Vec<String>,
-    layer: Option<u64>,
-}
-
-impl Unit {
-    /// The node of the referee's facts.
-    fn node(&self) -> Value {
-        let mut node = Map::new();
-        node.insert("id".into(), json!(self.id));
-        if let Some(claims) = &self.claims {
-            node.insert(
-                "claims".into(),
-                Value::Array(
-                    claims
-                        .iter()
-                        .map(|c| json!({"space": c.space, "ref": c.reference}))
-                        .collect(),
-                ),
-            );
-        }
-        if self.read_only {
-            node.insert("readOnly".into(), json!(true));
-        }
-        if !self.depends_on.is_empty() {
-            node.insert("dependsOn".into(), json!(self.depends_on));
-        }
-        if let Some(layer) = self.layer {
-            node.insert("layer".into(), json!(layer));
-        }
-        Value::Object(node)
-    }
-
-    fn refs_in(&self, space: &str) -> Vec<String> {
-        self.claims
-            .iter()
-            .flatten()
-            .filter(|c| c.space == space)
-            .map(|c| c.reference.clone())
-            .collect()
-    }
-}
 
 fn check_id(id: &str, index: usize, what: &str) -> Result<(), Refused> {
     if id.chars().any(char::is_control) {
@@ -483,192 +433,6 @@ fn units_of_plan(plan: &fgos_supervision::portfolio::Plan) -> Result<Vec<Unit>, 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Facts
-// ---------------------------------------------------------------------------------------------------------------
-
-struct Collision {
-    a: usize,
-    b: usize,
-    shared: Vec<String>,
-}
-
-struct Collisions {
-    pairs: Vec<Collision>,
-    problems: Vec<Value>,
-    truncated: Option<Value>,
-}
-
-/// Which units collide: `path` claims by the write-scope rule, every other space by exact equality. Read-only
-/// units take no part. The answer is cut, and says so, at the pair cap.
-fn collide(units: &[Unit]) -> Collisions {
-    let mut out = Collisions {
-        pairs: Vec::new(),
-        problems: Vec::new(),
-        truncated: None,
-    };
-    let index: HashMap<&str, usize> = units
-        .iter()
-        .enumerate()
-        .map(|(i, u)| (u.id.as_str(), i))
-        .collect();
-    let mut slot: HashMap<(usize, usize), usize> = HashMap::new();
-    let mut add = |out: &mut Collisions, a: usize, b: usize, shared: Vec<String>| {
-        let key = (a.min(b), a.max(b));
-        match slot.get(&key) {
-            Some(&at) => {
-                for entry in shared {
-                    if !out.pairs[at].shared.contains(&entry) {
-                        out.pairs[at].shared.push(entry);
-                    }
-                }
-            }
-            None => {
-                slot.insert(key, out.pairs.len());
-                out.pairs.push(Collision {
-                    a: key.0,
-                    b: key.1,
-                    shared,
-                });
-            }
-        }
-    };
-
-    let items: Vec<fgos_write_scope::Item> = units
-        .iter()
-        .filter(|u| !u.read_only)
-        .map(|u| fgos_write_scope::Item {
-            id: u.id.clone(),
-            scopes: u.refs_in("path"),
-        })
-        .collect();
-    let found = fgos_write_scope::colliding_pairs(&items);
-    for pair in &found.pairs {
-        if let (Some(&a), Some(&b)) = (index.get(pair.a.as_str()), index.get(pair.b.as_str())) {
-            add(&mut out, a, b, pair.shared.clone());
-        }
-    }
-    for problem in &found.problems {
-        // The referee derives the empty and over-limit findings from the nodes; only an entry that does not
-        // canonicalize is passed on, so each fact has one source.
-        if problem.code == "entry-invalid" {
-            out.problems.push(json!({
-                "item": problem.item,
-                "code": "entry-invalid",
-                "entry": problem.entry,
-                "why": problem.why,
-            }));
-        }
-    }
-    if let Some(cut) = &found.truncated {
-        out.truncated = Some(json!({
-            "reason": cut.reason,
-            "limit": cut.limit,
-            "source": "write-scope",
-        }));
-    }
-
-    for space in SPACES.iter().filter(|s| **s != "path") {
-        let mut holders: Vec<(String, Vec<usize>)> = Vec::new();
-        let mut at: HashMap<String, usize> = HashMap::new();
-        for (i, unit) in units.iter().enumerate().filter(|(_, u)| !u.read_only) {
-            for reference in unit.refs_in(space) {
-                let slot = *at.entry(reference.clone()).or_insert_with(|| {
-                    holders.push((reference.clone(), Vec::new()));
-                    holders.len() - 1
-                });
-                if !holders[slot].1.contains(&i) {
-                    holders[slot].1.push(i);
-                }
-            }
-        }
-        for (reference, who) in holders {
-            for (n, &a) in who.iter().enumerate() {
-                for &b in &who[n + 1..] {
-                    if out.pairs.len() >= fgos_write_scope::MAX_PAIRS {
-                        out.truncated.get_or_insert(json!({
-                            "reason": "pairs-cap",
-                            "limit": fgos_write_scope::MAX_PAIRS,
-                            "source": "resource-check",
-                        }));
-                        return out;
-                    }
-                    add(&mut out, a, b, vec![format!("{space}:{reference}")]);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The graph document of the units: depends-on edges, and the collisions as exclusion pairs. Every id is replaced
-/// by its position in the returned table: the graph package holds one document to its input byte cap, and this
-/// document is generated (one exclusion per collision pair), so the cap would otherwise count the length of the
-/// caller's ids instead of the size of the input. The package's node, edge and exclusion limits stay in force;
-/// `restore_ids` puts the caller's ids back into the answer.
-fn graph_input(units: &[Unit], collisions: &Collisions) -> (Value, Vec<String>) {
-    let mut table = IdTable::default();
-    let nodes: Vec<Value> = units
-        .iter()
-        .map(|u| json!({"id": table.key(&u.id)}))
-        .collect();
-    let mut edges: Vec<Value> = Vec::new();
-    for u in units {
-        for dep in &u.depends_on {
-            let (from, to) = (table.key(&u.id), table.key(dep));
-            edges.push(json!({"from": from, "to": to, "kind": "depends-on"}));
-        }
-    }
-    let exclusions: Vec<Value> = collisions
-        .pairs
-        .iter()
-        .map(|p| json!({"a": table.key(&units[p.a].id), "b": table.key(&units[p.b].id)}))
-        .collect();
-    (
-        json!({"nodes": nodes, "edges": edges, "exclusions": exclusions}),
-        table.ids,
-    )
-}
-
-#[derive(Default)]
-struct IdTable {
-    ids: Vec<String>,
-    at: HashMap<String, usize>,
-}
-
-impl IdTable {
-    fn key(&mut self, id: &str) -> String {
-        if let Some(n) = self.at.get(id) {
-            return n.to_string();
-        }
-        self.ids.push(id.to_owned());
-        self.at.insert(id.to_owned(), self.ids.len() - 1);
-        (self.ids.len() - 1).to_string()
-    }
-}
-
-/// Every string of the graph answer that is a table position becomes the id it stands for.
-fn restore_ids(value: Value, table: &[String]) -> Value {
-    match value {
-        Value::String(s) => match s.parse::<usize>().ok().filter(|n| n.to_string() == s) {
-            Some(n) if n < table.len() => Value::String(table[n].clone()),
-            _ => Value::String(s),
-        },
-        Value::Array(items) => Value::Array(
-            items
-                .into_iter()
-                .map(|item| restore_ids(item, table))
-                .collect(),
-        ),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(k, item)| (k, restore_ids(item, table)))
-                .collect(),
-        ),
-        other => other,
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // The check
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -752,9 +516,76 @@ fn load_policy(request: &ResourceCheckRequest) -> Result<(Value, Value), Refused
     }
 }
 
+/// Every plan directory beneath `plans/` of the working directory that holds a `plan.md`, read through the
+/// portfolio reader, in name order. A plan that cannot be read is a refusal naming its directory.
+fn read_portfolio(cwd: &Path) -> Result<Vec<fgos_supervision::portfolio::Plan>, Refused> {
+    let root = cwd.join("plans");
+    let entries =
+        std::fs::read_dir(&root).map_err(|_| refuse("input-missing", "plans directory: plans"))?;
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    let mut plans = Vec::new();
+    for name in names {
+        let label = format!("plan directory {}", escape_text(&name));
+        let (bytes, _) = match read_beneath(&root.join(&name), Path::new("plan.md"), &label) {
+            Ok(read) => read,
+            Err(Refused(message)) if message.contains("input-missing") => continue,
+            Err(other) => return Err(other),
+        };
+        let text = String::from_utf8(bytes).map_err(|_| {
+            refuse(
+                "input-not-utf8",
+                format!("plan.md of {} is not UTF-8 text", escape_text(&name)),
+            )
+        })?;
+        let plan = fgos_supervision::portfolio::read_plan(&name, &text).map_err(|why| {
+            refuse(
+                "phase-table",
+                format!("{} in plan {}", why.code(), escape_text(&name)),
+            )
+        })?;
+        plans.push(plan);
+    }
+    Ok(plans)
+}
+
+/// `--portfolio [--plan <dir>]`: the referee's verdict over every plan, optionally narrowed to one plan.
+fn check_portfolio(request: &ResourceCheckRequest) -> Result<(Value, i32), Refused> {
+    if request.units.is_some() || request.policy.is_some() {
+        return Err(refuse(
+            "usage",
+            "--portfolio takes only an optional --plan <dir>, never --units or --policy",
+        ));
+    }
+    let focus = request.plan.as_deref().map(|dir| {
+        let trimmed = dir.trim_end_matches('/');
+        trimmed.rsplit('/').next().unwrap_or(trimmed).to_owned()
+    });
+    let plans = read_portfolio(&request.cwd)?;
+    let mut answer = portfolio_verdict::portfolio_verdict(&plans, focus.as_deref())
+        .map_err(|why| refuse(why.code, escape_text(&why.detail)))?;
+    let object = answer.as_object_mut().expect("a verdict is an object");
+    object.insert(
+        "source".into(),
+        json!({"kind": "portfolio", "plans": plans.len(), "focus": focus}),
+    );
+    let rejected = object.get("verdict") == Some(&json!("reject"));
+    Ok((
+        escape_value(answer),
+        if rejected { reject_exit() } else { 0 },
+    ))
+}
+
 fn check(request: &ResourceCheckRequest) -> Result<(Value, i32), Refused> {
     if let Some(why) = &request.usage {
         return Err(refuse("usage", why));
+    }
+    if request.portfolio {
+        return check_portfolio(request);
     }
     // The policy is read first: a missing policy file is a refusal whatever the plan holds, never a fall back.
     let (ruleset, policy) = load_policy(request)?;
@@ -793,47 +624,10 @@ fn check(request: &ResourceCheckRequest) -> Result<(Value, i32), Refused> {
     ))
 }
 
-/// The shared evaluation for file inputs and live admission; no IO or display escaping.
+/// The shared evaluation for file inputs and live admission, with the refusal text escaped for display.
 fn evaluate_units(units: &[Unit], ruleset: &Value, policy: &Value) -> Result<Value, Refused> {
-    let mut seen = HashMap::new();
-    for (i, unit) in units.iter().enumerate() {
-        if seen.insert(unit.id.as_str(), i).is_some() {
-            return Err(refuse(
-                "duplicate-node-id",
-                format!("unit {i} repeats an earlier id"),
-            ));
-        }
-    }
-
-    let collisions = collide(units);
-    let (document, table) = graph_input(units, &collisions);
-    let analysis = fgos_graph::analyze_value(&document)
-        .map_err(|why| refuse("graph-refused", escape_text(&why.to_string())))?;
-    let graph = restore_ids(
-        serde_json::to_value(&analysis).expect("an analysis is plain data"),
-        &table,
-    );
-
-    let exclusions: Vec<Value> = collisions
-        .pairs
-        .iter()
-        .map(|p| json!({"a": units[p.a].id, "b": units[p.b].id, "shared": p.shared}))
-        .collect();
-    let facts = json!({
-        "nodes": units.iter().map(Unit::node).collect::<Vec<_>>(),
-        "graph": graph,
-        "exclusions": exclusions,
-        "problems": collisions.problems,
-        "truncated": collisions.truncated,
-    });
-    let verdict = fgos_resource_referee::evaluate(&facts, ruleset, Some(policy))
-        .map_err(|why| refuse("referee-refused", escape_text(&why.to_string())))?;
-    let mut answer = serde_json::to_value(&verdict).expect("a verdict is plain data");
-
-    let object = answer.as_object_mut().expect("a verdict is an object");
-    object.insert("collisions".into(), Value::Array(exclusions));
-    object.insert("graph".into(), graph);
-    Ok(answer)
+    portfolio_verdict::evaluate_units(units, ruleset, policy)
+        .map_err(|why| refuse(why.code, escape_text(&why.detail)))
 }
 
 /// Admission answer for claims supplied by the keeper. `slot` is the collision evidence,
@@ -913,6 +707,7 @@ fn render(data: &Value) -> String {
     let source = &data["source"];
     out.push_str(&match text(&source["kind"]).as_str() {
         "plan" => format!("source: plan {}\n", text(&source["name"])),
+        "portfolio" => format!("source: portfolio of {} plans\n", source["plans"]),
         _ => format!("source: units file {}\n", text(&source["file"])),
     });
     out.push_str(&format!(
@@ -1073,6 +868,7 @@ mod tests {
                 plan: None,
                 units: None,
                 policy: None,
+                portfolio: false,
                 json: true,
                 usage: None,
             }
@@ -1166,6 +962,36 @@ mod tests {
         }
         assert_eq!(data["policy"]["source"], DEFAULT_POLICY_SOURCE);
         assert!(data["caveats"].as_array().unwrap().len() == 2);
+    }
+
+    #[test]
+    fn portfolio_reads_every_plan_directory_and_rejects_a_dangling_blocked_by() {
+        let s = Scratch::new("portfolio");
+        s.put("plans/old/plan.md", &plan_text("done", &[]));
+        s.put("plans/not-a-plan/notes.md", "no plan.md here");
+        let blocked = |name: &str| {
+            plan_text("draft", &[]).replace(
+                "created: 2026-11-19",
+                &format!("created: 2026-11-19\nblockedBy: [{name}]"),
+            )
+        };
+        s.put("plans/good/plan.md", &blocked("old"));
+        let mut request = s.request();
+        request.portfolio = true;
+        let (data, exit) = run(&request).unwrap();
+        assert_eq!((exit, data["verdict"].as_str()), (0, Some("accept")));
+        assert_eq!(data["source"]["plans"], 2);
+        assert!(render(&data).contains("source: portfolio of 2 plans"));
+
+        s.put("plans/bad/plan.md", &blocked("gone"));
+        let (data, exit) = run(&request).unwrap();
+        assert_eq!(data["verdict"], "reject");
+        assert_eq!(exit, reject_exit());
+        assert_eq!(data["findings"][0]["code"], "dangling-edge");
+
+        request.plan = Some("plans/good".into());
+        let (data, exit) = run(&request).unwrap();
+        assert_eq!((exit, data["verdict"].as_str()), (0, Some("accept")));
     }
 
     #[test]
