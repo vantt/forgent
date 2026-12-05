@@ -1,6 +1,7 @@
 //! Cargo target directories this project's lanes created outside any worktree: which lane each belongs to, whether
 //! a process uses it, and the one way a closed lane's target is removed (`cargo clean --target-dir`, never a hand
-//! delete). The shared land target (`fgos_git::LAND_CARGO_TARGET`) is listed but never reaped.
+//! delete). The shared land target (`fgos_git::LAND_CARGO_TARGET`) is listed and never reaped whole; it is trimmed to
+//! a size budget instead (`trim_to_budget`), oldest build outputs first, only while no process uses it.
 //!
 //! Where targets live: `<worktrees>/targets/<lane>` and `<worktrees>/<lane>-target`, beside the linked worktrees.
 //! A lane is open while a registered worktree carries its name (one name containing the other counts: keeping a
@@ -133,6 +134,116 @@ pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -
             Reaped { target, outcome }
         })
         .collect()
+}
+
+/// Where a budget trim left the shared land target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trim {
+    /// The directory is absent or already within the budget; nothing was removed.
+    WithinBudget { bytes: u64 },
+    /// Over budget, but a process uses the directory: kept whole, so a build in flight never loses an output.
+    InUse { bytes: u64 },
+    /// Oldest build outputs were removed: `before` and `after` are the sizes, `removed` the entries gone.
+    Trimmed {
+        before: u64,
+        after: u64,
+        removed: usize,
+    },
+    /// The trim stopped on an error (the text); what was removed before it stays removed.
+    Failed(String),
+}
+
+/// The build-output directories of a cargo profile whose entries are trimmed, oldest first. An entry is one unit's
+/// output (a `deps` file, an `incremental` or `build` directory, a `.fingerprint` directory); cargo rebuilds any
+/// unit whose output or fingerprint is missing, so a removal costs a rebuild and never correctness.
+const TRIMMED_PROFILE_DIRS: [&str; 4] = ["deps", "build", "incremental", ".fingerprint"];
+
+/// Total bytes of the regular files under `path`; a symlink counts as itself and is never followed.
+fn size_of(path: &Path) -> std::io::Result<u64> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Ok(meta.len());
+    }
+    let mut total = 0;
+    for entry in std::fs::read_dir(path)? {
+        total += size_of(&entry?.path())?;
+    }
+    Ok(total)
+}
+
+/// Removes `path` as itself: a symlink is unlinked and its target is never touched.
+fn remove_entry(path: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path)?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// Trims the shared land target to `budget` bytes, removing the oldest build outputs first, when it is over budget
+/// and `in_use` says no process holds it. Only entries of the profile output directories are removed, and only from
+/// a directory that carries `CACHEDIR.TAG`, the same mark `cargo clean` requires, so a path that is not a cargo
+/// target is never touched. The caller serialises against builds (the land target branch's merge slot); this
+/// function takes no lock. The measure is taken from the files themselves, not from a stored figure.
+pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -> Trim {
+    if !dir.join("CACHEDIR.TAG").is_file() {
+        return Trim::WithinBudget { bytes: 0 };
+    }
+    let before = match size_of(dir) {
+        Ok(bytes) => bytes,
+        Err(error) => return Trim::Failed(format!("{}: {error}", dir.display())),
+    };
+    if before <= budget {
+        return Trim::WithinBudget { bytes: before };
+    }
+    if in_use(dir) {
+        return Trim::InUse { bytes: before };
+    }
+    let mut entries: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    let Ok(profiles) = std::fs::read_dir(dir) else {
+        return Trim::Failed(format!("{}: cannot be listed", dir.display()));
+    };
+    for profile in profiles.flatten() {
+        let profile = profile.path();
+        if !std::fs::symlink_metadata(&profile).is_ok_and(|meta| meta.is_dir()) {
+            continue;
+        }
+        for kind in TRIMMED_PROFILE_DIRS {
+            // A symlinked output directory is never followed: only a real directory is listed.
+            if !std::fs::symlink_metadata(profile.join(kind)).is_ok_and(|meta| meta.is_dir()) {
+                continue;
+            }
+            let Ok(children) = std::fs::read_dir(profile.join(kind)) else {
+                continue;
+            };
+            for child in children.flatten() {
+                if let Ok(modified) = child.metadata().and_then(|meta| meta.modified()) {
+                    entries.push((modified, child.path()));
+                }
+            }
+        }
+    }
+    entries.sort();
+    let mut after = before;
+    let mut removed = 0;
+    for (_, path) in entries {
+        if after <= budget {
+            break;
+        }
+        let bytes = size_of(&path).unwrap_or(0);
+        match remove_entry(&path) {
+            Ok(()) => {
+                after = after.saturating_sub(bytes);
+                removed += 1;
+            }
+            Err(error) => return Trim::Failed(format!("{}: {error}", path.display())),
+        }
+    }
+    Trim::Trimmed {
+        before,
+        after,
+        removed,
+    }
 }
 
 /// Whether a process holds `dir`: a descriptor on the directory itself or on a cargo build lock under it. A process

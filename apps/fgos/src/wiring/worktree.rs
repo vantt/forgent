@@ -277,6 +277,67 @@ fn worktrees_dir(main: &Path) -> Option<PathBuf> {
     Some(main.parent()?.join(format!("{name}-worktrees")))
 }
 
+/// The land target's size budget in bytes: `cleanup.landTargetBudgetGb`, whose default lives only in the config
+/// standard. Unset or zero means no budget.
+fn land_target_budget(main: &Path) -> Option<u64> {
+    fgos_config::provider::effective_value(main, "cleanup.landTargetBudgetGb")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_u64())
+        .filter(|gb| *gb > 0)
+        .map(|gb| gb.saturating_mul(1024 * 1024 * 1024))
+}
+
+/// Takes the merge slot of the branch a land with no explicit target lands into (the project trunk), waiting not
+/// at all; the `Err` is the trim's reported state.
+fn hold_land_slot(main: &Path) -> Result<impl Sized, String> {
+    let (driver, repo) = fgos_git::GitDriver::open_at(main)
+        .map_err(|e| format!("failed: {}", e.cause))?
+        .ok_or_else(|| "failed: not a repository".to_owned())?;
+    let fgos_git::TrunkFact::Known { trunk, .. } = driver
+        .resolve_trunk(&repo, None)
+        .map_err(|e| format!("failed: {}", e.cause))?
+    else {
+        return Err("kept: land target unknown".to_owned());
+    };
+    let branch = trunk
+        .as_str()
+        .strip_prefix("refs/heads/")
+        .or_else(|| trunk.as_str().strip_prefix("refs/remotes/origin/"))
+        .ok_or_else(|| "kept: land target unknown".to_owned())?;
+    let dest = fgos_git::RefName::parse(&format!("refs/heads/{branch}"))
+        .map_err(|e| format!("failed: {e}"))?;
+    driver
+        .acquire_merge_slot(&repo, &dest, 0)
+        .map_err(|_| "kept: land in progress".to_owned())
+}
+
+/// Trims the shared land target to its budget through the targets door (oldest build outputs first, only while no
+/// process uses it) and says what happened; `null` when no budget is set or the target does not exist.
+pub(crate) fn trim_land_target(main: &Path) -> Value {
+    use fgos_distribution::targets::{in_use_by_process, trim_to_budget, Trim};
+    let land = main.join(fgos_git::LAND_CARGO_TARGET);
+    let Some(budget) = land_target_budget(main).filter(|_| land.is_dir()) else {
+        return Value::Null;
+    };
+    // Every land gate builds into this target while its branch's merge slot is held, so holding the slot here
+    // (without waiting) keeps the trim from removing an output a gate in flight uses.
+    let _slot = match hold_land_slot(main) {
+        Ok(slot) => slot,
+        Err(state) => return json!({"state": state}),
+    };
+    match trim_to_budget(&land, budget, &in_use_by_process) {
+        Trim::WithinBudget { bytes } => json!({"state": "within-budget", "bytes": bytes}),
+        Trim::InUse { bytes } => json!({"state": "kept: in-use", "bytes": bytes}),
+        Trim::Trimmed {
+            before,
+            after,
+            removed,
+        } => json!({"state": "trimmed", "before": before, "after": after, "removed": removed}),
+        Trim::Failed(error) => json!({"state": format!("failed: {error}")}),
+    }
+}
+
 /// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
 fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let main = Context::of(cwd, None)?.repo_root;
@@ -341,7 +402,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
             row(&reaped.target, Some(outcome))
         })
         .collect();
-    Ok(json!({"targets": rows}))
+    Ok(json!({"targets": rows, "landTarget": trim_land_target(&main)}))
 }
 
 fn resynced_json(done: Resynced) -> Value {
@@ -394,6 +455,7 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
             discard_ignored,
         } => {
             let context = Context::of(cwd, None)?;
+            let main = context.repo_root.clone();
             let removed = fgos_checkout::remove(&RemoveRequest {
                 cwd: cwd.clone(),
                 repo_root: context.repo_root,
@@ -404,6 +466,8 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
                 discard_ignored: *discard_ignored,
             })
             .map_err(refusal_of)?;
+            // A delivered removal is where a land ends: the shared land target is trimmed here when it is over
+            // its budget and idle. The trim never fails the removal; its result is part of the answer.
             Ok(json!({
                 "removed": true,
                 "path": removed.path,
@@ -412,6 +476,7 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
                 "deliveredToRef": removed.delivered_to_ref,
                 "evidenceDigest": removed.evidence_digest,
                 "discardedIgnored": {"files": removed.discarded_files, "bytes": removed.discarded_bytes},
+                "landTarget": trim_land_target(&main),
             }))
         }
         WorktreeRequest::Targets { cwd, reap } => run_targets(cwd, *reap),
