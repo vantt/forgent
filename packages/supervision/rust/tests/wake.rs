@@ -28,6 +28,8 @@ struct Fake {
     portfolio_reads: Cell<usize>,
     plans_unreadable: bool,
     plan_unclassified: bool,
+    /// Unreadable plan directories that are not ready plans: verdict nodes, never judgement.
+    unreadable_dirs: Vec<String>,
     mark_error: Cell<Option<&'static str>>,
     events: RefCell<Vec<RaisedEvent>>,
     handled: RefCell<Vec<(String, String)>>,
@@ -240,6 +242,12 @@ impl Portfolio for Fake {
         };
         Ok((self.plans.clone(), refused))
     }
+    fn read_all(&self) -> Result<fgos_supervision::wake::PortfolioSnapshot, String> {
+        let (plans, judgement) = self.read()?;
+        let mut unreadable = judgement.clone();
+        unreadable.extend(self.unreadable_dirs.clone());
+        Ok((plans, unreadable, judgement))
+    }
 }
 impl Drain for Fake {
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
@@ -449,7 +457,7 @@ fn a_running_plan_reads_its_named_leads_liveness_in_this_project() {
         hosted(running("gamma", Some("lead:OTHER")), Some(M)),
         plan("delta", "ready"),
     ];
-    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &holders, 4, M);
     assert_eq!((view.leads_live, view.max_leads), (3, 4));
     let live: Vec<_> = view.rows.iter().map(|r| r.lead_live).collect();
     assert_eq!(live, [Some(true), Some(false), Some(false), None]);
@@ -475,7 +483,7 @@ fn two_running_plans_with_live_leads_count_two_and_the_view_has_no_waiting_count
         two_phase_running("alpha", "lead:A", "todo"),
         two_phase_running("beta", "lead:B", "todo"),
     ];
-    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &live_here, 1, M);
+    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &live_here, 1, M);
     assert_eq!(view.leads_live, 2);
     assert!(view.to_json().get("leadsWaiting").is_none());
 }
@@ -508,7 +516,7 @@ fn a_live_lead_of_a_done_or_absent_plan_counts_once_never_twice() {
 fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
     let plans = vec![running("alpha", Some("lead:A"))];
     let roles = vec!["lead:A".to_owned(), "head:lead-gone".to_owned()];
-    let view = supervisor::plans(&plans, &[], &roles, HANDLE, "p1", &live_here, 4, M);
+    let view = supervisor::plans(&plans, &[], &[], &roles, HANDLE, "p1", &live_here, 4, M);
     let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
     assert_eq!(view.leads_live, 2);
     assert_eq!(view.leads_live, load);
@@ -517,7 +525,7 @@ fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
 #[test]
 fn a_running_plan_naming_no_lead_is_held_and_never_a_restart_candidate() {
     let plans = vec![running("alpha", None)];
-    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &holders, 4, M);
     assert_eq!(view.rows[0].lead_live, None);
     assert!(view.rows[0].lead_unnamed && !view.rows[0].admissible);
     let json = view.to_json();
@@ -538,7 +546,7 @@ fn running_plans_split_by_host_into_watched_elsewhere_and_unnamed() {
         hosted(running("alive", Some("lead:S1")), None),
         hosted(running("dead", Some("lead:GONE")), None),
     ];
-    let view = supervisor::plans(&plans, &[], &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &holders, 4, M);
     // The plan on another machine holds no slot even though its role reads live here.
     assert_eq!(view.leads_live, 3);
     let rows = &view.rows;
@@ -1087,7 +1095,8 @@ fn two_overlapping_ready_plans_are_both_admitted_in_one_wake() {
 #[test]
 fn a_dependency_hold_is_recorded_and_never_needs_an_llm() {
     let mut f = admission_fixture(2, 2);
-    for p in &mut f.plans {
+    f.plans.push(plan("unfinished", "draft"));
+    for p in f.plans.iter_mut().filter(|p| p.status == "ready") {
         p.blocked_by.push("unfinished".into());
     }
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
@@ -1107,12 +1116,78 @@ fn an_unclassifiable_ready_plan_keeps_the_event_for_judgement_without_blocking_r
 }
 
 #[test]
+fn a_blocked_by_on_an_unreadable_non_ready_plan_directory_is_not_dangling_and_raises_no_judgement()
+{
+    let mut f = admission_fixture(2, 2);
+    f.unreadable_dirs = vec!["old-broken".into()];
+    f.plans[0].blocked_by.push("old-broken".into());
+    // No judgement is raised, so the wake does not start the supervisor: beta waits on a plan that is not
+    // done (not on a dangling edge) and alpha is admitted.
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(decisions(&f)[1].1, "held-blocked");
+    assert_eq!(f.admitted.borrow().len(), 1);
+}
+
+#[test]
 fn a_ready_plan_with_an_invalid_footprint_goes_to_judgement() {
     let mut f = admission_fixture(2, 2);
     f.plans[0].footprint.clear();
     assert_eq!(f.wake(), WakeOutcome::Started);
-    assert_eq!(decisions(&f)[1].1, "footprint-empty");
+    assert_eq!(decisions(&f)[1].1, "held-footprint-empty");
     assert_eq!(f.admitted.borrow().len(), 1);
+}
+
+#[test]
+fn a_ready_plan_in_a_blocked_by_cycle_is_held_by_name_and_goes_to_judgement() {
+    let mut f = admission_fixture(2, 2);
+    // alpha and beta wait on each other: neither can ever be done, so this is a conflict, not a wait.
+    f.plans[0].blocked_by.push("alpha".into());
+    f.plans[1].blocked_by.push("beta".into());
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert!(f.admitted.borrow().is_empty());
+    assert!(decisions(&f)
+        .iter()
+        .all(|(_, reason)| reason == "held-cycle"));
+    assert_eq!(
+        f.events.borrow().len(),
+        1,
+        "the event is kept for judgement"
+    );
+}
+
+#[test]
+fn a_blocked_by_naming_no_plan_is_held_as_a_dangling_edge_and_goes_to_judgement() {
+    let mut f = admission_fixture(2, 2);
+    f.plans[0].blocked_by.push("renamed-away".into());
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert_eq!(decisions(&f)[0].1, "admitted");
+    assert_eq!(decisions(&f)[1].1, "held-dangling-edge");
+}
+
+#[test]
+fn a_ready_plan_overlapping_a_running_plan_is_admitted_and_the_overlap_is_reported() {
+    let mut f = admission_fixture(3, 2);
+    f.plans.push(plan("gamma", "running"));
+    f.plans[1].footprint = vec!["gamma/".into()];
+    f.plans[0].footprint = vec!["beta/".into()];
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(f.admitted.borrow().len(), 2, "overlap never holds a plan");
+    let view = supervisor::plans(
+        &f.plans,
+        &[],
+        &[],
+        &[],
+        HANDLE,
+        "p1",
+        &|_| Holder::NotLive,
+        3,
+        M,
+    );
+    let row = view.rows.iter().find(|r| r.dir == "alpha").unwrap();
+    assert_eq!(
+        row.overlaps,
+        vec![("gamma".to_owned(), vec!["gamma/".to_owned()])]
+    );
 }
 
 #[test]
