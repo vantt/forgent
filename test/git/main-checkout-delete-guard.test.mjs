@@ -3,12 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { judgeDeleteCommand } from '../../src/git/main-checkout-delete-guard.mjs';
 
 // The prefilter keyword list is data, read by the hook renderer and by this test alike.
 const prefilter = JSON.parse(fs.readFileSync(new URL('../../packages/distribution/contracts/delete-guard-prefilter.v1.json', import.meta.url), 'utf8'));
-const prefilterMatches = (command) => prefilter.substrings.some((kw) => command.includes(kw))
+// `traps` adds the extra list only the Codex and agy hook rows append.
+const prefilterMatches = (command, { traps = false } = {}) => [...prefilter.substrings, ...(traps ? prefilter.trapSubstrings : [])].some((kw) => command.includes(kw))
   || prefilter.words.some((kw) => new RegExp(`(?:^|[^A-Za-z0-9])${kw}`).test(command));
 
 // The guard reads the checkout layout from the filesystem: a main checkout has a `.git` directory
@@ -201,7 +203,7 @@ test('a directory outside any checkout is never judged', () => {
 // an unquoted glob that matches nothing aborts; bash and the pinned CLIs split and pass them through.
 const trapJudge = (command, cli, shell, cwd) => {
   const verdict = judgeDeleteCommand(command, { cwd, env: { HOME: '/nonexistent-home' }, cli, shell });
-  if (verdict.blocked) assert.equal(prefilterMatches(command), true, `the prefilter would skip a refused command: ${command}`);
+  if (verdict.blocked) assert.equal(prefilterMatches(command, { traps: true }), true, `the prefilter would skip a refused command: ${command}`);
   return verdict;
 };
 
@@ -256,7 +258,7 @@ test('a glob with a directory part passes under zsh when it matches, and is refu
   const home = path.join(plain, 'home');
   const run = (cmd) => {
     const verdict = judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: home }, cli: 'codex', shell: '/usr/bin/zsh' });
-    if (verdict.blocked) assert.equal(prefilterMatches(cmd), true, `the prefilter would skip a refused command: ${cmd}`);
+    if (verdict.blocked) assert.equal(prefilterMatches(cmd, { traps: true }), true, `the prefilter would skip a refused command: ${cmd}`);
     return verdict;
   };
   for (const cmd of ['ls src/git/*.mjs', 'ls packages/*/contracts', 'for f in src/*; do :; done', 'ls ~/*', 'ls ./src/g*/a.mjs']) {
@@ -291,6 +293,19 @@ test('an explicit bash -c or sh -c operand is not trapped, zsh -c still is', () 
     assert.deepEqual(run(`${sh} -c '${body}'`), { blocked: false, reasons: [] }, sh);
   }
   assert.equal(run(`zsh -c '${body}'`).blocked, true);
+});
+
+// The hook script reads the payload of each CLI and tells the guard which CLI and shell it judges for.
+test('the hook passes the CLI and shell from the payload: codex and agy under zsh are trapped, claude and a bash argv are not', () => {
+  const { plain } = layout();
+  const hook = new URL('../../scripts/main-checkout-delete-guard-hook.mjs', import.meta.url).pathname;
+  const run = (payload, args = []) => spawnSync(process.execPath, [hook, ...args], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, HOME: '/nonexistent-home' } });
+  const script = 'IDS="a b c"; for i in $IDS; do echo "$i"; done';
+  assert.equal(run({ tool_name: 'exec_command', tool_input: { command: ['zsh', '-lc', script] }, cwd: plain }).status, 2, 'codex argv under zsh');
+  assert.equal(run({ tool_name: 'exec_command', tool_input: { command: ['bash', '-lc', script] }, cwd: plain }).status, 0, 'codex argv under bash');
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: script }, cwd: plain }).status, 0, 'claude');
+  const agy = run({ toolCall: { name: 'run_command', args: { CommandLine: script, Cwd: plain, shell: '/usr/bin/zsh' } } }, ['--format=agy']);
+  assert.match(agy.stdout, /"deny"/, 'agy under zsh');
 });
 
 test('an unquoted ? or [ alone is not a glob trap', () => {

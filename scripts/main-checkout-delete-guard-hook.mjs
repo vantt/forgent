@@ -25,13 +25,25 @@ function scriptOf(command) {
   return command.join(' ');
 }
 
+const CODEX_TOOLS = new Set(['exec_command', 'shell', 'local_shell']);
+
+/** The shell a payload names: a per-call field, or the program of an argv such as ['zsh', '-lc', script]. */
+function shellOf(input) {
+  for (const field of [input?.shell, input?.shell_path]) if (typeof field === 'string' && field) return field;
+  const command = input?.command;
+  if (Array.isArray(command) && typeof command[0] === 'string' && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(command[1] ?? '')) return command[0];
+  return undefined;
+}
+
 function readCall(data, agyFormat) {
   if (agyFormat || data?.toolCall !== undefined) {
     const args = data?.toolCall?.args ?? {};
     const cwd = typeof args.Cwd === 'string' && args.Cwd ? args.Cwd : Array.isArray(data?.workspacePaths) ? data.workspacePaths[0] : undefined;
-    return { agy: true, tool: data?.toolCall?.name, script: scriptOf(args.CommandLine), cwd };
+    return { agy: true, cli: 'agy', shell: shellOf(args), tool: data?.toolCall?.name, script: scriptOf(args.CommandLine), cwd };
   }
-  return { agy: false, tool: data?.tool_name, script: scriptOf(data?.tool_input?.command), cwd: data?.cwd };
+  const input = data?.tool_input;
+  const cli = CODEX_TOOLS.has(data?.tool_name) ? 'codex' : undefined;
+  return { agy: false, cli, shell: shellOf(input) ?? (typeof data?.shell === 'string' && data.shell ? data.shell : undefined), tool: data?.tool_name, script: scriptOf(input?.command), cwd: data?.cwd };
 }
 
 const agyFormat = process.argv.includes('--format=agy');
@@ -40,7 +52,11 @@ let verdict = { blocked: false, reasons: [] };
 try {
   call = readCall(JSON.parse(fs.readFileSync(0, 'utf8')), agyFormat);
   if (SHELL_TOOLS.has(call.tool) && typeof call.script === 'string') {
-    verdict = judgeDeleteCommand(call.script, { cwd: typeof call.cwd === 'string' && call.cwd ? call.cwd : process.cwd() });
+    verdict = judgeDeleteCommand(call.script, {
+      cwd: typeof call.cwd === 'string' && call.cwd ? call.cwd : process.cwd(),
+      cli: call.cli,
+      shell: call.shell,
+    });
   }
 } catch {
   verdict = { blocked: false, reasons: [] };

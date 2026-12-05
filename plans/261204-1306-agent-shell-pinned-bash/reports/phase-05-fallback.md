@@ -40,3 +40,21 @@ Guard logic in `src/git/main-checkout-delete-guard.mjs`; tests extended in `test
 - F5: `wild` is set by an unquoted `*` only, so `?` and `[` neither trap nor widen the prefilter.
 - F6: the comment on `CANNOT_PIN_CLIS` says agy's default shell is unverified; `judgeDeleteCommand(cmd, { cli, shell })` already took `shell`, kept as the
   override, with `os.userInfo().shell` the default (codex's `pw_shell`). Passing a payload-read shell from the hook is part 2.
+
+## Review fixes, part 2
+
+- F1: `*` and `for` are gone from the global prefilter list (substrings/words, `regExpSource`, `caseGlobs` equal the pre-trap list again, so the Claude row and the
+  omp/pi extension regex are unchanged). The contract gains `trapSubstrings` (`*`, `in $`), `trapCaseGlobs` and `trapVectors`; `Prefilter` renders them
+  (`trap_case_globs`, `matches_with`) and `delete_guard_script(.., traps)` appends them only for the Codex and agy rows (`wrapped_delete_guard`). `for` is not
+  needed: the for-in trap needs ` in $`, and a loop over a glob has `*`. Global vectors for `for`/`*` became negative (`ls /forgent --force`, `--include=*.rs`).
+- Hook wiring: `scripts/main-checkout-delete-guard-hook.mjs` passes `cli` (agy from `--format=agy`/`toolCall`; codex for `exec_command`/`shell`/`local_shell`; none
+  otherwise) and `shell` (a `shell`/`shell_path` field, or the program of a `[sh, -c, script]` argv) to `judgeDeleteCommand`. New test spawns the hook for codex
+  zsh/bash argv, claude and agy.
+- Test prefilter helper takes `{ traps }`; trap-table tests use the longer list.
+- Goldens: `agent-hooks-vectors.json` has no generator in the crate (searched `scripts`, `test`, the crate); the 47 codex/agy delete-guard command strings were
+  rewritten by an exact string substitution of the rendered glob run (Claude rows untouched), never hand-typed. `launcher-digests.json` taken from main's repin.
+- Results: guard test 26/26; `cargo test -p fgos-distribution` 261 pass, 1 fail; `cargo fmt --all --check` clean; `git-one-door-scan` 0 undeclared; architecture
+  test not runnable (no host binary, as before). Needs `--target-dir` (the default target dir is read-only here).
+- BLOCKED part: `the_hook_table_equals_the_recorded_rows_for_a_project_that_opted_in` fails ("codex row 3"): `packages/distribution/contracts/agent-hooks.v1.json`
+  (`rowsMailboxOn`) records the codex and agy delete-guard command text with the old globs and is outside the write scope. Apply the same substitution there
+  (`*"ksh"*|*[!A-Za-z0-9]rm*` -> `*"ksh"*|*"*"*|*"in $"*|*[!A-Za-z0-9]rm*`, JSON-escaped, only in the two `/bin/sh -c` rows).
