@@ -95,6 +95,11 @@ the first step that is not is the next unplanned step. Then, from `fgos supervis
   Start nothing and say so in your wake report. Invent no work; an order is only replaced by a newer section in that
   file.
 
+A plan that exists only as a `draft` (no settled discussion to plan from) is taken to ready by a planner started on the
+plan itself: `fgos session start planner --name <plan-dir-prefix>`. A planner name that matches no discussion binds to the
+one plan it names when that plan's status is `draft`; any other status or no match is refused as before. Run
+`fgos session list` first and start none when a planner for that plan is already live.
+
 You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
 chooses the step, the planner writes the plan, and the wake door admits it and starts its lead.
 

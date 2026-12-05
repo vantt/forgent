@@ -130,6 +130,16 @@ test('taskOfHead binds a lead to its plan, a planner to its discussion, and a se
   assert.equal('domain' in (await taskOfHead(root, 'planner', 'feat', ports)), false);
 });
 
+test('a planner whose name matches no discussion binds to the draft plan it names, and to no plan of any other status', async (t) => {
+  const root = discussionsIn(t, {});
+  const texts = { '261118-1300-drafty': planText('draft', ['src/d/**']), '261118-1400-readyish': planText('ready', ['src/r/**']) };
+  const ports = { handle: 'proj', listPlanDirs: async () => Object.keys(texts), readPlan: async (_root, dir) => texts[dir] ?? null };
+  assert.deepEqual(await taskOfHead(root, 'planner', 'proj-261118-1300', ports), { kind: 'plan', dir: '261118-1300-drafty', path: 'plans/261118-1300-drafty/plan.md', footprint: ['src/d/**'] });
+  await assert.rejects(taskOfHead(root, 'planner', 'proj-261118-1400', ports), { code: 'discussion-not-found' });
+  await assert.rejects(taskOfHead(root, 'planner', 'proj-261118-9999', ports), { code: 'discussion-not-found' });
+  await assert.rejects(taskOfHead(root, 'shaper', 'proj-261118-1300', ports), { code: 'discussion-not-found' });
+});
+
 test('a discussion that exists only on its branch tip resolves by its full name, and an absent one is still discussion-not-found', (t) => {
   const root = repoWith(t, { '261118-1045-p': ['running', ['src/a/**']] });
   const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' });

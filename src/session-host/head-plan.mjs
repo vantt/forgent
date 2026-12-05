@@ -279,6 +279,20 @@ function defaultReadDiscussion(projectRoot, file) {
   try { return fs.readFileSync(path.join(projectRoot, file), 'utf8'); } catch { return null; }
 }
 
+/** The plan task of a planner name that resolves to exactly one plan whose status is `draft`; null for no match, another status or an ambiguous name. */
+async function draftPlanOfPlanner(projectRoot, persona, name, ports) {
+  let plan;
+  try {
+    plan = await (ports.planOfHead ?? planOfHead)(projectRoot, persona, name, ports);
+  } catch (error) {
+    if (error instanceof HeadPlanError) return null;
+    throw error;
+  }
+  const text = await (ports.readPlan ?? defaultReadPlan)(projectRoot, plan.dir);
+  if (text === null || String(readFrontmatter(text, `plans/${plan.dir}/plan.md`).meta.status ?? '') !== 'draft') return null;
+  return { kind: 'plan', dir: plan.dir, path: `${PLANS_DIR}/${plan.dir}/plan.md`, footprint: plan.footprint, ...(plan.domain ? { domain: plan.domain } : {}) };
+}
+
 /**
  * The task a head name is bound to, or null for a persona that has none (secretary, supervisor): a lead's live plan
  * (`{ kind: 'plan', dir, path, footprint }`) or a planner's or shaper's discussion. A bound persona whose name matches
@@ -288,6 +302,17 @@ export async function taskOfHead(projectRoot, persona, name, ports = {}) {
   if (persona === 'lead') {
     const plan = await (ports.planOfHead ?? planOfHead)(projectRoot, persona, name, ports);
     return { kind: 'plan', dir: plan.dir, path: `${PLANS_DIR}/${plan.dir}/plan.md`, footprint: plan.footprint, ...(plan.domain ? { domain: plan.domain } : {}) };
+  }
+  if (persona === 'planner') {
+    try {
+      return discussionOfHead(projectRoot, persona, name, ports);
+    } catch (error) {
+      // A planner name that matches no discussion may name a draft plan the planner takes to ready.
+      if (!(error instanceof HeadPlanError) || error.code !== 'discussion-not-found') throw error;
+      const draft = await draftPlanOfPlanner(projectRoot, persona, name, ports);
+      if (draft === null) throw error;
+      return draft;
+    }
   }
   if (DISCUSSION_PERSONAS.has(persona)) return discussionOfHead(projectRoot, persona, name, ports);
   return null;
