@@ -19,3 +19,4 @@ activated_host_bin resolves the release by the launcher's rule (artifactDigest u
 # Notes
 
 Fix site host-runtime (T0), outside the tier-9 footprint.
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land 37ca4118d4.
