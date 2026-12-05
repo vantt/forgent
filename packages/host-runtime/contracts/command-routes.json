@@ -1482,7 +1482,8 @@
       "help",
       "plan",
       "units",
-      "policy"
+      "policy",
+      "portfolio"
     ],
     "store": "none"
   },

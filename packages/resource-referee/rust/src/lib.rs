@@ -11,7 +11,7 @@ mod ruleset;
 mod verdict;
 
 pub use refusal::Refusal;
-pub use verdict::{Caveat, Class, Counts, Finding, Verdict, VerdictKind, CAVEATS};
+pub use verdict::{derive_kind, Caveat, Class, Counts, Finding, Verdict, VerdictKind, CAVEATS};
 
 /// Limits of `packages/resource-referee/contracts/resource-referee.v1.json`.
 pub const MAX_NODES: usize = 20_000;

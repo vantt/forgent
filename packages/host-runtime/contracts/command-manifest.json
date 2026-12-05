@@ -6563,7 +6563,7 @@
     },
     {
       "name": "resource-check",
-      "invoke": "fgos resource-check (--plan <dir> | --units <file.json>) [--policy <file>] [--json]",
+      "invoke": "fgos resource-check ((--plan <dir> | --units <file.json>) [--policy <file>] | --portfolio [--plan <dir>]) [--json]",
       "description": "Planner door: can these phases or units run in parallel? Call it before fixing the phase table of a plan, and again when a footprint or a dependency changes. It reads the plan's phase table (--plan <dir>) or a units file (--units, shape in packages/resource-referee/contracts/resource-referee.v1.json) and answers with the colliding pairs and the paths they share, the layers (waves), the critical path, the independent groups, any dependency cycle with its path, and a verdict (accept, accept-with-advice, reject) with its findings. Exits non-zero on reject. Path collisions are lexical (case folding and symlinks are outside the rule) and readOnly is asserted by the caller, not verified; both caveats and the policy identity (path and sha256) travel with the verdict. The default policy is the floor plus declared layers valid; --policy <file> replaces the default, never the floor, and a missing or unreadable policy file is refused, never replaced by the default. Input files are read without following symlinks, capped at 4 MiB, and every value printed from them is escaped. Read-only: it writes nothing.",
       "parameters": {
         "type": "object",
@@ -6579,11 +6579,16 @@
           "policy": {
             "type": "string",
             "description": "Policy file ({ \"rules\": [...] }) replacing the shipped default; the floor still runs."
+          },
+          "portfolio": {
+            "type": "boolean",
+            "description": "Judge every plan under plans/ in one verdict: only ready and running plans claim their footprint, blockedBy edges are dependencies, and a cycle, a dangling blockedBy, an empty or invalid footprint reject. With --plan <dir> only the findings naming that plan stay. Takes neither --units nor --policy."
           }
         },
         "required": []
       },
       "examples": [
+        "fgos resource-check --portfolio --json",
         "fgos resource-check --plan plans/261119-0528-resource-check-door-and-adapters --json",
         "fgos resource-check --units units.json --policy policy.json"
       ],

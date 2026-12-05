@@ -8,6 +8,7 @@ pub mod land;
 pub mod notify;
 pub mod pending;
 pub mod portfolio;
+pub mod portfolio_verdict;
 pub mod queue;
 pub mod sources;
 pub mod supervisor;

@@ -187,6 +187,22 @@ fn max_layer_width_counts_non_read_only_units_and_is_advisory_by_default() {
 }
 
 #[test]
+fn exclusions_reported_names_both_units_and_the_shared_paths_as_advice_without_layers() {
+    let mut f = facts(json!([
+        { "id": "a", "claims": [path("src/x")] },
+        { "id": "b", "claims": [path("src/x")] }
+    ]));
+    f["exclusions"] = json!([{ "a": "a", "b": "b", "shared": ["src/x"] }]);
+    assert_eq!(run(&f, json!([])).verdict, VerdictKind::Accept);
+    let v = run(&f, json!([{ "check": "exclusions-reported" }]));
+    assert_eq!(codes(&v), ["exclusion-reported"]);
+    assert_eq!(v.findings[0].class, Class::Advisory);
+    assert_eq!(v.findings[0].nodes, ["a", "b"]);
+    assert_eq!(v.findings[0].evidence["shared"], json!(["src/x"]));
+    assert_eq!(v.verdict, VerdictKind::AcceptWithAdvice);
+}
+
+#[test]
 fn every_blocking_code_is_produced_by_some_case() {
     let mut produced: Vec<&str> = Vec::new();
     let mut f = facts(json!([
