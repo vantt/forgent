@@ -64,6 +64,30 @@ pub const FIXES: &[&str] = &[
     "bin-discovery-cache",
 ];
 
+/// The hook row (and its install fix) of each agent CLI.
+const HOOK_ROWS: [(&str, &str); 5] = [
+    ("claude", "dispatch-decide-hook-wired"),
+    ("codex", "codex-hook-wired"),
+    ("agy", "agy-hook-wired"),
+    ("omp", "omp-hook-wired"),
+    ("pi", "pi-hook-wired"),
+];
+
+fn cli_of_hook_row(id: &str) -> Option<&'static str> {
+    HOOK_ROWS
+        .iter()
+        .find(|(_, row)| *row == id)
+        .map(|(cli, _)| *cli)
+}
+
+/// The hook-row fix that rewrites a CLI's shell pin.
+fn hook_row_of_cli(cli: &str) -> &'static str {
+    HOOK_ROWS
+        .iter()
+        .find(|(name, _)| *name == cli)
+        .map_or("pi-hook-wired", |(_, row)| *row)
+}
+
 pub const GROUP: Rows = Rows {
     rows: ROWS,
     fixes: FIXES,
@@ -96,11 +120,9 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
             timed(|| match *id {
                 "cli-version-visible" => version_row(),
                 "project-fgos-launcher" => launcher_row(&env),
-                "dispatch-decide-hook-wired" => agent_hook_row(root, "claude", &env, &memo),
-                "codex-hook-wired" => agent_hook_row(root, "codex", &env, &memo),
-                "agy-hook-wired" => agent_hook_row(root, "agy", &env, &memo),
-                "omp-hook-wired" => agent_hook_row(root, "omp", &env, &memo),
-                "pi-hook-wired" => agent_hook_row(root, "pi", &env, &memo),
+                id if cli_of_hook_row(id).is_some() => {
+                    agent_hook_row(root, cli_of_hook_row(id).unwrap(), &env, &memo)
+                }
                 "agent-shell-pinned" => shell_pinned_row(root, &env),
                 "agy-permissions-configured" => agy_permissions_row(&env),
                 "curl-available" => curl_row(&env),
@@ -133,11 +155,9 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
     ids.iter()
         .map(|id| match *id {
             "project-fgos-launcher" => launcher_fix(id, &env),
-            "dispatch-decide-hook-wired" => agent_hook_fix(root, id, "claude"),
-            "codex-hook-wired" => agent_hook_fix(root, id, "codex"),
-            "agy-hook-wired" => agent_hook_fix(root, id, "agy"),
-            "omp-hook-wired" => agent_hook_fix(root, id, "omp"),
-            "pi-hook-wired" => agent_hook_fix(root, id, "pi"),
+            id if cli_of_hook_row(id).is_some() => {
+                agent_hook_fix(root, id, cli_of_hook_row(id).unwrap())
+            }
             "bin-discovery-cache" => bin_cache_fix(id, &env),
             other => unreachable!("packaging group asked for fix {other}"),
         })
@@ -254,7 +274,7 @@ fn shell_pinned_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
     if let Some(refusal) = project_root_refusal(root) {
         return judged(false, refusal);
     }
-    let HookCheck { passed, message } = check_shell_pins(root, env, &BoundedRunner);
+    let HookCheck { passed, message } = check_shell_pins(root, env, &BoundedRunner, &hook_row_of_cli);
     judged(passed, message)
 }
 
@@ -456,7 +476,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_shell_pin_row_fails_without_a_pin_or_a_bash_and_passes_with_both() {
+    fn the_shell_pin_row_reaches_the_pin_check_and_names_the_hook_row_that_repairs_it() {
+        // The pin judgments are owned by the lib tests of `fgos-distribution` (`agent_hooks.rs`); this only
+        // proves the doctor row runs that check and supplies the repairing hook row's id.
         let fixture = crate::wiring::doctor::testkit::Fixture::new("shell-pin-row");
         let root = fixture.temp.clone();
         std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -470,24 +492,10 @@ mod tests {
         }
         let env = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
         let (passed, absent) = said_by(shell_pinned_row(&root, &env));
-        assert!(!passed && absent.contains("no shell pin"), "{absent}");
-        let canonical = std::fs::canonicalize(&bash).unwrap();
-        std::fs::create_dir_all(root.join(".claude")).unwrap();
-        std::fs::write(
-            root.join(".claude/settings.local.json"),
-            format!(
-                "{{\"env\":{{\"CLAUDE_CODE_SHELL\":\"{}\"}}}}",
-                canonical.display()
-            ),
-        )
-        .unwrap();
-        let (passed, pinned) = said_by(shell_pinned_row(&root, &env));
         assert!(
-            passed && pinned.contains(&format!("{} (GNU bash, version 5.test)", canonical.display())),
-            "{pinned}"
+            !passed && absent.contains("--only dispatch-decide-hook-wired"),
+            "{absent}"
         );
-        let (passed, no_bash) = said_by(shell_pinned_row(&root, &[("PATH".to_owned(), String::new())]));
-        assert!(!passed && no_bash.contains("no bash on PATH"), "{no_bash}");
     }
 
     fn said_by(outcome: RowOutcome) -> (bool, String) {

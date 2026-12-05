@@ -38,3 +38,33 @@ Changed:
 Ran (`--target-dir /tmp/fgos-work/p03-target`): `cargo test -p fgos-distribution` green (lib 262);
 `cargo test -p fgos --bin fgos -- wiring::doctor::tests packaging` 16 passed.
 Not green here: `wiring::doctor::confinement::*` tests failed in this sandbox (unrelated to these files; not investigated).
+
+## Review fixes, part 2 (simplification, behaviour unchanged)
+
+Changed:
+- `cli_is_wired` no longer lists the CLI directories: it reads `HookFile.dir` for claude/codex/agy and the new
+  `extension_dir` (also used by `extension_path`) for omp/pi.
+- `shell_pin_fix_id` is deleted from `fgos-distribution`. `check_shell_pins` takes a `fix_id: &dyn Fn(&str) -> &'static str`;
+  `apps/fgos/src/wiring/doctor/packaging.rs` supplies it from a new `HOOK_ROWS` cli-to-row table, which now also drives the
+  row/fix dispatch of the five hook rows (one mapping instead of three).
+- `is_executable_file` now calls `fgos_process::spawn::resolve_program_in` (path with `/`, `absolute_only`, `windows: false`
+  so the name stays exact). Layering allows it: `fgos-process` is already a dependency of `fgos-distribution`
+  (`Cargo.toml`, used by `agent_config`), so no rule changed.
+- `install_shell_pin` reads each settings file once through `scan_pin_files` (shared with `read_shell_pin`), which
+  returns the pin and the install-target file as read; the second malformed branch was dead (a malformed target is
+  already reported as unreadable) and is gone.
+- The pin site (files, key, cannot-pin reasons) moved to `shellPin` in `packages/distribution/contracts/agent-hooks.v1.json`,
+  read once by `pin_site` through `include_str!` the way `Prefilter::bundled` reads its contract. `PinSite`/`PinFile`/`PinKey`
+  hold owned data; the Rust statics are gone. Goldens (`agent-hooks-vectors.json`) are unchanged: no output byte moved,
+  so nothing to regenerate.
+- Tests: the behaviour is owned by the lib tests in `agent_hooks.rs` (fill-only install, malformed/no-bash skip,
+  pi and cannot-pin CLIs, row check); that is the lowest layer in the same crate as `packages/distribution/rust/tests/`.
+  The `packaging.rs` shell-pin test is now one wiring case: the doctor row reaches `check_shell_pins` and names
+  `dispatch-decide-hook-wired` as the repair. Lib tests pass a stub fix id (`the-fix`).
+
+Ran (`--target-dir /tmp/fgos-work/p03-target`): `cargo test -p fgos-distribution` green (lib 262, integration suites ok);
+`cargo test -p fgos --bin fgos -- wiring::doctor::tests packaging`: 16 passed.
+
+Trust store: `packages/run-supervisor/rust/src/controller/trust_store.rs` (test
+`packages/run-supervisor/rust/tests/controller_trust_store.rs`) hashes only codex `hooks.json` handlers and global trust
+files. This change touches neither (it edits no hook bytes and no codex file), so those tests were not run.

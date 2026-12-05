@@ -1,9 +1,25 @@
 {
   "contract": "agent-hooks.v1",
-  "note": "Small data the hook table needs: the attempt-id prefix the generated omp/pi extension tests for, the shim path, the mailbox hook timeout and the rows for a project that opted in. The replay vectors are in rust/tests/goldens/agent-hooks-vectors.json. packages/identity/rust/tests/attempt_writer_id.rs pins attemptIdPrefix to the identity crate.",
+  "note": "Small data the hook table needs: the attempt-id prefix the generated omp/pi extension tests for, the shim path, the mailbox hook timeout, the project-level shell setting of each CLI (shellPin: the files that may hold it, the first being the one an install writes, and the key, env.<name> or a top-level name; or why the CLI cannot pin) and the rows for a project that opted in. The replay vectors are in rust/tests/goldens/agent-hooks-vectors.json. packages/identity/rust/tests/attempt_writer_id.rs pins attemptIdPrefix to the identity crate.",
   "attemptIdPrefix": "att-",
   "shimRelative": ".fgos/installation/bin/fgos",
   "mailboxHookTimeoutSec": 10,
+  "shellPin": {
+    "claude": {
+      "files": [
+        [".claude", "settings.local.json"],
+        [".claude", "settings.json"]
+      ],
+      "env": "CLAUDE_CODE_SHELL"
+    },
+    "pi": {
+      "files": [[".pi", "settings.json"]],
+      "top": "shellPath"
+    },
+    "codex": { "cannotPin": "codex has no project setting that selects its shell" },
+    "agy": { "cannotPin": "agy has no project setting that selects its shell" },
+    "omp": { "cannotPin": "omp's shellPath does not reach its model shell tool" }
+  },
   "rowsMailboxOn": {
     "claude": [
       {
