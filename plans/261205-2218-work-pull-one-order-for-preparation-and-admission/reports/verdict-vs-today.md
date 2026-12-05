@@ -42,9 +42,9 @@ plans and today's rule gave the same hold, so nothing changes. They are real fin
 ## Behaviour differences in advice (not admission)
 
 - The overlap list in `fgos supervisor plans` now comes from one verdict computed once for the view
-  (`portfolio::plan_overlaps`). It always names the peer's own entries that overlap the plan (for example
-  `src/a/**` of the running plan), where the old rule named the ready plan's entries (`src/a/inner.mjs`). Same
-  pair, different side of the shared entry; the side no longer depends on which plan comes first in the portfolio.
+  (`portfolio::plan_overlaps`). It names the focused plan's own entries that collide with the peer (for example
+  `src/a/inner.mjs` of the ready plan), as the old rule did; the side no longer depends on which plan comes
+  first in the portfolio.
 - `supervisor widen` reports its overlaps the same way: a verdict over the portfolio with the widened plan
   replacing its own entry, focused on it, and its collision advice against every other active plan.
 - A running peer with one invalid entry and one valid entry is now reported as an overlap on its valid entry

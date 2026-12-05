@@ -211,7 +211,7 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
     assert_eq!(json["plans"][1]["admissible"], true);
     assert_eq!(
         json["plans"][1]["overlaps"],
-        serde_json::json!([{"plan": "run", "paths": ["src/a/**"]}])
+        serde_json::json!([{"plan": "run", "paths": ["src/a/inner.mjs"]}])
     );
     for i in [0, 2] {
         assert!(json["plans"][i].get("overlaps").is_none());
@@ -443,7 +443,7 @@ fn a_blocking_finding_naming_no_plan_holds_every_plan_and_a_refused_verdict_does
 }
 
 #[test]
-fn an_overlap_names_the_peers_entries_whichever_plan_comes_first() {
+fn an_overlap_names_the_focused_plans_entries_whichever_plan_comes_first() {
     let run = plan("run", "running", "P1", "2026-11-01", &[], &["src/a/**"]);
     let hit = plan(
         "hit",
@@ -457,7 +457,7 @@ fn an_overlap_names_the_peers_entries_whichever_plan_comes_first() {
         let at = plans.iter().position(|p| p.dir == "hit").unwrap();
         assert_eq!(
             overlaps_of(&plans, at),
-            vec![("run".to_owned(), vec!["src/a/**".to_owned()])]
+            vec![("run".to_owned(), vec!["src/a/inner.mjs".to_owned()])]
         );
     }
 }
@@ -484,7 +484,7 @@ fn only_comparable_running_plans_contribute_overlap_advice() {
     assert_eq!(open(&plans, &[]).len(), 1);
     assert_eq!(
         overlaps_of(&plans, 1),
-        vec![("peer".to_owned(), vec!["src/**".to_owned()])]
+        vec![("peer".to_owned(), vec!["src/b/".to_owned()])]
     );
 }
 

@@ -426,7 +426,7 @@ fn blocking_code(verdict: &serde_json::Value, plan: &str) -> Option<String> {
 }
 
 /// `plan`'s overlaps with the other plans `keep` accepts, from the collision advice of `verdict`: for each
-/// colliding peer, the peer's own entries that may overlap an entry of `plan`, never the other direction, so the
+/// colliding peer, `plan`'s own entries that may overlap an entry of the peer, never the other direction, so the
 /// answer does not depend on which of the two comes first in the portfolio. A plan the verdict blocks, and a
 /// verdict that could not be computed, yield none; overlap never holds admission.
 pub fn plan_overlaps(
@@ -457,7 +457,7 @@ pub fn plan_overlaps(
                 _ => return None,
             };
             let other = plans.iter().find(|p| p.dir == other_dir && keep(p))?;
-            let found = fgos_write_scope::colliding_pairs(&[item(other), item(plan)]);
+            let found = fgos_write_scope::colliding_pairs(&[item(plan), item(other)]);
             let shared = found.pairs.into_iter().next()?.shared;
             Some((other.dir.clone(), shared))
         })
