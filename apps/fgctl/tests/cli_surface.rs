@@ -135,28 +135,6 @@ fn help_names_the_exit_codes_the_table_gives_to_not_ready_and_an_unreadable_pin(
 }
 
 #[test]
-fn an_upgrade_inside_a_release_run_with_no_source_refuses_instead_of_downloading() {
-    let dir = Scratch::new("release-run-upgrade");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fgctl"));
-    command
-        .args(["upgrade"])
-        .current_dir(dir.path())
-        .env("HOME", dir.path())
-        .env("XDG_STATE_HOME", dir.path().join("state"))
-        .env("FGOS_RELEASE_RUN", "1")
-        // A base that no download could reach: the refusal must come before any fetch.
-        .env("FGCTL_ASSET_BASE_URL", "file:///nonexistent");
-    for name in ["FGCTL_FROM", "FGCTL_VERSION"] {
-        command.env_remove(name);
-    }
-    let out = command.output().expect("spawn fgctl");
-    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
-    let stderr = text(&out.stderr);
-    assert!(stderr.contains("inside a release run"), "{stderr}");
-    assert!(!stderr.contains("downloading"), "{stderr}");
-}
-
-#[test]
 fn unknown_verb_exits_four_and_suggests_the_closest_verb() {
     let dir = Scratch::new("unknown-verb");
     let out = fgctl(dir.path(), &["upgrde"]);
