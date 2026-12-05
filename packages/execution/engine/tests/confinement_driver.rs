@@ -881,6 +881,97 @@ fn an_attempt_home_is_marked_for_its_attempt_recorded_beside_it_and_written_back
 }
 
 #[test]
+fn the_private_config_store_of_a_claude_launch_carries_trust_for_its_workspace_and_every_added_dir()
+{
+    let f = fixture("claude-trust");
+    std::fs::write(f.login_home.join(".credentials.json"), "{}").unwrap();
+    let repo = f.dir.join("repo");
+    let work = repo.join("work");
+    let extra = f.dir.join("extra");
+    let other = f.dir.join("other");
+    let operator_home = f.dir.join("operator");
+    for dir in [&work, &extra, &other, &operator_home] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let operator_store = operator_home.join(".claude.json");
+    let operator_json =
+        json!({ "projects": { repo.to_string_lossy(): { "hasTrustDialogAccepted": true } } })
+            .to_string();
+    std::fs::write(&operator_store, &operator_json).unwrap();
+
+    let homes = Arc::new(RecordingHomes::default());
+    let driver = driver_with(
+        empty_resolver(),
+        homes.clone(),
+        FakeCredentials::default(),
+        env_of(&[
+            ("FGOS_CONFINEMENT_ATTESTATION_STORE_PATH", "/srv/state/att"),
+            ("HOME", operator_home.to_str().unwrap()),
+        ]),
+    );
+    let mut request = home_request(&f, false);
+    request["context"]["cwd"] = json!(repo.to_string_lossy());
+    request["context"]["repoRoot"] = json!(repo.to_string_lossy());
+    request["invocation"]["command"] = json!("claude");
+    request["invocation"]["args"] = json!([
+        "--add-dir",
+        extra.to_string_lossy(),
+        work.to_string_lossy(),
+        "--model",
+        "m",
+        format!("--add-dir={}", other.to_string_lossy())
+    ]);
+    request["invocation"]["env"] = json!({});
+    request["invocation"]["credentialStore"] = json!({
+        "use": "claude", "homeEnv": "CLAUDE_CONFIG_DIR", "files": [".credentials.json"] });
+    let prepared = driver
+        .prepare(&home_plan(&f), &request, &json!({}))
+        .unwrap();
+
+    let private: Value =
+        serde_json::from_str(&std::fs::read_to_string(f.home.join(".claude.json")).unwrap())
+            .unwrap();
+    for dir in [&repo, &work, &extra] {
+        assert_eq!(
+            private["projects"][dir.to_string_lossy().as_ref()]["hasTrustDialogAccepted"],
+            json!(true),
+            "{dir:?} in {private}"
+        );
+    }
+    assert!(f.home.join(".credentials.json").is_file());
+    assert_eq!(
+        std::fs::read_to_string(&operator_store).unwrap(),
+        operator_json,
+        "the operator's own store is only read"
+    );
+    // The repo root is trusted by the operator, so every added dir derives trust from it; none failed.
+    assert_eq!(
+        prepared.provider_capacity,
+        Some(json!({ "credentialProvisioned": true }))
+    );
+
+    // A repo the operator does not trust is not trusted on the launch's behalf, and the miss is recorded.
+    request["context"]["cwd"] = json!(other.to_string_lossy());
+    request["context"]["repoRoot"] = json!(other.to_string_lossy());
+    request["invocation"]["args"] = json!([]);
+    let f2 = fixture("claude-trust-untrusted");
+    std::fs::write(f2.login_home.join(".credentials.json"), "{}").unwrap();
+    request["context"]["runDir"] = json!(f2.dir.join("run").to_str().unwrap());
+    request["providerCapacity"]["credentialSource"]["home"] =
+        json!(f2.login_home.to_str().unwrap());
+    let prepared = driver
+        .prepare(&home_plan(&f2), &request, &json!({}))
+        .unwrap();
+    assert_eq!(
+        prepared.provider_capacity,
+        Some(json!({
+            "credentialProvisioned": true,
+            "trustSeedFailed": [other.to_string_lossy()]
+        }))
+    );
+}
+
+#[test]
 fn a_failed_preparation_removes_the_home_and_the_records_it_made() {
     let f = fixture("rollback");
     let homes = Arc::new(RecordingHomes {
