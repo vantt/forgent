@@ -514,3 +514,101 @@ jobs:
     with:
       artifact-prefix: suite
     secrets: inherit
+
+  # Advisory stage after the Linux suite: macOS and Windows run the Rust workspace tests and the
+  # Node suite as far as each OS gets. `continue-on-error` keeps a failing leg from failing the
+  # workflow, and no branch protection requires these checks. `!cancelled()` starts a leg even when
+  # a Linux job failed, so its result is still recorded; a cancelled run skips it.
+  cross-os-macos:
+    name: cross-os (macos-latest)
+    needs: [test, rust-workspace]
+    if: ${{ !cancelled() }}
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity for fixture repos
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+      - if: ${{ !inputs.release-gate }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      - name: cargo test
+        run: cargo test --locked --workspace
+
+      - name: Build Rust release binaries for npm tests
+        run: cargo build --locked --release --workspace
+
+      - name: npm test
+        run: npm test
+        env:
+          FORCE_COLOR: 1
+
+  cross-os-windows:
+    name: cross-os (windows-latest)
+    needs: [test, rust-workspace]
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity for fixture repos
+        shell: bash
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+          git config --global core.longpaths true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+      - if: ${{ !inputs.release-gate }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      - name: cargo test
+        run: cargo test --locked --workspace
+
+      - name: Build Rust release binaries for npm tests
+        run: cargo build --locked --release --workspace
+
+      - name: npm test
+        run: npm test
+        env:
+          FORCE_COLOR: 1
