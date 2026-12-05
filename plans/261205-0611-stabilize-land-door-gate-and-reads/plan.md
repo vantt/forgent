@@ -66,6 +66,7 @@ footprint:
   - docs/platform/agent-mailbox/spec.md
   - apps/fgos/tests/mailbox_routes.rs
   - packages/mailbox/contracts/frame.v1.txt
+  - src/cli/command-registry.mjs
 lead: head:lead-forgent-261205-0611-stabil-be5d3
 host: fg-server2-jdp2bv
 ---
@@ -196,7 +197,7 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 | 7 | [A reply to a supervisor wake reaches the supervisor role](phase-07-wake-replies-reach-the-role.md) | - | packages/mailbox/rust/**, `apps/fgos/src/wiring/mailbox_verbs.rs`, `apps/fgos/src/wiring/mailbox_identity.rs`, `docs/platform/agent-mailbox/spec.md`, `apps/fgos/tests/mailbox_routes.rs`, `packages/mailbox/contracts/frame.v1.txt` | 1 | done |
 | 8 | [A confined head can read why a land, release or gate is stuck](phase-08-heads-read-a-stuck-land.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/git_incidents.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 3 | done |
 | 9 | [Stale component views no longer block a release check](phase-09-model-views-never-stale-at-release.md) | 1, 8 | .fgos/config.yaml, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/supervision/rust/tests/land.rs | 4 | ready |
-| 10 | [The supervisor runs fgos land --catch-up through its socket](phase-10-supervisor-catch-up-through-socket.md) | 8, 9 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md | 5 | ready |
+| 10 | [The supervisor runs fgos land --catch-up through its socket](phase-10-supervisor-catch-up-through-socket.md) | 8, 9 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, `src/cli/command-registry.mjs` | 5 | done |
 | 11 | [A confined shaper saves each round and lands its discussion through its own door](phase-11-confined-shaper-saves-and-lands-through-its-door.md) | 10 | apps/fgos/src/wiring/session_write_publish.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, bin/fgos.mjs, domains/coding/skills/fgos-coding-shaping/SKILL.md, .agents/skills/fgos-coding-shaping/SKILL.md, plugins/fgOS/skills/fgos-coding-shaping/SKILL.md | 6 | ready |
 
 Phases 1, 3, 4, 5 and 7 share no file and may run at once; phase 2 follows phase 1 (both may write the land door);
