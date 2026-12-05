@@ -83,3 +83,11 @@ option A said. A confined lead cannot write config; the exact argv is filed as o
 
 Only the second window runs the new bytes, and it holds only the three proof units. Criterion 18 (a higher ok rate per
 route over a later window) needs a day of live runs and is recorded as debt in the closing report.
+
+### Route order, revised (lead, 2026-12-05 12:55)
+
+q-hmffpruio3 was withdrawn before any answer came. After the passing long brief, three more long briefs on
+deepseek/thehive (the phase-12 units `unit-run-1796442089977-890b1fe9`, attempts 1 and 1-fb2, and
+`unit-run-1796446344153-0e7469df` attempt 1) all hit the 35-minute soft deadline. So claude stays first for
+`code:implement` (`ce8a0f00dc`), and p-atqxw6gly4 stays open. One of those runs also showed the lease-conflict rebind
+defect, fixed in `f25bdca28e` (`phase-17-fix-a-report.md`).
