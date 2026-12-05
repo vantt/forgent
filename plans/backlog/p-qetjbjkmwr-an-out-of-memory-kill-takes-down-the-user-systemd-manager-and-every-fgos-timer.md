@@ -22,3 +22,5 @@ The memory came from the load the heads put on the machine: several full test su
 # Notes
 
 Evidence is in this session's read of `systemctl status user@1000.service`, `free -m`, `df /tmp /dev/shm` and `fgos doctor --fix`. Not verified: which process held the memory at 16:02, because the manager's cgroup is gone; whether the kill came from the kernel or systemd-oomd (the `10-oomd-user-service-defaults.conf` drop-in is present). A stale watcher unit for another project (`fgos-watcher-e2b8b5cc`, `doors-audit-fixture`) was found and switched off by the owner the same day. Related: the keeper plan `261122-0056-orchestration-skeleton` re-reads state every tick but cannot run if the timer that ticks it is gone.
+
+Part 2 done by plan 261204-1134-tiers-0-8-late-rows phase 11, landed at aac6449642 (the watcher raises user-manager-gone). Open on part 1, a memory limit for heavy runs, an owner pick on the budget.

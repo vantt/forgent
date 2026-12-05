@@ -1,7 +1,7 @@
 ---
 id: p-olifa4mlty
 title: "Test suites leak temp dirs into the shared /tmp until it runs out of inodes (test, priority high; source: lead:S6A and the supervisor, 2026-11-19 23:30, machine incident on fg-server2)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-11-19
@@ -18,3 +18,5 @@ Every test that creates a temp dir removes it on success and on failure, and the
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-1134-tiers-0-8-late-rows phase 7, landed at 1dca132cd4 (2026-12-05). `leftoverTempPrefixes` counts every entry under the run's own fresh temp root by name prefix, not only `fgos-*`, skipping just the runner's own bookkeeping files (`RUNNER_OWN_FILES`), and each leaking Rust and Node test now removes its dir on pass and on panic through a drop guard (`TestDir`, `FakeHerdr::drop`, `Case`, the `hc-*` and `mbx-*` server threads). Proof `runSelectedTests fails a run that leaves temp dirs behind under any prefix, not only fgos-, and names their prefixes`.

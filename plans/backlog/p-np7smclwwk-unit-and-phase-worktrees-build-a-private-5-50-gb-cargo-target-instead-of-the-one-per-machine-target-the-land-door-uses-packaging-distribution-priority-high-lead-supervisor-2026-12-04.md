@@ -1,7 +1,7 @@
 ---
 id: p-np7smclwwk
 title: Unit and phase worktrees build a private 5-50 GB cargo target instead of the one per-machine target the land door uses (packaging-distribution, priority high; lead:SUPERVISOR 2026-12-04)
-status: proposed
+status: done
 priority: P1
 area: packaging-distribution
 created: 2026-12-04
@@ -21,3 +21,5 @@ A unit or phase worktree created through the worktree door builds into the same 
 Related: p-ces4w7vbsi (reap targets of closed lanes, proposed) and p-l54vuzupa5 (7 GB mutation checkout under each worktree target). Tier-9 plan 261204-0915 lists p-ces4w7vbsi under 'left out: owner pick', so placing both rows there needs the supervisor and a planner to amend that plan.
 
 Owner agreement 2026-12-04 11:32 (relayed by lead:SUPERVISOR): covers this row together with p-ces4w7vbsi, the disk-fix half; placement goes to the planner of ds-mqxkeqf44j.
+
+Done by plan 261204-1134-tiers-0-8-late-rows phase 3, landed at 905692d06d (2026-12-05). `point_cargo_at_land_target` moved into `provision::provision`, so every worktree the door creates (work, dispatch, verify) writes `[build] target-dir` = `LAND_CARGO_TARGET` through one call site, does its three Git needs through the git port (new `mark_skip_worktree` shares the one spawn site), and relocation of an orphaned checkout goes through the same `around_removal` door as remove. Proof `a_unit_worktree_made_by_the_work_door_also_builds_into_the_land_target_and_stays_clean`.

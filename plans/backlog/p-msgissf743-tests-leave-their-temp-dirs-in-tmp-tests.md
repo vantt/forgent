@@ -1,7 +1,7 @@
 ---
 id: p-msgissf743
 title: Tests leave their temp dirs in /tmp (tests, priority medium)
-status: proposed
+status: done
 priority: P2
 area: unplaced
 created: 2026-11-19
@@ -18,3 +18,5 @@ Each leaking test (Rust tempdir not dropped, Node fixture without cleanup, or a 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done by plan 261204-1134-tiers-0-8-late-rows phase 7, landed at 1dca132cd4 (2026-12-05). Each leaking prefix this row names was fixed at its owner — `fgos-fh-*`, `fgos-release-*`, `hc-*`, `mbx-ident-*`, `mbx-bind-*`, `srh-*`, `rot-*`, `es-read-head-bin-*` now remove their dir on every exit path through a drop guard — and the launcher reports leftover dirs after a run under any prefix, not only `fgos-*`. Proof `runSelectedTests fails a run that leaves temp dirs behind under any prefix, not only fgos-, and names their prefixes`.
