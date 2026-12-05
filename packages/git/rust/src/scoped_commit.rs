@@ -1589,10 +1589,13 @@ impl GitDriver {
         let mut selected = vec![];
         let dirty_paths = self.dirty_paths(repo, scope)?;
         for path in dirty_paths.iter().cloned() {
-            if !is_store_path(&path)
-                && !excluded.contains(&path)
-                && fgos_write_scope::matches(path.as_bytes(), &writes).map_err(failure)?
-            {
+            let in_scope = if is_store_path(&path) {
+                fgos_write_scope::matches_including_store(path.as_bytes(), &writes)
+            } else {
+                fgos_write_scope::matches(path.as_bytes(), &writes)
+            }
+            .map_err(failure)?;
+            if !excluded.contains(&path) && in_scope {
                 selected.push(path);
             }
         }

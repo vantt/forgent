@@ -840,6 +840,27 @@ fn a_branch_path_outside_the_footprint_refuses_and_names_the_path() {
 }
 
 #[test]
+fn a_footprint_listed_store_file_lands_and_an_unlisted_or_wildcard_covered_one_is_refused() {
+    let f = Fixture::new();
+    f.topic("topic", &[(".fgos/config.yaml", "gate: 1\n")]);
+    let mut cmd = branch("topic");
+    cmd.footprint = Some(vec![".fgos/config.yaml".into()]);
+    f.land(&cmd, &config(vec![gate("true")])).unwrap();
+    assert_eq!(
+        git(&f.main, &["show", "trunk:.fgos/config.yaml"]),
+        "gate: 1"
+    );
+
+    let g = Fixture::new();
+    g.topic("other", &[(".fgos/other.yaml", "x: 1\n")]);
+    let mut cmd = branch("other");
+    cmd.footprint = Some(vec![".fgos/config.yaml".into(), ".fgos/**".into()]);
+    let refusal = g.land(&cmd, &config(vec![gate("true")])).unwrap_err();
+    assert_eq!(refusal.code, "land-outside-footprint");
+    assert!(refusal.detail.contains(".fgos/other.yaml"));
+}
+
+#[test]
 fn an_unrelated_dirty_main_checkout_file_does_not_block_a_branch_land_with_a_footprint() {
     let f = Fixture::new();
     fs::create_dir_all(f.main.join("plans/p")).unwrap();

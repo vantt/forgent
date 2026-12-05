@@ -1319,6 +1319,21 @@ impl Lander<'_> {
             .map_err(|e| refuse("land-request-invalid", e.to_string()))
     }
 
+    /// Footprint judgment: a tracked `.fgos/` file passes only when the footprint lists it literally.
+    /// A regenerated file is judged as before: a store path never passes.
+    fn in_footprint(&self, path: &str, footprint: &[String]) -> Result<bool, LandRefusal> {
+        let scope = fgos_write_scope::canonicalize_all(footprint)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
+        let regenerated =
+            fgos_write_scope::matches_including_store(path.as_bytes(), &self.regen_files)
+                .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
+        if regenerated {
+            return self.matches_any(path, footprint);
+        }
+        fgos_write_scope::matches_including_store(path.as_bytes(), &scope)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))
+    }
+
     fn check_tests(&self, root: &Path, tests: &[String]) -> Result<(), LandRefusal> {
         for t in tests {
             let p = Path::new(t);
@@ -1647,7 +1662,7 @@ impl Lander<'_> {
                 // With the backlog port the door writes the index itself, so the branch's own bytes for
                 // it are never what lands and are not judged.
                 .filter(|path| self.ports.backlog_index.is_none() || path != BACKLOG_INDEX)
-                .map(|path| self.matches_any(&path, footprint).map(|ok| (ok, path)))
+                .map(|path| self.in_footprint(&path, footprint).map(|ok| (ok, path)))
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .filter(|(ok, _)| !ok)

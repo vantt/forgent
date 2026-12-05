@@ -2168,6 +2168,46 @@ fn scoped_commit_drops_store_paths_and_ignores_absent_skip_worktree_paths() {
         "fresh config\n"
     );
 }
+#[test]
+fn scoped_commit_takes_a_literally_declared_store_file_but_not_other_store_paths() {
+    let f = Fixture::new();
+    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    fs::write(f.tree.join("product.txt"), "product code\n").unwrap();
+    fs::create_dir_all(f.tree.join(".fgos")).unwrap();
+    fs::write(f.tree.join(".fgos/config.yaml"), "declared config\n").unwrap();
+    fs::write(f.tree.join(".fgos/other.yaml"), "undeclared\n").unwrap();
+
+    let request = CommitRequest {
+        writes: vec!["**".into(), ".fgos/config.yaml".into()],
+        message: "commit declared store file\n".into(),
+    };
+    let result = f
+        .driver
+        .scoped_commit(
+            &f.repo,
+            f.held(),
+            &baseline,
+            &request,
+            "fixture",
+            "store-literal-declared",
+            &wal::OsFileSystem,
+        )
+        .unwrap();
+
+    assert_eq!(result.status, ResultCode::Committed);
+    assert_eq!(result.files, vec![".fgos/config.yaml", "product.txt"]);
+    assert_eq!(
+        git(&f.tree, &["show", "HEAD:.fgos/config.yaml"]),
+        "declared config"
+    );
+    assert_eq!(
+        git(
+            &f.tree,
+            &["ls-tree", "--name-only", "HEAD", ".fgos/other.yaml"]
+        ),
+        ""
+    );
+}
 /// Records which process began the chain: this live one, or a pid that is not running.
 fn record_writer_process(f: &Fixture, id: &str, dead: bool) {
     let mut facts = fgos_process::facts::self_identity()
