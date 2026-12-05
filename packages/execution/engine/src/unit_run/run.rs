@@ -2092,7 +2092,11 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 "reason": PRE_EXISTING_DIRT_UNRECORDED,
                 "detail": format!(
                     "this round started with in-scope files already changed ({}) and no settled run result records how to commit them; start a new Unit run",
-                    strs(Some(&json!(exclude))).join(", ")
+                    exclude
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             })));
         }

@@ -1949,7 +1949,10 @@ mod run_loop {
         assert_eq!(result["outcome"], "pass", "{result:#}");
         let runners = host.bound_runners.lock().unwrap();
         assert!(!runners.is_empty());
+        // Decide and execute read the config through the same default, so a bind names the executors they name.
+        let decided = fgos_execution::executor_model::with_default_executor(&host.cfg);
         for runner in runners.iter() {
+            assert_eq!(runner["executors"], decided["executors"], "{runner:#}");
             let invocations = runner["executors"]["claude"]["invocations"]
                 .as_array()
                 .unwrap_or_else(|| panic!("the default executor is not mounted: {runner:#}"));
