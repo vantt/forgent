@@ -19,3 +19,5 @@ A dead land run's candidate worktree is reclaimed through one door that keeps un
 # Notes
 
 From lead:SUPERVISOR 2026-12-04 15:00. Related: p-np7smclwwk (unit worktrees share the land target), p-ces4w7vbsi (closed-lane target reaper), p-l57a7tjhu7 and p-2pv5c5o25g (done). The planner should fold this into plan 261204-1134 next to p-np7smclwwk. Disk is near full now; the supervisor owns any manual cleanup, never a hand rm.
+
+2026-12-05 19:40 (supervisor, from lead:SUPERVISOR cleanup answer): after a reap the land cargo target refilled from 0 to 44 GB within 8 minutes, and was 49 GB at 19:42 with 36 GB free on /. It is the main disk filler. The budget trim in f5471314fb is not active yet: it waits for a release, and releases are blocked (q-5fmeb5kwxr). Once it is active, check that a trim that runs only between builds keeps free disk above the floor when one gate build alone adds about 44 GB.
