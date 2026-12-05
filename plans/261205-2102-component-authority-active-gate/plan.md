@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Component authority becomes an active architecture gate: one Rust `fgos authority check` judges layering rules at plan review, at land (new edges only) and at release (score), in any project"
-status: draft
+status: ready
 priority: P1
 blockedBy:
   - 261205-0611-stabilize-land-door-gate-and-reads
@@ -104,7 +104,7 @@ same change that switches the land gate on, and the 34 "held" files get their tr
    expected edge that breaks a rule is returned (D5). Proven in `test/scripts/plan-contract-check.test.mjs`.
 6. [core] `fgos authority check --all --record` records one measure event (counts by layering and rule, `exceptions`,
    `unchecked`), reports every count that rose against the previous measure, and prints the worst components with
-   their backlog rows; the release check runs it (D6; the release entry waits on q-jgsdgjkkjz).
+   their backlog rows; the release check runs it (D6; release entry approved by q-jgsdgjkkjz A).
 7. [core] The model directory is read from the project's configuration through one door used by every reader
    (`authority.rs`, `portfolio.rs`, `context_engine/owners.rs`, `decision-index.mjs`); a fixture project other than
    fgOS has authority `active` and `fgos authority check --diff` runs and refuses there (D7). `git grep -n MODEL_DIR`
@@ -153,9 +153,9 @@ acceptance 8's aliases fix that.
 | 3 | [Edge readers in Rust](phase-03-edge-readers-in-rust.md) | 1 | packages/component-authority/rust/src/lib.rs, packages/component-authority/rust/src/check/, packages/component-authority/rust/tests/check_edges.rs, packages/component-authority/rust/Cargo.toml | 2 | ready |
 | 4 | [Rules, exceptions and the check verb](phase-04-rules-and-check-verb.md) | 1, 3 | packages/component-authority/rust/src/check/rules.rs, packages/component-authority/rust/src/check/run.rs, packages/component-authority/rust/src/check/mod.rs, packages/component-authority/rust/tests/check_rules.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/src/routing.rs, apps/fgos/tests/authority_check.rs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, src/cli/command-registry.mjs | 3 | ready |
 | 5 | [Plan review calls check --plan](phase-05-plan-review-calls-check.md) | 4 | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md, .agents/skills/_shared/plan-contract.md, plugins/fgOS/skills/_shared/plan-contract.md | 4 | ready |
-| 6 | [Release scan records the score](phase-06-release-score-event.md) | 4 | packages/component-authority/rust/src/check/score.rs, packages/component-authority/rust/src/check/mod.rs, packages/component-authority/rust/tests/check_score.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/tests/authority_check.rs, .fgos/config.yaml | 4 | draft |
+| 6 | [Release scan records the score](phase-06-release-score-event.md) | 4 | packages/component-authority/rust/src/check/score.rs, packages/component-authority/rust/src/check/mod.rs, packages/component-authority/rust/tests/check_score.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/tests/authority_check.rs, .fgos/config.yaml | 4 | ready |
 | 7 | [Switch the land gate on, true values, delete the Node twins, spec](phase-07-switch-on-true-values-spec.md) | 2, 4 | .fgos/config.yaml, packages/component-authority/model/, test/architecture.test.mjs, scripts/lib/rust-source.mjs, scripts/lib/js-source-lexer.mjs, docs/platform/component-authority/spec.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md | 5 | ready |
-| 8 | [Integrate, prove a real refusal, gate, close](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261205-2102-component-authority-active-gate/reports/, changelog.d/ | 6 | draft |
+| 8 | [Integrate, prove a real refusal, gate, close](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261205-2102-component-authority-active-gate/reports/, changelog.d/ | 6 | ready |
 
 Waves were checked by hand against plan-contract §4: phase 1 and phase 3 share
 `packages/component-authority/rust/src/lib.rs`, so phase 3 waits for phase 1; phases 4 and 6 share
@@ -195,8 +195,9 @@ refuses, and phase 7 reverts with one revert of its commit.
 
 ## Owner questions
 
-- q-jgsdgjkkjz (open): "Add one release check that scores the architecture and records the score each release?"
-  Only step 4 of phase 6 waits; the plan stays `draft` until it is answered, and every other phase is `ready`.
+- q-jgsdgjkkjz (answered A, 2026-12-05): add one `release.checks` entry running `fgos authority check --all --record`;
+  it fails only when the scan or the write cannot run, never on counts. Covers step 4 of phase 6; no other release,
+  land or grant change.
 - q-ibpo55wijp (answered A, 2026-12-05): block new violations from the diff at the land door; covers the land gate
   entry of phase 7.
 

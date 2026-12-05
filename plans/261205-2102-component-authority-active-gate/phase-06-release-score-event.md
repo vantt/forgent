@@ -1,7 +1,8 @@
 # Phase 6: Release scan records the score
 
-Capability: `code:implement`. Decision: D6. The `release.checks` entry (step 4) waits on the owner question listed in
-`plan.md` § Owner questions; steps 1-3 do not.
+Capability: `code:implement`. Decision: D6. The `release.checks` entry (step 4) is approved: owner answer
+q-jgsdgjkkjz A (2026-12-05) allows one `release.checks` entry running `fgos authority check --all --record` and
+forbids any other release, land or grant change and any release failure on violation counts.
 
 ## Inputs
 
@@ -29,10 +30,9 @@ As in the phase table row 6.
 3. Tests: `packages/component-authority/rust/tests/check_score.rs` owns the measure and the rise comparison; one
    wiring proof in `apps/fgos/tests/authority_check.rs` that `--record` twice writes two events and the second reports
    a count that rose after a violating edge is added.
-4. After the owner answers A: add one `release.checks` entry running the working-tree host (the activated release may
-   not yet have `check`), e.g. `npm run fgos:dev -- authority check --all --record`, and prove in a clean checkout
-   that the event lands in the project's store, not the checkout's. With answer B, skip this step and record the
-   choice in the phase report.
+4. Add one `release.checks` entry (q-jgsdgjkkjz A) running the working-tree host (the activated release may not yet
+   have `check`), e.g. `npm run fgos:dev -- authority check --all --record`, and prove in a clean checkout that the
+   event lands in the project's store, not the checkout's, and that a rise in counts leaves the check green.
 
 ## Verify
 
