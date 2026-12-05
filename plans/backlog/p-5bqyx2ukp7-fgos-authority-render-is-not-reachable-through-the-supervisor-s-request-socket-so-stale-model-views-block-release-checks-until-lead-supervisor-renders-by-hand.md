@@ -19,3 +19,4 @@ The supervisor renders the model views through its request socket and the releas
 # Notes
 
 Owner order 2026-12-05, relayed by lead:SUPERVISOR; goes into the small stabilization plan after 261204-2320.
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land 32dd5f445c and a9305dab55.
