@@ -1,5 +1,7 @@
 # Phase 6: A unit resumed over inherited edits commits them or names them
 
+Parked: writes packages/execution/engine/src/unit_run/run.rs and tests/unit_run.rs inside plan 261204-1134 phase 17's footprint; phase 17 is parked on the failed release and rollback (q-3xdbtt3qv4); lifts: plans/261204-1134-tiers-0-8-late-rows
+
 Capability: `code:implement`. Row: `p-vnqtytfaes`.
 
 **Hold:** writes `packages/execution/engine/src/unit_run/run.rs` and `packages/execution/engine/tests/unit_run.rs`, inside
