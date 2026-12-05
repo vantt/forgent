@@ -80,6 +80,28 @@ fn every_persona_may_send_mail_and_read_its_own_inbox_without_a_rotation_read_ex
 }
 
 #[test]
+fn only_the_supervisor_catches_the_main_checkout_up_through_land() {
+    let verdict = decide("supervisor", &argv("land --catch-up")).unwrap();
+    assert_eq!(verdict.decision, Decision::Allow);
+    let rule = verdict.rule.unwrap();
+    assert_eq!(rule.policy, Policy::Forward);
+    assert_eq!(rule.prefix.join(" "), "land --catch-up");
+    // The secretary inherits the supervisor's rows and the other heads the base row: all are refused.
+    for persona in ["head", "lead", "planner", "shaper", "secretary"] {
+        assert_eq!(
+            decision(persona, "land --catch-up"),
+            Decision::Deny,
+            "{persona}"
+        );
+    }
+    // A land without the flag keeps the row it always had.
+    assert_eq!(
+        decision("supervisor", "land --paths a --message m"),
+        Decision::Allow
+    );
+}
+
+#[test]
 fn the_most_specific_prefix_wins() {
     // `questions` reads and is allowed; `questions answer` is a longer prefix and is denied to a planner.
     assert_eq!(decision("planner", "questions --all"), Decision::Allow);
