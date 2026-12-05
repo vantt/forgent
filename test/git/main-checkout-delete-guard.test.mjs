@@ -245,3 +245,57 @@ test('quoted forms, array lists and a glob that matches a file pass under zsh', 
     assert.deepEqual(trapJudge(cmd, 'codex', '/usr/bin/zsh', plain), { blocked: false, reasons: [] }, cmd);
   }
 });
+
+test('a glob with a directory part passes under zsh when it matches, and is refused only when a segment matches nothing', () => {
+  const { plain } = layout();
+  fs.mkdirSync(path.join(plain, 'src/git'), { recursive: true });
+  fs.mkdirSync(path.join(plain, 'packages/distribution/contracts'), { recursive: true });
+  fs.writeFileSync(path.join(plain, 'src/git/a.mjs'), '');
+  fs.mkdirSync(path.join(plain, 'home'));
+  fs.writeFileSync(path.join(plain, 'home/dotless'), '');
+  const home = path.join(plain, 'home');
+  const run = (cmd) => {
+    const verdict = judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: home }, cli: 'codex', shell: '/usr/bin/zsh' });
+    if (verdict.blocked) assert.equal(prefilterMatches(cmd), true, `the prefilter would skip a refused command: ${cmd}`);
+    return verdict;
+  };
+  for (const cmd of ['ls src/git/*.mjs', 'ls packages/*/contracts', 'for f in src/*; do :; done', 'ls ~/*', 'ls ./src/g*/a.mjs']) {
+    assert.deepEqual(run(cmd), { blocked: false, reasons: [] }, cmd);
+  }
+  for (const cmd of ['ls src/git/*.rs', 'ls nodir/*.mjs', 'ls packages/*/nothing']) {
+    assert.equal(run(cmd).blocked, true, cmd);
+  }
+  // A glob it cannot decide passes instead of guessing.
+  for (const cmd of ['ls src/**/*.mjs', 'ls ~other/*']) {
+    assert.deepEqual(run(cmd), { blocked: false, reasons: [] }, cmd);
+  }
+});
+
+test('a glob after cd is matched in the directory the and-list moved to, and passes when that directory is unknown', () => {
+  const { plain } = layout();
+  const target = path.join(plain, 'packages/distribution/rust/src');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'lib.rs'), '');
+  const run = (cmd) => judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: '/nonexistent-home' }, cli: 'codex', shell: '/usr/bin/zsh' });
+  assert.deepEqual(run('cd packages/distribution/rust/src && ls *.rs'), { blocked: false, reasons: [] });
+  assert.equal(run('cd packages/distribution/rust/src && ls *.mjs').blocked, true);
+  assert.equal(run('ls *.rs').blocked, true, 'the original directory has no .rs file');
+  assert.deepEqual(run('cd "$SOMEWHERE" && ls *.mjs'), { blocked: false, reasons: [] });
+});
+
+test('an explicit bash -c or sh -c operand is not trapped, zsh -c still is', () => {
+  const { plain } = layout();
+  const run = (cmd) => judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: '/nonexistent-home' }, cli: 'codex', shell: '/usr/bin/zsh' });
+  const body = 'for i in $IDS; do ls *.nomatch; done';
+  for (const sh of ['bash', 'sh']) {
+    assert.deepEqual(run(`${sh} -c '${body}'`), { blocked: false, reasons: [] }, sh);
+  }
+  assert.equal(run(`zsh -c '${body}'`).blocked, true);
+});
+
+test('an unquoted ? or [ alone is not a glob trap', () => {
+  const { plain } = layout();
+  for (const cmd of ['ls a?.no', 'ls a[12].no']) {
+    assert.deepEqual(judgeDeleteCommand(cmd, { cwd: plain, env: { HOME: '/nonexistent-home' }, cli: 'codex', shell: '/usr/bin/zsh' }), { blocked: false, reasons: [] }, cmd);
+  }
+});

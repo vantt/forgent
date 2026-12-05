@@ -195,7 +195,7 @@ function* lex(src, vars) {
     }
     startWord();
     if ('*?[{'.includes(c)) word.glob = true;
-    if ('*?['.includes(c)) word.wild = true;
+    if (c === '*') word.wild = true;
     if (c === '~' && word.text === '' && (src[i + 1] === '/' || src[i + 1] === undefined || /[\s;&|)]/.test(src[i + 1]))) {
       if (vars.HOME) word.text += vars.HOME; else word.dynamic = true;
     } else {
@@ -312,7 +312,7 @@ export function judgeDeleteCommand(command, { cwd, env = process.env, cli, shell
   for (const dir of [cwd, env.CLAUDE_PROJECT_DIR]) if (typeof dir === 'string' && dir) noteRoots(path.resolve(dir));
   const vars = { HOME: env.HOME };
   const trapsOn = CANNOT_PIN_CLIS.has(cli) && path.basename(String(shell ?? loginShell())) === 'zsh';
-  const ctx = { reasons, knownRoots, noteRoots, trapsOn, arrays: new Set(), cwd };
+  const ctx = { reasons, knownRoots, noteRoots, trapsOn, arrays: new Set(), home: env.HOME };
   analyze(String(command ?? ''), [typeof cwd === 'string' && cwd ? path.resolve(cwd) : UNKNOWN], vars, ctx, 0);
   return { blocked: reasons.length > 0, reasons: [...new Set(reasons)] };
 }
@@ -322,20 +322,60 @@ export function judgeDeleteCommand(command, { cwd, env = process.env, cli, shell
 // ---------------------------------------------------------------------------
 
 // CLIs fgOS cannot pin to bash. omp is absent on purpose: its plain tool runs an embedded
-// bash-compatible engine, where both forms behave as in bash.
+// bash-compatible engine, where both forms behave as in bash. agy's default shell is unverified
+// (the research leaves a POSIX default as a named gap), so the caller passes `shell` when it can
+// read one from the payload; without it agy falls back to the account's login shell like codex,
+// whose shell really is the account's pw_shell.
 const CANNOT_PIN_CLIS = new Set(['codex', 'agy']);
 
 function loginShell() {
   try { return os.userInfo().shell ?? ''; } catch { return ''; }
 }
 
-/** Whether a glob made of * and ? matches nothing in dir (zsh aborts then). A glob it cannot read
- * as one directory level counts as unmatched, since nothing proves a match. */
-function globMatchesNothing(text, dir) {
-  if (dir === undefined || text.includes('/') || /[[{]/.test(text)) return true;
-  const body = text.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  const re = new RegExp(`^${body}$`);
-  try { return !fs.readdirSync(dir).some((f) => re.test(f) && (text.startsWith('.') || !f.startsWith('.'))); } catch { return true; }
+/** The directory the command runs in, when the and-list pins exactly one (`cd T &&` narrows it). */
+function knownDir(dirs) {
+  return dirs.length === 1 && dirs[0] !== UNKNOWN ? dirs[0] : undefined;
+}
+
+/** Whether a glob of * and ? matches nothing, expanded segment by segment from dir (zsh aborts
+ * then). Only a proven miss counts: a glob it cannot decide (no known directory, brackets, braces,
+ * `**`, an unreadable directory) passes. */
+function globMatchesNothing(text, dir, home) {
+  if (/[[{\\]|\*\*/.test(text)) return false;
+  let rest = text;
+  let starts;
+  if (rest.startsWith('~/')) { if (!home) return false; starts = [home]; rest = rest.slice(2); }
+  else if (rest.startsWith('~')) return false;
+  else if (rest.startsWith('/')) starts = ['/'];
+  else if (dir === undefined) return false;
+  else starts = [dir];
+  const segments = rest.split('/').filter((seg) => seg !== '');
+  const mustBeDir = text.endsWith('/');
+  let current = starts;
+  for (let k = 0; k < segments.length; k++) {
+    const seg = segments[k];
+    const needDir = k < segments.length - 1 || mustBeDir;
+    const next = [];
+    for (const base of current) {
+      if (!/[*?]/.test(seg)) {
+        const full = path.join(base, seg);
+        const st = statOrNull(full);
+        if (st && (!needDir || st.isDirectory())) next.push(full);
+        continue;
+      }
+      const re = new RegExp(`^${seg.replace(/[.+^$()|]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
+      let names;
+      try { names = fs.readdirSync(base); } catch (e) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') continue; return false; }
+      for (const f of names) {
+        if (!re.test(f) || (f.startsWith('.') && !seg.startsWith('.'))) continue;
+        const full = path.join(base, f);
+        if (!needDir || statOrNull(full)?.isDirectory()) next.push(full);
+      }
+    }
+    current = next;
+    if (current.length === 0) return true;
+  }
+  return current.length === 0;
 }
 
 const ZSH_TRAPS = [
@@ -344,14 +384,14 @@ const ZSH_TRAPS = [
     hint: 'an unquoted $VAR as a for-in list is one word in zsh; use an array (quoted "${arr[@]}") or while read',
   },
   { // an unquoted glob operand: an option operand never matches, a path glob only when nothing matches
-    judge: (cmd, ctx) => !['[[', 'case'].includes(cmd[0].text) && cmd.slice(cmd[0].text === 'for' ? 3 : 1).some((w) => w.wild && !w.dynamic
-      && (w.text.startsWith('-') || globMatchesNothing(w.text, typeof ctx.cwd === 'string' && ctx.cwd ? path.resolve(ctx.cwd) : undefined))),
+    judge: (cmd, ctx, dirs) => !['[[', 'case'].includes(cmd[0].text) && cmd.slice(cmd[0].text === 'for' ? 3 : 1).some((w) => w.wild && !w.dynamic
+      && (w.text.startsWith('-') || globMatchesNothing(w.text, knownDir(dirs), ctx.home))),
     hint: "an unquoted glob that matches nothing aborts the command in zsh; quote it ('--include=*.rs') or use find or while read",
   },
 ];
 
-function zshTraps(cmd, ctx) {
-  for (const trap of ZSH_TRAPS) if (trap.judge(cmd, ctx)) ctx.reasons.push(`word-splitting trap: ${trap.hint}`);
+function zshTraps(cmd, ctx, dirs) {
+  for (const trap of ZSH_TRAPS) if (trap.judge(cmd, ctx, dirs)) ctx.reasons.push(`word-splitting trap: ${trap.hint}`);
 }
 
 function analyze(script, startDirs, vars, ctx, depth) {
@@ -382,7 +422,7 @@ function analyze(script, startDirs, vars, ctx, depth) {
     }
     const cmd = commandWords(current);
     if (cmd.length === 0) return;
-    if (ctx.trapsOn) zshTraps(cmd, ctx);
+    if (ctx.trapsOn) zshTraps(cmd, ctx, dirs);
     const name = base(cmd[0]);
     if (cmd[0].text === 'for' || cmd[0].text === 'case' || cmd[0].text === 'select') return;
     if (name === 'cd' || name === 'pushd' || name === 'popd') {
@@ -458,7 +498,12 @@ function judgeCommand(cmd, dirs, vars, ctx, depth, heredocs = []) {
     const script = at >= 0 ? args[at + 1] : heredocs.at(-1);
     if (script) {
       if (script.dynamic) refuseInMain(`${name} with a computed script`, dirs, true);
-      else analyze(script.text, dirs, { ...vars }, ctx, depth + 1);
+      else {
+        // The operand runs in the shell it names: bash and sh split and pass unmatched globs as
+        // bash does, so only an explicit zsh keeps the zsh traps.
+        const inner = name === 'zsh' ? ctx : { ...ctx, trapsOn: false };
+        analyze(script.text, dirs, { ...vars }, inner, depth + 1);
+      }
     } else if (at < 0 && !args.some((w) => !w.text.startsWith('-'))) {
       refuseInMain(`${name} reading its script from standard input`, dirs, true);
     }

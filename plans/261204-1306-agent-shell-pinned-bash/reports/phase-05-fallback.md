@@ -28,3 +28,15 @@ That file is outside this scope: see needsWrites.
   - `launcher::tests::the_bodies_are_the_bytes_the_earlier_module_wrote`: launcher.rs does not read the prefilter; not caused by this change, not investigated.
 - `test/architecture.test.mjs` 'every door row holds': could not run, it needs the Rust host binary (`FGOS_HOST_BIN` unset here). The keyword-list door matches
   copies of the list outside the contract; this change adds none.
+
+## Review fixes, part 1
+
+Guard logic in `src/git/main-checkout-delete-guard.mjs`; tests extended in `test/git/main-checkout-delete-guard.test.mjs` (25 pass).
+
+- F2: `globMatchesNothing` expands the glob per path segment (absolute, relative to the known directory, or `~/` from `HOME`) and returns true only when a
+  segment provably matches nothing. A glob it cannot decide (no known directory, `[`, `{`, `\`, `**`, `~user`, an unreadable directory) passes.
+- F3: the glob is matched in the single directory the and-list tracks (`cd T &&` narrows it); with several or an unknown directory it passes.
+- F4: a `-c` operand or heredoc script of `bash`/`sh`/`dash`/`ksh` is analysed with traps off; `zsh -c` keeps them.
+- F5: `wild` is set by an unquoted `*` only, so `?` and `[` neither trap nor widen the prefilter.
+- F6: the comment on `CANNOT_PIN_CLIS` says agy's default shell is unverified; `judgeDeleteCommand(cmd, { cli, shell })` already took `shell`, kept as the
+  override, with `os.userInfo().shell` the default (codex's `pw_shell`). Passing a payload-read shell from the hook is part 2.
