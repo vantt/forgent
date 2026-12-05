@@ -134,6 +134,33 @@ jobs:
           path: test-results/
           retention-days: 14
 
+  # Own job so a lint failure never skips the test job's merge and marker steps.
+  # shellcheck is preinstalled on ubuntu runners. The shebang test in
+  # test/repo/tracked-shell-scripts.test.mjs guarantees each file names sh or bash.
+  shell-lint:
+    name: shell-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint tracked shell scripts with the dialect each shebang names
+        run: |
+          files=$(git ls-files '*.sh' ':!:docs/**' ':!:plans/**')
+          if [ -z "$files" ]; then
+            echo "no tracked shell scripts found" >&2
+            exit 1
+          fi
+          status=0
+          while IFS= read -r f; do
+            case "$(head -n 1 "$f")" in
+              '#!'*/bash | '#!'*/bash\ * | '#!'*env\ bash* | '#!'*env\ -S\ bash*) dialect=bash ;;
+              *) dialect=sh ;;
+            esac
+            shellcheck -x --shell="$dialect" "$f" || status=1
+          done <<< "$files"
+          exit "$status"
+
   # The check the rest of the workflow reads: id `test`, name `test (ubuntu-latest)`, artifact
   # `full-results-ubuntu-latest` (compare and the base-run download use that name). `!cancelled()` runs it
   # after a failed shard so the failure shows here, and skips it only when the whole run is cancelled
@@ -149,20 +176,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - name: Lint tracked shell scripts with the dialect each shebang names
-        # shellcheck is preinstalled on ubuntu runners. The shebang test in
-        # test/repo/tracked-shell-scripts.test.mjs guarantees each file names sh or bash.
-        run: |
-          status=0
-          while IFS= read -r f; do
-            case "$(head -n 1 "$f")" in
-              *bash*) dialect=bash ;;
-              *) dialect=sh ;;
-            esac
-            shellcheck -x --shell="$dialect" "$f" || status=1
-          done < <(git ls-files '*.sh' ':!:docs/**' ':!:plans/**')
-          exit "$status"
 
       - uses: actions/setup-node@v4
         with:

@@ -71,6 +71,7 @@ command -v fgos >/dev/null 2>&1 || exit 0
 # pane or another session's pane. The port's attach takes only a pane whose
 # shell is an ancestor of this process, so a foreign pane stops at the attach
 # below.
+# shellcheck source-path=SCRIPTDIR
 # shellcheck source=terminal-port.sh
 . "$(dirname "$0")/terminal-port.sh"
 

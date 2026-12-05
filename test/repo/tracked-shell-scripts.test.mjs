@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT } from '../../scripts/run-tests.mjs';
 
-const ALLOWED = /^#!\s*(?:\/usr\/bin\/env\s+(?:-S\s+)?(?:sh|bash)|\/(?:usr\/)?bin\/(?:sh|bash))(?:\s|$)/;
+const ALLOWED = /^#!\s*(?:\/usr\/bin\/env\s+(?:-S\s+)?(?:sh|bash)|\/(?:usr\/)?bin\/(?:sh|bash))(?:[ \t]|$)/;
 const FORBIDDEN = /\b(?:zsh|fish)\b/;
 
 function trackedShellScripts() {
@@ -21,6 +21,7 @@ test('every tracked shell script outside docs and plans names sh or bash in its 
   for (const file of trackedShellScripts()) {
     const first = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8').split('\n', 1)[0];
     if (!first.startsWith('#!')) offenders.push(`${file}: no shebang`);
+    else if (first.endsWith('\r')) offenders.push(`${file}: shebang line ends in CR (CRLF line endings)`);
     else if (FORBIDDEN.test(first)) offenders.push(`${file}: shebang names zsh or fish (${first})`);
     else if (!ALLOWED.test(first)) offenders.push(`${file}: shebang is not sh or bash (${first})`);
   }

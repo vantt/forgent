@@ -16,6 +16,7 @@ command -v fgos >/dev/null 2>&1 || exit 0
 # Same ownership rule as terminal/rename.sh, kept by the port's attach below:
 # a dead or foreign pane named by an inherited HERDR_PANE_ID is never taken, so
 # never closed.
+# shellcheck source-path=SCRIPTDIR
 # shellcheck source=../terminal/terminal-port.sh
 . "$(dirname "$0")/../terminal/terminal-port.sh"
 

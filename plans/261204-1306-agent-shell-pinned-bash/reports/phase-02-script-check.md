@@ -32,7 +32,22 @@ Inline `# shellcheck disable=` (each directly above the line, with its reason):
 - SC2317: `scripts/ci-external-consumer.sh` and `scripts/git/p-space.sh`: `cleanup` runs indirectly through the EXIT trap.
 - SC2153: `scripts/event-store/power-loss.sh`: `SUDO_GID` is set by sudo, like `SUDO_UID`.
 
+## Review fixes
+- `rename.sh` and `close.sh`: added `# shellcheck source-path=SCRIPTDIR` above each `source=` directive so `shellcheck -x` resolves the sourced file relative to the script (SC1091 otherwise remained).
+- CI: the shellcheck step now lives in its own job `shell-lint` (ubuntu-latest, no `needs`), not in `test`, so a lint failure no longer skips setup/install/download and no bogus failed `full-results` artifact is recorded.
+- The step builds the file list into `files=$(git ls-files ...)` first (a git failure fails the step) and fails on an empty list.
+- Dialect is picked by interpreter token: bash for `#!*/bash`, `#!*/bash *`, `#!*env bash*`, `#!*env -S bash*`; sh otherwise (same set as the node test).
+- `test/repo/tracked-shell-scripts.test.mjs` refuses a shebang line ending in CR, naming the file; the interpreter regex ends in `[ \t]|$`, so a trailing `\r` is not accepted.
+- `scripts/ci-external-consumer.sh`: the failure message text changed (host == "rust" now shows the quotes).
+
+## Results
+- `node --test test/repo/tracked-shell-scripts.test.mjs`: 1 test, pass.
+- `cargo test -p fgos-process` (crate owning `heartbeat-grandchild.sh`): NOT RUN. The default target dir
+  (`/home/vantt/projects/forgent/.fgos/runtime/land/cargo-target`) is on a read-only filesystem here, and a retry with a
+  different `CARGO_TARGET_DIR` was refused by the sandbox. The lead must run it.
+- shellcheck: the lead ran 0.10.0 on the host and a reviewer ran 0.9.0 (the ubuntu-24.04 runner version); both clean after the source-path fix.
+
 ## Planted-failure proof
 Per settled decision D3 the npm shebang test checks the shebang only. Its planted-failure proof is therefore a file with
 no shebang or a zsh shebang (both fail; `#!/bin/sh` and `#!/usr/bin/env bash` pass). A planted `#!/bin/sh` file using `[[`
-passes the shebang test and is caught by shellcheck (`--shell=sh`, SC3010) in CI. The shellcheck catch is not run locally.
+passes the shebang test and is caught by shellcheck (`--shell=sh`, SC3010, exit 1; verified by the lead on the host). The npm test's own planted-failure proof is a missing or zsh shebang.
