@@ -1,7 +1,7 @@
 ---
 id: p-q5zrq4pisc
 title: Operation choice reads stored run.json and result.json with no size cap
-status: proposed
+status: done
 priority: P2
 area: runner
 created: 2026-12-04

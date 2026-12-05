@@ -1,6 +1,6 @@
 # Phase 6: Integrate, gate, close the rows
 
-Parked: criterion 2 is proved (release check c-1661-1796490124960). Criterion 7's socket read answers in 36 s after lead:SUPERVISOR's `fgos git compact` (00:59), with record, log tail and journal text and the ticket files unchanged; the live-PIDs part is read on the closing check's running ticket. The full gate is still red only on test/rust-host/closing-block.test.mjs (row p-5dp7ira76a, now this plan's by the supervisor's widen under criterion 11). That test runs only unconfined (confined init cannot take the machine install.lock), so the failing doctor row waits on one unconfined diagnostic run (coordination-help a49cfc6093f10281; brief `reports/lead-261206-0101-phase-06-closing-block-brief.md`). Reports `reports/lead-261205-2357-phase-06-first-gate.md`, `reports/lead-261206-0054-phase-06-second-gate-post-release.md`; lifts: supervisor (the diagnostic run's result)
+Done: closing check c-91790-1796503078690 green on afa4488796; closing report `reports/lead-261206-0338-closing-report.md`.
 
 Capability: `code:test`. After phases 1-5 and 7-11.
 

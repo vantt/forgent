@@ -1,7 +1,7 @@
 ---
 id: p-ah335xpqcj
 title: activated_host_bin reads releasePath without the launcher's digest and absolute-root rule, so a timer could name a different release than plain fgos runs
-status: proposed
+status: done
 priority: P2
 area: host-runtime
 created: 2026-12-04

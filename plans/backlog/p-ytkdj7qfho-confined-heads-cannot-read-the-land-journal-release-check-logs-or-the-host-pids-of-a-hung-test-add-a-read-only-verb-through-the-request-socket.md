@@ -1,7 +1,7 @@
 ---
 id: p-ytkdj7qfho
 title: Confined heads cannot read the land journal, release-check logs or the host PIDs of a hung test; add a read-only verb through the request socket
-status: proposed
+status: done
 priority: P1
 area: git
 created: 2026-12-04

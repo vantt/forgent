@@ -1,0 +1,39 @@
+✖ a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do (11357.214732ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 41360.914678
+
+✖ failing tests:
+
+test at ../../forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag.scratch.mjs:155:1
+✖ a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do (11357.214732ms)
+  AssertionError [ERR_ASSERTION]: init always runs (it asks the bridge for the Work store)
+  + actual - expected
+  
+    [
+      'doctor work-store-init',
+      'doctor check',
+  +   'doctor fix',
+  +   'doctor check',
+  +   'doctor check',
+  +   'doctor check'
+    ]
+  
+      at file:///home/vantt/projects/forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag.scratch.mjs:170:14
+      at withProject (file:///home/vantt/projects/forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag.scratch.mjs:85:12)
+      at TestContext.<anonymous> (file:///home/vantt/projects/forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag.scratch.mjs:158:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'doctor work-store-init', 'doctor check', 'doctor fix', 'doctor check', 'doctor check', 'doctor check' ],
+    expected: [ 'doctor work-store-init', 'doctor check' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

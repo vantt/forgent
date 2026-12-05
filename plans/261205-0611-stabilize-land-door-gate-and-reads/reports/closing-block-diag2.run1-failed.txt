@@ -1,0 +1,32 @@
+✖ a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do (3273.813865ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 52921.773144
+
+✖ failing tests:
+
+test at ../../forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag2.scratch.mjs:180:1
+✖ a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do (3273.813865ms)
+  AssertionError [ERR_ASSERTION]: Error: stage failed: candidate release quarantined at /tmp/fgos-tp-gXxBfr/fgctl-closing-state-IOQa6W/quarantine/sha256:4e44dc2287423d2c0649cbe70e63883e9b5791e50c4d9a437ec75e6106077665-1796497579777: file digest mismatch for bin/fgos: declared sha256:3263eb95a6a89b8abdb0627841c06acf145c600c1cd60275885483e382a9e5b0, actual sha256:f4fc7a4d9a54a44abb394ec81c701cb9e836e9c3e62132fbc239e28bc0de2216
+  
+  
+  1 !== 0
+  
+      at file:///home/vantt/projects/forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag2.scratch.mjs:188:14
+      at withProject (file:///home/vantt/projects/forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag2.scratch.mjs:110:12)
+      at TestContext.<anonymous> (file:///home/vantt/projects/forgent/plans/261205-0611-stabilize-land-door-gate-and-reads/reports/closing-block-diag2.scratch.mjs:183:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

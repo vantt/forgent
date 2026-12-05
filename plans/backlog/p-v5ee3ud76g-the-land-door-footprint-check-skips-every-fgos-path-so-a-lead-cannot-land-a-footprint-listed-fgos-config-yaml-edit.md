@@ -1,7 +1,7 @@
 ---
 id: p-v5ee3ud76g
 title: The land door footprint check skips every .fgos/ path, so a lead cannot land a footprint-listed .fgos/config.yaml edit
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04

@@ -1,7 +1,7 @@
 ---
 id: p-gujymqbnry
 title: Replies to a supervisor wake bounce unknown-name because each wake session ends right after asking; results must reach the role mailbox
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-04

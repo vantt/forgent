@@ -1,7 +1,7 @@
 ---
 id: p-ym7iigm6yp
 title: A confined supervisor cannot run fgos land --catch-up; the request socket does not forward it
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-12-04

@@ -1,0 +1,1061 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-05T20:01:46.482Z",
+  "data_hash": "fcba0acaaf3fcdeb56243cd3b2271d8f9a4ea435c8e0361f9e319df9df8999b6",
+  "data": {
+    "ok": false,
+    "next": [
+      "fgos doctor --fix"
+    ],
+    "checks": [
+      {
+        "id": "node-version-and-git",
+        "description": "Node >=18 and git available",
+        "passed": true,
+        "status": "ok",
+        "message": "git available",
+        "elapsedMs": 30
+      },
+      {
+        "id": "cli-version-visible",
+        "description": "the running fgOS's own package version and git commit resolve cleanly",
+        "passed": true,
+        "status": "ok",
+        "message": "fgos 0.2.0 (no git commit -- not a git checkout)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "project-fgos-launcher",
+        "description": "a release install has a single fgos on PATH that runs each project's own activated fgos",
+        "passed": true,
+        "status": "ok",
+        "message": "fgos on PATH is the project launcher at /tmp/fgos-tp-vIw2KL/fgctl-closing-home-dtUqD5/bin/fgos: each project runs its own activated fgos",
+        "elapsedMs": 0
+      },
+      {
+        "id": "runner-generated-paths",
+        "description": "runner.generatedPaths maps generated sources to render targets with well-formed write-scope entries",
+        "passed": true,
+        "status": "ok",
+        "message": "runner.generatedPaths is valid (0 mapping(s))",
+        "elapsedMs": 7
+      },
+      {
+        "id": "runner-patterns-config",
+        "description": "project and global runner patterns configuration is present, well-formed, and cumulative",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "executor-family-unique",
+        "description": "each agent family (providerModel) is served by exactly one executor; its transports are invocations of that executor",
+        "passed": true,
+        "status": "ok",
+        "message": "each of 6 agent families has one executor",
+        "elapsedMs": 1
+      },
+      {
+        "id": "executor-skills-installed",
+        "description": "every skill an executor declares in supports.skills exists in the skill directory of each CLI the executor invokes, in the main checkout; fails naming the missing path",
+        "passed": true,
+        "status": "ok",
+        "message": "0 declared executor skill(s) installed in the main checkout (a linked worktree gets skills only from worktreeSetup provisioning)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "tier-fallback",
+        "description": "every family runner.tierFallback lists for a tier has a modelPolicies cell at that tier and an agent executor; warns otherwise",
+        "passed": true,
+        "status": "ok",
+        "message": "runner.tierFallback declares the walk order of 6 tier(s): nano, standard, advanced, flagship, frontier, mini",
+        "elapsedMs": 0
+      },
+      {
+        "id": "model-policy-pools",
+        "description": "every pool a runner.modelPolicies cell names (model@pool) is declared in runner.llmAccounts, since a pool with no account is skipped by the walk; warns otherwise",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: tier cells name pools runner.llmAccounts does not declare: z-ai.nano@openrouter, z-ai.standard@openrouter, z-ai.advanced@openrouter, z-ai.flagship@openrouter, z-ai.frontier@openrouter, z-ai.mini@openrouter, deepseek.nano@openrouter, deepseek.standard@openrouter, deepseek.advanced@openrouter, deepseek.flagship@openrouter, deepseek.frontier@openrouter, deepseek.mini@openrouter; the walk skips these entries until the pool has an enabled account holding a login store for the CLI of the invocation (fgos dispatch explain shows each)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "llm-accounts-shape",
+        "description": "runner.llmAccounts is global-only and well formed: pool names without \"@\" or a family alias, every account with a credentialStore directory per CLI",
+        "passed": true,
+        "status": "ok",
+        "message": "runner.llmAccounts not declared; accounts come from runner.providers",
+        "elapsedMs": 0
+      },
+      {
+        "id": "llm-accounts-default-login-home",
+        "description": "warns when a runner.llmAccounts credentialStore is its CLI's own default login home (a pane renewing a copy of that login can log out the real sessions); never fails, no fix",
+        "passed": true,
+        "status": "ok",
+        "message": "no runner.llmAccounts store sits on its CLI default login home",
+        "elapsedMs": 0
+      },
+      {
+        "id": "domain-registry-compiled",
+        "description": "every compiled.json of the running fgOS's domains (the form the Work lifecycle reads) exists, parses, carries the contract this fgOS reads and matches its registry and workflow YAML",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "agent-type-names-unique",
+        "description": "agent definition names are unique in the project's own tiers (the workspace tier, and the core tier when the project ships one); a higher tier replaces a lower one whole, and workspace-tier files have the shape the renderer needs; the installed fgOS's own domain and core tiers are judged by npm test",
+        "passed": true,
+        "status": "ok",
+        "message": "agent-type names are unique within each tier (fgos/agents, domains/*/agents, core/agents)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "main-checkout-hook-wired",
+        "description": "core.hooksPath wired to .githooks (main-checkout kernel lock check, borrowed through the description, and source-checkout new-root-file guards)",
+        "passed": true,
+        "status": "ok",
+        "message": "not applicable -- this project ships no .githooks/ directory",
+        "elapsedMs": 0
+      },
+      {
+        "id": "dispatch-decide-hook-wired",
+        "description": ".claude/settings.json hooks: PreToolUse enforces fgos dispatch decide on every Agent/Task call, the decision-question template and the main-checkout delete guard on every Bash call; the mailbox, session-rotation and questions (receipt of an answered owner question) hooks sit on Stop, UserPromptSubmit and the other events",
+        "passed": true,
+        "status": "ok",
+        "message": "Claude Code hooks wired and verified runnable",
+        "elapsedMs": 175
+      },
+      {
+        "id": "codex-hook-wired",
+        "description": ".codex/hooks.json PreToolUse hooks enforce fgos dispatch decide, the decision-question template and the main-checkout delete guard",
+        "passed": true,
+        "status": "ok",
+        "message": "Codex CLI hooks not required (no .codex/ directory)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "agy-hook-wired",
+        "description": ".agents/hooks.json PreToolUse hooks enforce fgos dispatch decide, the decision-question template and the main-checkout delete guard",
+        "passed": true,
+        "status": "ok",
+        "message": "AGY hooks not required (no .agents/ directory)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "omp-hook-wired",
+        "description": ".omp/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard",
+        "passed": true,
+        "status": "ok",
+        "message": "OMP hooks not required (no .omp/ directory)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "pi-hook-wired",
+        "description": ".pi/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard",
+        "passed": true,
+        "status": "ok",
+        "message": "Pi hooks not required (no .pi/ directory)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "agent-shell-pinned",
+        "description": "each wired agent CLI's shell tool is pinned to an executable bash (Claude Code env.CLAUDE_CODE_SHELL in .claude/settings.local.json, pi shellPath in .pi/settings.json), reported with the first line of its --version; fails when a pin is absent, its path is not an executable bash, or no bash is on PATH; a CLI with no project-level shell setting (codex, agy, omp) is reported as covered by the trap-check fallback; repaired by the CLI's hook-row fix",
+        "passed": true,
+        "status": "ok",
+        "message": "shell pinned: claude: /bin/bash (GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu))",
+        "elapsedMs": 20
+      },
+      {
+        "id": "tool-registry-configured",
+        "description": "tool registry posture — inactive/degraded/full",
+        "passed": true,
+        "status": "ok",
+        "message": "inactive — no tool-capable executors declared (declare one under runner.executors with fgos config set)",
+        "elapsedMs": 7
+      },
+      {
+        "id": "agy-permissions-configured",
+        "description": "when agy is on PATH, the person's own agy settings.json lets headless agy run commands under a deny list; report only, fgOS never widens it (fgos wire-agents shows the edit)",
+        "passed": true,
+        "status": "ok",
+        "message": "agy not found on PATH — nothing to check",
+        "elapsedMs": 0
+      },
+      {
+        "id": "agy-sub-homes-configured",
+        "description": "each agy sub-HOME an executor config or a gemini account of runner.llmAccounts names exists as a directory",
+        "passed": true,
+        "status": "ok",
+        "message": "no agy sub-HOMEs referenced in executor configs or the gemini accounts — nothing to check",
+        "elapsedMs": 0
+      },
+      {
+        "id": "curl-available",
+        "description": "curl resolves on PATH (fgctl init downloads releases through it); a missing curl only blocks the download paths",
+        "passed": true,
+        "status": "ok",
+        "message": "curl is available on PATH",
+        "elapsedMs": 10
+      },
+      {
+        "id": "bwrap-available",
+        "description": "bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0",
+        "passed": true,
+        "status": "ok",
+        "message": "bwrap is available on PATH and smoke test (bwrap --ro-bind / / -- true) passed",
+        "elapsedMs": 10
+      },
+      {
+        "id": "work-classification-vocabulary",
+        "description": "every open item's risk/kind matches its domain's declared classification vocabulary",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "work-step-vocabulary",
+        "description": "every open item sits at a step its own domain's Workflow still registers — no item stranded on a retired step",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "work-recorded-conflicts",
+        "description": "the Work view holds no recorded cross-machine conflicts: acknowledged changes a concurrent change from another machine kept from applying (warns, never fails)",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "root-drift",
+        "description": "every fgw/<root> branch is in sync with its real target — no unsynced drift left over from a leaf merge",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "delivered-not-on-trunk",
+        "description": "every item whose status says its work was handed over has its fgw/<id> branch reachable from the trunk",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "provider-capacity-state",
+        "description": "provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine",
+        "passed": true,
+        "status": "ok",
+        "message": "inactive — no global runner.llmAccounts inventory configured",
+        "elapsedMs": 17
+      },
+      {
+        "id": "lock-kernel-semantics",
+        "description": "the holder-lock driver gives kernel lock exclusion on <fgosDir>/locks and <lockRoot>, proven by a two-process probe on each mount",
+        "passed": true,
+        "status": "ok",
+        "message": "workspace /tmp/fgos-tp-vIw2KL/fgctl-closing-proj-OAXQoy/.fgos/locks {\"driver\":\"flock\",\"exclusion\":\"kernel\",\"borrow\":\"kernel\",\"holders\":\"kernel\"}, two-process probe green; machine /tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/locks {\"driver\":\"flock\",\"exclusion\":\"kernel\",\"borrow\":\"kernel\",\"holders\":\"kernel\"}, two-process probe green; stateRoot /tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk (fgos-state-home); killWaitMs 2000 (fixed)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "lock-borrow-vectors",
+        "description": "a lock description borrowed by a git child never leaks to a background process (fgos internal lock-borrow-vectors)",
+        "passed": true,
+        "status": "ok",
+        "message": "all 4 vectors and the sibling check green (git version 2.53.0)",
+        "elapsedMs": 221
+      },
+      {
+        "id": "lock-holders",
+        "description": "read-only pointer: foreign lock holders, predecessor domains still running and hot records that need a person are read by fgos lock-status",
+        "passed": true,
+        "status": "ok",
+        "message": "holders of fgOS locks, predecessor domains still running and hot records that need a person: run `fgos lock-status`",
+        "elapsedMs": 0
+      },
+      {
+        "id": "run-supervisor-route",
+        "description": "the host binary serves supervise, gate, adopt and attempt-step at protocol 1 and names the containment driver agents run in and its level (kernel or best-effort)",
+        "passed": true,
+        "status": "ok",
+        "message": "/tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/releases/sha256:30e916fbad9084b9aca1b541be29ee918741982e2c82cb78e16a4e5e8b5f5851/bin/fgos-real serves supervise, gate, adopt, attempt-step at protocol 1; containment: bwrap-pidns, level kernel; escapes: processes created by a daemon outside the namespace on the agent's request (herdr, systemd, docker)",
+        "elapsedMs": 41
+      },
+      {
+        "id": "systemd-user-scope",
+        "description": "Linux only, a warning and never a failure: a systemd user manager is reachable and systemd-run is on PATH, so each run supervisor starts in its own scope; otherwise supervisors share their starter's cgroup",
+        "passed": true,
+        "status": "ok",
+        "message": "a systemd user manager is reachable and systemd-run is on PATH: each run supervisor starts in its own scope",
+        "elapsedMs": 0
+      },
+      {
+        "id": "runtime-socket-dir",
+        "description": "the runtime socket directory exists, is owned by this user and is 0700",
+        "passed": true,
+        "status": "ok",
+        "message": "/run/user/1000/fgos is 0700 and owned by uid 1000",
+        "elapsedMs": 0
+      },
+      {
+        "id": "run-attempts-stuck",
+        "description": "read-only pointer: attempts with no closed.json and no lock holder, an attempt whose release was removed named with what to restore; the next fgos run adopts them, or run fgos dispatch recover (a warning, never a failure)",
+        "passed": true,
+        "status": "ok",
+        "message": "no attempt waits to be closed",
+        "elapsedMs": 0
+      },
+      {
+        "id": "session-rotation-orphans",
+        "description": "read-only pointer: pending rotations with a dead executor, resolved on the lineage's next session rotate or session answered (a warning, never a failure)",
+        "passed": true,
+        "status": "ok",
+        "message": "no pending rotations with a proven-dead executor",
+        "elapsedMs": 0
+      },
+      {
+        "id": "run-supervisor-config",
+        "description": "dispatch.gateKillGraceMs and dispatch.cancelWaitMs read through the config door (each at least 1000 ms) and the cancel wait is not shorter than the grace",
+        "passed": true,
+        "status": "ok",
+        "message": "dispatch.gateKillGraceMs = 10000 (standard); dispatch.cancelWaitMs = 15000 (standard)",
+        "elapsedMs": 4
+      },
+      {
+        "id": "mailbox-hook",
+        "description": "agent mailbox: whether this project opted in to the mailbox hook rows (mailbox.enabled), and when it did, the record verdict from fgos mailbox status",
+        "passed": true,
+        "status": "ok",
+        "message": "enabled: the Claude Code and Codex hook checks require the mailbox rows; limits: fgos config show --path mailbox (the standard is fgos config standard --path mailbox); record: none yet (no hook has run in this project)",
+        "elapsedMs": 21
+      },
+      {
+        "id": "mailbox-claude-accept",
+        "description": "agent mailbox: whether the Claude Code user settings accept cross-session input (crossSessionInbound), which decides if mail wakes an idle Claude session; report only, fgOS never sets it",
+        "passed": true,
+        "status": "ok",
+        "message": "/home/vantt/.fgos/private/claude-vantt/settings.json keeps Claude Code's default for cross-session input, so mail reaches a Claude session at its next tool call or stop. Accepting it globally lets any same-user process start a turn in your sessions (docs/platform/agent-mailbox/spec.md section 7.2), so fgOS never sets it; `fgos wire-agents` shows the edit if you want it",
+        "elapsedMs": 4
+      },
+      {
+        "id": "mailbox-sync-timer",
+        "description": "agent mailbox: when cross-machine mail is on, an OS timer runs the mailbox sync child every eventStore.sync.intervalSec, so mail is taken on a machine where no session runs a tool",
+        "passed": true,
+        "status": "ok",
+        "message": "cross-machine mail is not enabled here (or eventStore.sync.intervalSec is 0), so no timer is needed",
+        "elapsedMs": 3
+      },
+      {
+        "id": "account-probe-timer",
+        "description": "account health: when dispatch.probeAccount.intervalSec is set, an OS timer runs fgos dispatch probe-account --all --record --leg direct every that many seconds, so an exhausted or logged-out account is found between runs; off (0) by default",
+        "passed": true,
+        "status": "ok",
+        "message": "the account probe is not scheduled here (dispatch.probeAccount.intervalSec is 0), so no timer is needed",
+        "elapsedMs": 3
+      },
+      {
+        "id": "watcher-timer",
+        "description": "project supervision: when watcher.enabled is true, an OS timer runs fgos watcher tick every watcher.activeIntervalSec and keeps a head it starts alive after the timer's run ends; off by default; a platform without a timer scheduler only warns",
+        "passed": true,
+        "status": "ok",
+        "message": "the watcher is not enabled here (watcher.enabled is false), so no timer is needed",
+        "elapsedMs": 3
+      },
+      {
+        "id": "supervisor-events-unhandled",
+        "description": "project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails",
+        "passed": true,
+        "status": "ok",
+        "message": "no unhandled supervisor events",
+        "elapsedMs": 15
+      },
+      {
+        "id": "supervision-pace",
+        "description": "project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself",
+        "passed": true,
+        "status": "ok",
+        "message": "watcher.enabled is false: the pace is not judged",
+        "elapsedMs": 11
+      },
+      {
+        "id": "land-gates-configured",
+        "description": "project supervision: when watcher.enabled is true, land.gates is not empty (every fgos land refuses land-gate-missing otherwise)",
+        "passed": true,
+        "status": "ok",
+        "message": "land.gates is set, or the watcher is not enabled",
+        "elapsedMs": 7
+      },
+      {
+        "id": "workflow-capabilities-configured",
+        "description": "no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "capability-serves-valid",
+        "description": "runner.capabilities' \"serves\" attribute sets are mutually distinct (I19); the schema states their shape",
+        "passed": true,
+        "status": "ok",
+        "message": "9 capability entries declare a valid \"serves\" attribute set, none identical",
+        "elapsedMs": 0
+      },
+      {
+        "id": "worker-slots-ceiling-usable",
+        "description": "workerSlots.ceiling is a positive integer, the number of worker seats per machine (a null or non-positive value leaves the seat pool without a usable size)",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-parse",
+        "description": "A config file does not parse or breaks strict-config.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-schema",
+        "description": "The value a source gives, alone or merged with the others, breaks a section schema, or a key sits in a scope that does not allow it.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-legacy-shadowed",
+        "description": "config.yaml and config.json both exist in one scope.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-format-legacy-json",
+        "description": "A project or global file is still legacy JSON; run fgos config migrate (the global file: fgos config migrate --global --convert --machine-checked, after both key stages). Fails: every reader is on Config and no project keeps legacy JSON.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-doc-drift",
+        "description": "A @fgos:doc line differs from the schema and standard render. doctor warns, fgos config check fails.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-comment-missing-doc",
+        "description": "A described key carries no @fgos:doc line.",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: global:config.yaml:4:3 config-comment-missing-doc docLocate (missing); global:config.yaml:5:5 config-comment-missing-doc docLocate.modelSource (missing) -- fgos doctor --fix repairs it",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-comment-missing-why",
+        "description": "A value in a file carries no @fgos:why line.",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: global:config.yaml:5:5 config-comment-missing-why docLocate.modelSource (missing)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-comment-migrated-why",
+        "description": "A value still carries the [migrate] reason; replace it with the real one.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-unknown-key",
+        "description": "A key no schema describes.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-redundant-value",
+        "description": "A value equal to the standard; it holds nothing.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-key-in-wrong-file",
+        "description": "An account pool or the gateway token sits in a config file. The destination decides: equal there is the state after the copy stage (the finishing verb removes the source); only the legacy global JSON file has a fix (the relocation reads that file); a project file has none.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-global-permissions",
+        "description": "The global, accounts or token file or ~/.fgos/private is wider than its mode.",
+        "passed": false,
+        "status": "fail",
+        "message": "The global, accounts or token file or ~/.fgos/private is wider than its mode. config.yaml config-global-permissions (expected 600 found 664) -- fgos doctor --fix repairs it",
+        "fix": "fgos doctor --fix",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-secret-outside-private",
+        "description": "A file directly under ~/.fgos outside private/ holds an account pool or a token.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-capability-taste-moved",
+        "description": "A project or global file holds runner.capabilities.<x>.roles, .personas or .seats, which moved: roles and personas to runner.roles and runner.personas, seats to the workflow (a seat has no place in the config now). In the project file the fix moves each role and persona with its reason text (widened to every capability: runner.roles applies to all of them, and agreeing values from several capabilities merge) and drops the seats; the global file cannot hold the new tables, so there the fix only removes the keys and the finding says the taste belongs in the project file. When two places give one target different values, or the target holds another value, nothing is changed, no fix is offered and the finding names both paths for one fgos config patch (one transaction that unsets both old blocks and sets runner.roles.<role>; a single set or unset is refused while other retired keys remain).",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-empty-provider-accounts",
+        "description": "The accounts file holds runner.providers.<provider>.accounts as an empty mapping, a leftover of the retired account inventory (the accounts live in runner.llmAccounts). The fix removes each empty accounts key, the provider entry when that was all it held, and runner.providers when no provider is left; a provider that still lists accounts is not touched here (the runner config refuses it by name).",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "config-migrate-backup-stale",
+        "description": "A migration backup is older than the stale age and can be deleted.",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "gateway-token-configured",
+        "description": "the gateway token file ~/.fgos/private/gateway-token exists, is 0600 and holds one line",
+        "passed": true,
+        "status": "ok",
+        "message": "no finding",
+        "elapsedMs": 0
+      },
+      {
+        "id": "claude-plugin-marketplace",
+        "description": "fgOS Claude Code plugin marketplace is registered and the fgOS plugin is installed/enabled; report only, fgos wire-agents installs it",
+        "passed": true,
+        "status": "ok",
+        "message": "claude CLI not found on PATH — nothing to check (Claude Code plugin surface not applicable here)",
+        "elapsedMs": 1
+      },
+      {
+        "id": "operation-prompt-templates-valid",
+        "description": "every operation prompt template in the project tier (.fgos/prompt-templates) validates against bounded variables and schema; the release's domain and core templates are judged by npm test",
+        "passed": true,
+        "status": "ok",
+        "message": "0 project operation prompt template(s) discovered and validated cleanly",
+        "elapsedMs": 0
+      },
+      {
+        "id": "terminal-control",
+        "description": "the terminal-control driver (herdr) answers, which capabilities it declares and which server it talks to, and terminal.* after the config merge with each value and its source; a bad FGOS_HERDR_ANCHOR_PANE or terminal.* value fails, a missing herdr only warns",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: terminal mode unsupported: herdr is not usable (herdr); direct mode unaffected",
+        "elapsedMs": 3
+      },
+      {
+        "id": "terminal-allocations",
+        "description": "terminal slots past allocationGraceMs that never launched and retained panes past their time; reports only, closes nothing",
+        "passed": true,
+        "status": "ok",
+        "message": "info: allocations not scanned: terminal mode is unsupported here (driver herdr does not declare server.incarnation)",
+        "elapsedMs": 6
+      },
+      {
+        "id": "omp-natives-present",
+        "description": "omp's native addon for its installed version is in the natives directory omp resolves (a confined omp cannot extract it); fails only when an executor runs omp, warns when omp is missing or unused; readiness only, no repair",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: omp is not installed or did not answer --version (ENOENT), but executor(s) xai run it",
+        "elapsedMs": 1
+      },
+      {
+        "id": "herdr-executor-kinds",
+        "description": "every executor dispatched through a herdr pane names an agent kind herdr can start, and none depends on an outdated herdr integration hook",
+        "passed": true,
+        "status": "ok",
+        "message": "herdr could not be asked which agent kinds it supports; kinds not evaluated",
+        "elapsedMs": 3
+      },
+      {
+        "id": "executor-profile-warnings",
+        "description": "legacy executor entries hardcoding policy-shaped flags or account-pool-like env, each named with its documented migration target",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: 6 legacy executor-profile warning(s): executor.claude.policy-shaped-flags -> ProviderAdapter runtime option (design.md §3.5); executor.glm.policy-shaped-flags -> ProviderAdapter runtime option (design.md §3.5); executor.openai.policy-shaped-flags -> ProviderAdapter runtime option (design.md §3.5); executor.gemini.policy-shaped-flags -> ProviderAdapter runtime option (design.md §3.5); executor.xai.policy-shaped-flags -> ProviderAdapter runtime option (design.md §3.5); executor.deepseek.policy-shaped-flags -> ProviderAdapter runtime option (design.md §3.5)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "session-keep-declared",
+        "description": "read-only pointer: confined agent invocations that declare no session directory keep no seat transcript; fgos dispatch probe-session <executorId> shows where the CLI writes it (a warning, never a failure; doctor never runs the probe)",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: 4 confined invocation(s) keep no session transcript (openai/codex-cli-bwrap, openai/codex-herdr-bwrap, gemini/agy-herdr-bwrap, gemini/agy-cli-bwrap); run fgos dispatch probe-session <executorId> to see where that CLI writes its session, then declare it as credentialStore.sessionDir",
+        "elapsedMs": 0
+      },
+      {
+        "id": "trust-store-readable",
+        "description": "the agent folder-trust store is readable and carries a usable \"projects\" object, so a dispatch into a fresh worktree can be pre-trusted instead of stopping at a dialog",
+        "passed": true,
+        "status": "skip",
+        "message": "skipped: claude is not installed on this machine, so no trust dialog can stop a dispatch",
+        "elapsedMs": 0
+      },
+      {
+        "id": "confined-pane-accounts",
+        "description": "every confined invocation that reads a login store has an account in the global provider inventory with at least one of that store's credential files, so its agent starts logged in",
+        "passed": true,
+        "status": "ok",
+        "message": "executor \"claude\" invocation \"claude-cli-bwrap\": claude is not installed, not checked; executor \"claude\" invocation \"claude-herdr-bwrap\": claude is not installed, not checked; executor \"claude\" invocation \"claude-herdr-bypass-bwrap\": claude is not installed, not checked; executor \"glm\" invocation \"pi-cli-bwrap\": pi is not installed, not checked; executor \"openai\" invocation \"codex-cli-bwrap\": codex is not installed, not checked; executor \"openai\" invocation \"pi-herdr-bwrap\": pi is not installed, not checked; executor \"openai\" invocation \"codex-herdr-bwrap\": codex is not installed, not checked; executor \"openai\" invocation \"pi-cli-bwrap\": pi is not installed, not checked; executor \"gemini\" invocation \"agy-herdr-bwrap\": agy is not installed, not checked; executor \"gemini\" invocation \"agy-cli-bwrap\": agy is not installed, not checked; executor \"xai\" invocation \"omp-cli-bwrap\": omp is not installed, not checked; executor \"xai\" invocation \"omp-herdr-bwrap\": omp is not installed, not checked; executor \"deepseek\" invocation \"pi-cli-bwrap\": pi is not installed, not checked; executor \"deepseek\" invocation \"pi-herdr-bwrap\": pi is not installed, not checked",
+        "elapsedMs": 4
+      },
+      {
+        "id": "non-claude-trust-stores-readable",
+        "description": "every executor or invocation declaring a codex-toml or agy/agy-json trustStore reads from a store that is actually readable, the same read a live dispatch will do",
+        "passed": true,
+        "status": "ok",
+        "message": "executor \"openai\" invocation \"codex-herdr-bwrap\": codex-toml trust store at /tmp/fgos-tp-vIw2KL/fgctl-closing-home-dtUqD5/.codex/config.toml is readable; executor \"gemini\" invocation \"agy-herdr-bwrap\": agy trust store at /tmp/fgos-tp-vIw2KL/fgctl-closing-home-dtUqD5/.gemini/antigravity-cli/settings.json is readable",
+        "elapsedMs": 4
+      },
+      {
+        "id": "agent-cli-project-trusted",
+        "description": "the project root is trusted in every codex home and agy sub-HOME the configured executors run under, so a headless dispatch does not stop at a \"Trust this folder?\" prompt",
+        "passed": true,
+        "status": "skip",
+        "message": "skipped: codex not installed on this machine, so no trust prompt can stop a dispatch",
+        "elapsedMs": 4
+      },
+      {
+        "id": "seat-binding-dry-bind",
+        "description": "every seat of every Workflow unit, and every core capability (execute, code:implement, any capability declaring an agent pool) as a writing producer, binds under the committed config in a fixed headless session (no lease, nothing started); a policy refusal or a pool with no executor able to carry the confinement posture fails, no pool, account state, tier caps and shared families are information",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "blind-steps-use-proven-pools",
+        "description": "every blind Workflow unit can only bind executors whose provider family and transport were proven to keep a worker blind (read-only, no model call)",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "executor-confinement",
+        "description": "no executor declares \"permissionMode\": \"bypass\" without privateHome, isolatedSession and ownWorktree all true",
+        "passed": true,
+        "status": "ok",
+        "message": "every invocation declaring bypass also declares full confinement",
+        "elapsedMs": 0
+      },
+      {
+        "id": "invocation-git-write-grants",
+        "description": "warns when an executor or invocation still grants git add/git commit to a worker through --allowedTools (the runner commits; workers hold no git write grant)",
+        "passed": true,
+        "status": "ok",
+        "message": "no executor or invocation grants git add/git commit to a worker",
+        "elapsedMs": 0
+      },
+      {
+        "id": "rust-host-binary-present",
+        "description": "the active release's entries.fgos binary exists and is executable",
+        "passed": true,
+        "status": "ok",
+        "message": "rust host binary present and executable: /tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/releases/sha256:30e916fbad9084b9aca1b541be29ee918741982e2c82cb78e16a4e5e8b5f5851/bin/fgos",
+        "elapsedMs": 1
+      },
+      {
+        "id": "rust-host-target-supported",
+        "description": "current OS and architecture is an approved target for the fgos rust host (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc)",
+        "passed": true,
+        "status": "ok",
+        "message": "current platform (x86_64-unknown-linux-gnu) is an approved rust host target",
+        "elapsedMs": 0
+      },
+      {
+        "id": "legacy-node-payload-present",
+        "description": "the legacy node payload components.legacyNode.root/entry resolves to a real file",
+        "passed": true,
+        "status": "ok",
+        "message": "legacy node payload present: /tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/releases/sha256:30e916fbad9084b9aca1b541be29ee918741982e2c82cb78e16a4e5e8b5f5851/libexec/legacy-node/bin/fgos.mjs",
+        "elapsedMs": 0
+      },
+      {
+        "id": "active-release-matches-checkout",
+        "description": "activated legacy Node payload matches this source checkout working tree (not Rust freshness)",
+        "passed": true,
+        "status": "skip",
+        "message": "active-release-matches-checkout skipped: outside an fgOS source checkout (apps/fgos/Cargo.toml absent)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "activation-matches-pin",
+        "description": "the active release is the one the committed .fgos/distribution.json pin names (warns when it differs)",
+        "passed": true,
+        "status": "ok",
+        "message": "active release matches the pin (30e916fbad90)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "shell-rc-source-lines-live",
+        "description": "no shell rc file sources an fgOS integration script that no longer exists (warns; deleting the line is yours)",
+        "passed": true,
+        "status": "ok",
+        "message": "no shell rc file sources a missing fgOS integration script",
+        "elapsedMs": 0
+      },
+      {
+        "id": "confinement-policies-declared",
+        "description": "confinement policies referenced by capabilities exist in built-ins or runner.confinementPolicies",
+        "passed": true,
+        "status": "ok",
+        "message": "all referenced capability confinement policies are declared; 11 capability/capabilities have no confinement anchor declared (impact-analysis, pane-labeling, execute, fgos-coding-implement, code:implement, code:test, code:refactor, coding:*, coding:discover, docs:write, code:*)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "confinement-backend-registry-readable",
+        "description": "machine backend registry file exists and conforms to confinement-backend-registry.v1 schema",
+        "passed": true,
+        "status": "ok",
+        "message": "machine backend registry valid at /tmp/fgos-tp-vIw2KL/fgctl-closing-home-dtUqD5/.fgos/confinement-backends.json (1 backend(s) configured)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "confinement-orphaned-resources-reaped",
+        "description": "confinement temp roots are owner-only and no dispatch home is left behind by a dead process",
+        "passed": true,
+        "status": "ok",
+        "message": "no orphaned confinement resources found under /tmp/fgos-tp-vIw2KL/fgos-confinement",
+        "elapsedMs": 0
+      },
+      {
+        "id": "credential-copies-retained",
+        "description": "no login copy (pending, scratch, or a kept private home) that may hold the only valid refresh token is left unapplied",
+        "passed": true,
+        "status": "ok",
+        "message": "no login copy is being retained past its dispatch",
+        "elapsedMs": 3
+      },
+      {
+        "id": "confinement-bwrap-platform",
+        "description": "bwrap backend instance configured in machine registry is enabled and its executable is verified on Linux",
+        "passed": true,
+        "status": "ok",
+        "message": "bwrap backend status: ready (Linux, binary \"/usr/bin/bwrap\" working, enabled)",
+        "elapsedMs": 10
+      },
+      {
+        "id": "confinement-probe-freshness",
+        "description": "confinement probe freshness status (runs the falsification probe harness against the registered bwrap backend)",
+        "passed": true,
+        "status": "ok",
+        "message": "confinement probe freshness: all 9 local-bwrap-v1 probes passed (fresh)",
+        "elapsedMs": 305
+      },
+      {
+        "id": "confinement-blind-read",
+        "description": "a blind unit can be enforced: the registered bwrap backend hides peer run state, homes and processes from a worker",
+        "passed": true,
+        "status": "ok",
+        "message": "blind-read: pass (a blind worker cannot read a peer run, home or process)",
+        "elapsedMs": 30
+      },
+      {
+        "id": "confinement-strict-readiness",
+        "description": "strict confinement readiness (all capabilities declared with known policies, bwrap ready)",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: strict confinement disabled (capability \"impact-analysis\" missing confinement policy; capability \"pane-labeling\" missing confinement policy; capability \"execute\" missing confinement policy; capability \"fgos-coding-implement\" missing confinement policy; capability \"code:implement\" missing confinement policy; capability \"code:test\" missing confinement policy; capability \"code:refactor\" missing confinement policy; capability \"coding:*\" missing confinement policy; capability \"coding:discover\" missing confinement policy; capability \"docs:write\" missing confinement policy; capability \"code:*\" missing confinement policy)",
+        "elapsedMs": 10
+      },
+      {
+        "id": "confinement-herdr-maturity",
+        "description": "herdr confinement convergence maturity status (partial: pre-adapter checks under Authority, session/home lifecycle adapter-managed)",
+        "passed": true,
+        "status": "ok",
+        "message": "herdr confinement maturity: partial (5 herdr-spawn executor(s); pre-adapter validation under Authority, session/home lifecycle in adapter)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "observe-dir-writable",
+        "description": ".fgos/observe directory is writable",
+        "passed": true,
+        "status": "ok",
+        "message": "info: .fgos/observe does not exist yet; the observe store creates it on first write",
+        "elapsedMs": 0
+      },
+      {
+        "id": "observe-host-resolvable",
+        "description": "Rust host binary resolves and reads the friction store (friction rank)",
+        "passed": true,
+        "status": "ok",
+        "message": "host binary at /tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/releases/sha256:30e916fbad9084b9aca1b541be29ee918741982e2c82cb78e16a4e5e8b5f5851/bin/fgos-real resolved and verified (friction store readable)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "observe-write-health",
+        "description": "read-only pointer: records the Observe write door refused or dropped in the last 7 days (per-writer health counters), read by fgos metrics query --kind fgos.observe.health; warns, never fails, no fix",
+        "passed": true,
+        "status": "ok",
+        "message": "no observe write rejected or dropped since 2026-11-28T20:01:46.154Z",
+        "elapsedMs": 0
+      },
+      {
+        "id": "observe-friction-migrated",
+        "description": "read-only pointer: old friction shard lines the v2 records store does not hold yet; warns until fgos friction migrate --to-records has copied them, never fails, no fix",
+        "passed": true,
+        "status": "ok",
+        "message": "friction store holds no unmigrated old shard lines",
+        "elapsedMs": 0
+      },
+      {
+        "id": "writer-identity-resolvable",
+        "description": "the writer identity resolves through the Rust host, both for the running host and for the activation a plain git commit hook uses",
+        "passed": true,
+        "status": "ok",
+        "message": "current host: /tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/releases/sha256:30e916fbad9084b9aca1b541be29ee918741982e2c82cb78e16a4e5e8b5f5851/bin/fgos-real -> {\"id\":\"711df800-ada7-415e-b3e3-8bc371bf80db\",\"source\":\"env\"} | activation (git commit hook): /tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/releases/sha256:30e916fbad9084b9aca1b541be29ee918741982e2c82cb78e16a4e5e8b5f5851/bin/fgos -> {\"id\":\"711df800-ada7-415e-b3e3-8bc371bf80db\",\"source\":\"env\"}",
+        "elapsedMs": 10
+      },
+      {
+        "id": "identity-machine-id",
+        "description": "this machine has an id minted by the Identity component (the base of every machine and session handle); absent only warns, `fgos doctor --fix` mints it",
+        "passed": true,
+        "status": "ok",
+        "message": "machine fg-server2-z72imo, handle fg-server2",
+        "elapsedMs": 0
+      },
+      {
+        "id": "identity-machine-key",
+        "description": "this machine has an ed25519 signing key minted by the Identity component (what signs for MAIL and the shared directory); absent only warns, `fgos doctor --fix` mints it once and never replaces it",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: no machine signing key can be read; run `fgos doctor --fix` (and check identity-ssh-keygen)",
+        "elapsedMs": 0
+      },
+      {
+        "id": "identity-ssh-keygen",
+        "description": "ssh-keygen from OpenSSH 8.1 or later is installed: the Identity component signs and verifies through it (no crypto library of its own); no fix, install OpenSSH",
+        "passed": true,
+        "status": "ok",
+        "message": "OpenSSH 10.2",
+        "elapsedMs": 21
+      },
+      {
+        "id": "identity-project-id",
+        "description": "this repository carries one project id in the tracked file .fgos/project.json, the same in every clone; absent only warns, and there is no fix: run `fgos identity project --init` once on one machine, commit, pull elsewhere",
+        "passed": true,
+        "status": "warn",
+        "message": "warning: no project id yet; run `fgos identity project --init` once on one machine, commit, pull elsewhere",
+        "elapsedMs": 0
+      },
+      {
+        "id": "identity-shared-directory",
+        "description": "the shared directory of other machines' sessions, read from its cache (.fgos/cache/identity-directory.json): passes with the counts; warns on entries dropped for a bad signature or a changed key (naming the machine id), on entries of another project than this clone's, and on a machine handle two machines share; no fix, the owner decides",
+        "passed": true,
+        "status": "ok",
+        "message": "no shared directory yet",
+        "elapsedMs": 0
+      },
+      {
+        "id": "seat-binding-route",
+        "description": "the host Seat Binding runs answers ladder on the internal seat-binding route at protocol 2, the protocol the Node client speaks (its message names the protocol it sent)",
+        "passed": true,
+        "status": "ok",
+        "message": "/tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/releases/sha256:30e916fbad9084b9aca1b541be29ee918741982e2c82cb78e16a4e5e8b5f5851/bin/fgos-real (host in reach) answers ladder at protocol 2, hostVersion 0.2.0, 6 tiers",
+        "elapsedMs": 0
+      },
+      {
+        "id": "event-store-open-root",
+        "description": "Event Store open-root",
+        "passed": true,
+        "status": "ok",
+        "message": "/tmp/fgos-tp-vIw2KL/fgctl-closing-proj-OAXQoy/.git/fgos/events: {\"driver\":\"flock\",\"exclusion\":\"kernel\",\"borrow\":\"kernel\",\"holders\":\"kernel\",\"platform\":\"linux\",\"notes\":[]}",
+        "elapsedMs": 8
+      },
+      {
+        "id": "event-store-machine-id",
+        "description": "Event Store machine-id",
+        "passed": true,
+        "status": "ok",
+        "message": "fg-server2-z72imo",
+        "elapsedMs": 23
+      },
+      {
+        "id": "event-store-legacy-layout",
+        "description": "Event Store legacy-layout",
+        "passed": true,
+        "status": "ok",
+        "message": "legacy fence, ref and sealed tree match",
+        "elapsedMs": 9
+      },
+      {
+        "id": "event-store-incidents",
+        "description": "Event Store incidents",
+        "passed": true,
+        "status": "ok",
+        "message": "no unsealed backlog, integrity problem or unpublished event",
+        "elapsedMs": 0
+      },
+      {
+        "id": "git-component-compatible",
+        "description": "Combined addon contracts and Git feature floor, with the repository layout and measured durability",
+        "passed": true,
+        "status": "ok",
+        "message": "info: /tmp/fgos-tp-vIw2KL/fgctl-closing-proj-OAXQoy/.git: RepoLayout { refs: Files, shallow: false, alternates: false, promisor: false }; process-crash; file and parent sync; stable media not certified",
+        "detail": {
+          "versions": {
+            "git": "0.2.0",
+            "contracts": {
+              "gitPort": 1,
+              "receipt": 1,
+              "walRecord": 1
+            }
+          },
+          "floor": {
+            "version": "2.53.0",
+            "minimum": "2.53.0",
+            "supported": true,
+            "probes": [
+              {
+                "name": "update-ref-no-deref",
+                "passed": true,
+                "evidence": "exact-old symbolic delete preserves victim"
+              },
+              {
+                "name": "hook-suppression",
+                "passed": true,
+                "evidence": "trusted hooksPath suppresses reference-transaction; enabled control runs it"
+              },
+              {
+                "name": "hook-run",
+                "passed": true,
+                "evidence": "hook run --ignore-missing accepted"
+              },
+              {
+                "name": "no-lazy-fetch",
+                "passed": true,
+                "evidence": "missing promisor object does not fetch; lazy-enabled control invokes SSH transport"
+              }
+            ]
+          }
+        },
+        "elapsedMs": 0
+      },
+      {
+        "id": "git-repository-config",
+        "description": "Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings",
+        "passed": true,
+        "status": "skip",
+        "message": "no Git remote \"origin\" configured, so there is no fetch mapping to install; add one when the project has a remote",
+        "fix": "git remote add origin <url> && fgos doctor --fix",
+        "detail": {
+          "fetchRefspecs": [],
+          "untrustedTransportConfig": [],
+          "reservedLegacyRefs": []
+        },
+        "elapsedMs": 6
+      },
+      {
+        "id": "git-operation-journal",
+        "description": "Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead",
+        "passed": true,
+        "status": "ok",
+        "message": "the Git WAL is readable",
+        "detail": {
+          "journal": {
+            "initialized": true,
+            "complete": true,
+            "pendingCount": 0,
+            "retainedBytes": 0,
+            "retainedChains": 0,
+            "oldestRetainedAtMs": null,
+            "ledgerEntries": 0,
+            "ledgerCapacityWarning": false,
+            "ledgerBytes": 0,
+            "ledgerOldestAtMs": null,
+            "ledgerDaysLeft": null,
+            "oldestUnresolved": null,
+            "errors": []
+          }
+        },
+        "elapsedMs": 0
+      },
+      {
+        "id": "git-incidents",
+        "description": "read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover",
+        "passed": true,
+        "status": "ok",
+        "message": "no pending Git operation, native lock or merge in progress; worktree and retained-Land findings: `fgos git status`",
+        "detail": {
+          "pendingCount": 0,
+          "nativeLocks": 0,
+          "mergeInProgress": null
+        },
+        "elapsedMs": 4
+      },
+      {
+        "id": "workflow-case-binding-sentinel",
+        "description": "the worktree binding directory carries the host sentinel that tells a reader it is not a masked view",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "workflow-case-bindings",
+        "description": "every worktree binding record matches the ledger of its case, and every bound open case has its record",
+        "passed": true,
+        "status": "ok",
+        "message": "fine",
+        "elapsedMs": 0
+      },
+      {
+        "id": "doc-locate-model",
+        "description": "documentation: the embedding model fgos doc locate uses is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (locate still answers from text alone) and fgos doctor --fix fetches them from docLocate.modelSource",
+        "passed": true,
+        "status": "ok",
+        "message": "the embedding model Xenova/multilingual-e5-small@761b726dd34fb83930e26aab4e9ac3899aa1fa78 is complete",
+        "detail": {
+          "model": "Xenova/multilingual-e5-small@761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+          "dir": "/tmp/fgos-tp-vIw2KL/fgctl-closing-state-eGY7tk/models/Xenova--multilingual-e5-small@761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+          "missing": [],
+          "corrupt": []
+        },
+        "elapsedMs": 70
+      },
+      {
+        "id": "doc-locate-index",
+        "description": "documentation: the state of the fgos doc locate search index of this project; a pointer to fgos doc index status that warns when the index is not ready and never fails",
+        "passed": true,
+        "status": "ok",
+        "message": "no docs/ corpus here, so there is no locate index",
+        "elapsedMs": 0
+      }
+    ]
+  }
+}

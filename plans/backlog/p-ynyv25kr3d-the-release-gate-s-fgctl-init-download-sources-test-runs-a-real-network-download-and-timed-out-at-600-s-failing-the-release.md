@@ -1,7 +1,7 @@
 ---
 id: p-ynyv25kr3d
 title: The release gate's fgctl-init-download-sources test runs a real network download and timed out at 600 s, failing the release
-status: proposed
+status: done
 priority: P1
 area: packaging-distribution
 created: 2026-12-04

@@ -1,7 +1,7 @@
 ---
 id: p-5bqyx2ukp7
 title: fgos authority render is not reachable through the supervisor's request socket, so stale model views block release checks until lead:SUPERVISOR renders by hand
-status: proposed
+status: done
 priority: P1
 area: component-authority
 created: 2026-12-04

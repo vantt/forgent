@@ -1,7 +1,7 @@
 ---
 id: p-xfesr7xwgr
 title: "A confined shaper cannot commit in its own discussion worktree: git refuses because the worktree's git dir is read-only in its sandbox"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-12-05
