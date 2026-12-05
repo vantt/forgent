@@ -1,5 +1,7 @@
 # Phase 9: A release run applies the tree it checked; fgctl exit codes mean one thing
 
+Scope note (2026-12-06, lead): handing the apply step the checked tree needs the protected `release.apply` recipe changed (`fgctl upgrade` takes only a staged release as source, and neither the project root nor the check checkout is one). Per this plan, that half stopped and went to the owner as `q-k3mfipgecd`; the sourceless-upgrade refusal is not landed, because with today's recipe it would refuse every release run. The rest of this phase lands: fgctl usage exit 4, a not-ready fgctl rollback read as rolled back, the old-release refusal naming its next step.
+
 Capability: `code:implement`. Rows: `p-qejablaj6w`, `p-xagoeec2i4`, `p-yfpixqfmdq`.
 
 ## Facts
