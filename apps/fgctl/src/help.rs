@@ -5,8 +5,9 @@
 
 use fgos_distribution::suggest::suggest;
 
-/// Exit code of every usage error (unknown verb or flag, missing value).
-pub const EXIT_USAGE: i32 = 2;
+/// Exit code of every usage error (unknown verb or flag, missing value): the `validation` category of the exit-code
+/// map. Exit 2 is `precondition` alone: activated but not ready.
+pub const EXIT_USAGE: i32 = 4;
 
 pub struct Flag {
     pub name: &'static str,
@@ -71,8 +72,8 @@ Examples:
 
 Exit codes:
   0 activated, or nothing to do   1 failed (the message names the cause)
-  2 usage error, or activated but not ready (the checks listed need you)
-  4 unreadable pin (.fgos/distribution.json is not valid JSON)
+  2 activated but not ready (the checks listed need you)
+  4 usage error, or unreadable pin (.fgos/distribution.json is not valid JSON)
 
 Next:
   fgos doctor --json, then fgos run \"<prompt>\".
@@ -110,7 +111,7 @@ Examples:
 Exit codes:
   0 upgraded, or already current   1 failed (the activation stands when the
   failure is only the fgctl refresh)
-  2 usage error, or activated but not ready (the checks listed need you)
+  2 activated but not ready (the checks listed need you)   4 usage error
 
 Next:
   fgctl verify, then fgos doctor --json. To go back: fgctl repair.
@@ -140,7 +141,8 @@ Examples:
   fgctl repair && fgctl verify
 
 Exit codes:
-  0 repaired   1 failed (for example no activation)   2 usage error
+  0 repaired   1 failed (for example no activation)
+  2 activated but not ready (the checks listed need you)   4 usage error
 
 Next:
   fgctl verify, then fgos doctor --json.
@@ -169,7 +171,7 @@ Examples:
 
 Exit codes:
   0 every file matches   1 drift or no activation (the message names it)
-  2 usage error
+  4 usage error
 
 Next:
   On failure: fgctl repair. On success: fgos doctor --json.
@@ -198,7 +200,7 @@ Examples:
   fgctl status --json
 
 Exit codes:
-  0 printed   1 the release store could not be read   2 usage error
+  0 printed   1 the release store could not be read   4 usage error
 
 Next:
   fgctl verify, or fgctl upgrade when a newer release exists.
@@ -247,7 +249,7 @@ Examples:
 
 Exit codes:
   0 planned or done   1 failed (the message names the step; nothing irreversible
-  ran after it)   2 usage error
+  ran after it)   4 usage error
 
 Next:
   Remove the lines it lists by hand. To use fgOS here again: fgctl init.
@@ -278,7 +280,7 @@ Examples:
   fgctl stage --from ./fgos-release.tar.gz
 
 Exit codes:
-  0 staged, or already staged   1 refused or quarantined   2 usage error
+  0 staged, or already staged   1 refused or quarantined   4 usage error
 
 Next:
   fgctl init --from <path> to activate it in a project.
@@ -308,7 +310,7 @@ Examples:
   fgctl version --json
 
 Exit codes:
-  0 printed   2 usage error
+  0 printed   4 usage error
 
 Next:
   fgctl status, or fgctl upgrade to move to a newer release.
@@ -339,14 +341,16 @@ pub fn print_overview() {
     println!("  help      Show this overview, or `fgctl help <command>`");
     println!();
     println!("Run `fgctl <command> --help` for what a command changes, its options, examples and exit codes.");
-    println!("Exit codes: 0 ok, 1 failed, 2 usage error or not ready, 4 unreadable pin.");
+    println!(
+        "Exit codes: 0 ok, 1 failed, 2 activated but not ready, 4 usage error or unreadable pin."
+    );
 }
 
 pub fn print_verb_help(verb: &Verb) {
     print!("{}", verb.help);
 }
 
-/// Prints the error, the way out and exits 2.
+/// Prints the error, the way out and exits [`EXIT_USAGE`].
 pub fn usage_error(verb: Option<&Verb>, problem: &str, hint: Option<String>) -> ! {
     eprintln!("Error: {problem}");
     if let Some(hint) = hint {

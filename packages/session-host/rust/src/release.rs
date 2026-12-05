@@ -275,6 +275,9 @@ impl Outcome {
     }
 }
 
+/// The `precondition` exit of `fgctl repair`: activated, but `fgos doctor` still lists checks that need a person.
+const ROLLBACK_ACTIVATED_NOT_READY: i32 = 2;
+
 fn failed(code: &'static str, why: String) -> Outcome {
     Outcome::Failed { code, detail: why }
 }
@@ -513,6 +516,13 @@ fn steps(
     let undo = |reason: String| -> Outcome {
         match ports.run(&rollback, None) {
             Ok(0) => Outcome::RolledBack { reason },
+            // fgctl exits 2 when the release it activated still lists checks that need a person: the rollback did
+            // activate, so the release is rolled back.
+            Ok(ROLLBACK_ACTIVATED_NOT_READY) => Outcome::RolledBack {
+                reason: format!(
+                    "{reason}; the rollback activated the previous release but its doctor checks are not all ok (exit {ROLLBACK_ACTIVATED_NOT_READY})"
+                ),
+            },
             Ok(exit) => failed(
                 "rollback-failed",
                 format!("{reason}; rollback exited {exit}"),
@@ -579,6 +589,11 @@ fn rollback_steps(ports: &dyn ReleasePorts, ran: &mut bool) -> Outcome {
     match ports.run(&rollback, None) {
         Ok(0) => Outcome::RolledBack {
             reason: "rollback requested".into(),
+        },
+        Ok(ROLLBACK_ACTIVATED_NOT_READY) => Outcome::RolledBack {
+            reason: format!(
+                "rollback requested; it activated the previous release but its doctor checks are not all ok (exit {ROLLBACK_ACTIVATED_NOT_READY})"
+            ),
         },
         Ok(exit) => failed("rollback-failed", format!("rollback exited {exit}")),
         Err(why) => failed("rollback-failed", why),

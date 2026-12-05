@@ -2055,6 +2055,9 @@ fn file_question(cfg: &Config, request: &Request, input: Value) -> Result<String
 
 /// The longest one release step (a check, the apply, the probe, the rollback) may run.
 const RELEASE_STEP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// The variable a release run sets on the recipe steps it runs from the project root; `fgctl upgrade` reads it (the
+/// same name is `RELEASE_RUN_ENV` in `fgos-distribution`, a lower-level crate this one does not depend on).
+const RELEASE_RUN_ENV: &str = "FGOS_RELEASE_RUN";
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ` for now (UTC), the form the ticket files carry.
 fn utc_now_iso() -> String {
@@ -2256,7 +2259,9 @@ impl HostRelease {
             .env("TMPDIR", tmp)
             .env("CARGO_TARGET_DIR", cargo_target);
         } else {
-            cmd.envs(self.cfg.env.iter());
+            // A step from the project root (apply, probe, rollback) knows it runs for a release, so `fgctl upgrade`
+            // with no source refuses instead of downloading the newest published release.
+            cmd.envs(self.cfg.env.iter()).env(RELEASE_RUN_ENV, "1");
         }
         if let Some((_, runtime_dir)) = &scope {
             // `systemd-run --user` finds the manager through these two.

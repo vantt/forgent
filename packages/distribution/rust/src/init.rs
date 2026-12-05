@@ -1769,6 +1769,22 @@ pub fn upgrade_workspace_resolving(
 ) -> Result<(), InitError> {
     use crate::fetch::{choose_source, fetch_release, fetch_url, SourceChoice};
 
+    // Upgrade moves the workspace to a new candidate rather than re-satisfying
+    // the current pin, so `has_pin` is false: no explicit source means the
+    // latest GitHub release.
+    let choice = choose_source(inputs, false);
+
+    // A release run applies the tree it checked, never the newest published release.
+    if matches!(choice, SourceChoice::Release(None)) && std::env::var_os(RELEASE_RUN_ENV).is_some()
+    {
+        return Err(InitError::Custom(
+            "this upgrade runs inside a release run and was given no source: it would download the latest \
+             published release instead of the tree the run checked. Give it the checked tree through \
+             --from or FGCTL_FROM (a staged release directory or archive)."
+                .to_string(),
+        ));
+    }
+
     // Refuse outside a repository checkout or when no runtime is active before
     // any network traffic.
     let workspace_root = workspace_root_of(start_dir)?;
@@ -1782,10 +1798,7 @@ pub fn upgrade_workspace_resolving(
         ));
     }
 
-    // Upgrade moves the workspace to a new candidate rather than re-satisfying
-    // the current pin, so `has_pin` is false: no explicit source means the
-    // latest GitHub release.
-    match choose_source(inputs, false) {
+    match choice {
         SourceChoice::Local(path) => upgrade_workspace(start_dir, &path),
         SourceChoice::Url(url) => {
             eprintln!("downloading {url}");
@@ -1807,6 +1820,10 @@ pub fn upgrade_workspace_resolving(
         SourceChoice::Pinned => unreachable!("choose_source(_, false) never returns Pinned"),
     }
 }
+
+/// Set by a release run on the recipe steps it runs from the project root. An upgrade that sees it and has no source
+/// refuses instead of downloading the newest published release.
+pub const RELEASE_RUN_ENV: &str = "FGOS_RELEASE_RUN";
 
 /// Upgrades workspace to a local build (`--from <path>`). The committed pin is
 /// left as it is and the activation records why it differs from the pin.
