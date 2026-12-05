@@ -19,3 +19,4 @@ A reply to a supervisor wake lands in the mailbox of the role (head:supervisor-f
 # Notes
 
 Owner order 2026-12-05, relayed by lead:SUPERVISOR; goes into the small stabilization plan after 261204-2320.
+Done 2026-12-05 by plan 261205-0611-stabilize-land-door-gate-and-reads, land 5a2766ac8f.
