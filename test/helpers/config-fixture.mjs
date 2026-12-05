@@ -126,9 +126,15 @@ export function writeProjectConfig(dir, value) {
   writeConfigFile(configFilePath(home), withMachineKeys(readConfigFile(configFilePath(home)), laid, helperHomes.has(home)));
 }
 
-/** Write `value` (a plain object) as the global config under `home`, creating `.fgos/`. */
+/**
+ * Write `value` (a plain object) as the global config under `home`, creating `.fgos/` (mode 0700). The file is mode 0600,
+ * as an install writes it: `fgos doctor` fails a global config of any other mode.
+ */
 export function writeGlobalConfig(home, value) {
-  writeConfigFile(configFilePath(home), value);
+  const file = configFilePath(home);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, `${CONFIG_HEADER}\n\n${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
 }
 
 /**
