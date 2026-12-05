@@ -65,6 +65,7 @@ footprint:
   - apps/fgos/src/wiring/mailbox_identity.rs
   - docs/platform/agent-mailbox/spec.md
   - apps/fgos/tests/mailbox_routes.rs
+  - packages/mailbox/contracts/frame.v1.txt
 lead: head:lead-forgent-261205-0611-stabil-be5d3
 host: fg-server2-jdp2bv
 ---
@@ -186,13 +187,13 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [A footprint-listed .fgos file lands through the normal land door](phase-01-land-footprint-sees-listed-store-paths.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/scoped_commit_sync.rs | 1 | ready |
+| 1 | [A footprint-listed .fgos file lands through the normal land door](phase-01-land-footprint-sees-listed-store-paths.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/scoped_commit_sync.rs | 1 | done |
 | 2 | [A stale shared gate build directory cannot turn doc-tests red](phase-02-doc-tests-not-red-from-shared-target.md) | 1 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 2 | ready |
-| 3 | [The fgctl download-sources test never waits on a remote download](phase-03-download-test-offline.md) | - | test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-init-download-sources.test.mjs | 1 | ready |
-| 4 | [The activated host binary is resolved by the launcher's rule](phase-04-activated-host-bin-launcher-rule.md) | - | packages/host-runtime/rust/src/activation.rs, packages/host-runtime/rust/tests/activation.rs, packages/distribution/rust/src/timer.rs, `apps/fgos/src/wiring/doctor/identity.rs`, `packages/run-supervisor/rust/tests/head_request.rs` | 1 | ready |
-| 5 | [Operation choice reads stored run results through a byte cap](phase-05-operation-choice-bounded-reads.md) | - | src/runner/operation-choice.mjs, test/runner/operation-choice.test.mjs | 1 | ready |
+| 3 | [The fgctl download-sources test never waits on a remote download](phase-03-download-test-offline.md) | - | test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-init-download-sources.test.mjs | 1 | done |
+| 4 | [The activated host binary is resolved by the launcher's rule](phase-04-activated-host-bin-launcher-rule.md) | - | packages/host-runtime/rust/src/activation.rs, packages/host-runtime/rust/tests/activation.rs, packages/distribution/rust/src/timer.rs, `apps/fgos/src/wiring/doctor/identity.rs`, `packages/run-supervisor/rust/tests/head_request.rs` | 1 | done |
+| 5 | [Operation choice reads stored run results through a byte cap](phase-05-operation-choice-bounded-reads.md) | - | src/runner/operation-choice.mjs, test/runner/operation-choice.test.mjs | 1 | done |
 | 6 | [Integrate, gate, close the rows](phase-06-integrate-and-gate.md) | 1, 2, 3, 4, 5, 7, 8, 9, 10, 11 | plans/261205-0611-stabilize-land-door-gate-and-reads/reports/**, changelog.d/**, plans/backlog/p-v5ee3ud76g-*.md, plans/backlog/p-q3vwjxfg6o-*.md, plans/backlog/p-ynyv25kr3d-*.md, plans/backlog/p-ah335xpqcj-*.md, plans/backlog/p-q5zrq4pisc-*.md, plans/backlog/p-gujymqbnry-*.md, plans/backlog/p-ytkdj7qfho-*.md, plans/backlog/p-5bqyx2ukp7-*.md, plans/backlog/p-ym7iigm6yp-*.md, plans/backlog/p-xfesr7xwgr-*.md | 7 | draft |
-| 7 | [A reply to a supervisor wake reaches the supervisor role](phase-07-wake-replies-reach-the-role.md) | - | packages/mailbox/rust/**, `apps/fgos/src/wiring/mailbox_verbs.rs`, `apps/fgos/src/wiring/mailbox_identity.rs`, `docs/platform/agent-mailbox/spec.md`, `apps/fgos/tests/mailbox_routes.rs` | 1 | ready |
+| 7 | [A reply to a supervisor wake reaches the supervisor role](phase-07-wake-replies-reach-the-role.md) | - | packages/mailbox/rust/**, `apps/fgos/src/wiring/mailbox_verbs.rs`, `apps/fgos/src/wiring/mailbox_identity.rs`, `docs/platform/agent-mailbox/spec.md`, `apps/fgos/tests/mailbox_routes.rs`, `packages/mailbox/contracts/frame.v1.txt` | 1 | done |
 | 8 | [A confined head can read why a land, release or gate is stuck](phase-08-heads-read-a-stuck-land.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/git_incidents.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 3 | ready |
 | 9 | [Stale component views no longer block a release check](phase-09-model-views-never-stale-at-release.md) | 1, 8 | .fgos/config.yaml, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/supervision/rust/tests/land.rs | 4 | ready |
 | 10 | [The supervisor runs fgos land --catch-up through its socket](phase-10-supervisor-catch-up-through-socket.md) | 8, 9 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md | 5 | ready |
