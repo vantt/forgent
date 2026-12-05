@@ -2837,6 +2837,49 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
     assert_eq!(fs::read_to_string(served.dir.join("argv")).unwrap(), before);
 }
 
+#[test]
+fn a_ticket_read_through_git_status_reaches_the_host_for_lead_and_supervisor_and_is_refused_to_a_head_without_the_row(
+) {
+    for (persona, role, code) in [
+        ("lead", "head:lead-x", "done"),
+        ("supervisor", "head:supervisor-x", "done"),
+        ("shaper", "head:shaper-x", "argv-not-allowed"),
+    ] {
+        let served = serve_config(
+            "ticket-read",
+            r#"cat > /dev/null; echo "$@" >> "$OUT/argv"; echo '{"data":{"ticket":{"record":{"id":"t1"}}}}'"#,
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(5),
+            |mut cfg| {
+                cfg.persona = persona.to_string();
+                cfg.role = role.to_string();
+                cfg
+            },
+        );
+        let reply = ask_argv(&served.socket, &["git", "status", "t1"]);
+        if code == "done" {
+            assert_eq!(reply["result"], "done", "{persona}: {reply}");
+            assert_eq!(reply["data"]["ticket"]["record"]["id"], "t1");
+            assert_eq!(
+                fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+                "git status t1 --json",
+                "{persona}"
+            );
+        } else {
+            assert_eq!(reply["code"], code, "{persona}: {reply}");
+            assert!(
+                reply["detail"]
+                    .as_str()
+                    .is_some_and(|d| d.contains("read-not-granted")),
+                "{persona}: {reply}"
+            );
+            assert!(!served.dir.join("argv").exists(), "{persona}: the host ran");
+        }
+    }
+}
+
 // The argv-window proof above uses a script host and cannot observe store admission or topology.
 // This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
 #[test]

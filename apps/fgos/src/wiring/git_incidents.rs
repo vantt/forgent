@@ -130,6 +130,8 @@ pub struct GitRequest {
     pub confirm_dead: Vec<String>,
     /// `compact --restore-archive`: move the archived ledger entries back and do nothing else.
     pub restore_archive: bool,
+    /// `status <ticket>`: also read the head ticket of that id (record, journal entry, log tail, live pids).
+    pub ticket: Option<String>,
 }
 
 impl GitRequest {
@@ -158,6 +160,10 @@ pub fn project_git_request(args: &[OsString]) -> GitRequest {
         dir: call.named_dir(),
         home: fgos_config::machine::home_dir(|key| std::env::var(key).ok()),
         confirm_dead: confirmed_writers(args),
+        ticket: match operation {
+            GitOperation::Status => call.parsed().positional.get(1).cloned(),
+            _ => None,
+        },
     }
 }
 
@@ -361,6 +367,148 @@ fn recover_with_release_reap(
     serde_json::to_value(recovered)
 }
 
+/// The most log bytes a ticket read returns: well under the 64 KiB a head request reply may carry, which the
+/// journal status shares.
+const LOG_TAIL_BYTES: u64 = 16 * 1024;
+
+/// The head ticket `id` under `root` (`.fgos/runtime/head-tickets/<head>/<id>.json`, whichever head holds it), its
+/// log tail and the live processes its runner started. Reads only.
+fn read_ticket(root: &std::path::Path, id: &str) -> Result<serde_json::Value, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let well_formed = !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+        && !id.starts_with('.');
+    if !well_formed {
+        return Err(format!("{id:?} is not a ticket id"));
+    }
+    let tickets = root.join(".fgos/runtime/head-tickets");
+    let mut heads: Vec<_> = std::fs::read_dir(&tickets)
+        .map_err(|_| format!("no head tickets under {}", tickets.display()))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    heads.sort();
+    let file = heads
+        .iter()
+        .map(|head| head.join(format!("{id}.json")))
+        .find(|file| file.is_file())
+        .ok_or_else(|| format!("no ticket {id} under {}", tickets.display()))?;
+    let record: serde_json::Value = std::fs::read(&file)
+        .map_err(|e| format!("ticket {id} is not readable: {e}"))
+        .and_then(|bytes| {
+            serde_json::from_slice(&bytes).map_err(|e| format!("ticket {id} is not JSON: {e}"))
+        })?;
+    // The log sits beside the ticket: `<id>.log`, which is where a release check writes it.
+    let log_path = file.with_extension("log");
+    let log = match std::fs::File::open(&log_path) {
+        Ok(mut f) => {
+            let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+            let start = len.saturating_sub(LOG_TAIL_BYTES);
+            let mut bytes = Vec::new();
+            f.seek(SeekFrom::Start(start))
+                .and_then(|_| f.take(LOG_TAIL_BYTES).read_to_end(&mut bytes))
+                .map_err(|e| format!("log of ticket {id} is not readable: {e}"))?;
+            serde_json::json!({
+                "path": log_path, "bytes": len, "truncated": start > 0,
+                "tail": String::from_utf8_lossy(&bytes),
+            })
+        }
+        Err(_) => serde_json::json!({ "path": log_path, "absent": true }),
+    };
+    Ok(serde_json::json!({
+        "record": record, "log": log, "processes": live_processes(&record),
+    }))
+}
+
+/// The runner of a ticket and every live process below it, with the command names the kernel keeps; none when the
+/// runner is not proven alive.
+fn live_processes(record: &serde_json::Value) -> serde_json::Value {
+    use fgos_process::facts::{judge_here, relations, Record, Verdict};
+    let runner = record
+        .get("runner")
+        .filter(|r| r.is_object())
+        .map(Record::from_json);
+    let Some((runner, pid)) = runner.and_then(|r| r.pid.map(|pid| (r, pid))) else {
+        return serde_json::json!({ "runner": "unrecorded", "pids": [] });
+    };
+    if judge_here(&runner) != Verdict::Alive {
+        return serde_json::json!({ "runner": "not-alive", "pids": [] });
+    }
+    let table = relations().unwrap_or_default();
+    let mut found = vec![pid.0];
+    let mut at = 0;
+    while at < found.len() {
+        let parent = found[at];
+        at += 1;
+        for r in table.iter().filter(|r| r.parent == parent && !r.is_gone()) {
+            if !found.contains(&r.pid.0) {
+                found.push(r.pid.0);
+            }
+        }
+    }
+    let pids: Vec<_> = found
+        .iter()
+        .map(|p| {
+            serde_json::json!({
+                "pid": p,
+                "command": fgos_process::facts::command_name_of(fgos_process::ProcId(*p)),
+            })
+        })
+        .collect();
+    serde_json::json!({ "runner": "alive", "pids": pids })
+}
+
+/// The status of the repository with the ticket read next to it, and the journal entries that name the ticket (its
+/// id or a word of its argv) singled out.
+fn with_ticket(mut status: serde_json::Value, ticket: serde_json::Value) -> serde_json::Value {
+    let record = &ticket["record"];
+    let mut needles: Vec<String> = record["id"]
+        .as_str()
+        .into_iter()
+        .map(String::from)
+        .collect();
+    needles.extend(
+        record["argv"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|w| w.as_str())
+            .filter(|w| w.len() > 3 && !w.starts_with('-'))
+            .map(String::from),
+    );
+    let mentions = |entry: &&serde_json::Value| {
+        let text = entry.to_string();
+        needles.iter().any(|n| text.contains(n.as_str()))
+    };
+    let journal: Vec<serde_json::Value> = ["pendingOperations", "retainedLand"]
+        .iter()
+        .filter_map(|part| {
+            let entries: Vec<&serde_json::Value> = match &status[*part] {
+                serde_json::Value::Array(items) => items.iter().collect(),
+                serde_json::Value::Object(map) => map
+                    .values()
+                    .filter_map(|v| v.as_array())
+                    .flatten()
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let hits: Vec<_> = entries.into_iter().filter(mentions).collect();
+            (!hits.is_empty()).then(|| serde_json::json!({ "part": part, "entries": hits }))
+        })
+        .collect();
+    if let Some(object) = status.as_object_mut() {
+        object.insert("ticket".to_owned(), ticket);
+        object.insert(
+            "ticketJournal".to_owned(),
+            serde_json::Value::Array(journal),
+        );
+    }
+    status
+}
+
 /// What a request answers: the data of the envelope, the caller's refusal, or a failure of the verb itself.
 enum Answer {
     Data(serde_json::Value),
@@ -384,7 +532,19 @@ fn answer(request: &GitRequest) -> Result<Answer, ProviderError> {
     };
     let (state_root, _) = fgos_holder_lock::state_root();
     let data = match request.operation {
-        GitOperation::Status => serde_json::to_value(read_git_status(&state_root, &root)),
+        GitOperation::Status => match request.ticket.as_deref() {
+            None => serde_json::to_value(read_git_status(&state_root, &root)),
+            Some(id) => match read_ticket(&root, id) {
+                Ok(ticket) => serde_json::to_value(read_git_status(&state_root, &root))
+                    .map(|status| with_ticket(status, ticket)),
+                Err(message) => {
+                    return Ok(Answer::Refused(CategorisedRefusal::new(
+                        "validation",
+                        message,
+                    )))
+                }
+            },
+        },
         GitOperation::Recover => {
             let own = own_writer();
             let confirmed = match confirmed_dead_writers(
@@ -492,6 +652,86 @@ mod tests {
     }
 
     #[test]
+    fn status_with_a_ticket_id_reads_it_and_an_unclean_id_is_refused() {
+        let call = project_git_request(&os(&["git", "status", "t-1"]));
+        assert_eq!(call.ticket.as_deref(), Some("t-1"));
+        assert_eq!(project_git_request(&os(&["git", "status"])).ticket, None);
+        assert_eq!(
+            project_git_request(&os(&["git", "recover", "t-1"])).ticket,
+            None
+        );
+        let root = std::env::temp_dir().join(format!("fgos-ticket-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for bad in ["", "../x", ".hidden", "a/b"] {
+            assert!(read_ticket(&root, bad).is_err(), "{bad:?}");
+        }
+        assert!(read_ticket(&root, "t-1")
+            .unwrap_err()
+            .contains("no head tickets"));
+    }
+
+    #[test]
+    fn a_ticket_read_returns_record_log_tail_and_live_processes_and_changes_nothing() {
+        let root = std::env::temp_dir().join(format!("fgos-ticket-parts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join(".fgos/runtime/head-tickets/lead-x");
+        std::fs::create_dir_all(&dir).unwrap();
+        let me = fgos_process::facts::self_identity().expect("own identity");
+        let record = serde_json::json!({
+            "id": "t-1", "verb": "land", "state": "running",
+            "argv": ["land", "--branch", "plan/p08"], "runner": me.to_record().to_json(),
+        });
+        std::fs::write(dir.join("t-1.json"), record.to_string()).unwrap();
+        let log: String = (0..4000).map(|n| format!("line {n}\n")).collect();
+        std::fs::write(dir.join("t-1.log"), &log).unwrap();
+        let before = (
+            std::fs::read(dir.join("t-1.json")).unwrap(),
+            std::fs::read(dir.join("t-1.log")).unwrap(),
+        );
+
+        let read = read_ticket(&root, "t-1").unwrap();
+        assert_eq!(read["record"]["state"], "running");
+        assert_eq!(read["log"]["truncated"], true);
+        let tail = read["log"]["tail"].as_str().unwrap();
+        assert!(tail.len() as u64 <= LOG_TAIL_BYTES);
+        assert!(tail.ends_with("line 3999\n"));
+        assert_eq!(read["processes"]["runner"], "alive");
+        let own = std::process::id();
+        assert!(read["processes"]["pids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["pid"] == own));
+
+        // The journal entry that names the ticket's branch is singled out; the others are not.
+        let status = serde_json::json!({
+            "pendingOperations": [
+                {"operationId": "o1", "intent": {"branch": "plan/p08"}},
+                {"operationId": "o2", "intent": {"branch": "other"}},
+            ],
+        });
+        let joined = with_ticket(status, read);
+        assert_eq!(joined["ticketJournal"][0]["part"], "pendingOperations");
+        assert_eq!(
+            joined["ticketJournal"][0]["entries"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(joined["ticket"]["record"]["id"], "t-1");
+
+        assert_eq!(
+            before,
+            (
+                std::fs::read(dir.join("t-1.json")).unwrap(),
+                std::fs::read(dir.join("t-1.log")).unwrap()
+            )
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_checkout_the_git_door_refuses_is_the_callers_usage_error_with_no_data() {
         let dir = std::env::temp_dir().join(format!("fgos-git-incidents-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -503,6 +743,7 @@ mod tests {
             home: None,
             confirm_dead: Vec::new(),
             restore_archive: false,
+            ticket: None,
         };
         let outcome = answer(&request);
         std::fs::remove_dir_all(&dir).unwrap();
