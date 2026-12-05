@@ -1,5 +1,5 @@
 ---
-status: draft
+status: withdrawn
 ---
 
 # Thi công cửa vào của cook (`fgos workflow propose`)

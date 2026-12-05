@@ -110,6 +110,9 @@ function withHostPackagingRows(home, proj) {
   const settings = vectors.cases.find((c) => c.id === 'claude-fresh-default').install.files['.claude/settings.json'];
   fs.mkdirSync(path.join(proj, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(proj, '.claude', 'settings.json'), settings);
+  // A set-up project also pins Claude Code's shell to a bash the doctor's probe accepts, as the install does.
+  const bash = ['/bin/bash', '/usr/bin/bash'].find((candidate) => fs.existsSync(candidate));
+  fs.writeFileSync(path.join(proj, '.claude', 'settings.local.json'), `${JSON.stringify({ env: { CLAUDE_CODE_SHELL: bash } })}\n`);
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'fgos'), fs.readFileSync(path.join(REPO, 'packages/distribution/rust/src/launcher.sh')), { mode: 0o755 });

@@ -342,7 +342,7 @@ to refresh them.
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-121 rows, in the order the doctor runs them.
+122 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -365,6 +365,7 @@ to refresh them.
 | `agy-hook-wired` | .agents/hooks.json PreToolUse hooks enforce fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only agy-hook-wired` |
 | `omp-hook-wired` | .omp/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only omp-hook-wired` |
 | `pi-hook-wired` | .pi/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard | `fgos doctor --fix --only pi-hook-wired` |
+| `agent-shell-pinned` | each wired agent CLI's shell tool is pinned to an executable bash (Claude Code env.CLAUDE_CODE_SHELL in .claude/settings.local.json, pi shellPath in .pi/settings.json), reported with the first line of its --version; fails when a pin is absent, its path is not an executable bash, or no bash is on PATH; a CLI with no project-level shell setting (codex, agy, omp) is reported as covered by the trap-check fallback; repaired by the CLI's hook-row fix | `fgos doctor --fix --only dispatch-decide-hook-wired` |
 | `tool-registry-configured` | tool registry posture — inactive/degraded/full | none registered |
 | `agy-permissions-configured` | when agy is on PATH, the person's own agy settings.json lets headless agy run commands under a deny list; report only, fgOS never widens it (fgos wire-agents shows the edit) | none registered |
 | `agy-sub-homes-configured` | each agy sub-HOME an executor config or a gemini account of runner.llmAccounts names exists as a directory | none registered |

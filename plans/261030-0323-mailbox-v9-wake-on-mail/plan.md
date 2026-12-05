@@ -1,6 +1,6 @@
 ---
 title: "Agent mailbox V9: wake an idle session on mail"
-status: ready
+status: withdrawn
 lane: MAIL
 created: 2026-10-30
 ---

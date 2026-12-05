@@ -1,7 +1,7 @@
 ---
 id: p-ban7xykmtf
 title: "Event store: run the real-forge probe for spec §23.2 item 5"
-status: proposed
+status: done
 priority: P3
 area: event-store
 created: 2026-12-03
@@ -23,3 +23,5 @@ This needs the owner's forge credentials, so the owner or a supervisor host step
 2026-12-04, plan 261203-1922: owner item, forge-probe.sh needs the owner's forge credentials; handed to the secretary by plan 261203-1922.
 
 Owner order 2026-12-04 12:2x: the supervisor runs forge-probe.sh on the host with his forge credentials; report goes under plans/reports/.
+
+Done 2026-12-05 (owner order 2026-12-05 16:39, backlog cleanup): the real-forge probe ran 2026-12-04 and passed, see plans/reports/supervisor-261204-1227-event-store-real-forge-probe.md. The event-store spec §23.2 table row 5 still says open and needs its own edit.

@@ -1,7 +1,7 @@
 ---
 id: p-58f890f3
 title: Case A (phiên tương tác, `/fgOS:pick` + `EnterWorktree`) không có hướng dẫn cho trường hợp root deco
-status: proposed
+status: dropped
 priority: P3
 area: unplaced
 created: 2026-07-28
@@ -18,3 +18,5 @@ Case A's skill doc (pick/fgos-routing/hoặc scenario doc riêng) nói rõ: khi 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Dropped 2026-12-05 (owner order 2026-12-05 16:39, backlog cleanup): the premise is gone. No interactive pick skill exists in core/ or .claude/skills; the only trace is fanout references.

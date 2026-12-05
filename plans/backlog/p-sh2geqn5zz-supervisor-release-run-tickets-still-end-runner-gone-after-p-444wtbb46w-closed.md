@@ -19,3 +19,5 @@ A release started from a supervisor wake either outlives the wake and settles wi
 # Notes
 
 Opened by the supervisor wake 2026-12-04 06:07 (+07). The supervisor did not start a release this wake for that reason.
+
+2026-12-05 17:40 (+07), supervisor: cause confirmed for ticket c-3979158-1796464953727 in `plans/reports/supervisor-261205-1734-release-run-runner-gone-wake-ended.md`. The runner ran inside the wake's systemd scope and died when the wake ran `supervisor done`; the next wake's request reaper then removed `release-check-<ticket>` while the gate's own scope still ran `npm test`. The fix has two parts: the runner of a long head request runs in its own scope, and the reaper checks the gate scope `fgos-gate-<ticket>-*` before removing the checkout (next to p-yzt2tjdtfi).
