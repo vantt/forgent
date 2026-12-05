@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The work item record: an item's structured facts in the Event Store behind the one `fgos backlog` door, a fast view, three-layer status, goals; frontmatter and backlog.md rendered from it"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 footprint:
@@ -52,7 +52,6 @@ base: 6f42a18ced109fbadc7f4095721c5fd2eef1d8d0
 source:
   - plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md
   - plans/discussions/ds-ubqlutna6r-domain-agnostic-item-component/DISCUSSION.md
-  - p-2qle2tjflb
   - p-xz3rns7o52
 created: 2026-11-25
 ---
@@ -160,6 +159,10 @@ Numbers follow the discussion's exit block (3, 4, 5 moved to sets B and C).
   layer b/c; `paused`, `delivered`-with-stages and the root stage list exist nowhere in code.
 
 ## Decisions taken in planning (inside the approved frame, reported)
+
+- **Source rows.** D37 named `p-2qle2tjflb` beside this plan's sources; that row (the HARDEN-next-round discussion) is
+  already `done` (its done-when was a settled discussion), so it is no longer cited in `source`; this plan owes it
+  nothing.
 
 - **View shape.** A per-machine JSON view at `.fgos/cache/work-items.json` with the last folded event sequence; a
   query folds only the tail past that sequence. Rejected: SQLite (a new dependency for under a thousand rows) and a
