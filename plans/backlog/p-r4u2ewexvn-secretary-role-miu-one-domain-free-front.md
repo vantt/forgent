@@ -1,7 +1,7 @@
 ---
 id: p-r4u2ewexvn
 title: "Secretary role Miu: one domain-free front session for the owner, a shared start door for head sessions, and automatic session rotation (core, priority high; owner 2026-11-17, shaped and settled in `docs/discussions/secretary-miu/DISCUSSION.md`)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-11-17
@@ -18,3 +18,5 @@ The eight acceptance criteria of the hand-off block in `docs/discussions/secreta
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-05 (owner order 2026-12-05 16:39, backlog cleanup): delivered by plans 261117-1856-secretary-session-spine and 261119-1615-secretary-capabilities, both status done; the secretary session and its rotation run today.

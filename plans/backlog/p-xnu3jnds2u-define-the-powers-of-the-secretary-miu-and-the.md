@@ -1,7 +1,7 @@
 ---
 id: p-xnu3jnds2u
 title: "Define the powers of the secretary (Miu) and the supervisor (supervisor, priority medium; source: owner 2026-11-19)"
-status: proposed
+status: done
 priority: P2
 area: supervision
 created: 2026-11-19
@@ -18,3 +18,5 @@ A written split of reach between Miu and the supervisor, with the urgent-chore r
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Done 2026-12-05 (owner order 2026-12-05 16:39, backlog cleanup): the split of powers is the secretary row of GRANTS in src/session-host/head-grants.mjs, delivered by plan 261119-1615-secretary-capabilities (status done).
