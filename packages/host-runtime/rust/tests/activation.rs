@@ -92,6 +92,18 @@ fn a_release_path_that_disagrees_with_the_artifact_digest_is_refused() {
 }
 
 #[test]
+fn a_release_path_that_no_longer_exists_is_refused_while_the_digest_directory_resolves() {
+    let project = scratch("gone-project");
+    let root = scratch("gone-root");
+    stage_release(&root.join(digest(HEX_A)));
+    let gone = root.join("removed-release");
+
+    // The digest directory resolves, but the recorded releasePath cannot be canonicalized: nothing is named.
+    write_record(&project, "ready", &digest(HEX_A), Some(&gone));
+    assert_eq!(activated_host_bin(&project, &root), None);
+}
+
+#[test]
 fn a_bad_digest_or_relative_release_root_is_refused() {
     let project = scratch("bad-project");
     let root = scratch("bad-root");

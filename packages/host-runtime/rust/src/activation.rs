@@ -28,10 +28,10 @@ pub fn ready_activation(project_root: &Path) -> Option<serde_json::Value> {
 
 /// The executable host of the project's activated release, never a shim or PATH result.
 ///
-/// The release is chosen by the launcher's rule (`packages/distribution/rust/src/launcher.sh:118-134`): the
+/// The release is chosen by the launcher's rule (`packages/distribution/rust/src/launcher.sh:118-131`): the
 /// record's `artifactDigest` must be `sha256:` plus 64 lowercase hex digits (lines 118-120) and `release_root`
-/// (the `<state root>/releases` store) absolute (line 132); the release is `release_root/<artifactDigest>`,
-/// or `release_root/sha256-<hex>` when that directory is absent (lines 133-134). A `releasePath` in the record
+/// (the `<state root>/releases` store) absolute (line 129); the release is `release_root/<artifactDigest>`,
+/// or `release_root/sha256-<hex>` when that directory is absent (lines 130-131). A `releasePath` in the record
 /// that names any other release is refused, not followed, so this and plain `fgos` always run the same
 /// release. A release or binary whose real path escapes `release_root` or the release is refused.
 pub fn activated_host_bin(project_root: &Path, release_root: &Path) -> Option<PathBuf> {
