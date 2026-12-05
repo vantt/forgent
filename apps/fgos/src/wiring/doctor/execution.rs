@@ -136,7 +136,6 @@ impl<'a> Config<'a> {
 
 // ---- the machine -----------------------------------------------------------------------------------------
 
-/// The person's home through the config door's one rule.
 /// The model ids each transport's CLI serves against the model ids the tier cells name: a read-only warning that
 /// names each cell, model and CLI the CLI does not serve. A CLI with no model list is skipped and named.
 fn models_served_row(config: &Config, env: &[(String, String)]) -> RowOutcome {
@@ -166,15 +165,25 @@ fn models_served_row(config: &Config, env: &[(String, String)]) -> RowOutcome {
             ) {
                 Ok(fgos_process::spawn::Outcome::Exited(output)) if output.status.success() => {
                     let listing = String::from_utf8_lossy(&output.stdout);
-                    compared += 1;
                     asked.push(command.clone());
+                    let has_token = listing
+                        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '|' | '*'))
+                        .any(|token| !token.is_empty());
+                    if !has_token {
+                        skipped.push(format!("{command} (its model list was empty)"));
+                        continue;
+                    }
+                    compared += 1;
                     unserved.extend(
                         unserved_model_cells(runner, &family, &listing)
                             .into_iter()
                             .map(|cell| format!("{cell} (cli {command})")),
                     );
                 }
-                _ => skipped.push(format!("{command} (its model list did not answer)")),
+                _ => {
+                    asked.push(command.clone());
+                    skipped.push(format!("{command} (its model list did not answer)"));
+                }
             }
         }
         let skipped_note = if skipped.is_empty() {
@@ -200,6 +209,7 @@ fn models_served_row(config: &Config, env: &[(String, String)]) -> RowOutcome {
     })
 }
 
+/// The person's home through the config door's one rule.
 fn home_of(env: &[(String, String)]) -> PathBuf {
     fgos_config::machine::home_dir(|key| {
         env.iter()

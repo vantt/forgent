@@ -421,6 +421,7 @@
     "error": {
      "name": "RunnerConfigError",
      "category": "validation",
+     "code": "config-runner-invalid",
      "message": "~/.fgos/config.yaml:7:5 runner.rigorToTier no longer exists: rigor no longer chooses a tier; delete the key."
     }
    }
@@ -448,6 +449,7 @@
     "error": {
      "name": "RunnerConfigError",
      "category": "validation",
+     "code": "config-runner-invalid",
      "message": "~/.fgos/config.json runner.rigorToTier no longer exists: rigor no longer chooses a tier; delete the key."
     }
    }
@@ -474,6 +476,7 @@
     "error": {
      "name": "RunnerConfigError",
      "category": "validation",
+     "code": "config-runner-invalid",
      "message": "~/.fgos/config.json runner.rigorToTier no longer exists: rigor no longer chooses a tier; delete the key."
     }
    }
