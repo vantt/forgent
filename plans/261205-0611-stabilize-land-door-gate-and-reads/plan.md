@@ -18,6 +18,7 @@ source:
   - p-ytkdj7qfho
   - p-5bqyx2ukp7
   - p-ym7iigm6yp
+  - p-xfesr7xwgr
 created: 2026-12-05
 footprint:
   - plans/261205-0611-stabilize-land-door-gate-and-reads/**
@@ -43,6 +44,11 @@ footprint:
   - core/skills/fgos-supervisor/SKILL.md
   - .agents/skills/fgos-supervisor/SKILL.md
   - plugins/fgOS/skills/fgos-supervisor/SKILL.md
+  - apps/fgos/src/wiring/session_write_publish.rs
+  - bin/fgos.mjs
+  - domains/coding/skills/fgos-coding-shaping/SKILL.md
+  - .agents/skills/fgos-coding-shaping/SKILL.md
+  - plugins/fgOS/skills/fgos-coding-shaping/SKILL.md
   - changelog.d/**
   - plans/backlog/p-v5ee3ud76g-*.md
   - plans/backlog/p-q3vwjxfg6o-*.md
@@ -53,6 +59,7 @@ footprint:
   - plans/backlog/p-ytkdj7qfho-*.md
   - plans/backlog/p-5bqyx2ukp7-*.md
   - plans/backlog/p-ym7iigm6yp-*.md
+  - plans/backlog/p-xfesr7xwgr-*.md
 ---
 
 # Stabilize the land door, the release gate and two reads
@@ -79,6 +86,12 @@ answer); q-vzneisaq66 A (each model land renders its views through `land.regener
 p-ym7iigm6yp A (the supervisor's socket forwards `fgos land --catch-up`, supervisor only, under the merge slot), added
 as phase 10 and recorded as q-t7z2kp3z5b. p-ytkdj7qfho, p-5bqyx2ukp7 and p-ym7iigm6yp are now in `source`.
 
+**Amended 2026-12-05 13:5x** at lead:SUPERVISOR's relay of the owner's ask (13:11): Miu's P1 row p-xfesr7xwgr (a
+confined shaper cannot commit in its own discussion worktree; round 3 of ds-mjoeii6rtx waited about 3 h for a hand
+commit, `5d3ad62405`) joins the other head-rights rows as phase 11. The `fgos session save` door already exists; the
+phase proves first whether the door fails in the sandbox or the coding shaping skill sends shapers to raw git, then
+fixes that one cause. No new grant: a fix that needs one stops and asks.
+
 **Order.** `blockedBy: 261204-2320`: the owner ordered this plan after it, and its phases 1-2 write the land door and
 the release check that `2320` phases 1, 5 and 7 change. Once `2320` is done, every running-plan phase that writes these
 files (`261204-1134` phase 6, `261204-1306`'s distribution phases) has landed before it, because `2320`'s own phases hold
@@ -102,6 +115,8 @@ key), in which case phase 2 stops and asks, and the row stays open.
 8. **Stale component views no longer block a release check:** a model land renders its views (p-5bqyx2ukp7, q-vzneisaq66 A).
 9. **The supervisor runs `fgos land --catch-up` through its socket,** supervisor only, under the merge slot
    (p-ym7iigm6yp, q-t7z2kp3z5b).
+10. **A confined shaper saves each round and lands its discussion through its own door,** with no hand step
+   (p-xfesr7xwgr).
 
 ## Acceptance criteria
 
@@ -129,7 +144,10 @@ key), in which case phase 2 stops and asks, and the row stays open.
    `fgos authority render --check` clean after the next model land, in the closing report.
 9. [core] Through the socket the supervisor's `land --catch-up` runs under the merge slot and another persona's is
    refused; the supervisor skill names it as a verb it runs.
-10. [core] Each `source` row is set `done` with its commit; `npm test` and `cargo test --workspace` are green on the
+10. [core] The owning proof of `session save` (`apps/fgos/src/wiring/session_write_publish.rs`) shows a confined
+   shaper's round in a discussion worktree committed by `session save` and the branch landed with no other step; the
+   phase-11 report names the proved cause with its refusal text.
+11. [core] Each `source` row is set `done` with its commit; `npm test` and `cargo test --workspace` are green on the
    merged tree (`fgos release check --worktree <integration worktree>`).
 
 ## Non-goals
@@ -155,6 +173,7 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 | Stuck-ticket read for heads | git, session-host | survivor: an existing read door (tickets or `git status`) and the permission table; added: one read row |
 | Model views rendered with their land | component-authority, supervision | survivor: `land.regenerate`; added: one entry |
 | Supervisor catch-up through the socket | session-host, supervision | survivor: the host's `land::catch_up` under the merge slot; added: one permission row |
+| Shaper round commit and discussion land | session-host, run-supervisor | survivor: `session save` and `land` through the socket; retired: the coding shaping skill's doorless "commit" wording, if that is the cause |
 
 ## Phases
 
@@ -165,16 +184,18 @@ Phase 3 changes test files only and phase 5 a runner module and its test; neithe
 | 3 | [The fgctl download-sources test never waits on a remote download](phase-03-download-test-offline.md) | - | test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-init-download-sources.test.mjs | 1 | ready |
 | 4 | [The activated host binary is resolved by the launcher's rule](phase-04-activated-host-bin-launcher-rule.md) | - | packages/host-runtime/rust/src/activation.rs, packages/host-runtime/rust/tests/activation.rs, packages/distribution/rust/src/timer.rs | 1 | ready |
 | 5 | [Operation choice reads stored run results through a byte cap](phase-05-operation-choice-bounded-reads.md) | - | src/runner/operation-choice.mjs, test/runner/operation-choice.test.mjs | 1 | ready |
-| 6 | [Integrate, gate, close the rows](phase-06-integrate-and-gate.md) | 1, 2, 3, 4, 5, 7, 8, 9, 10 | plans/261205-0611-stabilize-land-door-gate-and-reads/reports/**, changelog.d/**, plans/backlog/p-v5ee3ud76g-*.md, plans/backlog/p-q3vwjxfg6o-*.md, plans/backlog/p-ynyv25kr3d-*.md, plans/backlog/p-ah335xpqcj-*.md, plans/backlog/p-q5zrq4pisc-*.md, plans/backlog/p-gujymqbnry-*.md, plans/backlog/p-ytkdj7qfho-*.md, plans/backlog/p-5bqyx2ukp7-*.md, plans/backlog/p-ym7iigm6yp-*.md | 6 | draft |
+| 6 | [Integrate, gate, close the rows](phase-06-integrate-and-gate.md) | 1, 2, 3, 4, 5, 7, 8, 9, 10, 11 | plans/261205-0611-stabilize-land-door-gate-and-reads/reports/**, changelog.d/**, plans/backlog/p-v5ee3ud76g-*.md, plans/backlog/p-q3vwjxfg6o-*.md, plans/backlog/p-ynyv25kr3d-*.md, plans/backlog/p-ah335xpqcj-*.md, plans/backlog/p-q5zrq4pisc-*.md, plans/backlog/p-gujymqbnry-*.md, plans/backlog/p-ytkdj7qfho-*.md, plans/backlog/p-5bqyx2ukp7-*.md, plans/backlog/p-ym7iigm6yp-*.md, plans/backlog/p-xfesr7xwgr-*.md | 7 | draft |
 | 7 | [A reply to a supervisor wake reaches the supervisor role](phase-07-wake-replies-reach-the-role.md) | - | packages/mailbox/rust/** | 1 | ready |
 | 8 | [A confined head can read why a land, release or gate is stuck](phase-08-heads-read-a-stuck-land.md) | 2 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/git_incidents.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 3 | ready |
 | 9 | [Stale component views no longer block a release check](phase-09-model-views-never-stale-at-release.md) | 1, 8 | .fgos/config.yaml, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/supervision/rust/tests/land.rs | 4 | ready |
 | 10 | [The supervisor runs fgos land --catch-up through its socket](phase-10-supervisor-catch-up-through-socket.md) | 8, 9 | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/src/routing.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md | 5 | ready |
+| 11 | [A confined shaper saves each round and lands its discussion through its own door](phase-11-confined-shaper-saves-and-lands-through-its-door.md) | 10 | apps/fgos/src/wiring/session_write_publish.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, bin/fgos.mjs, domains/coding/skills/fgos-coding-shaping/SKILL.md, .agents/skills/fgos-coding-shaping/SKILL.md, plugins/fgOS/skills/fgos-coding-shaping/SKILL.md | 6 | ready |
 
 Phases 1, 3, 4, 5 and 7 share no file and may run at once; phase 2 follows phase 1 (both may write the land door);
 phase 8 follows phase 2 (`head_request.rs`); phase 9 follows phase 1 (its `.fgos/config.yaml` edit lands only once
 the footprint check sees listed `.fgos/` files) and phase 8 (the permission table); phase 10 follows phases 8 and 9 (the permission table, `routing.rs`,
-`head_request.rs`). Capabilities: phases 1-5 and 7-10 `code:implement`, phase 6 `code:test`.
+`head_request.rs`); phase 11 follows phase 10 (`head_request.rs`). Capabilities: phases 1-5 and 7-11 `code:implement`,
+phase 6 `code:test`.
 
 Prior art reused: `matches_including_store` (the land door's regeneration check); the release check's build step;
 `seedModels` (`055a4e04ae`) and `docLocate.modelSource`'s local folder; the launcher's digest rule; `readAgentFileSync`.
@@ -201,7 +222,8 @@ reports; the live shared build directory is never edited by hand.
 | One `land.regenerate` entry running `fgos authority render` on model lands (phase 9) | q-vzneisaq66 |
 | One forwarded `land --catch-up` row for the supervisor persona (phase 10) | q-t7z2kp3z5b |
 
-Phase 2 still stops and asks at run time if its fix needs the `release` recipe.
+Phase 2 still stops and asks at run time if its fix needs the `release` recipe; phase 11 stops and asks if its fix
+needs a new grant or a sandbox write to a git dir.
 
 ### Split
 
