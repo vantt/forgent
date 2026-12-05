@@ -58,3 +58,10 @@ Guard logic in `src/git/main-checkout-delete-guard.mjs`; tests extended in `test
 - BLOCKED part: `the_hook_table_equals_the_recorded_rows_for_a_project_that_opted_in` fails ("codex row 3"): `packages/distribution/contracts/agent-hooks.v1.json`
   (`rowsMailboxOn`) records the codex and agy delete-guard command text with the old globs and is outside the write scope. Apply the same substitution there
   (`*"ksh"*|*[!A-Za-z0-9]rm*` -> `*"ksh"*|*"*"*|*"in $"*|*[!A-Za-z0-9]rm*`, JSON-escaped, only in the two `/bin/sh -c` rows).
+
+## Review fixes, part 2 (finished)
+
+- `packages/distribution/contracts/agent-hooks.v1.json`: the codex and agy `/bin/sh -c` delete-guard rows now record the glob run
+  `*"ksh"*|*"*"*|*"in $"*|*[!A-Za-z0-9]rm*`; the Claude row is unchanged. `launcher-digests.json` already equals main (no change needed).
+- Results: `cargo test -p fgos-distribution --target-dir /tmp/fgos-work/p05-target` all pass (262 in the lib, including the opted-in hook-table test);
+  `node scripts/run-tests.mjs test/git/main-checkout-delete-guard.test.mjs` 26/26; `cargo fmt --all --check` clean.
