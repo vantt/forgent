@@ -13,7 +13,8 @@ use fgos_distribution::agent_config::{
     claude_user_settings, program_on_path,
 };
 use fgos_distribution::agent_hooks::{
-    check_hook, install_hook, install_message, mailbox_opt_in, BoundedRunner, HookCheck, ProbeMemo,
+    check_hook, check_shell_pins, install_hook, install_message, mailbox_opt_in, BoundedRunner,
+    HookCheck, ProbeMemo,
 };
 use fgos_distribution::bin_cache::refresh_global_bin_cache;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
@@ -39,6 +40,7 @@ pub const ROWS: &[&str] = &[
     "agy-hook-wired",
     "omp-hook-wired",
     "pi-hook-wired",
+    "agent-shell-pinned",
     "agy-permissions-configured",
     "curl-available",
     "bwrap-available",
@@ -61,6 +63,35 @@ pub const FIXES: &[&str] = &[
     "pi-hook-wired",
     "bin-discovery-cache",
 ];
+
+/// The hook row (and its install fix) of each agent CLI.
+const HOOK_ROWS: [(&str, &str); 5] = [
+    ("claude", "dispatch-decide-hook-wired"),
+    ("codex", "codex-hook-wired"),
+    ("agy", "agy-hook-wired"),
+    ("omp", "omp-hook-wired"),
+    ("pi", "pi-hook-wired"),
+];
+
+fn cli_of_hook_row(id: &str) -> Option<&'static str> {
+    HOOK_ROWS
+        .iter()
+        .find(|(_, row)| *row == id)
+        .map(|(cli, _)| *cli)
+}
+
+/// The hook-row fix that rewrites a CLI's shell pin.
+fn hook_row_of_cli(cli: &str) -> &'static str {
+    HOOK_ROWS
+        .iter()
+        .find(|(name, _)| *name == cli)
+        .map(|(_, row)| *row)
+        .unwrap_or_else(|| panic!("no hook row for CLI {cli}"))
+}
+
+/// The fix field of a shell pin row whose failures only a person can repair.
+const SHELL_PIN_BY_HAND: &str =
+    "repair the shell pin by hand as the message says; `fgos doctor --fix` leaves it in place";
 
 pub const GROUP: Rows = Rows {
     rows: ROWS,
@@ -94,11 +125,10 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
             timed(|| match *id {
                 "cli-version-visible" => version_row(),
                 "project-fgos-launcher" => launcher_row(&env),
-                "dispatch-decide-hook-wired" => agent_hook_row(root, "claude", &env, &memo),
-                "codex-hook-wired" => agent_hook_row(root, "codex", &env, &memo),
-                "agy-hook-wired" => agent_hook_row(root, "agy", &env, &memo),
-                "omp-hook-wired" => agent_hook_row(root, "omp", &env, &memo),
-                "pi-hook-wired" => agent_hook_row(root, "pi", &env, &memo),
+                id if cli_of_hook_row(id).is_some() => {
+                    agent_hook_row(root, cli_of_hook_row(id).unwrap(), &env, &memo)
+                }
+                "agent-shell-pinned" => shell_pinned_row(root, &env),
                 "agy-permissions-configured" => agy_permissions_row(&env),
                 "curl-available" => curl_row(&env),
                 "bwrap-available" => bwrap_row(&env),
@@ -130,11 +160,9 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
     ids.iter()
         .map(|id| match *id {
             "project-fgos-launcher" => launcher_fix(id, &env),
-            "dispatch-decide-hook-wired" => agent_hook_fix(root, id, "claude"),
-            "codex-hook-wired" => agent_hook_fix(root, id, "codex"),
-            "agy-hook-wired" => agent_hook_fix(root, id, "agy"),
-            "omp-hook-wired" => agent_hook_fix(root, id, "omp"),
-            "pi-hook-wired" => agent_hook_fix(root, id, "pi"),
+            id if cli_of_hook_row(id).is_some() => {
+                agent_hook_fix(root, id, cli_of_hook_row(id).unwrap())
+            }
             "bin-discovery-cache" => bin_cache_fix(id, &env),
             other => unreachable!("packaging group asked for fix {other}"),
         })
@@ -240,8 +268,31 @@ fn agent_hook_row(
         &BoundedRunner,
         Some(memo),
     ) {
-        Ok(HookCheck { passed, message }) => judged(passed, message),
+        Ok(HookCheck {
+            passed, message, ..
+        }) => judged(passed, message),
         Err(failure) => judged(false, failure.to_string()),
+    }
+}
+
+/// The shell pin of every wired agent CLI. It fails, never warns: a missing pin or bash is the failure, and its
+/// repair is the hook-row install fix of the CLI the message names.
+fn shell_pinned_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
+    if let Some(refusal) = project_root_refusal(root) {
+        return judged(false, refusal);
+    }
+    let HookCheck {
+        passed,
+        message,
+        by_hand_only,
+    } = check_shell_pins(root, env, &BoundedRunner, &hook_row_of_cli);
+    // A pin only a person can repair must not carry the engine's `doctor --fix` pointer: that fix leaves it alone.
+    match judged(passed, message) {
+        RowOutcome::Judged(mut row) if by_hand_only => {
+            row.fix_command = Some(SHELL_PIN_BY_HAND.to_owned());
+            RowOutcome::Judged(row)
+        }
+        other => other,
     }
 }
 
@@ -439,6 +490,44 @@ mod tests {
         let (passed, warned) = said_by(shell_rc_row(&env));
         assert!(passed && warned.starts_with("warning:"), "{warned}");
         assert!(warned.contains(&gone.display().to_string()), "{warned}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_pin_row_reaches_the_pin_check_and_names_the_hook_row_that_repairs_it() {
+        // The pin judgments are owned by the lib tests of `fgos-distribution` (`agent_hooks.rs`); this only
+        // proves the doctor row runs that check and supplies the repairing hook row's id.
+        let fixture = crate::wiring::doctor::testkit::Fixture::new("shell-pin-row");
+        let root = fixture.temp.clone();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let bash = bin.join("bash");
+        std::fs::write(&bash, "#!/bin/sh\necho 'GNU bash, version 5.test'\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bash, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let env = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
+        let (passed, absent) = said_by(shell_pinned_row(&root, &env));
+        assert!(
+            !passed && absent.contains("--only dispatch-decide-hook-wired"),
+            "{absent}"
+        );
+        // a pin that is not a bash is repaired by hand: the fix field says so, not `doctor --fix`
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::write(
+            root.join(".claude").join("settings.local.json"),
+            r#"{"env":{"CLAUDE_CODE_SHELL":"bash"}}"#,
+        )
+        .unwrap();
+        match shell_pinned_row(&root, &env) {
+            RowOutcome::Judged(row) => {
+                assert!(!row.passed);
+                assert_eq!(row.fix_command.as_deref(), Some(SHELL_PIN_BY_HAND));
+            }
+            RowOutcome::Unavailable { message, .. } => panic!("{message}"),
+        }
     }
 
     fn said_by(outcome: RowOutcome) -> (bool, String) {

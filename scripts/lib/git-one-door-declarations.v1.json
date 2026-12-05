@@ -49,6 +49,13 @@
       "class": "configured-binary",
       "reason": "the supervisor: the hostBin the attempt envelope names (or the systemd-run scope command around it), built by build_supervisor_command and started through the mapped spawn door with the program of that Command",
       "retireWhen": "the scanner's Rust path follows Command::get_program of a Command built by a function into the argv of a mapped spawn request"
+    },
+    {
+      "path": "packages/distribution/rust/src/agent_hooks.rs",
+      "siteId": "bash_version_line:4bbd8bac7b082ceac4324ef5c881f3c2b6f55f2ea655ffa1186c9b4b74cf4c8b",
+      "class": "configured-binary",
+      "reason": "the pinned shell is a bash path from the project's agent settings (ShellPin::Pinned { path }), probed with --version",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data through an enum field to configured-binary, or the pinned shell probe stops spawning the configured path"
     }
   ]
 }
