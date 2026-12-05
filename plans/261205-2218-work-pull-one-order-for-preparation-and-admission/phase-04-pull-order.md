@@ -1,6 +1,6 @@
 # Phase 4: Pull order, one function
 
-Parked: reads item ceiling, goals, P0 and graph queries through set A's crate `fgos-work-item`; lifts: 261125-2137-domain-agnostic-item-component
+Hold (written as a hold, not a park: a parked phase blocks admission, backlog p-qo6dsjzbfu): do not start until `261125-2137-domain-agnostic-item-component` is `done`. Reads item ceiling, goals, P0 and graph queries through set A's crate `fgos-work-item`.
 
 Status: parked. Capability: code:implement. Decisions: D19, D20; ds-3in4yb5thk D4 (no numeric score, computed at pull time), D6 (goal-less slot); criteria 6, 11, 12.
 

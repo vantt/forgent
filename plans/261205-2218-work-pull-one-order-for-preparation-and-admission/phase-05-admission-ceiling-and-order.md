@@ -1,6 +1,6 @@
 # Phase 5: Admission by ceiling and the one order; cutover items
 
-Parked: needs set A's item record (`ceiling`, goals, plan reference on an item) and phase 4; lifts: 261125-2137-domain-agnostic-item-component
+Hold (written as a hold, not a park: a parked phase blocks admission, backlog p-qo6dsjzbfu): do not start until `261125-2137-domain-agnostic-item-component` is `done`. Needs set A's item record (`ceiling`, goals, plan reference on an item) and phase 4.
 
 Status: parked. Capability: code:implement. Decisions: D14, D17, D20, D21; criteria 1, 6, 10.
 

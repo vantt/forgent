@@ -1,6 +1,6 @@
 # Phase 7: Retire the Node order modules
 
-Parked: the last callers (`src/intake/plan.mjs`, `src/intake/discovery.mjs`, Work's pools, `src/state/store.mjs` frontier use) go with set B's cut 2 and set A's phase 10; lifts: 261205-1429-workflow-chaining-by-declared-artifacts
+Hold (written as a hold, not a park: a parked phase blocks admission, backlog p-qo6dsjzbfu): do not start until `261205-1429-workflow-chaining-by-declared-artifacts` is `done`. The last callers (`src/intake/plan.mjs`, `src/intake/discovery.mjs`, Work's pools, `src/state/store.mjs` frontier use) go with set B's cut 2 and set A's phase 10.
 
 Status: parked. Capability: code:implement. Decisions: ds-3in4yb5thk D26 (b), (c) (set C's share of the retirements); criterion 8.
 

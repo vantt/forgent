@@ -1,6 +1,6 @@
 # Phase 6: Preparation pull, goal-list question and reminders
 
-Parked: starts preparation heads through set B's seam (keeper starts from `workflow-cases` records, set B phase 7); lifts: 261205-1429-workflow-chaining-by-declared-artifacts
+Hold (written as a hold, not a park: a parked phase blocks admission, backlog p-qo6dsjzbfu): do not start until `261205-1429-workflow-chaining-by-declared-artifacts` is `done`. Starts preparation heads through set B's seam (keeper starts from `workflow-cases` records, set B phase 7).
 
 Status: parked. Capability: code:implement. Decisions: D16, D18, D19 (remind, intervene), D21; ds-3in4yb5thk D5, D7; criteria 2, 7, 13.
 

@@ -1,6 +1,6 @@
 # Phase 8: Docs, supervisor skill and decision history
 
-Parked: documents phases 2-7, which wait on sets A and B; lifts: 261205-1429-workflow-chaining-by-declared-artifacts
+Hold (written as a hold, not a park: a parked phase blocks admission, backlog p-qo6dsjzbfu): do not start until `261205-1429-workflow-chaining-by-declared-artifacts` is `done`. Documents phases 2-7, which wait on sets A and B.
 
 Status: parked. Capability: code:implement. Decisions: all of D14-D21 as built; L5 question 6.
 

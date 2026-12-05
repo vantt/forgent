@@ -1,6 +1,6 @@
 # Phase 9: Integration
 
-Parked: runs after phase 8, which waits on sets A and B; lifts: 261205-1429-workflow-chaining-by-declared-artifacts
+Hold (written as a hold, not a park: a parked phase blocks admission, backlog p-qo6dsjzbfu): do not start until `261205-1429-workflow-chaining-by-declared-artifacts` is `done`. Runs after phase 8, which waits on sets A and B.
 
 Status: parked. Capability: code:test. Criterion 9; checks every criterion on the combined tree.
 
