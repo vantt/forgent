@@ -338,10 +338,45 @@ fn unit_of_plan(plan: &Plan) -> Unit {
     }
 }
 
-/// The referee's verdict over every plan of `plans`. With `focus`, only the findings naming that plan stay and
-/// the verdict is derived again from them.
-pub fn portfolio_verdict(plans: &[Plan], focus: Option<&str>) -> Result<Value, EvalRefusal> {
-    let units: Vec<Unit> = plans.iter().map(unit_of_plan).collect();
+/// A plan directory whose `plan.md` could not be read: a read-only node, so a `blockedBy` naming it is not
+/// dangling and it claims nothing.
+fn unit_of_unreadable(dir: &str) -> Unit {
+    Unit {
+        id: dir.to_owned(),
+        claims: Some(Vec::new()),
+        read_only: true,
+        depends_on: Vec::new(),
+        layer: None,
+    }
+}
+
+/// The referee's verdict over every plan of `plans` (and the directories in `unreadable`, kept as read-only
+/// nodes). With `focus`, only the findings naming that plan stay, plus every finding that names no node (a
+/// truncated input must never read as accept), and the verdict is derived again from them. A focus naming
+/// neither a plan nor an unreadable directory is refused `plan-not-found`.
+pub fn portfolio_verdict(
+    plans: &[Plan],
+    unreadable: &[String],
+    focus: Option<&str>,
+) -> Result<Value, EvalRefusal> {
+    if let Some(plan) = focus {
+        if !plans.iter().any(|p| p.dir == plan) && !unreadable.iter().any(|d| d == plan) {
+            return Err(EvalRefusal {
+                code: "plan-not-found",
+                detail: format!("{plan}: no plan directory with that name"),
+            });
+        }
+    }
+    let units: Vec<Unit> = plans
+        .iter()
+        .map(unit_of_plan)
+        .chain(
+            unreadable
+                .iter()
+                .filter(|d| !plans.iter().any(|p| &p.dir == *d))
+                .map(|d| unit_of_unreadable(d)),
+        )
+        .collect();
     let ruleset: Value =
         serde_json::from_str(PORTFOLIO_RULESET).expect("the ruleset is valid JSON");
     let policy =
@@ -351,18 +386,18 @@ pub fn portfolio_verdict(plans: &[Plan], focus: Option<&str>) -> Result<Value, E
         let object = answer.as_object_mut().expect("a verdict is an object");
         if let Some(Value::Array(findings)) = object.get_mut("findings") {
             findings.retain(|f| {
-                f["nodes"]
-                    .as_array()
-                    .is_some_and(|nodes| nodes.iter().any(|n| n == plan))
+                f["nodes"].as_array().is_none_or(|nodes| {
+                    nodes.is_empty() || nodes.iter().any(|n| n == plan)
+                })
             });
-            let kind = if findings.iter().any(|f| f["class"] == "blocking") {
-                "reject"
-            } else if findings.is_empty() {
-                "accept"
-            } else {
-                "accept-with-advice"
-            };
-            object.insert("verdict".into(), json!(kind));
+            let kind = fgos_resource_referee::derive_kind(
+                findings.iter().any(|f| f["class"] == "blocking"),
+                !findings.is_empty(),
+            );
+            object.insert(
+                "verdict".into(),
+                serde_json::to_value(kind).expect("a verdict kind is plain data"),
+            );
         }
         if let Some(Value::Array(pairs)) = object.get_mut("collisions") {
             pairs.retain(|p| p["a"] == plan || p["b"] == plan);

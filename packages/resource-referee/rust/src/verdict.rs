@@ -64,15 +64,23 @@ pub struct Verdict {
     pub caveats: Vec<Caveat>,
 }
 
-/// The verdict derives from finding classes only.
-fn derive(findings: &[Finding]) -> VerdictKind {
-    if findings.iter().any(|f| f.class == Class::Blocking) {
+/// The verdict derives from finding classes only: `blocking` is whether any finding is blocking, `any` whether
+/// there is a finding at all. The one rule, shared by the referee and by callers that narrow a finding list.
+pub fn derive_kind(blocking: bool, any: bool) -> VerdictKind {
+    if blocking {
         VerdictKind::Reject
-    } else if findings.is_empty() {
+    } else if !any {
         VerdictKind::Accept
     } else {
         VerdictKind::AcceptWithAdvice
     }
+}
+
+fn derive(findings: &[Finding]) -> VerdictKind {
+    derive_kind(
+        findings.iter().any(|f| f.class == Class::Blocking),
+        !findings.is_empty(),
+    )
 }
 
 pub(crate) fn build(facts: &Facts, findings: Vec<Finding>, policy: Option<Value>) -> Verdict {

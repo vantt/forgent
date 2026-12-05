@@ -57,7 +57,7 @@ fn a_blocked_by_cycle_between_plans_rejects_as_cycle() {
         plan("a", "draft", &["b"], &["src/a"]),
         plan("b", "draft", &["a"], &["src/b"]),
     ];
-    let answer = portfolio_verdict(&plans, None).unwrap();
+    let answer = portfolio_verdict(&plans, &[], None).unwrap();
     assert_eq!(answer["verdict"], "reject");
     assert!(codes(&answer).iter().any(|(code, _)| code == "cycle"));
 }
@@ -65,7 +65,7 @@ fn a_blocked_by_cycle_between_plans_rejects_as_cycle() {
 #[test]
 fn a_blocked_by_naming_no_plan_rejects_as_a_dangling_edge() {
     let plans = [plan("a", "draft", &["gone"], &["src/a"])];
-    let answer = portfolio_verdict(&plans, None).unwrap();
+    let answer = portfolio_verdict(&plans, &[], None).unwrap();
     assert_eq!(answer["verdict"], "reject");
     assert_eq!(
         codes(&answer),
@@ -76,7 +76,7 @@ fn a_blocked_by_naming_no_plan_rejects_as_a_dangling_edge() {
 #[test]
 fn a_ready_plan_with_an_empty_footprint_rejects_by_name() {
     let plans = [plan("a", "ready", &[], &[])];
-    let answer = portfolio_verdict(&plans, None).unwrap();
+    let answer = portfolio_verdict(&plans, &[], None).unwrap();
     assert_eq!(answer["verdict"], "reject");
     assert_eq!(
         codes(&answer),
@@ -87,7 +87,7 @@ fn a_ready_plan_with_an_empty_footprint_rejects_by_name() {
 #[test]
 fn a_ready_plan_with_an_invalid_footprint_entry_rejects_by_name() {
     let plans = [plan("a", "ready", &[], &["../outside"])];
-    let answer = portfolio_verdict(&plans, None).unwrap();
+    let answer = portfolio_verdict(&plans, &[], None).unwrap();
     assert_eq!(answer["verdict"], "reject");
     assert!(codes(&answer)
         .iter()
@@ -100,7 +100,7 @@ fn two_active_plans_sharing_a_path_are_reported_as_a_collision() {
         plan("a", "ready", &[], &["src/shared"]),
         plan("b", "running", &[], &["src/shared"]),
     ];
-    let answer = portfolio_verdict(&plans, None).unwrap();
+    let answer = portfolio_verdict(&plans, &[], None).unwrap();
     assert_eq!(
         answer["collisions"],
         json!([{"a": "a", "b": "b", "shared": ["src/shared"]}])
@@ -114,7 +114,7 @@ fn a_finished_plan_claims_nothing_and_a_blocked_by_on_it_is_not_dangling() {
         plan("old", "done", &[], &["src/shared"]),
         plan("a", "ready", &["old"], &["src/shared"]),
     ];
-    let answer = portfolio_verdict(&plans, None).unwrap();
+    let answer = portfolio_verdict(&plans, &[], None).unwrap();
     assert_eq!(answer["verdict"], "accept");
     assert_eq!(answer["collisions"], json!([]));
 }
@@ -125,13 +125,27 @@ fn focus_keeps_only_the_findings_naming_that_plan() {
         plan("a", "ready", &[], &[]),
         plan("b", "draft", &["gone"], &["src/b"]),
     ];
-    let whole = portfolio_verdict(&plans, None).unwrap();
+    let whole = portfolio_verdict(&plans, &[], None).unwrap();
     assert_eq!(codes(&whole).len(), 2);
-    let focused = portfolio_verdict(&plans, Some("b")).unwrap();
+    let focused = portfolio_verdict(&plans, &[], Some("b")).unwrap();
     assert_eq!(
         codes(&focused),
         vec![("dangling-edge".to_owned(), vec!["b".to_owned()])]
     );
-    let clean = portfolio_verdict(&plans, Some("zzz")).unwrap();
-    assert_eq!(clean["verdict"], "accept");
+}
+
+#[test]
+fn a_focus_naming_no_plan_is_refused_not_accepted() {
+    let plans = [plan("a", "ready", &[], &["src/a"])];
+    let refusal = portfolio_verdict(&plans, &[], Some("zzz")).unwrap_err();
+    assert_eq!(refusal.code, "plan-not-found");
+}
+
+#[test]
+fn an_unreadable_plan_directory_is_a_read_only_node_so_a_blocked_by_on_it_is_not_dangling() {
+    let plans = [plan("a", "ready", &["broken"], &["src/a"])];
+    let answer = portfolio_verdict(&plans, &["broken".to_owned()], None).unwrap();
+    assert_eq!(answer["verdict"], "accept");
+    let focused = portfolio_verdict(&plans, &["broken".to_owned()], Some("broken")).unwrap();
+    assert_eq!(focused["verdict"], "accept");
 }

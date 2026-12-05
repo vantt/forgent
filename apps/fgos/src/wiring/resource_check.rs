@@ -516,9 +516,22 @@ fn load_policy(request: &ResourceCheckRequest) -> Result<(Value, Value), Refused
     }
 }
 
+/// The plans of `plans/` and the directories whose `plan.md` could not be read (each with its refusal).
+struct PortfolioRead {
+    plans: Vec<fgos_supervision::portfolio::Plan>,
+    refused: Vec<Value>,
+}
+
+/// The stable code of a refusal message (`resource-check: <code>: ...`).
+fn code_of_refusal(message: &str) -> &str {
+    message.split(": ").nth(1).unwrap_or("plan-unreadable")
+}
+
 /// Every plan directory beneath `plans/` of the working directory that holds a `plan.md`, read through the
-/// portfolio reader, in name order. A plan that cannot be read is a refusal naming its directory.
-fn read_portfolio(cwd: &Path) -> Result<Vec<fgos_supervision::portfolio::Plan>, Refused> {
+/// portfolio reader, in name order, each footprint widened by the pending widens of its plan (the footprint
+/// admission sees). A directory whose plan cannot be read does not stop the run: it is listed in `refused` and
+/// stays a read-only node of the verdict.
+fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
     let root = cwd.join("plans");
     let entries =
         std::fs::read_dir(&root).map_err(|_| refuse("input-missing", "plans directory: plans"))?;
@@ -528,29 +541,47 @@ fn read_portfolio(cwd: &Path) -> Result<Vec<fgos_supervision::portfolio::Plan>, 
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     names.sort();
-    let mut plans = Vec::new();
+    // The pending-widen store of the project: the main checkout's, shared by every worktree (as the supervision
+    // reader resolves it).
+    let main = fgos_git::main_checkout_root(cwd)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| cwd.to_path_buf());
+    let store = fgos_supervision::pending::PendingStore::under(&main);
+    let mut read = PortfolioRead {
+        plans: Vec::new(),
+        refused: Vec::new(),
+    };
     for name in names {
         let label = format!("plan directory {}", escape_text(&name));
-        let (bytes, _) = match read_beneath(&root.join(&name), Path::new("plan.md"), &label) {
-            Ok(read) => read,
-            Err(Refused(message)) if message.contains("input-missing") => continue,
-            Err(other) => return Err(other),
-        };
-        let text = String::from_utf8(bytes).map_err(|_| {
-            refuse(
-                "input-not-utf8",
-                format!("plan.md of {} is not UTF-8 text", escape_text(&name)),
-            )
-        })?;
-        let plan = fgos_supervision::portfolio::read_plan(&name, &text).map_err(|why| {
-            refuse(
-                "phase-table",
-                format!("{} in plan {}", why.code(), escape_text(&name)),
-            )
-        })?;
-        plans.push(plan);
+        let outcome = read_beneath(&root.join(&name), Path::new("plan.md"), &label).and_then(
+            |(bytes, _)| {
+                let text = String::from_utf8(bytes).map_err(|_| {
+                    refuse(
+                        "input-not-utf8",
+                        format!("plan.md of {} is not UTF-8 text", escape_text(&name)),
+                    )
+                })?;
+                fgos_supervision::portfolio::read_plan(&name, &text)
+                    .map_err(|why| refuse(why.code(), format!("plan {}", escape_text(&name))))
+            },
+        );
+        match outcome {
+            Ok(mut plan) => {
+                let pending = store
+                    .read(&name)
+                    .map_err(|e| refuse("pending-widen-unreadable", escape_text(&e)))?;
+                plan.footprint =
+                    fgos_supervision::portfolio::effective_footprint(&plan.footprint, &pending);
+                read.plans.push(plan);
+            }
+            Err(Refused(message)) if message.contains("input-missing") => {}
+            Err(Refused(message)) => read.refused.push(
+                json!({"dir": name, "code": code_of_refusal(&message), "detail": message}),
+            ),
+        }
     }
-    Ok(plans)
+    Ok(read)
 }
 
 /// `--portfolio [--plan <dir>]`: the referee's verdict over every plan, optionally narrowed to one plan.
@@ -565,13 +596,17 @@ fn check_portfolio(request: &ResourceCheckRequest) -> Result<(Value, i32), Refus
         let trimmed = dir.trim_end_matches('/');
         trimmed.rsplit('/').next().unwrap_or(trimmed).to_owned()
     });
-    let plans = read_portfolio(&request.cwd)?;
-    let mut answer = portfolio_verdict::portfolio_verdict(&plans, focus.as_deref())
+    let PortfolioRead { plans, refused } = read_portfolio(&request.cwd)?;
+    let unreadable: Vec<String> = refused
+        .iter()
+        .filter_map(|r| r["dir"].as_str().map(str::to_owned))
+        .collect();
+    let mut answer = portfolio_verdict::portfolio_verdict(&plans, &unreadable, focus.as_deref())
         .map_err(|why| refuse(why.code, escape_text(&why.detail)))?;
     let object = answer.as_object_mut().expect("a verdict is an object");
     object.insert(
         "source".into(),
-        json!({"kind": "portfolio", "plans": plans.len(), "focus": focus}),
+        json!({"kind": "portfolio", "plans": plans.len(), "focus": focus, "refused": refused}),
     );
     let rejected = object.get("verdict") == Some(&json!("reject"));
     Ok((
@@ -707,7 +742,17 @@ fn render(data: &Value) -> String {
     let source = &data["source"];
     out.push_str(&match text(&source["kind"]).as_str() {
         "plan" => format!("source: plan {}\n", text(&source["name"])),
-        "portfolio" => format!("source: portfolio of {} plans\n", source["plans"]),
+        "portfolio" => {
+            let mut line = format!("source: portfolio of {} plans\n", source["plans"]);
+            for r in source["refused"].as_array().into_iter().flatten() {
+                line.push_str(&format!(
+                    "unreadable plan: {} ({})\n",
+                    text(&r["dir"]),
+                    text(&r["code"])
+                ));
+            }
+            line
+        }
         _ => format!("source: units file {}\n", text(&source["file"])),
     });
     out.push_str(&format!(
@@ -965,7 +1010,7 @@ mod tests {
     }
 
     #[test]
-    fn portfolio_reads_every_plan_directory_and_rejects_a_dangling_blocked_by() {
+    fn portfolio_wiring_reads_the_plans_directory_reports_an_unreadable_plan_and_exits_on_reject() {
         let s = Scratch::new("portfolio");
         s.put("plans/old/plan.md", &plan_text("done", &[]));
         s.put("plans/not-a-plan/notes.md", "no plan.md here");
@@ -983,15 +1028,19 @@ mod tests {
         assert_eq!(data["source"]["plans"], 2);
         assert!(render(&data).contains("source: portfolio of 2 plans"));
 
-        s.put("plans/bad/plan.md", &blocked("gone"));
-        let (data, exit) = run(&request).unwrap();
-        assert_eq!(data["verdict"], "reject");
-        assert_eq!(exit, reject_exit());
-        assert_eq!(data["findings"][0]["code"], "dangling-edge");
-
-        request.plan = Some("plans/good".into());
+        // A plan without a priority line is reported and the run goes on over the others.
+        s.put(
+            "plans/unreadable/plan.md",
+            &plan_text("draft", &[]).replace("priority: P2\n", ""),
+        );
         let (data, exit) = run(&request).unwrap();
         assert_eq!((exit, data["verdict"].as_str()), (0, Some("accept")));
+        assert_eq!(data["source"]["refused"][0]["dir"], "unreadable");
+        assert!(render(&data).contains("unreadable plan: unreadable"));
+
+        s.put("plans/bad/plan.md", &blocked("gone"));
+        let (data, exit) = run(&request).unwrap();
+        assert_eq!((exit, data["verdict"].as_str()), (reject_exit(), Some("reject")));
     }
 
     #[test]

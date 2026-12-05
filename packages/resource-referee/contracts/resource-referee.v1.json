@@ -151,6 +151,7 @@
     { "code": "facts-truncated", "class": "blocking", "nodes": [], "evidence": "reason, limit and source of the truncation" },
     { "code": "exclusion-in-one-layer", "class": "blocking", "nodes": "the pair", "evidence": "the shared entries and the layer" },
     { "code": "exclusion-layer-undeclared", "class": "blocking", "nodes": "the pair", "evidence": "the shared entries" },
+    { "code": "exclusion-reported", "class": "per rule", "nodes": "the pair", "evidence": "the shared entries" },
     { "code": "layer-order-violation", "class": "per rule", "nodes": "the node and the dependency", "evidence": "both declared layers" },
     { "code": "layer-missing", "class": "per rule", "nodes": "the node", "evidence": "other units declare layers; this one does not" },
     { "code": "layer-width-exceeded", "class": "per rule", "nodes": "the nodes of the layer", "evidence": "the layer, its width and the maximum" }
