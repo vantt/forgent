@@ -1,7 +1,7 @@
 ---
 id: p-5l2evsjdew
 title: "A land gate with --test files runs release-tree tests against a stale release fgctl/fgos: runChosenTests never rebuilds the release artifacts"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04
@@ -19,3 +19,5 @@ A land gate that names a release-tree test runs it against release artifacts bui
 # Notes
 
 Found by the tier-9 lead (plans/261204-0915-tier-9-surface/reports/lead-261204-1901-wave-2-lands.md).
+
+2026-12-05, plan 261204-2320: `runChosenTests` in `scripts/run-tests.mjs` takes an `artifacts` option that defaults to the existing `ensureReleaseArtifacts` and calls it once before `runSelectedTests` when any chosen file reads `releaseOutputDir` as code (lexed source, so the word in a string or comment does not count; relative imports followed transitively); a chosen run that names none builds nothing. Owning test "a chosen run builds the release artifacts only when it names a release-tree test" in `test/scripts/run-tests.test.mjs` (2937106e93).
