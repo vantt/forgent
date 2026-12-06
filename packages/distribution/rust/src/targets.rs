@@ -8,6 +8,9 @@
 //! target by mistake costs disk, reaping an open lane's target by mistake costs a rebuild, so doubt keeps it).
 use std::path::{Path, PathBuf};
 
+/// The seat's shared cargo target, relative to the project root.
+pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
+
 /// What a listed directory is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {
@@ -15,6 +18,8 @@ pub enum TargetKind {
     Land,
     /// The one target every release check shares; kept, trimmed to its own budget.
     Release,
+    /// The one target the seat shares; kept, trimmed to its own budget. Absent until the seat creates it.
+    Seat,
     /// A lane's own target.
     Lane,
 }
@@ -89,6 +94,7 @@ pub fn list(
     worktrees: &Path,
     land_target: &Path,
     release_target: &Path,
+    seat_target: &Path,
     registered: &[PathBuf],
     in_use: &dyn Fn(&Path) -> bool,
 ) -> Vec<Target> {
@@ -96,6 +102,7 @@ pub fn list(
     for (kind, dir) in [
         (TargetKind::Land, land_target),
         (TargetKind::Release, release_target),
+        (TargetKind::Seat, seat_target),
     ] {
         if dir.is_dir() {
             targets.push(Target {
@@ -131,6 +138,8 @@ pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -
                 Outcome::Kept("land-target")
             } else if target.kind == TargetKind::Release {
                 Outcome::Kept("release-target")
+            } else if target.kind == TargetKind::Seat {
+                Outcome::Kept("seat-target")
             } else if target.lane_open {
                 Outcome::Kept("lane-open")
             } else if target.in_use {
@@ -198,6 +207,27 @@ pub fn trim_to_budget_and_floor(
         Err(error) => return Trim::Failed(format!("{}: {error}", dir.display())),
     };
     trim_to_budget(dir, budget.min(size.saturating_sub(shortfall)), in_use)
+}
+
+/// Trims several shared targets (`(dir, budget)` each) against one free-disk reading: what an earlier trim freed
+/// counts as free for the next, so the floor shortfall is covered once across the targets and not once per target.
+pub fn trim_shared_to_budget_and_floor(
+    shared: &[(&Path, u64)],
+    free: Option<u64>,
+    floor: u64,
+    in_use: &dyn Fn(&Path) -> bool,
+) -> Vec<Trim> {
+    let mut free = free;
+    shared
+        .iter()
+        .map(|(dir, budget)| {
+            let trim = trim_to_budget_and_floor(dir, *budget, free, floor, in_use);
+            if let (Trim::Trimmed { before, after, .. }, Some(free)) = (&trim, free.as_mut()) {
+                *free = free.saturating_add(before.saturating_sub(*after));
+            }
+            trim
+        })
+        .collect()
 }
 
 /// Where a budget trim left a shared target.

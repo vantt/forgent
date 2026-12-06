@@ -1,5 +1,6 @@
 use fgos_distribution::targets::{
-    effective_budgets, list, reap, trim_to_budget, trim_to_budget_and_floor, Outcome, Reaped, Trim,
+    effective_budgets, list, reap, trim_shared_to_budget_and_floor, trim_to_budget,
+    trim_to_budget_and_floor, Outcome, Reaped, Trim,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -59,6 +60,7 @@ fn reap_removes_a_closed_lane_target_refuses_one_in_use_and_keeps_the_land_targe
         &worktrees,
         &land,
         &absent_release(&land),
+        &absent_release(&land),
         &registered,
         &busy,
     );
@@ -93,7 +95,7 @@ fn reap_removes_a_closed_lane_target_refuses_one_in_use_and_keeps_the_land_targe
 #[test]
 fn the_land_target_is_kept_even_when_no_build_runs() {
     let (_root, worktrees, land) = layout();
-    let targets = list(&worktrees, &land, &absent_release(&land), &[], &|_| false);
+    let targets = list(&worktrees, &land, &absent_release(&land), &absent_release(&land), &[], &|_| false);
     let done = reap(targets, &|_| Ok(()));
     assert_eq!(
         outcome_of(&done, "cargo-target"),
@@ -112,6 +114,7 @@ fn a_target_with_an_open_cargo_lock_is_kept_as_in_use_through_the_process_facts(
         &worktrees,
         &land,
         &absent_release(&land),
+        &absent_release(&land),
         &[],
         &fgos_distribution::targets::in_use_by_process,
     );
@@ -127,14 +130,14 @@ fn a_symlinked_targets_root_is_not_followed() {
     std::fs::create_dir_all(outside.join("stray-lane")).unwrap();
     std::fs::remove_dir_all(worktrees.join("targets")).unwrap();
     std::os::unix::fs::symlink(&outside, worktrees.join("targets")).unwrap();
-    let targets = list(&worktrees, &land, &absent_release(&land), &[], &|_| false);
+    let targets = list(&worktrees, &land, &absent_release(&land), &absent_release(&land), &[], &|_| false);
     assert!(targets.iter().all(|t| !t.dir.ends_with("stray-lane")));
 }
 
 #[test]
 fn a_failed_clean_is_reported_not_swallowed() {
     let (_root, worktrees, land) = layout();
-    let targets = list(&worktrees, &land, &absent_release(&land), &[], &|_| false);
+    let targets = list(&worktrees, &land, &absent_release(&land), &absent_release(&land), &[], &|_| false);
     let done = reap(targets, &|_| Err("cargo missing".to_owned()));
     assert_eq!(
         outcome_of(&done, "closed-lane"),
@@ -191,7 +194,7 @@ fn an_idle_release_check_target_over_budget_is_trimmed_and_listed_with_its_own_k
     let (root, release) = filled_land_target();
     let worktrees = root.0.join("worktrees");
     let land = root.0.join("absent-land");
-    let listed = list(&worktrees, &land, &release, &[], &|_| false);
+    let listed = list(&worktrees, &land, &release, &absent_release(&land), &[], &|_| false);
     assert_eq!(listed.len(), 1);
     assert_eq!(
         listed[0].kind,
@@ -290,4 +293,30 @@ fn a_symlinked_output_directory_is_never_followed_by_a_trim() {
         outside.join("keep").exists(),
         "a file behind a symlinked output directory is never removed"
     );
+}
+
+#[test]
+fn two_idle_targets_together_free_only_the_floor_shortfall() {
+    let (_first_root, first) = filled_land_target();
+    let (_second_root, second) = filled_land_target();
+    // Free disk is 150 bytes short of the floor: the first target frees 200 (two outputs), which covers it, so the
+    // second keeps its outputs instead of trimming the same shortfall again.
+    let done = trim_shared_to_budget_and_floor(
+        &[(first.as_path(), 1000), (second.as_path(), 1000)],
+        Some(850),
+        1000,
+        &|_| false,
+    );
+    assert_eq!(
+        done,
+        vec![
+            Trim::Trimmed {
+                before: 301,
+                after: 101,
+                removed: 2
+            },
+            Trim::WithinBudget { bytes: 301 }
+        ]
+    );
+    assert!(second.join("debug/deps/oldest").exists());
 }

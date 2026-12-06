@@ -825,6 +825,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disk_space_of_the_root_reports_a_total_at_least_its_free_bytes_and_some_free() {
+        let space = disk_space(Path::new("/")).expect("statvfs on / answers");
+        assert!(space.free_bytes > 0);
+        assert!(space.total_bytes >= space.free_bytes);
+    }
+
+    #[test]
     fn lock_lines_name_their_inode_and_other_lines_are_ignored() {
         let info = "pos:\t0\nflags:\t02100002\nmnt_id:\t29\nino:\t98765\nlock:\t1: FLOCK  ADVISORY  WRITE 12345 00:2f:98765 0 EOF\nlock:\t2: POSIX  ADVISORY  READ 12345 08:01:4 0 EOF\n";
         assert_eq!(
