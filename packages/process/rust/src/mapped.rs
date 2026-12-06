@@ -362,9 +362,9 @@ fn with_command(
             with_command_attempt(request, fd_map, control, use_close_range, &|| {}).map_err(|e| {
                 if e.raw_os_error() == Some(SLOT_TAKEN) {
                     io::Error::new(
-                        io::ErrorKind::AddrInUse,
-                        "mapped spawn: the exec-error descriptor took a mapped slot on both attempts",
-                    )
+                    io::ErrorKind::AddrInUse,
+                    "mapped spawn: the exec-error descriptor took a mapped slot on both attempts",
+                )
                 } else {
                     e
                 }
