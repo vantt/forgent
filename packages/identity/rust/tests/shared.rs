@@ -21,8 +21,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+/// A temporary state root removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+struct Root(PathBuf);
+
+impl std::ops::Deref for Root {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Root {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A machine named `machine_id` with a freshly minted key and its own state root.
-fn machine(machine_id: &str) -> PathBuf {
+fn machine(machine_id: &str) -> Root {
     let root = std::env::temp_dir().join(format!(
         "fgos-identity-shared-{}-{}",
         std::process::id(),
@@ -31,7 +53,7 @@ fn machine(machine_id: &str) -> PathBuf {
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("machine-id"), format!("{machine_id}\n")).unwrap();
     signing::mint_key(&root).unwrap();
-    root
+    Root(root)
 }
 
 fn machine_ref(id: &str, handle: &str) -> MachineRef {
@@ -479,7 +501,7 @@ fn a_cached_fold_skips_the_signature_checks_that_held_and_still_catches_a_re_key
 }
 
 /// Writes the project file of a clone at `root` and the cache of `view` beside it.
-fn clone_with(project_id: &str, view: Option<&shared::SharedView>) -> PathBuf {
+fn clone_with(project_id: &str, view: Option<&shared::SharedView>) -> Root {
     let root = machine("clone-cccccc");
     fs::create_dir_all(root.join(".fgos")).unwrap();
     fs::write(

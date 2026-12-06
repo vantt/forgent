@@ -148,6 +148,7 @@ footprint:
   - packages/execution/engine/tests/confinement_cleanup.rs
   - packages/git/rust/src/driver.rs
   - scripts/lib/git-addon-stage.mjs
+  - packages/execution/engine/src/unit_run/machine_reads.rs
 lead: head:lead-forgent-261205-1653-stabil-16119
 host: fg-server2-jdp2bv
 ---
@@ -343,7 +344,7 @@ the closing report puts the move to the owner as an addition (RUL104).
 | 7 | [Heads and workers start only while the machine has room](phase-07-measured-capacity-floors.md) | 3, 13 | packages/process/rust/src/platform/linux.rs, packages/process/rust/src/facts.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/controller_launch.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md | 2 | ready |
 | 8 | [Heavy runs get a memory cap and a disk temp dir](phase-08-heavy-run-memory-and-temp.md) | 4, 14 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml, .fgos/config.yaml | 2 | parked |
 | 9 | [A land that breaks a Rust test is refused](phase-09-land-gate-cargo-test.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, .fgos/config.yaml | 3 | ready |
-| 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | 13 | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 2 | ready |
+| 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | 13 | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, `packages/execution/engine/src/unit_run/machine_reads.rs`, `packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json`, `changelog.d/261206-0930-settled-run-directories-pruned.md` | 2 | ready |
 | 11 | [Measure what the owner decides on](phase-11-measurements.md) | - | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-11-measurements.md | 1 | ready |
 | 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/** | 4 | ready |
 
