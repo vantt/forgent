@@ -249,11 +249,41 @@ export function buildRustDistribution(options = {}) {
   }
 }
 
+/**
+ * Builds the addon into the release target and refuses unless cargo succeeded and reported the library that
+ * will be shipped as a compiled artifact (cargo's own record, not file times: a fresh addon may predate the binary).
+ */
+function buildNativeAddon(repoRoot, addonLibrary) {
+  const result = spawnSync('cargo', ['build', '--locked', '--release', '-p', 'fgos-node-addon', '--message-format=json'], {
+    cwd: repoRoot,
+    stdio: ['ignore', 'pipe', 'inherit'],
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})`);
+  }
+  const want = path.resolve(addonLibrary);
+  const reported = String(result.stdout).split('\n').some((line) => {
+    if (!line.startsWith('{')) return false;
+    try {
+      const record = JSON.parse(line);
+      return record.reason === 'compiler-artifact' && Array.isArray(record.filenames) && record.filenames.some((f) => path.resolve(f) === want);
+    } catch {
+      return false;
+    }
+  });
+  if (!reported) {
+    throw new Error(`Cargo did not report a compiled native addon at ${addonLibrary}; refusing to package a stale or misplaced one`);
+  }
+}
+
 function stageReleaseTree({
   outDir,
   repoRoot = REPO_ROOT,
   releaseVersion = null,
   stateSchemas = { read: ['1'], write: ['1'], migrations: [] },
+  buildAddon = buildNativeAddon,
 } = {}) {
   if (!outDir) {
     throw new Error('outDir is required (--out)');
@@ -273,15 +303,18 @@ function stageReleaseTree({
   const outputDir = releaseOutputDir(resolvedRepo);
   const releaseBin = releaseBinaryPath(outputDir, 'fgos');
   const addonLibrary = path.join(outputDir, nativeAddonLibraryName());
-  if (!fs.existsSync(addonLibrary) || !fs.lstatSync(addonLibrary).isFile()) {
-    throw new Error(`Compiled native addon not found at ${addonLibrary}; run cargo build --locked --release --workspace first`);
-  }
   if (!fs.existsSync(releaseBin)) {
     throw new Error(`Compiled Rust binary not found at ${releaseBin}. Run "cargo build --release --workspace" first.`);
   }
   const fgctlBin = releaseBinaryPath(outputDir, 'fgctl');
   if (!fs.existsSync(fgctlBin)) {
     throw new Error(`Compiled fgctl not found at ${fgctlBin}. Run "cargo build --release --workspace" first.`);
+  }
+  // The addon shipped must come from the tree being built: compile it into the same target as the binaries
+  // (cargo's freshness check makes this a no-op when nothing changed); the builder refuses when cargo does not report it.
+  buildAddon(resolvedRepo, addonLibrary);
+  if (!fs.existsSync(addonLibrary) || !fs.lstatSync(addonLibrary).isFile()) {
+    throw new Error(`Compiled native addon not found at ${addonLibrary}`);
   }
 
   // Refuse a non-empty pre-existing --out: silently absorbing stale or

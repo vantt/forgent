@@ -14,6 +14,7 @@ import {
   buildRustDistribution,
   canonicalJson,
   computeArtifactDigest,
+  nativeAddonLibraryName,
   releaseOutputDir,
 } from '../../scripts/build-rust-distribution.mjs';
 
@@ -70,6 +71,34 @@ after(() => {
   if (fixtureReleaseDir && fs.existsSync(fixtureReleaseDir)) {
     fs.rmSync(fixtureReleaseDir, { recursive: true, force: true });
   }
+});
+
+function addonRefusalCase(buildAddon, expected) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'addon-build-'));
+  try {
+    const outputDir = releaseOutputDir(root);
+    fs.mkdirSync(outputDir, { recursive: true });
+    for (const file of [path.join(outputDir, nativeAddonLibraryName()), releaseBinaryPath(outputDir, 'fgos'), releaseBinaryPath(outputDir, 'fgctl')]) {
+      fs.writeFileSync(file, 'x');
+    }
+    const outDir = path.join(root, 'out');
+    assert.throws(() => buildRustDistribution({ outDir, repoRoot: root, buildAddon }), expected);
+    assert.equal(fs.existsSync(outDir), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('A release build whose addon compile reports no artifact for the shipped addon is refused before any file is staged', () => {
+  addonRefusalCase((repo, addon) => {
+    throw new Error(`Cargo did not report a compiled native addon at ${addon}`);
+  }, /did not report a compiled native addon/);
+});
+
+test('A release build whose addon compile fails is refused before any file is staged', () => {
+  addonRefusalCase(() => {
+    throw new Error('Building the native addon failed (exit 101)');
+  }, /Building the native addon.*failed/);
 });
 
 test('R8: status --json on empty store reports empty array, not an error', () => {
