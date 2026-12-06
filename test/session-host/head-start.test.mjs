@@ -646,6 +646,17 @@ test('a planner and a shaper head start with their discussion as the task, a lea
   fs.rmSync(projectRoot, { recursive: true, force: true });
 });
 
+test('a planner bound to a backlog row claims it with --row and opens with an itemKind backlog task', async () => {
+  const projectRoot = scratch();
+  fs.mkdirSync(path.join(projectRoot, 'plans', 'backlog'), { recursive: true });
+  fs.writeFileSync(path.join(projectRoot, 'plans', 'backlog', 'p-abcdefghij-row.md'), '# row\n');
+  const { calls, ports } = fakes();
+  await startHeadSession({ persona: 'planner', name: 'p-abcdefghij', projectRoot }, ports);
+  assert.deepEqual(calls.claim, [{ projectRoot, row: 'p-abcdefghij', planner: 'head:planner-p-abcdefghij' }]);
+  assert.deepEqual(JSON.parse(calls.launch[0].opening).payloads.find((p) => p.kind === 'task'), { kind: 'task', path: 'plans/backlog/p-abcdefghij-row.md', itemKind: 'backlog' });
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+});
+
 test('a planner or shaper head bound to no discussion is refused by name before anything is launched or recorded', async () => {
   const projectRoot = scratch();
   const { calls, ports } = fakes();
