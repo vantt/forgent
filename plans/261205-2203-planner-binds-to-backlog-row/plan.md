@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "A planner binds to a settled backlog row, so a row that needs no shaping reaches a planner without a hand-seeded discussion"
-status: ready
+status: running
 priority: P2
 blockedBy: []
-base: eb01bb64e607d42620eb11f1254018ba3129c76a
+base: 4dc68fb95d626d0588ed64e896930323f3ed1f8c
 source:
   - plans/discussions/ds-pydxfgvmm6-no-head-can-create-a-discussion/DISCUSSION.md
   - p-7voq66pfrn
@@ -29,6 +29,8 @@ footprint:
   - docs/platform/session-host/spec.md
   - changelog.d/261205-2203-planner-binds-to-backlog-row.md
   - plans/backlog/p-7voq66pfrn-*.md
+lead: head:lead-forgent-261205-2203-planne-4a1ca
+host: fg-server2-jdp2bv
 ---
 
 # A planner binds to a settled backlog row
