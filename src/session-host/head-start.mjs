@@ -182,7 +182,7 @@ export function identityHolder(role, projectRoot) {
 export function defaultClaimPlanner({ projectRoot, discussionDir = null, row = null, planner }) {
   const [flag, item] = row !== null ? ['--row', row] : ['--discussion', discussionDir];
   const { bin } = resolveActiveHostBin();
-  if (!bin) throw new HeadStartError('planner-claim-unavailable', 'no fgos host binary found to claim the planner's input item');
+  if (!bin) throw new HeadStartError('planner-claim-unavailable', 'no fgos host binary found to claim the planner input');
   const res = spawnSync(bin, ['internal', 'claim-planner', flag, item, '--planner', planner, '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 120_000 });
   if (res.error) throw new HeadStartError('planner-claim-unavailable', `the planner claim did not run: ${res.error.message}`);
   let answer = null;
