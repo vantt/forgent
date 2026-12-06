@@ -249,11 +249,22 @@ export function buildRustDistribution(options = {}) {
   }
 }
 
+function buildNativeAddon(repoRoot, addonLibrary) {
+  const result = spawnSync('cargo', ['build', '--locked', '--release', '-p', 'fgos-node-addon'], {
+    cwd: repoRoot,
+    stdio: 'inherit',
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})`);
+  }
+}
+
 function stageReleaseTree({
   outDir,
   repoRoot = REPO_ROOT,
   releaseVersion = null,
   stateSchemas = { read: ['1'], write: ['1'], migrations: [] },
+  buildAddon = buildNativeAddon,
 } = {}) {
   if (!outDir) {
     throw new Error('outDir is required (--out)');
@@ -273,15 +284,21 @@ function stageReleaseTree({
   const outputDir = releaseOutputDir(resolvedRepo);
   const releaseBin = releaseBinaryPath(outputDir, 'fgos');
   const addonLibrary = path.join(outputDir, nativeAddonLibraryName());
-  if (!fs.existsSync(addonLibrary) || !fs.lstatSync(addonLibrary).isFile()) {
-    throw new Error(`Compiled native addon not found at ${addonLibrary}; run cargo build --locked --release --workspace first`);
-  }
   if (!fs.existsSync(releaseBin)) {
     throw new Error(`Compiled Rust binary not found at ${releaseBin}. Run "cargo build --release --workspace" first.`);
   }
   const fgctlBin = releaseBinaryPath(outputDir, 'fgctl');
   if (!fs.existsSync(fgctlBin)) {
     throw new Error(`Compiled fgctl not found at ${fgctlBin}. Run "cargo build --release --workspace" first.`);
+  }
+  // The addon shipped must come from the tree being built: compile it into the same target as the binaries
+  // (cargo's freshness check makes this a no-op when nothing changed), then refuse one older than the binary.
+  buildAddon(resolvedRepo, addonLibrary);
+  if (!fs.existsSync(addonLibrary) || !fs.lstatSync(addonLibrary).isFile()) {
+    throw new Error(`Compiled native addon not found at ${addonLibrary}`);
+  }
+  if (fs.statSync(addonLibrary).mtimeMs < fs.statSync(releaseBin).mtimeMs) {
+    throw new Error(`Native addon at ${addonLibrary} is older than the fgos binary at ${releaseBin}; rebuild it with cargo build --locked --release -p fgos-node-addon`);
   }
 
   // Refuse a non-empty pre-existing --out: silently absorbing stale or

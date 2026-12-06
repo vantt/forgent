@@ -14,6 +14,7 @@ import {
   buildRustDistribution,
   canonicalJson,
   computeArtifactDigest,
+  nativeAddonLibraryName,
   releaseOutputDir,
 } from '../../scripts/build-rust-distribution.mjs';
 
@@ -69,6 +70,28 @@ before(() => {
 after(() => {
   if (fixtureReleaseDir && fs.existsSync(fixtureReleaseDir)) {
     fs.rmSync(fixtureReleaseDir, { recursive: true, force: true });
+  }
+});
+
+test('A native addon older than the fgos binary is refused before any file is staged', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-addon-'));
+  try {
+    const outputDir = releaseOutputDir(root);
+    fs.mkdirSync(outputDir, { recursive: true });
+    const addon = path.join(outputDir, nativeAddonLibraryName());
+    for (const file of [addon, releaseBinaryPath(outputDir, 'fgos'), releaseBinaryPath(outputDir, 'fgctl')]) {
+      fs.writeFileSync(file, 'x');
+    }
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(addon, old, old);
+    const outDir = path.join(root, 'out');
+    assert.throws(
+      () => buildRustDistribution({ outDir, repoRoot: root, buildAddon: () => {} }),
+      (err) => err.message.includes(addon) && err.message.includes('older'),
+    );
+    assert.equal(fs.existsSync(outDir), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
