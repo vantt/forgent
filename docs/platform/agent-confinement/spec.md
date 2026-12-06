@@ -780,6 +780,27 @@ vector của chúng dùng đường dẫn cố định không tồn tại nên g
 `261124-1853-confinement-to-rust` xoá chúng; cửa sống của cơ chế này là
 `packages/execution/engine/src/confinement/policy/resolver.rs`.
 
+### 9.5 Seat target — build ra đĩa dùng chung, không ra `/tmp` của lồng
+
+Mỗi launch bị confine có `/tmp` tmpfs riêng nằm trong RAM; cargo của một seat không ghi được land target
+nên rơi về một target dưới `/tmp` đó (2026-12-06: 14 GB, OOM killer giết một lần release check).
+
+Resolver thêm resource `seat-cargo-target` cho **seat assignment có grant `workspace` ghi được**: bind
+`<fgosDir>/runtime/seat/cargo-target` (`.fgos/runtime/seat/cargo-target` của project) đọc-ghi và đặt
+`CARGO_TARGET_DIR` về đó. Biến của resource thắng biến của invocation, nên một `CARGO_TARGET_DIR` dưới
+`/tmp` bị thay; kết quả ghi giá trị bị thay ở trường `replaces`. Resource xếp cuối cùng để mask nào phía
+trên cũng không phủ được target, và bị bỏ qua nếu `.fgos` nằm trong một machine-private root. Phần còn lại
+của lồng vẫn chỉ đọc.
+
+- Cài đặt `runner.confinement.seatTarget` (mặc định `true`, owner chọn B' ở `q-447cqc3vz5`) tắt resource.
+- **Land target không bao giờ vào lồng.** Output build của worker bị confine không được lọt vào target mà land
+  gate và release check tin. Seat target dùng chung giữa các seat nên build được tái dùng; ngân sách và
+  dọn do `cleanup.seatTargetBudgetGb` và `cleanup.diskFreeFloorGb` giữ.
+- `point_cargo_at_seat_target` (`packages/execution/checkout/src/provision.rs`) trỏ `.cargo/config.toml`
+  của unit worktree vào cùng target, nên cargo chạy trong lồng và cargo chạy bởi host chia một thư mục.
+- Chưa chứng minh được các bind dev-host (host binary và `FGOS_HOST_BIN`) để seat chạy `node --test`; xem
+  báo cáo `plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md`.
+
 ## 11. Proof và Definition of Done
 
 ### 11.1 Contract tests

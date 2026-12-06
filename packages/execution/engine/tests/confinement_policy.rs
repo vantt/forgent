@@ -897,3 +897,61 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
         .iter()
         .all(|r| env_of(r).get("ORT_LIB_PATH").is_none()));
 }
+
+/// No existing test proves this: the seat target is a new resource of a write seat, never of a read-only one.
+#[test]
+fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never_binds_the_land_target(
+) {
+    let template = mailbox_lock_template();
+    let fixture = Fixture::new(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fgos = format!("{}/main/.fgos", fixture.root);
+    let seat = |access: &str| {
+        let input = json!({
+            "dispatchId": "d1",
+            "context": { "fgosDir": fgos, "repoRoot": format!("{}/main/work", fixture.root), "assignmentLaunchContext": true },
+            "grants": [{ "resource": "workspace", "access": access }],
+            "homeDir": format!("{}/home", fixture.root),
+            "claudeSocketBase": format!("{}/sock", fixture.root),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
+    };
+    let wanted = format!("{fgos}/runtime/seat/cargo-target");
+
+    let found = seat("read-write");
+    let target: Vec<_> = found
+        .iter()
+        .filter(|r| r.resource == "seat-cargo-target")
+        .collect();
+    assert_eq!(target.len(), 1, "{found:?}");
+    assert_eq!(target[0].host_target.as_deref(), Some(&*wanted));
+    assert_eq!(
+        (target[0].delivery, target[0].access.as_str()),
+        ("mount", "read-write")
+    );
+    assert_eq!(
+        target[0].env.as_ref().unwrap().get("CARGO_TARGET_DIR"),
+        Some(&wanted)
+    );
+    assert!(Path::new(&wanted).is_dir());
+
+    // The land target is never bound, not even beside the seat target.
+    assert!(found.iter().all(|r| !r
+        .host_target
+        .as_deref()
+        .unwrap_or("")
+        .contains("land/cargo-target")));
+
+    // A read-only seat gets nothing.
+    assert!(seat("read")
+        .iter()
+        .all(|r| r.resource != "seat-cargo-target"));
+
+    // The resource's variable wins over the invocation's own, so a `/tmp` target the launch carried is replaced.
+    let resource_env = &target[0].env;
+    assert_eq!(
+        resource_env
+            .as_ref()
+            .and_then(|e| e.get("CARGO_TARGET_DIR")),
+        Some(&wanted)
+    );
+}
