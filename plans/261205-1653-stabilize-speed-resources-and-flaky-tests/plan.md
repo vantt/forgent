@@ -136,6 +136,18 @@ footprint:
   - plans/backlog/p-owuhoifa2p-*.md
   - plans/backlog/p-fa33vwklcm-*.md
   - plans/backlog/p-zuw4pmzwxq-*.md
+  - packages/config/contracts/fixtures/repo-differences.v1.json
+  - packages/config/contracts/fixtures/registry-defaults.v1.json
+  - test/distribution/native-addon.test.mjs
+  - packages/execution/engine/tests/settlement.rs
+  - packages/execution/engine/tests/transport.rs
+  - packages/git/rust/src/store_admission.rs
+  - packages/execution/engine/tests/common/mod.rs
+  - packages/execution/engine/tests/assignment_runner.rs
+  - packages/execution/engine/tests/confinement_driver.rs
+  - packages/execution/engine/tests/confinement_cleanup.rs
+  - packages/git/rust/src/driver.rs
+  - scripts/lib/git-addon-stage.mjs
 lead: head:lead-forgent-261205-1653-stabil-16119
 host: fg-server2-jdp2bv
 ---
@@ -318,13 +330,13 @@ the closing report puts the move to the owner as an addition (RUL104).
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 13 | [Every shared cargo target has a budget sized to the disk](phase-13-every-shared-cargo-target-has-a-budget.md) | - | packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, packages/process/rust/src/facts.rs, packages/process/rust/src/platform/linux.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 1 | ready |
-| 14 | [Tests leave no temp fixture trees behind](phase-14-test-fixtures-leave-no-temp-trees.md) | - | packages/git/rust/src/invocation_root.rs, packages/distribution/rust/src/test_scratch.rs, apps/fgos/tests/cli_tests.rs, apps/fgos/tests/portfolio_check.rs, apps/fgos/src/wiring/gateway_control.rs, packages/identity/rust/tests/signing.rs, packages/identity/rust/tests/shared.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-14-temp-fixtures.md | 1 | ready |
+| 13 | [Every shared cargo target has a budget sized to the disk](phase-13-every-shared-cargo-target-has-a-budget.md) | - | packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, packages/process/rust/src/facts.rs, packages/process/rust/src/platform/linux.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, `packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json`, `changelog.d/261206-0800-shared-cargo-target-budgets.md` | 1 | done |
+| 14 | [Tests leave no temp fixture trees behind](phase-14-test-fixtures-leave-no-temp-trees.md) | - | packages/git/rust/src/invocation_root.rs, packages/distribution/rust/src/test_scratch.rs, apps/fgos/tests/cli_tests.rs, apps/fgos/tests/portfolio_check.rs, apps/fgos/src/wiring/gateway_control.rs, packages/identity/rust/tests/signing.rs, packages/identity/rust/tests/shared.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-14-temp-fixtures.md, `packages/execution/engine/tests/settlement.rs`, `packages/execution/engine/tests/transport.rs`, `packages/git/rust/src/store_admission.rs`, `packages/execution/engine/tests/common/mod.rs`, `packages/execution/engine/tests/assignment_runner.rs`, `packages/execution/engine/tests/confinement_driver.rs`, `packages/execution/engine/tests/confinement_cleanup.rs`, `packages/git/rust/src/driver.rs`, `scripts/lib/git-addon-stage.mjs` | 1 | ready |
 | 15 | [A confined seat builds into a shared disk target and runs its own tests](phase-15-seat-builds-into-a-shared-disk-target.md) | 13 | packages/execution/engine/src/confinement/policy/resolver.rs, packages/execution/engine/tests/confinement_policy.rs, packages/execution/checkout/src/provision.rs, core/config-standard/runner.yaml, core/config-schema/runner.schema.yaml, docs/platform/agent-confinement/spec.md, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md | 2 | ready |
-| 16 | [The release build compiles the addon it ships](phase-16-release-build-compiles-its-addon.md) | - | scripts/build-rust-distribution.mjs, test/rust-host/fgctl-stage.test.mjs | 1 | ready |
+| 16 | [The release build compiles the addon it ships](phase-16-release-build-compiles-its-addon.md) | - | scripts/build-rust-distribution.mjs, test/rust-host/fgctl-stage.test.mjs, `test/distribution/native-addon.test.mjs` | 1 | done |
 | 1 | [The run scan reads agent-written files through a cap](phase-01-run-scan-capped-reads.md) | 14 | apps/fgos/src/wiring/dispatch_subs/observe.rs, apps/fgos/tests/cli_tests.rs | 2 | ready |
 | 2 | [CI reaches the mutation step, repeats the suite, installs its toolchain](phase-02-ci-nightly-stress-toolchain.md) | - | .github/workflows/selector-nightly.yml, .github/workflows/stress.yml, .github/workflows/ci.yml, test/scripts/release-packaging.test.mjs | 1 | ready |
-| 3 | [A mapped spawn always reports its exec error](phase-03-mapped-spawn-keeps-exec-error.md) | - | packages/process/rust/src/mapped.rs | 1 | ready |
+| 3 | [A mapped spawn always reports its exec error](phase-03-mapped-spawn-keeps-exec-error.md) | - | packages/process/rust/src/mapped.rs | 1 | done |
 | 4 | [One busy-retry test helper](phase-04-one-busy-retry-helper.md) | - | packages/process/rust/src/lib.rs, packages/process/rust/src/test_support.rs, packages/process/rust/Cargo.toml, packages/distribution/rust/Cargo.toml, packages/distribution/rust/src/agent_hooks.rs, packages/distribution/rust/src/launcher.rs, packages/distribution/rust/src/shim.rs, apps/fgos/Cargo.toml, apps/fgos/src/wiring/wire_agents.rs, apps/fgos/tests/git_recover_confirm_dead.rs, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/tests/head_request.rs, Cargo.lock | 1 | parked |
 | 5 | [The quiesce scan reads a process table the test can fill](phase-05-quiesce-scan-process-table-port.md) | - | packages/distribution/rust/src/git_gate.rs, packages/holder-lock/rust/src/route.rs, packages/holder-lock/contracts/internal-route.quiesce-scan.v1.json, test/rust-host/fgctl-upgrade.test.mjs, apps/fgctl/tests/git_wal_activation_gate.rs | 1 | parked |
 | 6 | [Two tests that pass falsely or flake get their cause fixed](phase-06-projections-and-mailbox-tests.md) | - | test/setup/instruction-projections.test.mjs, test/scripts/mailbox-live-confined.test.mjs, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-06-tests.md | 1 | ready |
