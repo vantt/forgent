@@ -865,6 +865,84 @@ fn a_planner_claim_reaches_origin_once_and_a_second_machine_or_planner_is_refuse
     );
 }
 
+const CLAIM_ROW: &str = "p-bbbbbbbbbb";
+
+/// Puts a backlog row with the given status on origin from the winner's clone. Returns its path.
+fn put_row(winner: &Scene, status: &str) -> String {
+    let path = format!("plans/backlog/{CLAIM_ROW}-claim.md");
+    let project = winner.project();
+    fs::create_dir_all(project.join("plans/backlog")).unwrap();
+    fs::write(
+        project.join(&path),
+        format!("---\nid: {CLAIM_ROW}\ntitle: claim\nstatus: {status}\npriority: P2\narea: unplaced\ncreated: 2026-12-06\n---\n\n# Claim\n\n## Why\n\nbecause\n\n## Done when\n\n- ok\n\n## Notes\n\nnone\n"),
+    )
+    .unwrap();
+    // Landing a row regenerates the backlog index over the whole portfolio, and the seed discussion carries only
+    // the marker: give it the frontmatter the portfolio check requires.
+    let seed = "plans/discussions/ds-aaaaaaaaaa-demo/DISCUSSION.md";
+    fs::write(
+        project.join(seed),
+        format!("---\nid: ds-aaaaaaaaaa\ntitle: demo\nstatus: settled\nsource:\n  - {CLAIM_ROW}\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n# Demo\n"),
+    )
+    .unwrap();
+    git(&project, &["add", &path, seed]);
+    git(&project, &["commit", "-q", "-m", "put row"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    path
+}
+
+fn row_answer(scene: &Scene, row: &str, planner: &str) -> (bool, Value) {
+    let out = scene.run(&[
+        "internal",
+        "claim-planner",
+        "--row",
+        row,
+        "--planner",
+        planner,
+        "--json",
+    ]);
+    let line = String::from_utf8_lossy(&out.stdout);
+    let value = serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
+    (out.status.success(), value)
+}
+
+#[test]
+fn a_planner_claim_by_row_id_writes_a_proposed_row_and_refuses_unknown_or_malformed_ids() {
+    let (winner, loser, won, _lost) = two_machines();
+    let path = put_row(&winner, "proposed");
+    let remote = winner.root.join("remote.git");
+
+    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
+    assert!(ok, "{answer}");
+    assert_eq!(answer["claim"], "claimed");
+    let origin = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
+    assert!(origin.contains(&format!("host: {won}\n")), "{origin}");
+    assert!(origin.contains("status: proposed\n"), "{origin}");
+
+    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
+    assert!(ok && answer["claim"] == "ours", "{answer}");
+    let (ok, answer) = row_answer(&loser, CLAIM_ROW, "head:planner-a");
+    assert!(!ok);
+    assert_eq!(answer["code"], format!("held-other-machine:{won}"));
+
+    let (ok, answer) = row_answer(&winner, "p-cccccccccc", "head:planner-a");
+    assert!(!ok);
+    assert_eq!(answer["code"], "row-not-found");
+    let (ok, answer) = row_answer(&winner, "not-a-row", "head:planner-a");
+    assert!(!ok);
+    assert_eq!(answer["code"], "claim-usage");
+}
+
+#[test]
+fn a_row_that_is_not_proposed_is_refused_row_not_ready_over_the_cli() {
+    let (winner, _loser, _won, _lost) = two_machines();
+    put_row(&winner, "in-flight");
+    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
+    assert!(!ok);
+    assert_eq!(answer["code"], "row-not-ready", "{answer}");
+}
+
 #[test]
 fn two_clones_claiming_one_discussion_end_with_one_claim_and_the_loser_restores_its_bytes() {
     let (winner, loser, won, lost) = two_machines();
