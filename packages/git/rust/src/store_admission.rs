@@ -155,7 +155,7 @@ pub fn admit_store_access_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::invocation_root::test_support::{git, read, scratch_guard, state_root, ScratchGuard};
+    use crate::invocation_root::test_support::{git, read, scratch, state_root, ScratchGuard};
     use crate::invocation_root::FactsFault;
     use crate::plain_path;
     use std::path::PathBuf;
@@ -169,7 +169,7 @@ mod tests {
 
     impl World {
         fn new(label: &str) -> Self {
-            let base = scratch_guard(&format!("admit-{label}"));
+            let base = scratch(&format!("admit-{label}"));
             let (main, state) = (base.join("main"), state_root(&base));
             std::fs::create_dir_all(main.join(".fgos")).unwrap();
             git(&main, &["init", "-q", "-b", "main"]);

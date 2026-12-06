@@ -38,27 +38,8 @@ fn vector(name: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// A scratch directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
-struct Scratch(PathBuf);
-
-impl std::ops::Deref for Scratch {
-    type Target = PathBuf;
-    fn deref(&self) -> &PathBuf {
-        &self.0
-    }
-}
-
-impl AsRef<std::path::Path> for Scratch {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+mod common;
+use common::Scratch;
 
 impl Scratch {
     /// A directory inside this tree that keeps the whole tree alive while the child is held.
@@ -90,19 +71,7 @@ impl AsRef<std::path::Path> for Child {
 }
 
 fn scratch(label: &str) -> Scratch {
-    let dir = std::env::temp_dir().join(format!(
-        "fgos-settlement-{label}-{}-{}",
-        std::process::id(),
-        next_id()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
-fn next_id() -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    NEXT.fetch_add(1, Ordering::Relaxed)
+    common::scratch("settlement", label)
 }
 
 /// A file tree `{relative/path: string | object}`; objects are written as pretty JSON with a trailing newline.

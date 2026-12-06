@@ -29,11 +29,10 @@ fn vector(name: &str) -> Value {
     .unwrap()
 }
 
-fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-cd-{label}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+mod common;
+
+fn scratch(label: &str) -> common::Scratch {
+    common::scratch("cd", label)
 }
 
 fn env_of(pairs: &[(&str, &str)]) -> EnvFn {
@@ -755,7 +754,7 @@ fn the_runtime_socket_directory_follows_xdg_runtime_dir_then_the_users_tmp_direc
 // ---- private home and login provisioning ------------------------------------------------------------------------
 
 struct Fixture {
-    dir: PathBuf,
+    dir: common::Scratch,
     login_home: PathBuf,
     home: PathBuf,
 }

@@ -32,16 +32,10 @@ fn vectors(name: &str) -> Value {
     .unwrap()
 }
 
-fn scratch(tag: &str) -> PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "fgos-assignment-runner-{tag}-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::canonicalize(&dir).unwrap()
+mod common;
+
+fn scratch(tag: &str) -> common::Scratch {
+    common::scratch("assignment-runner", tag)
 }
 
 /// A vector's `$ROOT` is the scratch directory the test rebuilds the same layout in.
@@ -384,7 +378,7 @@ fn the_envelope_lanes_field_is_present_at_depth_zero_only() {
 
 // ---- terminal args -----------------------------------------------------------------------------------------
 
-fn terminal_rig() -> PathBuf {
+fn terminal_rig() -> common::Scratch {
     let root = scratch("terminal");
     std::fs::create_dir_all(root.join("unit/runs/01")).unwrap();
     std::fs::create_dir_all(root.join("unit/inputs")).unwrap();
@@ -1167,7 +1161,7 @@ fn refusal_ports(plan: Value, config: Value, root: &Path) -> RefusalPorts {
     }
 }
 
-fn refused(plan: Value, assignment: &Value, options: ExecuteOptions) -> (ExecuteError, PathBuf) {
+fn refused(plan: Value, assignment: &Value, options: ExecuteOptions) -> (ExecuteError, common::Scratch) {
     let root = scratch("refused");
     let ports = refusal_ports(
         plan,
@@ -1547,11 +1541,11 @@ mod end_to_end {
         }
     }
 
-    fn rig(tag: &str, depth: f64) -> (Ports, PathBuf, PathBuf) {
+    fn rig(tag: &str, depth: f64) -> (Ports, common::Scratch, PathBuf) {
         rig_for(tag, depth, false)
     }
 
-    fn rig_for(tag: &str, depth: f64, terminal: bool) -> (Ports, PathBuf, PathBuf) {
+    fn rig_for(tag: &str, depth: f64, terminal: bool) -> (Ports, common::Scratch, PathBuf) {
         let root = scratch(tag);
         let agent = root.join("agent.sh");
         std::fs::write(
@@ -1571,7 +1565,7 @@ mod end_to_end {
             std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let ports = Ports {
-            root: root.clone(),
+            root: (*root).clone(),
             agent,
             host_bin,
             checkout: FakeCheckout {

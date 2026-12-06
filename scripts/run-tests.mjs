@@ -43,18 +43,12 @@ export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
  */
 export function ensureReleaseArtifacts(env = process.env, cwd = REPO_ROOT, exec = execFileSync) {
   const targetDir = path.resolve(cwd, env.CARGO_TARGET_DIR || 'target');
-  // The compiler's scratch files (`cc*.o`) go into a root of the build's own, removed when the build ends, so a
-  // failed or killed build leaves nothing in the shared temp directory.
-  const buildTemp = fs.mkdtempSync(path.join(env.TMPDIR || os.tmpdir(), 'fgos-build-'));
-  try {
-    exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-node-addon'], {
-      cwd,
-      env: { ...env, CARGO_TARGET_DIR: targetDir, TMPDIR: buildTemp, ...ensureOrtStatic(env) },
-      stdio: 'inherit',
-    });
-  } finally {
-    fs.rmSync(buildTemp, { recursive: true, force: true });
-  }
+  // The compiler's scratch files (`cc*.o`) go to the TMPDIR the caller gives: the per-run root of `withRunRoot`.
+  exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-node-addon'], {
+    cwd,
+    env: { ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
+    stdio: 'inherit',
+  });
 }
 
 const TEST_FILE_SUFFIX = '.test.mjs';
@@ -632,6 +626,39 @@ export function makeRunTemp(root, { owner = runOwnerRecord } = {}) {
 }
 
 /**
+ * Runs `fn` with `env` (default: this process's) pointing TMPDIR/TMP/TEMP at ONE per-run root, made before any
+ * staging or build, so every cargo build and every child writes its scratch files there. The root is removed
+ * when `fn` ends, fails, or the process exits; a root left by a killed run is swept (same `fgos-test-run-`
+ * name as the suite's own run dir). A TMPDIR that does not exist falls back to `os.tmpdir()`.
+ */
+export function withRunRoot(fn, { env = process.env, log = () => {} } = {}) {
+  const saved = { TMPDIR: env.TMPDIR, TMP: env.TMP, TEMP: env.TEMP };
+  let base = env.TMPDIR || os.tmpdir();
+  if (!fs.existsSync(base)) base = os.tmpdir();
+  let root = null;
+  try {
+    if (env[KEEP_TMP_ENV] !== '1') sweepDeadRunTemps(base, { log });
+    root = makeRunTemp(base);
+  } catch {
+    root = null;
+  }
+  const remove = () => {
+    if (root && env[KEEP_TMP_ENV] !== '1') { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ } }
+  };
+  if (root) {
+    process.once('exit', remove);
+    Object.assign(env, { TMPDIR: root, TMP: root, TEMP: root });
+  }
+  try {
+    return fn(root);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete env[key]; else env[key] = value; }
+    process.removeListener('exit', remove);
+    remove();
+  }
+}
+
+/**
  * Removes the `fgos-test-run-*` dirs under `root` whose owning run is dead by the process door's judgement. A dir
  * whose owner is alive or unknown, or that has no readable marker, is left alone. Returns the removed and the
  * left-alone dirs (each with its reason).
@@ -1073,7 +1100,7 @@ if (isMainModule(import.meta.url)) {
     process.exit(1);
   }
   if (chosen.length > 0) {
-    const { status, message } = runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) });
+    const { status, message } = withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) });
     if (message) console.error(message);
     process.exit(status);
   }
@@ -1082,12 +1109,12 @@ if (isMainModule(import.meta.url)) {
     const { readSuiteBaseline } = await import('./test-proof-inventory.mjs');
     weights = readSuiteBaseline().fileCpu;
   }
-  const { status, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = runTests({
+  const { status, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = withRunRoot(() => runTests({
     forwardedArgs: argv,
     shard,
     weights,
     queue: (options) => queueAfterStaging(options),
-  });
+  }), { log: (msg) => console.error(msg) });
   if (message) console.error(message);
   let reportStatus = 0;
   if (files.length > 0) {

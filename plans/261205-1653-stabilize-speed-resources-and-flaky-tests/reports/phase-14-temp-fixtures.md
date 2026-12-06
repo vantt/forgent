@@ -1,32 +1,35 @@
 # Phase 14 report: tests leave no temp fixture trees behind
 
 ## Changes
-- Guards that remove their tree on drop (passed or failed): `invocation_root.rs` (`scratch_guard`, used by the
-  in-file tests), `gateway_control.rs` tests (`Scratch`), `cli_tests.rs` (`DevManifest`; `InitWorld` holds one
-  manifest instead of writing one per command), `portfolio_check.rs` (`TempDir`), identity `signing.rs` / `shared.rs`
-  (`Root`), engine `settlement.rs` / `transport.rs` (`Scratch`; fixtures that return a path derived from a scratch
-  tree return a holder so the tree outlives the caller's use), and `store_admission.rs` tests (`World` now holds
-  `scratch_guard` instead of its own `Drop`). `distribution/test_scratch.rs` already had a drop guard; no change needed.
-- `scripts/run-tests.mjs`: `ensureReleaseArtifacts` builds under its own `TMPDIR` root (so `cc*.o` files go with it),
-  removed in `finally`. The suite run already had a per-run root. `test/scripts/run-tests.test.mjs` proves the build
-  root is removed when the build fails.
+- One drop guard per crate, one door each:
+  - fgos-git: `invocation_root.rs` `test_support::scratch()` returns the `ScratchGuard` itself (removed on drop, passed
+    or failed). The `Tree` Drop, the old `scratch_guard`, and the driver tests' own `Temp` copy are gone; `driver.rs`
+    tests use a small `temp()` that calls `scratch()` and sets mode 0700. `store_admission.rs` uses `scratch()`.
+  - fgos-execution-engine: `tests/common/mod.rs` holds the `Scratch` guard and `scratch(prefix, label)` (unique per
+    call, real path). `settlement.rs`, `transport.rs`, `assignment_runner.rs`, `confinement_driver.rs` and
+    `confinement_cleanup.rs` use it, so the formerly unguarded `scratch()` helpers now remove their trees.
+  - Other guards from before: `gateway_control.rs` (`Scratch`), `portfolio_check.rs` (`TempDir`), identity `signing.rs` /
+    `shared.rs` (`Root`). `distribution/test_scratch.rs` already had one.
+  - `apps/fgos/tests/cli_tests.rs`: `DevManifest` (guarded; `InitWorld` holds one manifest). Its directory name now
+    carries an atomic counter, so two tests never share a directory and delete it under each other.
+- `scripts/run-tests.mjs`: `withRunRoot` makes ONE `fgos-test-run-*` root (same name and owner marker as the suite's
+  run dir, so `sweepDeadRunTemps` also sweeps a root a killed run left) before any staging or build, points TMPDIR /
+  TMP / TEMP at it for every cargo build (`ensureGitAddon`, `ensureHostBin`, `ensureReleaseArtifacts`) and every
+  child, and removes it when the run ends, fails or the process exits. A TMPDIR that does not exist falls back to
+  `os.tmpdir()`. The CLI entry wraps the chosen-files run and the full run in it; `ensureReleaseArtifacts` no longer
+  makes a root of its own. `test/scripts/run-tests.test.mjs` has one case proving the build and the child share
+  one root, the root and the compiler file in it are gone after a failing child, the caller env is restored, and a
+  missing TMPDIR falls back.
 
 ## Verification (`--target-dir /tmp/fgos-work/target-p14`, `-j 4`)
-- `cargo test -p fgos-execution-engine --test settlement --test transport`: 36 and 27 pass.
-- `cargo test -p fgos-git`, `-p fgos-identity`, `-p fgos-distribution`: pass.
-- `cargo test -p fgos --test portfolio_check`: 21 pass.
-- `cargo test -p fgos --test cli_tests`: 110 pass, 8 fail. All 8 are `RunWorld` tests whose nested `cargo build` of
-  fgos-node-addon opens the read-only `/home/vantt/projects/forgent/.fgos/runtime/land/cargo-target`
-  (`--target-dir` is not inherited and the env var could not be set here). Not related to the guards.
-- `node --test test/scripts/run-tests.test.mjs`: the new test passes. 6 other tests fail with sandbox causes
-  (`EROFS` on `/var/tmp/fgos-test-fixtures-XXXXXX`, missing temp base). They exercise `runSelectedTests`, which this
-  change does not touch. Not confirmed on a clean tree.
+- `cargo test -p fgos-git`: all pass.
+- Engine `settlement` 36, `transport` 27, `confinement_driver` 29: pass.
+- Engine `assignment_runner` (5 fail of 29) and `confinement_cleanup` (3 fail of 14): the same failures occur with the
+  original files restored, so they are not from this change (assignment_runner: its stub supervisor exits 1 before
+  binding; confinement_cleanup: the dead-owner sweep vectors).
+- `cargo check -p fgos --tests`: compiles. `cli_tests` not re-run here (its `RunWorld` tests need a writable nested
+  cargo target; see earlier note).
+- `node --test --test-name-pattern="one per-run root" test/scripts/run-tests.test.mjs`: passes.
 
 ## Not done
-- `/tmp/r` before/after counts: not measured. The sandbox blocks listing `/tmp`, and a full `npm test` /
-  `cargo test --workspace` was beyond the focused run. Needs a run on the host.
-- The engine's `settlement.rs` and `transport.rs` each carry their own small `Scratch` guard: `invocation_root.rs`'s
-  guard is `cfg(test)` `pub(crate)` in fgos-git, so another crate's tests cannot reach it, and a shared engine
-  `tests/common` module was outside the write scope. Merging the two engine copies (and the older unguarded
-  `scratch()` helpers in `assignment_runner.rs`, `confinement_driver.rs`, `confinement_cleanup.rs`) needs a widening.
-- Not run: the rest of `cargo test -p fgos-execution-engine`; only the `settlement` and `transport` binaries.
+- `/tmp/r` before/after counts: taken by the lead later, not measured here.

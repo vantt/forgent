@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs } from '../../scripts/lib/test-file-watchdog.mjs';
-import { ensureReleaseArtifacts, discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases } from '../../scripts/run-tests.mjs';
+import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../src/native/process-identity.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -954,17 +954,26 @@ test('runSelectedTests removes the per-run temp dir even when spawning the suite
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-test('ensureReleaseArtifacts builds under a temp root of its own and removes it when the build fails', () => {
+test('one per-run root covers the builds and the child, and is removed after a failing child; a missing TMPDIR falls back to the system temp dir', () => {
   const base = tempBase();
+  const env = { TMPDIR: base, PATH: process.env.PATH };
   let buildTemp;
-  assert.throws(() => ensureReleaseArtifacts({ TMPDIR: base, PATH: process.env.PATH }, base, (_cmd, _args, opts) => {
-    buildTemp = opts.env.TMPDIR;
-    fs.writeFileSync(path.join(buildTemp, 'cc12345.o'), 'x');
-    throw new Error('cargo blew up');
-  }), /cargo blew up/);
-  assert.notEqual(buildTemp, base, 'the build gets its own root, not the shared temp directory');
+  let childTemp;
+  assert.throws(() => withRunRoot(() => {
+    ensureReleaseArtifacts(env, base, (_cmd, _args, opts) => {
+      buildTemp = opts.env.TMPDIR;
+      fs.writeFileSync(path.join(buildTemp, 'cc12345.o'), 'x');
+    });
+    runSelectedTests(['a.test.mjs'], { cwd: base, env, spawn: (_e, _a, opts) => { childTemp = opts.env.TMPDIR; return { status: 1 }; } });
+    throw new Error('child failed');
+  }, { env }), /child failed/);
+  assert.notEqual(buildTemp, base, 'the build gets the run root, not the shared temp directory');
   assert.equal(path.dirname(buildTemp), base);
+  assert.equal(path.dirname(childTemp), buildTemp, 'the child runs under the same root');
   assert.deepEqual(fs.readdirSync(base), [], 'the root and the compiler file in it are gone');
+  assert.equal(env.TMPDIR, base, 'the caller env is restored');
+  const fallback = { TMPDIR: path.join(base, 'does-not-exist') };
+  withRunRoot((root) => assert.equal(path.dirname(root), path.resolve(os.tmpdir())), { env: fallback });
   fs.rmSync(base, { recursive: true, force: true });
 });
 
