@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A planner binds to a settled backlog row, so a row that needs no shaping reaches a planner without a hand-seeded discussion"
-status: running
+status: done
 priority: P2
 blockedBy: []
 base: 4dc68fb95d626d0588ed64e896930323f3ed1f8c
@@ -127,7 +127,7 @@ answers whether it is one" and carries no per-kind branch.
 |---|---|---|---|---|---|
 | 1 | [A planner head binds to a backlog row](phase-01-planner-binds-to-row.md) | - | src/session-host/head-plan.mjs, src/session-host/head-start.mjs, test/session-host/head-plan.test.mjs, test/session-host/head-start.test.mjs | 1 | done |
 | 2 | [The planner claim writes a backlog row](phase-02-planner-claim-on-row.md) | - | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/tests/supervision_verbs.rs | 1 | done |
-| 3 | [Doctrine, docs and the full gate on the integrated tree](phase-03-integrate-doctrine-and-gate.md) | 1, 2 | core/instructions/head-first-step-planner.md, packages/agent-start-context/goldens/opening/planner-task*.txt, core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-secretary/SKILL.md, domains/coding/skills/fgos-coding-planning/SKILL.md, docs/platform/session-host/spec.md, changelog.d/261205-2203-planner-binds-to-backlog-row.md, plans/backlog/p-7voq66pfrn-*.md | 2 | ready |
+| 3 | [Doctrine, docs and the full gate on the integrated tree](phase-03-integrate-doctrine-and-gate.md) | 1, 2 | core/instructions/head-first-step-planner.md, packages/agent-start-context/goldens/opening/planner-task*.txt, core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-secretary/SKILL.md, domains/coding/skills/fgos-coding-planning/SKILL.md, docs/platform/session-host/spec.md, changelog.d/261205-2203-planner-binds-to-backlog-row.md, plans/backlog/p-7voq66pfrn-*.md | 2 | done |
 
 The interface between phases 1 and 2 is fixed here so they run in parallel: phase 1 calls
 `fgos internal claim-planner --row <id> --planner <role> --json` and reads the same one-line answer
