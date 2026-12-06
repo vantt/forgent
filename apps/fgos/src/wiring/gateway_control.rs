@@ -926,7 +926,29 @@ mod tests {
     use std::cell::RefCell;
     use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-    fn scratch() -> PathBuf {
+    /// A scratch root removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+    struct Scratch(PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for Scratch {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch() -> Scratch {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "fgos-gateway-control-{}-{}",
@@ -935,7 +957,7 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".fgos")).unwrap();
-        dir
+        Scratch(dir)
     }
 
     fn write_entry(root: &Path, entry: &Value) {
