@@ -38,14 +38,65 @@ fn vector(name: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-fn scratch(label: &str) -> PathBuf {
+/// A scratch directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Scratch {
+    /// A directory inside this tree that keeps the whole tree alive while the child is held.
+    fn into_child(self, name: &str) -> Child {
+        Child {
+            path: self.0.join(name),
+            _tree: self,
+        }
+    }
+}
+
+/// A directory inside a scratch tree; the tree is removed when this goes out of scope.
+struct Child {
+    path: PathBuf,
+    _tree: Scratch,
+}
+
+impl std::ops::Deref for Child {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.path
+    }
+}
+
+impl AsRef<std::path::Path> for Child {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+fn scratch(label: &str) -> Scratch {
     let dir = std::env::temp_dir().join(format!(
         "fgos-settlement-{label}-{}-{}",
         std::process::id(),
         next_id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    Scratch(dir)
 }
 
 fn next_id() -> u64 {
@@ -386,13 +437,14 @@ fn an_unclaimed_provider_stop_beats_an_inferred_pass_on_exit_zero() {
 fn run_settle(
     case: &Value,
 ) -> (
-    PathBuf,
+    Child,
     Result<(), fgos_execution_engine::settlement::SettlementError>,
     u64,
     String,
 ) {
-    let repo_root = scratch("settle");
-    let run_dir = repo_root.join("run");
+    let tree = scratch("settle");
+    let repo_root = PathBuf::clone(&tree);
+    let run_dir = tree.into_child("run");
     std::fs::create_dir_all(&run_dir).unwrap();
     lay(&run_dir, &case["files"]);
     std::fs::write(
@@ -650,7 +702,7 @@ fn cleanup_trust_takes_back_only_what_the_controller_wrote() {
     #[allow(unused_unsafe)]
     // SAFETY: no other test of this binary reads or writes FGOS_STATE_ROOT.
     unsafe {
-        std::env::set_var("FGOS_STATE_ROOT", &state);
+        std::env::set_var("FGOS_STATE_ROOT", state.as_path());
     }
     for case in vector("steps.json")["cleanupTrust"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
@@ -687,9 +739,10 @@ fn cleanup_trust_takes_back_only_what_the_controller_wrote() {
     }
 }
 
-fn attempt_fixture(case: &Value) -> (PathBuf, Value, String) {
-    let repo_root = scratch("attempt");
-    let run_dir = repo_root.join("attempt");
+fn attempt_fixture(case: &Value) -> (Child, Value, String) {
+    let tree = scratch("attempt");
+    let repo_root = PathBuf::clone(&tree);
+    let run_dir = tree.into_child("attempt");
     let outbox_dir = run_dir.join("outbox");
     std::fs::create_dir_all(&run_dir).unwrap();
     lay(&outbox_dir, &case["outbox"]);
@@ -1499,7 +1552,8 @@ fn the_git_door_reads_head_dirt_and_the_committed_diff_of_a_real_checkout() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
-    let repo = std::fs::canonicalize(scratch("repo")).unwrap();
+    let repo_guard = scratch("repo");
+    let repo = std::fs::canonicalize(&*repo_guard).unwrap();
     git(&repo, &["init", "-q", "--initial-branch=trunk"]);
     std::fs::write(repo.join("a.txt"), "one\n").unwrap();
     git(&repo, &["add", "a.txt"]);
@@ -1588,7 +1642,7 @@ fn finalize_home_retries_a_kept_home_and_removes_the_side_file_only_once_the_hom
         let run_dir = scratch("finalize-home");
         let side = run_dir.join("side.json");
         std::fs::write(&side, "{}").unwrap();
-        let envelope = json!({"runDir": run_dir, "attemptId": "attempt-1", "sideFile": side});
+        let envelope = json!({"runDir": *run_dir, "attemptId": "attempt-1", "sideFile": side});
         let first = step_json(finalize_home(&envelope, &Homes(state)));
         assert_eq!(first, want, "{name}");
         assert_eq!(side.exists(), side_stays, "{name}: side file");
@@ -1606,7 +1660,8 @@ fn finalize_home_retries_a_kept_home_and_removes_the_side_file_only_once_the_hom
 /// A real attempt home on disk: a pi login renewed inside it, an ownership marker of the attempt, the finalization
 /// descriptor that names where the login goes back to, and the side file of the attempt.
 struct RealHome {
-    root: PathBuf,
+    /// Holds the whole tree; it is removed when the home goes out of scope.
+    _tree: Scratch,
     run_dir: PathBuf,
     home: PathBuf,
     side: PathBuf,
@@ -1615,7 +1670,8 @@ struct RealHome {
 
 fn real_home(label: &str, marker_attempt: &str) -> RealHome {
     use fgos_execution_engine::confinement::cleanup::write_ownership_marker_v2;
-    let root = std::fs::canonicalize(scratch(label)).unwrap();
+    let tree = scratch(label);
+    let root = std::fs::canonicalize(&*tree).unwrap();
     let (run_dir, source, runtime) = (root.join("run"), root.join("source"), root.join("runtime"));
     let home = root.join("tmp").join("d1").join("h1");
     for dir in [&run_dir, &source, &home] {
@@ -1656,7 +1712,7 @@ fn real_home(label: &str, marker_attempt: &str) -> RealHome {
     std::fs::write(&side, "{}").unwrap();
     let pending = runtime.join("account-locks/openai-codex/acct/pending");
     RealHome {
-        root,
+        _tree: tree,
         run_dir,
         home,
         side,
@@ -1706,7 +1762,6 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
         step_json(finalize_home(&envelope(&h), &homes))["result"],
         "done"
     );
-    let _ = std::fs::remove_dir_all(&h.root);
 
     // Staging fails where no copy is safe yet: the home and side file stay and the step asks to be run again.
     let h = real_home("real-home-kept", "attempt-1");
@@ -1723,7 +1778,6 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
     )
     .unwrap();
     assert_eq!(record["credentialKept"]["attempts"], 1);
-    let _ = std::fs::remove_dir_all(&h.root);
 
     // A home of another attempt is refused before anything is removed.
     let h = real_home("real-home-other", "attempt-2");
@@ -1734,7 +1788,6 @@ fn finalize_home_stages_a_renewed_login_keeps_the_session_and_removes_a_real_att
         .unwrap()
         .starts_with("home-marker-mismatch: "));
     assert!(h.home.join("auth.json").exists() && h.side.exists());
-    let _ = std::fs::remove_dir_all(&h.root);
 }
 
 #[test]

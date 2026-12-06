@@ -155,21 +155,21 @@ pub fn admit_store_access_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::invocation_root::test_support::{git, read, scratch, state_root};
+    use crate::invocation_root::test_support::{git, read, scratch_guard, state_root, ScratchGuard};
     use crate::invocation_root::FactsFault;
     use crate::plain_path;
     use std::path::PathBuf;
 
     /// A main checkout with a committed `.fgos`, in its own scratch directory with its own state root.
     struct World {
-        base: PathBuf,
+        base: ScratchGuard,
         main: PathBuf,
         state: PathBuf,
     }
 
     impl World {
         fn new(label: &str) -> Self {
-            let base = scratch(&format!("admit-{label}"));
+            let base = scratch_guard(&format!("admit-{label}"));
             let (main, state) = (base.join("main"), state_root(&base));
             std::fs::create_dir_all(main.join(".fgos")).unwrap();
             git(&main, &["init", "-q", "-b", "main"]);
@@ -201,12 +201,6 @@ mod tests {
 
         fn admit(&self, request: AdmitRequest) -> Result<Admitted, Refusal> {
             admit_store_access_with(&request, &|p| self.read(p))
-        }
-    }
-
-    impl Drop for World {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.base);
         }
     }
 

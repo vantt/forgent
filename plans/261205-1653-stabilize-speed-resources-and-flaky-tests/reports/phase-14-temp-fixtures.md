@@ -4,12 +4,15 @@
 - Guards that remove their tree on drop (passed or failed): `invocation_root.rs` (`scratch_guard`, used by the
   in-file tests), `gateway_control.rs` tests (`Scratch`), `cli_tests.rs` (`DevManifest`; `InitWorld` holds one
   manifest instead of writing one per command), `portfolio_check.rs` (`TempDir`), identity `signing.rs` / `shared.rs`
-  (`Root`). `distribution/test_scratch.rs` already had a drop guard; no change needed.
+  (`Root`), engine `settlement.rs` / `transport.rs` (`Scratch`; fixtures that return a path derived from a scratch
+  tree return a holder so the tree outlives the caller's use), and `store_admission.rs` tests (`World` now holds
+  `scratch_guard` instead of its own `Drop`). `distribution/test_scratch.rs` already had a drop guard; no change needed.
 - `scripts/run-tests.mjs`: `ensureReleaseArtifacts` builds under its own `TMPDIR` root (so `cc*.o` files go with it),
   removed in `finally`. The suite run already had a per-run root. `test/scripts/run-tests.test.mjs` proves the build
   root is removed when the build fails.
 
 ## Verification (`--target-dir /tmp/fgos-work/target-p14`, `-j 4`)
+- `cargo test -p fgos-execution-engine --test settlement --test transport`: 36 and 27 pass.
 - `cargo test -p fgos-git`, `-p fgos-identity`, `-p fgos-distribution`: pass.
 - `cargo test -p fgos --test portfolio_check`: 21 pass.
 - `cargo test -p fgos --test cli_tests`: 110 pass, 8 fail. All 8 are `RunWorld` tests whose nested `cargo build` of
@@ -22,6 +25,8 @@
 ## Not done
 - `/tmp/r` before/after counts: not measured. The sandbox blocks listing `/tmp`, and a full `npm test` /
   `cargo test --workspace` was beyond the focused run. Needs a run on the host.
-- Remaining leak groups: `fgos-settlement-settle-*` and `fgos-transport-run-*` come from `scratch()` helpers in
-  `packages/execution/engine/tests/settlement.rs:41` and `transport.rs`, outside the write scope. They need a widening.
-  `packages/git/rust/src/store_admission.rs:158` still uses the unguarded `scratch` (outside scope).
+- The engine's `settlement.rs` and `transport.rs` each carry their own small `Scratch` guard: `invocation_root.rs`'s
+  guard is `cfg(test)` `pub(crate)` in fgos-git, so another crate's tests cannot reach it, and a shared engine
+  `tests/common` module was outside the write scope. Merging the two engine copies (and the older unguarded
+  `scratch()` helpers in `assignment_runner.rs`, `confinement_driver.rs`, `confinement_cleanup.rs`) needs a widening.
+- Not run: the rest of `cargo test -p fgos-execution-engine`; only the `settlement` and `transport` binaries.

@@ -26,7 +26,29 @@ fn vectors(name: &str) -> Value {
     .unwrap()
 }
 
-fn scratch(tag: &str) -> PathBuf {
+/// A scratch directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scratch(tag: &str) -> Scratch {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -35,7 +57,7 @@ fn scratch(tag: &str) -> PathBuf {
         N.fetch_add(1, Ordering::SeqCst)
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    Scratch(dir)
 }
 
 fn strs(value: &Value) -> Vec<String> {
@@ -295,7 +317,7 @@ fn launched_model_warnings_name_an_override_an_unpassed_model_and_what_the_cli_i
 
 // ---- visibility ------------------------------------------------------------------------------------------
 
-fn lay_out(files: &Value) -> PathBuf {
+fn lay_out(files: &Value) -> Scratch {
     let dir = scratch("run");
     for (name, body) in files.as_object().unwrap() {
         let file = dir.join(name);
@@ -575,7 +597,7 @@ fn a_worker_is_never_addressed_into_the_operators_session_and_its_pane_identity_
 
 // ---- worker home -----------------------------------------------------------------------------------------
 
-fn source_home(trusted: &Value) -> PathBuf {
+fn source_home(trusted: &Value) -> Scratch {
     let home = scratch("src");
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::write(
