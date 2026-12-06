@@ -18,10 +18,12 @@ Capability: `code:implement`.
 
 ## Steps
 
-1. In `portfolio.rs`, make the claimed-text writer take what "ready to plan" means for the item instead of hard-coding
-   `status: settled`: one writer `claimed_planner_text(text, planner, machine, ready_status)` (or an item-kind enum)
-   used for a discussion (`settled`, refusal `discussion-not-settled`) and a row (`proposed`, refusal
-   `row-not-proposed`). `planner_claim` reads only `host` and `planner`, so it serves both as is; rename its private
+1. In `portfolio.rs`, declare the planner's inputs once, as data: `PLANNER_INPUTS`, one entry per artifact with its
+   ready status and any section it needs (discussion: `settled`, refusal `discussion-not-settled`; backlog row:
+   `proposed` plus a `## Done when` heading, refusal `row-not-ready`). Make the claimed-text writer take the entry
+   instead of hard-coding `status: settled`: one writer `claimed_planner_text(text, planner, machine, input)` for both
+   artifacts. No other function checks a planner input's readiness; the table is what plan 261205-1429 later moves
+   into a `workflowFor` route row, so keep it a plain table, not per-artifact code paths. `planner_claim` reads only `host` and `planner`, so it serves both as is; rename its private
    frontmatter reader to an item-neutral name and its refusal `discussion-frontmatter-missing` stays for a discussion
    and reads `row-frontmatter-missing` for a row. Move every caller (`claimed_discussion_text` callers in
    `packages/supervision/rust/tests/discussion_source.rs` included, read-only for this phase: if it calls the old name,
@@ -32,7 +34,7 @@ Capability: `code:implement`.
    shared; only the path and the ready status differ.
 3. Update the `main.rs` comment for the new argv form.
 4. Tests (extend the owning files): a proposed row is claimed with every other byte kept; `in-flight`, `done`,
-   `parked`, `dropped` rows are refused `row-not-proposed`; a held row answers `held-other-machine:<host>` /
+   `parked`, `dropped` rows and a `proposed` row without `## Done when` are refused `row-not-ready`; a held row answers `held-other-machine:<host>` /
    `held-claimed:<planner>` / `ours` as a discussion does; the CLI case in `supervision_verbs.rs` drives
    `internal claim-planner --row` against a fixture repo the way the existing `--discussion` case does.
 

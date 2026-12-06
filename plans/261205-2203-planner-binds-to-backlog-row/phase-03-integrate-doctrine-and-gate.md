@@ -27,12 +27,12 @@ Generated surfaces (`.agents/skills/**`, `plugins/fgOS/skills/**`, `.claude/skil
 1. Merge the phase 1 and 2 branches into one integration worktree.
 2. `head-first-step-planner.md`: "Read the discussion or the backlog row you are bound to, write ..."; update the
    planner goldens to the new text (regenerate them the way `goldens.rs` documents; never hand-edit other goldens).
-3. Supervisor skill, standing-order step: when the step names a backlog row that is `proposed` and has a `Done when`
-   section and no settled discussion, start `fgos session start planner --name <row id>` (after the same
-   `fgos session list` live-planner check); keep the `coordination-help` raise only for a step whose row lacks a
-   `Done when` (it needs shaping). Treat `held-claimed` and `row-not-proposed` as the existing claim refusals.
-4. Secretary skill: a request that is a clear row with a `Done when` needs no shaper; raise it as ready work, and the
-   supervisor starts its row planner. One line, no new procedure.
+3. Supervisor skill, standing-order step: state the planner's source as one declared input, "a planner input: a
+   settled discussion or a proposed backlog row with `Done when`", and start `fgos session start planner --name
+   <item>` on the step's item (after the same `fgos session list` live-planner check). Do not write a branch per
+   artifact and do not restate the readiness rule: the claim answers it, and a refusal (`row-not-ready`,
+   `discussion-not-settled`) is when the existing `coordination-help` raise applies. Treat `held-claimed` as today.
+4. Secretary skill: one line, a clear row with a `Done when` is a planner input and needs no shaper. No new procedure.
 5. Planning skill "No claimed item": step 1 reads the settled discussion or the bound backlog row; `source:` lists the
    row id.
 6. `docs/platform/session-host/spec.md` "Task binding": a planner also binds to `plans/backlog/<id>-*.md` by the name
