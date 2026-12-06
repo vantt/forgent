@@ -177,12 +177,12 @@ function backlogIn(t, files) {
 }
 
 test('a planner name that is a backlog row id binds to that row file, with or without the handle prefix, and a discussion name is unaffected', (t) => {
-  const root = backlogIn(t, { 'p-abcdefghij-some-row.md': '# row\n','p-klmnopqrst-other.md': '# row\n' });
+  const root = backlogIn(t, { 'p-abcdefghij-some-row.md': '# row\n', 'p-klmnopqrst-other.md': '---\ndomain: coding\n---\n# row\n' });
   const ports = { handle: 'proj' };
   const want = { kind: 'backlog', dir: 'p-abcdefghij', path: 'plans/backlog/p-abcdefghij-some-row.md' };
   assert.deepEqual(discussionOfHead(root, 'planner', 'p-abcdefghij', ports), want);
   assert.deepEqual(discussionOfHead(root, 'planner', 'proj-p-abcdefghij', ports), want);
-  assert.deepEqual(discussionOfHead(root, 'planner', 'p-klmnopqrst', ports), { kind: 'backlog', dir: 'p-klmnopqrst', path: 'plans/backlog/p-klmnopqrst-other.md' });
+  assert.deepEqual(discussionOfHead(root, 'planner', 'p-klmnopqrst', ports), { kind: 'backlog', dir: 'p-klmnopqrst', path: 'plans/backlog/p-klmnopqrst-other.md', domain: 'coding' });
   fs.mkdirSync(path.join(root, 'plans', 'discussions', 'p-topic'), { recursive: true });
   fs.writeFileSync(path.join(root, 'plans', 'discussions', 'p-topic', 'DISCUSSION.md'), '# d\n');
   assert.equal(discussionOfHead(root, 'planner', 'p-topic', ports).kind, 'discussion');

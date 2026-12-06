@@ -175,14 +175,14 @@ export function identityHolder(role, projectRoot) {
 
 /**
  * Lands the planner's claim of its input (a settled discussion `discussionDir`, or a backlog row `row`) on origin through the host (`fgos internal claim-planner`):
- * `planner` and `host` go into the discussion's frontmatter, or the discussion is held by another machine or planner.
+ * `planner` and `host` go into the item's frontmatter, or the item is held by another machine or planner.
  * Returns `{ claim: 'claimed' | 'ours' }`; a refusal throws `HeadStartError` with the route's own code
  * (`held-other-machine:<host>`, `held-claimed:<planner>`, a publish refusal).
  */
 export function defaultClaimPlanner({ projectRoot, discussionDir = null, row = null, planner }) {
   const [flag, item] = row !== null ? ['--row', row] : ['--discussion', discussionDir];
   const { bin } = resolveActiveHostBin();
-  if (!bin) throw new HeadStartError('planner-claim-unavailable', 'no fgos host binary found to claim the discussion for the planner');
+  if (!bin) throw new HeadStartError('planner-claim-unavailable', 'no fgos host binary found to claim the planner's input item');
   const res = spawnSync(bin, ['internal', 'claim-planner', flag, item, '--planner', planner, '--json'], { cwd: projectRoot, env: routeEnv(), encoding: 'utf8', timeout: 120_000 });
   if (res.error) throw new HeadStartError('planner-claim-unavailable', `the planner claim did not run: ${res.error.message}`);
   let answer = null;
@@ -486,7 +486,7 @@ export async function placeHead({ persona, name, projectRoot, beside = null, gen
     task = await (ports.taskOfHead ?? ((root, p, n) => taskOfHead(root, p, n, { planOfHead: ports.planOfHead })))(projectRoot, persona, name);
     grant = grantOf(ports.table ?? nativeDoor().sessionHost, role, persona, { planDir: persona === 'lead' ? task.dir : null });
   } catch (err) { throw new HeadStartError(persona === 'lead' ? 'grant-invalid' : (err.code ?? 'task-not-found'), err.message); }
-  // A planner of a discussion claims it on origin before anything is placed: a refusal places nothing.
+  // A planner of a discussion or backlog row claims it on origin before anything is placed: a refusal places nothing.
   if (persona === 'planner' && (task?.kind === 'discussion' || task?.kind === 'backlog')) {
     await (ports.claimPlanner ?? defaultClaimPlanner)(task.kind === 'backlog' ? { projectRoot, row: task.dir, planner: role } : { projectRoot, discussionDir: task.dir, planner: role });
   }
