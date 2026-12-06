@@ -166,3 +166,34 @@ test('a shaper whose name is a unique prefix of its discussion topic lands its o
   assert.throws(() => discussionOfHead('/nowhere', 'shaper', 'proj-branch-o', both(other)), { code: 'land-branch-not-own' });
   assert.throws(() => discussionOfHead('/nowhere', 'shaper', 'proj-branch', both(own)), { code: 'task-ambiguous' });
 });
+
+/** A checkout whose plans/backlog holds the given row files (name -> text). */
+function backlogIn(t, files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-head-plan-backlog-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'plans', 'backlog'), { recursive: true });
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(root, 'plans', 'backlog', name), text);
+  return root;
+}
+
+test('a planner name that is a backlog row id binds to that row file, with or without the handle prefix, and a discussion name is unaffected', (t) => {
+  const root = backlogIn(t, { 'p-abcdefghij-some-row.md': '# row\n', 'p-klmnopqrst-other.md': '---\ndomain: coding\n---\n# row\n' });
+  const ports = { handle: 'proj' };
+  const want = { kind: 'backlog', dir: 'p-abcdefghij', path: 'plans/backlog/p-abcdefghij-some-row.md' };
+  assert.deepEqual(discussionOfHead(root, 'planner', 'p-abcdefghij', ports), want);
+  assert.deepEqual(discussionOfHead(root, 'planner', 'proj-p-abcdefghij', ports), want);
+  assert.deepEqual(discussionOfHead(root, 'planner', 'p-klmnopqrst', ports), { kind: 'backlog', dir: 'p-klmnopqrst', path: 'plans/backlog/p-klmnopqrst-other.md', domain: 'coding' });
+  fs.mkdirSync(path.join(root, 'plans', 'discussions', 'p-topic'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'plans', 'discussions', 'p-topic', 'DISCUSSION.md'), '# d\n');
+  assert.equal(discussionOfHead(root, 'planner', 'p-topic', ports).kind, 'discussion');
+});
+
+test('a backlog row name with no row is row-not-found, two files of one id are task-ambiguous, and a shaper is refused row-not-shapeable', async (t) => {
+  const root = backlogIn(t, { 'p-abcdefghij-a.md': '# a\n', 'p-abcdefghij-b.md': '# b\n' });
+  const ports = { handle: 'proj' };
+  assert.throws(() => discussionOfHead(root, 'planner', 'p-zzzzzzzzzz', ports), { code: 'row-not-found' });
+  assert.throws(() => discussionOfHead(root, 'planner', 'p-abcdefghij', ports), { code: 'task-ambiguous' });
+  assert.throws(() => discussionOfHead(root, 'shaper', 'p-abcdefghij', ports), { code: 'row-not-shapeable' });
+  const one = await taskOfHead(root, 'planner', 'p-abcdefghij', Object.assign({}, ports, { listBacklogRows: () => ['p-abcdefghij-a.md'] }));
+  assert.deepEqual(one, { kind: 'backlog', dir: 'p-abcdefghij', path: 'plans/backlog/p-abcdefghij-a.md' });
+});

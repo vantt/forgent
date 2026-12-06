@@ -173,6 +173,8 @@ const DISCUSSION_PERSONAS = new Set(['planner', 'shaper']);
 const DISCUSSION_ROOT = 'plans/discussions';
 const DISCUSSION_FILE = 'DISCUSSION.md';
 const DISCUSSION_ID_PREFIX = /^ds-[a-z2-7]{10}-/;
+const BACKLOG_ROOT = 'plans/backlog';
+const BACKLOG_ROW_KEY = /^p-[a-z2-7]{10}$/;
 
 /** The branch name of a discussion: `discussion/<dir>`. */
 export function discussionBranchOf(dir) {
@@ -195,6 +197,13 @@ function defaultListDiscussionDirs(projectRoot, root) {
   let entries;
   try { entries = fs.readdirSync(path.join(projectRoot, root), { withFileTypes: true }); } catch { return []; }
   return entries.filter((e) => e.isDirectory() && fs.existsSync(path.join(projectRoot, root, e.name, DISCUSSION_FILE))).map((e) => e.name).sort();
+}
+
+/** The backlog row files `plans/backlog/<id>-*.md` of one row id in the checkout, sorted. */
+function defaultListBacklogRows(projectRoot, id) {
+  let entries;
+  try { entries = fs.readdirSync(path.join(projectRoot, BACKLOG_ROOT), { withFileTypes: true }); } catch { return []; }
+  return entries.filter((e) => e.isFile() && e.name.startsWith(`${id}-`) && e.name.endsWith('.md')).map((e) => e.name).sort();
 }
 
 /** The `discussion/` branch prefix: a shaper lands `--branch discussion/<dir>`, the dir being the full `ds-<id>-<slug>` name. */
@@ -234,7 +243,11 @@ function branchTipReadDiscussion(projectRoot, branch, file) {
  * A directory spelled exactly wins over longer ones that merely start with it; none is `discussion-not-found`, more than
  * one `task-ambiguous`. With `ports.branch` = `discussion/<dir>` the discussion is read at that branch's tip, not in the
  * main checkout, and only the exact full `<dir>` resolves, and the head's own name must resolve by the same rule (unique prefix of topic or directory) to that discussion (else `land-branch-not-own`), so a discussion that exists only on its branch is found.
- * `ports` (for a test): `branch`, `handle`, `listDiscussionDirs(projectRoot, root) -> dir[]`, `readDiscussion(projectRoot, file) -> text | null`.
+ * `ports` (for a test): `branch`, `handle`, `listDiscussionDirs(projectRoot, root) -> dir[]`, `readDiscussion(projectRoot, file) -> text | null`,
+ * `listBacklogRows(projectRoot, id) -> file[]`.
+ * A name that is a backlog row id (`p-<10 base32>`, after the handle prefix) resolves, for a planner, to the one row file
+ * `plans/backlog/<id>-*.md` as `{ kind: 'backlog', dir: <id>, path }` (none `row-not-found`, several `task-ambiguous`); a shaper
+ * is refused `row-not-shapeable`. It checks no status: the planner claim door decides whether the row is a planner input.
  */
 export function discussionOfHead(projectRoot, persona, name, ports = {}) {
   if (!DISCUSSION_PERSONAS.has(persona)) throw new HeadPlanError('discussion-not-found', `persona ${JSON.stringify(persona)} owns no discussion (planner and shaper do)`);
@@ -242,6 +255,16 @@ export function discussionOfHead(projectRoot, persona, name, ports = {}) {
   const prefix = handle === null ? null : cut(handle, PROJECT_PREFIX).replace(/-+$/, '');
   const branchDir = typeof ports.branch === 'string' && ports.branch.startsWith(DISCUSSION_BRANCH_PREFIX) ? ports.branch.slice(DISCUSSION_BRANCH_PREFIX.length) : null;
   const nameKey = prefix !== null && typeof name === 'string' && name.startsWith(`${prefix}-`) && name.length > prefix.length + 1 ? name.slice(prefix.length + 1) : name;
+  if (branchDir === null && typeof nameKey === 'string' && BACKLOG_ROW_KEY.test(nameKey)) {
+    if (persona !== 'planner') throw new HeadPlanError('row-not-shapeable', `${nameKey} is a backlog row; a shaper needs a discussion`);
+    const files = (ports.listBacklogRows ?? defaultListBacklogRows)(projectRoot, nameKey);
+    if (files.length === 0) throw new HeadPlanError('row-not-found', `no backlog row ${BACKLOG_ROOT}/${nameKey}-*.md`);
+    if (files.length > 1) throw new HeadPlanError('task-ambiguous', `${files.length} backlog rows start with ${nameKey}: ${files.map((f) => `${BACKLOG_ROOT}/${f}`).join(', ')}`);
+    const file = `${BACKLOG_ROOT}/${files[0]}`;
+    const text = (ports.readDiscussion ?? defaultReadDiscussion)(projectRoot, file);
+    const domain = text === null ? null : domainOf(readFrontmatter(text, file).meta);
+    return { kind: 'backlog', dir: nameKey, path: file, ...(domain ? { domain } : {}) };
+  }
   const list = ports.listDiscussionDirs ?? (branchDir !== null ? (root, dir) => branchTipDiscussionDirs(root, dir, ports.branch) : defaultListDiscussionDirs);
   const dirs = list(projectRoot, DISCUSSION_ROOT);
   // One rule for a head name: an exact directory or topic wins, else every directory or topic it prefixes.
@@ -281,7 +304,7 @@ function defaultReadDiscussion(projectRoot, file) {
 
 /**
  * The task a head name is bound to, or null for a persona that has none (secretary, supervisor): a lead's live plan
- * (`{ kind: 'plan', dir, path, footprint }`) or a planner's or shaper's discussion. A bound persona whose name matches
+ * (`{ kind: 'plan', dir, path, footprint }`), a planner's or shaper's discussion, or a planner's backlog row (`{ kind: 'backlog', dir: <row id>, path }`). A bound persona whose name matches
  * nothing throws `HeadPlanError`. `ports` as for `planOfHead` and `discussionOfHead`.
  */
 export async function taskOfHead(projectRoot, persona, name, ports = {}) {

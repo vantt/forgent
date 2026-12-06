@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "04e68f2bd42ade94f3df7c2aaa04361ee820cadf1b4f0770526ee6b5c395b914",
+  "payloadDigest": "7bc991a7ee27e2441fc404baf71588805e6a3dfc397671f1d2f22d84b30bb9a9",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1584,10 +1584,10 @@
     "src/session-host/client.mjs": "e49192345fa315a153ace4c3de0422351b0989bf20b663ae0a77b398767cd0eb",
     "src/session-host/head-grants.mjs": "c9dcf727511449b14967c9ffda50ac799caeda7b41b72e20bf16f3566eab530b",
     "src/session-host/head-list.mjs": "7d40c690fb68a1f31cf5d4b557bf9a996af1588da87a2ba8830884ee3961cf41",
-    "src/session-host/head-plan.mjs": "802398276558ee1727a865077108dc3ca90e91c3ae3bf1952ccc7683a738f974",
+    "src/session-host/head-plan.mjs": "3792d973902672fab41916bd79779f8bae79a8ded759387518ec15dc42c0dae0",
     "src/session-host/head-request-client.mjs": "1b524e0e3f0a846c8f30de7689dc7dc42cf2b05b32c0b61150cd118c67ba4e44",
     "src/session-host/head-request.mjs": "a9f53ee530c65aacfef625fd767cbc94ebe59d933b9a8efc9cc8cf5b6cbcdcaf",
-    "src/session-host/head-start.mjs": "62eb0bf5443ac059f1b13045186ff527a8f6814dc1c6d49623b9144ad7a0b99a",
+    "src/session-host/head-start.mjs": "b8944866cf6aa31835035c8dc77c73cc27ce8f6f8ef143d424349002c5930ef6",
     "src/session-host/head-stop.mjs": "844c1ca921007f21e6f43f76fafe7d519ea33259b874756bdc2fba762e05f6d7",
     "src/session-rotation/handoff-store.mjs": "a10197b2725021867f9de551e60f06a3a956d61a0b8311ff46a23b4587e25f8d",
     "src/session-rotation/rotate.mjs": "caa61a94e3c10b53c79530cc5fbf82c44e38451a42bda559f4b8a18b91cddcd7",
@@ -5037,14 +5037,14 @@
     },
     {
       "path": "src/session-host/head-start.mjs",
-      "line": 185,
+      "line": 186,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "src/session-host/head-start.mjs",
-      "line": 296,
+      "line": 297,
       "spawn": "spawnSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
