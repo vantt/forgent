@@ -2,7 +2,7 @@
 
 Parked: its footprint overlaps open phases 9-10 of plan 261205-1653-stabilize-unit-runs-release-and-heads (head_request.rs, git_wal_activation_gate.rs); lifts: that plan reaching done.
 
-Capability: `code:implement`. Rows: `p-qetjbjkmwr`, `p-q7rjys3wgu`. Depends on phase 4 (`head_request.rs` tests).
+Capability: `code:implement`. Rows: `p-qetjbjkmwr`, `p-q7rjys3wgu`. Depends on phase 4 (`head_request.rs` tests) and phase 14 (`scripts/run-tests.mjs`, whose per-run temp root this phase moves to disk).
 Owner answered q-qh7mdv4v6l A on 2026-12-05 (protected `release` key).
 
 ## Facts

@@ -35,6 +35,9 @@ source:
   - p-5d2e1c9a
   - p-uagjwlfowo
   - p-2jadgugfkp
+  - p-owuhoifa2p
+  - p-fa33vwklcm
+  - p-zuw4pmzwxq
 created: 2026-12-05
 footprint:
   - plans/261205-1653-stabilize-speed-resources-and-flaky-tests/**
@@ -86,6 +89,23 @@ footprint:
   - packages/run-supervisor/rust/tests/controller_sweep.rs
   - core/config-standard/cleanup.yaml
   - core/config-schema/cleanup.schema.yaml
+  - packages/distribution/rust/src/targets.rs
+  - packages/distribution/rust/tests/targets.rs
+  - apps/fgos/src/wiring/worktree.rs
+  - packages/git/rust/src/invocation_root.rs
+  - packages/distribution/rust/src/test_scratch.rs
+  - apps/fgos/tests/portfolio_check.rs
+  - apps/fgos/src/wiring/gateway_control.rs
+  - packages/identity/rust/tests/signing.rs
+  - packages/identity/rust/tests/shared.rs
+  - packages/execution/engine/src/confinement/policy/resolver.rs
+  - packages/execution/engine/tests/confinement_policy.rs
+  - packages/execution/checkout/src/provision.rs
+  - core/config-standard/runner.yaml
+  - core/config-schema/runner.schema.yaml
+  - docs/platform/agent-confinement/spec.md
+  - scripts/build-rust-distribution.mjs
+  - test/rust-host/fgctl-stage.test.mjs
   - changelog.d/**
   - plans/backlog/p-vev2ruylen-*.md
   - plans/backlog/p-qkrdwo5xj6-*.md
@@ -113,6 +133,9 @@ footprint:
   - plans/backlog/p-5d2e1c9a-*.md
   - plans/backlog/p-uagjwlfowo-*.md
   - plans/backlog/p-2jadgugfkp-*.md
+  - plans/backlog/p-owuhoifa2p-*.md
+  - plans/backlog/p-fa33vwklcm-*.md
+  - plans/backlog/p-zuw4pmzwxq-*.md
 ---
 
 # Stabilize speed, resources and flaky tests
@@ -123,6 +146,22 @@ A1 (`261205-1653-stabilize-unit-runs-release-and-heads`). p-sejldapfcy (land gat
 its fix changes the protected `land` key, and its owner question has A1's whole run to be answered instead of holding
 A1. The owner's addendum (queue event 2a2c2ec23ec948df) applies: a fix touching Node code that fits a move to Rust is
 planned as that move.
+
+**Run first (owner order of 2026-12-06 07:27, `plans/standing-orders.md`).** Reducing blockage, stability and speed
+come first, and inside A2 the disk, RAM, release-addon and B' lines go first. The order was relayed by lead:SUPERVISOR
+and the secretary, who confirmed that q-447cqc3vz5 = A is followed by "B' vào A2". Four phases were added for these
+lines and sit at the top of the phase table. They run in the earliest waves, and the phases that share a file with
+them wait for them:
+
+- phase 13: shared cargo target budgets, the release-check target included (p-owuhoifa2p);
+- phase 14: temp fixtures leaking into tmpfs (p-fa33vwklcm);
+- phase 15: no cargo build in the sandbox's `/tmp`, plus B', a seat that runs its own tests with one shared on-disk
+  cargo target;
+- phase 16: the release build compiles its addon (p-zuw4pmzwxq).
+
+q-k3mfipgecd = A stays in A1 phase 9 and is not added here. None of the four phases touches A1's open phases 9-10
+(`head_request.rs`, `git_wal_activation_gate.rs`). Phase 15 parks on A1 phase 5 only if it turns out to need
+`bwrap.rs`.
 
 Every row was read on main at 36ef70b11e (read-only scouting 2026-12-05 16:45). What the check found:
 
@@ -187,6 +226,12 @@ the closing report puts the move to the owner as an addition (RUL104).
 11. **The owner has the numbers** for build reuse, where a plan's time goes, the doctor's spawns, the CLI's module
    load, two gates meeting, and the flake counts.
 12. **Every row named in `source` shows its new status on main.**
+13. **Every shared cargo target has a budget that fits the disk,** the release-check target included, and free disk
+   never falls under a floor for a target that is merely under its budget (p-owuhoifa2p).
+14. **Tests leave no temp fixture trees behind** (p-fa33vwklcm).
+15. **A confined seat builds into a shared on-disk target, never its in-memory `/tmp`, and runs its own Node and cargo
+   tests** (B').
+16. **The release build ships an addon compiled from the tree it builds** (p-zuw4pmzwxq).
 
 ## Acceptance criteria
 
@@ -226,6 +271,18 @@ the closing report puts the move to the owner as an addition (RUL104).
 12. [core] Each `source` row shows its new status on main (done with commit, closed with the evidence above, or open
    with its measurement); `npm test` and `cargo test --workspace` green on the merged tree
    (`fgos release check --worktree <integration worktree>`).
+13. [core] `cargo test -p fgos-distribution --test targets` shows that an idle release-check target over budget is
+   trimmed, that budgets over the disk total minus `cleanup.diskFreeFloorGb` are clamped, that a target under budget is
+   trimmed while free disk is under the floor, and that a target in use is kept.
+14. [core] The listed scratch helpers remove their trees and `scripts/run-tests.mjs` removes its per-run temp root
+   (`node --test test/scripts/run-tests.test.mjs`). `reports/phase-14-temp-fixtures.md` shows `/tmp/r` no larger after
+   a full `npm test` and `cargo test --workspace` than before.
+15. [core] `cargo test -p fgos-execution-engine --test confinement_policy` shows that a write seat binds
+   `.fgos/runtime/seat/cargo-target` read-write, that a `/tmp` `CARGO_TARGET_DIR` is replaced, and that the land target
+   is never bound. One live `fgos run` with `--verify "node --test <file>"` reports the real pass or fail, and its unit
+   run id is in `reports/phase-15-seat-target.md`.
+16. [core] `node --test test/rust-host/fgctl-stage.test.mjs` shows a stale addon refused before staging, and the build
+   compiles `fgos-node-addon` before it packages.
 
 ## Non-goals
 
@@ -248,27 +305,39 @@ the closing report puts the move to the owner as an addition (RUL104).
 | Measured capacity floors at admission | supervision | survivor: lead admission in `wake.rs` (`admit_ready`), worker launch in `controller/launch.rs`, `workerSlots`; added: memory and disk floors read through `process` facts |
 | Memory cap and disk temp for heavy runs | run-supervisor | survivor: `gate_step_scope`; added: a `release.gate` memory key (on the owner's answer) |
 | Cargo test gate per changed crate | supervision | survivor: the land gate renderer's `{tests}`; added: `{crates}` (on the owner's answer) |
+| Budgets for every shared cargo target, disk-sized | packaging-distribution | survivor: `trim_to_budget` and `trim_land_target`; added: the release and seat targets in the same trim, `cleanup.releaseTargetBudgetGb`, and `cleanup.diskFreeFloorGb` (also read by phase 7) |
+| Disk total and free fact | process | added next to the facts phase 7 extends; phase 7 reuses it |
+| Scratch trees removed after a test | git, packaging-distribution | survivor: `scratch()` in `invocation_root.rs` and `test_scratch.rs`; nothing new beyond a drop guard |
+| Seat cargo target bound on disk, dev-host binds | agent-confinement | survivor: `toolchain_cache_resources` (same resource kind); added: `.fgos/runtime/seat/cargo-target` and one `runner.confinement` setting |
+| Release build compiles its addon | packaging-distribution | survivor: `scripts/build-rust-distribution.mjs`; nothing new |
 | Run directory retention | run-supervisor | survivor: `sweep_attempts`, the one door that cleans attempt directories; added: one age key (on the owner's answer) |
 
 ## Phases
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The run scan reads agent-written files through a cap](phase-01-run-scan-capped-reads.md) | - | apps/fgos/src/wiring/dispatch_subs/observe.rs, apps/fgos/tests/cli_tests.rs | 1 | ready |
+| 13 | [Every shared cargo target has a budget sized to the disk](phase-13-every-shared-cargo-target-has-a-budget.md) | - | packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, apps/fgos/src/wiring/worktree.rs, packages/process/rust/src/facts.rs, packages/process/rust/src/platform/linux.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 1 | ready |
+| 14 | [Tests leave no temp fixture trees behind](phase-14-test-fixtures-leave-no-temp-trees.md) | - | packages/git/rust/src/invocation_root.rs, packages/distribution/rust/src/test_scratch.rs, apps/fgos/tests/cli_tests.rs, apps/fgos/tests/portfolio_check.rs, apps/fgos/src/wiring/gateway_control.rs, packages/identity/rust/tests/signing.rs, packages/identity/rust/tests/shared.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-14-temp-fixtures.md | 1 | ready |
+| 15 | [A confined seat builds into a shared disk target and runs its own tests](phase-15-seat-builds-into-a-shared-disk-target.md) | 13 | packages/execution/engine/src/confinement/policy/resolver.rs, packages/execution/engine/tests/confinement_policy.rs, packages/execution/checkout/src/provision.rs, core/config-standard/runner.yaml, core/config-schema/runner.schema.yaml, docs/platform/agent-confinement/spec.md, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md | 2 | ready |
+| 16 | [The release build compiles the addon it ships](phase-16-release-build-compiles-its-addon.md) | - | scripts/build-rust-distribution.mjs, test/rust-host/fgctl-stage.test.mjs | 1 | ready |
+| 1 | [The run scan reads agent-written files through a cap](phase-01-run-scan-capped-reads.md) | 14 | apps/fgos/src/wiring/dispatch_subs/observe.rs, apps/fgos/tests/cli_tests.rs | 2 | ready |
 | 2 | [CI reaches the mutation step, repeats the suite, installs its toolchain](phase-02-ci-nightly-stress-toolchain.md) | - | .github/workflows/selector-nightly.yml, .github/workflows/stress.yml, .github/workflows/ci.yml, test/scripts/release-packaging.test.mjs | 1 | ready |
 | 3 | [A mapped spawn always reports its exec error](phase-03-mapped-spawn-keeps-exec-error.md) | - | packages/process/rust/src/mapped.rs | 1 | ready |
 | 4 | [One busy-retry test helper](phase-04-one-busy-retry-helper.md) | - | packages/process/rust/src/lib.rs, packages/process/rust/src/test_support.rs, packages/process/rust/Cargo.toml, packages/distribution/rust/Cargo.toml, packages/distribution/rust/src/agent_hooks.rs, packages/distribution/rust/src/launcher.rs, packages/distribution/rust/src/shim.rs, apps/fgos/Cargo.toml, apps/fgos/src/wiring/wire_agents.rs, apps/fgos/tests/git_recover_confirm_dead.rs, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/tests/head_request.rs, Cargo.lock | 1 | parked |
 | 5 | [The quiesce scan reads a process table the test can fill](phase-05-quiesce-scan-process-table-port.md) | - | packages/distribution/rust/src/git_gate.rs, packages/holder-lock/rust/src/route.rs, packages/holder-lock/contracts/internal-route.quiesce-scan.v1.json, test/rust-host/fgctl-upgrade.test.mjs, apps/fgctl/tests/git_wal_activation_gate.rs | 1 | parked |
 | 6 | [Two tests that pass falsely or flake get their cause fixed](phase-06-projections-and-mailbox-tests.md) | - | test/setup/instruction-projections.test.mjs, test/scripts/mailbox-live-confined.test.mjs, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-06-tests.md | 1 | ready |
-| 7 | [Heads and workers start only while the machine has room](phase-07-measured-capacity-floors.md) | 3 | packages/process/rust/src/platform/linux.rs, packages/process/rust/src/facts.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/controller_launch.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md | 2 | ready |
-| 8 | [Heavy runs get a memory cap and a disk temp dir](phase-08-heavy-run-memory-and-temp.md) | 4 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml, .fgos/config.yaml | 2 | parked |
+| 7 | [Heads and workers start only while the machine has room](phase-07-measured-capacity-floors.md) | 3, 13 | packages/process/rust/src/platform/linux.rs, packages/process/rust/src/facts.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/controller_launch.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md | 2 | ready |
+| 8 | [Heavy runs get a memory cap and a disk temp dir](phase-08-heavy-run-memory-and-temp.md) | 4, 14 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml, .fgos/config.yaml | 2 | parked |
 | 9 | [A land that breaks a Rust test is refused](phase-09-land-gate-cargo-test.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, .fgos/config.yaml | 3 | ready |
-| 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | - | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 1 | ready |
+| 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | 13 | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 2 | ready |
 | 11 | [Measure what the owner decides on](phase-11-measurements.md) | - | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-11-measurements.md | 1 | ready |
-| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/** | 4 | ready |
+| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/** | 4 | ready |
 
-Phases 1-6, 10 and 11 share no file and may run at once; phase 7 follows phase 3 (both in `fgos-process`, and phase 3 may
-touch the crate's facts); phase 8 follows phase 4 (`head_request.rs` tests); phase 9 follows phase 8 (`.fgos/config.yaml`). Phase 11 measures on the tree before phases 1 and 10 land, and says which tree it measured. Phase 12's `plans/backlog/**` covers only the row files in the frontmatter. Capabilities: phases 1-10
+Phases 13, 14 and 16 run first (the owner's run-first lines) in wave 1, beside phases 2-6 and 11, with which they share
+no file. Phase 15 follows phase 13, which budgets the seat target. Phase 1 follows phase 14 (`cli_tests.rs`), phase 10
+follows phase 13 (`cleanup.yaml`), phase 7 follows phase 13 (it reuses the disk fact and `cleanup.diskFreeFloorGb`), and
+phase 8 follows phase 14 (`scripts/run-tests.mjs`). Before this amendment, phases 1-6, 10 and 11 shared no file and could run at once; phase 7 follows phase 3 (both in `fgos-process`, and phase 3 may
+touch the crate's facts); phase 8 follows phase 4 (`head_request.rs` tests); phase 9 follows phase 8 (`.fgos/config.yaml`). Phase 11 measures on the tree before phases 1 and 10 land, and says which tree it measured. Phase 12's `plans/backlog/**` covers only the row files in the frontmatter. Capabilities: phases 1-10 and 13-16
 `code:implement`, phase 11 `code:test` (measurement only), phase 12 `code:test`.
 
 Prior art reused: `run_result/reader.rs` capped read; `pkm-build-env` and `merge-test-shards.mjs`; `spawn_named_copy`
@@ -297,6 +366,7 @@ Phase 10 removes run directories only through its own door, after its test (q-x6
 | One `land.gates` entry `cargo test {crates}` (phase 9, protected `land`) | q-4xaqvkcthy |
 | A `release.gate` memory cap and the release checks' `TMPDIR` (phase 8, protected `release`) | q-qh7mdv4v6l |
 | Reversing the owner's 2026-11-18 "no retention" choice (phase 10) | q-x6bzwitzql |
+| B': a confined seat gets a writable on-disk cargo target and the dev-host binds (phase 15, `runner.confinement`, a widened sandbox write) | q-447cqc3vz5 (answered A, followed by the owner's "B' vào A2", relayed by lead:SUPERVISOR on 2026-12-06) |
 
 ### Split
 
@@ -322,6 +392,11 @@ All three answered by the owner on 2026-12-05, each with the recommended option:
   stays the owning proof.
 - **Phase 10 deletes run directories.** Only settled, uncited and older than the age, after its test, and only on the
   owner's answer A (q-x6bzwitzql); a deleted directory cannot be restored, so the keep rules are its test's core.
+- **Phase 15 widens the cage.** A confined worker writes one shared on-disk directory. The land and release-check
+  targets stay out of the cage, so a worker's build outputs never enter a target that a gate trusts. Phase 13 budgets
+  the seat target.
+- **Phase 13 can trim a target under its budget.** It does so only while free disk is under the floor and no process
+  uses the target. A trimmed output is rebuilt by the next build.
 - Rollback: revert the plan's landed commits.
 
 ## Outstanding questions

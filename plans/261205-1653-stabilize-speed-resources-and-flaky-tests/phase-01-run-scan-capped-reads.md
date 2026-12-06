@@ -1,6 +1,6 @@
 # Phase 1: The run scan reads agent-written files through a cap
 
-Capability: `code:implement`. Row: `p-vev2ruylen`.
+Capability: `code:implement`. Row: `p-vev2ruylen`. Depends on phase 14 (`apps/fgos/tests/cli_tests.rs`).
 
 ## Facts
 

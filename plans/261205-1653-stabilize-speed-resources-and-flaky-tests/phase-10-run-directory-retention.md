@@ -1,6 +1,6 @@
 # Phase 10: Settled run directories are pruned
 
-Capability: `code:implement`. Row: `p-tslryr3buq`. Owner answered q-x6bzwitzql A on 2026-12-05, reversing the 2026-11-18 choice.
+Capability: `code:implement`. Row: `p-tslryr3buq`. Depends on phase 13 (`core/config-standard/cleanup.yaml` and its schema). Owner answered q-x6bzwitzql A on 2026-12-05, reversing the 2026-11-18 choice.
 
 ## Facts
 

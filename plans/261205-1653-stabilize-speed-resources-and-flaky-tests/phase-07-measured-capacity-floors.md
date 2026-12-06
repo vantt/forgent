@@ -1,6 +1,6 @@
 # Phase 7: Heads and workers start only while the machine has room
 
-Capability: `code:implement`. Row: `p-kvqp2ih4mf`. Depends on phase 3 (`fgos-process`).
+Capability: `code:implement`. Row: `p-kvqp2ih4mf`. Depends on phase 3 (`fgos-process`) and phase 13. Phase 13 adds the disk total and free fact and `cleanup.diskFreeFloorGb`; this phase reuses both and adds only the free-memory floor.
 
 ## Facts
 
@@ -21,10 +21,11 @@ not decide this row.
 
 ## Steps
 
-1. `fgos-process` reads available memory (`/proc/meminfo` `MemAvailable`) and free disk of a path (`statvfs`) as one
-   fact; other platforms answer "unknown", which never holds anything.
-2. Two keys in `core/config-standard/supervisor.yaml` with their schema: a free-memory floor and a free-disk floor,
-   defaults below today's normal use (set from a reading on this machine, stated in the closing report).
+1. `fgos-process` reads available memory (`/proc/meminfo` `MemAvailable`) next to phase 13's disk fact. Other
+   platforms answer "unknown", which never holds anything.
+2. Add one key to `core/config-standard/supervisor.yaml`, with its schema: a free-memory floor. Its default sits below
+   today's normal use, set from a reading on this machine and stated in the closing report. The free-disk floor is
+   phase 13's `cleanup.diskFreeFloorGb`, read here and never duplicated.
 3. `admit_ready` holds a lead admission, and `launch.rs` a worker start, while either floor is not met; the hold names
    the measured value and the floor. The counts stay as upper bounds.
 4. The supervision spec states the rule; a new config key goes only through `core/config-standard` and
