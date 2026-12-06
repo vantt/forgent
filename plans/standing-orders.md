@@ -2,6 +2,16 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-06 07:22: no wake runs `fgos release run` until p-qejablaj6w lands and releases
+
+Owner order 2026-12-05 ("release by the fastest manual route"), and the answer q-k3mfipgecd = A, whose fix is not done yet. Relayed by lead:SUPERVISOR and recorded here by the secretary.
+
+**Order.** No wake runs `fgos release run` until the fix for `p-qejablaj6w` (a release run installs the tree it checked) has landed and been released. When a release is needed, raise coordination-help to lead:SUPERVISOR, who releases by the manual route.
+
+**Why.** Wakes do not remember each other: last night a release run was started three times (c-2731034, c-3349162, c-80027), and the last was just stopped.
+
+**To undo.** Delete this entry.
+
 ## 2026-12-05 21:16: plan order confirmed, and a small plan for p-7voq66pfrn runs before the head-permission group
 
 Owner answers, relayed by lead:SUPERVISOR and recorded here by the secretary.
