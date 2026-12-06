@@ -1,0 +1,1 @@
+- Added: the shared release-check build target gets a size budget (`cleanup.releaseTargetBudgetGb`, default 60) and a free-disk floor (`cleanup.diskFreeFloorGb`, default 20) trims every idle shared build target when the disk runs low; the budgets and floor shrink in proportion when they do not fit the disk total.

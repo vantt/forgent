@@ -614,6 +614,22 @@ pub fn bound_unix_socket_paths() -> Option<std::collections::BTreeSet<String>> {
     Some(bound)
 }
 
+/// Disk total and free bytes of the filesystem holding `path`, from `statvfs`.
+pub fn disk_space(path: &Path) -> Option<facts::DiskSpace> {
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c_path` is a valid NUL-terminated string and `stat` is a writable statvfs.
+    if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return None;
+    }
+    let unit = stat.f_frsize as u64;
+    Some(facts::DiskSpace {
+        total_bytes: (stat.f_blocks as u64).saturating_mul(unit),
+        free_bytes: (stat.f_bavail as u64).saturating_mul(unit),
+    })
+}
+
 /// Visible open-file users. Reuses the same proc enumeration and inode
 /// matching as locked_fds, without requiring a kernel advisory lock record.
 pub fn file_users(dev: u64, ino: u64) -> Option<Vec<facts::FileUser>> {

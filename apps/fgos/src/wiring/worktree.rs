@@ -277,10 +277,10 @@ fn worktrees_dir(main: &Path) -> Option<PathBuf> {
     Some(main.parent()?.join(format!("{name}-worktrees")))
 }
 
-/// The land target's size budget in bytes: `cleanup.landTargetBudgetGb`, whose default lives only in the config
-/// standard. Unset or zero means no budget.
-fn land_target_budget(main: &Path) -> Option<u64> {
-    fgos_config::provider::effective_value(main, "cleanup.landTargetBudgetGb")
+/// A `cleanup.*Gb` key in bytes; its default lives only in the config standard. Unset or zero is `None`
+/// (no budget, no floor).
+fn cleanup_gib(main: &Path, key: &str) -> Option<u64> {
+    fgos_config::provider::effective_value(main, key)
         .ok()
         .flatten()
         .and_then(|value| value.as_u64())
@@ -312,21 +312,9 @@ fn hold_land_slot(main: &Path) -> Result<impl Sized, String> {
         .map_err(|_| "kept: land in progress".to_owned())
 }
 
-/// Trims the shared land target to its budget through the targets door (oldest build outputs first, only while no
-/// process uses it) and says what happened; `null` when no budget is set or the target does not exist.
-pub(crate) fn trim_land_target(main: &Path) -> Value {
-    use fgos_distribution::targets::{in_use_by_process, trim_to_budget, Trim};
-    let land = main.join(fgos_git::LAND_CARGO_TARGET);
-    let Some(budget) = land_target_budget(main).filter(|_| land.is_dir()) else {
-        return Value::Null;
-    };
-    // Every land gate builds into this target while its branch's merge slot is held, so holding the slot here
-    // (without waiting) keeps the trim from removing an output a gate in flight uses.
-    let _slot = match hold_land_slot(main) {
-        Ok(slot) => slot,
-        Err(state) => return json!({"state": state}),
-    };
-    match trim_to_budget(&land, budget, &in_use_by_process) {
+fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
+    use fgos_distribution::targets::Trim;
+    match trim {
         Trim::WithinBudget { bytes } => json!({"state": "within-budget", "bytes": bytes}),
         Trim::InUse { bytes } => json!({"state": "kept: in-use", "bytes": bytes}),
         Trim::Trimmed {
@@ -336,6 +324,61 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
         } => json!({"state": "trimmed", "before": before, "after": after, "removed": removed}),
         Trim::Failed(error) => json!({"state": format!("failed: {error}")}),
     }
+}
+
+/// Trims every shared cargo target (the land target and the release-check target) to its effective budget through
+/// the targets door, oldest build outputs first, only while no process uses it, and says what happened. The
+/// configured budgets are fitted to the disk total minus `cleanup.diskFreeFloorGb`; a target under its budget is
+/// still trimmed while free disk is under that floor. The result carries the land target's state at the top level
+/// (what callers already read) plus `releaseTarget` and `clamped`; `null` when neither target exists.
+pub(crate) fn trim_land_target(main: &Path) -> Value {
+    use fgos_distribution::targets::{
+        effective_budgets, in_use_by_process, trim_to_budget_and_floor,
+    };
+    let land = main.join(fgos_git::LAND_CARGO_TARGET);
+    let release = main.join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET);
+    if !land.is_dir() && !release.is_dir() {
+        return Value::Null;
+    }
+    // Every land gate builds into the land target while its branch's merge slot is held, so holding the slot here
+    // (without waiting) keeps the trim from removing an output a gate in flight uses.
+    let _slot = match hold_land_slot(main) {
+        Ok(slot) => slot,
+        Err(state) => return json!({"state": state}),
+    };
+    let floor = cleanup_gib(main, "cleanup.diskFreeFloorGb").unwrap_or(0);
+    let disk = fgos_process::facts::disk_space(main);
+    let configured = [
+        cleanup_gib(main, "cleanup.landTargetBudgetGb"),
+        cleanup_gib(main, "cleanup.releaseTargetBudgetGb"),
+    ];
+    let budgets = effective_budgets(
+        &configured.map(|b| b.unwrap_or(0)),
+        floor,
+        disk.map(|d| d.total_bytes),
+    );
+    let free = disk.map(|d| d.free_bytes);
+    let run = |dir: &Path, configured: Option<u64>, effective: u64| {
+        if !dir.is_dir() {
+            return Value::Null;
+        }
+        // No configured budget leaves the size unbounded; the free-disk floor still applies.
+        let budget = configured.map_or(u64::MAX, |_| effective);
+        trim_json(trim_to_budget_and_floor(
+            dir,
+            budget,
+            free,
+            floor,
+            &in_use_by_process,
+        ))
+    };
+    let mut result = run(&land, configured[0], budgets.bytes[0]);
+    if result.is_null() {
+        result = json!({"state": "absent"});
+    }
+    result["releaseTarget"] = run(&release, configured[1], budgets.bytes[1]);
+    result["clamped"] = Value::Bool(budgets.clamped);
+    result
 }
 
 /// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
@@ -348,6 +391,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let targets = fgos_distribution::targets::list(
         &worktrees,
         &land,
+        &main.join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET),
         &registered,
         &fgos_distribution::targets::in_use_by_process,
     );
@@ -356,6 +400,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
             "dir": target.dir,
             "kind": match target.kind {
                 fgos_distribution::targets::TargetKind::Land => "land",
+                fgos_distribution::targets::TargetKind::Release => "release",
                 fgos_distribution::targets::TargetKind::Lane => "lane",
             },
             "lane": target.lane,

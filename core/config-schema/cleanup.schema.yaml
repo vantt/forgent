@@ -14,3 +14,11 @@ properties:
     description: Size budget in GiB of the shared land build target (.fgos/runtime/land/cargo-target); after a delivered worktree removal and after each land, when the target is over it and no process uses it, the oldest build outputs are removed until it fits; 0 sets no budget. The default holds about one full build.
     type: integer
     minimum: 0
+  releaseTargetBudgetGb:
+    description: Size budget in GiB of the shared release-check build target (.fgos/runtime/release/cargo-target); trimmed the same way as the land target; 0 sets no budget.
+    type: integer
+    minimum: 0
+  diskFreeFloorGb:
+    description: Free disk in GiB below which every idle shared build target is trimmed even when under its budget; the shared budgets plus this floor must fit within the disk total, and shrink in proportion when they do not; 0 sets no floor.
+    type: integer
+    minimum: 0
