@@ -132,20 +132,25 @@ jobs:
           node --input-type=module -e '
             import fs from "node:fs";
             const counts = new Map();
+            const gaps = [];
             for (const round of [1, 2, 3]) {
+              const dir = "rounds/r" + round;
+              const shards = fs.existsSync(dir) ? fs.readdirSync(dir).filter((d) => /^test-shard-\d+-r\d+$/.test(d)).length : 0;
+              if (shards < 5) gaps.push("round " + round + ": only " + shards + "/5 shard artifacts downloaded");
               const file = "merged/r" + round + "/full.xml";
-              if (!fs.existsSync(file)) continue;
+              if (!fs.existsSync(file)) { gaps.push("round " + round + ": no merged full.xml, round not counted"); continue; }
               const xml = fs.readFileSync(file, "utf8");
               for (const m of xml.matchAll(/<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)) {
                 if (!/<(failure|error)\b/.test(m[3] ?? "")) continue;
                 const name = /\bname="([^"]*)"/.exec(m[1])?.[1] ?? "?";
-                const where = /\b(?:file|classname)="([^"]*)"/.exec(m[1])?.[1] ?? "";
+                const where = /\sfile="([^"]*)"/.exec(m[1])?.[1] ?? /\sclassname="([^"]*)"/.exec(m[1])?.[1] ?? "";
                 const key = where + " :: " + name;
                 counts.set(key, (counts.get(key) ?? 0) + 1);
               }
             }
             const lines = [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => n + "/3 rounds failed: " + k);
-            const report = lines.length ? lines.join("\n") : "no test failed in any round";
+            let report = lines.length ? lines.join("\n") : "no test failed in the rounds that reported";
+            if (gaps.length) report = "INCOMPLETE DATA, a crashed shard or round may hide failures:\n" + gaps.join("\n") + "\n\n" + report;
             console.log(report);
             fs.writeFileSync("stress-failure-counts.txt", report + "\n");
             if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## stress failure counts\n\n" + report + "\n");
