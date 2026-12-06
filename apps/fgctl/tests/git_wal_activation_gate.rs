@@ -67,6 +67,22 @@ fn windows_host() -> Vec<u8> {
     })
     .clone()
 }
+fn assert_addon_next_step(stderr: &str) {
+    let script = if cfg!(windows) {
+        "install.ps1"
+    } else {
+        "install.sh"
+    };
+    assert!(stderr.contains("git-addon-missing"), "{stderr}");
+    assert!(
+        stderr.contains(&format!("install script ({script}) for tag v0.1.0-fixture")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("restore the global and project config files"),
+        "{stderr}"
+    );
+}
 fn candidate(root: &Path, wal: bool) {
     // The tail's last call, `doctor --json`, must answer with a doctor result.
     #[cfg(unix)]
@@ -89,7 +105,7 @@ fn candidate(root: &Path, wal: bool) {
         }
     }
     fs::write(root.join("libexec/legacy-node/bin/fgos.mjs"), legacy).unwrap();
-    let mut m = serde_json::json!({"schemaVersion":1,"entries":{"fgos":HOST_ENTRY},"capabilities":if wal { vec!["git-wal-v1"] } else { vec![] },"components":{"legacyNode":{"root":"libexec/legacy-node","entry":"bin/fgos.mjs","digest":hash(legacy)}},"requires":{},"stateSchemas":{"read":["1"],"write":["1"],"migrations":[]},"target":{"os":OS,"arch":"x64"},"files":HOST_ENTRIES.iter().map(|entry| serde_json::json!({"path":entry,"kind":"file","digest":hash(host),"mode":"755","class":"immutable-entry"})).chain([serde_json::json!({"path":"libexec/legacy-node/bin/fgos.mjs","kind":"file","digest":hash(legacy),"mode":"644","class":"immutable-runtime"})]).collect::<Vec<_>>()});
+    let mut m = serde_json::json!({"schemaVersion":1,"entries":{"fgos":HOST_ENTRY},"releaseVersion":"v0.1.0-fixture","capabilities":if wal { vec!["git-wal-v1"] } else { vec![] },"components":{"legacyNode":{"root":"libexec/legacy-node","entry":"bin/fgos.mjs","digest":hash(legacy)}},"requires":{},"stateSchemas":{"read":["1"],"write":["1"],"migrations":[]},"target":{"os":OS,"arch":"x64"},"files":HOST_ENTRIES.iter().map(|entry| serde_json::json!({"path":entry,"kind":"file","digest":hash(host),"mode":"755","class":"immutable-entry"})).chain([serde_json::json!({"path":"libexec/legacy-node/bin/fgos.mjs","kind":"file","digest":hash(legacy),"mode":"644","class":"immutable-runtime"})]).collect::<Vec<_>>()});
     let addon = b"fixture native addon";
     fs::create_dir_all(root.join("native")).unwrap();
     fs::write(root.join("native/fgos.node"), addon).unwrap();
@@ -535,11 +551,7 @@ fn addon_admission_names_missing_payload_or_capability_and_preserves_activation(
                 &bad,
             );
             assert!(!out.status.success());
-            assert!(
-                String::from_utf8_lossy(&out.stderr).contains("git-addon-missing"),
-                "{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
+            assert_addon_next_step(&String::from_utf8_lossy(&out.stderr));
             assert_eq!(fs::read(&activation).unwrap(), before);
         }
         success(controller(&ws, &state, "stage", &bad));
@@ -554,11 +566,7 @@ fn addon_admission_names_missing_payload_or_capability_and_preserves_activation(
             .output()
             .unwrap();
         assert!(!repair.status.success());
-        assert!(
-            String::from_utf8_lossy(&repair.stderr).contains("git-addon-missing"),
-            "{}",
-            String::from_utf8_lossy(&repair.stderr)
-        );
+        assert_addon_next_step(&String::from_utf8_lossy(&repair.stderr));
         assert_eq!(fs::read(&activation).unwrap(), rollback_before);
         fs::write(&activation, &before).unwrap();
         let mut parsed: fgos_distribution::manifest::ReleaseManifest =

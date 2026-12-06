@@ -113,15 +113,18 @@ fn exit_code_table() -> (i64, i64) {
 fn help_names_the_exit_codes_the_table_gives_to_not_ready_and_an_unreadable_pin() {
     let dir = Scratch::new("exit-codes");
     let (precondition, validation) = exit_code_table();
-    let not_ready = format!("{precondition} usage error, or activated but not ready");
-    let unreadable_pin = format!("{validation} unreadable pin");
+    let not_ready = format!("{precondition} activated but not ready");
+    let unreadable_pin = format!("{validation} usage error, or unreadable pin");
 
     let overview = text(&fgctl(dir.path(), &["--help"]).stdout);
     assert!(
-        overview.contains(&format!("{precondition} usage error or not ready")),
+        overview.contains(&format!("{precondition} activated but not ready")),
         "{overview}"
     );
-    assert!(overview.contains(&unreadable_pin), "{overview}");
+    assert!(
+        overview.contains(&format!("{validation} usage error or unreadable pin")),
+        "{overview}"
+    );
 
     let init = text(&fgctl(dir.path(), &["init", "--help"]).stdout);
     assert!(init.contains(&not_ready), "{init}");
@@ -132,16 +135,16 @@ fn help_names_the_exit_codes_the_table_gives_to_not_ready_and_an_unreadable_pin(
 }
 
 #[test]
-fn unknown_verb_exits_two_and_suggests_the_closest_verb() {
+fn unknown_verb_exits_four_and_suggests_the_closest_verb() {
     let dir = Scratch::new("unknown-verb");
     let out = fgctl(dir.path(), &["upgrde"]);
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(4));
     let stderr = text(&out.stderr);
     assert!(stderr.contains("did you mean `fgctl upgrade`"), "{stderr}");
     assert!(out.stdout.is_empty());
 
     let far = fgctl(dir.path(), &["bogus"]);
-    assert_eq!(far.status.code(), Some(2));
+    assert_eq!(far.status.code(), Some(4));
     assert!(
         text(&far.stderr).contains("fgctl --help"),
         "{}",
@@ -150,16 +153,16 @@ fn unknown_verb_exits_two_and_suggests_the_closest_verb() {
 }
 
 #[test]
-fn unknown_flag_and_missing_value_exit_two_and_name_the_verb_help() {
+fn unknown_flag_and_missing_value_exit_four_and_name_the_verb_help() {
     let dir = Scratch::new("unknown-flag");
     let out = fgctl(dir.path(), &["init", "--overide-pin", "x"]);
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(4));
     let stderr = text(&out.stderr);
     assert!(stderr.contains("did you mean `--override-pin`"), "{stderr}");
     assert!(stderr.contains("fgctl init --help"), "{stderr}");
 
     let missing = fgctl(dir.path(), &["stage", "--from"]);
-    assert_eq!(missing.status.code(), Some(2));
+    assert_eq!(missing.status.code(), Some(4));
     assert!(
         text(&missing.stderr).contains("--from needs a value"),
         "{}",
@@ -167,7 +170,7 @@ fn unknown_flag_and_missing_value_exit_two_and_name_the_verb_help() {
     );
 
     let repeated = fgctl(dir.path(), &["upgrade", "--from", "a", "--from", "b"]);
-    assert_eq!(repeated.status.code(), Some(2));
+    assert_eq!(repeated.status.code(), Some(4));
     assert!(
         text(&repeated.stderr).contains("more than once"),
         "{}",
@@ -175,7 +178,7 @@ fn unknown_flag_and_missing_value_exit_two_and_name_the_verb_help() {
     );
 
     let required = fgctl(dir.path(), &["stage"]);
-    assert_eq!(required.status.code(), Some(2));
+    assert_eq!(required.status.code(), Some(4));
     assert!(
         text(&required.stderr).contains("--from"),
         "{}",
