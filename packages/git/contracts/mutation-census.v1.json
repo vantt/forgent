@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "cd63ec1b728e516cc613b80c2780df2b4fbddfc77de9ef5ff961251046a7538d",
+  "payloadDigest": "f3849862c1749cfd4c39041cd23c6981654431d648146a95ffe707211ea84b19",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -785,7 +785,7 @@
     "packages/git/rust/src/scoped_commit.rs": "17e9b9c2a06935bea31857c8bb8ae944859aa521b76b38df60e616af182752de",
     "packages/git/rust/src/sequence.rs": "00ab99823a85eae69ed8acf06d1da968b016cb5ae40464394adf2aa78d015295",
     "packages/git/rust/src/store_admission.rs": "0b1e90943c0a6461d1080050b46b91dc1a8dc5e948a20950f86e18973d054f6d",
-    "packages/git/rust/src/sync.rs": "69a6475f4b681ae63180ec95db38e5e461a036f40abddf040ffb0de0faa78da1",
+    "packages/git/rust/src/sync.rs": "16c5b9e31eac8fd944752bfb69f91df20b546b35541476a460fc9ce8337778f4",
     "packages/git/rust/src/wal.rs": "ecfd9df98e65c5acc26562b4836b10f6cc28cf968d7141b7f9556043ce638c82",
     "packages/git/rust/src/walk_changes.rs": "2d077c0e39807d5748c57a26f6be351d737cc43d8091f5c4ee2165e83f16cd61",
     "packages/git/rust/src/windows_fs.rs": "0be369dee01836c18fe3c601bf53ab37a68d2b682c2781c4b68fb1a337a0a7f3",
@@ -809,7 +809,7 @@
     "packages/git/rust/tests/repository_config.rs": "d20621f088ddba0c695dc5124d40ffebc75ae5ae7e2c53687f9651d1b4c98ca8",
     "packages/git/rust/tests/repository_facts.rs": "14863c1ebc66318a0666e9ac5a6054f7bc58f52f94bf6480cf92519479534ec9",
     "packages/git/rust/tests/safe_restore.rs": "1feea151480ec385cd5a8b07ffad47b07d434733b3d95d9f26ef8dc17addc75f",
-    "packages/git/rust/tests/scoped_commit_sync.rs": "5e4b011817829b25ca13a3913249da0076e8a0a18ba24682b0c7978e864fd9d1",
+    "packages/git/rust/tests/scoped_commit_sync.rs": "03377323695b00162b39805e93150b233ee1475adcc87a88818f70d944a83e65",
     "packages/git/rust/tests/sequence.rs": "07f84d646e64844ddffd8669cc974b690648ca17256b2d59624d4b6b888e8d5f",
     "packages/git/rust/tests/ssh_transport.rs": "d418aad26c1e97ecb73d495fcd22834c377ff482105008a0916abcc042dcb828",
     "packages/git/rust/tests/support/land.rs": "46bec8c0928eb4b53d6db71204661638b626b6dfe199d39f4890444c1b14ac07",

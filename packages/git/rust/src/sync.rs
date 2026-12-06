@@ -285,6 +285,7 @@ impl GitDriver {
                 Ok(_) => (),
             }
         }
+        let branch_changed = self.branch_changed_paths(repo, &scope, target.as_str())?;
         let out = self.checkout_call(
             repo,
             &scope,
@@ -317,11 +318,14 @@ impl GitDriver {
         touched.extend(self.unmerged(repo, &scope)?);
         touched.sort();
         touched.dedup();
-        // A consumer declaration replaces that restore for its own paths.
+        // A consumer declaration replaces that restore for its own paths. A
+        // store path only the trunk changed keeps the merged blob; only paths
+        // the branch changed since the merge base return to the producer's HEAD.
         let store: Vec<_> = touched
             .into_iter()
             .filter(|p| is_store_path(p))
             .filter(|p| !files.iter().any(|f| f.path == *p))
+            .filter(|p| branch_changed.as_ref().is_none_or(|set| set.contains(p)))
             .collect();
         if !store.is_empty() {
             self.stage_paths(
@@ -375,6 +379,41 @@ impl GitDriver {
         receipt.staged = staged;
         receipt.warnings.extend(admission_warnings);
         Ok(receipt)
+    }
+    /// Paths the producer's HEAD changed since its merge base with the target;
+    /// `None` when the histories share no base, so every store path restores.
+    /// Limited to `.fgos` so a non-UTF-8 path elsewhere cannot fail the sync.
+    /// Rename detection is off and not matched to the merge's: a trunk rename
+    /// of a branch-edited store file is accepted as rare.
+    fn branch_changed_paths(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        target: &str,
+    ) -> Result<Option<std::collections::BTreeSet<String>>> {
+        let base = self.checkout_call(repo, scope, &["merge-base", "HEAD", target], &[], false)?;
+        if !base.success {
+            return Ok(None);
+        }
+        let base = String::from_utf8_lossy(&base.stdout).trim().to_string();
+        let bytes = self.checkout_bytes(
+            repo,
+            scope,
+            &[
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "--no-relative",
+                "-z",
+                base.as_str(),
+                "HEAD",
+                "--",
+                ".fgos",
+            ],
+        )?;
+        Ok(Some(
+            super::scoped_commit::paths(&bytes)?.into_iter().collect(),
+        ))
     }
     /// Apply consumer declarations after the merge. A skip-worktree path (as
     /// Worktree creation leaves `.fgos`) changes in the index only, and when
