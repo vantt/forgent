@@ -87,7 +87,7 @@ the first step that is not is the next unplanned step. Then, from `fgos supervis
   prefix, `p-<id>` a backlog row). The claim answers whether the item is a planner input; a refusal
   (`row-not-ready`, `discussion-not-settled`) is when the `coordination-help` raise below applies, with the claim
   refusals and their one-raise rule in the "Settled discussion" section.
-- The step names no item a planner can bind to: First check that the order step is in force (an
+- The step names no item a planner can bind to: first check that the order step is in force (an
   order whose stages start only after named plans are done is not yet in force: start nothing). Then raise it once:
   skip when an open `coordination-help` with this standing-order ref is already on the queue; otherwise raise
   `fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no planner input to plan it"`
