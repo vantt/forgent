@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "04bb0f47ff2e5e8dc070fa594647c6b72fad3a3fd64c9b4da85effde0163e2c8",
+  "payloadDigest": "6575104b6c1d2f7c25876341a12f331889452fef5d44a8238b1301ba77a31d06",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1071,7 +1071,7 @@
     "packages/process/rust/src/facts.rs": "c2af80d5828c9d1fb9867feaaac2b58ee63e5233b406d1153ba5f148bd0bc7e0",
     "packages/process/rust/src/interrupt.rs": "6f882b965171bb28e5fa060eb6432380720b81370b0756d833742b9b682461fe",
     "packages/process/rust/src/lib.rs": "8b0b28a4081a5b3f17122eae5db51776a364eb8cf684c9bfff7d6e32a9750dfa",
-    "packages/process/rust/src/mapped.rs": "4e1cbb43c6e10da2eb480603b2951b4305e20f1bfda38a055f00176503da4318",
+    "packages/process/rust/src/mapped.rs": "185901d4d12256a3eaf304575975a5ba28e2734e91ffd76fa922f9d816bdd3ca",
     "packages/process/rust/src/path.rs": "137b0ea2f0241fdf2d22f05776b5c0d2428c306ebdaefaab1cd6a6543ac7c10d",
     "packages/process/rust/src/platform/linux.rs": "128bfac527e0e9ae446bd2342a6d4912ba8db64a3b24e8ad4112fea7a9b80615",
     "packages/process/rust/src/platform/macos.rs": "8e3ea7536ab5bc742806ba7e4feed25470b1ece117b6337b9b552f267e17d09c",
@@ -2276,7 +2276,7 @@
     {
       "path": "apps/fgos/src/wiring/doctor/holder_lock.rs",
       "line": 207,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "git",
       "class": "production-sandbox-probe",
       "function": "run",
@@ -2345,7 +2345,7 @@
     {
       "path": "apps/fgos/src/wiring/run.rs",
       "line": 191,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "? command.get_program().to_os_string()",
       "siteId": "start:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
       "family": "unresolved-binary",
@@ -2928,7 +2928,7 @@
     {
       "path": "packages/distribution/rust/src/init.rs",
       "line": 1543,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "git",
       "class": "production-sandbox-probe",
       "function": "run",
@@ -3274,7 +3274,7 @@
     {
       "path": "packages/git/rust/src/driver.rs",
       "line": 1510,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "? path.to_str() .map(|text| plain_drive_path(text).unwrap_or(text).to_owned()) .ok",
       "class": "git-driver"
     },
@@ -3607,7 +3607,7 @@
     {
       "path": "packages/holder-lock/rust/src/route.rs",
       "line": 507,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "git",
       "class": "production-sandbox-probe",
       "function": "run",
@@ -3616,7 +3616,7 @@
     {
       "path": "packages/holder-lock/rust/src/route/hold.rs",
       "line": 225,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(parsed configuration (request .get(\"argv\") .and_then(Value::as_array) .ok_or(\"argv))",
       "class": "configured-binary"
     },
@@ -3854,14 +3854,14 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "line": 432,
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(deserialized configuration (Config.command))",
       "class": "configured-binary"
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
@@ -3869,7 +3869,7 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "/bin/bwrap",
       "class": "argv-runner",
@@ -3877,7 +3877,7 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "/usr/bin/bwrap",
       "class": "argv-runner",
@@ -3885,7 +3885,7 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "/usr/local/bin/bwrap",
       "class": "argv-runner",
@@ -3893,7 +3893,7 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "cmd",
       "class": "argv-runner",
@@ -3901,7 +3901,7 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "codex",
       "class": "argv-runner",
@@ -3909,7 +3909,7 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "fgos-gateway",
       "class": "argv-runner",
@@ -3917,7 +3917,7 @@
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
-      "line": 385,
+      "line": 432,
       "spawn": "Command::new",
       "binary": "sleep",
       "class": "argv-runner",
@@ -4088,7 +4088,7 @@
     {
       "path": "packages/run-supervisor/rust/src/controller/launch.rs",
       "line": 1000,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "? command.get_program()",
       "siteId": "spawn_supervisor:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
       "family": "unresolved-binary",
@@ -4106,7 +4106,7 @@
     {
       "path": "packages/run-supervisor/rust/src/gate.rs",
       "line": 222,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(parsed configuration (text_of(&launch[\"command\"], \"launch.command\")))",
       "class": "configured-binary"
     },
@@ -4131,35 +4131,35 @@
     {
       "path": "packages/run-supervisor/rust/src/steps.rs",
       "line": 192,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(parsed configuration (step[\"hostBin\"] .as_str() .ok_or_else(|| fail(\"step has no h))",
       "class": "configured-binary"
     },
     {
       "path": "packages/run-supervisor/rust/src/supervise.rs",
       "line": 888,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(parsed configuration (envelope[\"containment\"][\"bwrapPrefix\"] .as_array() .and_then))",
       "class": "configured-binary"
     },
     {
       "path": "packages/run-supervisor/rust/src/supervise/unix.rs",
       "line": 273,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(parsed configuration (envelope[\"containment\"][\"bwrapPrefix\"] .as_array() .map(|ite))",
       "class": "configured-binary"
     },
     {
       "path": "packages/run-supervisor/rust/src/supervise/unix.rs",
       "line": 273,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(parsed configuration (envelope[\"hostBin\"].as_str().ok_or(\"hostBin missing\")))",
       "class": "configured-binary"
     },
     {
       "path": "packages/run-supervisor/rust/src/supervise/windows.rs",
       "line": 298,
-      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:385",
+      "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "(parsed configuration (envelope[\"hostBin\"].as_str().ok_or(\"hostBin missing\")))",
       "class": "configured-binary"
     },
