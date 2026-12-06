@@ -2,9 +2,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use fgos_supervision::portfolio::{
-    admission_hold, admission_verdict, admitted_text, claimed_discussion_text, collisions,
-    head_name, name_tag, order, plan_overlaps, planner_claim, read_plan, supervisor_name,
-    widened_text, Plan, PlannerClaim,
+    admission_hold, admission_verdict, admitted_text, claimed_discussion_text,
+    claimed_planner_text, collisions, head_name, name_tag, order, plan_overlaps, planner_claim,
+    read_plan, supervisor_name, widened_text, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
 };
 
 /// The plans a supervisor may start under one portfolio verdict, no unreadable directories.
@@ -38,7 +38,12 @@ fn a_claim_adds_planner_and_host_and_keeps_the_marker_status_and_body_byte_for_b
             "marker and body untouched: {edited:?}"
         );
         assert_eq!(
-            planner_claim(&edited, "head:planner-d", "fg-box-abc123"),
+            planner_claim(
+                &edited,
+                "head:planner-d",
+                "fg-box-abc123",
+                &DISCUSSION_INPUT
+            ),
             PlannerClaim::Ours
         );
     }
@@ -62,21 +67,96 @@ fn a_planner_start_claims_an_unheld_discussion_keeps_its_own_and_never_takes_ano
             &format!("created: 2026-11-28\nplanner: {planner}\nhost: {host}\n"),
         )
     };
+    let claim = |text: &str| planner_claim(text, "head:planner-d", "m1", &DISCUSSION_INPUT);
+    assert_eq!(claim(SETTLED), PlannerClaim::Claim);
+    assert_eq!(claim(&held("m1", "head:planner-d")), PlannerClaim::Ours);
     assert_eq!(
-        planner_claim(SETTLED, "head:planner-d", "m1"),
-        PlannerClaim::Claim
-    );
-    assert_eq!(
-        planner_claim(&held("m1", "head:planner-d"), "head:planner-d", "m1"),
-        PlannerClaim::Ours
-    );
-    assert_eq!(
-        planner_claim(&held("m2", "head:planner-d"), "head:planner-d", "m1"),
+        claim(&held("m2", "head:planner-d")),
         PlannerClaim::Refused("held-other-machine:m2".into())
     );
     assert_eq!(
-        planner_claim(&held("m1", "head:planner-gone"), "head:planner-d", "m1"),
+        claim(&held("m1", "head:planner-gone")),
         PlannerClaim::Refused("held-claimed:head:planner-gone".into())
+    );
+}
+
+const ROW: &str = "---\nid: p-aaaaaaaaaa\ntitle: \"r\"\nstatus: proposed # keep inline\npriority: P2\n---\n\n# Row\n\nIntro.\n\n# Done when\n\n- it works\n";
+
+#[test]
+fn a_proposed_row_with_done_when_is_claimed_keeping_every_other_byte() {
+    let edited = claimed_planner_text(ROW, "head:planner-r", "m1", &ROW_INPUT).unwrap();
+    assert!(edited.contains("status: proposed # keep inline"));
+    assert!(edited.contains("planner: head:planner-r"));
+    assert!(edited.contains("host: m1"));
+    let body_start = ROW.find("\n# Row").unwrap();
+    assert!(edited.ends_with(&ROW[body_start..]), "{edited:?}");
+    assert_eq!(
+        planner_claim(&edited, "head:planner-r", "m1", &ROW_INPUT),
+        PlannerClaim::Ours
+    );
+}
+
+#[test]
+fn a_row_not_proposed_or_without_done_when_is_refused_row_not_ready() {
+    for status in ["in-flight", "done", "parked", "dropped"] {
+        let row = ROW.replace("status: proposed", &format!("status: {status}"));
+        assert_eq!(
+            claimed_planner_text(&row, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
+            "row-not-ready",
+            "{status}"
+        );
+    }
+    let bare = ROW.replace("# Done when", "# Notes");
+    assert_eq!(
+        claimed_planner_text(&bare, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
+        "row-not-ready"
+    );
+    assert_eq!(
+        claimed_planner_text("no front", "p", "m", &ROW_INPUT).unwrap_err(),
+        "row-frontmatter-missing"
+    );
+}
+
+#[test]
+fn a_done_when_heading_matches_at_any_level_but_not_inside_a_code_fence() {
+    for heading in ["## Done when", "###### Done when  "] {
+        let row = ROW.replace("# Done when", heading);
+        assert!(
+            claimed_planner_text(&row, "head:planner-r", "m1", &ROW_INPUT).is_ok(),
+            "{heading}"
+        );
+    }
+    for fence in ["```", "~~~"] {
+        let fenced = ROW.replace(
+            "# Done when\n\n- it works\n",
+            &format!("{fence}\n# Done when\n{fence}\n"),
+        );
+        assert_eq!(
+            claimed_planner_text(&fenced, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
+            "row-not-ready",
+            "{fence}"
+        );
+    }
+}
+
+#[test]
+fn a_held_row_answers_like_a_held_discussion() {
+    let held = |host: &str, planner: &str| {
+        ROW.replace(
+            "priority: P2\n",
+            &format!("priority: P2\nplanner: {planner}\nhost: {host}\n"),
+        )
+    };
+    let claim = |text: &str| planner_claim(text, "head:planner-r", "m1", &ROW_INPUT);
+    assert_eq!(claim(ROW), PlannerClaim::Claim);
+    assert_eq!(claim(&held("m1", "head:planner-r")), PlannerClaim::Ours);
+    assert_eq!(
+        claim(&held("m2", "head:planner-r")),
+        PlannerClaim::Refused("held-other-machine:m2".into())
+    );
+    assert_eq!(
+        claim(&held("m1", "head:planner-x")),
+        PlannerClaim::Refused("held-claimed:head:planner-x".into())
     );
 }
 

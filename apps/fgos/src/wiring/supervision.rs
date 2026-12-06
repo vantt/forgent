@@ -1030,8 +1030,31 @@ const ADMISSION_WAIT_MS: u64 = 30_000;
 /// a busy slot ends in an ordinary refusal with the bytes restored, never a killed child.
 const CLAIM_WAIT_MS: u64 = 3_000;
 
-/// `fgos internal claim-planner --discussion <dir> --planner <head name> --json`: writes `planner` and `host`
-/// into the settled discussion's frontmatter on origin before the planner head is placed. Prints one JSON line:
+/// A backlog row id: `p-` and ten base32 characters.
+fn is_row_id(id: &str) -> bool {
+    id.strip_prefix("p-").is_some_and(|rest| {
+        rest.len() == 10 && rest.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))
+    })
+}
+
+/// The one `plans/backlog/<id>-*.md` of the main checkout: `row-not-found` for none, `claim-usage` for several.
+fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
+    let prefix = format!("{id}-");
+    let entries = std::fs::read_dir(main.join("plans/backlog")).map_err(|_| "row-not-found")?;
+    let mut found: Vec<String> = entries
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with(&prefix) && n.ends_with(".md"))
+        .collect();
+    match found.len() {
+        0 => Err("row-not-found"),
+        1 => Ok(format!("plans/backlog/{}", found.remove(0))),
+        _ => Err("claim-usage"),
+    }
+}
+
+/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: writes `planner`
+/// and `host` into the settled discussion's, or the proposed backlog row's, frontmatter on origin (readiness comes
+/// from `portfolio::PLANNER_INPUTS`) before the planner head is placed. Prints one JSON line:
 /// `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A claim that lost the race to another
 /// machine answers `held-other-machine:<host>` from what the catch-up read.
 pub fn claim_planner(args: &[String]) -> i32 {
@@ -1040,22 +1063,38 @@ pub fn claim_planner(args: &[String]) -> i32 {
         code
     };
     let refuse = |code: &str| say(json!({ "code": code }), 1);
-    let (mut dir, mut planner) = (None, None);
+    let (mut dir, mut row, mut planner) = (None, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--discussion" => dir = it.next().cloned(),
+            "--row" => row = it.next().cloned(),
             "--planner" => planner = it.next().cloned(),
             "--json" => {}
             _ => return refuse("claim-usage"),
         }
     }
-    let (Some(dir), Some(planner)) = (dir, planner) else {
+    let Some(planner) = planner.filter(|p| !p.is_empty()) else {
         return refuse("claim-usage");
     };
-    if dir.is_empty() || dir.contains(['/', '\\']) || dir.starts_with('.') || planner.is_empty() {
+    let (kind, item) = match (dir, row) {
+        (Some(dir), None) => {
+            if dir.is_empty() || dir.contains(['/', '\\']) || dir.starts_with('.') {
+                return refuse("claim-usage");
+            }
+            ("discussion", dir)
+        }
+        (None, Some(row)) => {
+            if !is_row_id(&row) {
+                return refuse("claim-usage");
+            }
+            ("backlog", row)
+        }
+        _ => return refuse("claim-usage"),
+    };
+    let Some(input) = portfolio::PLANNER_INPUTS.iter().find(|i| i.kind == kind) else {
         return refuse("claim-usage");
-    }
+    };
     let main = match std::env::current_dir()
         .map_err(|_| "land-root-unreadable")
         .and_then(|cwd| fgos_git::main_checkout_root(&cwd).map_err(|_| "land-root-unreadable"))
@@ -1068,7 +1107,29 @@ pub fn claim_planner(args: &[String]) -> i32 {
         Ok(machine) => machine,
         Err(code) => return refuse(&code),
     };
-    let path = format!("plans/discussions/{dir}/DISCUSSION.md");
+    let path = if kind == "backlog" {
+        // The row file name is resolved from this checkout, so read origin's rows first. A failed catch-up is
+        // not fatal by itself (the edit below catches up again), but when the row file is then missing the
+        // catch-up's refusal is the honest answer, not row-not-found.
+        let caught =
+            super::session_write_publish::catch_up_main_within(&main, &writer(), CLAIM_WAIT_MS);
+        match backlog_row_path(&main, &item) {
+            Ok(path) => path,
+            Err(code) => {
+                use fgos_run_supervisor::route::CatchUpRefusal;
+                return refuse(&match caught {
+                    Err(CatchUpRefusal::BranchAhead(_)) if code == "row-not-found" => {
+                        "write-branch-ahead".to_owned()
+                    }
+                    Err(CatchUpRefusal::Busy { code: busy, .. }) if code == "row-not-found" => busy,
+                    Err(CatchUpRefusal::Refused(why)) if code == "row-not-found" => why.code,
+                    _ => code.to_owned(),
+                });
+            }
+        }
+    } else {
+        format!("plans/discussions/{item}/DISCUSSION.md")
+    };
     let actor = writer();
     let outcome = super::session_write_publish::publish_edit(
         &main,
@@ -1076,9 +1137,9 @@ pub fn claim_planner(args: &[String]) -> i32 {
         "planner",
         &actor,
         CLAIM_WAIT_MS,
-        |original| match portfolio::planner_claim(original, &planner, &machine) {
+        |original| match portfolio::planner_claim(original, &planner, &machine, input) {
             portfolio::PlannerClaim::Claim => {
-                portfolio::claimed_discussion_text(original, &planner, &machine).map(Some)
+                portfolio::claimed_planner_text(original, &planner, &machine, input).map(Some)
             }
             portfolio::PlannerClaim::Ours => Ok(None),
             portfolio::PlannerClaim::Refused(code) => Err(code),
@@ -1090,7 +1151,7 @@ pub fn claim_planner(args: &[String]) -> i32 {
         Err(super::session_write_publish::EditRefusal { code, .. }) => {
             // A lost race left the winner's bytes in this checkout: name the winner, not the push failure.
             let seen = std::fs::read_to_string(main.join(&path))
-                .map(|text| portfolio::planner_claim(&text, &planner, &machine));
+                .map(|text| portfolio::planner_claim(&text, &planner, &machine, input));
             match seen {
                 Ok(portfolio::PlannerClaim::Refused(held)) => refuse(&held),
                 _ => refuse(&code),

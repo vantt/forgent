@@ -591,12 +591,44 @@ pub enum PlannerClaim {
     Refused(String),
 }
 
-fn discussion_frontmatter(text: &str) -> Result<Vec<(String, Value)>, String> {
-    let (front, _) = split_frontmatter(text).ok_or("discussion-frontmatter-missing")?;
-    let doc = parse(front.as_bytes(), Profile::Tool, "DISCUSSION.md").map_err(|e| e.to_string())?;
+/// One artifact a planner may start on: the status it must be in, a heading it must carry, and the refusal codes.
+/// The single declaration of a planner's source; no other code checks a planner input's readiness.
+pub struct PlannerInput {
+    pub kind: &'static str,
+    pub ready_status: &'static str,
+    pub needs_heading: Option<&'static str>,
+    pub not_ready: &'static str,
+    pub frontmatter_missing: &'static str,
+    /// Name used in parse diagnostics.
+    pub file: &'static str,
+}
+
+pub const DISCUSSION_INPUT: PlannerInput = PlannerInput {
+    kind: "discussion",
+    ready_status: "settled",
+    needs_heading: None,
+    not_ready: "discussion-not-settled",
+    frontmatter_missing: "discussion-frontmatter-missing",
+    file: "DISCUSSION.md",
+};
+
+pub const ROW_INPUT: PlannerInput = PlannerInput {
+    kind: "backlog",
+    ready_status: "proposed",
+    needs_heading: Some("Done when"),
+    not_ready: "row-not-ready",
+    frontmatter_missing: "row-frontmatter-missing",
+    file: "backlog row",
+};
+
+pub const PLANNER_INPUTS: [PlannerInput; 2] = [DISCUSSION_INPUT, ROW_INPUT];
+
+fn item_frontmatter(text: &str, input: &PlannerInput) -> Result<Vec<(String, Value)>, String> {
+    let (front, _) = split_frontmatter(text).ok_or(input.frontmatter_missing)?;
+    let doc = parse(front.as_bytes(), Profile::Tool, input.file).map_err(|e| e.to_string())?;
     match doc.value() {
         Value::Map(entries) => Ok(entries.clone()),
-        _ => Err("discussion-frontmatter-missing".to_owned()),
+        _ => Err(input.frontmatter_missing.to_owned()),
     }
 }
 
@@ -610,8 +642,13 @@ fn scalar_of(entries: &[(String, Value)], key: &str) -> Option<String> {
 /// Decides a planner start from the discussion text. `machine` is this machine's Identity id and `planner` the
 /// head name. A discussion with no `host` is claimable; one whose `host` is this machine is ours only for the same
 /// planner name (a gone planner's claim is raised, never taken over); another machine's claim is refused.
-pub fn planner_claim(text: &str, planner: &str, machine: &str) -> PlannerClaim {
-    let entries = match discussion_frontmatter(text) {
+pub fn planner_claim(
+    text: &str,
+    planner: &str,
+    machine: &str,
+    input: &PlannerInput,
+) -> PlannerClaim {
+    let entries = match item_frontmatter(text, input) {
         Ok(entries) => entries,
         Err(code) => return PlannerClaim::Refused(code),
     };
@@ -628,17 +665,64 @@ pub fn planner_claim(text: &str, planner: &str, machine: &str) -> PlannerClaim {
     }
 }
 
-/// Writes `planner` and `host` into a settled discussion's frontmatter through the YAML document door, keeping
-/// `status`, the `discussion:` marker, the body and every other byte. A discussion that is not `settled` is refused.
+/// True when the body carries an ATX heading (1 to 6 `#`, a space, then `text`, trailing whitespace ignored)
+/// outside fenced code blocks (opened by three backticks or three tildes).
+fn body_has_heading(body: &str, text: &str) -> bool {
+    let mut fence: Option<&str> = None;
+    for line in body.lines() {
+        let t = line.trim_start();
+        let marker = if t.starts_with("```") {
+            Some("```")
+        } else if t.starts_with("~~~") {
+            Some("~~~")
+        } else {
+            None
+        };
+        if let Some(m) = marker {
+            match fence {
+                None => fence = Some(m),
+                Some(open) if open == m => fence = None,
+                _ => {}
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        let hashes = line.bytes().take_while(|&b| b == b'#').count();
+        if (1..=6).contains(&hashes)
+            && line[hashes..].strip_prefix(' ').map(str::trim_end) == Some(text)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The discussion-kind call of the one writer, [`claimed_planner_text`].
 pub fn claimed_discussion_text(text: &str, planner: &str, machine: &str) -> Result<String, String> {
-    let (front, _) = split_frontmatter(text).ok_or("discussion-frontmatter-missing")?;
-    let mut doc =
-        parse(front.as_bytes(), Profile::Tool, "DISCUSSION.md").map_err(|e| e.to_string())?;
+    claimed_planner_text(text, planner, machine, &DISCUSSION_INPUT)
+}
+
+/// Writes `planner` and `host` into a planner input's frontmatter through the YAML document door, keeping
+/// `status`, any marker, the body and every other byte. An item not in the input's ready status, or lacking its
+/// needed heading, is refused with the input's `not_ready` code.
+pub fn claimed_planner_text(
+    text: &str,
+    planner: &str,
+    machine: &str,
+    input: &PlannerInput,
+) -> Result<String, String> {
+    let (front, body) = split_frontmatter(text).ok_or(input.frontmatter_missing)?;
+    let mut doc = parse(front.as_bytes(), Profile::Tool, input.file).map_err(|e| e.to_string())?;
     let Value::Map(entries) = doc.value() else {
-        return Err("discussion-frontmatter-missing".to_owned());
+        return Err(input.frontmatter_missing.to_owned());
     };
-    if scalar_of(entries, "status").as_deref() != Some("settled") {
-        return Err("discussion-not-settled".to_owned());
+    let heading_ok = input
+        .needs_heading
+        .is_none_or(|h| body_has_heading(body, h));
+    if scalar_of(entries, "status").as_deref() != Some(input.ready_status) || !heading_ok {
+        return Err(input.not_ready.to_owned());
     }
     for (key, value) in [("planner", planner), ("host", machine)] {
         doc.set(
@@ -648,7 +732,7 @@ pub fn claimed_discussion_text(text: &str, planner: &str, machine: &str) -> Resu
         )
         .map_err(|e| e.to_string())?;
     }
-    let start = text.find('\n').ok_or("discussion-frontmatter-missing")? + 1;
+    let start = text.find('\n').ok_or(input.frontmatter_missing)? + 1;
     let edited = String::from_utf8(doc.to_bytes()).map_err(|e| e.to_string())?;
     Ok(format!(
         "{}{}{}",
