@@ -249,13 +249,32 @@ export function buildRustDistribution(options = {}) {
   }
 }
 
+/**
+ * Builds the addon into the release target and refuses unless cargo succeeded and reported the library that
+ * will be shipped as a compiled artifact (cargo's own record, not file times: a fresh addon may predate the binary).
+ */
 function buildNativeAddon(repoRoot, addonLibrary) {
-  const result = spawnSync('cargo', ['build', '--locked', '--release', '-p', 'fgos-node-addon'], {
+  const result = spawnSync('cargo', ['build', '--locked', '--release', '-p', 'fgos-node-addon', '--message-format=json'], {
     cwd: repoRoot,
-    stdio: 'inherit',
+    stdio: ['ignore', 'pipe', 'inherit'],
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
   });
   if (result.error || result.status !== 0) {
     throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})`);
+  }
+  const want = path.resolve(addonLibrary);
+  const reported = String(result.stdout).split('\n').some((line) => {
+    if (!line.startsWith('{')) return false;
+    try {
+      const record = JSON.parse(line);
+      return record.reason === 'compiler-artifact' && Array.isArray(record.filenames) && record.filenames.some((f) => path.resolve(f) === want);
+    } catch {
+      return false;
+    }
+  });
+  if (!reported) {
+    throw new Error(`Cargo did not report a compiled native addon at ${addonLibrary}; refusing to package a stale or misplaced one`);
   }
 }
 
@@ -292,13 +311,10 @@ function stageReleaseTree({
     throw new Error(`Compiled fgctl not found at ${fgctlBin}. Run "cargo build --release --workspace" first.`);
   }
   // The addon shipped must come from the tree being built: compile it into the same target as the binaries
-  // (cargo's freshness check makes this a no-op when nothing changed), then refuse one older than the binary.
+  // (cargo's freshness check makes this a no-op when nothing changed); the builder refuses when cargo does not report it.
   buildAddon(resolvedRepo, addonLibrary);
   if (!fs.existsSync(addonLibrary) || !fs.lstatSync(addonLibrary).isFile()) {
     throw new Error(`Compiled native addon not found at ${addonLibrary}`);
-  }
-  if (fs.statSync(addonLibrary).mtimeMs < fs.statSync(releaseBin).mtimeMs) {
-    throw new Error(`Native addon at ${addonLibrary} is older than the fgos binary at ${releaseBin}; rebuild it with cargo build --locked --release -p fgos-node-addon`);
   }
 
   // Refuse a non-empty pre-existing --out: silently absorbing stale or
