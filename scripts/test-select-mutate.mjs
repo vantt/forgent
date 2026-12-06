@@ -11,6 +11,7 @@ import { getFailedTestsFromJunit } from './test-select-compare.mjs';
 import { createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
 import { repositoryDirs } from './lib/git-dir-layout.mjs';
 import { ensureScriptAddon } from './lib/git-ports.mjs';
+import { prepareActivatedGitFixture } from '../test/helpers/git-fixture.mjs';
 
 function log(msg) { console.log(msg); }
 function errFn(msg) { console.error(msg); }
@@ -58,7 +59,8 @@ export function unlinkSharedDirs(worktreePath) {
  */
 export function headCheckouts(repoRoot = REPO_ROOT) {
   return {
-    create: () => { ensureScriptAddon(); return createVerifyCheckout(repoRoot, 'HEAD'); },
+    // A fresh CI checkout was never activated, so the Git door refuses every worktree write with git-fence-missing; place the same fence the test fixtures place (a no-op where one exists).
+    create: () => { ensureScriptAddon(); prepareActivatedGitFixture(repoRoot); return createVerifyCheckout(repoRoot, 'HEAD'); },
     remove: (worktreePath) => {
       unlinkSharedDirs(worktreePath);
       try { removeWorktree(repoRoot, worktreePath); }
