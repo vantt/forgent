@@ -78,8 +78,8 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - if: ${{ !inputs.release-gate }}
-        name: Rust toolchain
+      # Installed on a release run too: the pinned toolchain must not depend on what the runner image ships.
+      - name: Rust toolchain
         run: |
           rustup toolchain install
           rustup show
