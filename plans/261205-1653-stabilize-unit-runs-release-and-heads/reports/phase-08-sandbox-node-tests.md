@@ -1,6 +1,6 @@
 # Phase 8 report: a confined seat and the Node tests
 
-Status: cause proven; no cage change; owner question `q-447cqc3vz5` (default A, 2026-12-08).
+Status: cause proven; no cage change. Owner answered `q-447cqc3vz5` on 2026-12-06: A, leave the cage as is. p-dkkodseo63 closes with this report; p-or42hivv6m merges into it (phase 12).
 
 ## Refusal, reproduced
 
