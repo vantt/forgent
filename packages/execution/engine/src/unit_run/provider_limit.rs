@@ -17,7 +17,8 @@
 use serde_json::{json, Map, Value};
 
 use crate::accounts::rotation::{
-    failed_accounts_of, may_rotate_account, tried_bindings_of, Rotation,
+    failed_accounts_of, may_rotate_account, tried_bindings_of, tried_bindings_past_conflict,
+    Rotation,
 };
 use crate::run_result::vocabulary::LEASE_CONFLICT_FAILURE_CODE;
 
@@ -145,7 +146,7 @@ pub fn answer_provider_limit(ask: &LimitAsk<'_>) -> Value {
         // would offer again the executor whose attempt just timed out. A first-attempt conflict has none, and its
         // rebind stays the plain `{ from, reason, failedAccounts }`.
         let mut rebind = json!({ "from": bound, "reason": "lease-conflict", "failedAccounts": failed_accounts_of(ask.attempts) });
-        let tried = tried_bindings_of(ask.attempts, ask.attempt_no + 1);
+        let tried = tried_bindings_past_conflict(ask.attempts, ask.attempt_no);
         if !tried.is_empty() {
             rebind["tried"] = json!(tried);
         }

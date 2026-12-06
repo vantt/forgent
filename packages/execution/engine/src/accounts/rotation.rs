@@ -83,6 +83,25 @@ pub fn tried_bindings_of(attempts: &[Value], at: usize) -> Vec<Value> {
         .collect()
 }
 
+/// The bindings a rebind after a lease conflict resumes from, where `conflicted` is the attempt that could not lease
+/// its account. The conflicted attempt's own candidate is not tried: its other accounts are still healthy, so the
+/// attempts that reached it by rotating accounts on the same candidate or by retrying a lost brief are left out with
+/// it. The live rebind and the replay of a recorded one (`walk_state_of`) both read this, so a resume walks the same
+/// way.
+pub fn tried_bindings_past_conflict(attempts: &[Value], conflicted: usize) -> Vec<Value> {
+    let mut first = conflicted.min(attempts.len());
+    while first > 0
+        && attempts
+            .get(first)
+            .and_then(|a| a.pointer("/fallbackFrom/kind"))
+            .and_then(Value::as_str)
+            .is_some_and(|k| matches!(k, "brief-not-delivered" | "account-rotation"))
+    {
+        first -= 1;
+    }
+    tried_bindings_of(attempts, first)
+}
+
 /// The accounts a seat's earlier attempts failed on (a provider limit, or a lease that could not be taken): a bind
 /// that goes on from them never names one of these again. `[{pool, account}]`, first occurrence first.
 pub fn failed_accounts_of(attempts: &[Value]) -> Vec<Value> {
@@ -223,7 +242,12 @@ pub fn walk_state_of(unit: &Value, seat: &str, round: &str, assignment_id: &str)
     // An attempt not found sits at -1 in the recorded chain: nothing was tried before it.
     let tried = attempts.map_or_else(Vec::new, |a| {
         if at.is_some() {
-            tried_bindings_of(a, index)
+            // An attempt that follows a lease conflict replays the walk the live rebind took.
+            if index > 0 && a[index - 1].get("leaseConflict") == Some(&json!(true)) {
+                tried_bindings_past_conflict(a, index - 1)
+            } else {
+                tried_bindings_of(a, index)
+            }
         } else {
             Vec::new()
         }
