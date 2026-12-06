@@ -2,8 +2,8 @@
 contract: plan-v1
 title: "Stabilize speed, resources and flaky tests: capped reads and runs, one busy-retry helper, a spawn that cannot lose its error, a measured capacity gate, CI that catches races, and the measurements the owner needs"
 description: "Plan A2 of the owner's order of 2026-12-05 16:39: sections 4 and 5 of the open-backlog sweep, plus p-sejldapfcy moved from A1. Every row was checked open on main at 36ef70b11e; rows already fixed are closed with evidence; rows only a measurement can settle get one read-only report."
-status: ready
-base: 4e49a584556116ae602a72be76c949af37573f0a
+status: running
+base: e8146331d755282b7ca4fb21eccda257ebd12852
 priority: P1
 blockedBy: []
 source:
@@ -136,6 +136,8 @@ footprint:
   - plans/backlog/p-owuhoifa2p-*.md
   - plans/backlog/p-fa33vwklcm-*.md
   - plans/backlog/p-zuw4pmzwxq-*.md
+lead: head:lead-forgent-261205-1653-stabil-16119
+host: fg-server2-jdp2bv
 ---
 
 # Stabilize speed, resources and flaky tests
