@@ -218,7 +218,7 @@
       "does": "as supervisor handled, running `fgos supervisor done --json`; when the answer is {done: true} the route, after its line is written, starts a detached `session stop` of the caller's own role and adds stopping: true",
       "data": "the host verb's JSON data, with stopping: true when the caller's own stop was started",
       "identity": "held",
-      "rule": "refusals (verb-failed detail): the host verb's own code (events still unhandled)"
+      "rule": "refusals (verb-failed detail): the host verb's own code (events still unhandled; release-run-running while the caller's own release run ticket is still running with its runner alive and the release lock held)"
     },
     "supervisor widen": {
       "args": {

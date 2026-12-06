@@ -4524,9 +4524,17 @@ fn shown_unreadable(mut unreadable: Vec<Value>) -> Vec<Value> {
 }
 
 /// A head's release run lives in its own run supervisor, so ending the wake ends the run `runner-gone`: `done` is
-/// refused, naming the ticket, while the head's own release-run ticket is still running.
-fn refuse_done_while_release_runs(head_cwd: &Path) -> Result<(), CategorisedRefusal> {
-    match fgos_run_supervisor::head_request::running_release_ticket(head_cwd) {
+/// refused, naming the ticket, while the head's own release-run ticket is still running. `role` is the asking head's
+/// role (`head:<name>`); a caller that is no head has no ticket folder and is never held.
+fn refuse_done_while_release_runs(
+    head_cwd: &Path,
+    role: Option<&str>,
+) -> Result<(), CategorisedRefusal> {
+    let Some(folder) = role.and_then(fgos_run_supervisor::head_request::ticket_folder_of_role)
+    else {
+        return Ok(());
+    };
+    match fgos_run_supervisor::head_request::running_release_ticket(head_cwd, folder) {
         Some(ticket) => Err(refused(
             "release-run-running",
             format!(
@@ -4722,6 +4730,9 @@ pub fn answer(
                     .map(PathBuf::from)
                     .as_deref()
                     .unwrap_or(root),
+                std::env::var(fgos_run_supervisor::head_request::HEAD_ROLE_ENV)
+                    .ok()
+                    .as_deref(),
             )?;
             let queue = open_queue(root)?;
             supervisor::done(&queue).map_err(queue_refusal)?;
@@ -5697,29 +5708,64 @@ mod tests {
     }
 
     #[test]
-    fn done_is_refused_naming_the_ticket_while_the_heads_release_run_is_running_and_allowed_once_it_settles(
+    fn done_is_refused_naming_the_ticket_only_while_the_heads_own_release_run_lives_with_its_lock_held(
     ) {
+        use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
         let root = std::env::temp_dir().join(format!("fgos-done-release-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join(".fgos/runtime/head-tickets/lead-x");
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(refuse_done_while_release_runs(&root).is_ok());
+        let role = Some("head:lead-x");
+        assert!(refuse_done_while_release_runs(&root, role).is_ok());
         let runner = fgos_process::facts::self_identity()
             .expect("own identity")
             .to_record()
             .to_json();
         let file = dir.join("rel-1.json");
-        let ticket = |state: &str| json!({"id": "rel-1", "verb": "release run", "state": state, "runner": runner});
-        std::fs::write(&file, ticket("running").to_string()).unwrap();
-        let refusal = refuse_done_while_release_runs(&root).unwrap_err();
+        let ticket = |state: &str, runner: &Value| json!({"id": "rel-1", "verb": "release run", "state": state, "runner": runner});
+        std::fs::write(&file, ticket("running", &runner).to_string()).unwrap();
+
+        // A running ticket whose release lock is free is no run: it does not hold done.
+        assert!(refuse_done_while_release_runs(&root, role).is_ok());
+
+        // The lock a run holds for its whole life makes the ticket a run.
+        let lock_dir = root.join(".fgos/runtime/release");
+        std::fs::create_dir_all(&lock_dir).unwrap();
+        let resource = Resource::new("release-run", lock_dir.join("lock"));
+        let Acquire::Acquired(held) = acquire(&resource, Mode::Ex, Wait::Try, DEFAULT_KILL_WAIT_MS)
+        else {
+            panic!("the release lock should be free");
+        };
+        let refusal = refuse_done_while_release_runs(&root, role).unwrap_err();
         assert!(refusal.message.contains("rel-1"), "{}", refusal.message);
         assert!(
             refusal.message.contains("[release-run-running]"),
             "{}",
             refusal.message
         );
-        std::fs::write(&file, ticket("done").to_string()).unwrap();
-        assert!(refuse_done_while_release_runs(&root).is_ok());
+
+        // Another head's folder and a caller that is no head are never held by it.
+        assert!(refuse_done_while_release_runs(&root, Some("head:lead-y")).is_ok());
+        assert!(refuse_done_while_release_runs(&root, None).is_ok());
+
+        // A dead runner's ticket is the reaper's to settle, never a reason to wait.
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let dead = fgos_process::facts::identity_of(fgos_process::ProcId(child.id()))
+            .expect("child identity")
+            .to_record()
+            .to_json();
+        let _ = child.kill();
+        let _ = child.wait();
+        std::fs::write(&file, ticket("running", &dead).to_string()).unwrap();
+        assert!(refuse_done_while_release_runs(&root, role).is_ok());
+
+        // A settled ticket never holds done.
+        std::fs::write(&file, ticket("done", &runner).to_string()).unwrap();
+        assert!(refuse_done_while_release_runs(&root, role).is_ok());
+        drop(held);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

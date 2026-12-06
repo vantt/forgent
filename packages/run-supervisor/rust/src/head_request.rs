@@ -99,6 +99,9 @@ pub const FGOS_VERB: &str = "fgos";
 /// The variable the host verb is run with to learn the head's own cwd, where the head's release tickets live (the
 /// host runs in the shared project root, which is not that cwd for a head in a linked worktree).
 pub const HEAD_CWD_ENV: &str = "FGOS_HEAD_CWD";
+/// The variable the host verb is run with to learn which head asked (`head:<persona>-<name>`), so a verb reads only
+/// that head's own ticket folder.
+pub const HEAD_ROLE_ENV: &str = "FGOS_HEAD_ROLE";
 /// The frame verb that asks what the table says about an argv without running it: `args` is `{argv: [string]}`, the
 /// answer `{decision, reason}`. Answered by the supervisor itself, from the same function that decides a real call.
 pub const CAN_I_VERB: &str = "can-i";
@@ -1183,6 +1186,114 @@ fn head_may_hold(root: &Path, rel: &str, content: &[u8]) -> bool {
     }
 }
 
+/// The most blob bytes one restored file may hold.
+const RESTORE_MAX_BLOB_BYTES: usize = 8 * 1024 * 1024;
+/// How many tree entries one listing page and how many files one blob read take.
+const RESTORE_PAGE: usize = 4096;
+const RESTORE_READ_BATCH: usize = 256;
+
+/// Whether the repo-relative `path` is one the declared glob `pattern` names: `*` stays inside one path segment
+/// (a segment may carry one `*`), a `**` segment spans any number of segments.
+fn declared_glob_matches(pattern: &str, path: &str) -> bool {
+    fn segments(pattern: &[&str], path: &[&str]) -> bool {
+        match pattern.split_first() {
+            None => path.is_empty(),
+            Some((&"**", rest)) => {
+                segments(rest, path) || (!path.is_empty() && segments(pattern, &path[1..]))
+            }
+            Some((head, rest)) => match path.split_first() {
+                Some((first, tail)) => segment(head, first) && segments(rest, tail),
+                None => false,
+            },
+        }
+    }
+    fn segment(pattern: &str, text: &str) -> bool {
+        match pattern.split_once('*') {
+            None => pattern == text,
+            Some((prefix, suffix)) => {
+                text.len() >= prefix.len() + suffix.len()
+                    && text.starts_with(prefix)
+                    && text.ends_with(suffix)
+            }
+        }
+    }
+    let pattern: Vec<&str> = pattern.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    segments(&pattern, &path)
+}
+
+/// Puts every file the declared `globs` name back to its bytes at the checkout's `HEAD`, read through the Git port,
+/// and writes only the files whose bytes differ. A path outside the declared set is never read or written, and a
+/// file `HEAD` does not hold is left alone.
+fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<(), String> {
+    use fgos_git::{HeadFact, Inspect, ObjectType, PathValue};
+    let (driver, repo) = fgos_git::GitDriver::open_at(checkout)
+        .map_err(|e| format!("git did not run: {e:?}"))?
+        .ok_or_else(|| "the checkout is not a git repository".to_string())?;
+    let commit = match driver
+        .resolve_head(&repo)
+        .map_err(|e| format!("HEAD was not resolved: {e:?}"))?
+    {
+        HeadFact::Attached { commit, .. } | HeadFact::Detached { commit } => commit,
+        HeadFact::Unborn { .. } => return Ok(()),
+    };
+    let mut wanted: Vec<Vec<u8>> = Vec::new();
+    for glob in globs {
+        let prefix = glob.split('*').next().unwrap_or_default();
+        let mut cursor = None;
+        loop {
+            let page = driver
+                .list_tree(&repo, &commit, prefix.as_bytes(), cursor, RESTORE_PAGE)
+                .map_err(|e| format!("HEAD's tree was not listed: {e:?}"))?;
+            for entry in page.entries {
+                let named = entry.kind == ObjectType::Blob
+                    && std::str::from_utf8(&entry.path)
+                        .is_ok_and(|path| declared_glob_matches(glob, path));
+                if named && !wanted.contains(&entry.path) {
+                    wanted.push(entry.path);
+                }
+            }
+            cursor = page.next_cursor;
+            if page.complete || cursor.is_none() {
+                break;
+            }
+        }
+    }
+    let mut failed: Vec<String> = Vec::new();
+    for batch in wanted.chunks(RESTORE_READ_BATCH) {
+        let reads = driver
+            .read_paths_at(&repo, &commit, batch, RESTORE_MAX_BLOB_BYTES)
+            .map_err(|e| format!("HEAD's files were not read: {e:?}"))?;
+        for read in reads {
+            let name = String::from_utf8_lossy(&read.path).into_owned();
+            let PathValue::Blob(bytes) = read.value else {
+                failed.push(name);
+                continue;
+            };
+            let target = checkout.join(&name);
+            if std::fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_symlink()) {
+                failed.push(name);
+                continue;
+            }
+            if std::fs::read(&target).is_ok_and(|now| now == bytes) {
+                continue;
+            }
+            let written = target
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&target, &bytes));
+            if written.is_err() {
+                failed.push(name);
+            }
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("not restored: {}", failed.join(", ")))
+    }
+}
+
 /// Writes `original` back over the granted file `rel`, reached through the same no-symlink check as the write; a
 /// failure leaves the file for the dirty-path refusal to report.
 fn restore_original(root: &Path, rel: &str, original: &[u8]) {
@@ -2181,22 +2292,17 @@ impl HostRelease {
                 return;
             }
         };
-        for file in files {
-            let restored = Command::new("git")
-                .arg("-C")
-                .arg(checkout)
-                .args(["checkout", "--"])
-                .arg(&file)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-            if !matches!(restored, Ok(status) if status.success()) {
-                fgos_session_host::release::ReleasePorts::log(
-                    self,
-                    &format!("{file} was not restored in {}", checkout.display()),
-                );
-            }
+        if files.is_empty() {
+            return;
+        }
+        if let Err(why) = restore_declared_files(checkout, &files) {
+            fgos_session_host::release::ReleasePorts::log(
+                self,
+                &format!(
+                    "the regenerated files were not restored in {}: {why}",
+                    checkout.display()
+                ),
+            );
         }
     }
 
@@ -2610,34 +2716,43 @@ fn read_release_ticket(file: &Path) -> Option<ReleaseTicketEntry> {
     })
 }
 
-/// The id of a release-run ticket the head working in `head_cwd` still has `running`: its state is `running` and its
-/// runner is not proven dead (a dead runner's ticket is the reaper's to settle, never a reason to wait). `None` when
-/// there is none. Reads the head's own ticket store, the one `request result` reads.
-pub fn running_release_ticket(head_cwd: &Path) -> Option<String> {
-    let tickets = head_cwd.join(".fgos/runtime/head-tickets");
-    for head in sorted_dir_entries(&tickets).unwrap_or_default() {
-        for file in sorted_dir_entries(&head.path()).unwrap_or_default() {
+/// The id of a release-run ticket in the ticket folder `head` (see [`ticket_folder_of_role`]) of the project at
+/// `head_cwd` that is still running: its state is `running`, its runner is not proven dead, and the release lock
+/// the run holds for its whole life is held. A free lock means no run, whatever the ticket says (a failed final
+/// write leaves a `running` ticket behind), and a dead runner's ticket is the reaper's to settle; neither is a
+/// reason to wait. `None` when there is none. Reads only that head's own ticket folder, the one `request result`
+/// reads.
+pub fn running_release_ticket(head_cwd: &Path, head: &str) -> Option<String> {
+    let folder = head_cwd.join(".fgos/runtime/head-tickets").join(head);
+    let running = sorted_dir_entries(&folder)
+        .unwrap_or_default()
+        .into_iter()
+        .find_map(|file| {
             let path = file.path();
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
+                return None;
             }
-            let Some(ticket) = std::fs::read_to_string(&path)
+            let ticket = std::fs::read_to_string(&path)
                 .ok()
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                .filter(Value::is_object)
-            else {
-                continue;
-            };
+                .filter(Value::is_object)?;
             let running = ticket.get("state").and_then(Value::as_str) == Some("running")
                 && ticket.get("verb").and_then(Value::as_str) == Some(RELEASE_VERB)
                 && ticket_runner_verdict(&ticket) != fgos_process::facts::Verdict::Dead;
-            if running {
+            running.then(|| {
                 let id = ticket.get("id").and_then(Value::as_str).map(String::from);
-                return id.or_else(|| path.file_stem().map(|n| n.to_string_lossy().into_owned()));
-            }
-        }
+                id.unwrap_or_else(|| {
+                    path.file_stem()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                })
+            })
+        })?;
+    // Taking the lock proves it free; the guard drops at once. A lock that cannot be judged proves no run.
+    match ReleaseLock::take(head_cwd) {
+        Ok(None) => Some(running),
+        Ok(Some(_)) | Err(_) => None,
     }
-    None
 }
 
 /// The roots of every linked worktree of the project's repository other than the project root itself. A listing
@@ -3299,6 +3414,21 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
         self.restore_regenerated(path);
         remove_check_checkout(&|words| self.host_json(words).map(|_| ()), path, tip)
     }
+
+    fn log_path(&self) -> Option<PathBuf> {
+        Some(self.log_file.clone())
+    }
+
+    fn log_len(&self) -> u64 {
+        std::fs::metadata(&self.log_file).map_or(0, |m| m.len())
+    }
+
+    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
+        use std::io::{Seek, SeekFrom};
+        let mut file = std::fs::File::open(&self.log_file).ok()?;
+        file.seek(SeekFrom::Start(from)).ok()?;
+        Some(Box::new(std::io::BufReader::new(file)))
+    }
 }
 
 /// The checks-only door resolves the worktree's committed tip, then reads the recipe and runs an argv in the check
@@ -3314,27 +3444,6 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
 
     fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
         fgos_session_host::release::ReleasePorts::run(self, argv, Some(dir))
-    }
-
-    fn log_path(&self) -> Option<PathBuf> {
-        Some(self.log_file.clone())
-    }
-
-    fn log_len(&self) -> u64 {
-        std::fs::metadata(&self.log_file).map_or(0, |m| m.len())
-    }
-
-    fn log_text(&self, from: u64) -> String {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut bytes = Vec::new();
-        let read = std::fs::File::open(&self.log_file).and_then(|mut f| {
-            f.seek(SeekFrom::Start(from))?;
-            f.read_to_end(&mut bytes)
-        });
-        match read {
-            Ok(_) => String::from_utf8_lossy(&bytes).into_owned(),
-            Err(_) => String::new(),
-        }
     }
 }
 
@@ -3874,18 +3983,20 @@ fn wait_busy(
 
 /// The name of the head the socket serves (the folder of its tickets), or the refusal when the role is not one.
 fn head_role_name(cfg: &Config) -> Result<&str, Outcome> {
-    let name = cfg.role.strip_prefix("head:").unwrap_or_default();
-    if name.is_empty()
-        || !name
+    ticket_folder_of_role(&cfg.role).ok_or_else(|| Outcome::Refused {
+        code: "verb-failed",
+        detail: Some("the role is not a head role".to_string()),
+    })
+}
+
+/// The ticket folder name of a head role (`head:<name>` gives `<name>`), `None` when the role is not a head role.
+pub fn ticket_folder_of_role(role: &str) -> Option<&str> {
+    let name = role.strip_prefix("head:").unwrap_or_default();
+    (!name.is_empty()
+        && name
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-    {
-        return Err(Outcome::Refused {
-            code: "verb-failed",
-            detail: Some("the role is not a head role".to_string()),
-        });
-    }
-    Ok(name)
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+    .then_some(name)
 }
 
 /// The directory a host verb runs from for a head working in `root`. A head in a linked worktree has its own
@@ -4145,6 +4256,7 @@ fn run_verb(
         .env_clear()
         .envs(cfg.env.iter())
         .env(HEAD_CWD_ENV, &cfg.cwd)
+        .env(HEAD_ROLE_ENV, &cfg.role)
         .current_dir(&root);
     if let Some(caller) = bound_caller {
         for name in ENV_ORDER {

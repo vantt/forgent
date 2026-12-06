@@ -314,7 +314,9 @@ fn the_first_failing_check_refuses_the_release_before_anything_is_applied() {
         run(&fixture, RunOptions::default()).outcome,
         Outcome::ChecksFailed {
             argv: vec!["check".into(), "two".into()],
-            exit: 1
+            exit: 1,
+            log: None,
+            failing: vec![]
         }
     );
     assert_eq!(*fixture.ran.borrow(), ["check one", "check two"]);
@@ -700,6 +702,16 @@ impl CheckoutPorts for CheckFixture {
         }
         Ok(())
     }
+    fn log_path(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("/work/run.log"))
+    }
+    fn log_len(&self) -> u64 {
+        self.log.borrow().len() as u64
+    }
+    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
+        let tail = self.log.borrow().as_bytes()[from as usize..].to_vec();
+        Some(Box::new(std::io::Cursor::new(tail)))
+    }
 }
 
 impl CheckPorts for CheckFixture {
@@ -732,15 +744,6 @@ impl CheckPorts for CheckFixture {
             }
         }
         Ok(i32::from(self.failing.contains(&line.as_str())))
-    }
-    fn log_path(&self) -> Option<PathBuf> {
-        Some(PathBuf::from("/work/run.log"))
-    }
-    fn log_len(&self) -> u64 {
-        self.log.borrow().len() as u64
-    }
-    fn log_text(&self, from: u64) -> String {
-        self.log.borrow()[from as usize..].to_string()
     }
 }
 
@@ -776,10 +779,19 @@ fn a_red_check_carries_its_log_path_and_the_failing_test_names_of_its_own_output
 
 #[test]
 fn failing_names_come_from_node_tap_and_cargo_lines_deduplicated_and_capped() {
-    let output = "ok 1 - fine\n  not ok 2 - nested case # SKIP\nnot ok 2 - nested case\ntest x::y ... ok\ntest x::z ... FAILED\nfailures:\n";
-    assert_eq!(failing_tests(output), vec!["nested case", "x::z"]);
+    let output = "ok 1 - fine\n  not ok 2 - nested case\nnot ok 2 - nested case\ntest x::y ... ok\ntest x::z ... FAILED\nfailures:\n";
+    assert_eq!(
+        failing_tests(output.as_bytes()),
+        vec!["nested case", "x::z"]
+    );
     let many: String = (0..50).map(|n| format!("not ok {n} - t{n}\n")).collect();
-    assert_eq!(failing_tests(&many).len(), 20);
+    assert_eq!(failing_tests(many.as_bytes()).len(), 20);
+}
+
+#[test]
+fn a_not_ok_line_marked_todo_or_skip_is_not_a_failing_name() {
+    let output = "not ok 1 - wanted later # TODO not yet\nnot ok 2 - env gap # skip no gpu\nnot ok 3 - real # a note\n";
+    assert_eq!(failing_tests(output.as_bytes()), vec!["real"]);
 }
 
 #[test]

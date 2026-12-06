@@ -1512,6 +1512,45 @@ fn a_red_check_names_its_log_and_only_its_own_failing_tests_in_the_ticket() {
 }
 
 #[test]
+fn a_red_check_inside_release_run_names_its_log_and_failing_tests_in_the_ticket() {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "printf 'not ok 2 - breaks the frame\\n'; exit 1"]],
+        "apply": ["touch", "applied"]
+    });
+    let served = serve_config(
+        "release-run-red",
+        &release_host(&recipe, "free"),
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "run-red", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/run-red.json"),
+    );
+    assert_eq!(settled["code"], "checks-failed", "{settled}");
+    assert_eq!(
+        settled["result"]["failing"],
+        json!(["breaks the frame"]),
+        "{settled}"
+    );
+    assert!(
+        settled["result"]["log"].as_str().is_some(),
+        "a red check names its log: {settled}"
+    );
+}
+
+#[test]
 fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_removed_and_one_dirty_elsewhere_is_kept(
 ) {
     let recipe = json!({
