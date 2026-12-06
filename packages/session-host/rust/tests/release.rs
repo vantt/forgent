@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, merge_slot_hold, release_subtree, run, run_checks_in, run_rollback, CheckPorts,
-    CheckoutPorts, Outcome, Recipe, ReleasePorts, RunOptions,
+    envelope_data, failing_tests, merge_slot_hold, regenerate_files, release_subtree, run,
+    run_checks_in, run_rollback, CheckPorts, CheckoutPorts, Outcome, Recipe, ReleasePorts,
+    RunOptions,
 };
 use serde_json::{json, Value};
 
@@ -658,6 +659,10 @@ struct CheckFixture {
     remove_fails: bool,
     /// The worktree's tip cannot be read.
     tip_fails: bool,
+    /// The text an argv line writes to the shared log when it runs.
+    writes: Vec<(&'static str, &'static str)>,
+    /// The shared log every check appends to.
+    log: RefCell<String>,
 }
 
 impl CheckFixture {
@@ -672,6 +677,8 @@ impl CheckFixture {
             make_fails: false,
             remove_fails: false,
             tip_fails: false,
+            writes: vec![],
+            log: RefCell::default(),
         }
     }
 }
@@ -719,8 +726,73 @@ impl CheckPorts for CheckFixture {
         if self.unrunnable.contains(&line.as_str()) {
             return Err("no such program".into());
         }
+        for (argv, text) in &self.writes {
+            if *argv == line {
+                self.log.borrow_mut().push_str(text);
+            }
+        }
         Ok(i32::from(self.failing.contains(&line.as_str())))
     }
+    fn log_path(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("/work/run.log"))
+    }
+    fn log_len(&self) -> u64 {
+        self.log.borrow().len() as u64
+    }
+    fn log_text(&self, from: u64) -> String {
+        self.log.borrow()[from as usize..].to_string()
+    }
+}
+
+#[test]
+fn a_red_check_carries_its_log_path_and_the_failing_test_names_of_its_own_output_only() {
+    let mut fixture = CheckFixture::with(reversible());
+    fixture.failing = vec!["check one", "check two"];
+    fixture.writes = vec![
+        (
+            "check one",
+            "not ok 3 - parses a frame\ntest a::b ... FAILED\n",
+        ),
+        ("check two", "not ok 1 - closes the lock\n"),
+    ];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(report.checks[0].failing, vec!["parses a frame", "a::b"]);
+    assert_eq!(report.checks[1].failing, vec!["closes the lock"]);
+    let value = report.to_value();
+    assert_eq!(value["checks"][0]["log"], json!("/work/run.log"));
+    assert_eq!(
+        value["checks"][0]["failing"],
+        json!(["parses a frame", "a::b"])
+    );
+
+    let mut green = CheckFixture::with(reversible());
+    green.writes = vec![("check one", "not ok 1 - stale name\n")];
+    let value = run_checks_in(&green, Path::new("/work/wt"), RunOptions::default())
+        .unwrap()
+        .to_value();
+    assert!(value["checks"][0].get("log").is_none());
+    assert!(value["checks"][0].get("failing").is_none());
+}
+
+#[test]
+fn failing_names_come_from_node_tap_and_cargo_lines_deduplicated_and_capped() {
+    let output = "ok 1 - fine\n  not ok 2 - nested case # SKIP\nnot ok 2 - nested case\ntest x::y ... ok\ntest x::z ... FAILED\nfailures:\n";
+    assert_eq!(failing_tests(output), vec!["nested case", "x::z"]);
+    let many: String = (0..50).map(|n| format!("not ok {n} - t{n}\n")).collect();
+    assert_eq!(failing_tests(&many).len(), 20);
+}
+
+#[test]
+fn the_regenerate_files_come_out_of_the_config_answer_with_or_without_provenance() {
+    assert_eq!(
+        regenerate_files(&json!({"value": ["a.json", {"value": "b.json"}]})),
+        vec!["a.json", "b.json"]
+    );
+    assert_eq!(
+        regenerate_files(&json!({"value": {"value": ["a.json"]}})),
+        vec!["a.json"]
+    );
+    assert!(regenerate_files(&json!({"value": null})).is_empty());
 }
 
 #[test]

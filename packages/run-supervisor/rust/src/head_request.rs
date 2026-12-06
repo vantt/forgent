@@ -2161,6 +2161,45 @@ impl HostRelease {
             .map_err(|e| format!("the release record was not written: {e}"))
     }
 
+    /// Puts the files `land.regenerate` declares back to their checked-out bytes in a check checkout, so running
+    /// the checks (which rewrite them) never leaves the checkout dirty for them alone. The declaration is read from
+    /// config; a file that cannot be restored is left, and the removal door then names the checkout dirty.
+    fn restore_regenerated(&self, checkout: &Path) {
+        let files = match self.host_json(&[
+            "config",
+            "show",
+            "--path",
+            "land.regenerate.files",
+            "--json",
+        ]) {
+            Ok(answer) => fgos_session_host::release::regenerate_files(&answer),
+            Err(why) => {
+                fgos_session_host::release::ReleasePorts::log(
+                    self,
+                    &format!("the regenerated files were not read from config: {why}"),
+                );
+                return;
+            }
+        };
+        for file in files {
+            let restored = Command::new("git")
+                .arg("-C")
+                .arg(checkout)
+                .args(["checkout", "--"])
+                .arg(&file)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            if !matches!(restored, Ok(status) if status.success()) {
+                fgos_session_host::release::ReleasePorts::log(
+                    self,
+                    &format!("{file} was not restored in {}", checkout.display()),
+                );
+            }
+        }
+    }
+
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -2569,6 +2608,36 @@ fn read_release_ticket(file: &Path) -> Option<ReleaseTicketEntry> {
         value: ticket,
         dead_runner,
     })
+}
+
+/// The id of a release-run ticket the head working in `head_cwd` still has `running`: its state is `running` and its
+/// runner is not proven dead (a dead runner's ticket is the reaper's to settle, never a reason to wait). `None` when
+/// there is none. Reads the head's own ticket store, the one `request result` reads.
+pub fn running_release_ticket(head_cwd: &Path) -> Option<String> {
+    let tickets = head_cwd.join(".fgos/runtime/head-tickets");
+    for head in sorted_dir_entries(&tickets).unwrap_or_default() {
+        for file in sorted_dir_entries(&head.path()).unwrap_or_default() {
+            let path = file.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(ticket) = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object)
+            else {
+                continue;
+            };
+            let running = ticket.get("state").and_then(Value::as_str) == Some("running")
+                && ticket.get("verb").and_then(Value::as_str) == Some(RELEASE_VERB)
+                && ticket_runner_verdict(&ticket) != fgos_process::facts::Verdict::Dead;
+            if running {
+                let id = ticket.get("id").and_then(Value::as_str).map(String::from);
+                return id.or_else(|| path.file_stem().map(|n| n.to_string_lossy().into_owned()));
+            }
+        }
+    }
+    None
 }
 
 /// The roots of every linked worktree of the project's repository other than the project root itself. A listing
@@ -3227,6 +3296,7 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
     }
 
     fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
+        self.restore_regenerated(path);
         remove_check_checkout(&|words| self.host_json(words).map(|_| ()), path, tip)
     }
 }
@@ -3244,6 +3314,27 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
 
     fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
         fgos_session_host::release::ReleasePorts::run(self, argv, Some(dir))
+    }
+
+    fn log_path(&self) -> Option<PathBuf> {
+        Some(self.log_file.clone())
+    }
+
+    fn log_len(&self) -> u64 {
+        std::fs::metadata(&self.log_file).map_or(0, |m| m.len())
+    }
+
+    fn log_text(&self, from: u64) -> String {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut bytes = Vec::new();
+        let read = std::fs::File::open(&self.log_file).and_then(|mut f| {
+            f.seek(SeekFrom::Start(from))?;
+            f.read_to_end(&mut bytes)
+        });
+        match read {
+            Ok(_) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(_) => String::new(),
+        }
     }
 }
 

@@ -617,6 +617,71 @@ pub trait CheckPorts: CheckoutPorts {
     fn recipe(&self) -> Result<Value, String>;
     /// Runs one argv (no shell) with `dir` as its working directory and returns its exit code.
     fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String>;
+    /// The file every check's output is appended to (`None` when the ports keep no log).
+    fn log_path(&self) -> Option<PathBuf> {
+        None
+    }
+    /// How many bytes the log holds now: where the next check's output starts.
+    fn log_len(&self) -> u64 {
+        0
+    }
+    /// The log from byte `from` to its end, lossily decoded (empty when unreadable).
+    fn log_text(&self, _from: u64) -> String {
+        String::new()
+    }
+}
+
+/// The most failing test names a red check carries.
+pub const MAX_FAILING_TESTS: usize = 20;
+/// The longest a failing test name is kept.
+const MAX_TEST_NAME_CHARS: usize = 200;
+
+/// The names of the tests a check's output reports failed, in first-seen order and without repeats, at most
+/// [`MAX_FAILING_TESTS`]: `not ok <n> - <name>` lines (node TAP) and `test <name> ... FAILED` lines (cargo).
+pub fn failing_tests(output: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        let name = if let Some(rest) = line.strip_prefix("not ok ") {
+            let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            rest.strip_prefix(" - ")
+                .map(|name| name.split(" # ").next().unwrap_or(name))
+        } else {
+            line.strip_prefix("test ")
+                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+        };
+        let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
+            continue;
+        };
+        let name: String = name.chars().take(MAX_TEST_NAME_CHARS).collect();
+        if !names.contains(&name) {
+            names.push(name);
+            if names.len() == MAX_FAILING_TESTS {
+                break;
+            }
+        }
+    }
+    names
+}
+
+/// The files `land.regenerate.files` declares, out of the `data` of `fgos config show --path land.regenerate.files
+/// --json` (`{value: [...]}`, a leaf possibly given as `{value: x}` with its provenance). Empty when none.
+pub fn regenerate_files(answer: &Value) -> Vec<String> {
+    fn text(value: &Value) -> Option<String> {
+        match value {
+            Value::String(text) => Some(text.clone()),
+            Value::Object(object) => object.get("value").and_then(text),
+            _ => None,
+        }
+    }
+    let mut value = answer.get("value").unwrap_or(answer);
+    while let Some(inner) = value.as_object().and_then(|o| o.get("value")) {
+        value = inner;
+    }
+    value
+        .as_array()
+        .map(|list| list.iter().filter_map(text).collect())
+        .unwrap_or_default()
 }
 
 /// One check of a checks-only run: its argv and how it ended (`exit` is `None` when it could not be run, with `error`).
@@ -625,6 +690,10 @@ pub struct CheckResult {
     pub argv: Vec<String>,
     pub exit: Option<i32>,
     pub error: Option<String>,
+    /// The log the check wrote to; set on a red check only.
+    pub log: Option<PathBuf>,
+    /// The failing test names read from the check's own output; empty on a green check.
+    pub failing: Vec<String>,
 }
 
 /// What a checks-only run answers: every check with its result, and green only when every one exited 0.
@@ -648,6 +717,12 @@ impl CheckReport {
                 let mut entry = json!({"argv": check.argv, "exit": check.exit});
                 if let Some(error) = &check.error {
                     entry["error"] = json!(error);
+                }
+                if let Some(log) = &check.log {
+                    entry["log"] = json!(log);
+                }
+                if !check.failing.is_empty() {
+                    entry["failing"] = json!(check.failing);
                 }
                 entry
             })
@@ -700,17 +775,24 @@ pub fn run_checks_in(
     let checks: Vec<CheckResult> = recipe
         .checks
         .iter()
-        .map(|argv| match ports.run(argv, guard.path()) {
-            Ok(exit) => CheckResult {
+        .map(|argv| {
+            let from = ports.log_len();
+            let (exit, error) = match ports.run(argv, guard.path()) {
+                Ok(exit) => (Some(exit), None),
+                Err(why) => (None, Some(why)),
+            };
+            let red = exit != Some(0);
+            CheckResult {
                 argv: argv.clone(),
-                exit: Some(exit),
-                error: None,
-            },
-            Err(why) => CheckResult {
-                argv: argv.clone(),
-                exit: None,
-                error: Some(why),
-            },
+                exit,
+                error,
+                log: if red { ports.log_path() } else { None },
+                failing: if red {
+                    failing_tests(&ports.log_text(from))
+                } else {
+                    Vec::new()
+                },
+            }
         })
         .collect();
     let removal_err = guard.finish();

@@ -217,6 +217,7 @@ fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
         | "plan-not-widenable"
         | "plan-reread-failed"
         | "write-branch-ahead"
+        | "release-run-running"
         | "admission-path-dirty" => CategorisedRefusal::new("precondition", message),
         "event-unknown"
         | "session-not-found"
@@ -4522,6 +4523,20 @@ fn shown_unreadable(mut unreadable: Vec<Value>) -> Vec<Value> {
     unreadable
 }
 
+/// A head's release run lives in its own run supervisor, so ending the wake ends the run `runner-gone`: `done` is
+/// refused, naming the ticket, while the head's own release-run ticket is still running.
+fn refuse_done_while_release_runs(head_cwd: &Path) -> Result<(), CategorisedRefusal> {
+    match fgos_run_supervisor::head_request::running_release_ticket(head_cwd) {
+        Some(ticket) => Err(refused(
+            "release-run-running",
+            format!(
+                "release run ticket {ticket} is still running; ending the wake now would end it runner-gone, so wait for `request result {ticket}` to settle first"
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Runs one request and shapes the answer.
 pub fn answer(
     request: &SupervisionRequest,
@@ -4702,6 +4717,12 @@ pub fn answer(
             Ok(done(data, line))
         }
         Verb::Done => {
+            refuse_done_while_release_runs(
+                std::env::var_os(fgos_run_supervisor::head_request::HEAD_CWD_ENV)
+                    .map(PathBuf::from)
+                    .as_deref()
+                    .unwrap_or(root),
+            )?;
             let queue = open_queue(root)?;
             supervisor::done(&queue).map_err(queue_refusal)?;
             Ok(done(supervisor::done_json(), "done".to_owned()))
@@ -5672,6 +5693,33 @@ mod tests {
         let parked = plans[0].phases[0].parked.as_ref().expect("park line read");
         assert_eq!(parked.reason, "waits on the owner");
         assert_eq!(parked.lifts, "q-abc123");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn done_is_refused_naming_the_ticket_while_the_heads_release_run_is_running_and_allowed_once_it_settles(
+    ) {
+        let root = std::env::temp_dir().join(format!("fgos-done-release-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join(".fgos/runtime/head-tickets/lead-x");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(refuse_done_while_release_runs(&root).is_ok());
+        let runner = fgos_process::facts::self_identity()
+            .expect("own identity")
+            .to_record()
+            .to_json();
+        let file = dir.join("rel-1.json");
+        let ticket = |state: &str| json!({"id": "rel-1", "verb": "release run", "state": state, "runner": runner});
+        std::fs::write(&file, ticket("running").to_string()).unwrap();
+        let refusal = refuse_done_while_release_runs(&root).unwrap_err();
+        assert!(refusal.message.contains("rel-1"), "{}", refusal.message);
+        assert!(
+            refusal.message.contains("[release-run-running]"),
+            "{}",
+            refusal.message
+        );
+        std::fs::write(&file, ticket("done").to_string()).unwrap();
+        assert!(refuse_done_while_release_runs(&root).is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
