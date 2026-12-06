@@ -125,15 +125,16 @@ test('a release publishes only after the whole suite: publish needs the suite, w
   // The jobs a release skips are exactly the pull-request tuning ones; the suite itself always runs.
   assert.match(ci, /selector-plan:\n\s+name: selector-plan\n\s+if: \$\{\{ !inputs\.release-gate \}\}/);
   assert.match(ci, /compare:\n(?:.*\n)*?\s+if: \$\{\{ always\(\) && !inputs\.release-gate \}\}/);
-  // A shard job may skip only its toolchain install and Rust cache on a release, which stays on a clean
-  // runner; every other step, the suite above all, runs on a release too.
+  // A shard job may skip only its Rust cache on a release, which stays on a clean runner; the pinned
+  // toolchain install and every other step, the suite above all, run on a release too.
   const shardJob = ci.slice(ci.indexOf('\n  test-shard:'), ci.indexOf('\n  test:'));
   const gatedSteps = shardJob.split(/\n(?=      - )/).filter((step) => step.includes('release-gate'));
-  assert.equal(gatedSteps.length, 2, 'the shard job gates exactly its toolchain and rust-cache steps');
+  assert.equal(gatedSteps.length, 1, 'the shard job gates exactly its rust-cache step');
   for (const step of gatedSteps) {
     assert.match(step, /^      - if: \$\{\{ !inputs\.release-gate \}\}\n/, 'a gated step carries only the plain release-gate skip');
-    assert.match(step, /name: Rust toolchain\n|uses: Swatinem\/rust-cache@/, 'only the toolchain and rust-cache steps may be gated');
+    assert.match(step, /uses: Swatinem\/rust-cache@/, 'only the rust-cache step may be gated');
   }
+  assert.match(shardJob, /\n      - name: Rust toolchain\n        run: \|\n          rustup toolchain install\n/, 'the toolchain install runs on a release too');
 });
 
 test('the release suite runs every shard and one aggregate check fails when any shard fails or never reports', () => {
