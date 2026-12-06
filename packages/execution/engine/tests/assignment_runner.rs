@@ -1161,7 +1161,11 @@ fn refusal_ports(plan: Value, config: Value, root: &Path) -> RefusalPorts {
     }
 }
 
-fn refused(plan: Value, assignment: &Value, options: ExecuteOptions) -> (ExecuteError, common::Scratch) {
+fn refused(
+    plan: Value,
+    assignment: &Value,
+    options: ExecuteOptions,
+) -> (ExecuteError, common::Scratch) {
     let root = scratch("refused");
     let ports = refusal_ports(
         plan,

@@ -3185,8 +3185,8 @@ impl GitDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
     use crate::invocation_root::test_support::{scratch, ScratchGuard};
+    use std::process::Command;
     /// An owner-only scratch dir, removed on drop. Under the guarded scratch root, so no store above TMPDIR
     /// becomes the project a fixture's walk finds.
     fn temp() -> ScratchGuard {
