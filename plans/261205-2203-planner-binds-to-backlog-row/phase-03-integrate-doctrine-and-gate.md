@@ -24,7 +24,7 @@ Generated surfaces (`.agents/skills/**`, `plugins/fgOS/skills/**`, `.claude/skil
 
 ## Steps
 
-1. Merge the phase 1 and 2 branches into one integration worktree.
+1. Phases 1 and 2 are on main (land commits `780ca7587b` and `b1a533a0d9`): the integration worktree is a fresh worktree from main.
 2. `head-first-step-planner.md`: "Read the discussion or the backlog row you are bound to, write ..."; update the
    planner goldens to the new text (regenerate them the way `goldens.rs` documents; never hand-edit other goldens).
 3. Supervisor skill, standing-order step: state the planner's source as one declared input, "a planner input: a

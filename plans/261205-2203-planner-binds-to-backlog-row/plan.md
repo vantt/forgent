@@ -71,7 +71,7 @@ The planner's source is one declared input, an artifact in a status, held in one
 | artifact | status | also needs |
 |---|---|---|
 | discussion (`plans/discussions/<dir>/DISCUSSION.md`) | `settled` | - |
-| backlog row (`plans/backlog/<id>-<slug>.md`) | `proposed` | a `## Done when` section |
+| backlog row (`plans/backlog/<id>-<slug>.md`) | `proposed` | a `Done when` heading (any level, outside code fences; real rows use `# Done when`) |
 
 The claim door checks every planner start against that table and nothing else decides readiness. The Node binding
 only resolves a name to a file; it checks no status. Doctrine says "start the planner on a planner input; the claim
@@ -86,7 +86,7 @@ answers whether it is one" and carries no per-kind branch.
 2. [core] `placeHead` for a planner bound to a row calls the claim with `--row <id>` and the opening carries a
    `task` payload with `itemKind: 'backlog'`. Proof: `node --test test/session-host/head-start.test.mjs`.
 3. [core] `fgos internal claim-planner --row <id> --planner <role> --json` writes `planner` and `host` into a
-   `proposed` row that has a `## Done when` section (every other byte kept) and publishes it; any other row is refused
+   `proposed` row that has a `Done when` heading (every other byte kept) and publishes it; any other row is refused
    `row-not-ready`; the `--discussion` form answers exactly as before (`discussion-not-settled` kept). Both forms read
    readiness from the one `PLANNER_INPUTS` table, and no other code checks a planner input's status. Proof:
    `cargo test -p fgos-supervision --test portfolio` and `cargo test -p fgos --test supervision_verbs`.
@@ -125,8 +125,8 @@ answers whether it is one" and carries no per-kind branch.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [A planner head binds to a backlog row](phase-01-planner-binds-to-row.md) | - | src/session-host/head-plan.mjs, src/session-host/head-start.mjs, test/session-host/head-plan.test.mjs, test/session-host/head-start.test.mjs | 1 | ready |
-| 2 | [The planner claim writes a backlog row](phase-02-planner-claim-on-row.md) | - | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/tests/supervision_verbs.rs | 1 | ready |
+| 1 | [A planner head binds to a backlog row](phase-01-planner-binds-to-row.md) | - | src/session-host/head-plan.mjs, src/session-host/head-start.mjs, test/session-host/head-plan.test.mjs, test/session-host/head-start.test.mjs | 1 | done |
+| 2 | [The planner claim writes a backlog row](phase-02-planner-claim-on-row.md) | - | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/tests/supervision_verbs.rs | 1 | done |
 | 3 | [Doctrine, docs and the full gate on the integrated tree](phase-03-integrate-doctrine-and-gate.md) | 1, 2 | core/instructions/head-first-step-planner.md, packages/agent-start-context/goldens/opening/planner-task*.txt, core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-secretary/SKILL.md, domains/coding/skills/fgos-coding-planning/SKILL.md, docs/platform/session-host/spec.md, changelog.d/261205-2203-planner-binds-to-backlog-row.md, plans/backlog/p-7voq66pfrn-*.md | 2 | ready |
 
 The interface between phases 1 and 2 is fixed here so they run in parallel: phase 1 calls
@@ -191,7 +191,7 @@ integration merge.
 ## Risks and rollback
 
 - A row that really needs shaping is planned straight. Mitigation: `PLANNER_INPUTS` accepts a row only when it is
-  `proposed` and carries a `## Done when` section; any other row is refused `row-not-ready` and the supervisor keeps
+  `proposed` and carries a `Done when` heading; any other row is refused `row-not-ready` and the supervisor keeps
   the current raise.
 - A `p-` name could shadow a discussion directory starting with `p-`. Discussion directories are `ds-<id>-<slug>`
   (or older topic names); phase 1 resolves a name as a row only when it matches `^p-[a-z2-7]{10}$` after the handle

@@ -20,7 +20,7 @@ Capability: `code:implement`.
 
 1. In `portfolio.rs`, declare the planner's inputs once, as data: `PLANNER_INPUTS`, one entry per artifact with its
    ready status and any section it needs (discussion: `settled`, refusal `discussion-not-settled`; backlog row:
-   `proposed` plus a `## Done when` heading, refusal `row-not-ready`). Make the claimed-text writer take the entry
+   `proposed` plus a `Done when` heading (any level; real rows use `# Done when`), refusal `row-not-ready`). Make the claimed-text writer take the entry
    instead of hard-coding `status: settled`: one writer `claimed_planner_text(text, planner, machine, input)` for both
    artifacts. No other function checks a planner input's readiness; the table is what plan 261205-1429 later moves
    into a `workflowFor` route row, so keep it a plain table, not per-artifact code paths. `planner_claim` reads only `host` and `planner`, so it serves both as is; rename its private
@@ -34,7 +34,7 @@ Capability: `code:implement`.
    shared; only the path and the ready status differ.
 3. Update the `main.rs` comment for the new argv form.
 4. Tests (extend the owning files): a proposed row is claimed with every other byte kept; `in-flight`, `done`,
-   `parked`, `dropped` rows and a `proposed` row without `## Done when` are refused `row-not-ready`; a held row answers `held-other-machine:<host>` /
+   `parked`, `dropped` rows and a `proposed` row without a `Done when` heading are refused `row-not-ready`; a held row answers `held-other-machine:<host>` /
    `held-claimed:<planner>` / `ours` as a discussion does; the CLI case in `supervision_verbs.rs` drives
    `internal claim-planner --row` against a fixture repo the way the existing `--discussion` case does.
 
