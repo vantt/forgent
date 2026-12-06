@@ -95,7 +95,14 @@ fn reap_removes_a_closed_lane_target_refuses_one_in_use_and_keeps_the_land_targe
 #[test]
 fn the_land_target_is_kept_even_when_no_build_runs() {
     let (_root, worktrees, land) = layout();
-    let targets = list(&worktrees, &land, &absent_release(&land), &absent_release(&land), &[], &|_| false);
+    let targets = list(
+        &worktrees,
+        &land,
+        &absent_release(&land),
+        &absent_release(&land),
+        &[],
+        &|_| false,
+    );
     let done = reap(targets, &|_| Ok(()));
     assert_eq!(
         outcome_of(&done, "cargo-target"),
@@ -130,14 +137,28 @@ fn a_symlinked_targets_root_is_not_followed() {
     std::fs::create_dir_all(outside.join("stray-lane")).unwrap();
     std::fs::remove_dir_all(worktrees.join("targets")).unwrap();
     std::os::unix::fs::symlink(&outside, worktrees.join("targets")).unwrap();
-    let targets = list(&worktrees, &land, &absent_release(&land), &absent_release(&land), &[], &|_| false);
+    let targets = list(
+        &worktrees,
+        &land,
+        &absent_release(&land),
+        &absent_release(&land),
+        &[],
+        &|_| false,
+    );
     assert!(targets.iter().all(|t| !t.dir.ends_with("stray-lane")));
 }
 
 #[test]
 fn a_failed_clean_is_reported_not_swallowed() {
     let (_root, worktrees, land) = layout();
-    let targets = list(&worktrees, &land, &absent_release(&land), &absent_release(&land), &[], &|_| false);
+    let targets = list(
+        &worktrees,
+        &land,
+        &absent_release(&land),
+        &absent_release(&land),
+        &[],
+        &|_| false,
+    );
     let done = reap(targets, &|_| Err("cargo missing".to_owned()));
     assert_eq!(
         outcome_of(&done, "closed-lane"),
@@ -194,7 +215,14 @@ fn an_idle_release_check_target_over_budget_is_trimmed_and_listed_with_its_own_k
     let (root, release) = filled_land_target();
     let worktrees = root.0.join("worktrees");
     let land = root.0.join("absent-land");
-    let listed = list(&worktrees, &land, &release, &absent_release(&land), &[], &|_| false);
+    let listed = list(
+        &worktrees,
+        &land,
+        &release,
+        &absent_release(&land),
+        &[],
+        &|_| false,
+    );
     assert_eq!(listed.len(), 1);
     assert_eq!(
         listed[0].kind,
