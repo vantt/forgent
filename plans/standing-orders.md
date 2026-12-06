@@ -2,6 +2,16 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-06 07:27: reduce blockage, stabilize and speed up first; plan A2 no longer waits for A1
+
+Owner order, relayed by lead:SUPERVISOR and recorded here by the secretary. Owner's words: "ưu tiên giảm nghẽn, ổn định và cải thiện tốc độ trước, cả đêm mà 1 plan chạy không xong thì đúng là vấn đề."
+
+**Order.** Reducing blockage, stability and speed come first. Inside that frame the supervisor decided: plan `261205-1653-stabilize-speed-resources-and-flaky-tests` (A2) does not wait for `261205-1653-stabilize-unit-runs-release-and-heads` (A1). It drops its `blockedBy` on A1 when its footprint does not overlap A1's, and takes a slot as soon as plan `261205-2203-planner-binds-to-backlog-row` lands. Inside A2 the disk, RAM, release-addon and B' lines go first.
+
+**Changes.** This replaces only the A1-then-A2 part of the plan order in the 2026-12-05 21:16 entry; the rest of that order stands. Where the footprints do overlap, A2 keeps waiting for the overlapping A1 phases.
+
+**To undo.** Delete this entry; the 2026-12-05 21:16 order applies again.
+
 ## 2026-12-06 07:22: no wake runs `fgos release run` until p-qejablaj6w lands and releases
 
 Owner order 2026-12-05 ("release by the fastest manual route"), and the answer q-k3mfipgecd = A, whose fix is not done yet. Relayed by lead:SUPERVISOR and recorded here by the secretary.
