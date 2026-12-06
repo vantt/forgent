@@ -158,7 +158,8 @@ Mail the secretary only for a row that needs the owner's own wording.
 A planner started on `discussion-settled` has no claimed item and no `docs/history/<feature>/CONTEXT.md`. Skip the
 item steps (bootstrap, `Mode:` lane, split specs, verify sync) and:
 
-1. Read the settled discussion (`plans/discussions/<dir>/`) or the shaping report its marker names.
+1. Read the settled discussion (`plans/discussions/<dir>/`) or the bound backlog row (`plans/backlog/<id>-*.md`), or the
+   shaping report its marker names. When the planner was bound to a row, list the row id in the plan's `source:`.
 2. Write `plans/<dir>/plan.md` and its phase files per `../_shared/plan-contract.md`; take `<dir>`
    from `fgos convention path --kind plan`. Before the phase table, run `fgos authority locate` for each new
    thing and write the Authority map (Step 2); `authority: inactive` where the project has no model.

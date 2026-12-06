@@ -1,0 +1,1 @@
+- Added: `fgos session start planner --name p-<id>` binds a planner to a proposed backlog row with a `Done when` heading, claimed like a settled discussion, so a clear row reaches a planner without a hand-seeded discussion.

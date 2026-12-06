@@ -80,15 +80,18 @@ the first step that is not is the next unplanned step. Then, from `fgos supervis
   most two plans in total, whatever lane). Count with the `leadsLive` field of `fgos supervisor plans --json`, not a
   hand count. The lane is not free yet, and the next `plan-done` or `lane-freed` runs this check again, so the step is
   not lost.
-- Below the cap, when the step's discussion is settled: run `fgos session list` first and start nothing when a planner
-  for that discussion is already live under any name (the keeper names its own planner `planner-<handle>`, so a name
-  you pick would not collide); treat `held-claimed` as that case. Otherwise start one with
-  `fgos session start planner --name ds-<id>` (names match `^[a-z0-9-]{1,32}$`; the `ds-<id>` part resolves to the
-  discussion by prefix). The claim refusals and their one-raise rule are the "Settled discussion" section's.
-- The step names no settled discussion: no planner can bind to it. First check that the order step is in force (an
+- Below the cap, the planner's source is one declared input: a planner input, a settled discussion or a proposed
+  backlog row with Done when. Run `fgos session list` first and start nothing when a planner for the step's item is
+  already live under any name (the keeper names its own planner `planner-<handle>`, so a name you pick would not
+  collide); treat `held-claimed` as that case. Otherwise start one on the step's item with
+  `fgos session start planner --name <item>` (names match `^[a-z0-9-]{1,32}$`; `ds-<id>` resolves a discussion by
+  prefix, `p-<id>` a backlog row). The claim answers whether the item is a planner input; a refusal
+  (`row-not-ready`, `discussion-not-settled`) is when the `coordination-help` raise below applies, with the claim
+  refusals and their one-raise rule in the "Settled discussion" section.
+- The step names no item a planner can bind to: first check that the order step is in force (an
   order whose stages start only after named plans are done is not yet in force: start nothing). Then raise it once:
   skip when an open `coordination-help` with this standing-order ref is already on the queue; otherwise raise
-  `fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no settled discussion to plan it"`
+  `fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no planner input to plan it"`
   and mail `head:secretary-*` the same line: the secretary opens the discussion, and its planner follows from the
   keeper.
 - No step is unplanned (every step is planned, done, or superseded by a newer section): `standing-order-exhausted`.

@@ -67,6 +67,7 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    |---|---|
    | status question | answer inline from the backlog Status column, the `discussion:` marker and the plan `status` |
    | needs more than 1-2 rounds or detail reading | `fgos session start shaper --name <slug>` (the domain's shaper when it has one, else the core shaper using `fgos-shaping`) |
+   | a clear row with a `Done when` | a planner input: it needs no shaper; report the status |
    | `discussion: settled` | nothing to raise or wake: the keeper starts the planner from the settled discussion itself, each tick; report the status |
    | plan `ready` | raise it on the queue and wake the supervisor the same way; the supervisor starts the lead; report the status |
    | a head must end | `fgos session stop <persona> --name <name> --reason "<why>"` (heads only) |
