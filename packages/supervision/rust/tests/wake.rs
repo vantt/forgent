@@ -39,6 +39,8 @@ struct Fake {
     capacity_reads: Cell<usize>,
     capacity_error: Option<String>,
     later_capacity_error: Option<String>,
+    /// What the machine-room check answers: the hold naming the measured value and the floor.
+    capacity_hold: Option<String>,
     publication_attempts: Cell<usize>,
     admission_error: Option<AdmitRefusal>,
     admitted: RefCell<Vec<(String, String)>>,
@@ -180,6 +182,9 @@ impl Admission for Fake {
             max_leads: 4,
             free_lanes: 4,
         }))
+    }
+    fn capacity_hold(&self) -> Option<String> {
+        self.capacity_hold.clone()
     }
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), AdmitRefusal> {
         self.publication_attempts
@@ -937,6 +942,19 @@ fn no_free_lane_holds_ready_plans_without_starting_the_supervisor() {
     assert!(decisions(&f)
         .iter()
         .all(|(_, reason)| reason == "held-no-lane"));
+}
+
+#[test]
+fn a_machine_below_its_memory_or_disk_floor_holds_every_ready_plan_naming_value_and_floor() {
+    let mut f = admission_fixture(4, 4);
+    f.capacity_hold = Some("held-low-memory: 512 MiB available, floor 2048 MiB".into());
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert!(f.admitted.borrow().is_empty() && f.started.borrow().is_empty());
+    let held = decisions(&f);
+    assert_eq!(held.len(), 2);
+    assert!(held
+        .iter()
+        .all(|(_, reason)| reason == "held-low-memory: 512 MiB available, floor 2048 MiB"));
 }
 
 #[test]

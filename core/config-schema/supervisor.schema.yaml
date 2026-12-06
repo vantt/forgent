@@ -16,3 +16,8 @@ properties:
     minimum: 1000
     maximum: 9999
     x-fgos-scope: both
+  memoryFreeFloorMb:
+    description: "Free-memory floor in MiB (MemAvailable of the machine): below it the wake door holds a lead admission and a worker seat start waits, each naming the measured value and this floor; the counts (maxLeads, workerSlots.ceiling) stay upper bounds. 0 sets no floor; a machine that cannot read its memory is never held. The free-disk floor is cleanup.diskFreeFloorGb, read by the same holds."
+    type: integer
+    minimum: 0
+    x-fgos-scope: both

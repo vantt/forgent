@@ -612,6 +612,33 @@ pub fn read_launch_settings(project_root: &Path) -> Result<LaunchSettings, Confi
     })
 }
 
+/// The two floors a start waits on, from the effective config: free memory in MiB (`supervisor.memoryFreeFloorMb`)
+/// and free disk in GiB (`cleanup.diskFreeFloorGb`, owned by cleanup and only read here). A key the config does
+/// not carry reads as 0, no floor.
+pub fn read_capacity_floors(project_root: &Path) -> Result<(u64, u64), ConfigReadError> {
+    let snapshot = read_dispatch_config(Some(project_root), None)?;
+    let floor = |section: &str, key: &str| {
+        snapshot
+            .value
+            .get(section)
+            .and_then(|s| s.get(key))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    Ok((
+        floor("supervisor", "memoryFreeFloorMb"),
+        floor("cleanup", "diskFreeFloorGb"),
+    ))
+}
+
+/// Why a worker seat must not start now: this machine's free memory or free disk is below its floor, naming the
+/// measured value and the floor. `None` when both floors are met, a fact is unknown, or the config cannot be
+/// read (a missing fact never holds a start).
+pub fn worker_start_hold(project_root: &Path) -> Option<String> {
+    let (memory_mb, disk_gb) = read_capacity_floors(project_root).ok()?;
+    fgos_process::facts::capacity_hold(project_root, memory_mb, disk_gb)
+}
+
 /// The envelope's `lanes` field for a launch at dispatch depth `depth`: only a top-level seat (depth 0) takes a
 /// lane, so a seat that dispatches a child never waits on its own pool. `None` means the envelope carries none.
 pub fn lane_transport(lanes: Option<&LaneSettings>, depth: u64) -> Option<Value> {
@@ -718,6 +745,12 @@ pub fn acquire_attempt_locks(request: AttemptLockRequest) -> Result<AttemptLocks
         executor_id,
         capability,
     } = request;
+    // Nothing is held yet, so a hold leaves nothing behind. The count of lanes stays the upper bound.
+    if let Some(hold) = fgos_dir.parent().and_then(worker_start_hold) {
+        return Err(DispatchError::new("capacity-held", hold)
+            .with("assignmentDir", json!(text(assignment_dir)))
+            .with("attemptStr", json!(attempt_str)));
+    }
     if let Some(custody) = &custody {
         let expected = super::cwd_lock::lock_path(fgos_dir, cwd)?;
         if custody.name() != "dispatch-cwd" || custody.path() != expected {

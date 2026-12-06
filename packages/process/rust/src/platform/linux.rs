@@ -630,6 +630,17 @@ pub fn disk_space(path: &Path) -> Option<facts::DiskSpace> {
     })
 }
 
+/// `MemAvailable` of `/proc/meminfo` in bytes; `None` when the file or the line cannot be read.
+pub fn memory_available_bytes() -> Option<u64> {
+    meminfo_available_bytes(&fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+fn meminfo_available_bytes(text: &str) -> Option<u64> {
+    let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib.saturating_mul(1024))
+}
+
 /// Visible open-file users. Reuses the same proc enumeration and inode
 /// matching as locked_fds, without requiring a kernel advisory lock record.
 pub fn file_users(dev: u64, ino: u64) -> Option<Vec<facts::FileUser>> {
@@ -829,6 +840,14 @@ mod tests {
         let space = disk_space(Path::new("/")).expect("statvfs on / answers");
         assert!(space.free_bytes > 0);
         assert!(space.total_bytes >= space.free_bytes);
+    }
+
+    #[test]
+    fn meminfo_available_is_read_in_bytes_and_a_missing_line_is_unknown() {
+        let text = "MemTotal:       32000000 kB\nMemAvailable:   25606000 kB\n";
+        assert_eq!(meminfo_available_bytes(text), Some(25_606_000 * 1024));
+        assert_eq!(meminfo_available_bytes("MemTotal: 1 kB\n"), None);
+        assert!(memory_available_bytes().is_some());
     }
 
     #[test]
