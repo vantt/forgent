@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "7132094783f2b156585ab80dc38f8e24f52c2303fb9990ec1b1e9da1925a66f0",
+  "payloadDigest": "186467e2484a952ab320877187b0ffd87b8f13609c7a99b71d071f99de97e307",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -27,7 +27,7 @@
     "apps/fgos/src/invocation_doors.rs": "a4126eb29271d4f1e5396a1e348bb4127d51d26a95641a1b5b40cb562081a6f0",
     "apps/fgos/src/legacy_exec.rs": "409d3fd5fc829b7febd7a57b24bf9c6f9bab6c91e1807668cab6bf3d5c1c15c4",
     "apps/fgos/src/main.rs": "04b05130e3638b9c0643511748fb2b253285a350d63f37895726d14dbeab1940",
-    "apps/fgos/src/routing.rs": "2a3d5d152a0130c9bdacbcd003a8d81eadb9d53206cde1f92f11d0a794776d46",
+    "apps/fgos/src/routing.rs": "8c383ef9557c1d63c7dbe8a18f1c66726b31e2ad4a5a07bc73faab52884ca5c6",
     "apps/fgos/src/wiring/agents.rs": "d40cd43facea6c5d1e5a7b3363b8e69567f3ad7aa33b628eb269c935a88f06e4",
     "apps/fgos/src/wiring/attempt_step.rs": "5dade9079e7e99ca3f9bc2cf18d226583f96be2bf6cc590398ac93fded4b141f",
     "apps/fgos/src/wiring/authority.rs": "1ada6d2ee37bde961e193f0cea116baf7ee1a39b6e30b8627f906a031d9e5f6e",
