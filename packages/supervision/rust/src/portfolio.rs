@@ -615,7 +615,7 @@ pub const DISCUSSION_INPUT: PlannerInput = PlannerInput {
 pub const ROW_INPUT: PlannerInput = PlannerInput {
     kind: "backlog",
     ready_status: "proposed",
-    needs_heading: Some("## Done when"),
+    needs_heading: Some("Done when"),
     not_ready: "row-not-ready",
     frontmatter_missing: "row-frontmatter-missing",
     file: "backlog row",
@@ -665,6 +665,40 @@ pub fn planner_claim(
     }
 }
 
+/// True when the body carries an ATX heading (1 to 6 `#`, a space, then `text`, trailing whitespace ignored)
+/// outside fenced code blocks (opened by three backticks or three tildes).
+fn body_has_heading(body: &str, text: &str) -> bool {
+    let mut fence: Option<&str> = None;
+    for line in body.lines() {
+        let t = line.trim_start();
+        let marker = if t.starts_with("```") {
+            Some("```")
+        } else if t.starts_with("~~~") {
+            Some("~~~")
+        } else {
+            None
+        };
+        if let Some(m) = marker {
+            match fence {
+                None => fence = Some(m),
+                Some(open) if open == m => fence = None,
+                _ => {}
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        let hashes = line.bytes().take_while(|&b| b == b'#').count();
+        if (1..=6).contains(&hashes)
+            && line[hashes..].strip_prefix(' ').map(str::trim_end) == Some(text)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// The discussion-kind call of the one writer, [`claimed_planner_text`].
 pub fn claimed_discussion_text(text: &str, planner: &str, machine: &str) -> Result<String, String> {
     claimed_planner_text(text, planner, machine, &DISCUSSION_INPUT)
@@ -686,7 +720,7 @@ pub fn claimed_planner_text(
     };
     let heading_ok = input
         .needs_heading
-        .is_none_or(|h| body.lines().any(|l| l.trim_end() == h));
+        .is_none_or(|h| body_has_heading(body, h));
     if scalar_of(entries, "status").as_deref() != Some(input.ready_status) || !heading_ok {
         return Err(input.not_ready.to_owned());
     }

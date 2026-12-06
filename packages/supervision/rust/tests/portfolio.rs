@@ -80,7 +80,7 @@ fn a_planner_start_claims_an_unheld_discussion_keeps_its_own_and_never_takes_ano
     );
 }
 
-const ROW: &str = "---\nid: p-aaaaaaaaaa\ntitle: \"r\"\nstatus: proposed # keep inline\npriority: P2\n---\n\n# Row\n\nIntro.\n\n## Done when\n\n- it works\n";
+const ROW: &str = "---\nid: p-aaaaaaaaaa\ntitle: \"r\"\nstatus: proposed # keep inline\npriority: P2\n---\n\n# Row\n\nIntro.\n\n# Done when\n\n- it works\n";
 
 #[test]
 fn a_proposed_row_with_done_when_is_claimed_keeping_every_other_byte() {
@@ -106,7 +106,7 @@ fn a_row_not_proposed_or_without_done_when_is_refused_row_not_ready() {
             "{status}"
         );
     }
-    let bare = ROW.replace("## Done when", "## Notes");
+    let bare = ROW.replace("# Done when", "# Notes");
     assert_eq!(
         claimed_planner_text(&bare, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
         "row-not-ready"
@@ -115,6 +115,28 @@ fn a_row_not_proposed_or_without_done_when_is_refused_row_not_ready() {
         claimed_planner_text("no front", "p", "m", &ROW_INPUT).unwrap_err(),
         "row-frontmatter-missing"
     );
+}
+
+#[test]
+fn a_done_when_heading_matches_at_any_level_but_not_inside_a_code_fence() {
+    for heading in ["## Done when", "###### Done when  "] {
+        let row = ROW.replace("# Done when", heading);
+        assert!(
+            claimed_planner_text(&row, "head:planner-r", "m1", &ROW_INPUT).is_ok(),
+            "{heading}"
+        );
+    }
+    for fence in ["```", "~~~"] {
+        let fenced = ROW.replace(
+            "# Done when\n\n- it works\n",
+            &format!("{fence}\n# Done when\n{fence}\n"),
+        );
+        assert_eq!(
+            claimed_planner_text(&fenced, "head:planner-r", "m1", &ROW_INPUT).unwrap_err(),
+            "row-not-ready",
+            "{fence}"
+        );
+    }
 }
 
 #[test]

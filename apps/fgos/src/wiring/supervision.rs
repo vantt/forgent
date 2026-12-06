@@ -1108,12 +1108,24 @@ pub fn claim_planner(args: &[String]) -> i32 {
         Err(code) => return refuse(&code),
     };
     let path = if kind == "backlog" {
-        // The row file name is resolved from this checkout, so read origin's rows first; a failed catch-up is
-        // refused again, with its code, by the edit below.
-        let _ = super::session_write_publish::catch_up_main_within(&main, &writer(), CLAIM_WAIT_MS);
+        // The row file name is resolved from this checkout, so read origin's rows first. A failed catch-up is
+        // not fatal by itself (the edit below catches up again), but when the row file is then missing the
+        // catch-up's refusal is the honest answer, not row-not-found.
+        let caught =
+            super::session_write_publish::catch_up_main_within(&main, &writer(), CLAIM_WAIT_MS);
         match backlog_row_path(&main, &item) {
             Ok(path) => path,
-            Err(code) => return refuse(code),
+            Err(code) => {
+                use fgos_run_supervisor::route::CatchUpRefusal;
+                return refuse(&match caught {
+                    Err(CatchUpRefusal::BranchAhead(_)) if code == "row-not-found" => {
+                        "write-branch-ahead".to_owned()
+                    }
+                    Err(CatchUpRefusal::Busy { code: busy, .. }) if code == "row-not-found" => busy,
+                    Err(CatchUpRefusal::Refused(why)) if code == "row-not-found" => why.code,
+                    _ => code.to_owned(),
+                });
+            }
         }
     } else {
         format!("plans/discussions/{item}/DISCUSSION.md")

@@ -874,7 +874,7 @@ fn put_row(winner: &Scene, status: &str) -> String {
     fs::create_dir_all(project.join("plans/backlog")).unwrap();
     fs::write(
         project.join(&path),
-        format!("---\nid: {CLAIM_ROW}\ntitle: claim\nstatus: {status}\npriority: P2\narea: unplaced\ncreated: 2026-12-06\n---\n\n# Claim\n\n## Why\n\nbecause\n\n## Done when\n\n- ok\n\n## Notes\n\nnone\n"),
+        format!("---\nid: {CLAIM_ROW}\ntitle: claim\nstatus: {status}\npriority: P2\narea: unplaced\ncreated: 2026-12-06\n---\n\n# Claim\n\n## Why\n\nbecause\n\n# Done when\n\n- ok\n\n## Notes\n\nnone\n"),
     )
     .unwrap();
     // Landing a row regenerates the backlog index over the whole portfolio, and the seed discussion carries only
@@ -932,6 +932,30 @@ fn a_planner_claim_by_row_id_writes_a_proposed_row_and_refuses_unknown_or_malfor
     let (ok, answer) = row_answer(&winner, "not-a-row", "head:planner-a");
     assert!(!ok);
     assert_eq!(answer["code"], "claim-usage");
+
+    let out = winner.run(&[
+        "internal",
+        "claim-planner",
+        "--discussion",
+        "ds-aaaaaaaaaa-demo",
+        "--row",
+        CLAIM_ROW,
+        "--planner",
+        "head:planner-a",
+        "--json",
+    ]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("claim-usage"), "{}", text(&out));
+
+    let twin = format!("plans/backlog/{CLAIM_ROW}-twin.md");
+    let project = winner.project();
+    fs::copy(project.join(&path), project.join(&twin)).unwrap();
+    git(&project, &["add", &twin]);
+    git(&project, &["commit", "-q", "-m", "twin row"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let (ok, answer) = row_answer(&winner, CLAIM_ROW, "head:planner-a");
+    assert!(!ok);
+    assert_eq!(answer["code"], "claim-usage", "{answer}");
 }
 
 #[test]
