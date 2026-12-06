@@ -30,7 +30,7 @@ function repoWith(t, plans) {
 test('a lead name resolves to its plan directory and the footprint of its plan.md at the trunk tip', async (t) => {
   const root = repoWith(t, { '261118-1045-project-supervisor': ['running', ['src/a/**', 'docs/x.md']], '261118-1100-other-thing': ['ready', ['src/b/**']] });
   const found = await planOfHead(root, 'lead', 'projectx-261118-1045-project-sup', { handle: 'projectx' });
-  assert.deepEqual(found, { dir: '261118-1045-project-supervisor', footprint: ['src/a/**', 'docs/x.md'] });
+  assert.deepEqual(found, { dir: '261118-1045-project-supervisor', status: 'running', footprint: ['src/a/**', 'docs/x.md'] });
   const planner = await planOfHead(root, 'planner', 'projectx-261118-1100', { handle: 'projectx' });
   assert.equal(planner.dir, '261118-1100-other-thing');
 });
