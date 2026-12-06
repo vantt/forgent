@@ -21,7 +21,7 @@ You are the long-lived head session "golden" (role head:planner-golden).
 
 # Task
 Your task is plans/261122-1946-agent-start-context/plan.md.
-Read the discussion, write plans/<dir>/plan.md and its phase files per the plan contract, run node scripts/plan-contract-check.mjs, and land via fgos land --paths.
+Read the discussion or the backlog row you are bound to, write plans/<dir>/plan.md and its phase files per the plan contract, run node scripts/plan-contract-check.mjs, and land via fgos land --paths.
 
 # Start ritual
 1. There is no earlier handoff for this session; start from the portfolio.
