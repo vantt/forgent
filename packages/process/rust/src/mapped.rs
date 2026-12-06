@@ -354,6 +354,35 @@ fn with_command(
     control: MappedControl,
     use_close_range: bool,
 ) -> io::Result<MappedChild> {
+    // A slot another thread closes after the free-slot check can take
+    // `Command`'s exec-error pipe; the child then refuses, and one more
+    // attempt sees the slot free and holds it with a placeholder.
+    match with_command_attempt(request, fd_map, control, use_close_range, &|| {}) {
+        Err(e) if e.raw_os_error() == Some(SLOT_TAKEN) => {
+            with_command_attempt(request, fd_map, control, use_close_range, &|| {})
+        }
+        other => other,
+    }
+}
+
+/// Errno the child reports when a mapped slot it found open is no longer the
+/// descriptor the parent saw there. Only `pre_exec` produces it.
+#[cfg(not(target_os = "macos"))]
+const SLOT_TAKEN: libc::c_int = libc::EADDRINUSE;
+
+/// One spawn try. `after_check` runs between the free-slot check and the spawn.
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(
+    not(any(target_os = "linux", not(all(target_os = "linux", target_env = "gnu")))),
+    allow(dead_code)
+)]
+fn with_command_attempt(
+    request: &MappedSpawn,
+    fd_map: &[(FdSlot, &File)],
+    control: MappedControl,
+    use_close_range: bool,
+    after_check: &dyn Fn(),
+) -> io::Result<MappedChild> {
     use std::os::fd::{AsRawFd, OwnedFd};
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -374,13 +403,22 @@ fn with_command(
     // close-on-exec placeholder until `spawn` returns so that pipe never lands
     // on a slot `dup2` is about to replace.
     let mut placeholders: Vec<OwnedFd> = Vec::new();
+    // Identity of each slot that was already open: the child refuses when a
+    // close-on-exec descriptor there is a different file (the exec-error pipe).
+    let mut held: Vec<(libc::c_int, libc::dev_t, libc::ino_t)> = Vec::new();
     for ((_, file), slot) in fd_map.iter().zip(&slots) {
         // SAFETY: fcntl only reads the flags of a descriptor number.
         if unsafe { libc::fcntl(*slot, libc::F_GETFD) } >= 0 {
+            // SAFETY: fstat fills a zeroed buffer for a descriptor number.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstat(*slot, &mut st) } == 0 {
+                held.push((*slot, st.st_dev, st.st_ino));
+            }
             continue;
         }
         placeholders.push(duplicate_above(file, *slot)?);
     }
+    after_check();
 
     let mut cmd = Command::new(&request.argv[0]);
     cmd.args(&request.argv[1..]);
@@ -452,6 +490,15 @@ fn with_command(
                 }
                 if libc::getppid() != parent_pid {
                     return Err(io::Error::from_raw_os_error(libc::ESRCH));
+                }
+            }
+            for &(slot, dev, ino) in &held {
+                let flags = libc::fcntl(slot, libc::F_GETFD);
+                if flags >= 0 && (flags & libc::FD_CLOEXEC) != 0 {
+                    let mut st: libc::stat = std::mem::zeroed();
+                    if libc::fstat(slot, &mut st) == 0 && (st.st_dev != dev || st.st_ino != ino) {
+                        return Err(io::Error::from_raw_os_error(SLOT_TAKEN));
+                    }
                 }
             }
             for &(slot, src) in &plan {
@@ -1138,6 +1185,51 @@ mod tests {
         .expect_err("missing program must error via Command's exec pipe");
         assert_eq!(err.kind(), io::ErrorKind::NotFound, "{err}");
 
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn with_command_reports_exec_error_when_a_slot_closes_after_the_free_check() {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        let dir = std::env::temp_dir().join(format!("fgos-with-cmd-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = File::create(dir.join("mapped")).unwrap();
+        // Map the lowest free descriptor, so once it is closed the exec-error
+        // pipe is the next thing to land on it.
+        // SAFETY: F_DUPFD_CLOEXEC duplicates a descriptor this test owns.
+        let slot = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
+        assert!(slot >= 3);
+        // SAFETY: `slot` was just created by the dup above.
+        let slot_fd = std::cell::Cell::new(Some(unsafe { OwnedFd::from_raw_fd(slot) }));
+        let req = MappedSpawn {
+            argv: vec!["/nonexistent/fgos-with-command-missing".into()],
+            env: vec![],
+            clear_env: true,
+            cwd: None,
+            lead: MappedLead::Caller,
+            stdio: [MappedStdio::Null, MappedStdio::Null, MappedStdio::Null],
+        };
+        let close_slot = || drop(slot_fd.take());
+        // The attempt a close after the check ruins must be refused, not Ok.
+        let first = with_command_attempt(
+            &req,
+            &[(FdSlot(slot as u32), &file)],
+            MappedControl::default(),
+            true,
+            &close_slot,
+        );
+        let err = match first {
+            Err(e) if e.raw_os_error() == Some(SLOT_TAKEN) => with_command(
+                &req,
+                &[(FdSlot(slot as u32), &file)],
+                MappedControl::default(),
+                true,
+            )
+            .expect_err("retry must report the exec error"),
+            Err(e) => e,
+            Ok(_) => panic!("missing program spawned"),
+        };
+        assert_eq!(err.kind(), io::ErrorKind::NotFound, "{err}");
         std::fs::remove_dir_all(dir).ok();
     }
 
