@@ -8,3 +8,9 @@ cleanup:
   leafTtlDays: 0
   # @fgos:doc Size budget in GiB of the shared land build target (.fgos/runtime/land/cargo-target); after a delivered worktree removal and after each land, when the target is over it and no process uses it, the oldest build outputs are removed until it fits; 0 sets no budget. The default holds about one full build. Minimum: 0. Default: 60.
   landTargetBudgetGb: 60
+  # @fgos:doc Size budget in GiB of the shared release-check build target (.fgos/runtime/release/cargo-target); trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 60.
+  releaseTargetBudgetGb: 60
+  # @fgos:doc Free disk in GiB below which every idle shared build target is trimmed even when under its budget; the shared budgets plus this floor must fit within the disk total, and shrink in proportion when they do not; 0 sets no floor. Minimum: 0. Default: 20.
+  diskFreeFloorGb: 20
+  # @fgos:doc Size budget in GiB of the seat's shared build target (.fgos/runtime/seat/cargo-target); trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 20.
+  seatTargetBudgetGb: 20

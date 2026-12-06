@@ -8,11 +8,18 @@
 //! target by mistake costs disk, reaping an open lane's target by mistake costs a rebuild, so doubt keeps it).
 use std::path::{Path, PathBuf};
 
+/// The seat's shared cargo target, relative to the project root.
+pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
+
 /// What a listed directory is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {
     /// The one target every land shares; kept.
     Land,
+    /// The one target every release check shares; kept, trimmed to its own budget.
+    Release,
+    /// The one target the seat shares; kept, trimmed to its own budget. Absent until the seat creates it.
+    Seat,
     /// A lane's own target.
     Lane,
 }
@@ -82,22 +89,30 @@ fn lane_is_open(lane: &str, registered: &[PathBuf]) -> bool {
 }
 
 /// The project's cargo target directories. `worktrees` is the directory holding the linked worktrees, `land_target`
-/// the shared land target's path, `registered` the registered worktrees, `in_use` the process-facts question.
+/// the shared land target's path, `release_target` the shared release-check target's path, `registered` the registered worktrees, `in_use` the process-facts question.
 pub fn list(
     worktrees: &Path,
     land_target: &Path,
+    release_target: &Path,
+    seat_target: &Path,
     registered: &[PathBuf],
     in_use: &dyn Fn(&Path) -> bool,
 ) -> Vec<Target> {
     let mut targets = Vec::new();
-    if land_target.is_dir() {
-        targets.push(Target {
-            dir: land_target.to_path_buf(),
-            kind: TargetKind::Land,
-            lane: None,
-            lane_open: false,
-            in_use: in_use(land_target),
-        });
+    for (kind, dir) in [
+        (TargetKind::Land, land_target),
+        (TargetKind::Release, release_target),
+        (TargetKind::Seat, seat_target),
+    ] {
+        if dir.is_dir() {
+            targets.push(Target {
+                dir: dir.to_path_buf(),
+                kind,
+                lane: None,
+                lane_open: false,
+                in_use: in_use(dir),
+            });
+        }
     }
     let found = lanes_in(&worktrees.join("targets"), "")
         .into_iter()
@@ -121,6 +136,10 @@ pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -
         .map(|target| {
             let outcome = if target.kind == TargetKind::Land {
                 Outcome::Kept("land-target")
+            } else if target.kind == TargetKind::Release {
+                Outcome::Kept("release-target")
+            } else if target.kind == TargetKind::Seat {
+                Outcome::Kept("seat-target")
             } else if target.lane_open {
                 Outcome::Kept("lane-open")
             } else if target.in_use {
@@ -136,7 +155,82 @@ pub fn reap(targets: Vec<Target>, clean: &dyn Fn(&Path) -> Result<(), String>) -
         .collect()
 }
 
-/// Where a budget trim left the shared land target.
+/// Budgets after fitting them to the disk: `bytes[i]` answers `configured[i]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectiveBudgets {
+    pub bytes: Vec<u64>,
+    /// The configured budgets plus the floor exceeded the disk total, so every budget shrank in proportion.
+    pub clamped: bool,
+}
+
+/// The effective budget of every shared target. When `configured` (every shared target's budget; 0 means no
+/// budget and stays 0) plus `floor` exceed `disk_total`, the budgets shrink in proportion until their sum is the
+/// disk total minus the floor. An unknown disk total (`None`) clamps nothing.
+pub fn effective_budgets(
+    configured: &[u64],
+    floor: u64,
+    disk_total: Option<u64>,
+) -> EffectiveBudgets {
+    let sum: u128 = configured.iter().map(|b| u128::from(*b)).sum();
+    let room = disk_total.map(|total| u128::from(total.saturating_sub(floor)));
+    match room {
+        Some(room) if sum > room => EffectiveBudgets {
+            bytes: configured
+                .iter()
+                .map(|b| (u128::from(*b) * room / sum) as u64)
+                .collect(),
+            clamped: true,
+        },
+        _ => EffectiveBudgets {
+            bytes: configured.to_vec(),
+            clamped: false,
+        },
+    }
+}
+
+/// Like `trim_to_budget`, and also trims a target that is under its budget when `free` disk is under `floor`: the
+/// target then loses its oldest outputs until the shortfall is covered or no trimmable output is left. A target a
+/// process uses is kept whole either way. A `free` of `None` (unknown) never triggers the floor.
+pub fn trim_to_budget_and_floor(
+    dir: &Path,
+    budget: u64,
+    free: Option<u64>,
+    floor: u64,
+    in_use: &dyn Fn(&Path) -> bool,
+) -> Trim {
+    let shortfall = free.map_or(0, |free| floor.saturating_sub(free));
+    if shortfall == 0 || !dir.join("CACHEDIR.TAG").is_file() {
+        return trim_to_budget(dir, budget, in_use);
+    }
+    let size = match size_of(dir) {
+        Ok(bytes) => bytes,
+        Err(error) => return Trim::Failed(format!("{}: {error}", dir.display())),
+    };
+    trim_to_budget(dir, budget.min(size.saturating_sub(shortfall)), in_use)
+}
+
+/// Trims several shared targets (`(dir, budget)` each) against one free-disk reading: what an earlier trim freed
+/// counts as free for the next, so the floor shortfall is covered once across the targets and not once per target.
+pub fn trim_shared_to_budget_and_floor(
+    shared: &[(&Path, u64)],
+    free: Option<u64>,
+    floor: u64,
+    in_use: &dyn Fn(&Path) -> bool,
+) -> Vec<Trim> {
+    let mut free = free;
+    shared
+        .iter()
+        .map(|(dir, budget)| {
+            let trim = trim_to_budget_and_floor(dir, *budget, free, floor, in_use);
+            if let (Trim::Trimmed { before, after, .. }, Some(free)) = (&trim, free.as_mut()) {
+                *free = free.saturating_add(before.saturating_sub(*after));
+            }
+            trim
+        })
+        .collect()
+}
+
+/// Where a budget trim left a shared target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trim {
     /// The directory is absent or already within the budget; nothing was removed.

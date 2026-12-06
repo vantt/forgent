@@ -384,6 +384,28 @@ pub fn file_users(dev: u64, ino: u64) -> Option<Vec<FileUser>> {
     }
 }
 
+/// Total and available bytes of the filesystem holding a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskSpace {
+    pub total_bytes: u64,
+    /// Bytes an unprivileged process can still write.
+    pub free_bytes: u64,
+}
+
+/// Disk total and free bytes of the filesystem holding `path` (`statvfs`), as one fact. `None` where this
+/// platform has no reader or the path cannot be read: "unknown".
+pub fn disk_space(path: &std::path::Path) -> Option<DiskSpace> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::disk_space(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Paths some process has bound a unix socket to (Linux: the kernel socket table). `None` where there is no
 /// such table, so nothing can be judged from it. Probing by connecting is no substitute: a listener may take
 /// the first connection for itself.
