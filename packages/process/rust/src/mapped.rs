@@ -1125,13 +1125,43 @@ mod tests {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::MetadataExt;
 
-    /// Tests that depend on descriptor numbers must not interleave with
-    /// each other's opens and closes.
-    static FD_NUMBERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// Tests that depend on descriptor numbers cannot share a process with
+    /// other tests: any thread's open or close moves the lowest free numbers.
+    /// Each such test re-runs itself alone in a child of this test binary and
+    /// the parent only asserts that the child passed.
+    fn alone(name: &str, body: fn()) {
+        if std::env::var_os("FGOS_FD_ALONE").is_some() {
+            body();
+            return;
+        }
+        let path = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                &format!("{path}::{name}"),
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env("FGOS_FD_ALONE", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "isolated run failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 
     #[test]
     fn with_command_closes_leaks_and_gaps_without_a_close_loop_and_reports_exec_errors() {
-        let _fd_numbers = FD_NUMBERS.lock().unwrap_or_else(|e| e.into_inner());
+        alone(
+            "with_command_closes_leaks_and_gaps_without_a_close_loop_and_reports_exec_errors",
+            closes_leaks_and_gaps_body,
+        );
+    }
+
+    fn closes_leaks_and_gaps_body() {
         let dir = std::env::temp_dir().join(format!("fgos-with-cmd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mapped = File::create(dir.join("mapped")).unwrap();
@@ -1207,7 +1237,13 @@ mod tests {
 
     #[test]
     fn with_command_reports_exec_error_when_a_slot_closes_after_the_free_check() {
-        let _fd_numbers = FD_NUMBERS.lock().unwrap_or_else(|e| e.into_inner());
+        alone(
+            "with_command_reports_exec_error_when_a_slot_closes_after_the_free_check",
+            slot_closes_after_free_check_body,
+        );
+    }
+
+    fn slot_closes_after_free_check_body() {
         use std::os::fd::{FromRawFd, OwnedFd};
         let dir = std::env::temp_dir().join(format!("fgos-with-cmd-race-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1290,7 +1326,13 @@ mod tests {
 
     #[test]
     fn with_command_fallback_marks_leaked_descriptors_close_on_exec_without_close_range() {
-        let _fd_numbers = FD_NUMBERS.lock().unwrap_or_else(|e| e.into_inner());
+        alone(
+            "with_command_fallback_marks_leaked_descriptors_close_on_exec_without_close_range",
+            fallback_marks_leaked_body,
+        );
+    }
+
+    fn fallback_marks_leaked_body() {
         let dir = std::env::temp_dir().join(format!("fgos-with-cmd-fb-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mapped = File::create(dir.join("mapped")).unwrap();
