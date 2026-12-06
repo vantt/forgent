@@ -17,6 +17,7 @@ pub fn sweep_attempts(assignments_root: &Path) -> fgos_run_supervisor::controlle
         Some(assignments_root),
         false,
         None,
+        run_retention(assignments_root),
         || {
             remove_orphan_attempt_sockets(
                 &process_env,
@@ -25,4 +26,21 @@ pub fn sweep_attempts(assignments_root: &Path) -> fgos_run_supervisor::controlle
             );
         },
     )
+}
+
+/// `cleanup.runRetentionDays` of the project that owns `assignments_root` (`<root>/.fgos/assignments`) as a
+/// duration; `None` when 0 (keep every run) or when the config cannot be read, so an unreadable config removes
+/// nothing.
+fn run_retention(assignments_root: &Path) -> Option<std::time::Duration> {
+    let project_root = assignments_root.parent()?.parent()?;
+    let snapshot =
+        fgos_config::machine::project_snapshot(project_root, |name| std::env::var(name).ok())
+            .ok()?;
+    let days = snapshot
+        .value
+        .get("cleanup")?
+        .get("runRetentionDays")?
+        .as_u64()
+        .filter(|days| *days > 0)?;
+    Some(std::time::Duration::from_secs(days.saturating_mul(86_400)))
 }

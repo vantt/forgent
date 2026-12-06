@@ -1,0 +1,1 @@
+- Changed: the attempt sweep now removes closed `fgos run` directories under `.fgos/assignments` once they are older than `cleanup.runRetentionDays` (default 14; 0 keeps every run) and no tracked file under `plans/` names their run id; open, unreadable and cited runs are kept, and each removal is reported in the sweep result.
