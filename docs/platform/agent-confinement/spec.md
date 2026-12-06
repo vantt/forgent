@@ -798,8 +798,10 @@ của lồng vẫn chỉ đọc.
   dọn do `cleanup.seatTargetBudgetGb` và `cleanup.diskFreeFloorGb` giữ.
 - `point_cargo_at_seat_target` (`packages/execution/checkout/src/provision.rs`) trỏ `.cargo/config.toml`
   của unit worktree vào cùng target, nên cargo chạy trong lồng và cargo chạy bởi host chia một thư mục.
-- Chưa chứng minh được các bind dev-host (host binary và `FGOS_HOST_BIN`) để seat chạy `node --test`; xem
-  báo cáo `plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md`.
+- Cùng cài đặt `seatTarget` thêm resource `seat-host-binary`: host binary (`FGOS_HOST_BIN` của host, không có thì
+  executable đang chạy) bind **chỉ đọc** ở đường dẫn của nó và đặt `FGOS_HOST_BIN`, để Node test trong worktree
+  nạp native door qua dev-host. Không cần đổi `bwrap.rs`. Chưa chạy live trong lồng; xem báo cáo
+  `plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md`.
 
 ## 11. Proof và Definition of Done
 

@@ -553,6 +553,40 @@ fn seat_target_resource(
     Some(res)
 }
 
+/// The host binary a seat's dev-host route runs through, read-only, named as `FGOS_HOST_BIN`: a Node test in a linked
+/// worktree loads its native doors only through that host (`FGOS_HOST_BIN` of the host process, else the running
+/// executable). The binary is bound at its own path so a mask over its directory cannot hide it; it is never writable.
+fn seat_host_binary_resource(machine_private: &[String]) -> Option<ResolvedResource> {
+    let declared = std::env::var("FGOS_HOST_BIN")
+        .ok()
+        .filter(|v| Path::new(v).is_absolute())
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+        })?;
+    let real = real_or_null(&declared)
+        .filter(|r| fs::metadata(r).map(|m| m.is_file()).unwrap_or(false))?;
+    if machine_private
+        .iter()
+        .any(|root| is_inside_root(&real, root))
+    {
+        return None;
+    }
+    let mut res = mount(
+        "seat-host-binary",
+        format!("seat-host-binary:{real}"),
+        &real,
+        "none",
+        "read",
+    );
+    res.env = Some(BTreeMap::from([(
+        "FGOS_HOST_BIN".to_string(),
+        real.clone(),
+    )]));
+    Some(res)
+}
+
 /// The owner's toolchain cache mounts: the cargo home, the rustup home and ONNX Runtime's prebuilt binary cache, each
 /// a real existing directory that lies neither inside a machine-private root nor inside a confinement root. The host's
 /// `CARGO_HOME` / `RUSTUP_HOME` wins when absolute, else `<home>/.cargo` / `<home>/.rustup`; the ort cache is always
@@ -948,7 +982,10 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
     }
 
     // Last, so no hidden-root mask above can cover the writable target.
-    resolved.extend(seat_target_resource(input, &machine_private));
+    if let Some(target) = seat_target_resource(input, &machine_private) {
+        resolved.push(target);
+        resolved.extend(seat_host_binary_resource(&machine_private));
+    }
 
     Ok(resolved)
 }

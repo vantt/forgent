@@ -955,3 +955,52 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
         Some(&wanted)
     );
 }
+
+/// No existing test proves this: the one `runner.confinement.seatTarget` setting gates both the seat target and the
+/// dev-host binary bind; a write seat gets the binary read-only with `FGOS_HOST_BIN`, a switched-off project gets none.
+#[test]
+fn a_write_seat_gets_the_host_binary_bind_and_host_bin_when_the_setting_is_on_and_none_when_off() {
+    let template = mailbox_lock_template();
+    let fixture = Fixture::new(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fgos = format!("{}/main/.fgos", fixture.root);
+    let seat = || {
+        let input = json!({
+            "dispatchId": "d1",
+            "context": { "fgosDir": fgos, "repoRoot": format!("{}/main/work", fixture.root), "assignmentLaunchContext": true },
+            "grants": [{ "resource": "workspace", "access": "read-write" }],
+            "homeDir": format!("{}/home", fixture.root),
+            "claudeSocketBase": format!("{}/sock", fixture.root),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
+    };
+    let host_binds = |found: &[ResolvedResource]| -> Vec<ResolvedResource> {
+        found
+            .iter()
+            .filter(|r| r.resource == "seat-host-binary")
+            .cloned()
+            .collect()
+    };
+
+    let on = seat();
+    let binds = host_binds(&on);
+    assert_eq!(binds.len(), 1, "{on:?}");
+    assert_eq!(
+        (binds[0].delivery, binds[0].access.as_str()),
+        ("mount", "read")
+    );
+    let bound = binds[0].host_target.clone().unwrap();
+    assert!(Path::new(&bound).is_file());
+    assert_eq!(
+        binds[0].env.as_ref().unwrap().get("FGOS_HOST_BIN"),
+        Some(&bound)
+    );
+
+    fs::write(
+        format!("{}/main/.fgos/config.yaml", fixture.root),
+        "runner:\n  confinement:\n    seatTarget: false\n",
+    )
+    .unwrap();
+    let off = seat();
+    assert!(host_binds(&off).is_empty(), "{off:?}");
+    assert!(off.iter().all(|r| r.resource != "seat-cargo-target"));
+}
