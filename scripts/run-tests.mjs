@@ -41,13 +41,20 @@ export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
  * they are current. Runs inside the full-suite queue, so worktrees sharing a cargo target never
  * rebuild under one another's run.
  */
-export function ensureReleaseArtifacts(env = process.env, cwd = REPO_ROOT) {
+export function ensureReleaseArtifacts(env = process.env, cwd = REPO_ROOT, exec = execFileSync) {
   const targetDir = path.resolve(cwd, env.CARGO_TARGET_DIR || 'target');
-  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-node-addon'], {
-    cwd,
-    env: { ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
-    stdio: 'inherit',
-  });
+  // The compiler's scratch files (`cc*.o`) go into a root of the build's own, removed when the build ends, so a
+  // failed or killed build leaves nothing in the shared temp directory.
+  const buildTemp = fs.mkdtempSync(path.join(env.TMPDIR || os.tmpdir(), 'fgos-build-'));
+  try {
+    exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-node-addon'], {
+      cwd,
+      env: { ...env, CARGO_TARGET_DIR: targetDir, TMPDIR: buildTemp, ...ensureOrtStatic(env) },
+      stdio: 'inherit',
+    });
+  } finally {
+    fs.rmSync(buildTemp, { recursive: true, force: true });
+  }
 }
 
 const TEST_FILE_SUFFIX = '.test.mjs';

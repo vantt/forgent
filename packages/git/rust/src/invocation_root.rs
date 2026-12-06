@@ -396,6 +396,33 @@ pub(crate) mod test_support {
         plain_path(&std::fs::canonicalize(base).unwrap())
     }
 
+    /// A scratch directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+    pub struct ScratchGuard(PathBuf);
+
+    impl std::ops::Deref for ScratchGuard {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for ScratchGuard {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for ScratchGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Like `scratch`, but the tree is removed when the guard drops.
+    pub fn scratch_guard(label: &str) -> ScratchGuard {
+        ScratchGuard(scratch(label))
+    }
+
     /// An owner-only state root under `base`, which the Git door requires.
     pub fn state_root(base: &Path) -> PathBuf {
         let state = base.join("state-root");
@@ -424,7 +451,7 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{git, read, scratch, state_root};
+    use super::test_support::{git, read, scratch_guard, state_root, ScratchGuard};
     use super::*;
 
     const TABLE: &str =
@@ -432,7 +459,7 @@ mod tests {
 
     /// A scratch tree built from the steps of the shared table, and a Git reader on its own state root.
     struct Tree {
-        base: PathBuf,
+        base: ScratchGuard,
         table: serde_json::Value,
         state: PathBuf,
     }
@@ -440,7 +467,7 @@ mod tests {
     impl Tree {
         fn build(label: &str) -> Self {
             let table: serde_json::Value = serde_json::from_str(TABLE).unwrap();
-            let base = scratch(&format!("root-{label}"));
+            let base = scratch_guard(&format!("root-{label}"));
             for step in table["steps"].as_array().unwrap() {
                 if let Some(dir) = step["mkdir"].as_str() {
                     std::fs::create_dir_all(base.join(dir)).unwrap();

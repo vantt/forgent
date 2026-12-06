@@ -93,7 +93,38 @@ fn valid_dev_manifest() -> serde_json::Value {
     manifest
 }
 
-fn ensure_dev_manifest() -> PathBuf {
+/// A dev manifest file whose directory is removed when the guard goes out of scope, passed or failed.
+struct DevManifest(PathBuf, bool);
+
+impl std::ops::Deref for DevManifest {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for DevManifest {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for DevManifest {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.0.as_os_str()
+    }
+}
+
+impl Drop for DevManifest {
+    fn drop(&mut self) {
+        // Only a manifest this test wrote is removed; the shared staged addon manifest stays.
+        if let (true, Some(dir)) = (self.1, self.0.parent()) {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
+fn ensure_dev_manifest() -> DevManifest {
     let target = std::env::temp_dir().join(format!(
         "fgos_test_dev_manifest_{}_{}",
         std::process::id(),
@@ -110,7 +141,7 @@ fn ensure_dev_manifest() -> PathBuf {
         serde_json::to_string_pretty(&manifest).unwrap(),
     )
     .unwrap();
-    manifest_path
+    DevManifest(manifest_path, true)
 }
 
 #[test]
@@ -4013,6 +4044,7 @@ struct InitWorld {
     project: PathBuf,
     home: PathBuf,
     state: PathBuf,
+    manifest: DevManifest,
 }
 
 #[cfg(unix)]
@@ -4047,6 +4079,7 @@ impl InitWorld {
             project,
             home,
             state,
+            manifest: ensure_dev_manifest(),
         }
     }
 
@@ -4059,7 +4092,7 @@ impl InitWorld {
             .env("HOME", &self.home)
             .env("FGOS_STATE_ROOT", &self.state)
             .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-            .env("FGOS_ACTIVE_MANIFEST_PATH", ensure_dev_manifest());
+            .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest);
         command
     }
 
@@ -4502,7 +4535,7 @@ struct ExecutionWorld {
     project: PathBuf,
     home: PathBuf,
     state: PathBuf,
-    manifest: PathBuf,
+    manifest: DevManifest,
     /// A `node` that records being started and fails, and the PATH that finds it first.
     node_log: PathBuf,
     path: String,
@@ -6189,7 +6222,7 @@ impl RunWorld {
             .collect::<Vec<_>>()
             .join(":");
         world.path = format!("{}:{agent_free}", node_dir.display());
-        world.manifest = addon_dev_manifest();
+        world.manifest = DevManifest(addon_dev_manifest(), false);
         world.host = staged_host().1;
         fs::write(
             world.home.join(".fgos/config.yaml"),
