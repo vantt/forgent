@@ -1,7 +1,7 @@
 ---
 id: p-7voq66pfrn
 title: "No head can create a discussion for a ready backlog row: the planner refuses discussion-not-found and the secretary's session write cannot make a new file (supervision, source: supervisor:forgent, 2026-11-22)"
-status: done
+status: proposed
 priority: P2
 area: session-host
 created: 2026-11-22
@@ -18,4 +18,3 @@ One door lets a settled backlog row reach a planner without a hand-seeded discus
 # Notes
 
 Filed 2026-11-22 07:59 while seeding ds-sovgvawfyv by hand, the case this row describes.
-Done 2026-12-06 by plan plans/261205-2203-planner-binds-to-backlog-row (owner answer q-e646y2kpcx, A): a planner binds to a proposed row with a Done when heading by the name p-<id>, claimed by fgos internal claim-planner --row.
