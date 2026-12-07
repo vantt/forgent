@@ -1,5 +1,7 @@
 # Phase 5: The quiesce scan reads a process table the test can fill
 
+Parked: criterion 5 needs a test-filled process table in two tests that run the real fgctl binary, which only a production env or flag switch could carry (law L5 forbids it); owner question q-utf5q4rzfn, default A at 2026-12-07 18:00 +07; lifts: q-utf5q4rzfn
+
 
 Capability: `code:implement`. Rows: `p-k4tf5aerpc`, `p-lkankv25yz` (its activation-gate case).
 
