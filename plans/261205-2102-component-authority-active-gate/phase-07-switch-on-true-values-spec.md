@@ -1,5 +1,7 @@
 # Phase 7: Switch the land gate on, true values, delete the Node twins, spec
 
+Parked: its footprint overlaps open phases 8-9 of plan 261205-1653-stabilize-speed-resources-and-flaky-tests (packages/supervision/rust/src/land.rs, .fgos/config.yaml); lifts: that plan reaching done.
+
 Capability: `code:implement`. Decisions: D1, D3, D4; CAS-D24 (2); L10. The `land.gates` entry is covered by the
 owner's answer q-ibpo55wijp A.
 

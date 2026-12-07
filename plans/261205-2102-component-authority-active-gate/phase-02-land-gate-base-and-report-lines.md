@@ -1,5 +1,7 @@
 # Phase 2: Land gates get the base commit and carry report lines into the outcome
 
+Parked: its footprint overlaps open phases 8-9 of plan 261205-1653-stabilize-speed-resources-and-flaky-tests (packages/supervision/rust/src/land.rs, .fgos/config.yaml); lifts: that plan reaching done.
+
 Capability: `code:implement`. Decisions: D1 (compare base with head), D4 (the land outcome lists a new valid
 `exceptions` line).
 

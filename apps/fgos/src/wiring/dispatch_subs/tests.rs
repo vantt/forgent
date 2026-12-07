@@ -891,7 +891,7 @@ fn a_harness_probe_that_does_not_record_leaves_no_assignment_and_its_failed_leg_
 
 #[test]
 fn a_leg_reason_is_the_failure_code_then_the_matched_rule_then_the_cause_never_the_outcome() {
-    let reason = probes::reason_code;
+    let reason = fgos_execution_engine::accounts::account_probe::reason_code;
     assert_eq!(reason(&json!("ok"), None, None, None), None);
     assert_eq!(
         reason(
