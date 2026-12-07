@@ -6,6 +6,8 @@ source:
   - p-2rrz76g6lv
 created: 2026-12-07
 domain: coding
+planner: head:planner-ds-gkn2smvs5h
+host: fg-server2-jdp2bv
 ---
 
 # One umbrella plan for speed, bottleneck removal and stability
