@@ -19,3 +19,5 @@ a ticket whose runner is dead settles to a terminal state by itself, and a wake 
 # Notes
 
 Both cases block a wake from closing and cost manual repair.
+
+Second cause, 2026-12-07: release-check ticket c-3966-1796621538824 of plan 261205-1653-stabilize-unit-runs-release-and-heads stayed `running` after its gate died on ENOSPC at 13:06 (the ticket write under a full disk was lost); the lead polled it for 1.5 hours. Done when must also cover a ticket whose unit is gone and an ENOSPC on the ticket write (raised as coordination-help 2e11bcada5e457c0).
