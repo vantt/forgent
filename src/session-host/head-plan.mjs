@@ -158,8 +158,9 @@ export async function planOfHead(projectRoot, persona, name, ports = {}) {
   }
   if (live.length === 0) throw new HeadPlanError('plan-not-found', `no plan that is not done or withdrawn starts with ${JSON.stringify(dirPrefix)} at the trunk tip`);
   if (live.length > 1) throw new HeadPlanError('plan-ambiguous', `${live.length} plans start with ${JSON.stringify(dirPrefix)}: ${live.map((p) => p.dir).join(', ')}`);
-  const domain = domainOf(readFrontmatter(live[0].text, `plans/${live[0].dir}/plan.md`).meta);
-  return { dir: live[0].dir, footprint: footprintOf(live[0].text, live[0].dir), ...(domain ? { domain } : {}) };
+  const meta = readFrontmatter(live[0].text, `plans/${live[0].dir}/plan.md`).meta;
+  const domain = domainOf(meta);
+  return { dir: live[0].dir, status: String(meta.status ?? ''), footprint: footprintOf(live[0].text, live[0].dir), ...(domain ? { domain } : {}) };
 }
 
 /** The `domain` an item's frontmatter names, decided at intake; never guessed. */
@@ -302,6 +303,19 @@ function defaultReadDiscussion(projectRoot, file) {
   try { return fs.readFileSync(path.join(projectRoot, file), 'utf8'); } catch { return null; }
 }
 
+/** The plan task of a planner name that resolves to exactly one plan whose status is `draft`; null for no match or another status; an ambiguous name throws `plan-ambiguous`. */
+async function draftPlanOfPlanner(projectRoot, persona, name, ports) {
+  let plan;
+  try {
+    plan = await (ports.planOfHead ?? planOfHead)(projectRoot, persona, name, ports);
+  } catch (error) {
+    if (error instanceof HeadPlanError && error.code !== 'plan-ambiguous') return null;
+    throw error;
+  }
+  if (plan.status !== 'draft') return null;
+  return { kind: 'plan', dir: plan.dir, path: `${PLANS_DIR}/${plan.dir}/plan.md`, footprint: plan.footprint, ...(plan.domain ? { domain: plan.domain } : {}) };
+}
+
 /**
  * The task a head name is bound to, or null for a persona that has none (secretary, supervisor): a lead's live plan
  * (`{ kind: 'plan', dir, path, footprint }`), a planner's or shaper's discussion, or a planner's backlog row (`{ kind: 'backlog', dir: <row id>, path }`). A bound persona whose name matches
@@ -311,6 +325,17 @@ export async function taskOfHead(projectRoot, persona, name, ports = {}) {
   if (persona === 'lead') {
     const plan = await (ports.planOfHead ?? planOfHead)(projectRoot, persona, name, ports);
     return { kind: 'plan', dir: plan.dir, path: `${PLANS_DIR}/${plan.dir}/plan.md`, footprint: plan.footprint, ...(plan.domain ? { domain: plan.domain } : {}) };
+  }
+  if (persona === 'planner') {
+    try {
+      return discussionOfHead(projectRoot, persona, name, ports);
+    } catch (error) {
+      // A planner name that matches no discussion may name a draft plan the planner takes to ready.
+      if (!(error instanceof HeadPlanError) || error.code !== 'discussion-not-found') throw error;
+      const draft = await draftPlanOfPlanner(projectRoot, persona, name, ports);
+      if (draft === null) throw error;
+      return draft;
+    }
   }
   if (DISCUSSION_PERSONAS.has(persona)) return discussionOfHead(projectRoot, persona, name, ports);
   return null;
