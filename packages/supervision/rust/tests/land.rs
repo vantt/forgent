@@ -963,7 +963,7 @@ fn a_land_changing_one_crate_renders_its_package_name_from_its_manifest() {
     let out_file = f.temp.join("crates.out");
     f.land(&branch("topic"), &crates_gate_config(&out_file, true))
         .unwrap();
-    assert_eq!(fs::read_to_string(out_file).unwrap(), "-p real-name\n");
+    assert_eq!(fs::read_to_string(out_file).unwrap(), "-p\nreal-name\n");
 }
 
 #[test]
@@ -972,8 +972,8 @@ fn a_red_crate_test_refuses_the_land_and_publishes_nothing() {
     f.topic(
         "topic",
         &[
-            ("c/Cargo.toml", "[package]\nname = \"c\"\n"),
-            ("c/src/lib.rs", "// a\n"),
+            ("red/Cargo.toml", "[package]\nname = \"red\"\n"),
+            ("red/src/lib.rs", "// a\n"),
         ],
     );
     let remote_before = f.remote_tip();
