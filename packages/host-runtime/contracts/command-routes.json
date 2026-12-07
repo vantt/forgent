@@ -82,6 +82,15 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "check": [
+        "dir",
+        "json",
+        "help",
+        "all",
+        "diff",
+        "plan",
+        "input"
+      ],
       "declare": [
         "dir",
         "json",

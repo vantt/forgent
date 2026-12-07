@@ -1643,11 +1643,11 @@ pub fn today_utc() -> String {
         .collect()
 }
 
-/// The `(id, repository path)` of every backlog row whose status is not `done` or `dropped`, but the row `except`.
+/// Every tracked backlog row, parsed.
 ///
-/// Only tracked rows count: an untracked file (one a killed or concurrent call left behind) is not an open row. The
+/// Only tracked rows count: an untracked file (one a killed or concurrent call left behind) is not a row. The
 /// names come from the Git door; nothing of the input reaches it. `Err` is the door's cause.
-pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, String> {
+fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
     let (state_root, _) = fgos_holder_lock::state_root();
     let driver = fgos_git::GitDriver::new(&state_root).map_err(|e| e.cause)?;
     let repo = match driver.resolve_repo(root, root).map_err(|e| e.cause)? {
@@ -1655,7 +1655,7 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, Str
         _ => return Err(format!("{} is not a repository", root.display())),
     };
     let names: Vec<String> = tracked_item_paths(&driver, &repo)?.into_iter().collect();
-    let mut rows: Vec<(String, String)> = names
+    Ok(names
         .into_iter()
         .filter_map(|name| {
             let rel = PathBuf::from(&name);
@@ -1664,13 +1664,28 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, Str
             if !in_dir || !file.ends_with(".md") || file.starts_with('.') {
                 return None;
             }
-            let item = parse_backlog_item(&rel, &fs::read_to_string(root.join(&rel)).ok()?).ok()?;
-            let open = !matches!(item.status.as_str(), "done" | "dropped");
-            (open && item.id != except).then(|| (item.id, rel.to_string_lossy().into_owned()))
+            parse_backlog_item(&rel, &fs::read_to_string(root.join(&rel)).ok()?).ok()
         })
+        .collect())
+}
+
+/// The `(id, repository path)` of every backlog row whose status is not `done` or `dropped`, but the row `except`.
+pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, String> {
+    let mut rows: Vec<(String, String)> = tracked_rows(root)?
+        .into_iter()
+        .filter(|item| !matches!(item.status.as_str(), "done" | "dropped") && item.id != except)
+        .map(|item| (item.id, item.rel_path.to_string_lossy().into_owned()))
         .collect();
     rows.sort();
     Ok(rows)
+}
+
+/// The ids of every tracked backlog row, whatever its status.
+pub fn backlog_row_ids(root: &Path) -> Result<std::collections::BTreeSet<String>, String> {
+    Ok(tracked_rows(root)?
+        .into_iter()
+        .map(|item| item.id)
+        .collect())
 }
 
 /// The rule profile the thresholds are read from: the project's own, else the active release's.

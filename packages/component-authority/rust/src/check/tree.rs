@@ -68,6 +68,7 @@ impl Tree for DirTree {
 #[derive(Debug, Clone, Default)]
 pub struct MemTree {
     files: BTreeMap<String, String>,
+    root: Option<PathBuf>,
 }
 
 impl MemTree {
@@ -80,6 +81,17 @@ impl MemTree {
         self
     }
 
+    /// Where these files would live on disk, so an absolute import resolves the way it does in a `DirTree`
+    /// of that directory. A tree of another commit of a checkout is located at the checkout.
+    pub fn located_at(mut self, root: impl Into<PathBuf>) -> Self {
+        self.root = Some(root.into());
+        self
+    }
+
+    pub fn insert(&mut self, path: impl Into<String>, text: impl Into<String>) {
+        self.files.insert(path.into(), text.into());
+    }
+
     pub fn paths(&self) -> Vec<String> {
         self.files.keys().cloned().collect()
     }
@@ -88,5 +100,9 @@ impl MemTree {
 impl Tree for MemTree {
     fn read(&self, path: &str) -> Option<String> {
         self.files.get(path).cloned()
+    }
+
+    fn repo_path(&self, absolute: &str) -> Option<String> {
+        DirTree::new(self.root.as_ref()?).repo_path(absolute)
     }
 }

@@ -12,6 +12,8 @@ mod edges;
 mod js_lex;
 mod node;
 mod paths;
+mod rules;
+mod run;
 mod rust;
 mod rust_lex;
 mod scan;
@@ -23,5 +25,15 @@ pub use edges::{
     covered_files, read_edges, readers, Edge, EdgeKind, EdgeReader, EdgeSet, UNCHECKED_EXTENSIONS,
 };
 pub use node::NodeReader;
+pub use rules::{
+    changes_nothing_text, check_model_coverage, check_rule, exception_changes_nothing,
+    exceptions_changing_nothing, is_covered, isolation, layering_value_for_file, order_downward,
+    owner_of, port_wiring, Basis, CoverageGaps, Judge, Owner, RuleError, Violation, ISOLATION,
+    ORDER_DOWNWARD, PORT_WIRING,
+};
+pub use run::{
+    check_all, check_diff, check_plan, tree_edges, BacklogRows, Change, Counts, DiffInput,
+    ExceptionLine, Finding, PlanRow, Problem, Report, RuleCount, Side, Status,
+};
 pub use rust::RustReader;
 pub use tree::{DirTree, MemTree, Tree};
