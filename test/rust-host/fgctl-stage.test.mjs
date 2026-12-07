@@ -76,13 +76,15 @@ after(() => {
 function addonRefusalCase(buildAddon, expected) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'addon-build-'));
   try {
-    const outputDir = releaseOutputDir(root);
+    const { CARGO_TARGET_DIR: _inherited, ...env } = process.env;
+    const outputDir = releaseOutputDir(root, env);
+    assert.ok(outputDir.startsWith(root + path.sep), `output dir ${outputDir} must sit inside the case's own temp root`);
     fs.mkdirSync(outputDir, { recursive: true });
     for (const file of [path.join(outputDir, nativeAddonLibraryName()), releaseBinaryPath(outputDir, 'fgos'), releaseBinaryPath(outputDir, 'fgctl')]) {
       fs.writeFileSync(file, 'x');
     }
     const outDir = path.join(root, 'out');
-    assert.throws(() => buildRustDistribution({ outDir, repoRoot: root, buildAddon }), expected);
+    assert.throws(() => buildRustDistribution({ outDir, repoRoot: root, buildAddon, env }), expected);
     assert.equal(fs.existsSync(outDir), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
