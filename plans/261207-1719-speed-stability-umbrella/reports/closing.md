@@ -28,10 +28,15 @@ smaller nits) were fixed in later commits.
 
 - **Phases 6, 11, 15 (rc builds, release checks, closing land, backlog row closes):** skipped by owner order; fg-server2
   builds the rc, runs the release check and lands. Criteria 3, 13, 14, 15 are therefore open.
-- **Full gate not run:** `cargo test --workspace` and `npm test` were started three times in parallel on the three
-  branches and were stopped by the system for low memory before any test ran. Only crate-level suites ran (listed in
-  each phase's commit and report). fg-server2 must run `npm test`, `cargo test --workspace` and
-  `fgos release check --worktree <path>` before landing.
+- **Full gate, run later off the release path (2026-12-07/08, sequential, one branch at a time):** umbrella cargo
+  failed 2 tests and npm 37; after clearing a full tmpfs `/tmp` (about 35 000 stale fixtures, user quota `-122`/EIO) and
+  re-running the failing files, the only failure caused by this branch was the config test door
+  (`committed-config-render.test.mjs`, fixed in `b23addd4e1`, `architecture` 87/87). The two remaining cargo failures were
+  baselined on a clean checkout of the branch base `11398db701`: `dispatch_explain_…` (`pool-unusable`) fails there too;
+  `release_run_answers_…` (`memory.max` not numeric) fails at the base and passes on current `origin/main`, where
+  `bb77928f94` fixed its fixture, so the merge resolves it. `closing-block.test.mjs` failed in the full run and was not
+  re-run alone. No release check or CI run happened. fg-server2 must still run `cargo test --workspace`, `npm test` and
+  `fgos release check --worktree <path>` with a fresh `CARGO_TARGET_DIR` and a clean `/tmp`.
 - **Doctor time (criterion 12, debt-ok):** 140 s on a dev build against a 12 s target. Named debt: `Wal::scan` over
   about 159 000 compacted ledger files (git group, 63 to 83 s), identity group 22 s. Measured in `m2-doctor-time.md`.
 - **Doctor memory proof** used a hand-staged host binary, not `npm run fgos:dev`; its `ok:false` rows come from that
