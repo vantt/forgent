@@ -34,10 +34,20 @@ pub struct RunnerCheckError {
     pub detail: Option<String>,
 }
 
+/// The code a runner refusal carries when it has none of its own, so the dispatch hook blocks it.
+const RUNNER_INVALID_CODE: &str = "config-runner-invalid";
+
+fn with_default_code(mut error: ModelError) -> ModelError {
+    if error.name == "RunnerConfigError" && error.code.is_none() {
+        error.code = Some(RUNNER_INVALID_CODE);
+    }
+    error
+}
+
 impl RunnerCheckError {
     fn plain(error: ModelError) -> Self {
         RunnerCheckError {
-            error,
+            error: with_default_code(error),
             path: None,
             paths: Vec::new(),
             detail: None,
@@ -51,7 +61,7 @@ impl RunnerCheckError {
     /// A refusal that names the one config path it is about and what is wrong there.
     fn at_path(message: String, path: String, detail: String) -> Self {
         RunnerCheckError {
-            error: ModelError::runner(message),
+            error: with_default_code(ModelError::runner(message)),
             paths: vec![path.clone()],
             path: Some(path),
             detail: Some(detail),
@@ -998,6 +1008,94 @@ fn check_persona_names(runner: &Value, source_label: &str) -> Check {
     Ok(())
 }
 
+/// Advisory: a claude `cli-spawn` invocation whose args lack `acceptEdits` cannot write the run-dir outbox the
+/// runner grants with `--add-dir`, so the worker's result file never lands. Never a refusal.
+fn accept_edits_warnings(executor_id: &str, executor: &Value) -> Vec<String> {
+    let invocations = executor.get("invocations").and_then(Value::as_array);
+    invocations
+        .into_iter()
+        .flatten()
+        .filter(|inv| str_of(inv, "via") == Some("cli"))
+        .filter(|inv| str_of(inv, "adapter").unwrap_or("cli-spawn") == "cli-spawn")
+        .filter(|inv| {
+            str_of(inv, "command")
+                .and_then(|command| command.rsplit('/').next())
+                .is_some_and(|name| name == "claude")
+        })
+        .filter(|inv| {
+            !inv.get("args")
+                .and_then(Value::as_array)
+                .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some("acceptEdits")))
+        })
+        .map(|inv| {
+            format!(
+                "fgos: executor \"{executor_id}\" invocation \"{}\" runs claude through cli-spawn without \"--permission-mode acceptEdits\" in its args; the run-dir outbox granted with --add-dir is not writable then, so the worker cannot write its result.",
+                js_display(inv.get("id"))
+            )
+        })
+        .collect()
+}
+
+// ---- the model ids a CLI serves ---------------------------------------------------------------------------
+
+/// The args that make a CLI print the models it serves, or `None` for a CLI that offers no list.
+pub fn model_list_args(command: &str) -> Option<&'static [&'static str]> {
+    match command.rsplit('/').next() {
+        Some("agy") => Some(&["models"]),
+        _ => None,
+    }
+}
+
+/// Each model family of `modelPolicies` with the CLI command of the first `via: "cli"` invocation of the executor
+/// that serves it (the executor whose `providerModel` or id is the family). A family no executor serves through a
+/// CLI has none.
+pub fn family_cli_commands(runner: &Value) -> Vec<(String, Option<String>)> {
+    fields_of(runner.get("modelPolicies"))
+        .map(|(family, _)| {
+            let command = fields_of(runner.get("executors"))
+                .filter(|(id, executor)| {
+                    str_of(executor, "providerModel").unwrap_or(id.as_str()) == family.as_str()
+                })
+                .filter_map(|(_, executor)| {
+                    executor
+                        .get("invocations")
+                        .and_then(Value::as_array)?
+                        .iter()
+                        .find(|inv| str_of(inv, "via") == Some("cli"))
+                        .and_then(|inv| str_of(inv, "command"))
+                        .map(str::to_string)
+                })
+                .next();
+            (family.clone(), command)
+        })
+        .collect()
+}
+
+/// The cells (`family.tier`) of one family whose model id the CLI's model listing does not carry, each as
+/// `family.tier model`. A model counts as served when it is a whole token of the listing (a `name@pool` entry is
+/// judged by its model part). `None` when the listing carries no token at all (nothing to compare against).
+pub fn unserved_model_cells(runner: &Value, family: &str, listing: &str) -> Option<Vec<String>> {
+    let served: Vec<&str> = listing
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '|' | '*'))
+        .filter(|token| !token.is_empty())
+        .collect();
+    if served.is_empty() {
+        return None;
+    }
+    let mut unserved = Vec::new();
+    for (tier, cell) in fields_of(runner.get("modelPolicies").and_then(|p| p.get(family))) {
+        let Ok(entries) = crate::tier_cell::parse_tier_cell(cell, family) else {
+            continue;
+        };
+        for entry in entries {
+            if !served.contains(&entry.model.as_str()) {
+                unserved.push(format!("{family}.{tier} {}", entry.model));
+            }
+        }
+    }
+    Some(unserved)
+}
+
 // ---- patterns and loops ----------------------------------------------------------------------------------
 
 /// Where a refusal about `runner.patterns` or `runner.loops` points: the label its text shows and the canonical
@@ -1022,7 +1120,7 @@ impl Site<'_> {
         let mut error = ModelError::runner(format!("runner config ({shown}) {detail}"));
         error.code = code;
         RunnerCheckError {
-            error,
+            error: with_default_code(error),
             paths: vec![path.clone()],
             path: Some(path),
             detail: Some(detail.to_string()),
@@ -1038,7 +1136,9 @@ impl Site<'_> {
             format!("{}.{parent}", self.label)
         };
         RunnerCheckError {
-            error: ModelError::runner(format!("runner config ({shown}) {detail}")),
+            error: with_default_code(ModelError::runner(format!(
+                "runner config ({shown}) {detail}"
+            ))),
             path: None,
             paths: rel_paths
                 .iter()
@@ -1514,6 +1614,7 @@ pub fn check_runner_config(
             executor_id,
         )?;
         warnings.extend(provider_family_warning(executor_id, executor));
+        warnings.extend(accept_edits_warnings(executor_id, executor));
     }
     check_prefer_targets(runner, source_label)?;
     refuse_retired_provider_accounts(runner, source_label)?;
@@ -1529,4 +1630,27 @@ pub fn check_runner_config(
     reject_project_backend_override(runner, source_label)?;
     check_confinement_against_policies(runner, source_label)?;
     Ok(warnings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_tier_cell_model_missing_from_the_cli_listing_is_named_with_its_cell() {
+        let runner = json!({
+            "modelPolicies": { "gemini": { "nano": "gemini-flash-low", "standard": ["gemini-pro@team", "gone-model"] } },
+            "executors": { "gemini": { "invocations": [{ "via": "cli", "command": "/bin/agy" }] } }
+        });
+        assert_eq!(
+            family_cli_commands(&runner),
+            vec![("gemini".to_string(), Some("/bin/agy".to_string()))]
+        );
+        assert_eq!(model_list_args("/bin/agy"), Some(&["models"][..]));
+        assert_eq!(model_list_args("claude"), None);
+        let unserved =
+            unserved_model_cells(&runner, "gemini", "gemini-flash-low\ngemini-pro\n").unwrap();
+        assert_eq!(unserved, vec!["gemini.standard gone-model".to_string()]);
+    }
 }

@@ -184,15 +184,11 @@ fn refuse_global_rigor_to_tier(origins: &[Value]) -> Result<(), RunnerCheckError
         .and_then(Value::as_str)
         .unwrap_or("config.json");
     let file = format!("~/.fgos/{}", file.strip_prefix("global:").unwrap_or(file));
-    Err(RunnerCheckError {
-        error: ModelError::runner(format!(
-            "{file}{} runner.rigorToTier no longer exists: rigor no longer chooses a tier; delete the key.",
-            position(at)
-        )),
-        path: None,
-        paths: Vec::new(),
-        detail: None,
-    })
+    Err(ModelError::runner(format!(
+        "{file}{} runner.rigorToTier no longer exists: rigor no longer chooses a tier; delete the key.",
+        position(at)
+    ))
+    .into())
 }
 
 /// A refusal of the config door, as the runner reads it: when it points at a retired `runner.patterns` key it says

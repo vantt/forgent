@@ -4590,7 +4590,7 @@ impl ExecutionWorld {
     fn with_out_of_process_executor(self) -> Self {
         fs::write(
             self.home.join(".fgos/config.yaml"),
-            "runner:\n  executors:\n    outproc:\n      kind: agent\n      providerModel: claude\n      invocations:\n        - id: outproc-cli\n          via: cli\n          adapter: cli-spawn\n          command: claude\n          args: [\"-p\"]\n",
+            "runner:\n  executors:\n    outproc:\n      kind: agent\n      providerModel: claude\n      invocations:\n        - id: outproc-cli\n          via: cli\n          adapter: cli-spawn\n          command: claude\n          args: [\"-p\", \"--permission-mode\", \"acceptEdits\"]\n",
         )
         .unwrap();
         self
