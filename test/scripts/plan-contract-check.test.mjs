@@ -533,6 +533,56 @@ test('an overlap line in the Authority map must carry a survivor', () => {
   assert.deepEqual(mapErrors(MODEL, prose), []);
 });
 
+// The host judges placements (`fgos authority check --plan`, owned by the component-authority crate's tests); these
+// cases answer for it at the AUTHORITY.checkPlan seam and prove what the script sends and how it reports a refusal.
+const withPlacementCheck = (answer, fn) => {
+  const before = AUTHORITY.checkPlan;
+  const sent = [];
+  AUTHORITY.checkPlan = (rows) => { sent.push(rows); return typeof answer === 'function' ? answer(rows) : answer; };
+  try { return fn(sent); } finally { AUTHORITY.checkPlan = before; }
+};
+const OK_REPORT = { authority: 'active', ok: true, violations: [], problems: [] };
+
+test('an Authority-map row with an at: note is sent to the host placement check, with declared layerings and uses', () => {
+  const plan = withMap('ready',
+    '| a new lock | `durable-file` | at: src/lock/new.mjs; uses: src/util/a.mjs, src/util/b.mjs |',
+    '| a new part | `declare: component billing` | at: src/billing/index.mjs; stack=app, hexagon=core |',
+    '| plain | `durable-file` | reuse |');
+  withPlacementCheck(OK_REPORT, (sent) => {
+    assert.deepEqual(mapErrors(MODEL, plan), []);
+    assert.deepEqual(sent, [[
+      { path: 'src/lock/new.mjs', component: 'durable-file', uses: ['src/util/a.mjs', 'src/util/b.mjs'] },
+      { path: 'src/billing/index.mjs', component: 'billing', layerings: { stack: 'app', hexagon: 'core' } },
+    ]]);
+  });
+});
+
+test('a plan whose Authority map has no at: note never calls the host placement check', () => {
+  withPlacementCheck(() => { throw new Error('must not be called'); }, () => {
+    assert.deepEqual(mapErrors(MODEL, withMap('ready', '| a | `durable-file` | reuse |')), []);
+  });
+});
+
+test('each placement refusal from the host fails the plan naming its Authority-map row', () => {
+  const plan = withMap('ready', '| a new lock | `durable-file` | at: src/outside/new.mjs; uses: src/x.mjs |');
+  const refused = {
+    authority: 'active', ok: false,
+    violations: [{ layering: 'stack', rule: 'order_downward', from: 'src/outside/new.mjs', fromValue: 'a', to: 'src/x.mjs', toValue: 'b', status: 'found' }],
+    problems: [{ code: 'unowned-file', detail: 'src/outside/new.mjs' }, { code: 'layering-order-conflict', detail: 'billing: ring against stack' }],
+  };
+  const errors = withPlacementCheck(refused, () => mapErrors(MODEL, plan));
+  assert.equal(errors.filter((e) => e.startsWith('authority map row "a new lock" (at: src/outside/new.mjs)')).length, 3);
+  assert.ok(errors.some((e) => e.includes('[stack/order_downward]')));
+  assert.ok(errors.some((e) => e.includes('[unowned-file]')));
+  assert.ok(errors.some((e) => e.includes('[layering-order-conflict]')));
+});
+
+test('a host that cannot answer the placement check is an error, never a silent pass', () => {
+  const plan = withMap('ready', '| a | `durable-file` | at: src/a.mjs |');
+  const errors = withPlacementCheck(() => { throw new Error('boom'); }, () => mapErrors(MODEL, plan));
+  assert.ok(errors.includes('cannot check the authority placement: boom'));
+});
+
 test('running, done and withdrawn plans are not checked for an Authority map', () => {
   for (const status of ['running', 'done', 'withdrawn']) {
     const fm = status === 'running' ? { status, lead: 'lead:S6A' } : { status };

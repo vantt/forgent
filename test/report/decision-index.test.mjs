@@ -7,6 +7,7 @@
 // the CLI verb wiring (`fgos decision-index[--check]`).
 
 import '../helpers/process-tmp-root.mjs';
+import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -244,8 +245,7 @@ test('narrativeHolderResolver: reads components through the host by id, canonica
   const modelDir = path.join(repoRoot, 'packages', 'component-authority', 'model');
   fs.mkdirSync(path.join(modelDir, 'doors'), { recursive: true });
   // The host finds the model where the project's configuration says.
-  fs.mkdirSync(path.join(repoRoot, '.fgos'), { recursive: true });
-  fs.writeFileSync(path.join(repoRoot, '.fgos', 'config.yaml'), '# @fgos:v1\nauthority:\n  modelDir: packages/component-authority/model\n');
+  writeRawProjectConfig(repoRoot, '# @fgos:v1\nauthority:\n  modelDir: packages/component-authority/model\n');
   fs.writeFileSync(path.join(modelDir, 'layers.yaml'), [
     'layerings: []', 'domains: []', 'coverage:', '  roots: []', '  ignore: []', '',
   ].join('\n'));

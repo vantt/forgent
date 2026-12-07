@@ -280,6 +280,25 @@ export const AUTHORITY = {
     if (this.cache.error) throw this.cache.error;
     return this.cache.model;
   },
+  /**
+   * One `fgos authority check --plan --input - --json` over the placement rows of a plan: the report document
+   * (`{ ok, violations, problems, ... }`). A failing check exits 1 and still prints its report, so the report is
+   * read from stdout whatever the exit status; a host that prints none is an error. A test replaces `checkPlan`.
+   */
+  checkPlan(rows) {
+    const hostBin = resolveHostBin();
+    if (!hostBin) throw new Error('Rust host binary unavailable');
+    const args = ['authority', 'check', '--plan', '--input', '-', '--json', '--dir', process.cwd()];
+    let stdout;
+    try {
+      stdout = execFileSync(hostBin, args, { input: JSON.stringify(rows), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, timeout: 60000 });
+    } catch (err) {
+      stdout = err.stdout ? err.stdout.toString('utf8') : '';
+      if (!stdout.trim()) throw new Error(err.stderr?.toString('utf8').trim() || err.message);
+    }
+    const envelope = JSON.parse(stdout);
+    return envelope?.data ?? envelope;
+  },
 };
 
 /** The question rows of the host's raw `questions ... --json` document (`{needsYou, questions: [...]}`, or a bare array). */
@@ -445,7 +464,7 @@ function authorityMapLines(body) {
 /**
  * The Authority-map rule for a `draft` or `ready` plan (plan-contract.md §3): the section exists, each row of its
  * table names a row of the model or a `declare: <kind> <id>` line, and a line that says `overlaps` carries
- * `survivor:`. Skipped where the project has no model, and for plans created before AUTHORITY_MAP_REQUIRED_FROM.
+ * `survivor:`; a row whose Note carries `at: <path>` is placed by the host (`fgos authority check --plan`). Skipped where the project has no model, and for plans created before AUTHORITY_MAP_REQUIRED_FROM.
  */
 function checkAuthorityMap(body, errors) {
   let model;
@@ -470,6 +489,52 @@ function checkAuthorityMap(body, errors) {
   for (const line of lines.filter((l) => l.trimStart().startsWith('|'))) {
     if (/\boverlaps\b/i.test(line) && !/survivor:/i.test(line)) errors.push(`authority map: an overlap names no survivor (write "survivor: <id>; retired: <path>"): ${plain(line).slice(0, 80)}`);
   }
+  const placements = placementRows(tableRows, model ?? {});
+  if (placements.length) checkPlacements(placements, errors);
+}
+
+const LAYERING_VALUE = /\b([a-z][a-z-]*)=([A-Za-z0-9][A-Za-z0-9._-]*)/g;
+const AT_NOTE = /\bat:\s*([^\s,;`]+)/i;
+const USES_NOTE = /\buses:\s*([^;`]*)/i;
+
+/**
+ * The placement rows an Authority map asks the host to check: each table row whose Note carries `at: <path>`.
+ * A `declare: component <id>` row also carries the layering values (`stack=..., hexagon=...`) of the new component;
+ * `uses: <path>, <path>` names the files the new code is expected to depend on. Rows without `at:` yield nothing.
+ */
+function placementRows(tableRows, model) {
+  const components = new Set((model.components ?? []).map((row) => row.id));
+  const out = [];
+  for (const row of tableRows) {
+    const note = plain(row[2] ?? '');
+    const at = AT_NOTE.exec(note)?.[1];
+    if (!at) continue;
+    const cell = row[1] ?? '';
+    const tokens = /`/.test(cell) ? [...cell.matchAll(/`([^`]*)`/g)].map((m) => m[1].trim()) : plain(cell).split(/[,;]/).map((s) => s.trim());
+    const declared = tokens.map((t) => /^declare:\s*component\s+(\S+)$/i.exec(t)?.[1]).find(Boolean);
+    const component = declared ?? tokens.find((t) => components.has(t));
+    const placed = { path: at };
+    if (component) placed.component = component;
+    if (declared) {
+      const layerings = Object.fromEntries([...note.replace(AT_NOTE, '').replace(USES_NOTE, '').matchAll(LAYERING_VALUE)].map((m) => [m[1], m[2]]));
+      if (Object.keys(layerings).length) placed.layerings = layerings;
+    }
+    const uses = USES_NOTE.exec(note)?.[1].split(',').map((s) => s.trim()).filter(Boolean);
+    if (uses?.length) placed.uses = uses;
+    out.push({ thing: plain(row[0] ?? ''), row: placed });
+  }
+  return out;
+}
+
+/** Errors for the rows `fgos authority check --plan` refused, each naming the Authority-map row it came from. */
+function checkPlacements(rows, errors) {
+  let report;
+  try { report = AUTHORITY.checkPlan(rows.map((r) => r.row)); } catch (e) { errors.push(`cannot check the authority placement: ${e.message}`); return; }
+  if (report?.authority === 'inactive' || report?.ok) return;
+  const rowFor = (text) => rows.find((r) => text.includes(r.row.path)) ?? (rows.length === 1 ? rows[0] : undefined);
+  const name = (r) => (r ? `authority map row "${r.thing}" (at: ${r.row.path})` : 'authority map');
+  for (const v of report.violations ?? []) errors.push(`${name(rowFor(`${v.from} ${v.to}`))}: [${v.layering}/${v.rule}] ${v.from} (${v.fromValue}) -> ${v.to} (${v.toValue})`);
+  for (const p of report.problems ?? []) errors.push(`${name(rowFor(p.detail ?? ''))}: [${p.code}] ${p.detail}`);
 }
 
 function legacyStatusErrors(status) {
