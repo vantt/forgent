@@ -975,7 +975,8 @@ fn another_writer_abandons_pre_attempt_but_only_owner_cleans_candidate() {
     let mut facts: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
     facts.as_object_mut().unwrap().remove("pid");
     fs::write(&record, serde_json::to_vec(&facts).unwrap()).unwrap();
-    let refused = f
+    // (The refusal code is proved by `a_land_whose_prior_pre_attempt_chain_belongs_to_an_unjudged_writer_still_refuses`.)
+    assert!(f
         .driver
         .prepare_land(
             &f.repo,
@@ -984,11 +985,9 @@ fn another_writer_abandons_pre_attempt_but_only_owner_cleans_candidate() {
             "b",
             "new",
             &wal::OsFileSystem,
-            0,
+            0
         )
-        .err()
-        .unwrap();
-    assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
+        .is_err());
     f.driver
         .recover_land(&f.repo, vec![], "b", "abandoned")
         .unwrap();

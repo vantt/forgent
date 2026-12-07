@@ -564,8 +564,9 @@ impl GitDriver {
             {
                 // Another writer's chain is closed only when the process judge finds its writer dead
                 // (the one proof `recover` uses for a writer Identity does not know). A writer the
-                // judge finds alive has not reached the slot yet: its chain is its own to close, so
-                // the holder leaves it open and goes on. A writer nobody can judge keeps the refusal.
+                // judge finds alive released the slot (the door drops its session before it settles
+                // an abandoned attempt): its chain is its own to close, so the holder leaves it open
+                // and goes on. A writer nobody can judge keeps the refusal.
                 if prior.intent().writer_identity != writer {
                     let chain_id = &prior.last().operation_id;
                     let dead = crate::incidents::writer_proven_dead(

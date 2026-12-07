@@ -1524,8 +1524,10 @@ fn a_land_whose_prior_pre_attempt_chain_belongs_to_an_unjudged_writer_still_refu
 }
 
 #[test]
-fn a_land_holding_the_slot_goes_on_past_a_live_writers_chain_that_waits_for_the_slot_and_both_land()
-{
+fn a_land_goes_on_past_the_open_chain_of_a_live_writer_that_released_the_slot_before_settling_it() {
+    // The land door drops its session before it settles an abandoned attempt, so for a moment a live
+    // writer's Prepared chain exists without the merge slot. Another land taking the slot then goes on
+    // instead of refusing, and the first writer closes its own chain afterwards.
     let f = Fixture::new();
     git(&f.main, &["checkout", "-qb", "second", "trunk"]);
     fs::write(f.main.join("b"), "second\n").unwrap();
@@ -1536,25 +1538,29 @@ fn a_land_holding_the_slot_goes_on_past_a_live_writers_chain_that_waits_for_the_
     waiting.source = second;
     waiting.target = String::new();
 
-    // The waiting writer has written its Intent and does not hold the slot.
-    drop(land_as_request(&f, &waiting, "waiter", "waiting").unwrap());
+    // Writer A prepared and then released the slot to settle its attempt: its chain is Prepared and its
+    // process is alive.
+    drop(land_as_request(&f, &waiting, "writer-a", "waiting").unwrap());
+    let chain = wal::Wal::open(&f.repo).unwrap().inspect("waiting").unwrap();
+    assert!(matches!(chain.last_state(), wal::Phase::Prepared));
 
+    // Writer B takes the slot and lands without being refused for A's chain.
     let mut holder =
-        land_as(&f, "fixture", "holder").expect("a live waiter's chain refuses no one");
+        land_as(&f, "fixture", "holder").expect("a live writer's open chain refuses no one");
     let held = evidence(&holder);
     f.driver
         .publish_land(&f.repo, &mut holder, &held, &wal::OsFileSystem, 0)
         .unwrap();
     drop(holder);
     let chain = wal::Wal::open(&f.repo).unwrap().inspect("waiting").unwrap();
-    assert!(chain.outcome().is_none(), "the waiter's chain is left open");
+    assert!(chain.outcome().is_none(), "writer A's chain is left open");
 
-    let mut waiter = land_as_request(&f, &waiting, "waiter", "waiting-next").unwrap();
-    let waited = evidence(&waiter);
+    // Writer A then settles its own chain; its target has moved, so it publishes nothing.
     f.driver
-        .publish_land(&f.repo, &mut waiter, &waited, &wal::OsFileSystem, 0)
+        .recover_land(&f.repo, vec![], "writer-a", "waiting")
         .unwrap();
-    assert_eq!(git(&f.main, &["show", "HEAD:b"]), "second");
+    let chain = wal::Wal::open(&f.repo).unwrap().inspect("waiting").unwrap();
+    assert!(chain.outcome().is_some(), "writer A closed its own chain");
     assert_eq!(git(&f.main, &["show", "HEAD:a"]), "incoming");
 }
 

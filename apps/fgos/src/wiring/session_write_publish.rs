@@ -35,9 +35,9 @@ const REMOTE: &str = "origin";
 /// publish step (whose busy refusal is not retried by a ticket).
 const WAIT_MS: u64 = 30_000;
 /// How long a head's `session write` catch-up waits for a merge slot held by another land before it answers
-/// `merge-slot-busy`: the same busy ceiling the land door uses, so a write queued behind a running land is not refused
-/// for contention the land itself would wait out.
-const CATCH_UP_SLOT_WAIT_MS: u64 = fgos_holder_lock::BUSY_CEILING_MS;
+/// `lock-busy`: brief contention still answers synchronously (the head's client gives up after 70 s), and the head's
+/// ticket owns the long wait.
+const CATCH_UP_SLOT_WAIT_MS: u64 = 5_000;
 /// How long the best-effort pull after a failed publish waits for the merge slot: it only freshens the checkout, so a
 /// busy slot is not worth a long wait.
 const PULL_AFTER_FAILURE_SLOT_WAIT_MS: u64 = 5_000;
@@ -46,11 +46,18 @@ const PULL_AFTER_FAILURE_SLOT_WAIT_MS: u64 = 5_000;
 const STATUS_PAGE: usize = 4096;
 const MAX_STATUS_PAGES: usize = 25;
 
-/// The publisher the composition root hands the supervisor route.
+/// The publisher a head's `session write` goes through: its catch-up waits `CATCH_UP_SLOT_WAIT_MS` for the merge slot.
 pub fn publisher() -> WritePublisher {
+    publisher_waiting(CATCH_UP_SLOT_WAIT_MS)
+}
+
+/// The publisher whose catch-up waits `catch_up_slot_wait_ms` for a merge slot another land holds. A caller not bound
+/// by a head's reply deadline (`fgos backlog add`) passes `fgos_holder_lock::BUSY_CEILING_MS`, the land door's own
+/// ceiling, so it is not refused for contention a running land would wait out.
+pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
     WritePublisher {
-        catch_up: std::sync::Arc::new(|root, writer| {
-            catch_up_main_within(root, writer, CATCH_UP_SLOT_WAIT_MS)
+        catch_up: std::sync::Arc::new(move |root, writer| {
+            catch_up_main_within(root, writer, catch_up_slot_wait_ms)
         }),
         path_clean: std::sync::Arc::new(path_clean),
         path_oid: std::sync::Arc::new(path_oid),
