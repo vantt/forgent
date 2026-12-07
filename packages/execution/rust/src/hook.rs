@@ -166,8 +166,8 @@ pub enum Verdict {
 const AGENT_TOOL_NAMES: &[&str] = &["Agent", "Task", "task"];
 
 /// The `config-*` code of a config refusal, or `None` for any other failure (which allows the call). A config the
-/// door refuses or cannot read carries its door id, as `decide` raises it; a runner refusal carries its own code. A
-/// runner refusal without a `config-*` code is not a config refusal today (p-lqjyc7umub), so it allows.
+/// door refuses or cannot read carries its door id, as `decide` raises it; a runner refusal carries its own code.
+/// Every runner refusal carries one (`config-runner-invalid` when it has no code of its own).
 fn config_refusal_text(failure: &DecideFailure) -> Option<String> {
     match failure {
         DecideFailure::ConfigDoor { code, .. } if code.starts_with("config-") => Some(code.clone()),
@@ -301,6 +301,17 @@ pub fn serve_hook(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_runner_refusal_without_a_code_of_its_own_blocks_the_dispatch() {
+        let refused = crate::runner_check::check_runner_config(
+            &json!({ "executors": { "a": { "for": ["ghost"] } } }),
+            "test",
+        )
+        .expect_err("an undeclared capability is refused");
+        let text = config_refusal_text(&DecideFailure::Refused(refused.error));
+        assert_eq!(text.as_deref(), Some("config-runner-invalid"));
+    }
 
     #[test]
     fn a_verdict_that_panics_allows_the_call_in_its_own_format() {

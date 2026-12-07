@@ -43,6 +43,8 @@ struct World {
     stops: RefCell<u32>,
     reviews: RefCell<u32>,
     review_fails: RefCell<bool>,
+    /// Why no executor in the review pool can bind; `None` while one can.
+    review_unbindable: RefCell<Option<String>>,
     review_settled: RefCell<bool>,
     reviews_done: RefCell<Vec<String>>,
     /// The start instants the review port was given, in order.
@@ -63,6 +65,9 @@ struct World {
 const REVIEW_BOUND: i64 = 600;
 
 impl fgos_supervision::watcher::Review for World {
+    fn unbindable_cause(&self) -> Option<String> {
+        self.review_unbindable.borrow().clone()
+    }
     fn start(&self, started_at: i64) -> Result<(), String> {
         *self.reviews.borrow_mut() += 1;
         self.review_starts.borrow_mut().push(started_at);
@@ -928,6 +933,38 @@ fn review_due_world() -> (World, Settings) {
     let mut s = settings(Action::WakeSupervisor);
     s.actions.insert("review-due".into(), Action::StartReview);
     (w, s)
+}
+
+#[test]
+fn a_review_with_no_bindable_executor_starts_none_and_raises_one_event_per_cause() {
+    let (w, s) = review_due_world();
+    *w.review_unbindable.borrow_mut() = Some("quarantined-account".into());
+    for t in [1000, 1060, 5000] {
+        at(&w, t);
+        run(&w, None, &s);
+    }
+    assert_eq!(
+        *w.reviews.borrow(),
+        0,
+        "nothing starts while no executor can bind"
+    );
+    let count = |w: &World| {
+        w.raised
+            .borrow()
+            .values()
+            .filter(|e| e.kind == "review-unbindable")
+            .count()
+    };
+    assert_eq!(count(&w), 1, "one event for the cause, not one per tick");
+
+    *w.review_unbindable.borrow_mut() = Some("invalid-model".into());
+    at(&w, 5060);
+    run(&w, None, &s);
+    assert_eq!(count(&w), 2);
+    *w.review_unbindable.borrow_mut() = None;
+    at(&w, 5120);
+    run(&w, None, &s);
+    assert_eq!(*w.reviews.borrow(), 1);
 }
 
 #[test]
