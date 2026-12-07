@@ -1,0 +1,1 @@
+- Fixed: `fgos git recover` waits for a merge slot another writer holds, up to the land door's ceiling, instead of leaving the interrupted Land kept with `merge-slot-busy`; a head's call still answers at once.

@@ -514,6 +514,60 @@ fn fit_tail(text: &str, room: usize) -> &str {
     &text[start..]
 }
 
+/// How often a recovery that found the merge slot held looks again.
+const RECOVER_SLOT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How long `fgos git recover` waits for a merge slot another writer holds: the land door's own ceiling, the one
+/// `fgos backlog add` and a second land wait. A head's call runs under the request forwarder's verb budget, which
+/// kills it, so it keeps the answer at once (`merge-slot-busy`, retryable) instead of a kill mid-recovery.
+fn recover_slot_wait_ms() -> u64 {
+    if std::env::var_os(fgos_run_supervisor::head_request::HEAD_ROLE_ENV).is_some() {
+        0
+    } else {
+        fgos_holder_lock::BUSY_CEILING_MS
+    }
+}
+
+/// Runs recovery passes until none keeps a chain for `merge-slot-busy` (another writer holds the destination's merge
+/// slot) or `wait_ms` has passed; the pass after the holder released settles what it kept. What earlier passes
+/// settled or freed is carried into the answer. Past the ceiling the last pass answers as it did: the chain stays
+/// kept with `merge-slot-busy`.
+fn recover_waiting_for_slot<E>(
+    wait_ms: u64,
+    mut pass: impl FnMut() -> Result<fgos_git::incidents::GitRecovered, E>,
+) -> Result<fgos_git::incidents::GitRecovered, E> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
+    let (mut recovered, mut freed) = (Vec::new(), Vec::new());
+    loop {
+        let mut last = pass()?;
+        let busy = last.kept.iter().any(|k| k.cause == "merge-slot-busy");
+        if !busy || std::time::Instant::now() >= deadline {
+            if !recovered.is_empty() || !freed.is_empty() {
+                let earlier = recovered.join(", ");
+                last.message = if last.recovered.is_empty()
+                    && last.freed.is_empty()
+                    && last.kept.is_empty()
+                {
+                    format!("recovered interrupted Git operations: {earlier}")
+                } else {
+                    format!(
+                        "{}; recovered while waiting for the merge slot: {earlier}",
+                        last.message
+                    )
+                };
+                recovered.append(&mut last.recovered);
+                freed.append(&mut last.freed);
+                last.recovered = recovered;
+                last.freed = freed;
+            }
+            return Ok(last);
+        }
+        recovered.append(&mut last.recovered);
+        freed.append(&mut last.freed);
+        std::thread::sleep(RECOVER_SLOT_POLL);
+    }
+}
+
 /// What a request answers: the data of the envelope, the caller's refusal, or a failure of the verb itself.
 enum Answer {
     Data(serde_json::Value),
@@ -574,11 +628,12 @@ fn answer(request: &GitRequest) -> Result<Answer, ProviderError> {
                 }
             };
             let proof = writer_is_dead(&state_root);
-            let recovered =
+            let recovered = recover_waiting_for_slot(recover_slot_wait_ms(), || {
                 recover_git_operations(&state_root, &root, &|_| own.clone(), &|writer| {
                     proof(writer) || confirmed.iter().any(|id| id == writer)
                 })
-                .map_err(|error| ProviderError::ProviderFailed(error.cause().to_owned()))?;
+            })
+            .map_err(|error| ProviderError::ProviderFailed(error.cause().to_owned()))?;
             recover_with_release_reap(&root, &recovered)
         }
         GitOperation::Compact => serde_json::to_value(
@@ -640,6 +695,47 @@ mod tests {
 
     fn os(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
+    }
+
+    fn pass(recovered: &[&str], busy: &[&str]) -> fgos_git::incidents::GitRecovered {
+        fgos_git::incidents::GitRecovered {
+            recovered: recovered.iter().map(|s| s.to_string()).collect(),
+            freed: Vec::new(),
+            kept: busy
+                .iter()
+                .map(|id| fgos_git::incidents::Kept {
+                    operation_id: id.to_string(),
+                    cause: "merge-slot-busy".to_owned(),
+                    writer: None,
+                    dead: false,
+                })
+                .collect(),
+            message: "pass".to_owned(),
+            merge_in_progress: None,
+            next: None,
+        }
+    }
+
+    #[test]
+    fn recovery_runs_again_while_a_chain_is_kept_busy_and_carries_what_earlier_passes_settled() {
+        let mut passes = vec![pass(&["a"], &["b"]), pass(&[], &["b"]), pass(&["b"], &[])];
+        passes.reverse();
+        let answer = recover_waiting_for_slot::<()>(30_000, || Ok(passes.pop().unwrap())).unwrap();
+        assert!(passes.is_empty(), "the busy chain was retried until settled");
+        assert_eq!(answer.recovered, ["a", "b"]);
+        assert!(answer.kept.is_empty());
+    }
+
+    #[test]
+    fn recovery_past_the_wait_ceiling_keeps_the_chain_busy_as_before() {
+        let mut calls = 0;
+        let answer = recover_waiting_for_slot::<()>(0, || {
+            calls += 1;
+            Ok(pass(&[], &["b"]))
+        })
+        .unwrap();
+        assert_eq!(calls, 1, "a zero wait is one pass, the answer at once");
+        assert_eq!(answer.kept[0].cause, "merge-slot-busy");
     }
 
     #[test]
