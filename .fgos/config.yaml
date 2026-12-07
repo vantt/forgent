@@ -392,11 +392,14 @@ land:
       - fgos/agents/**
 # @fgos:doc The project watcher: a no-LLM timer tick that runs detection definitions and records each raised event once.
 watcher:
+  # @fgos:doc Consecutive idle periods before a session-idle row is raised. Minimum: 0. Maximum: 1000. Default: 0.
+  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] five idle periods so a head between two tool calls does not wake the supervisor, but a lead idle for an hour does
+  sessionIdleLimit: 5
   # @fgos:doc The action per row kind.
   actions:
     # @fgos:doc The action for this row kind. Values: wake-supervisor | start-review | notify | none.
-    # @fgos:why [3199073] watcher tune: actions.session-idle=none
-    session-idle: none
+    # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] the 2026-11-22 tuning to none was a one-day measurement for the heads stability plan; with it left on, two idle leads sat an hour each (2026-12-07) because the watcher recorded no row and woke nobody
+    session-idle: wake-supervisor
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
