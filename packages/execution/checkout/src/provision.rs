@@ -385,12 +385,12 @@ fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> 
     }
 }
 
-/// The seat's shared cargo target (`fgos_git::SEAT_CARGO_TARGET`) under the main checkout, which the confinement
-/// resolver binds read-write into a confined seat. The land target stays out of
-/// the cage, so a confined worker's build outputs never enter the target land gates and release checks trust.
-
 /// Make cargo builds in `worktree` use the one seat target of the main checkout, so no worktree grows a target of its
 /// own and a seat-run cargo and a host-run cargo in a unit worktree share one directory.
+///
+/// The seat target (`fgos_git::SEAT_CARGO_TARGET`) is the one the confinement resolver binds read-write into a
+/// confined seat. The land target stays out of the cage, so a confined worker's build outputs never enter the target
+/// land gates and release checks trust.
 ///
 /// The carrier is the worktree's own `.cargo/config.toml` `[build] target-dir`: cargo reads it for every build
 /// started there, with no environment to hand on. A target the file already names is kept (the land door likewise
