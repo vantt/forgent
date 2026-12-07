@@ -591,6 +591,99 @@ mod tests {
         }
     }
 
+    /// A project directory holding a hand-written Claude settings file, and a snapshot of every file under it.
+    fn hook_project(tag: &str, settings: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("fgos-doctor-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::write(root.join(".claude").join("settings.json"), settings).unwrap();
+        root
+    }
+
+    fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = std::collections::BTreeMap::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(next) = pending.pop() {
+            for entry in std::fs::read_dir(&next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    files.insert(path, bytes);
+                }
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn a_dry_run_lists_one_would_run_entry_per_fix_and_leaves_every_file_as_it_was() {
+        let root = hook_project("dry-run", "{\"mine\": 1}");
+        let before = snapshot(&root);
+        let owner = NativeOwner {
+            node: None,
+            dry_run: true,
+        };
+        let ids = NativeOwner::fix_ids();
+        let results = owner.run_fixes(&root, &ids);
+        assert_eq!(results.len(), ids.len());
+        for (result, id) in results.iter().zip(&ids) {
+            assert_eq!(result.id, *id);
+            assert_eq!(result.changed, Some(false), "{id}");
+            let message = result.message.as_deref().unwrap_or_default();
+            assert!(message.starts_with("would run"), "{id}: {message}");
+        }
+        assert_eq!(snapshot(&root), before, "a dry run wrote a file");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_real_fix_that_rewrites_a_hook_file_names_the_copy_it_kept_beside_it() {
+        let root = hook_project("backup", "{\"mine\": 1}");
+        let owner = NativeOwner {
+            node: None,
+            dry_run: false,
+        };
+        let results = owner.run_fixes(&root, &["dispatch-decide-hook-wired"]);
+        let message = results[0].message.clone().unwrap_or_default();
+        assert_eq!(results[0].changed, Some(true), "{message}");
+        let copies: Vec<PathBuf> = std::fs::read_dir(root.join(".claude"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("settings.json.fgos-backup-")
+            })
+            .collect();
+        assert_eq!(copies.len(), 1, "{message}");
+        assert_eq!(std::fs::read_to_string(&copies[0]).unwrap(), "{\"mine\": 1}");
+        assert!(
+            message.contains(&copies[0].file_name().unwrap().to_string_lossy().to_string()),
+            "{message}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_malformed_hook_file_is_reported_with_its_file_line_and_column() {
+        let root = hook_project("malformed", "{\n  \"a\": 1,\n  oops\n}");
+        let owner = NativeOwner {
+            node: None,
+            dry_run: false,
+        };
+        let outcome = owner.judge_rows(&root, &["dispatch-decide-hook-wired"]).remove(0);
+        let RowOutcome::Judged(row) = outcome else {
+            panic!("the hook row was not judged");
+        };
+        let message = row.message.unwrap_or_default();
+        assert!(!row.passed, "{message}");
+        assert!(message.contains("settings.json:3:3"), "{message}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_call_with_no_project_is_the_projection_error() {
         assert_eq!(

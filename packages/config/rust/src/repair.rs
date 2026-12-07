@@ -4,7 +4,7 @@
 //! nothing. A report names fix id and path, never a value. A confined session is refused.
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fgos_durable_file::{install_once_with_mode, Installed};
 use fgos_identity::WriterIdentity;
@@ -42,8 +42,75 @@ const FIXES: [&str; 8] = [
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FixReport {
     pub applied: Vec<(&'static str, String)>,
+    /// The copies kept beside a file a repair rewrote, by fix id: the file as it was before.
+    pub backups: Vec<(&'static str, String)>,
     /// Ids that name no repair this build knows.
     pub skipped: Vec<String>,
+}
+
+/// Copies the file at `target` to a timestamped sibling (`<name>.fgos-backup-<unix seconds>`, with `-N` when that
+/// name is taken) and returns the copy's path. The one naming every fgOS rewrite of a file a person owns uses.
+pub fn copy_beside(target: &Path) -> std::io::Result<PathBuf> {
+    let dir = target.parent().unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .ok_or_else(|| std::io::Error::other("file name is not text"))?;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for attempt in 0u32.. {
+        let suffix = if attempt == 0 {
+            String::new()
+        } else {
+            format!("-{attempt}")
+        };
+        let copy = dir.join(format!("{name}.fgos-backup-{secs}{suffix}"));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&copy)
+        {
+            Ok(_) => {
+                fs::copy(target, &copy)?;
+                return Ok(copy);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("an unused backup name is found")
+}
+
+/// Runs `rewrite` with a copy of `path` kept beside it; the copy stays (and is named in `backups`) only when the
+/// rewrite changed the file's bytes, so a repair with nothing to do leaves no copy.
+pub fn backed_up<T>(
+    path: &Path,
+    backups: &mut Vec<String>,
+    rewrite: impl FnOnce() -> Result<T, SnapshotError>,
+) -> Result<T, SnapshotError> {
+    let before = fs::read(path).ok();
+    let copy = match before {
+        Some(_) => Some(copy_beside(path)?),
+        None => None,
+    };
+    let done = rewrite();
+    if let (Some(copy), Some(before)) = (copy, before) {
+        if fs::read(path).ok().as_deref() == Some(before.as_slice()) {
+            let _ = fs::remove_file(copy);
+        } else {
+            backups.push(copy.display().to_string());
+        }
+    }
+    done
+}
+
+/// The YAML file a write request targets.
+fn yaml_path(req: &WriteRequest) -> PathBuf {
+    match req.target {
+        SourceKind::Project => req.roots.project_root.join(".fgos").join(YAML_NAME),
+        _ => req.roots.global_dir.join(YAML_NAME),
+    }
 }
 
 /// The paths holding only values equal to the standard: each is the highest key that can go whole.
@@ -99,6 +166,7 @@ fn edit_files(
     writer: &WriterIdentity,
     id: &str,
     acknowledge: bool,
+    backups: &mut Vec<String>,
 ) -> Result<Vec<String>, SnapshotError> {
     let mut paths = Vec::new();
     for kind in [SourceKind::Project, SourceKind::Global] {
@@ -106,8 +174,9 @@ fn edit_files(
         let Some(file) = yaml_file(&request)? else {
             continue;
         };
+        let at = yaml_path(&request);
         let done = if id == "refresh-docs" {
-            refresh(ctx, request, writer, |_| Ok(()))?
+            backed_up(&at, backups, || refresh(ctx, request, writer, |_| Ok(())))?
         } else {
             let json = parse(&file.bytes, Profile::StrictConfig, YAML_NAME)?.to_json()?;
             let mut roots = Vec::new();
@@ -118,7 +187,7 @@ fn edit_files(
             if request.edits.is_empty() {
                 continue;
             }
-            commit(ctx, &request, writer)?
+            backed_up(&at, backups, || commit(ctx, &request, writer))?
         };
         paths.extend(done.applied.into_iter().map(|(path, _)| path));
     }
@@ -142,6 +211,7 @@ fn move_taste(
     ctx: &Context,
     req: &impl Fn(SourceKind) -> WriteRequest,
     writer: &WriterIdentity,
+    backups: &mut Vec<String>,
 ) -> Result<Vec<String>, SnapshotError> {
     let mut paths = Vec::new();
     for kind in [SourceKind::Project, SourceKind::Global] {
@@ -180,24 +250,28 @@ fn move_taste(
         base.edits = sets.chain(unsets).collect();
         base.reason = first.clone();
         base.acknowledge_comment_loss = true;
-        let mut revision = commit(ctx, &base, writer)?.new_revision;
-        let others: BTreeSet<&String> = reasons.iter().filter(|r| **r != first).collect();
-        for reason in others {
-            let mut request = req(kind);
-            request.expected = Some(revision);
-            request.edits = plan
-                .sets
-                .iter()
-                .zip(&reasons)
-                .filter(|(_, own)| *own == reason)
-                .map(|(set, _)| Edit::Set {
-                    path: set.to.clone(),
-                    value: set.value.clone(),
-                })
-                .collect();
-            request.reason = reason.clone();
-            revision = commit(ctx, &request, writer)?.new_revision;
-        }
+        // The chained transactions are one rewrite of the file: one copy of it as it was before the first.
+        backed_up(&yaml_path(&base), backups, || {
+            let mut revision = commit(ctx, &base, writer)?.new_revision;
+            let others: BTreeSet<&String> = reasons.iter().filter(|r| **r != first).collect();
+            for reason in others {
+                let mut request = req(kind);
+                request.expected = Some(revision);
+                request.edits = plan
+                    .sets
+                    .iter()
+                    .zip(&reasons)
+                    .filter(|(_, own)| *own == reason)
+                    .map(|(set, _)| Edit::Set {
+                        path: set.to.clone(),
+                        value: set.value.clone(),
+                    })
+                    .collect();
+                request.reason = reason.clone();
+                revision = commit(ctx, &request, writer)?.new_revision;
+            }
+            Ok(())
+        })?;
         paths.extend(plan.names.iter().map(|name| format_path(&name.path)));
     }
     Ok(paths)
@@ -213,6 +287,7 @@ fn remove_empty_provider_accounts(
     ctx: &Context,
     req: &impl Fn(SourceKind) -> WriteRequest,
     writer: &WriterIdentity,
+    backups: &mut Vec<String>,
 ) -> Result<Vec<String>, SnapshotError> {
     let mut request = req(SourceKind::Accounts);
     request.roots = without_project(&request.roots);
@@ -260,7 +335,9 @@ fn remove_empty_provider_accounts(
     request.edits = edits;
     request.reason = EMPTY_ACCOUNTS_REASON.into();
     request.acknowledge_comment_loss = true;
-    commit(ctx, &request, writer)?;
+    backed_up(&request.roots.global_dir.join("private").join("accounts.yaml"), backups, || {
+        commit(ctx, &request, writer)
+    })?;
     Ok(shells.iter().map(|path| format_path(path)).collect())
 }
 
@@ -269,6 +346,7 @@ fn copy_missing(
     ctx: &Context,
     req: &MoveRequest,
     writer: &WriterIdentity,
+    backups: &mut Vec<String>,
 ) -> Result<Vec<String>, SnapshotError> {
     let pending = plan(ctx, &req.roots.global_dir)?;
     let missing = pending
@@ -276,7 +354,9 @@ fn copy_missing(
         .filter(|p| p.destination == Held::Missing);
     let missing: Vec<String> = missing.map(|p| p.path).collect();
     if !missing.is_empty() {
-        copy(ctx, req, writer, |_| Ok(()))?;
+        // The copy rewrites the accounts file when it holds the file already.
+        let accounts = req.roots.global_dir.join("private").join("accounts.yaml");
+        backed_up(&accounts, backups, || copy(ctx, req, writer, |_| Ok(())))?;
     }
     Ok(missing)
 }
@@ -374,8 +454,11 @@ pub fn fix(
             report.skipped.push(id.to_string());
             continue;
         };
+        let mut kept = Vec::new();
         let paths = match id {
-            "refresh-docs" | "remove-redundant" => edit_files(ctx, &req, writer, id, acknowledge)?,
+            "refresh-docs" | "remove-redundant" => {
+                edit_files(ctx, &req, writer, id, acknowledge, &mut kept)?
+            }
             "chmod" => fix_modes(global)?.into_iter().map(|m| m.file).collect(),
             "create-machine-files" => {
                 let made = token::ensure(
@@ -389,9 +472,11 @@ pub fn fix(
                     .filter(|_| made == Installed::Created)
                     .collect()
             }
-            "move-capability-taste" => move_taste(ctx, &req, writer)?,
-            "remove-empty-provider-accounts" => remove_empty_provider_accounts(ctx, &req, writer)?,
-            "copy-to-destination" => copy_missing(ctx, &moving, writer)?,
+            "move-capability-taste" => move_taste(ctx, &req, writer, &mut kept)?,
+            "remove-empty-provider-accounts" => {
+                remove_empty_provider_accounts(ctx, &req, writer, &mut kept)?
+            }
+            "copy-to-destination" => copy_missing(ctx, &moving, writer, &mut kept)?,
             _ => {
                 let mut moved = Vec::new();
                 for name in strays(ctx, global) {
@@ -405,6 +490,9 @@ pub fn fix(
         report
             .applied
             .extend(paths.into_iter().map(|path| (id, path)));
+        report
+            .backups
+            .extend(kept.into_iter().map(|path| (id, path)));
     }
     Ok(report)
 }

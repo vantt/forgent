@@ -1066,35 +1066,9 @@ fn backup_beside(path: &Path, new_bytes: &[u8]) -> Result<Option<PathBuf>, Agent
         Ok(old) if old != new_bytes => {}
         _ => return Ok(None),
     }
-    let dir = target.parent().unwrap_or_else(|| Path::new("."));
-    let name = target
-        .file_name()
-        .and_then(OsStr::to_str)
-        .ok_or_else(|| io_err(&target)(io::Error::other("file name is not text")))?;
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    for attempt in 0u32.. {
-        let suffix = if attempt == 0 {
-            String::new()
-        } else {
-            format!("-{attempt}")
-        };
-        let copy = dir.join(format!("{name}.fgos-backup-{secs}{suffix}"));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&copy)
-        {
-            Ok(_) => {
-                std::fs::copy(&target, &copy).map_err(io_err(&copy))?;
-                return Ok(Some(copy));
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(io_err(&copy)(e)),
-        }
-    }
-    unreachable!("an unused backup name is found")
+    fgos_config::repair::copy_beside(&target)
+        .map(Some)
+        .map_err(io_err(&target))
 }
 
 fn write_file_backed(path: &Path, bytes: &[u8]) -> Result<Option<PathBuf>, AgentHooksError> {
@@ -3156,7 +3130,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_install_that_rewrites_a_hook_file_keeps_a_named_copy_and_a_malformed_one_is_located() {
         let fx = Fixture::new("backup", "project");
@@ -3190,6 +3163,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_install_keeps_the_mode_of_a_file_and_follows_a_link_that_stays_inside_the_project() {
         use std::os::unix::fs::PermissionsExt;
