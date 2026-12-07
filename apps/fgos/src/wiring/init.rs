@@ -559,14 +559,16 @@ mod legacy {
     }
 }
 
-/// One call end to end: a home to write the machine files under, then the steps.
+/// One call end to end: a home to write the machine files under, a project root that is not a broad one, then the
+/// steps.
 pub fn serve(request: &InitRequest, steps: &dyn Steps) -> Result<Done, CategorisedRefusal> {
-    if fgos_config::machine::home_dir(env_lookup).is_none() {
+    let Some(home) = fgos_config::machine::home_dir(env_lookup) else {
         return Err(CategorisedRefusal::new(
             "precondition",
             fgos_config::machine::home_unset_message(),
         ));
-    }
+    };
+    super::broad_root::refuse_broad_root("init", &request.root, Some(&home))?;
     run(steps, &request.root)
 }
 
@@ -956,4 +958,5 @@ mod tests {
             Err(ProjectError::Failed(message)) if message == "no root"
         ));
     }
+
 }
