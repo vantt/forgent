@@ -8,25 +8,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { fromDoorJson, nativeDoor } from '../../src/native/door.mjs';
+import { readRawProjectConfig, writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
 process.env.FGOS_STATE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'committed-config-render-state-'));
-const COMMITTED = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.fgos', 'config.yaml');
+const REPO_ROOT = path.join(import.meta.dirname, '..', '..');
 
 // The file alone in a fresh project and an empty machine directory, so no local layer changes the verdict.
 const driftOf = (text) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'committed-config-render-')));
   const project = path.join(root, 'project');
-  fs.mkdirSync(path.join(project, '.fgos'), { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
   fs.mkdirSync(path.join(root, 'home/.fgos'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.fgos/config.yaml'), text);
+  writeRawProjectConfig(project, text);
   const args = { projectRoot: project, globalDir: path.join(root, 'home/.fgos'), class: 'unconfined', rows: ['config-doc-drift'] };
   return fromDoorJson(nativeDoor().config.check(args), { nullPrototype: true }).findings;
 };
 
 test('the committed project config has no @fgos:doc line that differs from its render, and a stale line is caught', () => {
-  const committed = fs.readFileSync(COMMITTED, 'utf8');
+  const committed = readRawProjectConfig(REPO_ROOT);
   const stale = driftOf(committed);
   assert.deepEqual(
     stale.map((f) => `${f.path} (line ${f.line})`),
