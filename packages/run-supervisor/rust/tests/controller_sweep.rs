@@ -3,7 +3,8 @@
 
 use fgos_run_supervisor::controller::adopt_scan::{adopt_scan, list_open_attempt_dirs};
 use fgos_run_supervisor::controller::sweep::{
-    ids_cited_by_texts, prunable_unit_runs, sweep_attempts, unit_run_prunable, AttemptReading, UnitRunReading,
+    ids_cited_by_texts, prunable_unit_runs, sweep_attempts, unit_run_prunable, AttemptReading,
+    UnitRunReading,
 };
 use serde_json::Value;
 use std::collections::HashSet;
