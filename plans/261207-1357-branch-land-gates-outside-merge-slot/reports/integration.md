@@ -36,3 +36,18 @@ re-reads).
   applied; the umbrella's phase 8 edits `packages/git/rust/src/land.rs`; `apps/fgos/src/wiring/supervision.rs` has the
   one-line `slotHeldMs` addition. `mutation-census.v1.json` needs regenerating after any merge.
 - Stale binary trap: use a fresh `CARGO_TARGET_DIR` for the gate (the shared one once linked old code).
+
+## Existing test changed
+
+`a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_bytes_untouched_and_main_clean`
+(`apps/fgos/tests/supervision_verbs.rs`): its slot holder was a branch land with a slow gate, which no longer holds the
+slot (the point of this plan). The holder is now a `land --paths` land with the same slow gate (a paths land keeps the
+slot across its whole run, `land.rs` `land_paths`; spec "Lead to land"), started by the new helper
+`start_slow_gate_land`, which waits for the gate's marker instead of a fixed sleep. Assertions kept: refused, code
+contains `busy`, waited under 10 s, bytes untouched, no claim commit. One moved: "main clean" was `status --porcelain`
+empty; it is now exactly `?? note.txt`, the holder's own uncommitted path (the paths land commits after its gate), so the
+claim still adds nothing to the checkout. New test
+`a_claim_made_while_a_branch_land_runs_its_slow_gate_is_not_refused_and_commits_within_its_budget` proves the new
+behaviour (claim answers `claimed`, under 10 s, planner on origin) with the same helper. Conflict note: plan
+`261207-1726` edits the first test too (`--wait-ms 2000` on the claim); this edit changes only its setup and one status
+assertion, so the merge should be a small hunk conflict.
