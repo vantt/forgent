@@ -734,6 +734,68 @@ source:
 }
 
 #[test]
+fn a_land_that_closes_the_row_and_sets_its_plan_done_together_is_accepted_but_rows_done_under_a_running_plan_are_refused() {
+    // Why no existing test owns it: the drift test proves the refusal and the plan-ended case apart, never the one
+    // land that carries code, the row close and the plan close.
+    let dir = temp_dir("index-builder-closing-land");
+    let backlog_dir = dir.join("plans").join("backlog");
+    let plan_dir = dir.join("plans").join("261120-0625-plan");
+    fs::create_dir_all(&backlog_dir).unwrap();
+    fs::create_dir_all(&plan_dir).unwrap();
+    let done_item = format_backlog_item(&BacklogItemFields {
+        id: "p-rw5iadsp2p",
+        title: "Done Item",
+        status: "done",
+        priority: "P1",
+        area: "portfolio",
+        created: "2026-11-21",
+        why: "Why",
+        done_when: "Done",
+        notes: "Notes",
+    })
+    .unwrap();
+    fs::write(backlog_dir.join("p-rw5iadsp2p-item.md"), &done_item).unwrap();
+    let committing = vec![
+        "plans/backlog/p-rw5iadsp2p-item.md".to_owned(),
+        "plans/261120-0625-plan/plan.md".to_owned(),
+    ];
+    let plan_with = |status: &str| {
+        format!(
+            "---\ncontract: plan-v1\ntitle: Plan\nstatus: {status}\nsource:\n  - p-rw5iadsp2p\n---\n"
+        )
+    };
+
+    // The plan stays running: the rows done under it are refused, whatever else the land carries.
+    fs::write(plan_dir.join("plan.md"), plan_with("running")).unwrap();
+    match portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    ) {
+        Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert_eq!(
+            items,
+            vec![fgos_supervision::land::RefusedItem {
+                item: "p-rw5iadsp2p".to_owned(),
+                rule: "drift-done-item-plan-running".to_owned(),
+            }]
+        ),
+        other => panic!("expected an invalid index, got {other:?}"),
+    }
+
+    // The same land sets the plan done: the row close is accepted and the index builds.
+    fs::write(plan_dir.join("plan.md"), plan_with("done")).unwrap();
+    let index = portfolio::generate_backlog_index_for_commit(
+        &dir,
+        &std::collections::HashSet::new(),
+        &committing,
+    )
+    .expect("a land that closes the row and its plan together builds the index");
+    assert!(index.contains("p-rw5iadsp2p"), "{index}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_index_builder_names_the_refused_item_and_rule_as_structured_data() {
     // Why no existing test owns it: the drift and duplicate rules were only proven as prose in the report's errors.
     let dir = temp_dir("index-builder-refusal");
