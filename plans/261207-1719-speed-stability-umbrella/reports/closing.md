@@ -44,7 +44,7 @@ smaller nits) were fixed in later commits.
 - `packages/git/contracts/mutation-census.v1.json` is regenerated per branch (`node scripts/git-one-door-scan.mjs
   --write-census`); it will conflict between branches. Regenerate after merging.
 - `.fgos/config.yaml` changed one `@fgos:doc` line (phase 9).
-- Files outside the plan footprint were touched: `launcher.sh`, `holder-lock/route.rs`, `mailbox/delivery.rs`,
+- Files outside the plan footprint were touched: `holder-lock/route.rs`, `mailbox/delivery.rs`,
   `agent-context-engine/rule.rs` (phase 3), `event-store/{order,read,diagnostics}.rs` (doctor memory),
   `git/remote.rs`, `command-registry.mjs`, `command-manifest.json` (hand-edited help line: regenerate to confirm).
   A widen may be needed.
