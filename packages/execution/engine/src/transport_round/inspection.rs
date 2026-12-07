@@ -15,12 +15,13 @@ use crate::assignment::layout::{assignment_dir, list_assignment_runs};
 use crate::run_result::reader::interpret_run_result;
 use crate::transport::visibility_session::{attempt_lock_state, LockState};
 
-pub const INSPECTION_STATUSES: [&str; 5] = [
+pub const INSPECTION_STATUSES: [&str; 6] = [
     "resolved",
     "partial",
     "ambiguous",
     "conflicting",
     "not-found",
+    "too-large",
 ];
 pub const VALID_PHASES: [&str; 6] = [
     "admitted",
@@ -65,7 +66,10 @@ pub const ATTENTION_KINDS: [&str; 7] = [
 ];
 
 pub(crate) fn json_file(file: &Path) -> Option<Value> {
-    serde_json::from_str(&fs::read_to_string(file).ok()?).ok()
+    // An over-cap file reads as unreadable (never loaded whole); the inspect door names the run too-large.
+    let bytes =
+        fgos_durable_file::read_capped(file, fgos_durable_file::AGENT_FILE_READ_CAP).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 fn json_evidence(file: &Path, fallback: Value) -> (bool, Value) {
@@ -234,14 +238,7 @@ pub fn result_of(l: &RunLocation) -> Terminal {
             corrupt: true,
         };
     }
-    let Ok(text) = fs::read_to_string(&file) else {
-        return Terminal {
-            present: true,
-            value: Some(corrupt_value()),
-            corrupt: true,
-        };
-    };
-    let Ok(parsed) = serde_json::from_str::<Value>(&text) else {
+    let Some(parsed) = json_file(&file) else {
         return Terminal {
             present: true,
             value: Some(corrupt_value()),

@@ -26,16 +26,11 @@ fn vectors(name: &str) -> Value {
     .unwrap()
 }
 
-fn scratch(tag: &str) -> PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "fgos-transport-{tag}-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+mod common;
+use common::Scratch;
+
+fn scratch(tag: &str) -> Scratch {
+    common::scratch("transport", tag)
 }
 
 fn strs(value: &Value) -> Vec<String> {
@@ -295,7 +290,7 @@ fn launched_model_warnings_name_an_override_an_unpassed_model_and_what_the_cli_i
 
 // ---- visibility ------------------------------------------------------------------------------------------
 
-fn lay_out(files: &Value) -> PathBuf {
+fn lay_out(files: &Value) -> Scratch {
     let dir = scratch("run");
     for (name, body) in files.as_object().unwrap() {
         let file = dir.join(name);
@@ -575,7 +570,7 @@ fn a_worker_is_never_addressed_into_the_operators_session_and_its_pane_identity_
 
 // ---- worker home -----------------------------------------------------------------------------------------
 
-fn source_home(trusted: &Value) -> PathBuf {
+fn source_home(trusted: &Value) -> Scratch {
     let home = scratch("src");
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::write(

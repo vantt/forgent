@@ -556,8 +556,11 @@ if (process.argv[2] === READ_CHECKOUT && fileURLToPath(import.meta.url) === path
     }
   }
 
+  // A release run's stage command names the directory its apply takes the tree from.
+  if (!outDir && process.env.FGOS_RELEASE_STAGE_DIR) outDir = process.env.FGOS_RELEASE_STAGE_DIR;
+
   if (!outDir) {
-    console.error('Usage: node scripts/build-rust-distribution.mjs --out <output-directory>');
+    console.error('Usage: node scripts/build-rust-distribution.mjs --out <output-directory> (or set FGOS_RELEASE_STAGE_DIR)');
     process.exit(1);
   }
 

@@ -26,6 +26,7 @@ use fgos_execution::checks::{
     CheckResult, HostFiles, OmpHost, SubHomes,
 };
 use fgos_execution::decide::{check_loaded_runner, LoadedRunner, Workspace};
+use fgos_execution::runner_check::{family_cli_commands, model_list_args, unserved_model_cells};
 use fgos_execution::tools::tool_posture;
 use fgos_execution_engine::accounts::login_homes::default_login_home_stores;
 use fgos_execution_engine::accounts::{Accounts, SystemHost as AccountsHost};
@@ -60,6 +61,7 @@ pub const ROWS: &[&str] = &[
     "confined-pane-accounts",
     "operation-prompt-templates-valid",
     "seat-binding-route",
+    "models-served-by-cli",
 ];
 
 pub const FIXES: &[&str] = &[];
@@ -77,6 +79,9 @@ fn fix(_root: &Path, _ids: &[&str]) -> Vec<FixResult> {
 
 /// How long `omp --version` may take before the row reads it as not answering.
 const OMP_VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a CLI's model list may take before the row reads it as not answering.
+const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn row(result: CheckResult) -> RowOutcome {
     judged(result.passed, result.message)
@@ -130,6 +135,89 @@ impl<'a> Config<'a> {
 }
 
 // ---- the machine -----------------------------------------------------------------------------------------
+
+/// The model ids each transport's CLI serves against the model ids the tier cells name: a read-only warning that
+/// names each cell, model and CLI the CLI does not serve. A CLI with no model list is skipped and named.
+fn models_served_row(config: &Config, env: &[(String, String)]) -> RowOutcome {
+    with_loaded(config, "served models not compared", |runner| {
+        let mut unserved: Vec<String> = Vec::new();
+        let mut skipped: Vec<String> = Vec::new();
+        let mut compared = 0;
+        // Each CLI command is listed once; its listing (None: no usable list) serves every family that shares it.
+        let mut listings: Vec<(String, Option<String>)> = Vec::new();
+        for (family, command) in family_cli_commands(runner) {
+            let Some(command) = command else { continue };
+            let Some(args) = model_list_args(&command) else {
+                if !skipped.contains(&command) {
+                    skipped.push(command);
+                }
+                continue;
+            };
+            let listing = match listings.iter().find(|(asked, _)| *asked == command) {
+                Some((_, listing)) => listing.clone(),
+                None => {
+                    let listing = match fgos_process::spawn::run_bounded(
+                        &command,
+                        args.iter().copied(),
+                        env,
+                        None,
+                        None,
+                        MODEL_LIST_TIMEOUT,
+                    ) {
+                        Ok(fgos_process::spawn::Outcome::Exited(output))
+                            if output.status.success() =>
+                        {
+                            Some(String::from_utf8_lossy(&output.stdout).into_owned())
+                        }
+                        _ => {
+                            skipped.push(format!("{command} (its model list did not answer)"));
+                            None
+                        }
+                    };
+                    listings.push((command.clone(), listing.clone()));
+                    listing
+                }
+            };
+            let Some(listing) = listing else { continue };
+            match unserved_model_cells(runner, &family, &listing) {
+                Some(cells) => {
+                    compared += 1;
+                    unserved.extend(
+                        cells
+                            .into_iter()
+                            .map(|cell| format!("{cell} (cli {command})")),
+                    );
+                }
+                None => {
+                    let note = format!("{command} (its model list was empty)");
+                    if !skipped.contains(&note) {
+                        skipped.push(note);
+                    }
+                }
+            }
+        }
+        let skipped_note = if skipped.is_empty() {
+            String::new()
+        } else {
+            format!("; no model list to compare for: {}", skipped.join(", "))
+        };
+        if unserved.is_empty() {
+            return CheckResult {
+                passed: true,
+                message: format!(
+                    "{compared} CLI model list(s) compared; every tier cell model is served{skipped_note}"
+                ),
+            };
+        }
+        CheckResult {
+            passed: true,
+            message: format!(
+                "warning: tier cells name models their CLI does not serve: {}{skipped_note}",
+                unserved.join(", ")
+            ),
+        }
+    })
+}
 
 /// The person's home through the config door's one rule.
 fn home_of(env: &[(String, String)]) -> PathBuf {
@@ -318,6 +406,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                     crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf()),
                 )),
                 "seat-binding-route" => row(seat_binding_route()),
+                "models-served-by-cli" => models_served_row(&config, &env),
                 other => unreachable!("execution group asked for row {other}"),
             })
         })

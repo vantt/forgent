@@ -1,6 +1,6 @@
 # Phase 10: Settled run directories are pruned
 
-Capability: `code:implement`. Row: `p-tslryr3buq`. Depends on phase 13 (`core/config-standard/cleanup.yaml` and its schema). Owner answered q-x6bzwitzql A on 2026-12-05, reversing the 2026-11-18 choice.
+Capability: `code:implement`. Row: `p-tslryr3buq`. Depends on phase 13 (`core/config-standard/cleanup.yaml` and its schema) and phase 7 (both regenerate the `packages/config/contracts/fixtures/` files). Owner answered q-x6bzwitzql A on 2026-12-05, reversing the 2026-11-18 choice.
 
 ## Facts
 
@@ -13,7 +13,9 @@ are listed by `fgos_run_supervisor::assignment_layout`, and a closed attempt has
 ## Files
 
 `packages/run-supervisor/rust/src/controller/sweep.rs`, `packages/run-supervisor/rust/tests/controller_sweep.rs`,
-`core/config-standard/cleanup.yaml`, `core/config-schema/cleanup.schema.yaml`.
+`core/config-standard/cleanup.yaml`, `core/config-schema/cleanup.schema.yaml`,
+`packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json`, `packages/execution/engine/src/unit_run/machine_reads.rs`,
+`changelog.d/261206-0930-settled-run-directories-pruned.md`.
 
 ## Steps
 

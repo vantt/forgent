@@ -126,15 +126,18 @@ pub struct SourceInputs {
     pub env_from: Option<String>,
     /// `FGCTL_VERSION=<tag>`
     pub env_version: Option<String>,
+    /// `FGOS_RELEASE_RUN`: set when a release run applies the tree it checked; an upgrade then needs a named source.
+    pub release_run: bool,
 }
 
 impl SourceInputs {
-    /// Reads `FGCTL_FROM` and `FGCTL_VERSION` from the process environment.
+    /// Reads `FGCTL_FROM`, `FGCTL_VERSION` and `FGOS_RELEASE_RUN` from the process environment.
     pub fn from_env(from_flag: Option<String>) -> Self {
         SourceInputs {
             from_flag,
             env_from: std::env::var("FGCTL_FROM").ok(),
             env_version: std::env::var("FGCTL_VERSION").ok(),
+            release_run: std::env::var_os("FGOS_RELEASE_RUN").is_some_and(|v| !v.is_empty()),
         }
     }
 }
@@ -585,6 +588,7 @@ mod tests {
             from_flag: flag.map(String::from),
             env_from: from.map(String::from),
             env_version: version.map(String::from),
+            release_run: false,
         }
     }
 

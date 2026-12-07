@@ -1422,9 +1422,12 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
     assert_eq!(settled["state"], "done", "{settled}");
     assert_eq!(settled["result"]["green"], false, "{settled}");
     assert_eq!(settled["exit"], 1, "red carries a non-zero exit: {settled}");
+    let log = served
+        .dir
+        .join(".fgos/runtime/head-tickets/lead-x/chk1.log");
     assert_eq!(
         settled["result"]["checks"],
-        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1}])
+        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log}])
     );
     // The checks ran in the check checkout of the worktree's committed tip, not in the worktree, and the checkout
     // is gone afterwards; the ticket names the tip it checked.
@@ -1466,6 +1469,252 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
     );
     assert_eq!(again["code"], "ticket-used", "{again}");
     let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_red_check_names_its_log_and_only_its_own_failing_tests_in_the_ticket() {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [
+            ["sh", "-c", "printf 'not ok 9 - from a green check\\n'"],
+            ["sh", "-c", "printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
+        ],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("release-check-names", &recipe);
+    let reply = check_request(
+        &served.socket,
+        "named",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/named.json"),
+    );
+    let checks = &settled["result"]["checks"];
+    assert!(checks[0].get("log").is_none() && checks[0].get("failing").is_none());
+    assert_eq!(
+        checks[1]["failing"],
+        json!(["breaks the frame", "m::t"]),
+        "{settled}"
+    );
+    let log = PathBuf::from(
+        checks[1]["log"]
+            .as_str()
+            .expect("a red check names its log"),
+    );
+    assert!(fs::read_to_string(log)
+        .unwrap()
+        .contains("breaks the frame"));
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_red_check_inside_release_run_names_its_log_and_failing_tests_in_the_ticket() {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "printf 'not ok 2 - breaks the frame\\n'; exit 1"]],
+        "apply": ["touch", "applied"]
+    });
+    let served = serve_config(
+        "release-run-red",
+        &release_host(&recipe, "free"),
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "run-red", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/run-red.json"),
+    );
+    assert_eq!(settled["code"], "checks-failed", "{settled}");
+    assert_eq!(
+        settled["result"]["failing"],
+        json!(["breaks the frame"]),
+        "{settled}"
+    );
+    assert!(
+        settled["result"]["log"].as_str().is_some(),
+        "a red check names its log: {settled}"
+    );
+}
+
+#[test]
+fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_removed_and_one_dirty_elsewhere_is_kept(
+) {
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "for f in $(cat \"$OUT/target\"); do echo changed >> \"$f\"; done; chmod -x dir/a/run.sh 2>/dev/null || true"]],
+        "apply": ["touch", "applied"]
+    });
+    let regen = envelope(
+        &json!({"path": "land.regenerate.files", "present": true, "value": [{"value": "./gen.json"}, {"value": "dir/**"}]}),
+    );
+    // The stand-in door refuses a checkout whose tracked files differ, like the real one, and records what it saw.
+    let body = release_host(&recipe, "free")
+        .replace(
+            "remove) ",
+            "remove) if [ -n \"$(git -C \"$3\" status --porcelain --untracked-files=no)\" ]; then echo worktree-dirty-preserved >&2; exit 1; fi; ",
+        )
+        .replace(
+            "config) cat <<'EOF'\n",
+            &format!("config) if [ \"$4\" = land.regenerate.files ]; then cat <<'EOF'\n{regen}\nEOF\nexit 0; fi; cat <<'EOF'\n"),
+        );
+    let served = serve_config(
+        "release-check-restore",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg.role = "head:lead-x".to_string();
+            cfg
+        },
+    );
+    let git = |dir: &Path, args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    commit_in(&served.dir);
+    fs::write(served.dir.join("gen.json"), "{}\n").unwrap();
+    fs::write(served.dir.join("other.txt"), "x\n").unwrap();
+    fs::create_dir_all(served.dir.join("dir/a")).unwrap();
+    fs::create_dir_all(served.dir.join("dir/b/c")).unwrap();
+    fs::write(served.dir.join("dir/a/run.sh"), "#!/bin/sh\n").unwrap();
+    fs::set_permissions(
+        served.dir.join("dir/a/run.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    fs::write(served.dir.join("dir/b/c/data.txt"), "data\n").unwrap();
+    git(
+        &served.dir,
+        &[
+            "add",
+            "gen.json",
+            "other.txt",
+            "dir/a/run.sh",
+            "dir/b/c/data.txt",
+        ],
+    );
+    git(&served.dir, &["commit", "-q", "-m", "tracked"]);
+    let worktree = PathBuf::from(format!("{}-wt", served.dir.display()));
+    let _ = fs::remove_dir_all(&worktree);
+    git(
+        &served.dir,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            worktree.to_str().unwrap(),
+        ],
+    );
+    let worktree = fs::canonicalize(worktree).unwrap();
+    let name = served
+        .dir
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let checkout_of = |id: &str| {
+        fs::canonicalize(served.dir.parent().unwrap())
+            .unwrap()
+            .join(format!("{name}-worktrees"))
+            .join(format!("release-check-chk-{id}"))
+    };
+    let ask = |id: &str, target: &str| {
+        fs::write(served.dir.join("target"), target).unwrap();
+        let reply = check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy()}),
+        );
+        assert_eq!(reply["result"], "done", "{reply}");
+        settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        )
+    };
+
+    // A check that rewrites the declared file leaves nothing dirty: the checkout is removed.
+    let settled = ask("regen", "gen.json");
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert!(settled["result"].get("note").is_none(), "{settled}");
+    assert!(
+        !checkout_of("regen").exists(),
+        "the checkout was not removed"
+    );
+
+    // A directory entry restores every file under it, nested ones too, with the executable bit; a changed file
+    // outside the declared set stays changed, so the checkout is kept.
+    let settled = ask("tree", "dir/a/run.sh dir/b/c/data.txt other.txt");
+    let note = settled["result"]["note"]
+        .as_str()
+        .expect("the kept checkout is named");
+    assert!(
+        note.contains(checkout_of("tree").to_str().unwrap()),
+        "{note}"
+    );
+    let kept = checkout_of("tree");
+    assert_eq!(
+        fs::read_to_string(kept.join("dir/b/c/data.txt")).unwrap(),
+        "data\n"
+    );
+    assert_eq!(
+        fs::read_to_string(kept.join("dir/a/run.sh")).unwrap(),
+        "#!/bin/sh\n"
+    );
+    assert_eq!(
+        fs::metadata(kept.join("dir/a/run.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111,
+        0o111,
+        "the executable bit is restored"
+    );
+    assert_eq!(
+        fs::read_to_string(kept.join("other.txt")).unwrap(),
+        "x\nchanged\n"
+    );
+
+    // A check that rewrites any other tracked file leaves the checkout dirty: kept, and named.
+    let settled = ask("other", "other.txt");
+    let note = settled["result"]["note"]
+        .as_str()
+        .expect("the kept checkout is named");
+    assert!(note.contains("was not removed"), "{note}");
+    assert!(
+        note.contains(checkout_of("other").to_str().unwrap()),
+        "{note}"
+    );
+    assert!(checkout_of("other").exists());
+    let _ = fs::remove_dir_all(&worktree);
+    let log_lines = served.log.lock().unwrap().join("\n");
+    assert!(
+        !log_lines.contains("not a regular file"),
+        "a directory entry is not reported as left: {log_lines}"
+    );
 }
 
 /// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
@@ -1796,6 +2045,101 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     let _ = fs::remove_dir_all(&expected_checkout);
 }
 
+#[test]
+fn release_run_stages_the_checked_tree_and_the_apply_takes_it_as_its_source() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf staged > \"$FGOS_RELEASE_STAGE_DIR/tree-file\"; printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; pwd -P > \"$OUT/stage-cwd\""]],
+        "apply": ["sh", "-c", "printf '%s' \"$FGCTL_FROM\" > \"$OUT/apply-from\"; printf '%s' \"$FGOS_RELEASE_RUN\" > \"$OUT/apply-run\"; cat \"$FGCTL_FROM/tree-file\" > \"$OUT/apply-tree\""],
+        "rollback": ["true"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    // The stage ran in the check checkout, and its directory lies outside it, under the project's runtime state.
+    let ran_in = fs::read_to_string(served.dir.join("stage-cwd")).unwrap();
+    assert!(ran_in.trim().ends_with("release-check-stg1"), "{ran_in}");
+    assert!(
+        Path::new(&stage_dir).starts_with(served.dir.join(".fgos/runtime")),
+        "{stage_dir}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-from")).unwrap(),
+        stage_dir
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-run")).unwrap(),
+        "1"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-tree")).unwrap(),
+        "staged"
+    );
+    assert!(
+        !Path::new(&stage_dir).exists(),
+        "the stage directory was not removed"
+    );
+}
+
+#[test]
+fn a_failing_stage_command_ends_the_run_before_apply_and_leaves_no_stage_directory() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; exit 3"]],
+        "apply": ["touch", "applied"],
+        "rollback": ["touch", "rolled-back"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage-red",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg2", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg2.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "checks-failed", "{settled}");
+    assert!(!served.dir.join("applied").exists());
+    assert!(!served.dir.join("rolled-back").exists());
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    assert!(!Path::new(&stage_dir).exists());
+}
+
 fn spawn_live_runner() -> (std::process::Child, Value) {
     let child = std::process::Command::new("sleep")
         .arg("60")
@@ -1957,6 +2301,29 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         }),
     );
 
+    // 4b. Stage directories: one left by the dead run (removed), one of the live run (kept), one of a run with no
+    // ticket (removed).
+    let stage_parent = served.dir.join(".fgos/runtime/release");
+    let dead_stage = stage_parent.join("stage-dead1");
+    let orphan_stage = stage_parent.join("stage-no-ticket");
+    let live_stage = stage_parent.join("stage-live2");
+    for dir in [&dead_stage, &orphan_stage, &live_stage] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("tree-file"), "staged").unwrap();
+    }
+    write_ticket_json(
+        &served.dir,
+        "lead-live",
+        "live2",
+        &json!({
+            "id": "live2",
+            "verb": "release run",
+            "state": "running",
+            "runner": live_runner,
+            "startedAt": iso_hours_ago(0)
+        }),
+    );
+
     // 5. Checkout with no readable ticket: named in log and left alone.
     let unreadable_checkout = checkouts.join("release-check-chk-unreadable");
     add_detached_worktree(&served.dir, &unreadable_checkout, &main_tip);
@@ -2029,6 +2396,18 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         "unreadable ticket checkout must be left alone"
     );
     assert!(kept_fresh.exists(), "fresh kept checkout must stay for 24h");
+    assert!(
+        !dead_stage.exists(),
+        "the stage directory of a dead run must be reaped"
+    );
+    assert!(
+        !orphan_stage.exists(),
+        "a stage directory with no running release ticket must be reaped"
+    );
+    assert!(
+        live_stage.exists(),
+        "the stage directory of a live run must never be touched"
+    );
 
     for file in [&dead_ticket_file, &dead_no_checkout_file] {
         let updated: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
@@ -2601,8 +2980,6 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
     // 2. Live supervisor `release run` panicking after checks made and removed the checkout:
     // settles `failed` / `runner-panicked`, names the panic payload, writes `endedAt`,
     // leaves no checkout, and frees both the gate seat and the release lock on unwind.
-    let run_calls = Arc::new(AtomicU32::new(0));
-    let run_calls_port = run_calls.clone();
     let run_served = serve_config(
         "run-panic",
         &body,
@@ -2612,10 +2989,26 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
         Duration::from_secs(5),
         move |mut cfg| {
             let host = PathBuf::from(&cfg.host_bin);
+            let project_name = cfg
+                .project_root
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            let run_checkout = cfg
+                .project_root
+                .parent()
+                .unwrap()
+                .join(format!("{project_name}-worktrees/release-check-run-panic"));
+            let checkout_seen = AtomicBool::new(false);
             cfg.request_host_bin = Some(Box::new(move || {
-                // Calls 0..=4: gate_settings, recipe, land_in_progress, make_check_checkout, remove_check_checkout.
-                // Call 5: ask_owner (inside release::run after checkout is cleaned up).
-                if run_calls_port.fetch_add(1, Ordering::SeqCst) == 5 {
+                // The number of host calls before the checkout is removed is not fixed (gate settings,
+                // recipe, land state, regenerated-file restore, ...). Panic on the first host call made
+                // after the check checkout has existed and is gone again: that is ask_owner, inside
+                // release::run after the checkout is cleaned up.
+                if run_checkout.exists() {
+                    checkout_seen.store(true, Ordering::SeqCst);
+                } else if checkout_seen.load(Ordering::SeqCst) {
                     panic!("release runner exploded inside live supervisor");
                 }
                 Ok(host.clone())

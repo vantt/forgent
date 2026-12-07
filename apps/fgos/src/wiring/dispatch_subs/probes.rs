@@ -326,26 +326,6 @@ const HOST_UNAVAILABLE_CODE: &str = "host-unavailable";
 /// The reason code of a harness leg whose thread panicked before it could report.
 const PROBE_PANICKED_CODE: &str = "probe-panicked";
 
-/// The code that says why a harness leg did not come out `ok`: the run's own failure code; else the classifier's
-/// matched rule; else the run's failure cause; else a fixed code saying the run reported none. It never repeats
-/// the outcome, which the row carries on its own. An `ok` leg has no reason.
-pub(super) fn reason_code(
-    outcome: &Value,
-    failure_code: Option<&str>,
-    matched_rule: Option<&str>,
-    cause: Option<&str>,
-) -> Option<String> {
-    if outcome == &json!("ok") {
-        return None;
-    }
-    let reason = [failure_code, matched_rule, cause]
-        .into_iter()
-        .flatten()
-        .find(|text| !text.is_empty())
-        .unwrap_or("no-failure-reported");
-    Some(reason.to_owned())
-}
-
 /// Removes the assignment directories a probe that does not record claimed in the project's store.
 fn release_claims(assignments_dir: &Path, ids: &[String]) {
     for id in ids {
@@ -448,7 +428,7 @@ fn harness_row(
     row.insert("model".into(), json!(model));
     row.insert("modelSource".into(), json!(model_source));
     let matched_rule = classified.get("matchedRule").and_then(Value::as_str);
-    if let Some(code) = reason_code(
+    if let Some(code) = fgos_execution_engine::accounts::account_probe::reason_code(
         &outcome,
         run.failure_code.as_deref(),
         matched_rule,

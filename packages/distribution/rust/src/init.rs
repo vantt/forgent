@@ -161,6 +161,8 @@ pub enum InitError {
     NotReady,
     #[error("the committed pin is unreadable: .fgos/distribution.json; restore it from version control, or run `fgctl upgrade` to write a new pin")]
     PinUnreadable,
+    #[error("release-run-needs-source: a release run applies only the tree it checked, so `fgctl upgrade` needs a source (`--from` or FGCTL_FROM); set the release.stage recipe key so the run stages the checked tree")]
+    ReleaseRunNeedsSource,
     #[error("{0}")]
     Fetch(#[from] crate::fetch::FetchError),
     #[error("io error: {0}")]
@@ -588,6 +590,7 @@ impl InitError {
         match self {
             InitError::NotReady => fgos_host_runtime::exit_codes::precondition(),
             InitError::PinUnreadable => fgos_host_runtime::exit_codes::validation(),
+            InitError::ReleaseRunNeedsSource => fgos_host_runtime::exit_codes::code_of("conflict"),
             _ => 1,
         }
     }
@@ -1769,6 +1772,13 @@ pub fn upgrade_workspace_resolving(
 ) -> Result<(), InitError> {
     use crate::fetch::{choose_source, fetch_release, fetch_url, SourceChoice};
 
+    // A release run applies the tree it checked: with no source named it never
+    // falls through to a version, the pin or the newest download.
+    let named = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty());
+    if inputs.release_run && !named(&inputs.from_flag) && !named(&inputs.env_from) {
+        return Err(InitError::ReleaseRunNeedsSource);
+    }
+
     // Refuse outside a repository checkout or when no runtime is active before
     // any network traffic.
     let workspace_root = workspace_root_of(start_dir)?;
@@ -2862,6 +2872,7 @@ mod tests {
             from_flag: Some("/some/staged/release".to_string()),
             env_from: None,
             env_version: None,
+            release_run: false,
         };
 
         let err = init_workspace_resolving(&nowhere, &local, &endpoint, Some("  ")).unwrap_err();
@@ -2875,16 +2886,19 @@ mod tests {
                 from_flag: None,
                 env_from: None,
                 env_version: Some("v1.2.3".to_string()),
+                release_run: false,
             },
             crate::fetch::SourceInputs {
                 from_flag: Some("https://example.invalid/fgos.tar.gz".to_string()),
                 env_from: None,
                 env_version: None,
+                release_run: false,
             },
             crate::fetch::SourceInputs {
                 from_flag: None,
                 env_from: None,
                 env_version: None,
+                release_run: false,
             },
         ] {
             let err = init_workspace_resolving(&nowhere, &inputs, &endpoint, Some("recovery"))

@@ -733,6 +733,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
  "fgos-convention",
+ "fgos-durable-file",
  "fgos-host-runtime",
  "fgos-run-result",
  "fgos-run-supervisor",
@@ -945,6 +946,7 @@ dependencies = [
 name = "fgos-run-result"
 version = "0.2.0"
 dependencies = [
+ "fgos-durable-file",
  "fgos-host-runtime",
  "fgos-observe",
  "fgos-process",
@@ -969,6 +971,7 @@ dependencies = [
  "fgos-process",
  "fgos-session-host",
  "fgos-terminal-control",
+ "fgos-write-scope",
  "libc",
  "serde",
  "serde_json",

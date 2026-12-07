@@ -93,14 +93,47 @@ fn valid_dev_manifest() -> serde_json::Value {
     manifest
 }
 
-fn ensure_dev_manifest() -> PathBuf {
+/// A dev manifest file whose directory is removed when the guard goes out of scope, passed or failed.
+struct DevManifest(PathBuf, bool);
+
+impl std::ops::Deref for DevManifest {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for DevManifest {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for DevManifest {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.0.as_os_str()
+    }
+}
+
+impl Drop for DevManifest {
+    fn drop(&mut self) {
+        // Only a manifest this test wrote is removed; the shared staged addon manifest stays.
+        if let (true, Some(dir)) = (self.1, self.0.parent()) {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
+fn ensure_dev_manifest() -> DevManifest {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let target = std::env::temp_dir().join(format!(
-        "fgos_test_dev_manifest_{}_{}",
+        "fgos_test_dev_manifest_{}_{}_{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
-            .as_nanos()
+            .as_nanos(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let manifest_path = target.join("manifest.json");
     let manifest = valid_dev_manifest();
@@ -110,7 +143,7 @@ fn ensure_dev_manifest() -> PathBuf {
         serde_json::to_string_pretty(&manifest).unwrap(),
     )
     .unwrap();
-    manifest_path
+    DevManifest(manifest_path, true)
 }
 
 #[test]
@@ -4013,6 +4046,7 @@ struct InitWorld {
     project: PathBuf,
     home: PathBuf,
     state: PathBuf,
+    manifest: DevManifest,
 }
 
 #[cfg(unix)]
@@ -4047,6 +4081,7 @@ impl InitWorld {
             project,
             home,
             state,
+            manifest: ensure_dev_manifest(),
         }
     }
 
@@ -4059,7 +4094,7 @@ impl InitWorld {
             .env("HOME", &self.home)
             .env("FGOS_STATE_ROOT", &self.state)
             .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-            .env("FGOS_ACTIVE_MANIFEST_PATH", ensure_dev_manifest());
+            .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest);
         command
     }
 
@@ -4502,7 +4537,7 @@ struct ExecutionWorld {
     project: PathBuf,
     home: PathBuf,
     state: PathBuf,
-    manifest: PathBuf,
+    manifest: DevManifest,
     /// A `node` that records being started and fails, and the PATH that finds it first.
     node_log: PathBuf,
     path: String,
@@ -4555,7 +4590,7 @@ impl ExecutionWorld {
     fn with_out_of_process_executor(self) -> Self {
         fs::write(
             self.home.join(".fgos/config.yaml"),
-            "runner:\n  executors:\n    outproc:\n      kind: agent\n      providerModel: claude\n      invocations:\n        - id: outproc-cli\n          via: cli\n          adapter: cli-spawn\n          command: claude\n          args: [\"-p\"]\n",
+            "runner:\n  executors:\n    outproc:\n      kind: agent\n      providerModel: claude\n      invocations:\n        - id: outproc-cli\n          via: cli\n          adapter: cli-spawn\n          command: claude\n          args: [\"-p\", \"--permission-mode\", \"acceptEdits\"]\n",
         )
         .unwrap();
         self
@@ -5174,6 +5209,57 @@ fn dispatch_inspect_maps_each_selector_and_prints_the_attention_view_as_text_wit
     );
     let none = world.run(&["dispatch", "inspect"]);
     assert_eq!(none.status.code(), Some(4));
+    assert!(!world.node_started(), "inspect started a Node child");
+}
+
+#[cfg(unix)]
+#[test]
+fn dispatch_inspect_reads_agent_written_files_through_a_cap_and_a_log_by_its_tail() {
+    let world = ExecutionWorld::new("fgos_dispatch_inspect_cap");
+    with_corpus(&world);
+    let run_dir = world
+        .project
+        .join(".fgos/assignments/unit-run-1794987012087-5f3337a8/producer/1/runs/01");
+    // A log far larger than the tail window gives its last lines, not its whole body.
+    let mut log = String::new();
+    for index in 0..200_000 {
+        log.push_str(&format!("line {index}\n"));
+    }
+    fs::write(run_dir.join("stdout.log"), &log).unwrap();
+    let watched =
+        ExecutionWorld::data(&world.run(&["dispatch", "watch", OPEN_RUN, "--ticks", "1"]));
+    assert_eq!(
+        watched["tail"],
+        serde_json::json!([
+            "line 199995",
+            "line 199996",
+            "line 199997",
+            "line 199998",
+            "line 199999"
+        ])
+    );
+    // A result.json over the read cap reads as corrupt evidence with the named too-large reason.
+    fs::write(run_dir.join("result.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let capped = ExecutionWorld::data(&world.run(&["dispatch", "watch", OPEN_RUN, "--ticks", "1"]));
+    assert_eq!(capped["resultCorrupt"], true);
+    assert_eq!(capped["resultCorruptReason"], "too-large");
+    assert!(!world.node_started(), "inspect started a Node child");
+}
+
+#[cfg(unix)]
+#[test]
+fn dispatch_inspect_names_an_over_cap_run_json_too_large_instead_of_no_run() {
+    let world = ExecutionWorld::new("fgos_dispatch_inspect_run_cap");
+    with_corpus(&world);
+    let run_dir = world
+        .project
+        .join(".fgos/assignments/unit-run-1794987012087-5f3337a8/producer/1/runs/01");
+    fs::write(run_dir.join("run.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let inspected =
+        ExecutionWorld::data(&world.run(&["dispatch", "inspect", "--run", OPEN_RUN, "--json"]));
+    assert_eq!(inspected["inspectionStatus"], "too-large");
+    assert_eq!(inspected["runRecord"]["state"], "too-large");
+    assert_eq!(inspected["runRecord"]["capBytes"], 1024 * 1024);
     assert!(!world.node_started(), "inspect started a Node child");
 }
 
@@ -6189,7 +6275,7 @@ impl RunWorld {
             .collect::<Vec<_>>()
             .join(":");
         world.path = format!("{}:{agent_free}", node_dir.display());
-        world.manifest = addon_dev_manifest();
+        world.manifest = DevManifest(addon_dev_manifest(), false);
         world.host = staged_host().1;
         fs::write(
             world.home.join(".fgos/config.yaml"),

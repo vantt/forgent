@@ -388,12 +388,34 @@ pub(crate) mod test_support {
             .expect("no temporary directory without a .fgos above it for the scratch trees")
     }
 
-    /// A fresh scratch directory (its real path) named for `label`.
-    pub fn scratch(label: &str) -> PathBuf {
+    /// A scratch directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+    pub struct ScratchGuard(pub PathBuf);
+
+    impl std::ops::Deref for ScratchGuard {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for ScratchGuard {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for ScratchGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A fresh scratch directory (its real path) named for `label`, removed when the guard drops.
+    pub fn scratch(label: &str) -> ScratchGuard {
         let base = guarded_temp_root().join(format!("fgos-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        plain_path(&std::fs::canonicalize(base).unwrap())
+        ScratchGuard(plain_path(&std::fs::canonicalize(base).unwrap()))
     }
 
     /// An owner-only state root under `base`, which the Git door requires.
@@ -424,7 +446,7 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{git, read, scratch, state_root};
+    use super::test_support::{git, read, scratch, state_root, ScratchGuard};
     use super::*;
 
     const TABLE: &str =
@@ -432,7 +454,7 @@ mod tests {
 
     /// A scratch tree built from the steps of the shared table, and a Git reader on its own state root.
     struct Tree {
-        base: PathBuf,
+        base: ScratchGuard,
         table: serde_json::Value,
         state: PathBuf,
     }
@@ -505,12 +527,6 @@ mod tests {
                 },
                 &|p| self.read(p),
             )
-        }
-    }
-
-    impl Drop for Tree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.base);
         }
     }
 

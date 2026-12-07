@@ -1,14 +1,13 @@
 //! Read the execution owner's unit summaries, never its attempts or workflow events.
 
+use fgos_durable_file::{read_capped, ReadCappedError, AGENT_FILE_READ_CAP};
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_observe::time::ParsedWindow;
 use fgos_observe::{SettledUnitSummary, SourceError, UnitSummaryScan, Window};
 use serde_json::Value;
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs;
 use std::path::Path;
 
-pub const MAX_UNIT_SUMMARY_BYTES: u64 = 1024 * 1024;
 /// The summary contract versions this reader accepts; the Node writer owns the bump. Version 3 adds the
 /// stored infrastructure facts; version 2 files already on disk stay readable.
 pub const UNIT_SUMMARY_VERSIONS: [u64; 2] = [2, 3];
@@ -163,17 +162,10 @@ fn read_summary(path: &Path) -> Result<Value, &'static str> {
     if !metadata.file_type().is_file() {
         return Err("nonregular");
     }
-    if metadata.len() > MAX_UNIT_SUMMARY_BYTES {
-        return Err("oversized");
-    }
-    let file = File::open(path).map_err(|_| "unreadable")?;
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take(MAX_UNIT_SUMMARY_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "unreadable")?;
-    if bytes.len() as u64 > MAX_UNIT_SUMMARY_BYTES {
-        return Err("oversized");
-    }
+    let bytes = read_capped(path, AGENT_FILE_READ_CAP).map_err(|err| match err {
+        ReadCappedError::TooLarge => "oversized",
+        ReadCappedError::Io(_) => "unreadable",
+    })?;
     serde_json::from_slice(&bytes).map_err(|_| "invalid-json")
 }
 

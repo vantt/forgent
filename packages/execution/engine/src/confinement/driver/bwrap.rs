@@ -12,6 +12,9 @@ use super::ports::{Credentials, EnvFn, PrivateHomeHost, ResourceResolver};
 use super::{js, DriverError, ErrorKind};
 use fgos_canonical_json::canonical_json;
 use fgos_execution::handoff::sha256_hex;
+use fgos_run_supervisor::controller::trust_store::{
+    operator_claude_store_path, seed_claude_config_trust, trust_roots,
+};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -306,6 +309,48 @@ pub fn launch_digest(
     format!("sha256:{}", sha256_hex(text.as_bytes()))
 }
 
+/// The directories an argv grants through `--add-dir` (variadic, or `--add-dir=<dir>`).
+pub fn add_dirs_of(args: &[String]) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut variadic = false;
+    for value in args {
+        if value == "--add-dir" {
+            variadic = true;
+        } else if let Some(dir) = value.strip_prefix("--add-dir=") {
+            dirs.push(dir.to_string());
+            variadic = false;
+        } else if value.starts_with('-') {
+            variadic = false;
+        } else if variadic {
+            dirs.push(value.clone());
+        }
+    }
+    dirs
+}
+
+/// Writes folder trust for `cwd` and each added directory into `<private_home>/.claude.json`, through the one claude
+/// config seed. Trust derives only from `repo_root` being trusted in `operator_store`, which is never written.
+/// Returns the directories it could not seed.
+pub fn seed_private_claude_trust(
+    private_home: &Path,
+    operator_store: &Path,
+    cwd: &str,
+    repo_root: &str,
+    add_dirs: &[String],
+) -> Vec<String> {
+    let config = private_home.join(".claude.json");
+    let mut failed = Vec::new();
+    for dir in std::iter::once(cwd).chain(add_dirs.iter().map(String::as_str)) {
+        let seeded = trust_roots(Path::new(dir), repo_root)
+            .iter()
+            .any(|root| seed_claude_config_trust(&config, dir, root, operator_store).is_ok());
+        if !seeded {
+            failed.push(dir.to_string());
+        }
+    }
+    failed
+}
+
 /// The local bwrap driver: its ports are the resource resolver (confinement policy), the private-home records
 /// (confinement cleanup), the login copy (credentials) and the environment.
 pub struct BwrapDriver {
@@ -482,6 +527,40 @@ impl BwrapDriver {
         Ok(true)
     }
 
+    /// A claude launch reads its config from the private home this driver points `CLAUDE_CONFIG_DIR` at, so folder
+    /// trust for its workspace and every `--add-dir` is written there, derived from the operator's own store, which
+    /// is only read, located the way the round's trust seed locates it (the controller's `CLAUDE_CONFIG_DIR`, else
+    /// the store beside the home). Best effort: returns the directories it could not seed, which the caller
+    /// records, and an untrusted repo root leaves the dialog for the round's own report.
+    fn seed_private_claude_trust(&self, home: &Path, request: &Value) -> Vec<String> {
+        let Some(invocation) = js::at(request, &["invocation"]) else {
+            return Vec::new();
+        };
+        if js::str_at(invocation, &["credentialStore", "homeEnv"]) != Some("CLAUDE_CONFIG_DIR") {
+            return Vec::new();
+        }
+        let context = request.get("context").unwrap_or(&Value::Null);
+        let (Some(cwd), Some(repo_root)) = (
+            js::str_at(context, &["cwd"]),
+            js::str_at(context, &["repoRoot"]),
+        ) else {
+            return Vec::new();
+        };
+        let operator_home = (self.env)("HOME").unwrap_or_default();
+        let operator_store = operator_claude_store_path(
+            None,
+            (self.env)("CLAUDE_CONFIG_DIR").as_deref(),
+            Path::new(&operator_home),
+        );
+        let args: Vec<String> = js::at(invocation, &["args"])
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|a| js::display(Some(a)))
+            .collect();
+        seed_private_claude_trust(home, &operator_store, cwd, repo_root, &add_dirs_of(&args))
+    }
+
     /// Builds the resolver input the way the Node driver did.
     fn resolve_input(&self, request: &Value, grants: &Value, backend_config: &Value) -> Value {
         let invocation = request.get("invocation").unwrap_or(&Value::Null);
@@ -520,6 +599,10 @@ impl BwrapDriver {
             .or_else(|| (self.env)("PATH").map(Value::String))
         {
             put(&mut context, "launchPath", path);
+        }
+        // The launch's own `CARGO_TARGET_DIR`, which a seat target may replace; never the host process's.
+        if let Some(target) = js::at(invocation, &["env", "CARGO_TARGET_DIR"]).cloned() {
+            put(&mut context, "launchCargoTargetDir", target);
         }
         json!({
             "dispatchId": request.get("dispatchId").cloned().unwrap_or(Value::Null),
@@ -921,6 +1004,7 @@ impl BwrapDriver {
         }
 
         let mut credential_provisioned = false;
+        let mut trust_seed_failed: Vec<String> = Vec::new();
         let mut credential_write_back: Option<Value> = None;
         let mut materialize = |res: &Value, args: &mut Vec<String>| -> Result<(), DriverError> {
             let (Some(host), Some(target)) = (host_target(res), exec_path(res)) else {
@@ -953,6 +1037,8 @@ impl BwrapDriver {
                     let provisioned =
                         self.provision_selected_credential(Path::new(host), request)?;
                     credential_provisioned = provisioned || credential_provisioned;
+                    trust_seed_failed
+                        .extend(self.seed_private_claude_trust(Path::new(host), request));
                     // Only an attempt home is written back: its finalize-home step is the one removal that reads the descriptor.
                     if let (true, Some(_)) = (provisioned, attempt_id) {
                         credential_write_back = js::at(request, &["providerCapacity"])
@@ -1106,8 +1192,13 @@ impl BwrapDriver {
             bwrap_prefix: attempt_id.is_some().then(|| args.clone()),
             agent_argv: attempt_id.is_some().then(|| agent_argv.clone()),
             launch_digest: digest,
-            provider_capacity: credential_provisioned
-                .then(|| json!({ "credentialProvisioned": true })),
+            provider_capacity: credential_provisioned.then(|| {
+                let mut capacity = json!({ "credentialProvisioned": true });
+                if !trust_seed_failed.is_empty() {
+                    capacity["trustSeedFailed"] = json!(trust_seed_failed);
+                }
+                capacity
+            }),
             credential_write_back,
             allocated_paths: allocated.clone(),
             dispatch_id,

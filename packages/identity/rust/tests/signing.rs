@@ -11,18 +11,40 @@ use std::sync::{Arc, Barrier};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-fn state_root() -> PathBuf {
+/// A temporary state root removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+struct Root(PathBuf);
+
+impl std::ops::Deref for Root {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Root {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn state_root() -> Root {
     let dir = std::env::temp_dir().join(format!(
         "fgos-identity-signing-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     fs::create_dir_all(&dir).unwrap();
-    dir
+    Root(dir)
 }
 
 /// A machine named `machine_id` holding a freshly minted key.
-fn machine(machine_id: &str) -> PathBuf {
+fn machine(machine_id: &str) -> Root {
     let root = state_root();
     fs::write(root.join("machine-id"), format!("{machine_id}\n")).unwrap();
     signing::mint_key(&root).unwrap();
