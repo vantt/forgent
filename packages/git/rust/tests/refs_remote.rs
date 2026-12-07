@@ -1295,3 +1295,58 @@ fn a_transfer_settles_a_dead_writers_transfer_chain_on_its_destination_before_ad
         other => panic!("the dead writer's transfer chain is settled: {other:?}"),
     }
 }
+
+struct NoCandidate;
+impl wal::RecoveryReader for NoCandidate {
+    fn read_ref(&self, _: &str) -> wal::WalResult<wal::ObservedRef> {
+        Ok(wal::ObservedRef::Direct(wal::Tip::Absent))
+    }
+    fn candidate_intact(&self, _: &wal::Intent) -> wal::WalResult<bool> {
+        Ok(false)
+    }
+}
+impl wal::PublicationAuthority for NoCandidate {
+    fn validate_publication_borrow(&self, _: &wal::Intent) -> wal::WalResult<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn replaying_a_compacted_acknowledged_transfer_answers_from_the_ledger_without_a_network_call() {
+    let f = Fixture::new("files");
+    let remote = f.remote();
+    let mappings = [RefMapping {
+        source: RefName::parse("refs/heads/trunk").unwrap(),
+        destination: RefName::parse("refs/heads/shared").unwrap(),
+    }];
+    let first = f
+        .driver
+        .push_refs(&f.repo, vec![], &remote, &mappings, "fixture", "compacted-push")
+        .unwrap();
+    assert!(matches!(first.remote, Remote::Acknowledged));
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    wal.compact(
+        &wal.inspect("compacted-push").unwrap(),
+        &NoCandidate,
+        &NoCandidate,
+    )
+    .unwrap();
+    assert!(wal.inspect("compacted-push").is_err(), "the chain is gone");
+    // An unreachable remote proves no advertisement call is issued first.
+    fs::remove_dir_all(&remote.pinned_url).unwrap();
+    let replay = f
+        .driver
+        .push_refs(&f.repo, vec![], &remote, &mappings, "fixture", "compacted-push")
+        .unwrap();
+    assert!(matches!(replay.remote, Remote::Acknowledged));
+    assert_eq!(replay.request_digest, first.request_digest);
+    // The same id with a different request still conflicts.
+    let other = [RefMapping {
+        source: RefName::parse("refs/heads/trunk").unwrap(),
+        destination: RefName::parse("refs/heads/other").unwrap(),
+    }];
+    assert!(f
+        .driver
+        .push_refs(&f.repo, vec![], &remote, &other, "fixture", "compacted-push")
+        .is_err());
+}
