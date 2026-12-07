@@ -20,6 +20,12 @@ const RETENTION_SWEEP_INTERVAL: Duration = Duration::from_secs(24 * 3_600);
 /// runs the retention rule releases are removed (`prune_settled_runs`). Best effort: what adopt judged and what
 /// was pruned come back.
 pub fn sweep_attempts(assignments_root: &Path) -> Swept {
+    sweep_attempts_keeping(assignments_root, None)
+}
+
+/// `sweep_attempts` for a run that resumes `keep_unit_run_id`: adopt and the socket cleanup run as always, and the
+/// prune pass leaves that unit run in place.
+pub fn sweep_attempts_keeping(assignments_root: &Path, keep_unit_run_id: Option<&str>) -> Swept {
     use fgos_run_supervisor::controller::runtime_dir::{
         current_uid, process_env, remove_orphan_attempt_sockets,
     };
@@ -37,7 +43,8 @@ pub fn sweep_attempts(assignments_root: &Path) -> Swept {
         },
     );
     swept.pruned =
-        std::panic::catch_unwind(|| prune_settled_runs(assignments_root)).unwrap_or_default();
+        std::panic::catch_unwind(|| prune_settled_runs(assignments_root, keep_unit_run_id))
+            .unwrap_or_default();
     swept
 }
 
@@ -76,7 +83,7 @@ fn pass_is_recent(stamp: &Path) -> bool {
 /// `fgos_run_supervisor::controller::sweep::unit_run_prunable`), at most once per interval (a stamp under
 /// `<fgos>/runtime`). Every removal goes through `remove_unit_run_at`, the one place a unit run directory is
 /// deleted, which judges the run again (controller, custody, settled state); a run it keeps is not reported.
-fn prune_settled_runs(assignments_root: &Path) -> Vec<PrunedRun> {
+fn prune_settled_runs(assignments_root: &Path, keep_unit_run_id: Option<&str>) -> Vec<PrunedRun> {
     let Some(fgos_dir) = assignments_root.parent() else {
         return Vec::new();
     };
@@ -109,10 +116,11 @@ fn prune_settled_runs(assignments_root: &Path) -> Vec<PrunedRun> {
     candidates
         .into_iter()
         .filter(|run| {
-            matches!(
-                remove_caseless_unit_run_at(fgos_dir, &run.unit_run_id),
-                Ok(Removal::Removed)
-            )
+            Some(run.unit_run_id.as_str()) != keep_unit_run_id
+                && matches!(
+                    remove_caseless_unit_run_at(fgos_dir, &run.unit_run_id),
+                    Ok(Removal::Removed)
+                )
         })
         .collect()
 }
