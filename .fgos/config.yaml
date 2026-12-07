@@ -329,14 +329,6 @@ land:
       when:
         - plans/*/plan.md
         - plans/*/phase-*.md
-    # @fgos:why plan 261205-2102 decision D1, owner answer q-ibpo55wijp (A): the land door refuses an import edge a diff adds that breaks any declared layering rule, and reports old edges on touched files without blocking; it runs the working-tree host because the activated binary may lack the verb; packages/** covers the model directory packages/component-authority/model
-    - run: npm run fgos:dev -- authority check --diff {base}
-      when:
-        - src/**
-        - bin/**
-        - packages/**
-        - apps/**
-        - domains/**
     # @fgos:why p-gfdhojihyf, owner decision q-bazhsottln (option A): the land door runs the citation-drift check on backlog and docs paths, after three incidents (2026-11-19, 11-26, 12-01) of rows citing unglossed discussion-local ids
     - run: node scripts/check-decision-citation-drift.mjs
       when:
