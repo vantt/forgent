@@ -997,7 +997,7 @@
     },
     {
       "name": "authority",
-      "invoke": "fgos authority <locate \"<sentence>\" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]|check --all|--diff <base>|--plan [--input <file|->]>",
+      "invoke": "fgos authority <locate \"<sentence>\" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]|check --all [--record]|--diff <base>|--plan [--input <file|->]>",
       "description": "Find the components, doors and contracts of the component authority model that match a description of the work, print the model, add or update a model row, render its ownership views into the platform docs, or check the layering rules of the model over a tree, a change or a plan. Each component row is a decision scope and may carry a decisions field naming where its decision narrative lives (default: its spec). Run locate before writing a function, module or decision, so new code lands under the row that owns it; run declare when no row owns it.",
       "parameters": {
         "type": "object",
@@ -1126,13 +1126,17 @@
           ]
         },
         "check": {
-          "description": "Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.",
+          "description": "Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project's event store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations with their open backlog rows, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.",
           "parameters": {
             "type": "object",
             "properties": {
               "all": {
                 "type": "boolean",
                 "description": "Judge every covered file of the working tree."
+              },
+              "record": {
+                "type": "boolean",
+                "description": "With --all: append the score to the project event store and compare it with the previous one; exits 0 whatever the counts."
               },
               "diff": {
                 "type": "string",
@@ -1151,13 +1155,14 @@
           },
           "examples": [
             "fgos authority check --all --json",
+            "fgos authority check --all --record",
             "fgos authority check --diff origin/main",
             "fgos authority check --plan --input plan-rows.json --json"
           ]
         }
       },
       "guide": {
-        "changes": "locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing.",
+        "changes": "locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing, except that --all --record appends one authority.score-measured event to the project's event store.",
         "prerequisites": "None: where the project has no model, locate and model answer authority: inactive. render needs a checkout that holds the component authority model.",
         "exitCodes": [
           "0 answered, with zero or more matches, or inactive where there is no model; declare wrote its row; render wrote the views or found no drift",

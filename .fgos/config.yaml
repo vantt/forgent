@@ -419,7 +419,7 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner decision q-dhhezn67em: release checks are the full test suite
+  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner decision q-dhhezn67em: release checks are the full test suite; owner answer q-jgsdgjkkjz A: one more check runs the working-tree host to record the component authority score (`authority check --all --record`), which exits 0 whatever the counts
   checks:
     - - env
       - -u
@@ -436,6 +436,14 @@ release:
       - cargo
       - test
       - --workspace
+    - - npm
+      - run
+      - fgos:dev
+      - --
+      - authority
+      - check
+      - --all
+      - --record
   # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   apply:

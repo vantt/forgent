@@ -17,6 +17,7 @@ mod run;
 mod rust;
 mod rust_lex;
 mod scan;
+mod score;
 mod tree;
 
 pub use cargo::CargoReader;
@@ -36,4 +37,5 @@ pub use run::{
     ExceptionLine, Finding, PlanRow, Problem, Report, RuleCount, Side, Status,
 };
 pub use rust::RustReader;
+pub use score::{Measure, Rise, UNOWNED_COMPONENT};
 pub use tree::{DirTree, MemTree, Tree};

@@ -5,6 +5,7 @@ pub mod attempt_step;
 pub mod authority;
 pub mod authority_git;
 pub mod authority_model_dir;
+pub mod authority_score;
 pub mod can_i;
 pub mod context_engine;
 pub mod dispatch_decide;
