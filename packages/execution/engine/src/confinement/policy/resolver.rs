@@ -79,6 +79,9 @@ pub struct ResolveContext {
     pub assignment_launch_context: bool,
     pub launch_command: Option<String>,
     pub launch_path: Option<String>,
+    /// A head session's role: the name its own cargo build directory is keyed by (a role outlives every attempt of it). `None` for
+    /// every launch that is not a head session.
+    pub head_key: Option<String>,
     /// The `CARGO_TARGET_DIR` of the launch's own environment.
     pub launch_cargo_target_dir: Option<String>,
 }
@@ -655,6 +658,71 @@ fn toolchain_cache_resources(
     out
 }
 
+/// The cargo build directory of a head role: `<worktrees>/targets/head-<key>`, where `<worktrees>` is the
+/// `<project>-worktrees` directory beside the project (the place `fgos worktree targets` lists and reaps lane targets
+/// from). Real disk, outside `.fgos`, `.git`, every machine-private root and confinement root, and keyed by the
+/// head's role, not by the attempt, so a rotated head finds the build it left. Writable, with `CARGO_TARGET_DIR` set to it,
+/// because the tracked `.cargo/config.toml` points cargo into the main checkout's `.fgos`, which a head never writes.
+/// `None` for a launch that is not a head session, when the directory would fall inside a root a grant never opens, or
+/// when it cannot be made at all — a build directory is an optimisation and never a reason to refuse a launch, the same
+/// way the seat target is skipped.
+fn head_cargo_target_resource(
+    input: &ResolveInput,
+    machine_private: &[String],
+    confinement_roots: &[String],
+) -> Option<ResolvedResource> {
+    let context = &input.context;
+    let (Some(key), Some(fgos_dir)) = (
+        context.head_key.as_deref(),
+        context.fgos_dir.as_deref().filter(|d| !d.is_empty()),
+    ) else {
+        return None;
+    };
+    // The key becomes one directory name: anything but a plain name character is flattened, never a path step.
+    let key: String = key
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if key.is_empty() {
+        return None;
+    }
+    let project = dirname(&resolve(fgos_dir));
+    let parent = real_or_null(&dirname(&project))?;
+    let rel = format!("{}-worktrees/targets/head-{key}", basename(&project));
+    // An unwritable project parent, or a `<project>-worktrees`/`targets` that is a symlink, leaves the head without a
+    // build directory instead of refusing to start it.
+    let dir = ensure_real_dir(&parent, &rel, 0o755, "head-cargo-target").ok()?;
+    let forbidden = [
+        join(&project, ".fgos"),
+        join(&project, ".git"),
+        resolve(fgos_dir),
+    ];
+    if forbidden
+        .iter()
+        .map(String::as_str)
+        .chain(machine_private.iter().map(String::as_str))
+        .chain(confinement_roots.iter().map(String::as_str))
+        .any(|root| is_inside_root(&dir, root))
+    {
+        return None;
+    }
+    let mut res = mount(
+        "head-cargo-target",
+        format!("head-cargo-target:{key}"),
+        &dir,
+        "none",
+        "read-write",
+    );
+    res.env = Some(BTreeMap::from([("CARGO_TARGET_DIR".to_string(), dir)]));
+    Some(res)
+}
+
 fn grant_of<'a>(grants: &'a [Grant], resource: &str) -> Option<&'a Grant> {
     grants.iter().rev().find(|g| g.resource == resource)
 }
@@ -940,6 +1008,11 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
     }
     // After every grant mount, so a writable grant over a parent cannot make the cache writable.
     resolved.extend(toolchain_cache_resources(
+        input,
+        &machine_private,
+        &real_confinement_roots,
+    ));
+    resolved.extend(head_cargo_target_resource(
         input,
         &machine_private,
         &real_confinement_roots,

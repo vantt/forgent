@@ -22,8 +22,6 @@ import {
   refreshAhead,
   writeBackRenewedCredential,
 } from '../../src/runner/dispatch/provider-credential-renewal.mjs';
-import { prepareBwrap } from '../../src/runner/dispatch/confinement/drivers/bwrap.mjs';
-import { resolveConfinementResources } from '../../src/runner/dispatch/confinement/resources.mjs';
 
 // One provider account used through several CLIs: each CLI keeps its own login store, and a launch
 // gets the store of the CLI it runs. Every token below is an obviously fake string.
@@ -103,60 +101,6 @@ test('the lease of a pinned CLI hands over that CLI store, and skips an account 
     assert.equal(none.status, 'refused');
     assert.equal(none.reason, LEASE_CONFLICT_REASON);
     assert.match(none.detail, /holds no "omp" login store/);
-  } finally { w.cleanup(); }
-});
-
-function planFor(tempRoot, dispatchId) {
-  const resources = resolveConfinementResources({
-    dispatchId,
-    context: {},
-    grants: [{ resource: 'private-home', access: 'read-write', scope: 'dispatch' }],
-    backendConfig: { tempRoot },
-  });
-  return { contract: 'confinement-plan.v1', dispatchId, decision: 'execute', coverage: {}, resources };
-}
-
-async function provisionFor(w, command, selection, dispatchId) {
-  const plan = planFor(w.tempRoot, dispatchId);
-  const request = {
-    contract: 'confinement-request.v1',
-    capability: 'code:review',
-    executorId: 'openai',
-    invocation: { command, args: [], env: {}, credentialStore: { use: path.basename(command), homeEnv: 'AGENT_HOME' } },
-    context: { cwd: w.tmp, runDir: path.join(w.tmp, 'run') },
-    requirement: { mode: 'required', policyId: 'host-write-denied' },
-    providerCapacity: selection,
-  };
-  const prepared = await prepareBwrap(plan, { ...request, dispatchId }, { id: 'bwrap', type: 'bwrap', config: {} });
-  return { home: plan.resources[0].hostTarget, prepared };
-}
-
-test('provisioning copies the pi store for a pi launch and the codex store for a codex launch of the same account', async () => {
-  const w = workspace();
-  try {
-    const cfg = runnerConfig({ acct: perCliAccount(w) });
-    // Unpinned: the lease does not know the CLI yet; the launch resolves it from the command.
-    const selection = acquireNamedAccountLease({ runnerConfig: cfg, provider: 'openai-codex', accountId: 'acct', runId: 'run-1', runtimeDir: w.runtimeDir });
-    assert.equal(selection.credentialSource, null);
-
-    const pi = await provisionFor(w, '/usr/local/bin/pi', selection, 'disp_pi');
-    assert.equal(fs.readFileSync(path.join(pi.home, 'auth.json'), 'utf8'), '{"openai":{"refresh":"FAKE-PI-STORE"}}');
-    assert.ok(fs.existsSync(path.join(pi.home, 'settings.json')));
-    assert.ok(fs.existsSync(path.join(pi.home, 'bin', 'fd')));
-    await pi.prepared.cleanup();
-
-    const codex = await provisionFor(w, 'codex', selection, 'disp_codex');
-    assert.equal(fs.readFileSync(path.join(codex.home, 'auth.json'), 'utf8'), '{"tokens":{"refresh_token":"FAKE-CODEX-STORE"}}');
-    assert.equal(fs.existsSync(path.join(codex.home, 'settings.json')), false);
-    await codex.prepared.cleanup();
-  } finally { w.cleanup(); }
-});
-
-test('a launch whose CLI the account declares no store for is refused before the worker starts', async () => {
-  const w = workspace();
-  try {
-    const selection = acquireNamedAccountLease({ runnerConfig: runnerConfig({ acct: perCliAccount(w) }), provider: 'openai-codex', accountId: 'acct', runId: 'run-2', runtimeDir: w.runtimeDir });
-    await assert.rejects(provisionFor(w, 'omp', selection, 'disp_omp'), (err) => err.code === 'credential-provisioning' && /no credential source for CLI "omp"/.test(err.message));
   } finally { w.cleanup(); }
 });
 

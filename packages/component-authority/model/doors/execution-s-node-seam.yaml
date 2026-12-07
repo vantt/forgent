@@ -6,8 +6,11 @@ patterns:
   - "'internal',\\s*'execution'"
 allowed:
   - path: src/native/execution-door.mjs
+    count: 2
+    reason: "the seam itself: spawns `fgos internal execution <op> --protocol 1` (asynchronously, and once synchronously for `prepare-confinement`) and carries the addon `execution` namespace under its Node names"
+  - path: scripts/lib/mailbox-live-confined.mjs
     count: 1
-    reason: "the seam itself: spawns `fgos internal execution <op> --protocol 1` and carries the addon `execution` namespace under its Node names"
+    reason: "S7: frozen mailbox live measurement module: its confined launch is the host's `prepare-confinement` op (`prepareConfinementInHost`), not a Node copy of the driver"
   - path: src/workflow/admission-peer.mjs
     count: 1
     reason: "S6b: the admission peer payload module the host starts for a standalone `fgos run`; serves the case admission port over the peer protocol"
@@ -131,12 +134,6 @@ allowed:
   - path: src/session-host/head-stop.mjs
     count: 2
     reason: "S7: stopping a head whose run supervisor is dead ends its attempt through the end-dead-attempt op (the scope and gate signal, then the adopt door)"
-  - path: src/runner/dispatch/confinement/drivers/bwrap.mjs
-    count: 1
-    reason: "S7: runtime dir and cancel request through the door"
-  - path: src/runner/dispatch/confinement/resources.mjs
-    count: 1
-    reason: "S7: runtime dir and cancel request through the door"
   - path: src/runner/dispatch/assignment-layout.mjs
     count: 1
     reason: "plan 261122-0118 tail: a facade for the session-host callers (head request), removed when they import the door"

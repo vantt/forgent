@@ -1,8 +1,9 @@
 # Confinement policy vectors
 
 Recorded from the Node originals in `src/runner/dispatch/confinement/` (`policies.mjs`, `resources.mjs`,
-`workspace-paths.mjs`, `bypass-pairing.mjs`) by `test/golden-recorders/confinement-policy.recorder.mjs`.
-Regenerate only when those originals change on purpose: `node test/golden-recorders/confinement-policy.recorder.mjs`.
+`workspace-paths.mjs`, `bypass-pairing.mjs`); those modules and their recorder are deleted, so the files here are a
+fixed corpus owned by `packages/execution/engine/tests/confinement_policy.rs`. Change a vector only with the Rust
+behaviour it pins.
 
 - `policy.v1.json`: vocabulary constants (built-in policies, control axes, grant access levels, every
   `MACHINE_PRIVATE_ROOTS` and `BLIND_HIDDEN_ROOTS` template) and the cases of each pure rule: network filter, policy

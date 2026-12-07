@@ -26,9 +26,10 @@ pub const BWRAP_DRIVER_VERSION: &str = "local-bwrap-v1";
 /// `fgos-config`, pinned equal by a test). Information for the session, not a security boundary: the sandbox is the
 /// boundary.
 pub const CONFINED_MARKER_ENV: &str = "FGOS_CONFINED";
-pub const DEFAULT_SEAT_TIMEOUT_MS: u64 = 900_000;
-pub const MAILBOX_RECORD_RESOURCE: &str = "mailbox-record";
-pub const PEER_SESSIONS_RESOURCE: &str = "peer-sessions";
+// One definition of each, in the policy module the driver sits above.
+pub use crate::confinement::policy::{
+    DEFAULT_SEAT_TIMEOUT_MS, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
+};
 const DEFAULT_EXECUTABLE: &str = "/usr/bin/bwrap";
 const ALLOWED_CONFIG_KEYS: [&str; 5] = [
     "type",

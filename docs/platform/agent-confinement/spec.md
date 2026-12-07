@@ -513,7 +513,8 @@ spawn: `blind-requires-confinement` (mode không phải `required`/không có po
 ref nằm trong hidden root ngoài thư mục của chính dispatch), `confinement-backend-missing` /
 `confinement-backend-disabled` (không có bwrap), `confinement-probe-failed` (probe chưa tươi hoặc
 không qua). Probe `peer-run-hidden` (thứ mười, chỉ cho dispatch blind; fingerprint và cache riêng)
-dựng argv từ chính `prepareBwrap`: worker không đọc được report của peer, home của peer, cmdline
+dựng argv từ chính host op `prepare-confinement` (driver bwrap của Rust, dựng argv mà không launch; trong
+Node là `prepareConfinementInHost`): worker không đọc được report của peer, home của peer, cmdline
 của tiến trình anh em, nhưng đọc được thư mục của mình (chỉ-đọc) và ghi được outbox; falsifier bỏ
 mask thì phải đọc được file peer. `fgos doctor` báo `blind-read: pass | fail |
 backend-unsupported` (check `confinement-blind-read`). Giới hạn còn mở: transcript agent của Lead
@@ -526,7 +527,7 @@ với mọi dispatch, blind hay không. Một file đơn lẻ trong thư mục p
 
 Một số thư mục host giữ file riêng của máy mà không worker nào cần: runner chạy ngoài sandbox,
 tự đọc file, tự lease rồi chỉ giao cho worker đúng thứ nó được cấp. `MACHINE_PRIVATE_ROOTS`
-(`src/runner/dispatch/confinement/resources.mjs`, cạnh `BLIND_HIDDEN_ROOTS`) là danh sách các thư
+(`packages/execution/engine/src/confinement/policy/roots.rs`, cạnh `BLIND_HIDDEN_ROOTS`) là danh sách các thư
 mục đó. Danh sách là dữ liệu của contract, không phải code của driver. Các mục:
 
 - `{home}/.fgos/private` (`{home}` là home của user host, không phải private home của một
@@ -660,7 +661,7 @@ thêm một thư mục thì thêm một mục vào danh sách và một case và
 - **Attestation** ghi các root đó trong `hiddenRoots` (field của §9.2); `effectiveControls.hostRead`
   vẫn là giá trị của policy (`allow`), nên `hiddenRoots` mới là chỗ nói chính xác điều gì được che.
 - **Dấu báo "đang bị confine"**: driver bwrap đặt biến môi trường `FGOS_CONFINED=1` cho mọi worker
-  (một dòng `--setenv`, hằng `CONFINED_MARKER_ENV` trong `drivers/bwrap.mjs`); Config đọc nó để biết
+  (một dòng `--setenv`, hằng `CONFINED_MARKER_ENV` trong `packages/execution/engine/src/confinement/driver/bwrap.rs`); Config đọc nó để biết
   session đang confine (`session_class`, `packages/config/rust/src/session.rs`, hằng cùng tên được
   test ghim bằng nhau) và từ chối lịch sự thay vì để lệnh vỡ trên file thiếu. Đây là thông tin cho
   session, **không phải ranh giới bảo mật**: worker tự bỏ được biến này, và khi đó chỉ mất lời từ
@@ -673,7 +674,7 @@ thêm một thư mục thì thêm một mục vào danh sách và một case và
   `bus`, `openssh_agent`, GO socket của attempt khác trong `fgos/`), trong một base Claude ngoài
   runtime dir (`cc-socks/4242.sock`) và trong `{home}/.config/herdr/herdr.sock`; launch terminal vẫn
   `connect` được GO socket của chính nó; vẫn ghi được outbox, workspace cư xử đúng policy; dispatch
-  blind chạy thêm cùng các case dưới `hostRead: blind`. Argv đi qua `prepareBwrapSync` với resource
+  blind chạy thêm cùng các case dưới `hostRead: blind`. Argv đi qua host op `prepare-confinement` với resource
   do chính resolver sinh ra. Falsifier (`MACHINE_PRIVATE_FALSIFIERS`): bỏ mọi mask thì worker phải
   tới được tất cả; mỗi falsifier có tên (`private`, `runtime-dir`, `session-sockets`, `herdr`) bỏ
   đúng một mask và worker phải tới được đúng thứ mask đó che, mọi thứ khác vẫn `ENOENT`, nên mỗi
@@ -803,6 +804,33 @@ của lồng vẫn chỉ đọc.
   nạp native door qua dev-host. Không cần đổi `bwrap.rs`. Chưa chạy live trong lồng; xem báo cáo
   `plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md`.
 
+### 9.6 Build directory của head — một thư mục cargo ghi được cho mỗi role
+
+Lệnh verify mà head tự chạy (`cargo test --workspace`; `npm test` build node addon bằng cargo) cần một cây build ghi
+được. `.cargo/config.toml` (tracked) đặt `target-dir` vào `.fgos/runtime/land/cargo-target` của checkout chính, còn
+sandbox chỉ đọc project và không bao giờ mở `.fgos`, nên cargo chết `Read-only file system` ngay ở khoá
+`.cargo-build-lock` (chẩn đoán: `plans/261124-1853-confinement-to-rust/reports/cage-diagnosis.md`, nguyên nhân A; cùng
+thiết lập bind ghi + `CARGO_TARGET_DIR` đã chạy xanh `confinement_policy`, `confinement_driver`, `confinement_request`
+và link toàn workspace).
+
+Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại `toolchain-cache`): chỉ cho launch kiểu
+`session` (`assignmentLaunchContext.kind == "session"`), khoá theo `session.role`.
+
+- **Đường dẫn**: `<project>-worktrees/targets/head-<role>`, với `<project>` là cha của `fgosDir`. Đĩa thật, ngoài
+  `.fgos`, `.git`, release, mọi machine-private root và confinement root, không bao giờ là `/tmp` (tmpfs của sandbox),
+  không trùng `~/.cache/forgent-cargo-target` hay target của land door. Ký tự ngoài `[A-Za-z0-9-]` của role bị
+  thay bằng `_`, nên khoá chỉ là một tên thư mục, không bao giờ là bước đường dẫn. Resolver tạo từng thành phần một,
+  không qua symlink (symlink ở bất kỳ thành phần nào bị từ chối `confinement-grant-invalid`); đường dẫn rơi vào một
+  root mà grant không bao giờ mở thì không có resource.
+- **Bind** `--bind` ghi trên chính đường dẫn đó, và resource tự mang `CARGO_TARGET_DIR=<đường dẫn>` (env thắng
+  `.cargo/config.toml`). Xếp sau `toolchain-cache`; `CARGO_HOME`, `RUSTUP_HOME`, `ORT_LIB_PATH` giữ nguyên chỉ đọc.
+- **Ổn định qua các lần xoay head**: khoá theo role, không theo attempt hay thế hệ, nên head kế tiếp của role đó
+  gặp lại cây build đã ấm. Hai head đồng thời cùng role dùng chung và tuần tự hoá qua khoá build của cargo.
+- **Dọn**: dùng cửa sẵn có `fgos worktree targets [--reap]` (packages/distribution/rust/src/targets.rs): thư mục
+  nằm đúng chỗ nó liệt kê (`<worktrees>/targets/<lane>`), lane `head-<role>` không trùng worktree mở nào nên
+  `--reap` dọn bằng `cargo clean --target-dir` khi không tiến trình nào dùng. Không có cơ chế dọn mới; đổi lại cây
+  build nguội sau mỗi lần reap (build nguội của workspace chiếm khoảng 46 GB), không có ngân sách kích thước riêng.
+
 ## 11. Proof và Definition of Done
 
 ### 11.1 Contract tests
@@ -877,7 +905,7 @@ config vẫn giữ precedence hiện hành. Doctor report phân biệt rõ `conf
 **Công thức (đã chạy thật, Request-to-Run P6):** một invocation `herdr-spawn` có `confinement.backend: bwrap` giữ trạng thái của agent trong một private home thay vì thư mục account thật (đang read-only dưới posture):
 
 1. `credentialStore: { use: <codex | pi | omp | claude>, homeEnv: <CODEX_HOME | PI_CODING_AGENT_DIR | CLAUDE_CONFIG_DIR>, files?: [...], sessionDir?: <thư mục session trong home> }` trên invocation (cùng dạng `codex-cli-bwrap`; runner.md RUL105 (an invocation declares the login store it reads)). Một hàm (`credentialStoreOf`) đọc nó cho mọi nơi dùng; invocation không khai thì không đọc store nào (nhánh suy từ `resourceBindings` đã bị xoá, schema không còn mô tả `resourceBindings`).
-2. Login của account đến từ inventory toàn máy `runner.llmAccounts.<pool>.<account>.credentialStore` (thư mục login cho mỗi CLI, trong `~/.fgos/private/accounts.yaml`; `runner.providers.<provider>.accounts` đã retired, config door từ chối tên `config-key-retired`) (RUL65b của `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md#business-rules`); runner suy ra từ đó nguồn credential: kind `codex-home` (`auth.json`) cho store `codex`, `home-files` (danh sách file do invocation khai, copy owner-only, fail closed) cho store khác — driver `drivers/bwrap.mjs` copy vào private home trước khi spawn, theo `credentialStore.files` của invocation nếu có, không thì theo danh sách của account. **Luật chép (2026-10-19, thay luật "thiếu một file thì từ chối"):** file có mặt thì chép, file vắng thì bỏ qua, không file nào có mặt thì từ chối `credential-provisioning` (`credential-store-empty`); symlink treo hay trỏ ra ngoài home, file không thường, đường dẫn có `..` vẫn bị từ chối. Invocation không khai store thì không được chép gì dù account nào được lease (bài học `569f72d3b`), và `assessBwrap` từ chối policy không cấp `private-home` cho invocation đọc store. Account có thể khai `credentialSources` (một store cho mỗi CLI, key là `credentialStore.use` của invocation); request của Authority (`buildConfinementRequest`) chọn store theo khoá đó, và khoá không có store thì bị từ chối trước khi worker chạy (runner.md RUL80 (account trước, CLI sau: một login store cho mỗi CLI)). Không mount thư mục account thật, không bypass flag thay sandbox.
+2. Login của account đến từ inventory toàn máy `runner.llmAccounts.<pool>.<account>.credentialStore` (thư mục login cho mỗi CLI, trong `~/.fgos/private/accounts.yaml`; `runner.providers.<provider>.accounts` đã retired, config door từ chối tên `config-key-retired`) (RUL65b của `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md#business-rules`); runner suy ra từ đó nguồn credential: kind `codex-home` (`auth.json`) cho store `codex`, `home-files` (danh sách file do invocation khai, copy owner-only, fail closed) cho store khác — driver `packages/execution/engine/src/confinement/driver/bwrap.rs` copy vào private home trước khi spawn, theo `credentialStore.files` của invocation nếu có, không thì theo danh sách của account. **Luật chép (2026-10-19, thay luật "thiếu một file thì từ chối"):** file có mặt thì chép, file vắng thì bỏ qua, không file nào có mặt thì từ chối `credential-provisioning` (`credential-store-empty`); symlink treo hay trỏ ra ngoài home, file không thường, đường dẫn có `..` vẫn bị từ chối. Invocation không khai store thì không được chép gì dù account nào được lease (bài học `569f72d3b`), và `assessBwrap` từ chối policy không cấp `private-home` cho invocation đọc store. Account có thể khai `credentialSources` (một store cho mỗi CLI, key là `credentialStore.use` của invocation); request của Authority (`buildConfinementRequest`) chọn store theo khoá đó, và khoá không có store thì bị từ chối trước khi worker chạy (runner.md RUL80 (account trước, CLI sau: một login store cho mỗi CLI)). Không mount thư mục account thật, không bypass flag thay sandbox.
 3. Trust của workspace ghi vào store trong private home (`herdr-round.mjs` `trustStorePaths`), dẫn xuất từ store account thật — store của chính account được lease (credential source mà Authority chuyển cho adapter qua `trustAccountSource`), không phải account mà env tĩnh của invocation chỉ tới (runner.md RUL78 (a confined pane reads its folder trust from the leased account's own store)); với codex, trust từng hook của `<cwd>/.codex/hooks.json` (`[hooks.state."<đường dẫn tuyệt đối>:<event>:<nhóm>:<handler>"] trusted_hash`, băm theo luật của codex, ghim bằng test) được gieo cùng lúc, chỉ vào config của private home (không bao giờ vào config thật của account; private home bị xoá sau dispatch nên không có bước gỡ) và chỉ khi gốc repo đã được người dùng tin; với claude, các MCP server do `<cwd>/.mcp.json` khai báo được duyệt riêng cho tiến trình worker bằng `--settings` (`enabledMcpjsonServers`, thêm vào args khi chuẩn bị worker invocation; không ghi file dùng chung), cũng chỉ khi gốc repo đã được tin; cả hai file là file trong worktree mà agent ghi được nên được đọc có giới hạn (`.codex/hooks.json` tối đa 1 MiB) qua cửa agent-file và không theo link: `.codex/hooks.json` là symlink thì bị từ chối (`unreadable-store`) thay vì được theo như trước; `fgos doctor` check `confined-pane-accounts` báo invocation confine nào đọc store mà account không có file nào của store đó (agent sẽ khởi động chưa đăng nhập), và ghi chú file vắng.
    Settled facts about the codex hook hash (captured from codex 0.166.0 in a scratch home, kept as fixtures in `packages/run-supervisor/rust/tests/controller_trust_store.rs` (`every_recorded_trust_store_call_answers_and_writes_as_node_did`)): `commandWindows` is never hashed (codex hashes the platform's command, so on linux it hashes as the same hook without the field; the windows case, where `commandWindows` replaces `command`, follows codex's source and is unmeasured on windows); Stop and UserPromptSubmit groups lose their `matcher` before hashing; a linked worktree loads hooks from the owning repo root's `.codex/hooks.json`, not its own, so both files are seeded; every hook not seeded is named in the run's `hookTrustSkipped` note; and an unseeded hook ends the seat as needs-setup because the codex screen profile recognises "Hooks need review".
 4. **claude (2026-11-12, quyết định 86 Q2).** `claude-cli-bwrap` và `claude-herdr-bwrap` khai `credentialStore: { use: claude, homeEnv: CLAUDE_CONFIG_DIR, files: [".credentials.json"], sessionDir: projects }`: `CLAUDE_CONFIG_DIR` trỏ vào private home, nơi chỉ có bản chép `.credentials.json` của account được lease (0600, thư mục 0700, xoá cùng home); không có `~/.claude.json`, `settings.json`, hook hay skill của người dùng. Account khai store của mình là `credentialSources.claude: { kind: home-files, home: <thư mục config của một login claude riêng của fgOS dưới ~/.fgos/private, tạo bằng `CLAUDE_CONFIG_DIR=<thư mục> claude /login`; không bao giờ ~/.claude của người dùng>, files: [.credentials.json] }`. Quy tắc này nay được doctor `llm-accounts-default-login-home` cảnh báo cho mọi CLI của `CLI_LOGIN_HOMES` (store nằm đúng home login mặc định của CLI, kể cả qua symlink), và không bao giờ bị từ chối (owner 2026-11-18, người dùng một account vẫn chạy được fgOS): lease vẫn cấp bình thường. claude ghi session vào `projects/<đường dẫn cwd mã hoá>/<id>.jsonl` của home, và `finalize-home` giữ `projects/` (chỉ thư mục đó, không bao giờ file login). claude đọc trạng thái lần chạy đầu và folder trust từ `$CLAUDE_CONFIG_DIR/.claude.json`, nên pane claude có private config dir được gieo ở đó (`seedClaudeConfigTrust`, `herdr-round.mjs` `trustStorePaths`): `hasCompletedOnboarding`, theme và entry của workspace, dẫn xuất từ gốc repo đã được tin trong `~/.claude.json` thật, file thật không bị sửa; headless `-p` không cần file đó. Gia hạn login: token claude là chuỗi mờ, không mang claim tài khoản do provider ký, nên bản login claude được gia hạn trong private home chỉ được stage và giữ cho owner khôi phục tay, không bao giờ tự áp dụng (cách xử lý như xai); doctor `credential-copies-retained` liệt kê chúng. Host là bên duy nhất gia hạn login claude dùng chung giữa các head bị confine: refresh-ahead, dưới account lock, gia hạn kho khi đến hạn và đưa mọi home đang sống của account có login cũ hơn kho lên bằng kho qua cửa áp so-sánh-trước-khi-ghi (chỉ mục provider `claudeAiOauth` bị thay, khoá khác như `mcpOAuth` giữ nguyên; home có login mới hơn thì bỏ qua; home chỉ được đọc qua cửa agent-file nên symlink, FIFO hay file quá lớn bị bỏ qua và nêu trong `left_behind`; home đã biến mất không bao giờ được tạo lại). Ngoài cửa sổ gia hạn, bước đẩy vẫn chạy khi có home cũ hơn, nhận ra bằng kiểm tra không khoá. Claude CLI đọc lại `.credentials.json` trong phiên (đo 2026-12-01, `plans/261201-0831-heads-follow-new-release-and-own-login/reports/phase-02-claude-reread.md`) nên login được đẩy có hiệu lực mà không cần rotation; CLI vẫn tự gia hạn sau một 401 từ server. Layout `claude-config-credentials-json` đọc `.credentials.json` ở thư mục config; layout `claude-credentials-json` (`.claude/.credentials.json` dưới HOME) vẫn được đọc cho harness live của mailbox. Bản chép mang cùng refresh token với nguồn, nên seat claude bị từ chối trước khi chạy (`login-expires-before-seat-timeout`, driver `bwrap.mjs`) nếu access token của nguồn còn ít thời gian hơn timeout của seat (timeout mặc định `DEFAULT_SEAT_TIMEOUT_MS` khi request không nêu): seat không bao giờ tự gia hạn trong home. Giới hạn đã biết: timeout dài hơn cửa sổ refresh-ahead (60 phút hoặc timeout probe cộng lề) có thể bị từ chối cho tới khi nguồn được gia hạn. Không có account `claude` trong inventory thì seat khởi động trong home trống, chưa đăng nhập: doctor `confined-pane-accounts` báo fail.
@@ -935,5 +963,5 @@ Nguồn duy nhất của grant theo persona là `GRANTS` trong `src/session-host
 - `src/runner/dispatch/herdr-round.mjs`: enforcement session/home hiện tại. (retired; last at `85760c6f2`)
 - `src/setup/registrations.mjs`: doctor checks liên quan.
 - `.fgos/config.json`: các invocation bwrap (cli-spawn và herdr-spawn) khai `confinement.backend`; invocation confine có account khai thêm `credentialStore` (§13.1).
-- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
+- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `head-cargo-target` (build directory cargo ghi được của mỗi role head, §9.6), resource `seat-cargo-target` và `seat-host-binary` (seat target dùng chung và host binary của dev-host, §9.5) và resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
 - `docs/platform/runner/contracts/routing-handoff.md`: worktree containment không phải sandbox.
