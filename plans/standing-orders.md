@@ -15,6 +15,8 @@ Owner order, relayed by lead:SUPERVISOR (mail 8ef4d0b5, fccd5ca7, c30ad644) and 
 
 **Done with this entry.** Plan 2102 got `host: fg-server-sqs7es`, lost its `blockedBy` on the speed plan, and phases 2 and 7 are parked (they share `land.rs` and `.fgos/config.yaml` with speed phases 8 and 9; lifts: the speed plan reaching done). Phases 1, 3, 4, 5 and 6 can run at once.
 
+**Added 2026-12-07 15:2x (owner, in chat: fg-server is working on it).** `261124-1853-confinement-to-rust` belongs to fg-server (`host: fg-server-sqs7es`), set while it is still a draft. `harden-next-round` is not moved (it overlaps `component-authority/model`). Plan `261205-2102-component-authority-active-gate` is closed (done, landed at `fec1020de7`).
+
 **Caveat.** fg-server is unverified: no recent proof it runs fgOS or which release. If its supervisor has not admitted 2102 within about 30 minutes of this land, flip 2102's host back to fg-server2 and tell lead:SUPERVISOR.
 
 **To undo.** Delete this entry and set 2102's host back to `fg-server2-jdp2bv`; the earlier orders apply again.

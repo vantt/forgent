@@ -30,6 +30,7 @@ source:
   - p-ia2v33b54u
   - p-btxvtb34u3
 created: 2026-11-24
+host: fg-server-sqs7es
 ---
 
 # Confinement to Rust
