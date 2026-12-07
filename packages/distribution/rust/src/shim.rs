@@ -498,19 +498,8 @@ mod tests {
 
     #[cfg(unix)]
     fn write_entry_script(entry: &Path, body: &str) {
-        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
-        // Written by a child process, so no descriptor of it open for writing
-        // is inherited by a sibling test's fork (exec would fail with "text
-        // file busy").
-        let written = std::process::Command::new("sh")
-            .arg("-c")
-            .arg("rm -f \"$1\" && printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"")
-            .arg("sh")
-            .arg(entry)
-            .arg(body)
-            .status()
-            .unwrap();
-        assert!(written.success());
+        let _ = std::fs::remove_file(entry);
+        fgos_process::test_support::install_script(entry, body.as_bytes());
     }
 
     /// A workspace with the `fgos` sh shim, an `activation.json` of `text`,
@@ -561,23 +550,16 @@ mod tests {
 
     #[cfg(unix)]
     fn run_shim(shim: &Path, path_var: &str, env: &[(&str, &str)]) -> std::process::Output {
-        // The shim was just written by this process: a sibling test's fork may
-        // still hold it open for writing for a moment.
-        for _ in 0..50 {
-            match std::process::Command::new(shim)
+        // Production code wrote the shim, so a sibling test's fork may still hold it open for writing.
+        fgos_process::test_support::retry_on_busy(|| {
+            std::process::Command::new(shim)
                 .args(["hook", "mailbox"])
                 .env_clear()
                 .env("PATH", path_var)
                 .envs(env.iter().copied())
                 .output()
-            {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::sleep(std::time::Duration::from_millis(20))
-                }
-                other => return other.unwrap(),
-            }
-        }
-        panic!("{} stayed busy", shim.display())
+        })
+        .unwrap()
     }
 
     #[cfg(unix)]
@@ -817,34 +799,27 @@ mod tests {
         limit: std::time::Duration,
     ) -> Option<std::process::Output> {
         let path = std::env::var("PATH").unwrap_or_default();
-        for _ in 0..50 {
-            let spawned = std::process::Command::new(shim)
+        let mut child = fgos_process::test_support::retry_on_busy(|| {
+            std::process::Command::new(shim)
                 .args(["hook", "mailbox"])
                 .env_clear()
                 .env("PATH", &path)
                 .envs(env.iter().copied())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
-                .spawn();
-            let mut child = match spawned {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                    continue;
-                }
-                other => other.unwrap(),
-            };
-            let start = std::time::Instant::now();
-            while start.elapsed() < limit {
-                if child.try_wait().unwrap().is_some() {
-                    return Some(child.wait_with_output().unwrap());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
+                .spawn()
+        })
+        .unwrap();
+        let start = std::time::Instant::now();
+        while start.elapsed() < limit {
+            if child.try_wait().unwrap().is_some() {
+                return Some(child.wait_with_output().unwrap());
             }
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        panic!("{} stayed busy", shim.display())
+        let _ = child.kill();
+        let _ = child.wait();
+        None
     }
 
     #[cfg(unix)]
