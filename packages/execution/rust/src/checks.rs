@@ -1560,15 +1560,17 @@ mod tests {
     #[test]
     fn a_legacy_executor_is_named_with_the_key_that_replaces_it() {
         let runner = json!({"executor": {"command": "codex", "args": []}, "executors": {
-            "a": {"kind": "agent", "providerModel": "openai", "command": "codex", "args": ["x"]},
+            "codex": {"kind": "agent", "providerModel": "openai", "command": "codex", "args": ["x"]},
             "b": {"kind": "agent", "providerModel": "openai"}}});
         let result = executor_family_unique(&runner);
         assert!(!result.passed);
         assert!(
             result
                 .message
-                .contains("executor \"a\" still carries its own command/args")
-                && result.message.contains("runner.executors.a.invocations")
+                .contains("executor \"codex\" still carries its own command/args")
+                && result
+                    .message
+                    .contains("runner.executors.codex.invocations")
                 && result.message.contains("replace runner.executor"),
             "{}",
             result.message

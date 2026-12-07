@@ -1378,7 +1378,9 @@ pub fn install_extension_hook(
         });
     }
     let source = extension_source(root, cli, opt_in == MailboxOptIn::On)?;
-    let backups = write_file_backed(&path, source.as_bytes())?.into_iter().collect();
+    let backups = write_file_backed(&path, source.as_bytes())?
+        .into_iter()
+        .collect();
     Ok(InstallResult {
         wired: true,
         mailbox,
@@ -1421,7 +1423,11 @@ pub struct DuplicateHooks {
 fn command_label(file: &str, event: &str, command: &str) -> String {
     const LIMIT: usize = 100;
     let shown: String = command.chars().take(LIMIT).collect();
-    let more = if command.chars().count() > LIMIT { "..." } else { "" };
+    let more = if command.chars().count() > LIMIT {
+        "..."
+    } else {
+        ""
+    };
     format!("{file} {event}: {shown}{more}")
 }
 
@@ -3111,7 +3117,11 @@ mod tests {
         let found = find_duplicate_hooks(&fx.root).unwrap();
         assert_eq!(found.owned.len(), 1, "{found:?}");
         assert_eq!(found.foreign.len(), 1, "{found:?}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "a scan writes nothing");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            text,
+            "a scan writes nothing"
+        );
 
         let fixed = remove_owned_duplicate_hooks(&fx.root).unwrap();
         assert_eq!(fixed.owned.len(), 1);
@@ -3127,7 +3137,10 @@ mod tests {
             "another tool's duplicate stays"
         );
         let again = find_duplicate_hooks(&fx.root).unwrap();
-        assert!(again.owned.is_empty() && again.foreign.len() == 1, "{again:?}");
+        assert!(
+            again.owned.is_empty() && again.foreign.len() == 1,
+            "{again:?}"
+        );
     }
 
     #[test]

@@ -661,7 +661,10 @@ mod tests {
             })
             .collect();
         assert_eq!(copies.len(), 1, "{message}");
-        assert_eq!(std::fs::read_to_string(&copies[0]).unwrap(), "{\"mine\": 1}");
+        assert_eq!(
+            std::fs::read_to_string(&copies[0]).unwrap(),
+            "{\"mine\": 1}"
+        );
         assert!(
             message.contains(&copies[0].file_name().unwrap().to_string_lossy().to_string()),
             "{message}"
@@ -676,7 +679,9 @@ mod tests {
             node: None,
             dry_run: false,
         };
-        let outcome = owner.judge_rows(&root, &["dispatch-decide-hook-wired"]).remove(0);
+        let outcome = owner
+            .judge_rows(&root, &["dispatch-decide-hook-wired"])
+            .remove(0);
         let RowOutcome::Judged(row) = outcome else {
             panic!("the hook row was not judged");
         };
@@ -733,13 +738,13 @@ mod tests {
                 .filter(|row| row.owner.kind == OwnerKind::Bridge && row.owner.label == step)
                 .count()
         };
-        assert_eq!(registry.rows.len(), 123);
+        assert_eq!(registry.rows.len(), 125);
         assert_eq!(
             (count("S5"), count("S6a"), count("S6b"), count("S7")),
             (0, 0, 6, 7)
         );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 110);
-        assert_eq!(registry.fixes.len(), 31);
+        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 112);
+        assert_eq!(registry.fixes.len(), 33);
         assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 1);
     }
 

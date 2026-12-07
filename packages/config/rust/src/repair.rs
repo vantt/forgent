@@ -335,9 +335,15 @@ fn remove_empty_provider_accounts(
     request.edits = edits;
     request.reason = EMPTY_ACCOUNTS_REASON.into();
     request.acknowledge_comment_loss = true;
-    backed_up(&request.roots.global_dir.join("private").join("accounts.yaml"), backups, || {
-        commit(ctx, &request, writer)
-    })?;
+    backed_up(
+        &request
+            .roots
+            .global_dir
+            .join("private")
+            .join("accounts.yaml"),
+        backups,
+        || commit(ctx, &request, writer),
+    )?;
     Ok(shells.iter().map(|path| format_path(path)).collect())
 }
 

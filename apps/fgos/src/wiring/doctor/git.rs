@@ -754,6 +754,7 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
         context
             .driver
             .ensure_fetch_mapping(&repo, target, &mappings, &operation_id())
+            .map(|_| ())
             .map_err(|e| describe(&e))
     });
     let kept = copy.and_then(|copy| {

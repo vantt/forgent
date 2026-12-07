@@ -142,7 +142,11 @@ fn stranded_row(env: &TimerEnv) -> RowOutcome {
 fn stranded_fix(id: &str, env: &TimerEnv) -> FixResult {
     let stranded = stranded_units(env);
     if stranded.is_empty() {
-        return FixResult::done(id, false, "skipped: no managed timer names a missing project");
+        return FixResult::done(
+            id,
+            false,
+            "skipped: no managed timer names a missing project",
+        );
     }
     let messages: Vec<String> = stranded
         .iter()
@@ -413,7 +417,8 @@ mod tests {
     ) {
         use fgos_distribution::timer::{fix_with, Found, Host};
         use std::path::PathBuf;
-        let home = std::env::temp_dir().join(format!("fgos-doctor-stranded-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("fgos-doctor-stranded-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let host = Host {
             platform: "linux".to_owned(),
@@ -448,7 +453,10 @@ mod tests {
         assert!(text.contains("/fgos-test-no-such-project/doctor"), "{text}");
 
         let fixed = stranded_fix("stranded-timer-units", &env);
-        assert!(fixed.message.unwrap().contains("removed"), "the fix removes the unit");
+        assert!(
+            fixed.message.unwrap().contains("removed"),
+            "the fix removes the unit"
+        );
         let RowOutcome::Judged(after) = stranded_row(&env) else {
             panic!("judged");
         };

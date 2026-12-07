@@ -958,5 +958,4 @@ mod tests {
             Err(ProjectError::Failed(message)) if message == "no root"
         ));
     }
-
 }

@@ -364,7 +364,11 @@ fn split_root(text: &str) -> (&str, &str, char) {
         return (&text[..end], &text[end..], '\\');
     }
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        let end = if matches!(bytes.get(2), Some(b'/' | b'\\')) { 3 } else { 2 };
+        let end = if matches!(bytes.get(2), Some(b'/' | b'\\')) {
+            3
+        } else {
+            2
+        };
         return (&text[..end], &text[end..], '\\');
     }
     if text.starts_with('/') {
@@ -1458,7 +1462,8 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_whose_project_directory_is_gone_is_found_and_removed_while_a_live_project_keeps_its_unit() {
+    fn a_unit_whose_project_directory_is_gone_is_found_and_removed_while_a_live_project_keeps_its_unit(
+    ) {
         let w = World::new();
         let live = scratch("live-project");
         let gone = PathBuf::from("/fgos-test-no-such-project/we \"ird");

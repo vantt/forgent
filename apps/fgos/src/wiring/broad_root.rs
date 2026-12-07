@@ -28,7 +28,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_root_that_is_the_filesystem_root_home_or_a_directory_holding_home_is_refused_naming_the_verb() {
+    fn a_root_that_is_the_filesystem_root_home_or_a_directory_holding_home_is_refused_naming_the_verb(
+    ) {
         let outer = std::env::temp_dir().join("fgos-broad-root-outer");
         let home = outer.join("people/me");
         let project = home.join("work/project");
@@ -43,18 +44,28 @@ mod tests {
                 assert_eq!(refusal.category, "precondition", "{verb} {label}");
                 assert_eq!(refusal.exit_code(), 2, "{verb} {label}");
                 assert!(
-                    refusal.message.contains(&format!("refusing to {verb} from")),
+                    refusal
+                        .message
+                        .contains(&format!("refusing to {verb} from")),
                     "{verb} {label}: {}",
                     refusal.message
                 );
                 assert!(
-                    refusal.message.contains(&format!("run {verb} inside a project")),
+                    refusal
+                        .message
+                        .contains(&format!("run {verb} inside a project")),
                     "{verb} {label}: {}",
                     refusal.message
                 );
             }
-            assert!(refuse_broad_root(verb, &project, Some(&home)).is_ok(), "{verb} project under home");
-            assert!(refuse_broad_root(verb, &project, None).is_ok(), "{verb} home unknown");
+            assert!(
+                refuse_broad_root(verb, &project, Some(&home)).is_ok(),
+                "{verb} project under home"
+            );
+            assert!(
+                refuse_broad_root(verb, &project, None).is_ok(),
+                "{verb} home unknown"
+            );
         }
     }
 }

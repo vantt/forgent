@@ -306,7 +306,7 @@ fn agent_hook_fix(root: &Path, id: &str, cli: &str) -> FixResult {
         return FixResult::done(id, false, refusal);
     }
     match install_hook(root, cli, &|key| std::env::var(key).ok()) {
-        Ok(result) => said(id, install_message(cli, &result)),
+        Ok(result) => FixResult::done(id, result.wired, install_message(cli, &result)),
         Err(failure) => FixResult::done(id, false, failure.to_string()),
     }
 }
@@ -364,7 +364,11 @@ fn duplicate_hooks_fix(root: &Path, id: &str) -> FixResult {
             let backup = if done.backups.is_empty() {
                 String::new()
             } else {
-                let names: Vec<String> = done.backups.iter().map(|p| p.display().to_string()).collect();
+                let names: Vec<String> = done
+                    .backups
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect();
                 format!("; backup: {}", names.join(", "))
             };
             said(id, format!("{removed}{backup}{}", foreign_tail(&done)))
@@ -559,7 +563,8 @@ mod tests {
     }
 
     #[test]
-    fn a_duplicated_fgos_hook_fails_the_row_a_foreign_duplicate_only_warns_and_the_fix_removes_only_fgos_copies() {
+    fn a_duplicated_fgos_hook_fails_the_row_a_foreign_duplicate_only_warns_and_the_fix_removes_only_fgos_copies(
+    ) {
         // The scan and removal judgments are owned by the lib test in `agent_hooks.rs`; this proves the doctor
         // row's pass/warn/fail wording and that the fix names the backup and lists the foreign copy it left.
         let fixture = crate::wiring::doctor::testkit::Fixture::new("duplicate-hooks-row");
@@ -594,14 +599,23 @@ mod tests {
             "UserPromptSubmit": [{"matcher": "*", "hooks": [hook(theirs), hook(theirs)]}],
         }}));
         let (passed, failed) = said_by(duplicate_hooks_row(&root));
-        assert!(!passed && failed.contains("fgOS hook registered more than once"), "{failed}");
+        assert!(
+            !passed && failed.contains("fgOS hook registered more than once"),
+            "{failed}"
+        );
         assert!(failed.contains(theirs), "{failed}");
 
         let fixed = duplicate_hooks_fix(&root, "agent-hooks-not-duplicated");
         let message = fixed.message.unwrap();
         assert!(message.contains("removed the extra copies of"), "{message}");
-        assert!(message.contains("backup:") && message.contains("settings.json"), "{message}");
-        assert!(message.contains("left for you to remove") && message.contains(theirs), "{message}");
+        assert!(
+            message.contains("backup:") && message.contains("settings.json"),
+            "{message}"
+        );
+        assert!(
+            message.contains("left for you to remove") && message.contains(theirs),
+            "{message}"
+        );
         let (passed, after) = said_by(duplicate_hooks_row(&root));
         assert!(passed && after.starts_with("warning:"), "{after}");
     }
