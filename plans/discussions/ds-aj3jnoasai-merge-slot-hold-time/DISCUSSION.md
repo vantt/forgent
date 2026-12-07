@@ -6,6 +6,8 @@ source:
   - p-522xoxmaqm
 created: 2026-12-07
 domain: coding
+planner: head:planner-ds-aj3jnoasai
+host: fg-server2-jdp2bv
 ---
 
 discussion: settled
