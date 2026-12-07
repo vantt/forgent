@@ -482,6 +482,18 @@
    "landTargetBudgetGb"
   ],
   [
+   "cleanup",
+   "releaseTargetBudgetGb"
+  ],
+  [
+   "cleanup",
+   "seatTargetBudgetGb"
+  ],
+  [
+   "cleanup",
+   "diskFreeFloorGb"
+  ],
+  [
    "dispatch"
   ],
   [

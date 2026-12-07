@@ -231,9 +231,18 @@ pub fn require_git_addon(manifest: &ReleaseManifest) -> Result<(), VerificationE
             .as_ref()
             .is_none_or(|a| !a.capabilities.iter().any(|c| c == "git-wal-v1"))
     {
+        let tag = manifest
+            .release_version
+            .as_deref()
+            .unwrap_or("<release tag>");
+        let script = if os == "windows" {
+            "install.ps1"
+        } else {
+            "install.sh"
+        };
         return Err(VerificationError::Canonical(
             CanonicalError::MalformedSegment(format!(
-                "git-addon-missing: {os}-x64 requires components.nativeAddon with git-wal-v1"
+                "git-addon-missing: {os}-x64 requires components.nativeAddon with git-wal-v1; this release is older than the git-wal-v1 addon and is not activated. Next: to activate this older release, install its own fgctl with that release's install script ({script}) for tag {tag}, then restore the global and project config files the upgrade moved"
             )),
         ));
     }

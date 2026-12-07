@@ -48,6 +48,10 @@ jobs:
           rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # The private pkm dependency is fetched with the read token; without this step the build cannot resolve it.
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
       - name: Build Rust release binaries for npm tests
         run: cargo build --release --workspace
 

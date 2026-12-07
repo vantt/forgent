@@ -13,11 +13,33 @@ use portfolio::{
     CreateItemRequest, Discussion, EditItemRequest, PlanRef, PortfolioRefusal,
 };
 
-fn temp_dir(prefix: &str) -> PathBuf {
+/// A temporary directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
+struct TempDir(PathBuf);
+
+impl std::ops::Deref for TempDir {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn temp_dir(prefix: &str) -> TempDir {
     let dir = std::env::temp_dir().join(format!("fgos-{prefix}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir
+    TempDir(dir)
 }
 
 #[test]
@@ -850,7 +872,7 @@ fn test_classify_backlog_ref_reads_each_id_shape_once() {
 }
 
 /// A project root that keeps the fgOS component model, holding one backlog row of each `(id, status, area)`.
-fn project_with_rows(prefix: &str, rows: &[(&str, &str, &str)]) -> PathBuf {
+fn project_with_rows(prefix: &str, rows: &[(&str, &str, &str)]) -> TempDir {
     fn copy_tree(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for entry in fs::read_dir(from).unwrap() {
