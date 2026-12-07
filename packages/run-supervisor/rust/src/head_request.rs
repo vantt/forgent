@@ -1192,6 +1192,20 @@ const RESTORE_MAX_BLOB_BYTES: usize = 8 * 1024 * 1024;
 const RESTORE_PAGE: usize = 4096;
 const RESTORE_READ_BATCH: usize = 256;
 
+/// The shell command in the answer of `fgos config show --path land.regenerate.run --json`: the string under any
+/// depth of `value` wrappers, or `None` for an absent, null or non-string value.
+fn regenerate_command(answer: &Value) -> Option<String> {
+    let mut value = answer.get("value").unwrap_or(answer);
+    while let Some(inner) = value.as_object().and_then(|o| o.get("value")) {
+        value = inner;
+    }
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
 /// Puts every file the declared `globs` name back to its bytes and executable bit at the checkout's `HEAD`, read
 /// through the Git port, and writes only what differs. Entries are matched by the write-scope matcher the land door
 /// uses for the same list. A path outside the declared set is never read or written, a file `HEAD` does not hold is
@@ -2329,6 +2343,38 @@ impl HostRelease {
                     checkout.display()
                 ),
             ),
+        }
+    }
+
+    /// Runs the command `land.regenerate.run` declares in a release-check checkout before any check, so a tip whose
+    /// only drift is what the land door would regenerate (rendered skills, rules, views) is judged as it will land.
+    /// No command declared runs nothing. A command that fails is logged and the checks still run, so a real
+    /// regeneration fault shows up as the red check it causes instead of hiding the whole answer. The files it
+    /// rewrote are put back by [`Self::restore_regenerated`] when the checkout is removed.
+    fn regenerate_in(&self, checkout: &Path) {
+        use fgos_session_host::release::ReleasePorts;
+        let command =
+            match self.host_json(&["config", "show", "--path", "land.regenerate.run", "--json"]) {
+                Ok(answer) => regenerate_command(&answer),
+                Err(why) => {
+                    self.log(&format!(
+                        "the regenerate command was not read from config: {why}"
+                    ));
+                    return;
+                }
+            };
+        let Some(command) = command else { return };
+        let argv = ["sh".to_string(), "-c".to_string(), command];
+        match ReleasePorts::run(self, &argv, Some(checkout)) {
+            Ok(0) => {}
+            Ok(code) => self.log(&format!(
+                "the regenerate command exited {code} in {}",
+                checkout.display()
+            )),
+            Err(why) => self.log(&format!(
+                "the regenerate command did not run in {}: {why}",
+                checkout.display()
+            )),
         }
     }
 
@@ -3491,6 +3537,9 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
                 );
             }
             return Err(why);
+        }
+        if self.request.verb == RELEASE_CHECK_VERB {
+            self.regenerate_in(&path);
         }
         Ok(path)
     }

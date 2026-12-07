@@ -1736,6 +1736,69 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
     );
 }
 
+#[test]
+fn release_check_runs_the_declared_land_regenerate_command_in_the_check_checkout_before_the_checks()
+{
+    // The check passes only where the regenerate command already ran in the checkout, so a tip whose only drift
+    // is what the land door would regenerate is green, and a project declaring no command is judged as before.
+    let recipe = json!({
+        "reversible": false,
+        "checks": [["sh", "-c", "test \"$(cat regenerated.txt)\" = fresh"]],
+        "apply": ["touch", "applied"]
+    });
+    let run = |name: &str, regenerate: Option<&str>| {
+        let mut body = release_host(&recipe, "free");
+        if let Some(command) = regenerate {
+            let answer = envelope(
+                &json!({"path": "land.regenerate.run", "present": true, "value": {"value": command}}),
+            );
+            body = body.replace(
+                "config) cat <<'EOF'\n",
+                &format!("config) if [ \"$4\" = land.regenerate.run ]; then cat <<'EOF'\n{answer}\nEOF\nexit 0; fi; cat <<'EOF'\n"),
+            );
+        }
+        let served = serve_config(
+            name,
+            &body,
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(5),
+            |mut cfg| {
+                cfg.persona = "lead".to_string();
+                cfg.role = "head:lead-x".to_string();
+                cfg
+            },
+        );
+        commit_in(&served.dir);
+        let worktree = PathBuf::from(format!("{}-wt", served.dir.display()));
+        let _ = fs::remove_dir_all(&worktree);
+        add_detached_worktree(&served.dir, &worktree, "HEAD");
+        let worktree = fs::canonicalize(worktree).unwrap();
+        let reply = check_request(
+            &served.socket,
+            "regen",
+            &json!({"worktree": worktree.to_string_lossy()}),
+        );
+        assert_eq!(reply["result"], "done", "{reply}");
+        let settled = settled_ticket(
+            &served
+                .dir
+                .join(".fgos/runtime/head-tickets/lead-x/regen.json"),
+        );
+        let _ = fs::remove_dir_all(&worktree);
+        settled
+    };
+    let green = run(
+        "release-check-regenerate",
+        Some("echo fresh > regenerated.txt"),
+    );
+    assert_eq!(green["state"], "done", "{green}");
+    assert_eq!(green["result"]["green"], true, "{green}");
+    let red = run("release-check-no-regenerate", None);
+    assert_eq!(red["result"]["green"], false, "{red}");
+}
+
 /// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
 /// child is how its holder dies.
 fn hold_gate_seat(root: &Path, k: u64) -> std::process::Child {
