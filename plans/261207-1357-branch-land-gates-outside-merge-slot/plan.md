@@ -19,6 +19,7 @@ source:
   - plans/discussions/ds-aj3jnoasai-merge-slot-hold-time/DISCUSSION.md
   - p-522xoxmaqm
 created: 2026-12-07
+host: fg-server-sqs7es
 ---
 
 # A branch land gates outside the merge slot
