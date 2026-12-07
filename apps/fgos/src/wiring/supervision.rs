@@ -985,6 +985,10 @@ impl wake::Admission for HostAdmission {
         origin_floor(&self.root)
     }
 
+    fn capacity_hold(&self) -> Option<String> {
+        fgos_run_supervisor::controller::launch::worker_start_hold(&self.root)
+    }
+
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), wake::AdmitRefusal> {
         let main = fgos_git::main_checkout_root(&self.root)
             .map_err(|_| "land-root-unreadable".to_owned())?

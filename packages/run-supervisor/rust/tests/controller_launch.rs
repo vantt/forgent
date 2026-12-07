@@ -493,6 +493,54 @@ fn a_second_attempt_lock_is_refused_by_name_and_a_mutating_attempt_also_takes_th
     lock("01", true).expect("released locks can be taken again");
 }
 
+#[test]
+fn a_seat_start_is_held_below_the_configured_floor_naming_value_and_floor_and_admitted_above_it() {
+    let dir = scratch("capacity-hold");
+    let fgos_dir = dir.join(".fgos");
+    std::fs::create_dir_all(&fgos_dir).unwrap();
+    let cwd = dir.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let assignment = dir.join("assignment");
+    let start = |attempt: &str| {
+        acquire_attempt_locks(AttemptLockRequest {
+            fgos_dir: &fgos_dir,
+            assignment_dir: &assignment,
+            attempt_str: attempt,
+            cwd: &cwd,
+            mutating: false,
+            custody: None,
+            executor_id: None,
+            capability: None,
+        })
+    };
+    // A nonzero floor the machine's measured free memory and disk are above: the same start goes through.
+    std::fs::write(
+        fgos_dir.join("config.yaml"),
+        "# @fgos:v1\nsupervisor:\n  memoryFreeFloorMb: 1\n  diskFreeFloorGb: 1\n",
+    )
+    .unwrap();
+    drop(start("01").expect("a start above a nonzero floor is admitted"));
+    // No machine has this much free memory, so the floor is never met.
+    std::fs::write(
+        fgos_dir.join("config.yaml"),
+        "# @fgos:v1\nsupervisor:\n  memoryFreeFloorMb: 999999999\n",
+    )
+    .unwrap();
+    let refused = start("02").unwrap_err();
+    assert_eq!(refused.code, "capacity-held");
+    assert!(
+        refused
+            .message
+            .contains("MiB available, floor 999999999 MiB"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        !assignment.join("runs/02").exists(),
+        "a held start takes no lock"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn under_custody_the_callers_lease_is_lent_to_the_supervisor_which_survives_a_borrow_and_the_callers_drop(
