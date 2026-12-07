@@ -1507,24 +1507,65 @@ fn a_land_whose_prior_pre_attempt_chain_belongs_to_a_dead_writer_closes_it_and_g
 }
 
 #[test]
-fn a_land_whose_prior_pre_attempt_chain_belongs_to_a_live_or_unjudged_writer_still_refuses() {
-    for unjudged in [false, true] {
-        let f = Fixture::new();
-        drop(land_as(&f, "ghost", "live-prior").unwrap());
-        if unjudged {
-            // A record that names no pid proves nothing either way.
-            set_writer_process(&f, "live-prior", |v| {
-                v.as_object_mut().unwrap().remove("pid");
-            });
-        }
-        let refused = land_as(&f, "fixture", "next").err().unwrap();
-        assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
-        let chain = wal::Wal::open(&f.repo)
-            .unwrap()
-            .inspect("live-prior")
-            .unwrap();
-        assert!(chain.outcome().is_none(), "the chain is left as it was");
-    }
+fn a_land_whose_prior_pre_attempt_chain_belongs_to_an_unjudged_writer_still_refuses() {
+    let f = Fixture::new();
+    drop(land_as(&f, "ghost", "unjudged-prior").unwrap());
+    // A record that names no pid proves nothing either way.
+    set_writer_process(&f, "unjudged-prior", |v| {
+        v.as_object_mut().unwrap().remove("pid");
+    });
+    let refused = land_as(&f, "fixture", "next").err().unwrap();
+    assert_eq!(refused.cause, "land-abandoned-writer-mismatch");
+    let chain = wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("unjudged-prior")
+        .unwrap();
+    assert!(chain.outcome().is_none(), "the chain is left as it was");
+}
+
+#[test]
+fn a_land_holding_the_slot_goes_on_past_a_live_writers_chain_that_waits_for_the_slot_and_both_land()
+{
+    let f = Fixture::new();
+    git(&f.main, &["checkout", "-qb", "second", "trunk"]);
+    fs::write(f.main.join("b"), "second\n").unwrap();
+    git(&f.main, &["commit", "-qam", "second"]);
+    let second = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    let mut waiting = f.request.clone();
+    waiting.source = second;
+    waiting.target = String::new();
+
+    // The waiting writer has written its Intent and does not hold the slot.
+    drop(land_as_request(&f, &waiting, "waiter", "waiting").unwrap());
+
+    let mut holder =
+        land_as(&f, "fixture", "holder").expect("a live waiter's chain refuses no one");
+    let held = evidence(&holder);
+    f.driver
+        .publish_land(&f.repo, &mut holder, &held, &wal::OsFileSystem, 0)
+        .unwrap();
+    drop(holder);
+    let chain = wal::Wal::open(&f.repo).unwrap().inspect("waiting").unwrap();
+    assert!(chain.outcome().is_none(), "the waiter's chain is left open");
+
+    let mut waiter = land_as_request(&f, &waiting, "waiter", "waiting-next").unwrap();
+    let waited = evidence(&waiter);
+    f.driver
+        .publish_land(&f.repo, &mut waiter, &waited, &wal::OsFileSystem, 0)
+        .unwrap();
+    assert_eq!(git(&f.main, &["show", "HEAD:b"]), "second");
+    assert_eq!(git(&f.main, &["show", "HEAD:a"]), "incoming");
+}
+
+fn land_as_request(
+    f: &Fixture,
+    request: &LandRequest,
+    writer: &str,
+    id: &str,
+) -> fgos_git::Result<LandSession> {
+    f.driver
+        .prepare_land(&f.repo, vec![], request, writer, id, &wal::OsFileSystem, 0)
 }
 
 #[test]

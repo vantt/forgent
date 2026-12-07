@@ -563,17 +563,23 @@ impl GitDriver {
                 )
             {
                 // Another writer's chain is closed only when the process judge finds its writer dead
-                // (the one proof `recover` uses for a writer Identity does not know); alive or
-                // unknown keeps the refusal.
-                if prior.intent().writer_identity != writer
-                    && !crate::incidents::writer_proven_dead(
+                // (the one proof `recover` uses for a writer Identity does not know). A writer the
+                // judge finds alive has not reached the slot yet: its chain is its own to close, so
+                // the holder leaves it open and goes on. A writer nobody can judge keeps the refusal.
+                if prior.intent().writer_identity != writer {
+                    let chain_id = &prior.last().operation_id;
+                    let dead = crate::incidents::writer_proven_dead(
                         repo.common_dir(),
-                        &prior.last().operation_id,
+                        chain_id,
                         &prior.intent().writer_identity,
                         &|_| false,
-                    )
-                {
-                    return Err(recovery("land-abandoned-writer-mismatch"));
+                    );
+                    if !dead && crate::wal::writer_process_live(repo.common_dir(), chain_id) {
+                        continue;
+                    }
+                    if !dead {
+                        return Err(recovery("land-abandoned-writer-mismatch"));
+                    }
                 }
                 session.slot.validate().map_err(failure)?;
                 wal.append(&prior, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;

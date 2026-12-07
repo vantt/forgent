@@ -343,8 +343,9 @@ fn with_merge_slot_held<T>(
     })
 }
 
-/// A catch-up whose merge slot another land holds briefly waits for it and succeeds once it is released, so a write
-/// is not refused for contention that ends inside its wait. Runs in its own process: the scene sets process-wide
+/// A catch-up through the real publisher whose merge slot another land holds for longer than the old five-second wait
+/// waits for it and succeeds once it is released, so a write is not refused for contention that ends inside the land
+/// door's busy ceiling. Runs in its own process: the scene sets process-wide
 /// state, so a second scene in the same binary would race the first.
 #[test]
 fn a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_released() {
@@ -375,8 +376,8 @@ fn a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_rel
     let scene = Scene::new();
     scene.move_remote("waited-for.md");
     let (result, released, returned) =
-        with_merge_slot_held(&scene, Duration::from_millis(1_000), || {
-            session_write_publish::catch_up_main_within(&scene.project, "att-own", 10_000)
+        with_merge_slot_held(&scene, Duration::from_millis(6_000), || {
+            (session_write_publish::publisher().catch_up)(&scene.project, "att-own")
         });
     result.expect("the catch-up waits for the held slot instead of answering busy");
     assert!(

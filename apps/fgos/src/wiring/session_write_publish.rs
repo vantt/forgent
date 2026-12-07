@@ -35,8 +35,12 @@ const REMOTE: &str = "origin";
 /// publish step (whose busy refusal is not retried by a ticket).
 const WAIT_MS: u64 = 30_000;
 /// How long a head's `session write` catch-up waits for a merge slot held by another land before it answers
-/// `lock-busy`: brief contention still answers synchronously, and the head's ticket owns the long wait.
-const CATCH_UP_SLOT_WAIT_MS: u64 = 5_000;
+/// `merge-slot-busy`: the same busy ceiling the land door uses, so a write queued behind a running land is not refused
+/// for contention the land itself would wait out.
+const CATCH_UP_SLOT_WAIT_MS: u64 = fgos_holder_lock::BUSY_CEILING_MS;
+/// How long the best-effort pull after a failed publish waits for the merge slot: it only freshens the checkout, so a
+/// busy slot is not worth a long wait.
+const PULL_AFTER_FAILURE_SLOT_WAIT_MS: u64 = 5_000;
 /// Status entries per page (the Git door's own bound) and pages read at most: a checkout with more changed paths than
 /// this is not a checkout to write into.
 const STATUS_PAGE: usize = 4096;
@@ -119,7 +123,7 @@ pub fn publish_edit(
         }
         // A push that lost the race leaves this trunk behind origin: pull it now, so this checkout reads the
         // winner's bytes. Best effort; the next catch-up retries a failure.
-        let _ = catch_up_within(main, actor, wait_ms, wait_ms.min(CATCH_UP_SLOT_WAIT_MS));
+        let _ = catch_up_within(main, actor, wait_ms, PULL_AFTER_FAILURE_SLOT_WAIT_MS);
         return Err(EditRefusal {
             code: why.refusal.code,
             items: why.items,
