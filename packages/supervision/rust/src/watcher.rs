@@ -40,6 +40,12 @@ pub enum WakeOutcome {
 pub trait Review {
     /// Starts one review run; `started_at` (epoch seconds) names the run's own log.
     fn start(&self, started_at: i64) -> Result<(), String>;
+    /// Asks the decide door whether any executor in the review's pool can bind. `Some(cause)` names
+    /// why none can; the watcher then starts no review and raises one event for that cause. A source
+    /// that cannot tell answers `None`, so a review is never withheld on a guess.
+    fn unbindable_cause(&self) -> Option<String> {
+        None
+    }
     /// Reads only the run started at `started_at`. `expired` means the in-flight bound has
     /// passed: a run with no answer by then is `Failed`, and its leftovers are removed.
     fn settled(&self, started_at: i64, expired: bool) -> Result<ReviewSettlement, String>;
@@ -59,6 +65,9 @@ pub enum ReviewSettlement {
     /// The run passed and its report is stored; carries the unit run id.
     Settled(String),
 }
+
+/// The row kind raised once per cause when no executor in the review pool can bind.
+pub const REVIEW_UNBINDABLE_KIND: &str = "review-unbindable";
 
 pub const REVIEW_BRIEF: &str = "core/watcher/briefs/periodic-review.md";
 
@@ -649,6 +658,26 @@ fn run_action(
             if settled_this_tick {
                 let _ = ports.queue.review_handled(&event.id);
             } else if !in_flight {
+                if let Some(cause) = ports.review.unbindable_cause() {
+                    // One event per cause and review episode: the id is fixed by kind, cause and the
+                    // review-due row's own ts, so every later tick finds it a duplicate.
+                    let blocked = RaisedEvent {
+                        id: event_id(REVIEW_UNBINDABLE_KIND, &cause, &event.ts),
+                        kind: REVIEW_UNBINDABLE_KIND.to_owned(),
+                        subject: cause.clone(),
+                        ts: event.ts.clone(),
+                        reason: format!("no executor in the review pool can bind: {cause}"),
+                        next_command: "fgos dispatch decide --for review --json".to_owned(),
+                    };
+                    match ports.queue.raise(vec![blocked]) {
+                        Ok(answers) => {
+                            r.raised +=
+                                answers.iter().filter(|a| matches!(a, Raised::New)).count() as u64;
+                        }
+                        Err(_) => r.errors += 1,
+                    }
+                    return false;
+                }
                 match ports.review.start(now) {
                     Ok(()) => {
                         state.review_started = Some(now);
