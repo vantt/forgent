@@ -91,6 +91,8 @@ pub enum Action {
     Check {
         run: CheckRun,
         json: bool,
+        /// `--all --record`: append the score to the project's event store.
+        record: bool,
     },
 }
 
@@ -101,14 +103,15 @@ pub enum CheckRun {
     All,
     /// The working tree against the tree at this commit.
     Diff { base: String },
-    /// The placements a plan declares, from a file or from stdin.
+    /// The placements a plan declares, from a file or from the stdin payload the host read.
     Plan { input: PlanInput },
 }
 
 /// Where a plan's placement rows are read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanInput {
-    Stdin,
+    /// The payload the host's stdin door delivered.
+    Rows(Vec<u8>),
     File(String),
 }
 
@@ -157,6 +160,7 @@ pub fn source_tree(root: &Path, cwd: &Path) -> PathBuf {
 pub fn project_authority_request(
     args: &[OsString],
     root: Result<PathBuf, String>,
+    stdin: Option<Vec<u8>>,
 ) -> Result<AuthorityRequest, String> {
     let call = Call::new(args);
     let sub = match call.sub_word() {
@@ -167,7 +171,7 @@ pub fn project_authority_request(
     let allowed: &[&str] = match sub {
         "locate" => &["limit"],
         "render" => &["check", "preview-holder"],
-        "check" => &["all", "diff", "plan", "input"],
+        "check" => &["all", "diff", "plan", "input", "record"],
         "declare" => &["kind", "row", "approved-by", "update"],
         _ => &[],
     };
@@ -191,7 +195,7 @@ pub fn project_authority_request(
         return project_declare(&call, root, tree);
     }
     if sub == "check" {
-        return project_check(&call, root, tree);
+        return project_check(&call, root, tree, stdin);
     }
     if sub == "render" {
         if !call.arguments().is_empty() {
@@ -234,7 +238,12 @@ pub fn project_authority_request(
 }
 
 /// `check`: exactly one of `--all`, `--diff <base>` and `--plan [--input <file|->]` (a plan reads stdin by default).
-fn project_check(call: &Call, root: PathBuf, tree: PathBuf) -> Result<AuthorityRequest, String> {
+fn project_check(
+    call: &Call,
+    root: PathBuf,
+    tree: PathBuf,
+    stdin: Option<Vec<u8>>,
+) -> Result<AuthorityRequest, String> {
     if !call.arguments().is_empty() {
         return Err("authority check takes no arguments".to_owned());
     }
@@ -242,12 +251,16 @@ fn project_check(call: &Call, root: PathBuf, tree: PathBuf) -> Result<AuthorityR
     let diff = call.value("diff")?;
     let plan = call.switch("plan")?;
     let input = call.value("input")?;
+    let record = call.switch("record")?;
     let run = match (all, diff, plan) {
         (true, None, false) => CheckRun::All,
         (false, Some(base), false) if !base.is_empty() => CheckRun::Diff { base },
         (false, None, true) => CheckRun::Plan {
             input: match input.as_deref() {
-                None | Some("-") => PlanInput::Stdin,
+                None | Some("-") => PlanInput::Rows(stdin.ok_or_else(|| {
+                    "--plan reads the placement rows from stdin: pipe them in, or give --input <file>"
+                        .to_owned()
+                })?),
                 Some(path) => PlanInput::File(path.to_owned()),
             },
         },
@@ -260,12 +273,16 @@ fn project_check(call: &Call, root: PathBuf, tree: PathBuf) -> Result<AuthorityR
     if input.is_some() && !plan {
         return Err("--input belongs to --plan".to_owned());
     }
+    if record && !all {
+        return Err("--record belongs to --all".to_owned());
+    }
     Ok(AuthorityRequest {
         root,
         tree,
         action: Action::Check {
             run,
             json: call.parsed().flag("json").is_some(),
+            record,
         },
     })
 }
@@ -401,7 +418,9 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
             }
             Ok(answer)
         }
-        Action::Check { run, .. } => check_answer(request, run, true).map(|verb| verb.data),
+        Action::Check { run, record, .. } => {
+            check_answer(request, run, true, *record).map(|verb| verb.data)
+        }
         Action::Model => {
             let dir = model_dir(&request.tree)?;
             match Model::load_dir_if_present(&dir).map_err(|error| error.to_string())? {
@@ -483,30 +502,25 @@ fn model_at(
 }
 
 fn plan_rows(input: &PlanInput) -> Result<Vec<PlanRow>, String> {
-    use std::io::{IsTerminal, Read};
-    let mut bytes = Vec::new();
-    match input {
-        PlanInput::Stdin => {
-            if std::io::stdin().is_terminal() {
-                return Err("--plan reads the placement rows from stdin: pipe them in, or give --input <file>".to_owned());
-            }
-            std::io::stdin()
-                .take(PLAN_INPUT_MAX_BYTES + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|e| format!("stdin: {e}"))?;
-        }
+    use std::io::Read;
+    let from_file;
+    let bytes: &[u8] = match input {
+        PlanInput::Rows(bytes) => bytes,
         PlanInput::File(path) => {
+            let mut read = Vec::new();
             std::fs::File::open(path)
-                .and_then(|file| file.take(PLAN_INPUT_MAX_BYTES + 1).read_to_end(&mut bytes))
+                .and_then(|file| file.take(PLAN_INPUT_MAX_BYTES + 1).read_to_end(&mut read))
                 .map_err(|e| format!("--input {path}: {e}"))?;
+            from_file = read;
+            &from_file
         }
-    }
+    };
     if bytes.len() as u64 > PLAN_INPUT_MAX_BYTES {
         return Err(format!(
             "the plan rows are over {PLAN_INPUT_MAX_BYTES} bytes"
         ));
     }
-    serde_json::from_slice(&bytes).map_err(|e| {
+    serde_json::from_slice(bytes).map_err(|e| {
         format!(
             "the plan rows are not a JSON array of {{path, component?, layerings?, uses?}}: {e}"
         )
@@ -575,6 +589,7 @@ fn check_answer(
     request: &AuthorityRequest,
     run: &CheckRun,
     json: bool,
+    record: bool,
 ) -> Result<VerbAnswer, String> {
     let dir = model_dir(&request.tree)?;
     let Some(model) = Model::load_dir_if_present(&dir).map_err(|error| error.to_string())? else {
@@ -610,9 +625,29 @@ fn check_answer(
     let mut data = json!(report);
     data["authority"] = json!("active");
     data["root"] = json!(request.tree);
+    // A recorded run answers for the score: it fails only when the scan or the write could not run, never on
+    // the counts, so a release check that records stays green while the violations are being paid down.
+    let recorded = if record {
+        let writer = fgos_identity::resolve::resolve_current().id.to_string();
+        Some(super::authority_score::record(
+            &request.root,
+            &model,
+            &report,
+            &writer,
+        )?)
+    } else {
+        None
+    };
+    let mut text = (!json).then(|| report.text());
+    if let Some(recorded) = recorded {
+        data["score"] = recorded.data;
+        if let Some(text) = text.as_mut() {
+            text.push_str(&recorded.text);
+        }
+    }
     Ok(VerbAnswer {
-        exit: if report.ok { 0 } else { 1 },
-        text: (!json).then(|| report.text()),
+        exit: if report.ok || record { 0 } else { 1 },
+        text,
         data,
     })
 }
@@ -707,11 +742,12 @@ impl OperationProvider for AuthorityProvider {
                     ProviderError::SemanticValidation("input is not AuthorityRequest".into())
                 })?
                 .clone();
-            if let Action::Check { run, json } = request.action.clone() {
-                let verb = tokio::task::spawn_blocking(move || check_answer(&request, &run, json))
-                    .await
-                    .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?
-                    .map_err(ProviderError::ProviderFailed)?;
+            if let Action::Check { run, json, record } = request.action.clone() {
+                let verb =
+                    tokio::task::spawn_blocking(move || check_answer(&request, &run, json, record))
+                        .await
+                        .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?
+                        .map_err(ProviderError::ProviderFailed)?;
                 return Ok(ProviderOutcome::completed(
                     DESCRIPTOR.outcome_contract.clone(),
                     Box::new(verb),
@@ -734,8 +770,15 @@ mod tests {
     use super::*;
 
     fn project(words: &[&str]) -> Result<AuthorityRequest, String> {
+        project_with_stdin(words, None)
+    }
+
+    fn project_with_stdin(
+        words: &[&str],
+        stdin: Option<&[u8]>,
+    ) -> Result<AuthorityRequest, String> {
         let args: Vec<OsString> = words.iter().map(OsString::from).collect();
-        project_authority_request(&args, Ok(PathBuf::from("/x")))
+        project_authority_request(&args, Ok(PathBuf::from("/x")), stdin.map(<[u8]>::to_vec))
     }
 
     #[test]
@@ -875,9 +918,9 @@ mod tests {
     }
 
     #[test]
-    fn check_projects_exactly_one_of_all_diff_and_plan_and_reads_a_plan_from_stdin_unless_a_file_is_named(
+    fn check_projects_exactly_one_of_all_diff_and_plan_and_takes_a_plan_from_the_stdin_payload_unless_a_file_is_named(
     ) {
-        let run = |words: &[&str]| match project(words).unwrap().action {
+        let run = |words: &[&str]| match project_with_stdin(words, Some(b"[]")).unwrap().action {
             Action::Check { run, .. } => run,
             other => panic!("not a check: {other:?}"),
         };
@@ -891,13 +934,13 @@ mod tests {
         assert_eq!(
             run(&["authority", "check", "--plan"]),
             CheckRun::Plan {
-                input: PlanInput::Stdin
+                input: PlanInput::Rows(b"[]".to_vec())
             }
         );
         assert_eq!(
             run(&["authority", "check", "--plan", "--input", "-"]),
             CheckRun::Plan {
-                input: PlanInput::Stdin
+                input: PlanInput::Rows(b"[]".to_vec())
             }
         );
         assert_eq!(
@@ -906,6 +949,19 @@ mod tests {
                 input: PlanInput::File("rows.json".to_owned())
             }
         );
+        assert!(
+            project(&["authority", "check", "--plan"]).is_err(),
+            "no stdin payload and no file"
+        );
+        assert!(project(&["authority", "check", "--plan", "--input", "rows.json"]).is_ok());
+        assert!(project(&["authority", "check", "--diff", "HEAD", "--record"]).is_err());
+        assert!(project(&["authority", "check", "--plan", "--record"]).is_err());
+        assert!(matches!(
+            project(&["authority", "check", "--all", "--record"])
+                .unwrap()
+                .action,
+            Action::Check { record: true, .. }
+        ));
         assert!(project(&["authority", "check"]).is_err());
         assert!(project(&["authority", "check", "--all", "--plan"]).is_err());
         assert!(project(&["authority", "check", "--diff"]).is_err());
@@ -996,12 +1052,14 @@ mod tests {
         let write = project_authority_request(
             &["authority", "render"].map(OsString::from),
             Ok(root.clone()),
+            None,
         )
         .unwrap();
         answer(&write).expect("the seeded views render from the seeded model");
         let request = project_authority_request(
             &["authority", "render", "--check"].map(OsString::from),
             Ok(root.clone()),
+            None,
         )
         .unwrap();
         answer(&request).expect("the copied views are in sync with the model");

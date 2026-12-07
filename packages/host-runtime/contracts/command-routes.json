@@ -87,6 +87,7 @@
         "json",
         "help",
         "all",
+        "record",
         "diff",
         "plan",
         "input"

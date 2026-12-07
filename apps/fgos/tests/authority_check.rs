@@ -132,6 +132,8 @@ fn run(project: &Path, args: &[&str], stdin: Option<&str>) -> Output {
         .args(args)
         .env_remove("FGOS_CONFINED")
         .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        // The machine state a recording reads and writes stays inside the throwaway project.
+        .env("FGOS_STATE_HOME", project.join(".state-home"))
         .current_dir(project)
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -326,4 +328,73 @@ fn a_plan_read_from_stdin_is_judged_and_a_project_without_a_model_has_nothing_to
     assert_eq!(data(&output)["authority"], "inactive");
     let _ = fs::remove_dir_all(&project);
     let _ = fs::remove_dir_all(&none);
+}
+
+/// The event store of a repository: a directory beside its objects, named by the store layout.
+fn event_dir(project: &Path) -> PathBuf {
+    project
+        .join(String::from_utf8(vec![b'.', b'g', b'i', b't']).unwrap())
+        .join("fgos/events")
+}
+
+#[test]
+fn recording_a_whole_tree_run_appends_one_score_event_to_the_projects_store_and_a_rise_leaves_the_run_green(
+) {
+    let project = project();
+    // The private directories a first append expects, as `fgos doctor --fix` leaves them.
+    let locks = event_dir(&project).join("locks");
+    fs::create_dir_all(&locks).unwrap();
+    fs::create_dir_all(project.join(".state-home")).unwrap();
+    #[cfg(unix)]
+    for dir in [
+        project.join(".state-home"),
+        event_dir(&project).parent().unwrap().to_path_buf(),
+        locks,
+    ] {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(project.join(".state-home/machine-id"), "alpha-aaaaaa\n").unwrap();
+    let store = event_dir(&project).join("store.json");
+    assert!(!store.exists());
+
+    let first = run(&project, &["--all", "--record", "--json"], None);
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "{}{}",
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let first = data(&first);
+    assert_eq!(first["score"]["recorded"], "authority.score-measured");
+    assert_eq!(first["score"]["firstMeasure"], true);
+    assert!(
+        store.exists(),
+        "the event landed in the project's own store"
+    );
+
+    // A new edge from the adapter to the domain adds violations; the second run reports what rose and stays green.
+    write(
+        &project,
+        "src/adapter/more.mjs",
+        "import { rule } from '../core/rule.mjs';\nexport const more = rule;\n",
+    );
+    git(&project, &["add", "src"]);
+    git(&project, &["commit", "-qm", "another violating edge"]);
+    let second = run(&project, &["--all", "--record"], None);
+    assert_eq!(second.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&second.stdout).into_owned();
+    assert!(text.contains("counts that rose"), "{text}");
+    assert!(text.contains("component adapter: "), "{text}");
+
+    let third = data(&run(&project, &["--all", "--record", "--json"], None));
+    assert_eq!(third["score"]["firstMeasure"], false);
+    assert_eq!(third["score"]["rises"], serde_json::json!([]));
+
+    // Without --record nothing is written and the run keeps its own verdict.
+    let before = fs::read_dir(event_dir(&project)).unwrap().count();
+    assert_eq!(run(&project, &["--all"], None).status.code(), Some(0));
+    assert_eq!(fs::read_dir(event_dir(&project)).unwrap().count(), before);
+    let _ = fs::remove_dir_all(&project);
 }

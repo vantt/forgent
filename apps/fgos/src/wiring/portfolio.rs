@@ -1680,6 +1680,17 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<(String, String)>, Str
     Ok(rows)
 }
 
+/// The `(id, area)` of every backlog row whose status is not `done` or `dropped`, sorted.
+pub fn open_row_areas(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut rows: Vec<(String, String)> = tracked_rows(root)?
+        .into_iter()
+        .filter(|item| !matches!(item.status.as_str(), "done" | "dropped"))
+        .map(|item| (item.id, item.area))
+        .collect();
+    rows.sort();
+    Ok(rows)
+}
+
 /// The ids of every tracked backlog row, whatever its status.
 pub fn backlog_row_ids(root: &Path) -> Result<std::collections::BTreeSet<String>, String> {
     Ok(tracked_rows(root)?
