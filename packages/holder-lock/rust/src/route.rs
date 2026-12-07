@@ -915,7 +915,23 @@ mod quiesce {
                     .as_u64()
                     .and_then(|p| u32::try_from(p).ok())
                     .ok_or_else(|| bad("a row has no pid"))?;
-                let text_of = |key: &str| row[key].as_str().map(str::to_string);
+                let text_of = |key: &str| -> Result<Option<String>, String> {
+                    match &row[key] {
+                        Value::Null => Ok(None),
+                        Value::String(text) => Ok(Some(text.clone())),
+                        _ => Err(bad(&format!("{key} is not a string"))),
+                    }
+                };
+                let number_of = |key: &str| -> Result<Option<u32>, String> {
+                    match &row[key] {
+                        Value::Null => Ok(None),
+                        value => value
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .map(Some)
+                            .ok_or_else(|| bad(&format!("{key} is not an unsigned integer"))),
+                    }
+                };
                 let argv = match &row["argv"] {
                     Value::Null => None,
                     Value::Array(items) => Some(
@@ -927,29 +943,48 @@ mod quiesce {
                     ),
                     _ => return Err(bad("argv is not an array")),
                 };
-                let unreadable = row["unreadable"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|u| u.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let cwd = text_of("cwd")?.map(PathBuf::from);
+                let exe = text_of("exe")?.map(PathBuf::from);
+                let start_time = match &row["startTime"] {
+                    Value::Null => None,
+                    Value::String(text) => Some(text.clone()),
+                    Value::Number(n) if n.is_u64() => Some(n.to_string()),
+                    _ => return Err(bad("startTime is not a string or unsigned integer")),
+                };
+                let effective_uid = number_of("effectiveUid")?;
+                let mut unreadable: Vec<String> = match &row["unreadable"] {
+                    Value::Null => Vec::new(),
+                    Value::Array(items) => items
+                        .iter()
+                        .map(|u| u.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| bad("unreadable holds a non-string"))?,
+                    _ => return Err(bad("unreadable is not an array")),
+                };
+                // A field the table leaves out is one the scan could not read,
+                // named as the live scan names it.
+                for (name, absent) in [
+                    ("cwd", cwd.is_none()),
+                    ("cmdline", argv.is_none()),
+                    ("exe", exe.is_none()),
+                ] {
+                    if absent && !unreadable.iter().any(|u| u == name) {
+                        unreadable.push(name.to_string());
+                    }
+                }
                 Ok(ProcView {
-                    effective_uid: row["effectiveUid"]
-                        .as_u64()
-                        .and_then(|u| u32::try_from(u).ok()),
+                    effective_uid,
                     pid: ProcId(pid),
-                    tuple: text_of("startTime").map(|start_time| ProcTuple {
+                    tuple: start_time.map(|start_time| ProcTuple {
                         host: String::new(),
                         boot_id: None,
                         pid_ns: "none".to_string(),
                         pid: ProcId(pid),
                         start_time,
                     }),
-                    exe: text_of("exe").map(PathBuf::from),
+                    exe,
                     cmdline: argv,
-                    cwd: text_of("cwd").map(PathBuf::from),
+                    cwd,
                     env_subset: Default::default(),
                     unreadable,
                 })
@@ -1093,7 +1128,7 @@ mod quiesce {
 
         #[test]
         fn a_named_process_table_is_read_and_a_bad_one_fails_closed() {
-            use super::read_table;
+            use super::{counts_as_unreadable, read_table};
             use fgos_process::facts::{Scan, ScanFilter};
             let filter = ScanFilter {
                 env_keys: Vec::new(),
@@ -1118,21 +1153,39 @@ mod quiesce {
                     assert_eq!(views[0].cmdline, Some(argv(&["fgos", "x"])));
                     assert_eq!(views[0].cwd, Some(PathBuf::from("/w")));
                     assert_eq!(views[1].cmdline, None);
-                    assert_eq!(views[1].unreadable, vec!["cwd".to_string()]);
+                    assert_eq!(
+                        views[1].unreadable,
+                        vec!["cwd".to_string(), "cmdline".to_string(), "exe".to_string()]
+                    );
                 }
                 _ => panic!("a named table yields its own views"),
             }
-            assert_eq!(
-                read_table(Some(&dir.join("missing.json")), &filter)
-                    .err()
-                    .is_some(),
-                true
+            assert!(read_table(Some(&dir.join("missing.json")), &filter).is_err());
+            let sparse = write(
+                "sparse.json",
+                r#"[{"pid":5,"argv":["node","bin/fgos.mjs"]}]"#,
             );
+            match read_table(Some(&sparse), &filter).unwrap() {
+                Scan::Views(views) => {
+                    assert_eq!(
+                        views[0].unreadable,
+                        vec!["cwd".to_string(), "exe".to_string()]
+                    );
+                    assert!(counts_as_unreadable(&views[0], false, true));
+                }
+                _ => panic!("a named table yields its own views"),
+            }
             for (name, body) in [
                 ("notjson.json", "{"),
                 ("object.json", "{}"),
                 ("nopid.json", r#"[{"argv":[]}]"#),
                 ("badargv.json", r#"[{"pid":1,"argv":[1]}]"#),
+                ("badunreadable.json", r#"[{"pid":1,"unreadable":"cwd"}]"#),
+                ("badunreadableitem.json", r#"[{"pid":1,"unreadable":[1]}]"#),
+                ("badcwd.json", r#"[{"pid":1,"cwd":3}]"#),
+                ("badexe.json", r#"[{"pid":1,"exe":[]}]"#),
+                ("badstart.json", r#"[{"pid":1,"startTime":-1}]"#),
+                ("baduid.json", r#"[{"pid":1,"effectiveUid":"0"}]"#),
             ] {
                 let path = write(name, body);
                 assert!(read_table(Some(&path), &filter).is_err(), "{name}");

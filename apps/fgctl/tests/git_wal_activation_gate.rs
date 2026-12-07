@@ -12,7 +12,25 @@ use std::{
 fn hash(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
-const OS: &str = if cfg!(windows) { "windows" } else { "linux" };
+#[test]
+fn quiesce_scan_route_with_a_malformed_process_table_is_unavailable() {
+    let dir = std::env::temp_dir().join(format!("fgos-scan-route-table-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let table = dir.join("table.json");
+    fs::write(&table, r#"[{"pid":1,"cwd":3}]"#).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_fgctl"))
+        .args(["internal", "quiesce-scan", "--protocol", "1", "--root"])
+        .arg(&dir)
+        .arg("--process-table")
+        .arg(&table)
+        .output()
+        .unwrap();
+    let scan: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(scan["result"], "unavailable", "{scan}");
+    assert_eq!(out.status.code(), Some(12));
+    fs::remove_dir_all(&dir).unwrap();
+}
+const OS: &str =if cfg!(windows) { "windows" } else { "linux" };
 /// The manifest entry is the same on every platform; the workspace shim execs it.
 const HOST_ENTRY: &str = "bin/fgos";
 /// A Windows release also stages the same bytes as `bin/fgos.exe`, as the real build does.
@@ -352,7 +370,11 @@ fn controller_publication_and_idempotent_paths_enforce_wal_and_keep_the_fence() 
         let message = String::from_utf8_lossy(&activated.stderr);
         assert!(message.contains("git-predecessor-writer-live"), "{message}");
         assert!(
-            !message.contains(&format!("pid {unrelated_pid}")),
+            message.contains("could be fgOS"),
+            "the refusal is not the hidden-process class: {message}"
+        );
+        assert!(
+            !message.contains(&format!("pid {unrelated_pid} ")),
             "the refusal names the unrelated process of another workspace: {message}"
         );
         eprintln!("activation refused by a process of this machine: {message}");
