@@ -1235,3 +1235,197 @@ fn a_prepared_invocation_keeps_the_requests_keys_in_place_and_overrides_command_
     assert_eq!(keys, ["adapter", "command", "extra", "args", "env"]);
     assert_eq!(prepared.invocation["command"], "/o/bwrap");
 }
+
+// ---- the launch over this machine's own ports ----------------------------------------------------------------------
+
+/// The login copy over the credentials module itself (no SQLite engine), as the host wires it, and no life problem.
+struct CopyingCredentials;
+impl Credentials for CopyingCredentials {
+    fn login_life_problem(&self, _source: &Value, _timeout_ms: u64) -> Option<String> {
+        None
+    }
+    fn copy_files(
+        &self,
+        private_home: &Path,
+        source_home: &Path,
+        files: &[String],
+    ) -> Result<Vec<String>, DriverError> {
+        fgos_execution_engine::credentials::copy_credential_files(
+            private_home,
+            source_home,
+            files,
+            &fgos_execution_engine::credentials::CopyOptions {
+                sqlite: &fgos_execution_engine::credentials::ports::NoSqlite,
+                skip_missing: true,
+            },
+        )
+        .map_err(|message| {
+            DriverError::new(
+                fgos_execution_engine::confinement::driver::ErrorKind::Port,
+                message,
+            )
+        })
+    }
+    fn write_back_target(&self, _capacity: &Value) -> Option<Value> {
+        None
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_private_home_over_the_real_ports_is_owner_only_at_every_level_and_its_settle_removes_the_dispatch_directory(
+) {
+    use std::os::unix::fs::PermissionsExt;
+    use fgos_execution_engine::confinement::cleanup::{CleanupHomes, SystemHost};
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let f = fixture("real-ports");
+    std::fs::write(f.login_home.join("plain-auth.json"), "{}").unwrap();
+    let homes = Arc::new(CleanupHomes::<SystemHost>::default());
+    let driver = BwrapDriver::new(
+        empty_resolver(),
+        homes.clone(),
+        Arc::new(CopyingCredentials),
+        env_of(&[("HOME", "/home/u")]),
+        1000,
+    );
+    let mut request = home_request(&f, false);
+    request["providerCapacity"]["credentialSource"]["files"] =
+        json!([".codex/auth.json", "plain-auth.json"]);
+    request["invocation"]["credentialStore"]["files"] = Value::Null;
+    let prepared = driver
+        .prepare(&home_plan(&f), &request, &json!({}))
+        .unwrap();
+    let root = f.dir.join("tmp");
+    assert_eq!(mode(&root), 0o700, "root");
+    assert_eq!(mode(&root.join("d1")), 0o700, "<dispatchId>");
+    assert_eq!(mode(&f.home), 0o700, "home");
+    assert_eq!(mode(&f.home.join(".codex")), 0o700, "intermediate credential directory");
+    assert_eq!(mode(&f.home.join(".codex/auth.json")), 0o600);
+    assert_eq!(mode(&f.home.join("plain-auth.json")), 0o600);
+    bwrap::cleanup_prepared(&prepared, homes.as_ref()).unwrap();
+    assert!(!root.join("d1").exists(), "the <dispatchId> directory goes with its home");
+
+    // A codex home is copied owner-only too.
+    let f = fixture("real-ports-codex");
+    std::fs::write(f.login_home.join("auth.json"), "{}").unwrap();
+    let mut request = home_request(&f, false);
+    request["providerCapacity"]["credentialSource"] =
+        json!({ "kind": "codex-home", "home": f.login_home.to_str().unwrap() });
+    request["invocation"]["credentialStore"]["files"] = Value::Null;
+    driver
+        .prepare(&home_plan(&f), &request, &json!({}))
+        .unwrap();
+    assert_eq!(mode(&f.home.join("auth.json")), 0o600);
+}
+
+/// The login-life check as a recorder: what timeout each launch was judged against.
+struct LifeTimeouts(Arc<Mutex<Vec<u64>>>);
+impl Credentials for LifeTimeouts {
+    fn login_life_problem(&self, _source: &Value, timeout_ms: u64) -> Option<String> {
+        self.0.lock().unwrap().push(timeout_ms);
+        None
+    }
+    fn copy_files(&self, p: &Path, s: &Path, files: &[String]) -> Result<Vec<String>, DriverError> {
+        FakeCredentials::default().copy_files(p, s, files)
+    }
+    fn write_back_target(&self, _capacity: &Value) -> Option<Value> {
+        None
+    }
+}
+
+#[test]
+fn a_launch_judges_the_login_life_against_the_requests_timeout_else_the_default_seat_timeout() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let driver = BwrapDriver::new(
+        empty_resolver(),
+        Arc::new(RecordingHomes::default()),
+        Arc::new(LifeTimeouts(seen.clone())),
+        env_of(&[("HOME", "/home/u")]),
+        1000,
+    );
+    for (label, timeout) in [
+        ("explicit", Some(json!(35 * 60 * 1000))),
+        ("unset", None),
+        ("zero", Some(json!(0))),
+    ] {
+        let f = fixture(&format!("life-timeout-{label}"));
+        let mut request = home_request(&f, false);
+        if let Some(timeout) = timeout {
+            request["context"]["timeoutMs"] = timeout;
+        }
+        driver
+            .prepare(&home_plan(&f), &request, &json!({}))
+            .unwrap();
+    }
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [35 * 60 * 1000, bwrap::DEFAULT_SEAT_TIMEOUT_MS, bwrap::DEFAULT_SEAT_TIMEOUT_MS]
+    );
+}
+
+/// The driver's own prefix, run under the machine's bwrap: `None` (skip) where it cannot make a pid namespace.
+#[cfg(unix)]
+fn prepared_prefix_runs(label: &str, request: Value) -> Option<(common::Scratch, Vec<String>)> {
+    let usable = std::process::Command::new("bwrap")
+        .args(["--unshare-pid", "--as-pid-1", "--ro-bind", "/", "/", "--proc", "/proc", "true"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !usable {
+        eprintln!("skipped: bwrap with a pid namespace is not usable here");
+        return None;
+    }
+    let dir = scratch(label);
+    let plan = json!({ "coverage": {}, "resources": [resource("workspace", dir.to_str().unwrap(), dir.to_str().unwrap(), json!({ "access": "read-write" }))] });
+    let prepared = vector_driver()
+        .prepare(&plan, &request, &json!({ "config": { "executable": "bwrap" } }))
+        .unwrap();
+    Some((dir, prepared.bwrap_prefix.unwrap()))
+}
+
+#[cfg(unix)]
+#[test]
+fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_a_tmp_run_directory_readable() {
+    use std::os::unix::fs::PermissionsExt;
+    let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
+    // The run directory and the gate binary live under /tmp, which the sandbox replaces with a private tmpfs.
+    let run = std::fs::canonicalize(std::env::temp_dir())
+        .unwrap()
+        .join(format!("fgos-cd-bwrap-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(&run).unwrap();
+    let run = common::Scratch(run);
+    std::fs::write(run.join("envelope.json"), "{\"v\":3}\n").unwrap();
+    let gate_exit = run.join("gate-exit.json");
+    std::fs::write(&gate_exit, "").unwrap();
+    let gate = run.join("gate-bin");
+    std::fs::write(&gate, "#!/bin/sh\ncat \"$1\" && echo done > \"$2\"\n").unwrap();
+    std::fs::set_permissions(&gate, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = json!({
+        "dispatchId": "d-tmp", "invocation": { "command": "agent-cli", "args": [], "env": {} },
+        "context": { "runDir": run.to_str().unwrap() }, "launchMode": "direct", "attemptId": "a-tmp",
+        "gateCommand": [gate.to_str().unwrap()], "attemptBinds": [gate_exit.to_str().unwrap()],
+    });
+    let Some((_ws, prefix)) = prepared_prefix_runs("bwrap-run", request) else {
+        return;
+    };
+    let out = std::process::Command::new("bwrap")
+        .args(&prefix)
+        .args([gate.to_str().unwrap(), run.join("envelope.json").to_str().unwrap(), gate_exit.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "{\"v\":3}\n");
+    assert_eq!(std::fs::read_to_string(&gate_exit).unwrap(), "done\n", "the bound attempt file stays writable");
+
+    // `$$` is the shell, pid 1; the cat it spawned reports it as its parent.
+    let request = json!({ "dispatchId": "d-pid", "invocation": { "command": "agent-cli", "args": [], "env": {} },
+        "context": { "runDir": run.to_str().unwrap() }, "launchMode": "direct", "attemptId": "a-pid" });
+    let (_ws, prefix) = prepared_prefix_runs("bwrap-pid", request).unwrap();
+    let out = std::process::Command::new("bwrap")
+        .args(&prefix)
+        .args(["sh", "-c", "cat /proc/self/stat | cut -d' ' -f4; echo $$"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim().split('\n').collect::<Vec<_>>(), ["1", "1"]);
+}

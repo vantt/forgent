@@ -897,3 +897,18 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
         .iter()
         .all(|r| env_of(r).get("ORT_LIB_PATH").is_none()));
 }
+
+#[test]
+fn the_default_seat_timeout_is_the_standard_runner_timeout() {
+    // `runner.timeoutMs` of the config standard: the one top-level (two-space) `timeoutMs` key of runner.yaml.
+    let standard = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../core/config-standard/runner.yaml"),
+    )
+    .unwrap();
+    let keys: Vec<&str> = standard
+        .lines()
+        .filter_map(|line| line.strip_prefix("  timeoutMs: "))
+        .collect();
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert_eq!(keys[0].trim().parse::<u64>().unwrap(), DEFAULT_SEAT_TIMEOUT_MS);
+}
