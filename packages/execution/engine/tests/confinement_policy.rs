@@ -922,7 +922,8 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
 fn a_head_gets_one_writable_cargo_build_directory_per_role_beside_the_worktrees_never_inside_the_project_state(
 ) {
     let template = mailbox_lock_template();
-    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["proj/.fgos", "proj/.git", "home/.cache"] }));
+    let fixture =
+        Fixture::in_temp_dir(&json!({ "dirs": ["proj/.fgos", "proj/.git", "home/.cache"] }));
     let root = fixture.root.clone();
     let head = |dispatch: &str, role: Option<&str>| {
         let mut context =

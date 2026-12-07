@@ -685,11 +685,13 @@ fn prepare_confinement(request: &Value) -> Result<Value, String> {
     };
     let (resolve, launch) = (object("resolve")?, object("request")?);
     let backend = request.get("backend").cloned().unwrap_or_else(|| json!({}));
-    let resources = PolicyResolver
-        .resolve(resolve)
-        .map_err(|e| e.message)?;
+    let resources = PolicyResolver.resolve(resolve).map_err(|e| e.message)?;
     let prepared = super::unit_run_host::execution::bwrap_driver()
-        .prepare(&json!({ "coverage": {}, "resources": resources }), launch, &backend)
+        .prepare(
+            &json!({ "coverage": {}, "resources": resources }),
+            launch,
+            &backend,
+        )
         .map_err(|e| e.message)?;
     Ok(json!({
         "invocation": prepared.invocation,
@@ -858,7 +860,10 @@ mod prepare_confinement_op_tests {
     fn the_prepare_op_returns_the_drivers_argv_over_the_resolved_resources_and_starts_nothing() {
         let dir = std::env::temp_dir().join(format!("fgos-prepare-op-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ws = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+        let ws = std::fs::canonicalize(&dir)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         let asked = json!({
             "resolve": {
                 "dispatchId": "d-op",
@@ -877,13 +882,20 @@ mod prepare_confinement_op_tests {
             .iter()
             .map(|a| a.as_str().unwrap())
             .collect();
-        assert!(args.windows(3).any(|w| w == ["--bind", ws.as_str(), ws.as_str()]), "{args:?}");
+        assert!(
+            args.windows(3)
+                .any(|w| w == ["--bind", ws.as_str(), ws.as_str()]),
+            "{args:?}"
+        );
         assert_eq!(args[args.len() - 2], "agent-cli");
         assert!(answer["bwrapPrefix"].is_null(), "no attempt, no prefix");
         for key in ["resolve", "request"] {
             let mut bad = asked.clone();
             bad[key] = json!("x");
-            assert_eq!(prepare_confinement(&bad).unwrap_err(), format!("{key} must be an object"));
+            assert_eq!(
+                prepare_confinement(&bad).unwrap_err(),
+                format!("{key} must be an object")
+            );
         }
         let _ = std::fs::remove_dir_all(dir);
     }

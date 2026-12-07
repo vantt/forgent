@@ -1275,8 +1275,8 @@ impl Credentials for CopyingCredentials {
 #[test]
 fn a_private_home_over_the_real_ports_is_owner_only_at_every_level_and_its_settle_removes_the_dispatch_directory(
 ) {
-    use std::os::unix::fs::PermissionsExt;
     use fgos_execution_engine::confinement::cleanup::{CleanupHomes, SystemHost};
+    use std::os::unix::fs::PermissionsExt;
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let f = fixture("real-ports");
     std::fs::write(f.login_home.join("plain-auth.json"), "{}").unwrap();
@@ -1299,11 +1299,18 @@ fn a_private_home_over_the_real_ports_is_owner_only_at_every_level_and_its_settl
     assert_eq!(mode(&root), 0o700, "root");
     assert_eq!(mode(&root.join("d1")), 0o700, "<dispatchId>");
     assert_eq!(mode(&f.home), 0o700, "home");
-    assert_eq!(mode(&f.home.join(".codex")), 0o700, "intermediate credential directory");
+    assert_eq!(
+        mode(&f.home.join(".codex")),
+        0o700,
+        "intermediate credential directory"
+    );
     assert_eq!(mode(&f.home.join(".codex/auth.json")), 0o600);
     assert_eq!(mode(&f.home.join("plain-auth.json")), 0o600);
     bwrap::cleanup_prepared(&prepared, homes.as_ref()).unwrap();
-    assert!(!root.join("d1").exists(), "the <dispatchId> directory goes with its home");
+    assert!(
+        !root.join("d1").exists(),
+        "the <dispatchId> directory goes with its home"
+    );
 
     // A codex home is copied owner-only too.
     let f = fixture("real-ports-codex");
@@ -1359,7 +1366,11 @@ fn a_launch_judges_the_login_life_against_the_requests_timeout_else_the_default_
     }
     assert_eq!(
         *seen.lock().unwrap(),
-        [35 * 60 * 1000, bwrap::DEFAULT_SEAT_TIMEOUT_MS, bwrap::DEFAULT_SEAT_TIMEOUT_MS]
+        [
+            35 * 60 * 1000,
+            bwrap::DEFAULT_SEAT_TIMEOUT_MS,
+            bwrap::DEFAULT_SEAT_TIMEOUT_MS
+        ]
     );
 }
 
@@ -1367,7 +1378,16 @@ fn a_launch_judges_the_login_life_against_the_requests_timeout_else_the_default_
 #[cfg(unix)]
 fn prepared_prefix_runs(label: &str, request: Value) -> Option<(common::Scratch, Vec<String>)> {
     let usable = std::process::Command::new("bwrap")
-        .args(["--unshare-pid", "--as-pid-1", "--ro-bind", "/", "/", "--proc", "/proc", "true"])
+        .args([
+            "--unshare-pid",
+            "--as-pid-1",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "true",
+        ])
         .status()
         .is_ok_and(|s| s.success());
     if !usable {
@@ -1377,14 +1397,19 @@ fn prepared_prefix_runs(label: &str, request: Value) -> Option<(common::Scratch,
     let dir = scratch(label);
     let plan = json!({ "coverage": {}, "resources": [resource("workspace", dir.to_str().unwrap(), dir.to_str().unwrap(), json!({ "access": "read-write" }))] });
     let prepared = vector_driver()
-        .prepare(&plan, &request, &json!({ "config": { "executable": "bwrap" } }))
+        .prepare(
+            &plan,
+            &request,
+            &json!({ "config": { "executable": "bwrap" } }),
+        )
         .unwrap();
     Some((dir, prepared.bwrap_prefix.unwrap()))
 }
 
 #[cfg(unix)]
 #[test]
-fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_a_tmp_run_directory_readable() {
+fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_a_tmp_run_directory_readable(
+) {
     use std::os::unix::fs::PermissionsExt;
     let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
     // The run directory and the gate binary live under /tmp, which the sandbox replaces with a private tmpfs.
@@ -1410,12 +1435,24 @@ fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_
     };
     let out = std::process::Command::new("bwrap")
         .args(&prefix)
-        .args([gate.to_str().unwrap(), run.join("envelope.json").to_str().unwrap(), gate_exit.to_str().unwrap()])
+        .args([
+            gate.to_str().unwrap(),
+            run.join("envelope.json").to_str().unwrap(),
+            gate_exit.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&out.stdout), "{\"v\":3}\n");
-    assert_eq!(std::fs::read_to_string(&gate_exit).unwrap(), "done\n", "the bound attempt file stays writable");
+    assert_eq!(
+        std::fs::read_to_string(&gate_exit).unwrap(),
+        "done\n",
+        "the bound attempt file stays writable"
+    );
 
     // `$$` is the shell, pid 1; the cat it spawned reports it as its parent.
     let request = json!({ "dispatchId": "d-pid", "invocation": { "command": "agent-cli", "args": [], "env": {} },
@@ -1426,6 +1463,16 @@ fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_
         .args(["sh", "-c", "cat /proc/self/stat | cut -d' ' -f4; echo $$"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim().split('\n').collect::<Vec<_>>(), ["1", "1"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .split('\n')
+            .collect::<Vec<_>>(),
+        ["1", "1"]
+    );
 }
