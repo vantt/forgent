@@ -91,6 +91,7 @@ else
   if [ ! -d "$_fgos_main" ]; then
     _fgos_refuse "$_fgos_main" "main checkout does not exist"
   fi
+  # shellcheck disable=SC3067 # -O is supported by dash, bash and busybox sh
   if [ ! -O "$_fgos_main" ]; then
     _fgos_refuse "$_fgos_main" "main checkout is not owned by the calling user"
   fi

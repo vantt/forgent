@@ -650,6 +650,7 @@ impl MailboxState {
 
     /// Identity supplies current role holders for this drain, never a
     /// mailbox-owned registry. A live claim is not stolen at handover.
+    #[allow(clippy::too_many_arguments)] // identity supplies the role check; every caller passes the full drain context
     pub fn claim_with_roles(
         &mut self,
         key: &WriterKey,
