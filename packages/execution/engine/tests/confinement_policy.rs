@@ -862,7 +862,8 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     );
 
     // A missing directory, or one that is a file, gives no resource and no variable.
-    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["home"], "files": { "home/.rustup": "x" } }));
+    let fixture =
+        Fixture::in_temp_dir(&json!({ "dirs": ["home"], "files": { "home/.rustup": "x" } }));
     assert!(toolchain(&fixture, json!({})).is_empty());
 
     // A cache inside a machine-private root or a confinement root is never bound.
