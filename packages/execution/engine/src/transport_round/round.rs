@@ -759,8 +759,18 @@ pub fn prepare_seat(
     );
     // A confined run with a private home needs no seeding: that home is provisioned with the workspace already
     // trusted, so writing to the operator's own store for a directory only the seat will ever see would be pure
-    // side effect.
-    let trusted = binding.trust_store.is_some() && confined.worker_home_path.is_none();
+    // side effect. A claude seat whose backend provisioned the config store is seeded there by the backend driver
+    // (the one claude seed), never here into the operator's own `~/.claude.json`.
+    let backend_seeds_claude = delivery.backend_delivers
+        && binding.trust_store.as_ref().is_some_and(|store| {
+            !matches!(
+                store.get("kind").and_then(Value::as_str),
+                Some("codex-toml" | "agy" | "agy-json")
+            )
+        });
+    let trusted = binding.trust_store.is_some()
+        && confined.worker_home_path.is_none()
+        && !backend_seeds_claude;
     let mut stores = None;
     if let (true, Some(store)) = (trusted, binding.trust_store.as_ref()) {
         seed_attempt_trust(

@@ -17,7 +17,8 @@ not decide this row.
 `packages/process/rust/src/platform/linux.rs`, `packages/process/rust/src/facts.rs`,
 `packages/supervision/rust/src/wake.rs`, `packages/supervision/rust/tests/wake.rs`,
 `packages/run-supervisor/rust/src/controller/launch.rs`, `packages/run-supervisor/rust/tests/controller_launch.rs`,
-`core/config-standard/supervisor.yaml`, `core/config-schema/supervisor.schema.yaml`, `docs/platform/supervision/spec.md`.
+`core/config-standard/supervisor.yaml`, `core/config-schema/supervisor.schema.yaml`, `docs/platform/supervision/spec.md`,
+`packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json` (regenerated for the new key).
 
 ## Steps
 

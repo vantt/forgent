@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f3849862c1749cfd4c39041cd23c6981654431d648146a95ffe707211ea84b19",
+  "payloadDigest": "4d8655cf2f7a2e33f6816d091641d0989aad41a25c8e9e2fd9f40e5e12a5b336",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -528,7 +528,7 @@
     "packages/execution/engine/src/assignment_runner/mod.rs": "69593ed1bf7e659b063757f9f573c00bc6674958240b643a945b4517f55ff321",
     "packages/execution/engine/src/assignment_runner/outcome.rs": "2d26ea5c842264db566bc3764adac808de08ffbbefeba7adcca6e9093cb50fcb",
     "packages/execution/engine/src/assignment_runner/seat.rs": "6654bace8f39e29a581fa16f1c2ea3f05b56d36eda577651e01cc0dad008d0ec",
-    "packages/execution/engine/src/assignment_runner/terminal_args.rs": "d7b193026215c223cdb87a5c0b2547d604f7b2096bc9c91ece3a36119e1a8dc5",
+    "packages/execution/engine/src/assignment_runner/terminal_args.rs": "8146c340034474e0b11d91e05e1c368ea51031e38481584f855fd7965f30be13",
     "packages/execution/engine/src/confinement/cleanup/agent_file.rs": "feb73818eb1e3247f9e2bd5ea7e8e521a4eab4462477f80d999116737f752e99",
     "packages/execution/engine/src/confinement/cleanup/error.rs": "fc949d29711e4ef2662fa9109ebb39240db0576bb0d684ef63a427cb07ccf77b",
     "packages/execution/engine/src/confinement/cleanup/homes.rs": "e791731ba02dbb76148df71105faf4aa53b26338f97752643a064680ef47ca26",
@@ -549,7 +549,7 @@
     "packages/execution/engine/src/confinement/cleanup/remove.rs": "1903103cd9863b77ddb863c32260d5cf6da47117b55503dd21f94e0c5b6b2929",
     "packages/execution/engine/src/confinement/cleanup/resolve.rs": "daea21018d570945913f14b4da1f4bc3761c225d8c3eb11a5498b5689246a45e",
     "packages/execution/engine/src/confinement/driver/attestation.rs": "6dde1c0beff5c85288b6e882666f42139b52bc07007e0eb8b16c132203ef9617",
-    "packages/execution/engine/src/confinement/driver/bwrap.rs": "c17f8d0a7980ecb05c1a9e7a36ce071a1c2cbaacbf009671130e2a3e664af193",
+    "packages/execution/engine/src/confinement/driver/bwrap.rs": "172f7f1e23700ccceba576000ff1db3e2b11422c21ae3203c7303e873d041d13",
     "packages/execution/engine/src/confinement/driver/contract.rs": "8906bc40a040950f7723843148ad11c60eff051da5787e72b8a07d8dedc5320a",
     "packages/execution/engine/src/confinement/driver/error.rs": "ef745b1f465e88c079cfb874df207184d4dd41bf8d62fb4ae815d1d59b59abad",
     "packages/execution/engine/src/confinement/driver/js.rs": "1fba6ae969e74be869370213996c6553af90cae47ba094654ee1f69d3b65d525",
@@ -619,7 +619,7 @@
     "packages/execution/engine/src/transport_round/executor_command.rs": "e05a750e808581a128242be5c58fcf4de36e22b3d9caf6ac1f00fa57b857aa19",
     "packages/execution/engine/src/transport_round/inspection.rs": "48e8cbfabf201c9461d30f7941575c46b9cae077156b2ebfeadb8ef767a68214",
     "packages/execution/engine/src/transport_round/mod.rs": "a6faa521b6b67d61f4879f2baf285a63e255ab81db61362eb8bb7c5d00df34ca",
-    "packages/execution/engine/src/transport_round/round.rs": "8516ae176a7b4581d92cf9fb0d2e5840616cdd965defd01e8e673c1dd11c6bd8",
+    "packages/execution/engine/src/transport_round/round.rs": "63466c7e218b8482ad1cd6949a638c74863a6e2f267e00d7dae3e777cf2b89b6",
     "packages/execution/engine/src/transport_round/session_attempt.rs": "146683bd0201e8ccb19f1b2e729600c2d27be26c9ee35aa199c2fa701a742e2f",
     "packages/execution/engine/src/unit_run/commit_subject.rs": "505e5907171ba8a89c845bb478a7958c925281dcac2a128e22ff27c9aaeae3d7",
     "packages/execution/engine/src/unit_run/consent.rs": "77ae16c4c438e2b0d01739d45196b22d6dcc0daf70666d521c9de02f5a0ac097",
@@ -642,7 +642,7 @@
     "packages/execution/engine/tests/assignment_runner.rs": "0f5c9ac54e0084905ba1208829b3abddd6e2cd70848f8f6079280824d5e72a30",
     "packages/execution/engine/tests/common/mod.rs": "02ff04a5c4c5060f9b970ca1b08b8f5f069127eb5cfef40b42302db4402b5fb6",
     "packages/execution/engine/tests/confinement_cleanup.rs": "1b2f853bacaf347fe4c0809f6479febf46ed17ada8c7b2973072137ba1885387",
-    "packages/execution/engine/tests/confinement_driver.rs": "025a7db6846eefec1945965b8d0d0a26f9c86624fb2d9ac9f26eea14df1f2710",
+    "packages/execution/engine/tests/confinement_driver.rs": "6cf89733f5aec391188245117f60b6c1f63f047a87ca8cef11f46468c8cc3d3c",
     "packages/execution/engine/tests/confinement_policy.rs": "9f8e6a919e0bcc4d78c74ae983411f7991abf074caa51c6ec1664be2b0dda730",
     "packages/execution/engine/tests/confinement_request.rs": "fccae18d8decb885a2a3ce22a3ab8943b6efc625da00673fbafe39b851bfd3dc",
     "packages/execution/engine/tests/contract.rs": "fc9d1086d9409390a24ed28915bd0edfea4d57baf98c99ed26c70405416b5c22",
@@ -3225,7 +3225,7 @@
     },
     {
       "path": "packages/execution/engine/src/confinement/driver/bwrap.rs",
-      "line": 1184,
+      "line": 1271,
       "spawn": "Command::new <- packages/process/rust/src/spawn.rs:141",
       "binary": "(env PATHEXT)",
       "class": "configured-binary"
