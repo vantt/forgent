@@ -14,6 +14,18 @@ export function percentile(values, fraction) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(sorted.length * fraction) - 1)];
 }
+// The environment every spawned child runs with. The state root and the user-unit folder (XDG_CONFIG_HOME) are
+// private and sit beside the fixture project: a unit that a step installs lands there, never in the real
+// ~/.config/systemd/user, where a unit that cannot see this private state root would fail on every tick.
+export function benchmarkChildEnv({ baseEnv, hostBin, root }) {
+  const env = { ...baseEnv, ...(hostBin ? { FGOS_HOST_BIN: hostBin } : {}) };
+  for (const key of Object.keys(env)) if (key.startsWith('GIT_') || ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'PI_SESSION_ID', 'FGOS_SESSION_ID', 'INIT_CWD'].includes(key)) delete env[key];
+  // A private native state root prevents fixture locks/config from sharing the checkout's state.
+  // It sits beside the fixture project, never inside it: the host refuses an active release inside the project.
+  env.FGOS_STATE_ROOT = `${root}.machine-state`;
+  env.XDG_CONFIG_HOME = `${root}.machine-config`;
+  return env;
+}
 // Spec section 17 budget (b): the V-SPAWN-01 p95 baseline (ms) a CLI append must not exceed, per mutation and session count.
 export const CLI_APPEND_BASELINE_P95_MS = {
   claim: { 1: 2174, 10: 19521, 20: 37430 },
@@ -28,7 +40,9 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
   root = path.resolve(root); out = path.resolve(out);
   if (fs.existsSync(root)) throw new Error('root must be fresh (will not reuse or delete an existing project)');
   const stateRoot = `${root}.machine-state`;
+  const configHome = `${root}.machine-config`;
   if (fs.existsSync(stateRoot)) throw new Error('state root must be fresh (will not reuse or delete an existing state root)');
+  if (fs.existsSync(configHome)) throw new Error('config home must be fresh (will not reuse or delete an existing config home)');
   const checkout = fs.realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'));
   // Resolve existing ancestors so a symlink cannot disguise a source-tree fixture.
   const realDestination = value => {
@@ -36,7 +50,7 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
     while (!fs.existsSync(ancestor)) { tail.unshift(path.basename(ancestor)); ancestor = path.dirname(ancestor); }
     return path.join(fs.realpathSync(ancestor), ...tail);
   };
-  for (const destination of [root, out, stateRoot]) {
+  for (const destination of [root, out, stateRoot, configHome]) {
     const relative = path.relative(checkout, realDestination(destination));
     if (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative)
         && !relative.startsWith(`.fgos${path.sep}runtime${path.sep}`)) throw new Error('checkout writes must be under .fgos/runtime/');
@@ -51,11 +65,7 @@ export async function benchmark({ root, out, samples = 40, sessions, cliAppend =
     if (!hostBin) throw new Error('pass --host-bin (real activated Rust host required)');
     hostBin = fs.realpathSync(hostBin);
   }
-  const env = { ...process.env, ...(hostBin ? { FGOS_HOST_BIN: hostBin } : {}) };
-  for (const key of Object.keys(env)) if (key.startsWith('GIT_') || ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'PI_SESSION_ID', 'FGOS_SESSION_ID', 'INIT_CWD'].includes(key)) delete env[key];
-  // A private native state root prevents fixture locks/config from sharing the checkout's state.
-  // It sits beside the fixture project, never inside it: the host refuses an active release inside the project.
-  env.FGOS_STATE_ROOT = stateRoot;
+  const env = benchmarkChildEnv({ baseEnv: process.env, hostBin, root });
   fs.mkdirSync(root);
   const git = sandboxGit(root, { env });
   git(['init', '-q'], { cwd: root }); git(['-c', 'user.name=Benchmark', '-c', 'user.email=benchmark@fgos.invalid', 'commit', '--allow-empty', '-qm', 'benchmark fixture'], { cwd: root });
