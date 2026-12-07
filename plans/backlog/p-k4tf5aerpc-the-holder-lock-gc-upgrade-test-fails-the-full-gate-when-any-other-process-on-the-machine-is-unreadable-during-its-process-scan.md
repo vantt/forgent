@@ -1,7 +1,7 @@
 ---
 id: p-k4tf5aerpc
 title: The holder-lock gc upgrade test fails the full gate when any other process on the machine is unreadable during its process scan
-status: done
+status: proposed
 priority: P2
 area: holder-lock
 created: 2026-12-03
