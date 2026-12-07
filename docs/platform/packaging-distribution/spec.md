@@ -166,7 +166,11 @@ local fgos doctor
 - runs every registered fix, each a readiness repair;
 - then reports checks;
 - uses named fix registrations rather than ad hoc command-specific repair logic;
-- repairs no incident: Git recovery is `fgos git recover` (also run by `fgos init`), stuck run attempts are adopted by the next `fgos run`, and the other incident verbs are named by the pointer rows.
+- repairs no incident: Git recovery is `fgos git recover` (also run by `fgos init`), stuck run attempts are adopted by the next `fgos run`, and the other incident verbs are named by the pointer rows;
+- `--fix --only <fix-id>` (repeatable) runs just the named fixes and judges just the rows they repair;
+- `--fix --dry-run` shows before it writes: each fix is listed as "would run" in the report's `fixed` entries (`changed: false`) and nothing is run, so no file changes. A hook fix names the hook file and shell-pin file it would write; a fix served by the Node rows bridge is listed as "would run" and is never called; any other fix says its files are known only when it runs. `--dry-run` without `--fix` is refused;
+- keeps a backup: before a hook fix rewrites a settings or extension file whose content changes, it copies the old file to `<file>.fgos-backup-<unix seconds>` beside it (a `-N` suffix when that name is taken) and names the backup in its message. A file left unchanged is not copied;
+- locates a parse failure: a hook file that is not valid JSON is left alone and reported with file, line and column (`<file>:<line>:<column>`) by both the fix (`skipped: malformed (parse failure at ...)`) and the hook row.
 
 Exact registry behavior belongs to `contracts/setup-doctor-registry.md`.
 

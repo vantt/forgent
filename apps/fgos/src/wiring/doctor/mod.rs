@@ -89,6 +89,8 @@ pub struct DoctorRequest {
     /// The project: the main checkout the root door resolved (`--dir` when named).
     pub root: PathBuf,
     pub fix: bool,
+    /// `--dry-run` (needs `--fix`): list each fix that would run and the files it would write; run none.
+    pub dry_run: bool,
     /// `--only <fix-id>` (repeatable): with `--fix`, run just these fixes and judge just the rows the named fixes repair. Empty runs every fix and judges every row.
     pub only: Vec<String>,
     pub strict: bool,
@@ -127,9 +129,15 @@ pub fn project_doctor_request(
         Some(FlagValue::One(scalar)) => vec![only_id(scalar)?],
         Some(FlagValue::Many(all)) => all.iter().map(only_id).collect::<Result<_, _>>()?,
     };
+    let fix = truthy(flags.flag("fix"));
+    let dry_run = truthy(flags.flag("dry-run"));
+    if dry_run && !fix {
+        return Err("doctor --dry-run needs --fix: it lists the fixes that would run".to_owned());
+    }
     Ok(DoctorRequest {
         root: root?,
-        fix: truthy(flags.flag("fix")),
+        fix,
+        dry_run,
         only,
         strict: matches!(flags.flag("strict"), Some(FlagValue::One(FlagScalar::Bool))),
         pretty: truthy(flags.flag("pretty")),
@@ -238,6 +246,35 @@ const GROUPS: &[&Rows] = &[
 /// judges Git alone.
 pub struct NativeOwner<'a> {
     pub node: Option<&'a bridge::NodeBridge>,
+    /// A dry run: each fix is listed as one that would run, with the files it would write, and none is run.
+    pub dry_run: bool,
+}
+
+/// What a dry run says of one fix a Rust group owns: it would run, and which files it would write. The hook fixes
+/// name their hook file and shell-pin file; any other fix decides its own writes when it runs.
+fn would_run(root: &Path, id: &str) -> String {
+    let cli = match id {
+        "dispatch-decide-hook-wired" => Some("claude"),
+        "codex-hook-wired" => Some("codex"),
+        "agy-hook-wired" => Some("agy"),
+        "omp-hook-wired" => Some("omp"),
+        "pi-hook-wired" => Some("pi"),
+        _ => None,
+    };
+    match cli {
+        Some(cli) => {
+            let files: Vec<String> =
+                fgos_distribution::agent_hooks::install_write_targets(root, cli)
+                    .iter()
+                    .map(|file| file.display().to_string())
+                    .collect();
+            format!(
+                "would run; would write, only where a change is needed (the old file is copied beside it first): {}",
+                files.join(", ")
+            )
+        }
+        None => "would run; the files it writes are known only when it runs".to_owned(),
+    }
 }
 
 impl NativeOwner<'_> {
@@ -291,6 +328,9 @@ impl RowOwner for NativeOwner<'_> {
         ids.iter()
             .map(|id| {
                 match GROUPS.iter().find(|group| group.fixes.contains(id)) {
+                    Some(_) if self.dry_run => {
+                        Some(FixResult::done(id, false, would_run(root, id)))
+                    }
                     Some(group) => (group.fix)(root, &[id]).into_iter().next(),
                     None => None,
                 }
@@ -412,13 +452,14 @@ impl OperationProvider for DoctorProvider {
             .map_err(ProviderError::SemanticValidation)?;
             // Rows run Rust and Node code that blocks (spawns, waits): never on the async worker.
             let answered = tokio::task::spawn_blocking(move || {
-                let bridge = bridge::NodeBridge::new();
+                let bridge = bridge::NodeBridge::new().dry_run(request.dry_run);
                 answer(
                     &request,
                     &registry,
                     &Owners {
                         native: &NativeOwner {
                             node: Some(&bridge),
+                            dry_run: request.dry_run,
                         },
                         bridge: &bridge,
                     },
@@ -510,6 +551,13 @@ mod tests {
         assert!(!valued.strict && valued.fix && valued.pretty);
         let empty = request(&["doctor", "--fix", "", "--pretty", ""]);
         assert!(!empty.fix && !empty.pretty);
+        // --dry-run only makes sense with --fix.
+        assert!(request(&["doctor", "--fix", "--dry-run"]).dry_run);
+        assert!(!all.dry_run);
+        assert_eq!(
+            project_doctor_request(&os(&["doctor", "--dry-run"]), Ok(PathBuf::from("/p"))),
+            Err("doctor --dry-run needs --fix: it lists the fixes that would run".to_owned())
+        );
         // --only collects every use, in order; absent it is empty; given bare it is refused.
         assert!(plain.only.is_empty());
         let named = request(&[
