@@ -9,7 +9,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { CONFINED_MARKER_ENV as DRIVER_MARKER } from '../../src/runner/dispatch/confinement/drivers/bwrap.mjs';
 import {
   CONFINED_MARKER_ENV, ConfigDoorError, checkConfig, globalFgosDir, isConfigRefusal, projectConfigPresent, readConfig, readMachineAccounts, readMachineConfig, readProjectConfigSource, readStandardValue,
 } from '../../src/config/facade.mjs';
@@ -132,8 +131,9 @@ test('the standard value reaches the door by dotted path, reads no file, and say
   assert.throws(() => readStandardValue('runner..x'), (err) => err instanceof ConfigDoorError && err.code === 'config-request-invalid');
 });
 
-test('the marker variable is the one the launch driver sets', () => {
-  assert.equal(CONFINED_MARKER_ENV, DRIVER_MARKER);
+test('the marker variable is the one the Rust launch driver sets (its recorded driver contract)', () => {
+  const contract = JSON.parse(fs.readFileSync(new URL('../../packages/execution/contracts/confinement-driver/bwrap.v1.json', import.meta.url), 'utf8'));
+  assert.equal(CONFINED_MARKER_ENV, contract.driver.confinedMarkerEnv);
 });
 
 test('a process that cannot load the addon fails every call with the door error and never falls back', () => {
