@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Speed and stability umbrella: release path, lands and head recovery in three rc milestones"
-status: draft
+status: ready
 priority: P1
 blockedBy:
   - 261205-1653-stabilize-unit-runs-release-and-heads
