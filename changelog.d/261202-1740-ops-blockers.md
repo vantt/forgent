@@ -1,5 +1,0 @@
-- Fixed: a release-gate child that runs out of memory is killed alone and the head's request socket keeps answering, and a head whose socket has no listener is raised as `head-socket-dead`.
-- Fixed: a finished or logged-out supervisor is replaced on wake, and `session rotate` stops a logged-out head (`session read` now answers the head's activity).
-- Changed: admission caps running plans with `supervisor.maxLeads` and holds further ready plans with the code `held-max-leads`.
-- Fixed: dead release tickets and checkouts are reaped under linked worktrees too, and the `fgos-test-run-*` directories of killed test runs are removed and swept.
-- Fixed: a passing unit run commits a file inside its writes that was dirty before the run, pinned to its settle hash, or refuses by a named `pre-existing-dirt-*` code.

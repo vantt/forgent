@@ -1,1 +1,0 @@
-- Changed: a verb that mutates or locks project state, run in a directory with no fgOS project (a plain directory or a repository with no project), now refuses with "no project here" (`no-project-here`) instead of creating or locking state there; a linked worktree of a project still counts as that project, and read-only verbs keep answering and create no `.fgos`.
