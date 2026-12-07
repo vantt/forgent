@@ -1,5 +1,7 @@
 # Phase 12: Integrate, gate, close the rows
 
+Parked: every release check fails before tests (the installed host sets the check TMPDIR under the checkout's .fgos, which run-tests refuses); the host fix is on branch stabilize-speed-resources-and-flaky-tests/p08b (810c1475dc), unlanded until a release check proves it, and that check needs the protected recipe write TMPDIR=/var/tmp; lifts: q-p3fvptalvo
+
 Capability: `code:test`. Depends on phases 1-11.
 
 ## Inputs

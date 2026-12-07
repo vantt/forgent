@@ -188,6 +188,8 @@ footprint:
   - apps/fgos/src/wiring/unit_run_host/host.rs
   - apps/fgos/src/wiring/unit_run_host/machine.rs
   - packages/execution/contracts/execution-routes/execution-routes.v1.json
+  - docs/platform/run-supervisor/spec.md
+  - packages/run-supervisor/contracts/head-request.v1.json
 lead: head:lead-forgent-261205-1653-stabil-16119
 host: fg-server2-jdp2bv
 ---
@@ -392,7 +394,7 @@ the closing report puts the move to the owner as an addition (RUL104).
 | 9 | [A land that breaks a Rust test is refused](phase-09-land-gate-cargo-test.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, .fgos/config.yaml | 3 | parked |
 | 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | 13, 7, 15 | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, `packages/execution/engine/src/unit_run/machine_reads.rs`, `packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json`, `changelog.d/261206-0930-settled-run-directories-pruned.md`, `packages/execution/rust/src/record_facts.rs`, `apps/fgos/src/wiring/execution_routes.rs`, `packages/execution/engine/src/unit_run/run.rs`, `packages/execution/rust/tests/record_facts.rs`, `test/rust-host/execution-door-route.test.mjs`, `packages/execution/engine/src/unit_run/host.rs`, `apps/fgos/src/wiring/unit_run_host/host.rs`, `apps/fgos/src/wiring/unit_run_host/machine.rs`, `packages/execution/contracts/execution-routes/execution-routes.v1.json` | 4 | done |
 | 11 | [Measure what the owner decides on](phase-11-measurements.md) | - | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-11-measurements.md | 1 | done |
-| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/** | 5 | ready |
+| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/**, `docs/platform/run-supervisor/spec.md`, `packages/run-supervisor/contracts/head-request.v1.json`, `packages/run-supervisor/rust/src/head_request.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `core/config-standard/release.yaml` | 5 | parked |
 
 Phases 13, 14 and 16 run first (the owner's run-first lines) in wave 1, beside phases 2-6 and 11, with which they share
 no file. Phase 15 follows phase 13, which budgets the seat target. Phase 1 follows phase 14 (`cli_tests.rs`), phase 10
