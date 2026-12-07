@@ -5882,7 +5882,7 @@ fn the_execution_route_sweep_and_cancel_ops_answer_for_a_root_and_a_directory_wi
     assert_eq!(code, Some(0), "{line}");
     assert_eq!(
         line["result"],
-        serde_json::json!({ "adopt": [], "adoptError": null })
+        serde_json::json!({ "adopt": [], "adoptError": null, "pruned": [] })
     );
     let request = serde_json::json!({ "runDir": scratch.0, "signal": "session-stop" });
     let (code, line) = execution_route(&["cancel", "--protocol", "1"], &request, &[], &no_peer);
