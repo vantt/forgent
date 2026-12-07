@@ -230,6 +230,22 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
   }
 });
 
+test('the builder script takes its output directory from FGOS_RELEASE_STAGE_DIR when --out is not given, and still needs one of the two', () => {
+  const script = path.join(REPO_ROOT, 'scripts', 'build-rust-distribution.mjs');
+  const env = { ...process.env };
+  delete env.FGOS_RELEASE_STAGE_DIR;
+  const run = (extra) => spawnSync(process.execPath, [script], { env: { ...env, ...extra }, encoding: 'utf8' });
+
+  const none = run({});
+  assert.equal(none.status, 1, `${none.stdout}${none.stderr}`);
+  assert.match(none.stderr, /Usage: node scripts\/build-rust-distribution\.mjs --out/);
+
+  // A directory inside the checkout is refused before any build, which shows the variable reached the builder.
+  const named = run({ FGOS_RELEASE_STAGE_DIR: path.join(REPO_ROOT, 'disposable-release-tree') });
+  assert.equal(named.status, 1, `${named.stdout}${named.stderr}`);
+  assert.match(named.stderr, /Refusing to stage release tree inside checkout directory/);
+});
+
 test('R3: Staged release tree runs P02 harness from outside checkout with cleaned PATH/NODE_PATH', async () => {
   const stagedDir = staged.dir;
   const outsideWorkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-outside-workdir-'));

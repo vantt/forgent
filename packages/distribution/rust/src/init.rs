@@ -161,6 +161,8 @@ pub enum InitError {
     NotReady,
     #[error("the committed pin is unreadable: .fgos/distribution.json; restore it from version control, or run `fgctl upgrade` to write a new pin")]
     PinUnreadable,
+    #[error("release-run-needs-source: a release run applies only the tree it checked, so `fgctl upgrade` needs a source (`--from` or FGCTL_FROM); set the release.stage recipe key so the run stages the checked tree")]
+    ReleaseRunNeedsSource,
     #[error("{0}")]
     Fetch(#[from] crate::fetch::FetchError),
     #[error("io error: {0}")]
@@ -588,6 +590,7 @@ impl InitError {
         match self {
             InitError::NotReady => fgos_host_runtime::exit_codes::precondition(),
             InitError::PinUnreadable => fgos_host_runtime::exit_codes::validation(),
+            InitError::ReleaseRunNeedsSource => fgos_host_runtime::exit_codes::code_of("conflict"),
             _ => 1,
         }
     }
@@ -1768,6 +1771,16 @@ pub fn upgrade_workspace_resolving(
     endpoint: &crate::fetch::DownloadEndpoint,
 ) -> Result<(), InitError> {
     use crate::fetch::{choose_source, fetch_release, fetch_url, SourceChoice};
+
+    // A release run applies the tree it checked: with no source named it never
+    // falls through to a version, the pin or the newest download.
+    let named = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty());
+    if std::env::var_os("FGOS_RELEASE_RUN").is_some_and(|v| !v.is_empty())
+        && !named(&inputs.from_flag)
+        && !named(&inputs.env_from)
+    {
+        return Err(InitError::ReleaseRunNeedsSource);
+    }
 
     // Refuse outside a repository checkout or when no runtime is active before
     // any network traffic.

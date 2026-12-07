@@ -2357,11 +2357,13 @@ impl HostRelease {
     /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
     /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
     /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
+    /// `extra_env` is set last, over every variable above (the stage directory, the apply's source).
     fn recipe_command(
         &self,
         program: &str,
         args: &[String],
         dir: Option<&Path>,
+        extra_env: &[(String, String)],
     ) -> io::Result<(Command, std::fs::File)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
@@ -2437,6 +2439,7 @@ impl HostRelease {
                 cmd.env("DBUS_SESSION_BUS_ADDRESS", bus);
             }
         }
+        cmd.envs(extra_env.iter().map(|(key, value)| (key, value)));
         cmd.current_dir(dir.unwrap_or(&self.cfg.cwd));
         // SAFETY: prctl and dup2 are async-signal-safe; dup2 runs after the pipes are set up, so the log replaces
         // them, and the child dies with the supervisor that started it.
@@ -3523,11 +3526,51 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
     }
 
     fn run(&self, argv: &[String], dir: Option<&Path>) -> Result<i32, String> {
+        fgos_session_host::release::ReleasePorts::run_with_env(self, argv, dir, &[])
+    }
+
+    fn make_stage_dir(&self) -> Result<PathBuf, String> {
+        let dir = stage_dir_path(&self.cfg.cwd, &self.request.id);
+        let parent = dir.parent().expect("the stage directory has a parent");
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("the stage directory's parent was not made: {e}"))?;
+        // A directory left by an earlier run of the same id is never reused: the stage starts empty.
+        fgos_session_host::release::ReleasePorts::remove_stage_dir(self, &dir);
+        std::fs::create_dir(&dir)
+            .map_err(|e| format!("the stage directory {} was not made: {e}", dir.display()))?;
+        Ok(dir)
+    }
+
+    fn remove_stage_dir(&self, path: &Path) {
+        // Only a directory this module names for a run is removed, never a path the caller hands in.
+        let parent = self.cfg.cwd.join(STAGE_PARENT);
+        if path.parent() != Some(parent.as_path()) {
+            return;
+        }
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => fgos_session_host::release::ReleasePorts::log(
+                self,
+                &format!(
+                    "the stage directory {} was not removed: {e}",
+                    path.display()
+                ),
+            ),
+        }
+    }
+
+    fn run_with_env(
+        &self,
+        argv: &[String],
+        dir: Option<&Path>,
+        env: &[(String, String)],
+    ) -> Result<i32, String> {
         let Some((program, args)) = argv.split_first() else {
             return Err("an empty argv".to_string());
         };
         let (command, _log) = self
-            .recipe_command(program, args, dir)
+            .recipe_command(program, args, dir, env)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(output)) => Ok(output.status.code().unwrap_or(-1)),
@@ -3615,6 +3658,24 @@ fn write_ticket(file: &Path, ticket: &Value, exclusive: bool) -> io::Result<()> 
         Ok(_) => Ok(()),
         Err(e) => Err(io::Error::new(e.source.kind(), e.to_string())),
     }
+}
+
+/// Where the stage directories of release runs live, under the project root.
+const STAGE_PARENT: &str = ".fgos/runtime/release";
+
+/// The stage directory of the release run `id`: one per run, outside every check checkout.
+fn stage_dir_path(root: &Path, id: &str) -> PathBuf {
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    root.join(STAGE_PARENT).join(format!("stage-{safe}"))
 }
 
 /// The release rule's own record under the project root: the trunk commit the last release put in place and the step

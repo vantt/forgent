@@ -20,6 +20,18 @@ properties:
       items:
         type: string
         minLength: 1
+  stage:
+    $comment: "justification: a head cannot change this key (it is a protected config path); only a landed change or the owner sets it"
+    description: Commands that put the checked tree where the apply takes it, each a list of words run with no shell, in order, in the same clean check checkout and with the same environment as the checks, after every check passed and before the checkout is removed. `FGOS_RELEASE_STAGE_DIR` names an empty directory outside the checkout, one per run, for the commands to write the tree to; when they all exit 0 the apply runs with `FGCTL_FROM` set to it, so a release run applies the tree it checked. A non-zero exit ends the run like a failed check. Staging runs only for a reversible release. The directory is removed when the run ends.
+    type: array
+    x-fgos-scope: project-only
+    x-fgos-sensitivity: command
+    items:
+      type: array
+      minItems: 1
+      items:
+        type: string
+        minLength: 1
   apply:
     $comment: "justification: a head cannot change this key (it is a protected config path); only a landed change or the owner sets it"
     description: The rollout command, a list of words run with no shell from the project root; null means the project declares no release.

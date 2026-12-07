@@ -2045,6 +2045,101 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     let _ = fs::remove_dir_all(&expected_checkout);
 }
 
+#[test]
+fn release_run_stages_the_checked_tree_and_the_apply_takes_it_as_its_source() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf staged > \"$FGOS_RELEASE_STAGE_DIR/tree-file\"; printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; pwd -P > \"$OUT/stage-cwd\""]],
+        "apply": ["sh", "-c", "printf '%s' \"$FGCTL_FROM\" > \"$OUT/apply-from\"; printf '%s' \"$FGOS_RELEASE_RUN\" > \"$OUT/apply-run\"; cat \"$FGCTL_FROM/tree-file\" > \"$OUT/apply-tree\""],
+        "rollback": ["true"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    // The stage ran in the check checkout, and its directory lies outside it, under the project's runtime state.
+    let ran_in = fs::read_to_string(served.dir.join("stage-cwd")).unwrap();
+    assert!(ran_in.trim().ends_with("release-check-stg1"), "{ran_in}");
+    assert!(
+        Path::new(&stage_dir).starts_with(served.dir.join(".fgos/runtime")),
+        "{stage_dir}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-from")).unwrap(),
+        stage_dir
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-run")).unwrap(),
+        "1"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-tree")).unwrap(),
+        "staged"
+    );
+    assert!(
+        !Path::new(&stage_dir).exists(),
+        "the stage directory was not removed"
+    );
+}
+
+#[test]
+fn a_failing_stage_command_ends_the_run_before_apply_and_leaves_no_stage_directory() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; exit 3"]],
+        "apply": ["touch", "applied"],
+        "rollback": ["touch", "rolled-back"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage-red",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg2", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg2.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "checks-failed", "{settled}");
+    assert!(!served.dir.join("applied").exists());
+    assert!(!served.dir.join("rolled-back").exists());
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    assert!(!Path::new(&stage_dir).exists());
+}
+
 fn spawn_live_runner() -> (std::process::Child, Value) {
     let child = std::process::Command::new("sleep")
         .arg("60")
