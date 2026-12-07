@@ -418,6 +418,51 @@ fn sync_prepare_applies_declarations_to_skip_worktree_store_paths_in_the_index_o
 }
 
 #[test]
+fn sync_prepare_keeps_a_trunk_only_store_change_and_restores_a_branch_store_change() {
+    let f = Fixture::new();
+    let (trunk, own) = (".fgos/events/trunk.jsonl", ".fgos/events/own.jsonl");
+    fs::create_dir_all(f.main.join(".fgos/events")).unwrap();
+    fs::write(f.main.join(trunk), "1\n").unwrap();
+    fs::write(f.main.join(own), "1\n").unwrap();
+    git(&f.main, &["add", trunk, own]);
+    git(&f.main, &["commit", "-qm", "store"]);
+    git(&f.tree, &["merge", "-q", "--ff-only", "trunk"]);
+    git(&f.tree, &["update-index", "--skip-worktree", trunk, own]);
+    fs::remove_dir_all(f.tree.join(".fgos")).unwrap();
+    // The branch changes one store path in a commit; the trunk changes the other.
+    git(&f.tree, &["update-index", "--no-skip-worktree", own]);
+    fs::create_dir_all(f.tree.join(".fgos/events")).unwrap();
+    fs::write(f.tree.join(own), "1\nbranch\n").unwrap();
+    git(&f.tree, &["add", own]);
+    git(&f.tree, &["commit", "-qm", "producer store"]);
+    git(&f.tree, &["update-index", "--skip-worktree", own]);
+    fs::remove_dir_all(f.tree.join(".fgos")).unwrap();
+    fs::write(f.main.join(trunk), "1\n2\n").unwrap();
+    fs::write(f.main.join(own), "1\ntrunk\n").unwrap();
+    git(&f.main, &["commit", "-qam", "trunk store moves on"]);
+    let oid = Oid::parse(&git(&f.main, &["rev-parse", "HEAD"]), ObjectFormat::Sha1).unwrap();
+    f.driver
+        .prepare_sync(
+            &f.repo,
+            f.held(),
+            &oid,
+            "catch-up",
+            &[],
+            "fixture",
+            "trunk-only",
+        )
+        .unwrap();
+    let done = f
+        .driver
+        .continue_sync(&f.repo, f.held(), "fixture", "trunk-only")
+        .unwrap();
+    assert_eq!(done.state, "done");
+    assert_eq!(git(&f.tree, &["show", &format!("HEAD:{trunk}")]), "1\n2");
+    assert_eq!(git(&f.tree, &["show", &format!("HEAD:{own}")]), "1\nbranch");
+    assert!(git(&f.tree, &["ls-files", "-v", "--", trunk]).starts_with("S "));
+}
+
+#[test]
 fn noop_commit_is_durable_and_a_retry_stays_unchanged() {
     let f = Fixture::new();
     let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();

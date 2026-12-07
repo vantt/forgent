@@ -21,6 +21,7 @@ use fgos_execution::admission::{
     brief_never_reached, no_brief_delivered, normalize_case_ref, seat_launches_used,
     unit_run_settle, CaseAdmission, Recheck, UnitFacts, SEAT_LAUNCH_CEILING,
 };
+use fgos_execution::executor_model::with_default_executor;
 use fgos_execution::loops::{
     loop_runs_verify, verify_command_of, Command, LoopInput, LoopResult, LoopRun, RoleCall, Step,
 };
@@ -28,6 +29,7 @@ use fgos_execution::outcome::{
     evaluations_of, infrastructure, is_infrastructure, outcome_after_scope_rule, rebinds_on_resume,
     NOT_STARTED_OUTCOME,
 };
+use fgos_execution::run_result::attribution::PRE_EXISTING_DIRT_UNRECORDED;
 use fgos_execution::seat_resolver::{SeatLedger, VERIFY_SEAT};
 use fgos_git::{CommitBaseline, CommitRequest};
 use fgos_holder_lock::Handle;
@@ -603,6 +605,12 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             .pointer("/configSnapshot/runner")
             .cloned()
             .unwrap_or_else(|| json!({}))
+    }
+
+    /// The runner config every bind reads: the snapshot with the legacy `runner.executor` default applied (as decide
+    /// and execute read the mounted config), and the account inventory attached.
+    fn bind_runner(&self) -> Res<Value> {
+        self.with_accounts(&with_default_executor(&self.snapshot_runner()))
     }
 
     fn with_accounts(&self, runner: &Value) -> Res<Value> {
@@ -1298,13 +1306,9 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             "assignmentId": self.assignment_id(role, n),
         });
         let assignment_id = self.assignment_id(role, n);
-        let bound = self.host.bind(
-            &ask,
-            &self.with_accounts(&self.snapshot_runner())?,
-            &role.session,
-            &accounts,
-            walk,
-        )?;
+        let bound = self
+            .host
+            .bind(&ask, &self.bind_runner()?, &role.session, &accounts, walk)?;
         match bound.account_read {
             Some(read) => {
                 self.account_reads.borrow_mut().insert(assignment_id, read);
@@ -1578,8 +1582,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                         && !not_started
                         && !ended_without_report =>
                 {
-                    self.host
-                        .account_rotation(&self.with_accounts(&self.snapshot_runner())?, pool)
+                    self.host.account_rotation(&self.bind_runner()?, pool)
                 }
                 _ => None,
             };
@@ -1893,7 +1896,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         // A pinned account leases from an inventory holding only that account.
         let runner = self
             .host
-            .runner_config_for_binding(&self.with_accounts(&self.snapshot_runner())?, bound);
+            .runner_config_for_binding(&self.bind_runner()?, bound);
         std::fs::create_dir_all(&assignment_dir).map_err(|e| {
             RunUnitError::other(
                 "assignment-dir-not-created",
@@ -2077,6 +2080,21 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        // No settled round on disk says nothing about how to commit the inherited in-scope files: committing now
+        // would leave them out silently, so the retry refuses by name.
+        if run_result.is_none() && !exclude.is_empty() {
+            return Ok(role.refused(json!({
+                "reason": PRE_EXISTING_DIRT_UNRECORDED,
+                "detail": format!(
+                    "this round started with in-scope files already changed ({}) and no settled run result records how to commit them; start a new Unit run",
+                    exclude
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            })));
+        }
         let mut commit = self.commit_round(
             scope,
             role,

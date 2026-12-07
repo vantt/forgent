@@ -62,7 +62,9 @@ export function confinedRunnerConfig(config = {}) {
   const families = [...new Set(Object.values(executors).filter((entry) => entry?.kind !== 'tool' && entry?.providerModel).map((entry) => entry.providerModel))];
   const tierFallback = config.tierFallback ?? Object.fromEntries(['nano', 'mini', 'standard', 'advanced', 'flagship', 'frontier'].map((tier) => [tier, families]));
   // A project config in the seat-binding schema: the loader refuses one that has no marker.
-  return { ...config, executors, capabilities, ...(families.length > 0 ? { tierFallback } : {}), patterns: { ...(config.patterns ?? {}), seatBinding: { schema: 1 } } };
+  // The raw `executor` key is already copied into each loop step's executor; passing it on would mount a second, family-less executor.
+  const { executor: _legacyExecutor, ...rest } = config;
+  return { ...rest, executors, capabilities, ...(families.length > 0 ? { tierFallback } : {}), patterns: { ...(config.patterns ?? {}), seatBinding: { schema: 1 } } };
 }
 
 /** Write `config` as the runner block of the project config of `repoRoot`, keeping other blocks. */
