@@ -26,6 +26,7 @@
       "mailbox-sync-timer",
       "account-probe-timer",
       "watcher-timer",
+      "stranded-timer-units",
       "supervisor-events-unhandled",
       "supervision-pace",
       "land-gates-configured",
@@ -135,6 +136,7 @@
       "mailbox-sync-timer",
       "account-probe-timer",
       "watcher-timer",
+      "stranded-timer-units",
       "config-refresh-docs",
       "config-remove-redundant",
       "config-chmod",
@@ -434,6 +436,11 @@
     {
       "id": "watcher-timer",
       "description": "project supervision: when watcher.enabled is true, an OS timer runs fgos watcher tick every watcher.activeIntervalSec and keeps a head it starts alive after the timer's run ends; off by default; a platform without a timer scheduler only warns",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "stranded-timer-units",
+      "description": "managed timers: an fgOS timer unit on this machine whose project directory no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes only units carrying an fgOS marker and named for the missing directory",
       "owner": "rust:packaging"
     },
     {
@@ -828,6 +835,10 @@
     },
     {
       "id": "watcher-timer",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "stranded-timer-units",
       "owner": "rust:packaging"
     },
     {

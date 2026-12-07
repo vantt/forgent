@@ -15,7 +15,7 @@ use fgos_config::machine::{home_dir, project_snapshot};
 use fgos_config::snapshot::SnapshotError;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// A timer's scheduler calls are bounded: a hung service manager never holds a verb.
@@ -170,7 +170,7 @@ impl Schedule {
     fn command(self, found: &Found, project_root: &Path) -> Vec<Word> {
         let dir = Word::Named {
             name: "projectRoot",
-            value: absolute(project_root).to_string_lossy().into_owned(),
+            value: absolute(project_root),
         };
         match self {
             Self::MailboxSync => vec![
@@ -319,29 +319,66 @@ fn integer(value: &Value) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
-/// `path` made absolute against the process directory and lexically normalised (Node's `path.resolve`).
-fn absolute(path: &Path) -> PathBuf {
-    let joined = if path.is_absolute() {
-        path.to_path_buf()
+/// `path` made absolute against the process directory and lexically normalised (Node's `path.resolve`). The
+/// text is read by the rules of the platform it names, never the host's: a `/`-rooted path keeps `/`, a drive or
+/// UNC path keeps `\`, so a unit renders and hashes the same on every host.
+fn absolute(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let (root, rest, sep) = split_root(&text);
+    let (root, rest, sep) = if root.is_empty() {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let cwd = cwd.to_string_lossy().into_owned();
+        let (cwd_root, cwd_rest, cwd_sep) = split_root(&cwd);
+        (
+            cwd_root.to_string(),
+            format!("{cwd_rest}{cwd_sep}{rest}"),
+            cwd_sep,
+        )
     } else {
-        std::env::current_dir().unwrap_or_default().join(path)
+        (root.to_string(), rest.to_string(), sep)
     };
-    let mut out = PathBuf::new();
-    for component in joined.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
+    let mut parts: Vec<&str> = Vec::new();
+    // A `/`-rooted path is POSIX text, where a backslash is an ordinary character of a name.
+    let separators: &[char] = if sep == '/' { &['/'] } else { &['/', '\\'] };
+    for part in rest.split(separators) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
             }
-            other => out.push(other.as_os_str()),
+            other => parts.push(other),
         }
     }
-    out
+    format!("{root}{}", parts.join(&sep.to_string()))
+}
+
+/// The root of a path text (`/`, `C:\`, `\\server\share\`, or empty when relative), the rest, and the
+/// separator its platform uses.
+fn split_root(text: &str) -> (&str, &str, char) {
+    let bytes = text.as_bytes();
+    if text.starts_with("\\\\") {
+        let end = text[2..]
+            .match_indices('\\')
+            .nth(1)
+            .map_or(text.len(), |(i, _)| i + 3);
+        return (&text[..end], &text[end..], '\\');
+    }
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let end = if matches!(bytes.get(2), Some(b'/' | b'\\')) { 3 } else { 2 };
+        return (&text[..end], &text[end..], '\\');
+    }
+    if text.starts_with('/') {
+        return ("/", &text[1..], '/');
+    }
+    if text.starts_with('\\') {
+        return ("\\", &text[1..], '\\');
+    }
+    ("", text, if cfg!(windows) { '\\' } else { '/' })
 }
 
 /// One short stable name per project root, so two projects never share a unit.
 pub fn unit_stem(project_root: &Path, schedule: Schedule) -> String {
-    let digest = Sha256::digest(absolute(project_root).to_string_lossy().as_bytes());
+    let digest = Sha256::digest(absolute(project_root).as_bytes());
     let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
     format!("{}-{hex}", schedule.stem_prefix())
 }
@@ -591,11 +628,11 @@ impl Host {
     /// The folders a user-level CLI install lands in; a timer's service starts with a bare system PATH.
     fn probe_path(&self) -> String {
         let mut dirs = vec![
-            self.home
-                .join(".local")
-                .join("bin")
-                .to_string_lossy()
-                .into_owned(),
+            // The unit is a Unix file whatever host wrote it, so the folder is joined with `/`.
+            format!(
+                "{}/.local/bin",
+                self.home.to_string_lossy().trim_end_matches('/')
+            ),
             "/usr/local/bin".to_string(),
             "/usr/bin".to_string(),
             "/bin".to_string(),
@@ -1136,6 +1173,83 @@ pub fn remove_managed_timer(schedule: Schedule, project_root: &Path, env: &Timer
     fix_with(schedule, project_root, None, env)
 }
 
+/// An owned unit whose project directory no longer exists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrandedUnit {
+    pub schedule: Schedule,
+    pub project_root: PathBuf,
+}
+
+/// The project directory a unit file names after its `--dir` word, read back from the systemd service or
+/// launchd plist text this module rendered.
+fn project_dir_of_unit(text: &str) -> Option<String> {
+    if let Some(at) = text.find("--dir \"") {
+        let mut out = String::new();
+        let mut chars = text[at + 7..].chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => out.push(chars.next()?),
+                '"' => return Some(out),
+                other => out.push(other),
+            }
+        }
+        return None;
+    }
+    let after = &text[text.find("<string>--dir</string>")? + "<string>--dir</string>".len()..];
+    let start = after.find("<string>")? + "<string>".len();
+    let end = after[start..].find("</string>")? + start;
+    Some(
+        after[start..end]
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
+    )
+}
+
+/// The owned units (marker present, named for the root they run) whose project directory is gone, so nothing
+/// in that directory can ever turn them off.
+pub fn stranded_units(env: &TimerEnv) -> Vec<StrandedUnit> {
+    let Some(chosen) = env.host.scheduler() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(&chosen.dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<_> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort_unstable();
+    let mut found: Vec<StrandedUnit> = Vec::new();
+    for name in names {
+        let Ok(text) = std::fs::read_to_string(chosen.dir.join(&name)) else {
+            continue;
+        };
+        for schedule in Schedule::ALL {
+            if !text.contains(schedule.marker()) {
+                continue;
+            }
+            let Some(root) = project_dir_of_unit(&text).map(PathBuf::from) else {
+                continue;
+            };
+            let named = format!("{}.service", unit_stem(&root, schedule));
+            let plist = format!("dev.fgos.{}.plist", unit_stem(&root, schedule));
+            if (name == named || name == plist)
+                && !root.exists()
+                && !found
+                    .iter()
+                    .any(|u| u.schedule == schedule && u.project_root == root)
+            {
+                found.push(StrandedUnit {
+                    schedule,
+                    project_root: root,
+                });
+            }
+        }
+    }
+    found
+}
+
 /// [`fix_managed_timer`] with the config reading replaced by `found`.
 pub fn fix_with(
     schedule: Schedule,
@@ -1297,8 +1411,6 @@ mod tests {
         w.with(Some(PathBuf::from(BIN)), body)
     }
 
-    // Only the Unix-only unit tests use it.
-    #[cfg_attr(not(unix), allow(dead_code))]
     fn schedule_by_name(name: &str) -> Schedule {
         Schedule::ALL
             .into_iter()
@@ -1306,8 +1418,6 @@ mod tests {
             .unwrap()
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn units_and_plists_have_the_bytes_node_wrote_on_both_platforms() {
         let vectors: Vec<Value> =
@@ -1347,8 +1457,42 @@ mod tests {
         }
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
+    #[test]
+    fn a_unit_whose_project_directory_is_gone_is_found_and_removed_while_a_live_project_keeps_its_unit() {
+        let w = World::new();
+        let live = scratch("live-project");
+        let gone = PathBuf::from("/fgos-test-no-such-project/we \"ird");
+        with_bin(&w, |env| {
+            for (root, schedule) in [
+                (&*live, Schedule::WatcherTick),
+                (&gone, Schedule::WatcherTick),
+                (&gone, Schedule::MailboxSync),
+            ] {
+                assert!(fix_with(schedule, root, on(schedule), env).fixed);
+            }
+            let stranded = stranded_units(env);
+            assert_eq!(
+                stranded,
+                vec![
+                    StrandedUnit {
+                        schedule: Schedule::MailboxSync,
+                        project_root: gone.clone()
+                    },
+                    StrandedUnit {
+                        schedule: Schedule::WatcherTick,
+                        project_root: gone.clone()
+                    },
+                ]
+            );
+            for unit in &stranded {
+                assert!(remove_managed_timer(unit.schedule, &unit.project_root, env).fixed);
+            }
+            assert!(stranded_units(env).is_empty());
+            let stem = unit_stem(&live, Schedule::WatcherTick);
+            assert!(w.units().join(format!("{stem}.service")).exists());
+        });
+    }
+
     #[test]
     fn the_probe_path_adds_the_homebrew_folder_only_on_darwin() {
         let home = Path::new("/home/u");
@@ -1362,7 +1506,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_watcher_unit_does_not_change_with_whoever_reads_or_rewrites_it() {
         for platform in ["linux", "darwin"] {
@@ -1370,7 +1513,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     fn watcher_unit_is_caller_independent(platform: &str) {
         let w = World::new();
         let root = PathBuf::from("/p");
@@ -1651,8 +1793,6 @@ mod tests {
             .contains("refuses PATH"));
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_watcher_unit_runs_the_tick_with_the_head_start_environment_and_keeps_a_started_head_alive(
     ) {
@@ -1886,8 +2026,6 @@ mod tests {
         assert!(check.message.contains("(disabled)"));
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_timer_names_the_activated_release_and_never_the_project_shim() {
         for schedule in Schedule::ALL {
@@ -1900,6 +2038,7 @@ mod tests {
                 .join("fgos");
             std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
             std::fs::write(&shim, "#!/bin/sh\n").unwrap();
+            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2067,8 +2206,6 @@ mod tests {
         assert!(!w.units().exists(), "nothing was written");
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_launchd_enable_boots_out_then_bootstraps_the_plist_in_the_user_domain() {
         let w = World::new();
@@ -2097,7 +2234,8 @@ mod tests {
         assert!(fix.fixed, "{}", fix.message);
         let plist = w
             .home
-            .join("Library/LaunchAgents")
+            .join("Library")
+            .join("LaunchAgents")
             .join(format!("dev.fgos.{stem}.plist"));
         assert!(plist.exists());
         let calls = calls.borrow();
