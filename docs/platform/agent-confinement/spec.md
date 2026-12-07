@@ -513,7 +513,8 @@ spawn: `blind-requires-confinement` (mode không phải `required`/không có po
 ref nằm trong hidden root ngoài thư mục của chính dispatch), `confinement-backend-missing` /
 `confinement-backend-disabled` (không có bwrap), `confinement-probe-failed` (probe chưa tươi hoặc
 không qua). Probe `peer-run-hidden` (thứ mười, chỉ cho dispatch blind; fingerprint và cache riêng)
-dựng argv từ chính `prepareBwrap`: worker không đọc được report của peer, home của peer, cmdline
+dựng argv từ chính host op `prepare-confinement` (driver bwrap của Rust, dựng argv mà không launch; trong
+Node là `prepareConfinementInHost`): worker không đọc được report của peer, home của peer, cmdline
 của tiến trình anh em, nhưng đọc được thư mục của mình (chỉ-đọc) và ghi được outbox; falsifier bỏ
 mask thì phải đọc được file peer. `fgos doctor` báo `blind-read: pass | fail |
 backend-unsupported` (check `confinement-blind-read`). Giới hạn còn mở: transcript agent của Lead
@@ -673,7 +674,7 @@ thêm một thư mục thì thêm một mục vào danh sách và một case và
   `bus`, `openssh_agent`, GO socket của attempt khác trong `fgos/`), trong một base Claude ngoài
   runtime dir (`cc-socks/4242.sock`) và trong `{home}/.config/herdr/herdr.sock`; launch terminal vẫn
   `connect` được GO socket của chính nó; vẫn ghi được outbox, workspace cư xử đúng policy; dispatch
-  blind chạy thêm cùng các case dưới `hostRead: blind`. Argv đi qua `prepareBwrapSync` với resource
+  blind chạy thêm cùng các case dưới `hostRead: blind`. Argv đi qua host op `prepare-confinement` với resource
   do chính resolver sinh ra. Falsifier (`MACHINE_PRIVATE_FALSIFIERS`): bỏ mọi mask thì worker phải
   tới được tất cả; mỗi falsifier có tên (`private`, `runtime-dir`, `session-sockets`, `herdr`) bỏ
   đúng một mask và worker phải tới được đúng thứ mask đó che, mọi thứ khác vẫn `ENOENT`, nên mỗi

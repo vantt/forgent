@@ -982,6 +982,49 @@ fn a_head_gets_one_writable_cargo_build_directory_per_role_beside_the_worktrees_
         flattened.host_target.as_deref().unwrap(),
         &format!("{root}/proj-worktrees/targets")
     ));
+
+    // A build directory that cannot be made is skipped, never a refused launch: the head still starts without one.
+    // The fixture root is the project's parent (`proj` sits under it) and goes back to its own mode before every
+    // assertion, so a failure never leaves an unwritable directory behind for the rest of the run.
+    #[cfg(unix)]
+    {
+        let parent = fixture.at("");
+        let parent_mode = mode_of(&fs::metadata(&parent).unwrap()) & 0o7777;
+        // Nothing of the chain exists, so making the build directory means creating it under the project's parent.
+        fs::remove_dir_all(fixture.at("proj-worktrees")).unwrap();
+        // Running as root ignores the mode, so the writability case can only be built as an ordinary user.
+        let root_user = std::process::Command::new("id")
+            .arg("-u")
+            .output()
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0");
+        if !root_user {
+            set_mode(&parent, 0o555);
+            let skipped = head("attempt-6", Some("supervisor"));
+            set_mode(&parent, parent_mode);
+            assert!(
+                skipped.is_none(),
+                "an unwritable project parent leaves the head without a build directory, not without a launch"
+            );
+            assert!(
+                !fixture.at("proj-worktrees").exists(),
+                "nothing was made under an unwritable parent"
+            );
+        }
+
+        // `<project>-worktrees` as a symlink is not a real directory, so the head goes without a build directory.
+        let worktrees = fixture.at("proj-worktrees");
+        let real = fixture.at("real-worktrees");
+        make_dirs(&real, 0o755);
+        symlink(&real.to_string_lossy(), &worktrees);
+        assert!(
+            head("attempt-7", Some("supervisor")).is_none(),
+            "a symlinked worktrees directory leaves the head without a build directory, not without a launch"
+        );
+        assert!(
+            !real.join("targets").exists(),
+            "nothing is created through the link"
+        );
+    }
 }
 
 #[test]

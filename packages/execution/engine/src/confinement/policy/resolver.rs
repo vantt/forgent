@@ -663,18 +663,20 @@ fn toolchain_cache_resources(
 /// from). Real disk, outside `.fgos`, `.git`, every machine-private root and confinement root, and keyed by the
 /// head's role, not by the attempt, so a rotated head finds the build it left. Writable, with `CARGO_TARGET_DIR` set to it,
 /// because the tracked `.cargo/config.toml` points cargo into the main checkout's `.fgos`, which a head never writes.
-/// `None` for a launch that is not a head session, or when the directory would fall inside a root a grant never opens.
+/// `None` for a launch that is not a head session, when the directory would fall inside a root a grant never opens, or
+/// when it cannot be made at all — a build directory is an optimisation and never a reason to refuse a launch, the same
+/// way the seat target is skipped.
 fn head_cargo_target_resource(
     input: &ResolveInput,
     machine_private: &[String],
     confinement_roots: &[String],
-) -> Resolved<Option<ResolvedResource>> {
+) -> Option<ResolvedResource> {
     let context = &input.context;
     let (Some(key), Some(fgos_dir)) = (
         context.head_key.as_deref(),
         context.fgos_dir.as_deref().filter(|d| !d.is_empty()),
     ) else {
-        return Ok(None);
+        return None;
     };
     // The key becomes one directory name: anything but a plain name character is flattened, never a path step.
     let key: String = key
@@ -688,14 +690,14 @@ fn head_cargo_target_resource(
         })
         .collect();
     if key.is_empty() {
-        return Ok(None);
+        return None;
     }
     let project = dirname(&resolve(fgos_dir));
-    let Some(parent) = real_or_null(&dirname(&project)) else {
-        return Ok(None);
-    };
+    let parent = real_or_null(&dirname(&project))?;
     let rel = format!("{}-worktrees/targets/head-{key}", basename(&project));
-    let dir = ensure_real_dir(&parent, &rel, 0o755, "head-cargo-target")?;
+    // An unwritable project parent, or a `<project>-worktrees`/`targets` that is a symlink, leaves the head without a
+    // build directory instead of refusing to start it.
+    let dir = ensure_real_dir(&parent, &rel, 0o755, "head-cargo-target").ok()?;
     let forbidden = [
         join(&project, ".fgos"),
         join(&project, ".git"),
@@ -708,7 +710,7 @@ fn head_cargo_target_resource(
         .chain(confinement_roots.iter().map(String::as_str))
         .any(|root| is_inside_root(&dir, root))
     {
-        return Ok(None);
+        return None;
     }
     let mut res = mount(
         "head-cargo-target",
@@ -718,7 +720,7 @@ fn head_cargo_target_resource(
         "read-write",
     );
     res.env = Some(BTreeMap::from([("CARGO_TARGET_DIR".to_string(), dir)]));
-    Ok(Some(res))
+    Some(res)
 }
 
 fn grant_of<'a>(grants: &'a [Grant], resource: &str) -> Option<&'a Grant> {
@@ -1014,7 +1016,7 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
         input,
         &machine_private,
         &real_confinement_roots,
-    )?);
+    ));
 
     // 7. hostRead: blind — hide the hidden roots, keep the dispatch's own directory
     if input.blind {
