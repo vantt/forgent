@@ -348,6 +348,33 @@ pub trait CredentialRenewal {
     fn renew(&self, ask: &RenewAsk<'_>) -> Result<Option<Value>, String>;
 }
 
+/// Whether this refresh-ahead outcome of an account's store is new to this run: a store whose renewal keeps ending
+/// the same way (`unexpected-shape` of a login file fgOS does not read) is reported once per account and run, not
+/// on every launch. A different outcome of the same store is reported again.
+pub fn first_refresh_ahead_report(
+    provider: &str,
+    account_id: &str,
+    cli: Option<&str>,
+    status: Option<&str>,
+    reason: Option<&str>,
+) -> bool {
+    static REPORTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let key = format!(
+        "{provider}/{account_id}/{}/{}/{}",
+        cli.unwrap_or(""),
+        status.unwrap_or(""),
+        reason.unwrap_or("")
+    );
+    let mut reported = REPORTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if reported.contains(&key) {
+        return false;
+    }
+    reported.push(key);
+    true
+}
+
 fn is_confined(entry: Option<&Value>) -> bool {
     entry
         .and_then(|e| e.get("confinement"))
@@ -443,7 +470,15 @@ pub fn renew_leased_login(
             let reason = renewed.get("reason").and_then(Value::as_str);
             let quiet = status == Some("fresh")
                 || (status == Some("skipped") && reason == Some("unsupported-layout"));
-            if !quiet {
+            if !quiet
+                && first_refresh_ahead_report(
+                    provider,
+                    account_id,
+                    source.get("cli").and_then(Value::as_str),
+                    status,
+                    reason,
+                )
+            {
                 let store = source
                     .get("cli")
                     .and_then(Value::as_str)

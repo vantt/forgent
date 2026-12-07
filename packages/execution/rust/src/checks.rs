@@ -652,8 +652,36 @@ pub fn executor_family_unique(runner: &Value) -> CheckResult {
         .map(|(family, ids)| format!("{family} ({})", ids.join(", ")))
         .collect();
     if !shared.is_empty() {
+        let legacy: Vec<String> = by_family
+            .iter()
+            .filter(|(_, ids)| ids.len() > 1)
+            .flat_map(|(_, ids)| ids.iter().copied())
+            .filter_map(|id| {
+                let entry = runner.get("executors")?.get(id)?;
+                let keys: Vec<&str> = ["command", "args", "adapter"]
+                    .into_iter()
+                    .filter(|key| entry.get(*key).is_some_and(|v| !v.is_null()))
+                    .collect();
+                (!keys.is_empty()).then(|| {
+                    format!(
+                        "executor \"{id}\" still carries its own {} (the legacy launch shape); move it into runner.executors.{id}.invocations",
+                        keys.join("/")
+                    )
+                })
+            })
+            .collect();
+        let legacy_note = if legacy.is_empty() {
+            String::new()
+        } else {
+            format!(" -- {}", legacy.join("; "))
+        };
+        let default_note = if runner.get("executor").is_some_and(Value::is_object) {
+            " -- the legacy runner.executor is mounted into the claude entry and the entry named by its command, so it adds a second executor of one family; replace runner.executor with an invocation of runner.executors.<id>.invocations"
+        } else {
+            ""
+        };
         return fail(format!(
-            "one family, several executors: {} -- merge them into one executor and keep each transport as one of its invocations",
+            "one family, several executors: {} -- merge them into one executor and keep each transport as one of its invocations{legacy_note}{default_note}",
             shared.join("; ")
         ));
     }
@@ -1511,6 +1539,24 @@ mod tests {
         assert!(!result.passed);
         assert!(
             result.message.contains("claude (a, b)"),
+            "{}",
+            result.message
+        );
+    }
+
+    #[test]
+    fn a_legacy_executor_is_named_with_the_key_that_replaces_it() {
+        let runner = json!({"executor": {"command": "codex", "args": []}, "executors": {
+            "a": {"kind": "agent", "providerModel": "openai", "command": "codex", "args": ["x"]},
+            "b": {"kind": "agent", "providerModel": "openai"}}});
+        let result = executor_family_unique(&runner);
+        assert!(!result.passed);
+        assert!(
+            result
+                .message
+                .contains("executor \"a\" still carries its own command/args")
+                && result.message.contains("runner.executors.a.invocations")
+                && result.message.contains("replace runner.executor"),
             "{}",
             result.message
         );
