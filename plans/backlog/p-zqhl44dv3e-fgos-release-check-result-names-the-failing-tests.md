@@ -1,7 +1,7 @@
 ---
 id: p-zqhl44dv3e
 title: fgos release check result names the failing tests
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-12-02
@@ -19,3 +19,5 @@ A red release check result carries, per failing check, the failing test names (o
 # Notes
 
 Seen while closing plan 261201-1206-component-authority-decision-kinds-and-rendered-prose; report reports/lead-261202-1810-phase-12-parked-on-red-gate.md.
+
+Plan 261205-1653 (2026-12-07): landed in 3162c89b15; a red check's result carries its log path and failing test names.

@@ -1,7 +1,7 @@
 ---
 id: p-l342hyqutt
 title: A pin or prefer entry that names an undeclared invocation is not refused at load, so a rename leaves a dead pin unnoticed (runner, priority medium)
-status: proposed
+status: done
 priority: P2
 area: config
 created: 2026-11-17
@@ -18,3 +18,5 @@ A `prefer` entry or a pin whose `invocation` is not declared by its executor is 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): already done on main: check_prefer_targets refuses a prefer of an undeclared invocation, vector "validate: a prefer that pins an undeclared invocation is refused" (046ee5547d), replayed by golden_executor_model.rs.

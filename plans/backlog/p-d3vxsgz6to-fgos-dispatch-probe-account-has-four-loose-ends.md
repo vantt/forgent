@@ -1,7 +1,7 @@
 ---
 id: p-d3vxsgz6to
 title: "`fgos dispatch probe-account` has four loose ends found in the rc.10 live smoke (runner, priority low)"
-status: proposed
+status: done
 priority: P3
 area: execution-core
 created: 2026-11-15
@@ -26,3 +26,5 @@ Plan 261204-0915-tier-9-surface phase 7 landed at 1125ee50a7 (2026-12-04), closi
 - Item 4: every non-`ok` harness row carries `reasonCode` — the run's failure code, else the classifier `matchedRule`, else the failure cause, else `no-failure-reported`; a panicking leg carries `probe-panicked`. Proof `a_leg_reason_is_the_failure_code_then_the_matched_rule_then_the_cause_never_the_outcome`.
 
 Still open, and why the row stays `proposed`: the **direct** legs build their row in `packages/execution/engine/src/accounts/account_probe.rs` around lines 473-481 and still copy `result.reason` as `Value::Null` when the leg reports none, so a failing direct leg can still answer without a reason code. The path named in the original Done-when (`apps/fgos/src/wiring/dispatch_subs/account_probe.rs`) does not exist; the wiring lives in `apps/fgos/src/wiring/dispatch_subs/probes.rs` and the row is built in the execution engine. Item 1 (`--leg` in `--help`) was already done on main before this phase, through the route data in the command manifest.
+
+Plan 261205-1653 (2026-12-07): landed in 57ec4ec2eb; reason_code moved into packages/execution/engine/src/accounts/account_probe.rs and both the harness and the direct legs use it; tests/accounts.rs.

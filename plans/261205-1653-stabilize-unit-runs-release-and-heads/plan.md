@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Stabilize unit runs, the release run and two head doors: repeated flags reach the worker, a retry keeps its files, a release applies the tree it checked, a planner can finish a draft plan"
 description: "Plan A1 of the owner's order of 2026-12-05 16:39: sections 1 and 2 of the open-backlog sweep plus four section-3 rows. Every row was checked open on main at 36ef70b11e; rows already fixed are closed with evidence, rows only a live window can prove are recorded, rows with no repository fix are named and left out."
-status: running
+status: done
 priority: P1
 blockedBy:
   - 261205-0611-stabilize-land-door-gate-and-reads
@@ -344,7 +344,7 @@ file, adds no Node file, and the closing report names head start's move to Rust 
 | 9 | [A release run applies the tree it checked; fgctl exit codes mean one thing](phase-09-release-applies-checked-tree.md) | - | packages/distribution/rust/src/init.rs, packages/distribution/rust/src/verify.rs, packages/distribution/rust/src/release_rows.rs, apps/fgctl/src/help.rs, apps/fgctl/tests/cli_surface.rs, apps/fgctl/tests/git_wal_activation_gate.rs, test/install/install-sh.test.mjs, test/rust-host/fgctl-init-fixture.mjs, packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/release.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, docs/platform/packaging-distribution/spec.md, `core/config-standard/release.yaml`, `core/config-schema/release.schema.yaml`, `scripts/build-rust-distribution.mjs`, `test/rust-host/release-tree.test.mjs`, `apps/fgctl/src/main.rs`, `packages/distribution/rust/src/fetch.rs` | 1 | done |
 | 10 | [A release run outlives its head's wake and a red check names its tests](phase-10-release-run-lifecycle-and-report.md) | 9 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/release.rs, apps/fgos/src/wiring/supervision.rs, `packages/run-supervisor/contracts/head-request.v1.json`, `docs/platform/supervision/spec.md`, `packages/run-supervisor/rust/Cargo.toml`, `Cargo.lock` | 2 | done |
 | 11 | [A planner can finish a draft plan; the review stops flooding the queue](phase-11-planner-on-draft-and-review-hold.md) | - | src/session-host/head-plan.mjs, test/session-host/head-plan.test.mjs, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, `apps/fgos/src/wiring/dispatch_decide.rs` | 1 | done |
-| 12 | [Integrate, gate, record the live rows, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | plans/261205-1653-stabilize-unit-runs-release-and-heads/reports/**, changelog.d/**, plans/backlog/** | 3 | ready |
+| 12 | [Integrate, gate, record the live rows, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | plans/261205-1653-stabilize-unit-runs-release-and-heads/reports/**, changelog.d/**, plans/backlog/** | 3 | done |
 
 Phases 1, 2, 4, 5, 6, 7, 8, 9 and 11 share no file and may run at once. Phase 3 follows phase 2 (`tests/accounts.rs`);
 phase 10 follows phase 9 (`head_request.rs`, `release.rs`). Phase 12's `plans/backlog/**` covers only the row files

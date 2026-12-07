@@ -1,7 +1,5 @@
 # Phase 12: Integrate, gate, record the live rows, close the rows
 
-Parked: the full gate cannot pass while the shared release cargo target holds a 1-byte fgos written by test/rust-host/fgctl-stage.test.mjs (supervisor event aec28ed972945550); this plan's own failures are fixed (d61652c26c). Resume: re-run `fgos release check` on a fresh worktree of main, then land branch stabilize-unit-runs-release-and-heads/p12-r3 (rows, changelog) with plan.md set done; lifts: supervisor
-
 Capability: `code:test`. Depends on phases 1-11.
 
 ## Inputs

@@ -18,3 +18,5 @@ A test reproduces an agent whose job loses the tty foreground after start (stopp
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): the plan's 9 unit launches on 2026-12-07: none lost the foreground. The reproduction test and the 20-run check are not done.

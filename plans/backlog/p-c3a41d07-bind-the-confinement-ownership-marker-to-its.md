@@ -1,7 +1,7 @@
 ---
 id: p-c3a41d07
 title: Bind the confinement ownership marker to its herdr pane when the pane is created, not only on failur
-status: proposed
+status: done
 priority: P2
 area: execution-core
 created: 2026-11-21
@@ -18,3 +18,5 @@ A worker's ownership marker carries its pane and session from the moment the pan
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): superseded: the attempt-owned v2 marker and 056dac6639 removed the pane binding; only adopt removes attempt homes (packages/execution/engine/src/confinement/cleanup/orphans.rs).
