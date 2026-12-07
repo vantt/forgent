@@ -103,10 +103,60 @@ impl WidenLedger {
     }
 }
 
+/// `-p <package>` for each crate owning a changed `.rs` or `Cargo.toml` file, sorted and deduplicated.
+/// The package name is read from the nearest `Cargo.toml` above the file (inside `root`), never guessed
+/// from the path; a file with no such manifest, or a manifest with no package name, names no crate.
+fn changed_crates(root: &Path, changed: &[String]) -> Vec<String> {
+    let mut names = BTreeSet::new();
+    for path in changed {
+        if !(path.ends_with(".rs") || path.ends_with("Cargo.toml")) {
+            continue;
+        }
+        let mut dir = Path::new(path).parent();
+        while let Some(d) = dir {
+            let manifest = root.join(d).join("Cargo.toml");
+            if manifest.is_file() {
+                if let Some(name) = std::fs::read_to_string(&manifest)
+                    .ok()
+                    .and_then(|t| package_name(&t))
+                {
+                    names.insert(name);
+                }
+                break;
+            }
+            dir = d.parent();
+        }
+    }
+    names
+        .into_iter()
+        .map(|n| format!("-p {}", shell_quote(&n)))
+        .collect()
+}
+
+/// The `name` key of the `[package]` table of a manifest.
+fn package_name(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+        } else if in_package {
+            if let Some((key, value)) = line.split_once('=') {
+                if key.trim() == "name" {
+                    let value = value.split('#').next()?.trim();
+                    return Some(value.trim_matches(|c| c == '"' || c == '\'').to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 #[derive(Debug, Clone)]
 pub struct Gate {
-    /// Command line to run. Supports `{tests}` and `{plans}` (`--plan '<dir>'` pairs, gate skipped
-    /// when empty).
+    /// Command line to run. Supports `{tests}`, `{plans}` (`--plan '<dir>'` pairs) and `{crates}`
+    /// (`-p <package>` for each crate a changed `.rs` or `Cargo.toml` belongs to); a gate using
+    /// `{plans}` or `{crates}` is skipped when that list is empty.
     pub run: String,
     /// Path globs; empty means the gate always runs.
     pub when: Vec<String>,
@@ -1390,6 +1440,7 @@ impl Lander<'_> {
             .map(|d| format!("--plan {}", shell_quote(d)))
             .collect::<Vec<_>>()
             .join(" ");
+        let quoted_crates = changed_crates(cwd, changed).join(" ");
         for gate in &self.config.gates {
             if !self.any_matches(changed, &gate.when)? {
                 continue;
@@ -1397,10 +1448,14 @@ impl Lander<'_> {
             if gate.run.contains("{plans}") && plan_dirs.is_empty() {
                 continue;
             }
+            if gate.run.contains("{crates}") && quoted_crates.is_empty() {
+                continue;
+            }
             let command = gate
                 .run
                 .replace("{tests}", &quoted)
-                .replace("{plans}", &quoted_plans);
+                .replace("{plans}", &quoted_plans)
+                .replace("{crates}", &quoted_crates);
             self.run_logged(cwd, &command, &gate.run, id, "land-gate-failed")?;
             gates_run.push(gate.run.clone());
         }

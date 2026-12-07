@@ -933,6 +933,74 @@ fn a_tests_gate_receives_the_test_paths_and_an_unknown_test_is_refused() {
     assert_eq!(f.land(&cmd, &cfg).unwrap_err().code, "land-test-unknown");
 }
 
+fn crates_gate_config(out_file: &Path, pass: bool) -> LandConfig {
+    let exit = if pass {
+        ""
+    } else {
+        "; echo 'test red' >&2; exit 1"
+    };
+    config(vec![gate_when(
+        &format!("printf '%s\\n' {{crates}} > {}{exit}", out_file.display()),
+        &["**/*.rs", "**/Cargo.toml"],
+    )])
+}
+
+#[test]
+fn a_land_changing_one_crate_renders_its_package_name_from_its_manifest() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[
+            (
+                "crates/dir-name/Cargo.toml",
+                "[package]\nname = \"real-name\"\nversion = \"0.1.0\"\n",
+            ),
+            ("crates/dir-name/src/lib.rs", "// a\n"),
+            ("crates/dir-name/src/nested/mod.rs", "// b\n"),
+            ("docs/note.md", "text\n"),
+        ],
+    );
+    let out_file = f.temp.join("crates.out");
+    f.land(&branch("topic"), &crates_gate_config(&out_file, true))
+        .unwrap();
+    assert_eq!(fs::read_to_string(out_file).unwrap(), "-p real-name\n");
+}
+
+#[test]
+fn a_red_crate_test_refuses_the_land_and_publishes_nothing() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[
+            ("c/Cargo.toml", "[package]\nname = \"c\"\n"),
+            ("c/src/lib.rs", "// a\n"),
+        ],
+    );
+    let remote_before = f.remote_tip();
+    let out_file = f.temp.join("crates.out");
+    let refusal = f
+        .land(&branch("topic"), &crates_gate_config(&out_file, false))
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(refusal.detail.contains("test red"));
+    assert_eq!(f.remote_tip(), remote_before);
+}
+
+#[test]
+fn a_land_with_no_rust_change_runs_no_crate_gate() {
+    let f = Fixture::new();
+    f.topic("topic", &[("docs/note.md", "text\n")]);
+    let out_file = f.temp.join("crates.out");
+    // No `when`, so only the empty crate list can skip it.
+    let cfg = config(vec![gate(&format!(
+        "printf '%s\\n' {{crates}} > {}",
+        out_file.display()
+    ))]);
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert!(!out_file.exists());
+    assert!(out.gates_run.is_empty());
+}
+
 #[test]
 fn a_paths_land_whose_gate_gets_plans_fails_when_handed_the_plan() {
     let f = Fixture::new();
