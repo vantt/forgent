@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A branch land gates outside the merge slot and holds it only to re-read the tip, re-merge, push and publish"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 footprint:
@@ -41,25 +41,25 @@ paths no gate covers. Land merges, never rebases.
 
 ## Acceptance criteria
 
-1. `[core]` A branch land takes the merge slot only after its gates and regeneration passed: a test in
+1. [core] A branch land takes the merge slot only after its gates and regeneration passed: a test in
    `packages/supervision/rust/tests/land.rs` (`slot_is_free_while_branch_gates_run`) holds a gate open, takes and
    releases the same target's merge slot from a second writer while it runs, then lets the land finish delivered
    (phase 2). D1.
-2. `[core]` Tip moved between gating and the slot: moved only outside every gate `when`, `regenerate.when` and
+2. [core] Tip moved between gating and the slot: moved only outside every gate `when`, `regenerate.when` and
    regenerated file, the land re-merges and publishes without rerunning gates
    (`moved_tip_outside_gates_lands_without_regating`); moved in a gate-covered path, it releases the slot and gates
    again on the new tip (`moved_tip_in_gated_path_regates_on_new_tip`). One owning test each, in
    `packages/supervision/rust/tests/land.rs` (phase 2). D1.
-3. `[core]` After 3 lost races the land gates under the slot and lands:
+3. [core] After 3 lost races the land gates under the slot and lands:
    `fourth_attempt_gates_under_the_slot_and_lands` (phase 2). D1.
-4. `[core]` `docs/platform/supervision/spec.md` "Lead to land" states the new order (gates outside the slot, the
+4. [core] `docs/platform/supervision/spec.md` "Lead to land" states the new order (gates outside the slot, the
    reuse rule as the tip-moved policy, the fallback after 3 lost races) and the Git spec states the unslotted gate
    candidate (phase 3). D1.
-5. `[debt-ok]` Measured from head tickets (`.fgos/runtime/head-tickets/*`, verb `land`, the result's `slotHeldMs`)
+5. [debt-ok] Measured from head tickets (`.fgos/runtime/head-tickets/*`, verb `land`, the result's `slotHeldMs`)
    over one week after the release that carries this plan: the slot hold of a delivered branch land is at p50 under
    30 s; written to `reports/slot-hold-week.md` by whoever closes the debt (the lead records it as named debt if the
    week has not passed at close). D1.
-6. `[core]` `npm test` and `cargo test --workspace` are green on the integrated tree and
+6. [core] `npm test` and `cargo test --workspace` are green on the integrated tree and
    `fgos release check --worktree <path>` passes (phase 4).
 
 ## Non-goals
