@@ -567,7 +567,8 @@ pub(crate) fn fold_history(
     project: bool,
     view: Option<&VerifiedView>,
 ) -> Result<crate::order::Ordered, Error> {
-    fold_history_with(union, query, project, view, true)
+    // A seal reads only the events, the deferred and the missing: it never lists concurrent pairs.
+    fold_history_with(union, query, project, view, false)
 }
 fn fold_history_with(
     mut union: Vec<Envelope>,
