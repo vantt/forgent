@@ -20,6 +20,8 @@ fgos-session-host = { path = "../../session-host/rust", optional = true }
 fgos-config = { path = "../../config/rust", optional = true }
 # The Git port's disk-only topology read (a workspace's main checkout for trust roots).
 fgos-git = { path = "../../git/rust", optional = true }
+# The matcher the land door uses for a declared file list (the regenerated files restored in a check checkout).
+fgos-write-scope = { path = "../../write-scope", optional = true }
 # The bounded parse of a head request frame (a visitor that counts values while it reads).
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -30,7 +32,7 @@ sha2 = { workspace = true }
 # supervisor routes and the rest of the controller, and is on by default.
 default = ["supervise"]
 lease = []
-supervise = ["lease", "dep:fgos-host-runtime", "fgos-identity/directory", "dep:fgos-agent-protocol", "dep:fgos-terminal-control", "dep:fgos-session-host", "dep:fgos-config", "dep:fgos-git"]
+supervise = ["lease", "dep:fgos-host-runtime", "fgos-identity/directory", "dep:fgos-agent-protocol", "dep:fgos-terminal-control", "dep:fgos-session-host", "dep:fgos-config", "dep:fgos-git", "dep:fgos-write-scope"]
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

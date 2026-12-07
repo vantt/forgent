@@ -4590,7 +4590,7 @@ impl ExecutionWorld {
     fn with_out_of_process_executor(self) -> Self {
         fs::write(
             self.home.join(".fgos/config.yaml"),
-            "runner:\n  executors:\n    outproc:\n      kind: agent\n      providerModel: claude\n      invocations:\n        - id: outproc-cli\n          via: cli\n          adapter: cli-spawn\n          command: claude\n          args: [\"-p\"]\n",
+            "runner:\n  executors:\n    outproc:\n      kind: agent\n      providerModel: claude\n      invocations:\n        - id: outproc-cli\n          via: cli\n          adapter: cli-spawn\n          command: claude\n          args: [\"-p\", \"--permission-mode\", \"acceptEdits\"]\n",
         )
         .unwrap();
         self
@@ -5209,6 +5209,57 @@ fn dispatch_inspect_maps_each_selector_and_prints_the_attention_view_as_text_wit
     );
     let none = world.run(&["dispatch", "inspect"]);
     assert_eq!(none.status.code(), Some(4));
+    assert!(!world.node_started(), "inspect started a Node child");
+}
+
+#[cfg(unix)]
+#[test]
+fn dispatch_inspect_reads_agent_written_files_through_a_cap_and_a_log_by_its_tail() {
+    let world = ExecutionWorld::new("fgos_dispatch_inspect_cap");
+    with_corpus(&world);
+    let run_dir = world
+        .project
+        .join(".fgos/assignments/unit-run-1794987012087-5f3337a8/producer/1/runs/01");
+    // A log far larger than the tail window gives its last lines, not its whole body.
+    let mut log = String::new();
+    for index in 0..200_000 {
+        log.push_str(&format!("line {index}\n"));
+    }
+    fs::write(run_dir.join("stdout.log"), &log).unwrap();
+    let watched =
+        ExecutionWorld::data(&world.run(&["dispatch", "watch", OPEN_RUN, "--ticks", "1"]));
+    assert_eq!(
+        watched["tail"],
+        serde_json::json!([
+            "line 199995",
+            "line 199996",
+            "line 199997",
+            "line 199998",
+            "line 199999"
+        ])
+    );
+    // A result.json over the read cap reads as corrupt evidence with the named too-large reason.
+    fs::write(run_dir.join("result.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let capped = ExecutionWorld::data(&world.run(&["dispatch", "watch", OPEN_RUN, "--ticks", "1"]));
+    assert_eq!(capped["resultCorrupt"], true);
+    assert_eq!(capped["resultCorruptReason"], "too-large");
+    assert!(!world.node_started(), "inspect started a Node child");
+}
+
+#[cfg(unix)]
+#[test]
+fn dispatch_inspect_names_an_over_cap_run_json_too_large_instead_of_no_run() {
+    let world = ExecutionWorld::new("fgos_dispatch_inspect_run_cap");
+    with_corpus(&world);
+    let run_dir = world
+        .project
+        .join(".fgos/assignments/unit-run-1794987012087-5f3337a8/producer/1/runs/01");
+    fs::write(run_dir.join("run.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    let inspected =
+        ExecutionWorld::data(&world.run(&["dispatch", "inspect", "--run", OPEN_RUN, "--json"]));
+    assert_eq!(inspected["inspectionStatus"], "too-large");
+    assert_eq!(inspected["runRecord"]["state"], "too-large");
+    assert_eq!(inspected["runRecord"]["capBytes"], 1024 * 1024);
     assert!(!world.node_started(), "inspect started a Node child");
 }
 

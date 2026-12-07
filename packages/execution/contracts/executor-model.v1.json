@@ -1498,31 +1498,31 @@
    "name": "validate: a retired runner key is refused with what replaced it",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"models":{}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) declares retired \"models\": use \"modelPolicies.<provider>.<tier>\" instead."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) declares retired \"models\": use \"modelPolicies.<provider>.<tier>\" instead."}}
   },
   {
    "name": "validate: a retired executor field is refused with why",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","trustStore":{}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a) \"trustStore\" was removed. Declare it on \"interactiveMode\" instead, which is where the adapter reads it. It used to be declared at the executor level and read from interactiveMode, so its one validated kind guarded a field nothing consulted."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a) \"trustStore\" was removed. Declare it on \"interactiveMode\" instead, which is where the adapter reads it. It used to be declared at the executor level and read from interactiveMode, so its one validated kind guarded a field nothing consulted."}}
   },
   {
    "name": "validate: a tool for-entry that is not a declared capability is refused",
    "fact": "validate",
    "runner": {"executors":{"t":{"kind":"tool","for":["unknown-cap"]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.t) \"for\" entry \"unknown-cap\" is not declared in \"capabilities\" — add it there first."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.t) \"for\" entry \"unknown-cap\" is not declared in \"capabilities\" — add it there first."}}
   },
   {
    "name": "validate: a launch field on the executor entry is refused by name",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","permissionMode":"bypass"}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a) \"permissionMode\" was removed. Declare it on the invocation that launches (executors.<id>.invocations[]), the one place a launch field lives."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a) \"permissionMode\" was removed. Declare it on the invocation that launches (executors.<id>.invocations[]), the one place a launch field lives."}}
   },
   {
    "name": "validate: an invocation with bypass permission and no full confinement names the missing flags",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"cli","via":"cli","command":"claude","args":[],"permissionMode":"bypass"}],"confinement":{"privateHome":true}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) declares \"permissionMode\": \"bypass\" without full confinement -- missing isolatedSession, ownWorktree. A worker that never asks before acting is only defensible when it is confined, so bypass requires privateHome, isolatedSession, ownWorktree to all be true."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) declares \"permissionMode\": \"bypass\" without full confinement -- missing isolatedSession, ownWorktree. A worker that never asks before acting is only defensible when it is confined, so bypass requires privateHome, isolatedSession, ownWorktree to all be true."}}
   },
   {
    "name": "validate: an invocation with bypass permission and full confinement is valid",
@@ -1534,31 +1534,31 @@
    "name": "validate: an invocation id repeated inside one executor is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude"}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a) \"invocations\" declares \"id\": \"x\" more than once — each invocation id must be unique within one executor."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a) \"invocations\" declares \"id\": \"x\" more than once — each invocation id must be unique within one executor."}}
   },
   {
    "name": "validate: an mcp tool key that is not a declared capability is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"tool","invocations":[{"id":"m","via":"mcp","tools":{"ghost":"g"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"tools\" key \"ghost\" is not declared in \"capabilities\" — add it there first."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"tools\" key \"ghost\" is not declared in \"capabilities\" — add it there first."}}
   },
   {
    "name": "validate: a credentialStore that is not an object is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":"pi","confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" must be an object {use, homeEnv, files?, sessionDir?, resumeArgs?}."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" must be an object {use, homeEnv, files?, sessionDir?, resumeArgs?}."}}
   },
   {
    "name": "validate: a credentialStore with an unknown key is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_DIR","extra":1},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir, resumeArgs)."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" contains unknown key \"extra\" (allowed: use, homeEnv, files, sessionDir, resumeArgs)."}}
   },
   {
    "name": "validate: a credentialStore with no confinement backend is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_DIR"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) declares \"credentialStore\" without a confinement backend. A store is handed to the launch through its private home, so only a confined \"cli\" invocation can read one; an unconfined invocation reads its store through \"env\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) declares \"credentialStore\" without a confinement backend. A store is handed to the launch through its private home, so only a confined \"cli\" invocation can read one; an unconfined invocation reads its store through \"env\"."}}
   },
   {
    "name": "validate: a credentialStore under the executor-level backend is valid",
@@ -1570,37 +1570,37 @@
    "name": "validate: a resume argv without the {sessionId} placeholder is refused by name",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"],"resumeArgs":["--resume"]},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.claude invocations[0]) \"credentialStore\" \"resumeArgs\" must carry the {sessionId} placeholder in exactly one token."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.claude invocations[0]) \"credentialStore\" \"resumeArgs\" must carry the {sessionId} placeholder in exactly one token."}}
   },
   {
    "name": "validate: a prefer that names an unregistered executor is refused",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"capabilities":{"execute":{"prefer":["ghost"]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner capabilities.execute) \"prefer\" names \"ghost\" but no such executor is registered."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner capabilities.execute) \"prefer\" names \"ghost\" but no such executor is registered."}}
   },
   {
    "name": "validate: a prefer that pins an undeclared invocation is refused",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"capabilities":{"execute":{"prefer":[{"executor":"claude","invocation":"nope"}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner capabilities.execute) \"prefer\" names invocation \"nope\" on executor \"claude\" but no such invocation id is declared on it."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner capabilities.execute) \"prefer\" names invocation \"nope\" on executor \"claude\" but no such invocation id is declared on it."}}
   },
   {
    "name": "validate: a prefer inside a role is checked like the entry prefer",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"capabilities":{"execute":{}},"roles":{"reviewer":{"prefer":["ghost"]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner roles.reviewer) \"prefer\" names \"ghost\" but no such executor is registered."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner roles.reviewer) \"prefer\" names \"ghost\" but no such executor is registered."}}
   },
   {
    "name": "validate: a persona key that is not a persona name is refused",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"capabilities":{"execute":{}},"personas":{"Bad Name":{"tier":"standard"}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner personas) key \"Bad Name\" must be a persona name (a lowercase letter, then lowercase letters, digits or \"-\")."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner personas) key \"Bad Name\" must be a persona name (a lowercase letter, then lowercase letters, digits or \"-\")."}}
   },
   {
    "name": "validate: a required confinement that names an unknown policy is refused",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"capabilities":{"code:review":{"confinement":{"mode":"required","policy":"no-such-policy"}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner capabilities.code:review) mode \"required\" references unknown policy \"no-such-policy\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner capabilities.code:review) mode \"required\" references unknown policy \"no-such-policy\"."}}
   },
   {
    "name": "validate: a required confinement that names a built-in policy is valid",
@@ -1612,19 +1612,19 @@
    "name": "validate: a custom policy may not redefine a built-in one",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"confinementPolicies":{"host-write-denied":{"contract":"confinement-policy.v1"}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner.confinementPolicies) cannot redefine built-in policy \"host-write-denied\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner.confinementPolicies) cannot redefine built-in policy \"host-write-denied\"."}}
   },
   {
    "name": "validate: strict confinement with no capabilities declared is refused",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"confinement":{"strict":true}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) strict mode requires explicit capabilities declared (confinement-policy-missing)."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) strict mode requires explicit capabilities declared (confinement-policy-missing)."}}
   },
   {
    "name": "validate: strict confinement requires every capability to declare a mode",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"confinement":{"strict":true},"capabilities":{"execute":{"prefer":["claude"]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner capabilities.execute) missing required explicit confinement in strict mode (confinement-policy-missing)."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner capabilities.execute) missing required explicit confinement in strict mode (confinement-policy-missing)."}}
   },
   {
    "name": "validate: a machine backend registry in project config is refused",
@@ -1648,13 +1648,13 @@
    "name": "validate: generatedPaths must open with a literal directory",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"generatedPaths":[{"from":"**/gen","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from must start with a literal directory, got \"**/gen\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from must start with a literal directory, got \"**/gen\"."}}
   },
   {
    "name": "validate: a loop bound may not have min above max",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"loops":{"reviewed":{"bounds":{"maxRounds":{"min":5,"max":2}}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner loops.reviewed.bounds.maxRounds) min (5) must be <= max (2)."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner loops.reviewed.bounds.maxRounds) min (5) must be <= max (2)."}}
   },
   {
    "name": "validate: a pattern may not use a reserved name",
@@ -1672,49 +1672,49 @@
    "name": "validate: a loop bound must name a parameter its loop reads",
    "fact": "validate",
    "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","supports":{"reasoningEffort":["low","medium","high"]},"invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude"},{"id":"claude-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}},{"id":"claude-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"claude","credentialStore":{"use":"claude","homeEnv":"CLAUDE_CONFIG_DIR","sessionDir":"projects","files":[".credentials.json"]},"confinement":{"backend":"bwrap"}}]},"openai":{"kind":"agent","providerModel":"openai","invocations":[{"id":"codex-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}},{"id":"codex-herdr-bwrap","via":"cli","adapter":"herdr-spawn","command":"codex","credentialStore":{"use":"codex","homeEnv":"CODEX_HOME"},"confinement":{"backend":"bwrap"}},{"id":"pi-cli-bwrap","via":"cli","adapter":"cli-spawn","command":"pi","credentialStore":{"use":"pi","homeEnv":"PI_CODING_AGENT_DIR","sessionDir":"sessions","files":["auth.json"]},"confinement":{"backend":"bwrap"}}]}},"loops":{"reviewed":{"bounds":{"noSuchParam":{"min":1,"max":2}}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner loops.reviewed.bounds.noSuchParam) is not a parameter read by the \"reviewed\" loop."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner loops.reviewed.bounds.noSuchParam) is not a parameter read by the \"reviewed\" loop."}}
   },
   {
    "name": "validate: a retired placementPolicy key is refused with what replaced it",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"placementPolicy":{}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) declares retired \"placementPolicy\": read-only posture is enforced by OS confinement; delete the key."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) declares retired \"placementPolicy\": read-only posture is enforced by OS confinement; delete the key."}}
   },
   {
    "name": "validate: a retired rigorToTier key is refused with what replaced it",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"rigorToTier":{}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) declares retired \"rigorToTier\": rigor no longer chooses a tier; delete the key and declare \"tier\" per capability, role, persona or seat."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) declares retired \"rigorToTier\": rigor no longer chooses a tier; delete the key and declare \"tier\" per capability, role, persona or seat."}}
   },
   {
    "name": "validate: a retired readOnlyExecutorRedirects key is refused with what replaced it",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"readOnlyExecutorRedirects":{}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) declares retired \"readOnlyExecutorRedirects\": read-only posture is enforced by OS confinement; delete the key."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) declares retired \"readOnlyExecutorRedirects\": read-only posture is enforced by OS confinement; delete the key."}}
   },
   {
    "name": "validate: a retired executor field receipt is refused with why",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","receipt":{}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a) \"receipt\" was removed. It had one legal value and no reader anywhere in the repo. The rule it stood for -- a round concludes only from a file the receiver wrote -- is not configurable and never was; it is what the herdr round does unconditionally."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a) \"receipt\" was removed. It had one legal value and no reader anywhere in the repo. The rule it stood for -- a round concludes only from a file the receiver wrote -- is not configurable and never was; it is what the herdr round does unconditionally."}}
   },
   {
    "name": "validate: a retired executor field readOnlyRedirect is refused with why",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","readOnlyRedirect":{}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a) \"readOnlyRedirect\" was removed. readOnlyRedirect was retired. Read-only posture is enforced by OS confinement (Phase 6)."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a) \"readOnlyRedirect\" was removed. readOnlyRedirect was retired. Read-only posture is enforced by OS confinement (Phase 6)."}}
   },
   {
    "name": "validate: a retired executor field rigorOverrides is refused with why",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","rigorOverrides":{}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a) \"rigorOverrides\" was removed. express per-tier models in runner.modelPolicies.<family> instead."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a) \"rigorOverrides\" was removed. express per-tier models in runner.modelPolicies.<family> instead."}}
   },
   {
    "name": "validate: a retired resourceBindings on an invocation is refused with the credentialStore replacement",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude","resourceBindings":[]}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"resourceBindings\" was removed. Declare the login store the invocation reads as \"credentialStore\": { \"use\": <cli>, \"homeEnv\": <variable> }."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"resourceBindings\" was removed. Declare the login store the invocation reads as \"credentialStore\": { \"use\": <cli>, \"homeEnv\": <variable> }."}}
   },
   {
    "name": "validate: a capability alias counts as a declared capability for a tool for-entry",
@@ -1732,43 +1732,43 @@
    "name": "validate: a credentialStore with a use that is not a login store key is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"Bad","homeEnv":"X"},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"use\" must name a login store, a lowercase key such as \"codex\" or \"pi\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"use\" must name a login store, a lowercase key such as \"codex\" or \"pi\"."}}
   },
   {
    "name": "validate: a credentialStore with a homeEnv that is not a variable name is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"codex","homeEnv":"1X"},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"homeEnv\" must be an environment variable name."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"homeEnv\" must be an environment variable name."}}
   },
   {
    "name": "validate: a credentialStore with an empty files list is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"codex","homeEnv":"X","files":[]},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"files\" must be a non-empty list of relative paths without \"..\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"files\" must be a non-empty list of relative paths without \"..\"."}}
   },
   {
    "name": "validate: a credentialStore with a files entry with a parent segment is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"codex","homeEnv":"X","files":["../a"]},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"files\" must be a non-empty list of relative paths without \"..\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"files\" must be a non-empty list of relative paths without \"..\"."}}
   },
   {
    "name": "validate: a credentialStore with a files entry that repeats is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"codex","homeEnv":"X","files":["a","a"]},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"files\" must not repeat a path."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"files\" must not repeat a path."}}
   },
   {
    "name": "validate: a credentialStore with an absolute sessionDir is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"x","via":"cli","adapter":"cli-spawn","command":"claude","credentialStore":{"use":"codex","homeEnv":"X","sessionDir":"/abs"},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"sessionDir\" must be a relative path without \"..\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) \"credentialStore\" \"sessionDir\" must be a relative path without \"..\"."}}
   },
   {
    "name": "validate: a credentialStore on an mcp invocation is refused as unconfined",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude","invocations":[{"id":"m","via":"mcp","credentialStore":{"use":"codex","homeEnv":"X"},"confinement":{"backend":"bwrap"}}]}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner executors.a invocations[0]) declares \"credentialStore\" without a confinement backend. A store is handed to the launch through its private home, so only a confined \"cli\" invocation can read one; an unconfined invocation reads its store through \"env\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner executors.a invocations[0]) declares \"credentialStore\" without a confinement backend. A store is handed to the launch through its private home, so only a confined \"cli\" invocation can read one; an unconfined invocation reads its store through \"env\"."}}
   },
   {
    "name": "validate: a valid credentialStore with files and sessionDir under a confinement backend is accepted",
@@ -1798,7 +1798,7 @@
    "name": "validate: a prefer inside a persona is checked like the entry prefer",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"personas":{"reviewer":{"prefer":"ghost"}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner personas.reviewer) \"prefer\" names \"ghost\" but no such executor is registered."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner personas.reviewer) \"prefer\" names \"ghost\" but no such executor is registered."}}
   },
   {
    "name": "validate: a persona with a valid name is accepted",
@@ -1870,7 +1870,7 @@
    "name": "validate: a preferred confinement naming an unknown policy is refused in strict mode",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"confinement":{"strict":true},"capabilities":{"execute":{"confinement":{"mode":"preferred","policy":"no-such-policy"}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner capabilities.execute) references unknown policy \"no-such-policy\" in strict mode (confinement-policy-missing)."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner capabilities.execute) references unknown policy \"no-such-policy\" in strict mode (confinement-policy-missing)."}}
   },
   {
    "name": "validate: strict confinement with every capability declaring a built-in policy is valid",
@@ -2152,49 +2152,49 @@
    "name": "validate: a generatedPaths from that is an absolute path is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":"/gen","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from: write entry must be repo-relative, got absolute path \"/gen\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from: write entry must be repo-relative, got absolute path \"/gen\"."}}
   },
   {
    "name": "validate: a generatedPaths from with a parent segment is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":"a/../b","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from: write entry must not contain a \"..\" segment, got: \"a/../b\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from: write entry must not contain a \"..\" segment, got: \"a/../b\"."}}
   },
   {
    "name": "validate: a generatedPaths from with a loose double star is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":"gen**/x","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from: \"**\" must be a whole path segment, got segment \"gen**\" in \"gen**/x\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from: \"**\" must be a whole path segment, got segment \"gen**\" in \"gen**/x\"."}}
   },
   {
    "name": "validate: a generatedPaths from with a backslash is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":"a\\b","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from: write entry must not contain a backslash or NUL byte, got: \"a\\\\b\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from: write entry must not contain a backslash or NUL byte, got: \"a\\\\b\"."}}
   },
   {
    "name": "validate: a generatedPaths from that names nothing is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":"./","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from: write entry must name a path inside the repo, got: \"./\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from: write entry must name a path inside the repo, got: \"./\"."}}
   },
   {
    "name": "validate: a generatedPaths from that is a pathspec magic is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":":(top)x","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from: write entry must not start with \":\" (git pathspec magic), got: \":(top)x\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from: write entry must not start with \":\" (git pathspec magic), got: \":(top)x\"."}}
   },
   {
    "name": "validate: a generatedPaths from that starts with a glob segment is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":"*/gen","also":[]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].from must start with a literal directory, got \"*/gen\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].from must start with a literal directory, got \"*/gen\"."}}
   },
   {
    "name": "validate: a generatedPaths also entry that is absolute is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"generatedPaths":[{"from":"gen","also":["ok","/abs"]}]},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner) generatedPaths[0].also[1]: write entry must be repo-relative, got absolute path \"/abs\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner) generatedPaths[0].also[1]: write entry must be repo-relative, got absolute path \"/abs\"."}}
   },
   {
    "name": "validate: a generatedPaths entry with a literal directory is valid",
@@ -2296,7 +2296,7 @@
    "name": "validate: a reviewed loop whose rigor checkers are not cumulative is refused",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"loops":{"reviewed":{"checkersByRigor":{"low":["reviewer"],"standard":["red-team"]}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner loops.reviewed.checkersByRigor) is not cumulative: \"standard\" does not include checker \"reviewer\" from weaker rigor \"low\"."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner loops.reviewed.checkersByRigor) is not cumulative: \"standard\" does not include checker \"reviewer\" from weaker rigor \"low\"."}}
   },
   {
    "name": "validate: a reviewed loop whose rigor checkers are cumulative is valid",
@@ -2314,7 +2314,7 @@
    "name": "validate: a loop that reads no bounded parameter refuses any bound",
    "fact": "validate",
    "runner": {"executors":{"a":{"kind":"agent","providerModel":"claude"}},"loops":{"solo":{"bounds":{"maxRounds":{"min":1,"max":5}}}}},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner loops.solo.bounds.maxRounds) is not a parameter read by the \"solo\" loop."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner loops.solo.bounds.maxRounds) is not a parameter read by the \"solo\" loop."}}
   },
   {
    "name": "validate: a machine backend registry under the runner key is refused",
@@ -2375,6 +2375,18 @@
    "machine": {"files":{},"pathCommands":[]},
    "args": {"capability":"impact-analysis"},
    "expect": {"name":"impact-analysis"}
+  },
+  {
+   "name": "validateWarnings: a claude cli-spawn invocation without acceptEdits is warned about, never refused",
+   "fact": "validateWarnings",
+   "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude","args":["-p","{prompt}"]}]}}},
+   "expect": ["fgos: executor \"claude\" invocation \"claude-cli\" runs claude through cli-spawn without \"--permission-mode acceptEdits\" in its args; the run-dir outbox granted with --add-dir is not writable then, so the worker cannot write its result."]
+  },
+  {
+   "name": "validateWarnings: a claude cli-spawn invocation with acceptEdits has no warning",
+   "fact": "validateWarnings",
+   "runner": {"executors":{"claude":{"kind":"agent","providerModel":"claude","invocations":[{"id":"claude-cli","via":"cli","adapter":"cli-spawn","command":"claude","args":["-p","{prompt}","--permission-mode","acceptEdits"]}]}}},
+   "expect": []
   }
  ]
 }

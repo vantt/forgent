@@ -14,6 +14,10 @@ use std::{collections::BTreeMap, path::PathBuf};
 /// candidate or check checkout.
 pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
 
+/// The Cargo target a confined write seat and the unit worktrees it builds share, under the main checkout. The land
+/// target stays separate so a seat never writes where a land builds.
+pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
+
 /// Take lock `name`; a holder still there after `wait_ms` (Held or Timeout) is `busy_code`
 /// (Busy, retryable), any other lock error stays a refusal.
 fn acquire_or_busy(
@@ -563,17 +567,24 @@ impl GitDriver {
                 )
             {
                 // Another writer's chain is closed only when the process judge finds its writer dead
-                // (the one proof `recover` uses for a writer Identity does not know); alive or
-                // unknown keeps the refusal.
-                if prior.intent().writer_identity != writer
-                    && !crate::incidents::writer_proven_dead(
+                // (the one proof `recover` uses for a writer Identity does not know). A writer the
+                // judge finds alive released the slot (the door drops its session before it settles
+                // an abandoned attempt): its chain is its own to close, so the holder leaves it open
+                // and goes on. A writer nobody can judge keeps the refusal.
+                if prior.intent().writer_identity != writer {
+                    let chain_id = &prior.last().operation_id;
+                    let dead = crate::incidents::writer_proven_dead(
                         repo.common_dir(),
-                        &prior.last().operation_id,
+                        chain_id,
                         &prior.intent().writer_identity,
                         &|_| false,
-                    )
-                {
-                    return Err(recovery("land-abandoned-writer-mismatch"));
+                    );
+                    if !dead && crate::wal::writer_process_live(repo.common_dir(), chain_id) {
+                        continue;
+                    }
+                    if !dead {
+                        return Err(recovery("land-abandoned-writer-mismatch"));
+                    }
                 }
                 session.slot.validate().map_err(failure)?;
                 wal.append(&prior, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;

@@ -42,6 +42,7 @@ impl ResourceResolver for PolicyResolver {
                 adapter: ctx("adapter"),
                 launch_command: ctx("launchCommand"),
                 launch_path: ctx("launchPath"),
+                launch_cargo_target_dir: ctx("launchCargoTargetDir"),
             },
             grants: input["grants"]
                 .as_array()

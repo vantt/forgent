@@ -115,24 +115,8 @@ pub fn with_run_dir_access(args: &[String], access: &RunDirAccess<'_>) -> Vec<St
     }
 }
 
-/// The directories an argv grants through `--add-dir` (variadic, or `--add-dir=<dir>`).
-pub fn add_dirs_of(args: &[String]) -> Vec<String> {
-    let mut dirs = Vec::new();
-    let mut variadic = false;
-    for value in args {
-        if value == "--add-dir" {
-            variadic = true;
-        } else if let Some(dir) = value.strip_prefix("--add-dir=") {
-            dirs.push(dir.to_string());
-            variadic = false;
-        } else if value.starts_with('-') {
-            variadic = false;
-        } else if variadic {
-            dirs.push(value.clone());
-        }
-    }
-    dirs
-}
+/// The directories an argv grants through `--add-dir`: the confinement driver owns the rule.
+pub use crate::confinement::driver::bwrap::add_dirs_of;
 
 /// How the prompt reaches a pane worker: what the resolved command declares, else inline.
 pub fn terminal_prompt_delivery(resolved_cmd: &Value) -> String {

@@ -556,6 +556,31 @@ fn decide_flow(
     decide_over(&runner, &request, &probe, &binder).map_err(Failure::Decide)
 }
 
+/// The decision for one purpose in one project root, through the same flow `decide --for <purpose>` runs, with
+/// nothing printed: a config warning is dropped, and a failure is its message.
+pub(crate) fn decide_purpose(
+    root: &Path,
+    purpose: &str,
+) -> Result<fgos_execution::decide::DecideAnswer, String> {
+    let root_text = root.to_string_lossy();
+    decide_flow(
+        &DecideInput {
+            process_cwd: root,
+            cwd: Some(&root_text),
+            repo_root: Some(&root_text),
+            executor_id: None,
+            purpose: Some(purpose),
+            work: None,
+            stage: None,
+            assignment: None,
+            needs_soul: false,
+            has_live_task_access: false,
+        },
+        &|_| {},
+    )
+    .map_err(|failure| failure.into_refusal().message)
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

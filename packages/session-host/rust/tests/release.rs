@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
-    envelope_data, merge_slot_hold, release_subtree, run, run_checks_in, run_rollback, CheckPorts,
-    CheckoutPorts, Outcome, Recipe, ReleasePorts, RunOptions,
+    envelope_data, failing_tests, merge_slot_hold, regenerate_files, release_subtree, run,
+    run_checks_in, run_rollback, CheckPorts, CheckoutPorts, Outcome, Recipe, ReleasePorts,
+    RunOptions,
 };
 use serde_json::{json, Value};
 
@@ -142,6 +143,18 @@ impl ReleasePorts for Fixture {
         }
         Ok(i32::from(self.failing.contains(&line.as_str())))
     }
+    fn run_with_env(
+        &self,
+        argv: &[String],
+        dir: Option<&Path>,
+        _env: &[(String, String)],
+    ) -> Result<i32, String> {
+        self.run(argv, dir)
+    }
+    fn make_stage_dir(&self) -> Result<PathBuf, String> {
+        Ok(PathBuf::from("/stage"))
+    }
+    fn remove_stage_dir(&self, _path: &Path) {}
     fn ask_owner(&self, apply: &[String]) -> Result<String, String> {
         self.asked.borrow_mut().push(apply.join(" "));
         if self.ask_fails {
@@ -313,7 +326,9 @@ fn the_first_failing_check_refuses_the_release_before_anything_is_applied() {
         run(&fixture, RunOptions::default()).outcome,
         Outcome::ChecksFailed {
             argv: vec!["check".into(), "two".into()],
-            exit: 1
+            exit: 1,
+            log: None,
+            failing: vec![]
         }
     );
     assert_eq!(*fixture.ran.borrow(), ["check one", "check two"]);
@@ -588,6 +603,8 @@ fn a_malformed_recipe_is_refused_by_name() {
         json!({"reversible": true, "apply": ["a"]}),
         json!({"apply": ["a"], "shell": "x"}),
         json!({"checks": [[]]}),
+        json!({"reversible": false, "stage": [["tar"]], "apply": ["a"]}),
+        json!({"stage": [["tar"]]}),
     ] {
         assert_eq!(
             run(&Fixture::with(recipe), RunOptions::default())
@@ -658,6 +675,10 @@ struct CheckFixture {
     remove_fails: bool,
     /// The worktree's tip cannot be read.
     tip_fails: bool,
+    /// The text an argv line writes to the shared log when it runs.
+    writes: Vec<(&'static str, &'static str)>,
+    /// The shared log every check appends to.
+    log: RefCell<String>,
 }
 
 impl CheckFixture {
@@ -672,6 +693,8 @@ impl CheckFixture {
             make_fails: false,
             remove_fails: false,
             tip_fails: false,
+            writes: vec![],
+            log: RefCell::default(),
         }
     }
 }
@@ -692,6 +715,16 @@ impl CheckoutPorts for CheckFixture {
             return Err("worktree-dirty-preserved".into());
         }
         Ok(())
+    }
+    fn log_path(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("/work/run.log"))
+    }
+    fn log_len(&self) -> u64 {
+        self.log.borrow().len() as u64
+    }
+    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
+        let tail = self.log.borrow().as_bytes()[from as usize..].to_vec();
+        Some(Box::new(std::io::Cursor::new(tail)))
     }
 }
 
@@ -719,8 +752,73 @@ impl CheckPorts for CheckFixture {
         if self.unrunnable.contains(&line.as_str()) {
             return Err("no such program".into());
         }
+        for (argv, text) in &self.writes {
+            if *argv == line {
+                self.log.borrow_mut().push_str(text);
+            }
+        }
         Ok(i32::from(self.failing.contains(&line.as_str())))
     }
+}
+
+#[test]
+fn a_red_check_carries_its_log_path_and_the_failing_test_names_of_its_own_output_only() {
+    let mut fixture = CheckFixture::with(reversible());
+    fixture.failing = vec!["check one", "check two"];
+    fixture.writes = vec![
+        (
+            "check one",
+            "not ok 3 - parses a frame\ntest a::b ... FAILED\n",
+        ),
+        ("check two", "not ok 1 - closes the lock\n"),
+    ];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(report.checks[0].failing, vec!["parses a frame", "a::b"]);
+    assert_eq!(report.checks[1].failing, vec!["closes the lock"]);
+    let value = report.to_value();
+    assert_eq!(value["checks"][0]["log"], json!("/work/run.log"));
+    assert_eq!(
+        value["checks"][0]["failing"],
+        json!(["parses a frame", "a::b"])
+    );
+
+    let mut green = CheckFixture::with(reversible());
+    green.writes = vec![("check one", "not ok 1 - stale name\n")];
+    let value = run_checks_in(&green, Path::new("/work/wt"), RunOptions::default())
+        .unwrap()
+        .to_value();
+    assert!(value["checks"][0].get("log").is_none());
+    assert!(value["checks"][0].get("failing").is_none());
+}
+
+#[test]
+fn failing_names_come_from_node_tap_and_cargo_lines_deduplicated_and_capped() {
+    let output = "ok 1 - fine\n  not ok 2 - nested case\nnot ok 2 - nested case\ntest x::y ... ok\ntest x::z ... FAILED\nfailures:\n";
+    assert_eq!(
+        failing_tests(output.as_bytes()),
+        vec!["nested case", "x::z"]
+    );
+    let many: String = (0..50).map(|n| format!("not ok {n} - t{n}\n")).collect();
+    assert_eq!(failing_tests(many.as_bytes()).len(), 20);
+}
+
+#[test]
+fn a_not_ok_line_marked_todo_or_skip_is_not_a_failing_name() {
+    let output = "not ok 1 - wanted later # TODO not yet\nnot ok 2 - env gap # skip no gpu\nnot ok 3 - real # a note\n";
+    assert_eq!(failing_tests(output.as_bytes()), vec!["real"]);
+}
+
+#[test]
+fn the_regenerate_files_come_out_of_the_config_answer_with_or_without_provenance() {
+    assert_eq!(
+        regenerate_files(&json!({"value": ["a.json", {"value": "b.json"}]})),
+        vec!["a.json", "b.json"]
+    );
+    assert_eq!(
+        regenerate_files(&json!({"value": {"value": ["a.json"]}})),
+        vec!["a.json"]
+    );
+    assert!(regenerate_files(&json!({"value": null})).is_empty());
 }
 
 #[test]

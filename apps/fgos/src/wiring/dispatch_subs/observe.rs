@@ -11,7 +11,7 @@ use fgos_execution::unit_record::{
 use fgos_execution_engine::assignment::layout::{
     assignment_dir, find_run_dir, list_assignment_runs, RunLookupError,
 };
-use fgos_execution_engine::run_result::reader::interpret_run_result_file;
+use fgos_execution_engine::run_result::reader::{interpret_run_result_file, ReadError};
 use fgos_execution_engine::transport::visibility_session::read_visibility;
 use fgos_host_runtime::CategorisedRefusal;
 use fgos_run_supervisor::adopt::{adopt_one, AdoptArgs, Target};
@@ -22,12 +22,33 @@ use std::time::{Duration, UNIX_EPOCH};
 /// How often `watch` looks, when the caller does not say.
 const DEFAULT_WATCH_INTERVAL_MS: f64 = 1000.0;
 
+/// How much of the end of `stdout.log` is read to find its last lines.
+const TAIL_WINDOW_BYTES: u64 = 64 * 1024;
+
 /// A run in any of these has stopped; there is nothing further to watch.
 const TERMINAL_RUN_STATUSES: [&str; 3] = ["settled", "died", "unknown"];
 
+/// Why an agent-written JSON file could not be read: a file over the read cap is named apart from one that is
+/// unreadable or not JSON.
+pub(crate) enum JsonReadError {
+    Unreadable,
+    TooLarge,
+    Corrupt,
+}
+
+/// Reads `file` as JSON through the one agent-file read cap (`AGENT_FILE_READ_CAP`).
+pub(crate) fn read_json_capped(file: &Path) -> Result<Value, JsonReadError> {
+    use fgos_durable_file::ReadCappedError;
+    let bytes = fgos_durable_file::read_capped(file, fgos_durable_file::AGENT_FILE_READ_CAP)
+        .map_err(|e| match e {
+            ReadCappedError::TooLarge => JsonReadError::TooLarge,
+            ReadCappedError::Io(_) => JsonReadError::Unreadable,
+        })?;
+    serde_json::from_slice(&bytes).map_err(|_| JsonReadError::Corrupt)
+}
+
 pub(crate) fn read_json(file: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(file).ok()?;
-    serde_json::from_str(&text).ok()
+    read_json_capped(file).ok()
 }
 
 /// Why a Run read refused: the Node observe error's code, message and category.
@@ -101,15 +122,29 @@ fn list_files(dir: &Path) -> Vec<Value> {
 /// what it and its controller wrote. A corrupt visibility file degrades to a stated error.
 pub(crate) fn read_run_snapshot(run_dir: &Path) -> Result<Map<String, Value>, ObserveError> {
     let dir = std::path::absolute(run_dir).unwrap_or_else(|_| run_dir.to_path_buf());
-    let Some(run) = read_json(&dir.join("run.json")).filter(|run| !run.is_null()) else {
-        return Err(ObserveError {
-            code: "missing-run",
-            message: format!("no run.json in {}", dir.display()),
-        });
+    let run = match read_json_capped(&dir.join("run.json")) {
+        Ok(run) if !run.is_null() => run,
+        Err(JsonReadError::TooLarge) => {
+            return Err(ObserveError {
+                code: "run-too-large",
+                message: format!(
+                    "run.json in {} is over the {}-byte read cap (too-large)",
+                    dir.display(),
+                    fgos_durable_file::AGENT_FILE_READ_CAP
+                ),
+            })
+        }
+        _ => {
+            return Err(ObserveError {
+                code: "missing-run",
+                message: format!("no run.json in {}", dir.display()),
+            })
+        }
     };
     let result_file = dir.join("result.json");
     let mut settled = false;
     let mut result_corrupt = false;
+    let mut result_corrupt_reason: Option<&str> = None;
     let mut result = None;
     if result_file.exists() {
         match std::fs::symlink_metadata(&result_file) {
@@ -133,7 +168,12 @@ pub(crate) fn read_run_snapshot(run_dir: &Path) -> Result<Map<String, Value>, Ob
                             result = Some(read.record);
                         }
                     }
-                    Err(_) => result_corrupt = true,
+                    Err(error) => {
+                        result_corrupt = true;
+                        if matches!(error, ReadError::TooLarge) {
+                            result_corrupt_reason = Some("too-large");
+                        }
+                    }
                 }
             }
             _ => result_corrupt = true,
@@ -149,6 +189,9 @@ pub(crate) fn read_run_snapshot(run_dir: &Path) -> Result<Map<String, Value>, Ob
     snapshot.insert("settled".into(), json!(settled));
     if result_corrupt {
         snapshot.insert("resultCorrupt".into(), json!(true));
+    }
+    if let Some(reason) = result_corrupt_reason {
+        snapshot.insert("resultCorruptReason".into(), json!(reason));
     }
     if let Some(result) = result {
         snapshot.insert("result".into(), result);
@@ -311,9 +354,25 @@ pub(crate) fn show_run(request: &SubRequest, flags: &Flags) -> Answered {
 
 /// The last few lines the worker's own log reached; a log that does not exist yet is not a problem.
 fn tail_log(run_dir: &Path, lines: usize) -> Vec<Value> {
-    let Ok(text) = std::fs::read_to_string(run_dir.join("stdout.log")) else {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(run_dir.join("stdout.log")) else {
         return Vec::new();
     };
+    let Ok(length) = file.metadata().map(|stat| stat.len()) else {
+        return Vec::new();
+    };
+    let start = length.saturating_sub(TAIL_WINDOW_BYTES);
+    let mut bytes = Vec::new();
+    if file.seek(SeekFrom::Start(start)).is_err() || file.read_to_end(&mut bytes).is_err() {
+        return Vec::new();
+    }
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if start > 0 {
+        // The window began mid-line: drop that partial first line.
+        text = text
+            .split_once('\n')
+            .map_or_else(String::new, |(_, rest)| rest.to_owned());
+    }
     let all: Vec<&str> = text
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))

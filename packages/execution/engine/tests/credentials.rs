@@ -127,6 +127,23 @@ impl AccountLocks for Free {
     }
 }
 
+/// An account lock another seat holds for good: every acquire is refused.
+struct Busy;
+impl AccountLocks for Busy {
+    fn acquire(
+        &self,
+        _: &Path,
+        _: &str,
+        _: &str,
+        _: u64,
+    ) -> Result<Box<dyn AccountLockGuard>, LockBusy> {
+        Err(LockBusy)
+    }
+    fn try_acquire(&self, _: &Path, _: &str, _: &str) -> Option<Box<dyn AccountLockGuard>> {
+        None
+    }
+}
+
 // ----------------------------------------------------------------------------------------------- vectors
 
 #[test]
@@ -1703,6 +1720,24 @@ fn a_login_that_cannot_outlive_the_seat_is_renewed_before_its_life_check_unless_
     assert!(
         life(&plain).is_some_and(|p| p.starts_with("login-expires-before-seat-timeout")
             && p.ends_with("; refresh-ahead: fresh outside-window"))
+    );
+
+    // A login that outlives the seat window is answered before any account lock is taken: a launch outside the
+    // window never waits on another seat's lock.
+    let outside = refresh_ahead(
+        &request,
+        &RefreshOptions {
+            seat_timeout_ms: Some(30.0 * 60_000.0),
+            ..RefreshOptions::new(&Busy, &probe, &NoSqlite, &now)
+        },
+    );
+    assert_eq!(
+        (outside.status, outside.reason.as_str()),
+        ("fresh", "outside-window")
+    );
+    assert!(
+        probe.0.borrow().is_empty(),
+        "no renewal is spent while the login covers the seat"
     );
 
     // A running seat that shares the store's refresh token still owns its renewal, however long the new seat.

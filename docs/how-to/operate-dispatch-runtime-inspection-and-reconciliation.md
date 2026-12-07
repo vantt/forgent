@@ -36,6 +36,8 @@ Treat `inspectionStatus` this way:
   candidate until the conflict is resolved by a narrower owner door or manual
   investigation.
 - `not-found`: Dispatch has no matching local subject.
+- `too-large`: the run exists but its `run.json` is over the read cap, so Dispatch
+  did not load it; `runRecord` names the path and cap.
 
 ## Plan Reconciliation
 

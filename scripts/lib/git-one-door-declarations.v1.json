@@ -2,6 +2,13 @@
   "schema": "git-one-door-declarations.v1",
   "declarations": [
     {
+      "path": "apps/fgos/src/wiring/doctor/execution.rs",
+      "siteId": "models_served_row:75aee0d61535e6e320bdf55e091a34c4285f72f6b619c03e6b071a7cc8c9fda5",
+      "class": "configured-binary",
+      "reason": "the model-listing command of an agent CLI named by the project's runner config (for example agy), run bounded to read the models it serves; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "apps/fgos/src/wiring/doctor/identity.rs",
       "siteId": "writer_identity_row_in:bef8497b198c218575e07fddd8542e661b0bac50dde5a3e8fad2121884d141d3",
       "class": "configured-binary",

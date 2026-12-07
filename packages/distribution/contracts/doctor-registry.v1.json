@@ -126,6 +126,7 @@
       "non-claude-trust-stores-readable",
       "agent-cli-project-trusted",
       "seat-binding-route",
+      "models-served-by-cli",
       "doc-locate-model",
       "doc-locate-index"
     ],
@@ -699,6 +700,12 @@
       "id": "seat-binding-route",
       "description": "the host Seat Binding runs answers ladder on the internal seat-binding route at protocol 2, the protocol the Node client speaks (its message names the protocol it sent)",
       "owner": "rust:execution"
+    },
+    {
+      "id": "models-served-by-cli",
+      "description": "read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure)",
+      "owner": "rust:execution",
+      "pointer": true
     },
     {
       "id": "event-store-open-root",

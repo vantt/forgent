@@ -623,6 +623,8 @@ runner:
   confinement:
     # @fgos:doc When true every capability must declare its own confinement. Default: false.
     strict: false
+    # @fgos:doc When true a confined seat that may write a worktree builds into the shared on-disk seat target (.fgos/runtime/seat/cargo-target), bound read-write, instead of the cage's private /tmp, and gets the host binary read-only with FGOS_HOST_BIN for the dev-host route; the land target is never bound. Default: true.
+    seatTarget: true
   # @fgos:doc Tuning and bounds of the execution loops.
   loops:
     # @fgos:doc Tuning and bounds of the reviewed loop.
