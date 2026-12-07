@@ -1,0 +1,1 @@
+- Added: the component authority model directory is the config key `authority.modelDir` (default `.fgos/authority/model`); a linked worktree of a project reads the model of its main checkout, and `fgos authority render` names the configured directory in the generated blocks.

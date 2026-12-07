@@ -1,6 +1,9 @@
 //! Tests for portfolio check, item contract, and index generation (D-ADR0082, phase 2).
 
 #[allow(dead_code)]
+#[path = "../src/wiring/authority_model_dir.rs"]
+mod authority_model_dir;
+#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 
@@ -888,7 +891,7 @@ fn project_with_rows(prefix: &str, rows: &[(&str, &str, &str)]) -> TempDir {
     let dir = temp_dir(prefix);
     let model =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/component-authority/model");
-    copy_tree(&model, &dir.join("packages/component-authority/model"));
+    copy_tree(&model, &dir.join(".fgos/authority/model"));
     let backlog = dir.join("plans/backlog");
     fs::create_dir_all(&backlog).unwrap();
     for (id, status, area) in rows {
@@ -918,6 +921,47 @@ fn check_rows_only(dir: &Path) -> portfolio::PortfolioReport {
         },
     )
     .unwrap()
+}
+
+#[test]
+fn a_linked_worktree_of_a_project_finds_the_model_of_its_main_checkout_for_the_area_check() {
+    fn git(dir: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=f@example.invalid",
+            ])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+    let main = project_with_rows(
+        "area-linked-main",
+        &[("p-aaaaaaaaaa", "proposed", "platform-foundationz")],
+    );
+    // The model lives under `.fgos`, which a linked worktree does not carry: only the tracked plans are committed.
+    git(&main, &["init", "-q", "--initial-branch=trunk"]);
+    git(&main, &["add", "plans"]);
+    git(&main, &["commit", "-qm", "base"]);
+    let holder = temp_dir("area-linked-worktree");
+    let linked = holder.join("linked");
+    git(&main, &["worktree", "add", "-q", linked.to_str().unwrap()]);
+    assert!(!linked.join(".fgos").exists());
+
+    let report = check_rows_only(&linked);
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|e| e.contains("area-not-a-component")),
+        "the worktree's check reads the main checkout's model: {:?}",
+        report.errors
+    );
 }
 
 #[test]
@@ -1026,7 +1070,7 @@ fn a_done_or_dropped_row_keeps_a_free_text_area() {
 #[test]
 fn a_project_with_no_component_model_keeps_free_text_areas() {
     let dir = project_with_rows("area-no-model", &[("p-aaaaaaaaaa", "proposed", "anything")]);
-    fs::remove_dir_all(dir.join("packages")).unwrap();
+    fs::remove_dir_all(dir.join(".fgos/authority")).unwrap();
     let report = check_rows_only(&dir);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     let _ = fs::remove_dir_all(&dir);

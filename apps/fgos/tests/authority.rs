@@ -36,7 +36,14 @@ fn copy_dir(from: &Path, to: &Path) {
 fn seed_model(project: &Path) {
     let model = Path::new("packages/component-authority/model");
     copy_dir(&repo_root().join(model), &project.join(model));
-    // The contract file is what marks a root as the fgOS repository, which keeps its model in the tree.
+    // This project keeps its model in the tree, which its configuration says.
+    fs::create_dir_all(project.join(".fgos")).unwrap();
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        "# @fgos:v1\nauthority:\n  modelDir: packages/component-authority/model\n",
+    )
+    .unwrap();
+    // The contract file marks a root that holds the generated views' documents.
     let contract = Path::new("packages/component-authority/contracts/model.v1.json");
     fs::create_dir_all(project.join(contract).parent().unwrap()).unwrap();
     fs::copy(repo_root().join(contract), project.join(contract)).unwrap();
@@ -164,6 +171,39 @@ fn authority_model_prints_the_loaded_model_with_door_slugs_and_writes_nothing() 
         .filter_map(|door| door["slug"].as_str())
         .collect();
     assert!(slugs.contains(&"yaml-parser-loads"), "{slugs:?}");
+}
+
+#[test]
+fn a_project_that_is_not_fgos_is_active_through_the_model_directory_its_configuration_names() {
+    let project = std::env::temp_dir().join(format!(
+        "fgos-authority-configured-{}-{}",
+        std::process::id(),
+        PROJECTS.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = fs::remove_dir_all(&project);
+    fs::create_dir_all(project.join(".fgos")).unwrap();
+    copy_dir(
+        &repo_root().join("packages/component-authority/model"),
+        &project.join("docs/architecture-model"),
+    );
+    let before = authority_data_in(&project, &["model"]);
+    assert_eq!(
+        before["authority"], "inactive",
+        "no configuration, no model: {before}"
+    );
+
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        "# @fgos:v1\nauthority:\n  modelDir: docs/architecture-model\n",
+    )
+    .unwrap();
+    let after = authority_data_in(&project, &["model"]);
+    let _ = fs::remove_dir_all(&project);
+    assert!(
+        after["authority"].is_null(),
+        "the configured model is active: {after}"
+    );
+    assert!(!after["components"].is_null(), "{after}");
 }
 
 #[test]

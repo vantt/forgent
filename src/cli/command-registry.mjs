@@ -615,7 +615,7 @@ export const COMMAND_REGISTRY = [
       "fgos authority render --check",
     ],
     guide: {
-      changes: "locate and model read the model files (packages/component-authority/model/ in the fgOS repository, .fgos/authority/model/ in every other project) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing).",
+      changes: "locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing).",
       prerequisites: "None: where the project has no model, locate and model answer authority: inactive. render needs a checkout that holds the component authority model.",
       exitCodes: [
         "0 answered, with zero or more matches, or inactive where there is no model; declare wrote its row; render wrote the views or found no drift",

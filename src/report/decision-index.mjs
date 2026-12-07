@@ -23,12 +23,11 @@ export function indexPathFor(repoRoot) {
   return path.join(repoRoot, 'docs', 'decisions', 'index.md');
 }
 
-const MODEL_DIR = path.join('packages', 'component-authority', 'model');
 const LEGACY_SPEC_PATH = /docs\/specs\/([A-Za-z0-9-]+)\.md/g;
 
 /**
  * Resolve where a decision scope's narrative lives today. Each component in
- * `packages/component-authority/model/components.yaml` is its own scope (id,
+ * the project's component model is its own scope (id,
  * canonical, aliases) and its narrative home is `decisions` when the row names
  * one, else its `spec`; the host reads it (`fgos authority model`). A scope the model does not list
  * falls back to the platform file that carries its name
@@ -37,20 +36,18 @@ const LEGACY_SPEC_PATH = /docs\/specs\/([A-Za-z0-9-]+)\.md/g;
  */
 export function narrativeHolderResolver(repoRoot) {
   const homes = new Map();
-  if (fs.existsSync(path.join(repoRoot, MODEL_DIR))) {
-    // An inactive authority answer carries no components: same as an absent model directory.
-    const { components = [] } = invokeHost(['authority', 'model', '--json'], { dir: repoRoot });
-    for (const component of components) {
-      const home = component?.decisions ?? component?.spec;
-      if (!home) continue;
-      const names = new Set();
-      // Match by id, canonical, and aliases only — not area name.
-      if (component.id) names.add(component.id);
-      if (component.canonical) names.add(component.canonical);
-      for (const alias of component.aliases ?? []) names.add(alias);
-      for (const name of names) {
-        if (name) homes.set(name, home);
-      }
+  // An inactive authority answer carries no components: the project keeps no model.
+  const { components = [] } = invokeHost(['authority', 'model', '--json'], { dir: repoRoot });
+  for (const component of components) {
+    const home = component?.decisions ?? component?.spec;
+    if (!home) continue;
+    const names = new Set();
+    // Match by id, canonical, and aliases only — not area name.
+    if (component.id) names.add(component.id);
+    if (component.canonical) names.add(component.canonical);
+    for (const alias of component.aliases ?? []) names.add(alias);
+    for (const name of names) {
+      if (name) homes.set(name, home);
     }
   }
   const exists = (rel) => fs.existsSync(path.join(repoRoot, rel));

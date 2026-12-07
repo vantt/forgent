@@ -3,6 +3,9 @@
 //! backlog becomes a pointer, and a second run changes nothing. It runs on a project that is not a git checkout,
 //! as an external project would be.
 
+#[allow(dead_code)]
+#[path = "../src/wiring/authority_model_dir.rs"]
+mod authority_model_dir;
 #[path = "../src/wiring/migrate.rs"]
 mod migrate;
 #[allow(dead_code)]

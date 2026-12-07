@@ -14,7 +14,7 @@ use std::pin::Pin;
 use fgos_agent_context_engine::store::{
     nearest_rows, row_thresholds, EmbedderChoice, RowSearchPaths, PROFILE,
 };
-use fgos_component_authority::{locate, MatchKind, Model, MODEL_DIR};
+use fgos_component_authority::{locate, MatchKind, Model};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -68,18 +68,11 @@ impl From<io::Error> for PortfolioRefusal {
 /// The one word an open row's `area` may say when no component owns the code the row changes.
 pub const UNPLACED_AREA: &str = "unplaced";
 
-/// Where a project other than the fgOS repository keeps its component model.
-const PROJECT_MODEL_DIR: &str = ".fgos/authority/model";
-
 /// The component model of the project at `repo_root`, or `None` when the project keeps none: a project with no
 /// model has no component to name, so its rows' areas are free text.
 fn load_area_model(repo_root: &Path) -> Result<Option<Model>, String> {
-    for dir in [repo_root.join(MODEL_DIR), repo_root.join(PROJECT_MODEL_DIR)] {
-        if let Some(model) = Model::load_dir_if_present(&dir).map_err(|e| e.to_string())? {
-            return Ok(Some(model));
-        }
-    }
-    Ok(None)
+    let dir = super::authority_model_dir::model_dir(repo_root)?;
+    Model::load_dir_if_present(&dir).map_err(|e| e.to_string())
 }
 
 /// Whether `area` is the id, the canonical name or an alias of one component of `model`.
