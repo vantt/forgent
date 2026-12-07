@@ -465,10 +465,7 @@ fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the
     let release = project.join("state/releases").join(digest_of("4"));
     fs::create_dir_all(release.join("bin")).unwrap();
     let host = release.join("bin/fgos");
-    fgos_process::test_support::install_executable(
-        &support::supervisor::internal_harness(),
-        &host,
-    );
+    fgos_process::test_support::install_executable(&support::supervisor::internal_harness(), &host);
     let payload = release.join("libexec/legacy-node");
     fs::create_dir_all(payload.join("src/session-host")).unwrap();
     fs::write(payload.join("src/session-host/head-request.mjs"), "console.log(JSON.stringify({result:'done',data:{release:'new',host:process.env.FGOS_HEAD_REQUEST_HOST_BIN}}));").unwrap();
