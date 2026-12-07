@@ -871,6 +871,10 @@ impl SlotClock {
         self.since.set(None);
     }
 
+    fn add(&self, held: Duration) {
+        self.total.set(self.total.get() + held);
+    }
+
     fn start(&self, taken: Instant) {
         if self.since.get().is_none() {
             self.since.set(Some(taken));
@@ -1026,6 +1030,10 @@ enum Attempt {
     /// Another writer moved the target before this attempt's slotted step could build on it, so nothing was
     /// pushed and no gate was lost. `Some` carries the gates this attempt had already passed.
     TargetMoved(Option<Gated>),
+    /// The slotted step settled files the outside gates never saw, so landing it would put bytes on the target
+    /// that no gate ran on. Nothing was pushed and the gates passed so far are dropped: the next attempt gates the
+    /// tree again.
+    Regate,
 }
 
 /// The gates one attempt passed, and the trunk and branch tip it passed them on.
@@ -1674,7 +1682,8 @@ impl Lander<'_> {
         let mut rereads = 0;
         let mut gated: Option<Gated> = None;
         loop {
-            match self.branch_attempt(command, branch, &target, retries, gated.as_ref())? {
+            let attempt = self.branch_attempt(command, branch, &target, retries, gated.as_ref())?;
+            match attempt {
                 Attempt::Landed(mut outcome) => {
                     self.clean_landed_worktree(branch, &target, &mut outcome);
                     self.delete_merged_branch(branch, &target, &mut outcome);
@@ -1682,7 +1691,7 @@ impl Lander<'_> {
                 }
                 // The slot-first attempt loses nothing when another writer moves the target before it holds the
                 // slot: it reads the target again without spending a retry, a bounded number of times.
-                Attempt::TargetMoved(_) if retries >= MAX_RETRIES => {
+                Attempt::TargetMoved(_) | Attempt::Regate if retries >= MAX_RETRIES => {
                     rereads += 1;
                     if rereads > MAX_REREADS {
                         return Err(refuse(
@@ -1692,12 +1701,19 @@ impl Lander<'_> {
                             ),
                         ));
                     }
+                    if matches!(attempt, Attempt::Regate) {
+                        gated = None;
+                    }
                 }
-                Attempt::RemoteMoved(_) | Attempt::TargetMoved(_) if retries >= MAX_RETRIES => {
+                Attempt::RemoteMoved(_) if retries >= MAX_RETRIES => {
                     return Err(refuse(
                         "land-retries-exhausted",
                         format!("the remote moved on every one of {} attempts", retries + 1),
                     ))
+                }
+                Attempt::Regate => {
+                    retries += 1;
+                    gated = None;
                 }
                 Attempt::RemoteMoved(passed) | Attempt::TargetMoved(passed) => {
                     retries += 1;
@@ -1784,7 +1800,18 @@ impl Lander<'_> {
                 &wal::OsFileSystem,
                 self.ports.slot_wait_ms,
             )
-            .map_err(at("prepare"))?;
+            .map_err(|e| {
+                // A prepare that took the slot and then lost the race held it, if briefly: count that hold.
+                if let Some(ms) = e
+                    .detail
+                    .as_deref()
+                    .and_then(|d| d.get("slotHeldMs"))
+                    .and_then(|m| m.as_u64())
+                {
+                    self.hold.add(Duration::from_millis(ms));
+                }
+                at("prepare")(e)
+            })?;
         self.hold
             .start(session.slot_taken().unwrap_or_else(Instant::now));
         Ok((session, id))
@@ -2015,6 +2042,11 @@ impl Lander<'_> {
                 .gate_candidate(p.repo, &request, p.writer, &self.id())
                 .map_err(at("prepare"))
         };
+        // The carried files belong to the candidate the door files are computed on, as they do to the slotted one.
+        if let Outside::Carried(carried) = mode {
+            files.retain(|f| !carried.iter().any(|r| r.path == f.path));
+            files.extend(carried.iter().cloned());
+        }
         let mut gate = Some(build(&files)?);
         let gone = || {
             refuse(
@@ -2172,6 +2204,12 @@ impl Lander<'_> {
         // The files settled outside the slot are already in the merge result: only a file this candidate shows
         // that they lack (the settle is deterministic, so it is rare) needs another prepare.
         if !door_files.is_empty() && !already_in(&files, &door_files) {
+            // Gates that passed outside the slot ran on a tree without these bytes: never land what no gate saw.
+            // Release the slot and have the next attempt gate the tree again. An attempt that still has to gate
+            // (no reusable gates) gates after this prepare, so it may take the new files in.
+            if reused.is_some() {
+                return Ok(Attempt::Regate);
+            }
             files.retain(|f| !door_files.iter().any(|d| d.path == f.path));
             files.extend(door_files);
             let (session, id) = live.take().ok_or_else(no_candidate)?;
@@ -2190,18 +2228,9 @@ impl Lander<'_> {
         if let (Some(gated), true) = (gated, reused.is_some()) {
             if !gated.regenerated.is_empty() {
                 regenerated_now = gated.regenerated.clone();
+                // Reused gates ran on a tree holding these files; a merge result without them was not gated.
                 if !already_in(&files, &regenerated_now) {
-                    files.retain(|f| !regenerated_now.iter().any(|r| r.path == f.path));
-                    files.extend(regenerated_now.clone());
-                    let (session, id) = live.take().ok_or_else(no_candidate)?;
-                    self.abandon(session, &id)?;
-                    *live = match self.prepare(command, source, target, dest, files.clone()) {
-                        Ok(prepared) => Some(prepared),
-                        Err(refusal) if refusal.code == "land-target-changed" => {
-                            return Ok(Attempt::TargetMoved(None))
-                        }
-                        Err(refusal) => return Err(refusal),
-                    };
+                    return Ok(Attempt::Regate);
                 }
             }
         }

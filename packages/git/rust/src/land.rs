@@ -233,9 +233,25 @@ impl Drop for GateCandidate<'_> {
 /// Where the owner record of the gate candidate in `directory` lives: beside the Git operation
 /// records, never inside the candidate checkout, so it cannot dirty the worktree.
 fn gate_owner_path(repo: &RepoHandle, directory: &str) -> PathBuf {
-    repo.common_dir()
-        .join("fgos/git/gate-owners")
-        .join(format!("{directory}.json"))
+    owner_dir(repo).join(format!("{directory}.json"))
+}
+fn owner_dir(repo: &RepoHandle) -> PathBuf {
+    repo.common_dir().join("fgos/git/gate-owners")
+}
+/// Record who builds the gate candidate `name`, and the tip a sweep rewinds it to. A missing process
+/// identity or an unwritable record is a failure: without it no sweep could ever prove the builder gone.
+fn write_gate_owner(owner: &std::path::Path, name: &str, target: &str) -> Result<()> {
+    let tuple =
+        fgos_process::facts::self_identity().ok_or_else(|| failure("gate-owner-unrecorded"))?;
+    let dir = owner
+        .parent()
+        .ok_or_else(|| failure("gate-owner-unrecorded"))?;
+    let mut record = tuple.to_record().to_json();
+    record["gateTarget"] = target.into();
+    let bytes = serde_json::to_vec(&record).map_err(failure)?;
+    std::fs::create_dir_all(dir).map_err(failure)?;
+    fgos_durable_file::replace_durably(dir, &format!("{name}.json"), &bytes).map_err(failure)?;
+    Ok(())
 }
 /// Gate candidates `free_dead_gate_candidates` freed, and the ones it kept with the cause.
 #[derive(Debug, Default)]
@@ -600,7 +616,13 @@ impl GitDriver {
             return Err(failure("land-identical-tips"));
         }
         if observed != ExpectedTip::Oid(target.clone()) {
-            return Err(stale("land-target-changed"));
+            // The slot was held for this long: the caller counts a hold that ended in a lost race too.
+            let held_ms = session
+                .slot_taken
+                .map_or(0, |taken| u64::try_from(taken.elapsed().as_millis()).unwrap_or(u64::MAX));
+            let mut error = stale("land-target-changed");
+            error.detail = Some(Box::new(serde_json::json!({ "slotHeldMs": held_ms })));
+            return Err(error);
         }
         self.require_mergeable_tips(repo, &session.slot, req)?;
         let land_binding =
@@ -995,32 +1017,15 @@ impl GitDriver {
             writer,
             &operation,
         )?;
-        let built = self.build_candidate(
-            repo,
-            &admin,
-            "worktree-admin",
-            &worktree.path,
-            req,
-            &wal::OsFileSystem,
-        );
-        drop(admin);
         // The proof a later sweep needs that this candidate's builder is gone (a crash or a kill
-        // never runs the drop). Without a readable record the sweep leaves the candidate alone.
+        // never runs the drop). It is written before the long build, so a crash in that window is
+        // swept too; a candidate whose record cannot be written is discarded, never left unowned.
         let actual = worktree
             .path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| directory.clone());
         let owner = gate_owner_path(repo, &actual);
-        if let (Some(dir), Some(tuple)) = (owner.parent(), fgos_process::facts::self_identity()) {
-            let mut record = tuple.to_record().to_json();
-            // The tip the checkout is rewound to when a sweep discards it.
-            record["gateTarget"] = req.target.as_str().into();
-            if let (Ok(bytes), Ok(())) = (serde_json::to_vec(&record), std::fs::create_dir_all(dir))
-            {
-                let _ = fgos_durable_file::replace_durably(dir, &format!("{actual}.json"), &bytes);
-            }
-        }
         let mut gate = GateCandidate {
             driver: self,
             repo: operation_repo,
@@ -1034,6 +1039,18 @@ impl GitDriver {
             candidate: String::new(),
             tree: String::new(),
         };
+        let built = write_gate_owner(&gate.owner, &actual, &req.target).and_then(|()| {
+            self.build_candidate(
+                &gate.repo,
+                &admin,
+                "worktree-admin",
+                &gate.worktree,
+                req,
+                &wal::OsFileSystem,
+            )
+        });
+        // The admin lock goes before `gate` can drop: its discard takes that lock itself.
+        drop(admin);
         // A failed build drops `gate` here, which removes the worktree it created.
         let built = built?;
         gate.candidate = built.candidate;
@@ -1075,10 +1092,12 @@ impl GitDriver {
         {
             return Err(failure("worktree-identity-refused"));
         }
+        // A tip is hex: a recorded value that parses as nothing else is never handed to Git as an option.
+        let rewind = Oid::parse(rewind_to, repo.object_format()).map_err(failure)?;
         self.land_text(
             &checkout,
             &admin,
-            &["reset", "-q", "--hard", rewind_to],
+            &["reset", "-q", "--hard", rewind.as_str(), "--"],
             &[],
         )?;
         self.land_text(&checkout, &admin, &["clean", "-ffdq"], &[])?;
@@ -1125,9 +1144,10 @@ impl GitDriver {
         };
         let mut names = Vec::new();
         for entry in entries {
-            let entry = entry.map_err(failure)?;
+            // A candidate dropped while this sweep lists the directory is gone, not a failure of the sweep.
+            let Ok(entry) = entry else { continue };
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("gc-") && entry.file_type().map_err(failure)?.is_dir() {
+            if name.starts_with("gc-") && entry.file_type().is_ok_and(|t| t.is_dir()) {
                 names.push(name);
             }
         }
@@ -1145,12 +1165,29 @@ impl GitDriver {
             let Some(target) = target.filter(|_| dead) else {
                 continue;
             };
-            match self.discard_gate_checkout(repo, &parent.join(&name), &target, writer, &name) {
+            let directory = parent.join(&name);
+            match self.discard_gate_checkout(repo, &directory, &target, writer, &name) {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&owner);
                     out.freed.push(name);
                 }
+                // A concurrent sweep or the builder's own drop freed it first: nothing is left to keep.
+                Err(_) if !directory.exists() => {
+                    let _ = std::fs::remove_file(&owner);
+                }
                 Err(e) => out.kept.push((name, e.cause)),
+            }
+        }
+        // An owner record whose candidate directory is gone is the leftover of a discard that could not
+        // remove it (or of a crash after the removal): nothing it owned remains.
+        if let Ok(records) = std::fs::read_dir(owner_dir(repo)) {
+            for record in records.flatten() {
+                let file = record.file_name().to_string_lossy().into_owned();
+                if let Some(name) = file.strip_suffix(".json") {
+                    if name.starts_with("gc-") && !parent.join(name).exists() {
+                        let _ = std::fs::remove_file(record.path());
+                    }
+                }
             }
         }
         Ok(out)

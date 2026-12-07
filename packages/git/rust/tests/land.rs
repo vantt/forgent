@@ -1888,3 +1888,66 @@ fn a_gate_candidate_whose_builder_died_is_freed_and_a_live_builders_is_not() {
     assert!(!record.exists(), "the owner record goes with it");
     no_gate_leftovers(&f);
 }
+
+/// Forgets a gate candidate as a kill would, then rewrites its owner record to name an exited process
+/// and `target`.
+fn killed_gate_with_target(f: &Fixture, id: &str, target: &str) -> (PathBuf, PathBuf) {
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", id)
+        .unwrap();
+    let candidate = gate.worktree.clone();
+    std::mem::forget(gate);
+    let mut child = Command::new("true").spawn().unwrap();
+    let dead_pid = child.id();
+    child.wait().unwrap();
+    let record = fs::read_dir(f.main.join(".git/fgos/git/gate-owners"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    json["pid"] = dead_pid.into();
+    json["gateTarget"] = target.into();
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    (candidate, record)
+}
+
+// Why no existing test proves it: a recorded tip is read back from a file at sweep time, so a value that is
+// not a tip must never reach `git reset` as an option; the candidate stays, named as kept.
+#[test]
+fn a_dead_gate_candidate_whose_recorded_tip_is_not_a_tip_is_kept_and_git_never_sees_it() {
+    let f = Fixture::new();
+    let (candidate, record) = killed_gate_with_target(&f, "gate-bad-tip", "--hard");
+    let swept = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert!(swept.freed.is_empty(), "{swept:?}");
+    assert_eq!(swept.kept.len(), 1, "{swept:?}");
+    assert!(candidate.exists() && record.exists());
+}
+
+// Why no existing test proves it: an owner record outlives its directory when a discard removed the checkout
+// but not the record; the sweep removes such a record and reports nothing for a candidate already freed.
+#[test]
+fn the_sweep_removes_an_owner_record_whose_candidate_is_gone_and_a_second_sweep_reports_nothing() {
+    let f = Fixture::new();
+    let tip = f.request.target.clone();
+    let (candidate, record) = killed_gate_with_target(&f, "gate-orphan", &tip);
+    let first = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert_eq!(first.freed.len(), 1, "{first:?}");
+    assert!(!candidate.exists() && !record.exists());
+    // The leftover of a discard that removed the checkout but not its record.
+    fs::write(&record, b"{}").unwrap();
+    let second = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert!(second.freed.is_empty() && second.kept.is_empty(), "{second:?}");
+    assert!(!record.exists(), "the orphan record is removed");
+}

@@ -4602,3 +4602,129 @@ fn a_gate_candidate_a_dead_land_left_is_freed_by_the_next_land() {
         out.retained_note
     );
 }
+
+// Why no existing test proves it: the other index tests settle the same bytes outside and under the slot. Here
+// the generator answers differently after the gate ran (a gate that changes what the generator reads), so the
+// slotted settle differs from the gated one: the land must not push those bytes, it gates again on them.
+#[test]
+fn a_land_whose_slotted_index_differs_from_the_gated_one_is_gated_again_on_the_final_bytes() {
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    f.topic("rows", &[(ITEM_C, &item_text(ID_C, "proposed"))]);
+    let ext = f.temp.join("ext");
+    let seen = f.temp.join("seen");
+    fs::write(&ext, "1\n").unwrap();
+    let script = f.temp.join("see.sh");
+    fs::write(
+        &script,
+        format!(
+            "cat {i} >> {s}; echo -- >> {s}; echo 2 > {e}\n",
+            i = INDEX,
+            s = seen.display(),
+            e = ext.display()
+        ),
+    )
+    .unwrap();
+    let index = |_: &Path, _: &[String]| Ok(fs::read_to_string(&ext).unwrap());
+    let next = || format!("idx-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let mut with_port = ports(&f.env, &next, 30_000);
+    with_port.backlog_index = Some(BacklogPort {
+        classify: &classify,
+        index: &index,
+    });
+    let out = land(
+        &row_branch_command(),
+        &config(vec![gate(&format!("sh {}", script.display()))]),
+        &with_port,
+    )
+    .unwrap();
+    assert_eq!(out.retries, 1, "the first attempt lost its gate");
+    assert_eq!(
+        fs::read_to_string(&seen).unwrap(),
+        "1\n--\n2\n--\n",
+        "the gate ran again, on the bytes that landed"
+    );
+    assert_eq!(
+        git(&f.main, &["show", &format!("{}:{INDEX}", out.main_sha)]),
+        "2"
+    );
+}
+
+/// A land whose gate moves the remote on each of its first three runs (every optimistic attempt loses the
+/// push), and whose regeneration moves the remote and the local target together once the slot-first attempt
+/// reaches it: the target then changes between that attempt's plan and its slotted prepare.
+fn target_moves_before_the_slotted_prepare(f: &Fixture, every_time: bool) -> LandConfig {
+    let count = f.temp.join("gate-runs");
+    let done = f.temp.join("moved-local");
+    let mv = format!(
+        "cd {o} && git pull -q --ff-only origin trunk && echo $$ > moved-$$ && git add . && git commit -qm moved && git push -q origin trunk",
+        o = f.other.display()
+    );
+    let gate_sh = f.temp.join("gate.sh");
+    fs::write(
+        &gate_sh,
+        format!(
+            "n=$(cat {c} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {c}\n[ $n -le 3 ] || exit 0\n{mv}\n",
+            c = count.display()
+        ),
+    )
+    .unwrap();
+    let guard = if every_time {
+        String::new()
+    } else {
+        format!("[ -e {d} ] && exit 0; touch {d}\n", d = done.display())
+    };
+    let regen_sh = f.temp.join("regen.sh");
+    fs::write(
+        &regen_sh,
+        format!(
+            "[ -f {c} ] && [ \"$(cat {c})\" -ge 3 ] || exit 0\n{guard}{mv} && git -C {m} fetch -q origin trunk && git -C {m} merge -q --ff-only FETCH_HEAD\n",
+            c = count.display(),
+            m = f.main.display()
+        ),
+    )
+    .unwrap();
+    LandConfig {
+        gates: vec![gate(&format!("sh {}", gate_sh.display()))],
+        regenerate: Some(Regenerate {
+            run: format!("sh {}", regen_sh.display()),
+            files: vec!["census.txt".into()],
+            when: Vec::new(),
+        }),
+    }
+}
+
+// Why no existing test proves it: the slotted prepare losing a race on the local target is a different loss
+// from a rejected push. It reads the target again without spending a retry, so the land still ends delivered.
+#[test]
+fn the_target_moving_before_the_slotted_prepare_is_read_again_without_spending_a_retry() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let out = f
+        .land(&branch("topic"), &target_moves_before_the_slotted_prepare(&f, false))
+        .unwrap();
+    assert_eq!(out.retries, 3, "only the three lost pushes were retries");
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+}
+
+#[test]
+fn a_target_that_moves_under_every_slot_first_attempt_ends_after_sixteen_rereads_with_nothing_landed() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let refusal = f
+        .land(&branch("topic"), &target_moves_before_the_slotted_prepare(&f, true))
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-retries-exhausted");
+    assert!(
+        refusal
+            .detail
+            .contains("the target moved under 17 attempts to take the merge slot"),
+        "{}",
+        refusal.detail
+    );
+    assert!(!git_ok(
+        &f.main,
+        &["merge-base", "--is-ancestor", "topic", "trunk"]
+    ));
+}

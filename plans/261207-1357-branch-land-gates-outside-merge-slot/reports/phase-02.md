@@ -86,3 +86,32 @@ disabling the carry fails it with the stale `base` bytes), `moved_regeneration_i
 4. `slot_held_ms` now starts at the instant `prepare_land` took the slot (`LandSession::slot_taken`), so the
    candidate build under the slot counts.
 5. Spec wording softened to what is proven (supervision spec, Lead to land).
+
+## Follow-up: second independent review
+
+1. Ungated bytes (important). In `drive`, a slotted settle that shows a door or widen file the carried `files` lack
+   used to abandon, prepare again and land under gates that ran without it. Now, when gates are reused, that case
+   returns the new `Attempt::Regate`: the slot is released without a push, the passed gates are dropped (the
+   wrapper no longer re-attaches them) and the next attempt gates the tree again; in the slot-first attempt a
+   `Regate` costs a bounded re-read (the 16 cap), elsewhere a retry. An attempt with no reusable gates gates after
+   its slotted prepare, so it may still take the new files in. The same rule covers the carried-regenerated-files
+   recheck. Reverse direction (a forced file the slotted merge would not produce): the slotted prepare forces the
+   same `files` onto the same target and branch tip, so the tree is the one the outside candidate gated; the
+   slotted generator then runs over that tree, and a deterministic generator that adds nothing proves it is a
+   fixpoint, so no separate reverse comparison exists. `Outside::Carried` now builds its outside candidate with the
+   carried files, so door files are computed on the tree the slotted candidate has.
+   Tests: `a_land_whose_slotted_index_differs_from_the_gated_one_is_gated_again_on_the_final_bytes` (generator reads
+   a file a gate rewrites; mutation-checked: without the `Regate` return it lands on retries 0 with the gate having
+   seen the other bytes). `the_target_moving_before_the_slotted_prepare_is_read_again_without_spending_a_retry`
+   and `a_target_that_moves_under_every_slot_first_attempt_ends_after_sixteen_rereads_with_nothing_landed` make the
+   `TargetMoved` loop deterministic: the gate loses three pushes, then the regeneration (which runs before the
+   slot-first attempt's prepare) moves remote and local target together.
+2. The dead `RemoteMoved | TargetMoved` arm is now `RemoteMoved` only.
+3. Gate candidate owner record: written after the worktree exists and before the build (the directory name is
+   random, so it cannot precede creation); a missing identity or unwritable record discards the candidate and
+   fails the build; the sweep skips candidates that vanish, removes orphan records, validates `gateTarget` as a tip
+   and passes `--` to `git reset`. Tests: `a_dead_gate_candidate_whose_recorded_tip_is_not_a_tip_is_kept_and_git_never_sees_it`,
+   `the_sweep_removes_an_owner_record_whose_candidate_is_gone_and_a_second_sweep_reports_nothing`. The true
+   concurrent-sweep race is not tested deterministically; the skip-when-gone branch is covered by its sequential form.
+4. Slot clock: `land-target-changed` from `prepare_land` carries `detail.slotHeldMs`; supervision adds it to the
+   hold. Not asserted by a test (the hold is a few milliseconds and timing is not deterministic).
