@@ -8,7 +8,9 @@
     - decision-kind:component-authority
     - quyết định mô hình cấu trúc
     - architecture-map
-  meaning: "Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings."
+    - architecture gate
+    - layering check
+  meaning: "Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings, and runs the architecture gate: its layering check can check and rate the foundation architecture against the layering rules at plan review, land and release."
   summary: "Maintains the single structural model of components, layerings, doors, contracts, and path ownership."
   hexagon: kernel
   stack: T1-identity
