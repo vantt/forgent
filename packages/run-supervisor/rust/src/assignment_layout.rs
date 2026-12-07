@@ -31,9 +31,6 @@ fn regular_file(file: &Path) -> bool {
     fs::symlink_metadata(file).is_ok_and(|meta| meta.is_file())
 }
 
-/// The most of an agent-written run file the scan reads; the same 1 MiB as the run result reader's cap.
-pub const RUN_FILE_READ_CAP: u64 = 1024 * 1024;
-
 /// What the scan found in a run file: its JSON, or that it is present but over the read cap.
 enum RunFile {
     Json(Value),
@@ -45,7 +42,7 @@ fn read_json(file: &Path) -> RunFile {
     if !regular_file(file) {
         return RunFile::Absent;
     }
-    match fgos_durable_file::read_capped(file, RUN_FILE_READ_CAP) {
+    match fgos_durable_file::read_capped(file, fgos_durable_file::AGENT_FILE_READ_CAP) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_or(RunFile::Absent, RunFile::Json),
         Err(fgos_durable_file::ReadCappedError::TooLarge) => RunFile::TooLarge,
         Err(_) => RunFile::Absent,
@@ -259,13 +256,16 @@ pub fn find_run_dir(fgos_dir: &Path, run_id: &str) -> Result<Option<PathBuf>, Ru
     if run_id.is_empty() {
         return Ok(None);
     }
-    // An over-cap file cannot give its id, so it answers to the id the run was materialized under.
+    // An over-cap file cannot give its id, so the run answers to the coordinates of the directory it lives in:
+    // the requested id names this directory's assignment and attempt.
     let id_of = |doc: &RunFile, entry: &RunDirEntry| match doc {
         RunFile::Json(v) => v.get("runId").filter(|v| !v.is_null()).cloned(),
-        RunFile::TooLarge => Some(Value::String(format!(
-            "run_{}_{}",
-            entry.assignment_id, entry.attempt
-        ))),
+        RunFile::TooLarge => run_id
+            .strip_prefix("run_")
+            .and_then(|rest| rest.strip_suffix(entry.attempt.as_str()))
+            .and_then(|rest| rest.strip_suffix('_'))
+            .filter(|assignment| *assignment == entry.assignment_id)
+            .map(|_| Value::String(run_id.to_string())),
         RunFile::Absent => None,
     };
     let wanted = Value::String(run_id.to_string());
@@ -290,6 +290,11 @@ pub fn find_run_dir(fgos_dir: &Path, run_id: &str) -> Result<Option<PathBuf>, Ru
         });
     }
     Ok(locations.into_iter().next())
+}
+
+/// Whether the run record in `run_dir` is present but over the read cap.
+pub fn run_json_too_large(run_dir: &Path) -> bool {
+    matches!(read_json(&run_dir.join("run.json")), RunFile::TooLarge)
 }
 
 /// The skipped counts as the vectors state them: an object in first-seen order.

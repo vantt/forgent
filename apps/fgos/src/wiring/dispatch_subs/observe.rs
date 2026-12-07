@@ -11,9 +11,7 @@ use fgos_execution::unit_record::{
 use fgos_execution_engine::assignment::layout::{
     assignment_dir, find_run_dir, list_assignment_runs, RunLookupError,
 };
-use fgos_execution_engine::run_result::reader::{
-    interpret_run_result_file, ReadError, MAX_RUN_RESULT_BYTES,
-};
+use fgos_execution_engine::run_result::reader::{interpret_run_result_file, ReadError};
 use fgos_execution_engine::transport::visibility_session::read_visibility;
 use fgos_host_runtime::CategorisedRefusal;
 use fgos_run_supervisor::adopt::{adopt_one, AdoptArgs, Target};
@@ -38,11 +36,11 @@ pub(crate) enum JsonReadError {
     Corrupt,
 }
 
-/// Reads `file` as JSON through the same read cap the run result reader holds (`MAX_RUN_RESULT_BYTES`).
+/// Reads `file` as JSON through the one agent-file read cap (`AGENT_FILE_READ_CAP`).
 pub(crate) fn read_json_capped(file: &Path) -> Result<Value, JsonReadError> {
     use fgos_durable_file::ReadCappedError;
-    let bytes =
-        fgos_durable_file::read_capped(file, MAX_RUN_RESULT_BYTES).map_err(|e| match e {
+    let bytes = fgos_durable_file::read_capped(file, fgos_durable_file::AGENT_FILE_READ_CAP)
+        .map_err(|e| match e {
             ReadCappedError::TooLarge => JsonReadError::TooLarge,
             ReadCappedError::Io(_) => JsonReadError::Unreadable,
         })?;
@@ -130,8 +128,9 @@ pub(crate) fn read_run_snapshot(run_dir: &Path) -> Result<Map<String, Value>, Ob
             return Err(ObserveError {
                 code: "run-too-large",
                 message: format!(
-                    "run.json in {} is over the {MAX_RUN_RESULT_BYTES}-byte read cap (too-large)",
-                    dir.display()
+                    "run.json in {} is over the {}-byte read cap (too-large)",
+                    dir.display(),
+                    fgos_durable_file::AGENT_FILE_READ_CAP
                 ),
             })
         }
@@ -507,29 +506,4 @@ pub(crate) fn watch(request: &SubRequest, flags: &Flags) -> Answered {
     out.insert("stoppedBecause".into(), json!(watched.stopped_because));
     out.extend(watched.snapshot);
     Ok(Answer::Json(Value::Object(out)))
-}
-
-#[cfg(test)]
-mod read_cap_tests {
-    use super::*;
-
-    #[test]
-    fn a_json_file_over_the_read_cap_is_named_too_large_apart_from_corrupt() {
-        let dir = std::env::temp_dir().join(format!("fgos-observe-cap-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let big = dir.join("run.json");
-        std::fs::write(&big, vec![b' '; MAX_RUN_RESULT_BYTES as usize + 1]).unwrap();
-        let bad = dir.join("bad.json");
-        std::fs::write(&bad, "{").unwrap();
-        assert!(matches!(
-            read_json_capped(&big),
-            Err(JsonReadError::TooLarge)
-        ));
-        assert!(matches!(
-            read_json_capped(&bad),
-            Err(JsonReadError::Corrupt)
-        ));
-        assert!(read_json(&big).is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
 }

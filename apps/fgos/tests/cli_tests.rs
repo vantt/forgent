@@ -5255,13 +5255,11 @@ fn dispatch_inspect_names_an_over_cap_run_json_too_large_instead_of_no_run() {
         .project
         .join(".fgos/assignments/unit-run-1794987012087-5f3337a8/producer/1/runs/01");
     fs::write(run_dir.join("run.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
-    let output = world.run(&["dispatch", "show-run", OPEN_RUN]);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        stderr_text(&output)
-    );
-    assert!(text.contains("read cap (too-large)"), "{text}");
+    let inspected =
+        ExecutionWorld::data(&world.run(&["dispatch", "inspect", "--run", OPEN_RUN, "--json"]));
+    assert_eq!(inspected["inspectionStatus"], "too-large");
+    assert_eq!(inspected["runRecord"]["state"], "too-large");
+    assert_eq!(inspected["runRecord"]["capBytes"], 1024 * 1024);
     assert!(!world.node_started(), "inspect started a Node child");
 }
 

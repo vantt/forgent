@@ -733,6 +733,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
  "fgos-convention",
+ "fgos-durable-file",
  "fgos-host-runtime",
  "fgos-run-result",
  "fgos-run-supervisor",

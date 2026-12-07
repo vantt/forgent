@@ -134,6 +134,10 @@ pub enum ReadCappedError {
     Io(io::Error),
 }
 
+/// The most of an agent-written run file (a run record, a result, a unit record) any reader takes whole: 1 MiB.
+/// The run result reader and the run scan both read through this one value.
+pub const AGENT_FILE_READ_CAP: u64 = 1024 * 1024;
+
 /// Reads at most `cap` bytes of `path`; a file with more bytes is `TooLarge`, never read whole.
 pub fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, ReadCappedError> {
     use std::io::Read;
