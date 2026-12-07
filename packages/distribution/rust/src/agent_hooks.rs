@@ -1400,6 +1400,137 @@ pub fn install_hook(root: &Path, cli: &str, env: Env) -> Result<InstallResult, A
     Ok(result)
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Duplicate hook registrations
+// ---------------------------------------------------------------------------------------------------------
+
+/// The CLIs whose hook file nests hook objects under `hooks.<Event>[].hooks[]`.
+const NESTED_HOOK_CLIS: [&str; 2] = ["claude", "codex"];
+
+/// The hook registrations that appear more than once under one event with the same matcher, each named
+/// `<file> <Event>: <command>`. `owned` are fgOS's own (the shim, or a legacy fgOS command): the fix keeps one copy
+/// of each. `foreign` belong to another tool or to a person and are only reported, never edited.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct DuplicateHooks {
+    pub owned: Vec<String>,
+    pub foreign: Vec<String>,
+    /// The timestamped copies a rewrite left beside the hook files it changed.
+    pub backups: Vec<PathBuf>,
+}
+
+fn command_label(file: &str, event: &str, command: &str) -> String {
+    const LIMIT: usize = 100;
+    let shown: String = command.chars().take(LIMIT).collect();
+    let more = if command.chars().count() > LIMIT { "..." } else { "" };
+    format!("{file} {event}: {shown}{more}")
+}
+
+/// Walks every event of `hooks`, finds the second and later copies of one (matcher, command) pair, and, when
+/// `remove_owned` is set, takes out the copies `owns` names. Returns whether a copy was removed.
+fn scan_duplicates(
+    hooks: &mut Map<String, Value>,
+    file: &str,
+    owns: &dyn Fn(&Value) -> bool,
+    remove_owned: bool,
+    found: &mut DuplicateHooks,
+) -> bool {
+    let mut changed = false;
+    let mut emptied = Vec::new();
+    for (event, entries) in hooks.iter_mut() {
+        let Value::Array(entries) = entries else {
+            continue;
+        };
+        let mut event_changed = false;
+        let mut seen: HashSet<(String, String)> = HashSet::new();
+        for entry in entries.iter_mut() {
+            let matcher = entry
+                .get("matcher")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let Some(Value::Array(list)) = entry.get_mut("hooks") else {
+                continue;
+            };
+            list.retain(|hook| {
+                let Some(command) = command_of(hook) else {
+                    return true;
+                };
+                if seen.insert((matcher.clone(), command.to_owned())) {
+                    return true;
+                }
+                let label = command_label(file, event, command);
+                let bucket = if owns(hook) {
+                    &mut found.owned
+                } else {
+                    &mut found.foreign
+                };
+                if !bucket.contains(&label) {
+                    bucket.push(label);
+                }
+                let remove = remove_owned && owns(hook);
+                event_changed |= remove;
+                !remove
+            });
+        }
+        if event_changed {
+            changed = true;
+            entries.retain(|e| hooks_of(e).is_none_or(|h| !h.is_empty()));
+            if entries.is_empty() {
+                emptied.push(event.clone());
+            }
+        }
+    }
+    for event in emptied {
+        hooks.shift_remove(&event);
+    }
+    changed
+}
+
+fn duplicate_hooks_in(root: &Path, remove_owned: bool) -> Result<DuplicateHooks, AgentHooksError> {
+    let rows = table(root)?;
+    let mut found = DuplicateHooks::default();
+    for cli in NESTED_HOOK_CLIS {
+        let spec = hook_file(cli);
+        if leaves_project(root, spec.file)? {
+            continue;
+        }
+        let path = join_parts(root, spec.file);
+        let Read::Object(mut config) = read_json(&path)? else {
+            continue;
+        };
+        let Some(Value::Object(hooks)) = config.get_mut("hooks") else {
+            continue;
+        };
+        let mine: Vec<&HookRow> = rows.iter().filter(|row| row.cli == cli).collect();
+        let owns = |hook: &Value| mine.iter().any(|row| is_owned_hook(hook, row));
+        if scan_duplicates(hooks, spec.label, &owns, remove_owned, &mut found) {
+            found
+                .backups
+                .extend(write_json_pretty_backed(&path, &Value::Object(config))?);
+        }
+    }
+    Ok(found)
+}
+
+/// The duplicate hook registrations in the project's Claude Code and Codex hook files; reads, writes nothing.
+pub fn find_duplicate_hooks(root: &Path) -> Result<DuplicateHooks, AgentHooksError> {
+    duplicate_hooks_in(root, false)
+}
+
+/// Removes the extra copies of fgOS's own hook registrations (the first stays; the old file is copied beside it
+/// first) and reports what it removed under `owned` and what it left under `foreign`.
+pub fn remove_owned_duplicate_hooks(root: &Path) -> Result<DuplicateHooks, AgentHooksError> {
+    duplicate_hooks_in(root, true)
+}
+
+/// The files `remove_owned_duplicate_hooks` may write, for a dry run.
+pub fn duplicate_hook_files(root: &Path) -> Vec<PathBuf> {
+    NESTED_HOOK_CLIS
+        .iter()
+        .map(|cli| join_parts(root, hook_file(cli).file))
+        .collect()
+}
+
 /// Where `path` fails to parse as JSON, as `file:line:column`; `None` when it parses (a root that is not an
 /// object) or cannot be read.
 pub fn parse_failure_at(path: &Path) -> Option<String> {
@@ -2948,6 +3079,55 @@ mod tests {
                 "trap list: {command}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn duplicate_hooks_are_reported_and_only_fgos_own_extra_copies_are_removed() {
+        let fx = Fixture::new("duplicates", "project");
+        let rows = hook_rows(&fx.root, mailbox_hook_timeout_sec().unwrap());
+        let ours = rows
+            .iter()
+            .find(|row| row.cli == "claude" && row.kind == KIND_DISPATCH)
+            .unwrap()
+            .command
+            .clone();
+        let theirs = "node other-tool-guard.cjs";
+        let hook = |command: &str| json!({"type": "command", "command": command});
+        let config = json!({"hooks": {
+            "PreToolUse": [
+                {"matcher": "Agent", "hooks": [hook(&ours)]},
+                {"matcher": "Agent", "hooks": [hook(&ours)]},
+            ],
+            "UserPromptSubmit": [
+                {"matcher": "*", "hooks": [hook(theirs), hook(theirs)]},
+            ],
+        }});
+        let path = fx.root.join(".claude").join("settings.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = serde_json::to_string_pretty(&config).unwrap();
+        std::fs::write(&path, &text).unwrap();
+
+        let found = find_duplicate_hooks(&fx.root).unwrap();
+        assert_eq!(found.owned.len(), 1, "{found:?}");
+        assert_eq!(found.foreign.len(), 1, "{found:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "a scan writes nothing");
+
+        let fixed = remove_owned_duplicate_hooks(&fx.root).unwrap();
+        assert_eq!(fixed.owned.len(), 1);
+        assert_eq!(fixed.backups.len(), 1, "the old file is copied beside it");
+        let after: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            after["hooks"]["UserPromptSubmit"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "another tool's duplicate stays"
+        );
+        let again = find_duplicate_hooks(&fx.root).unwrap();
+        assert!(again.owned.is_empty() && again.foreign.len() == 1, "{again:?}");
     }
 
     #[test]

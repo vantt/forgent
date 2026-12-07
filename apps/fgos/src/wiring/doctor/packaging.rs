@@ -13,8 +13,9 @@ use fgos_distribution::agent_config::{
     claude_user_settings, program_on_path,
 };
 use fgos_distribution::agent_hooks::{
-    check_hook, check_shell_pins, install_hook, install_message, mailbox_opt_in, BoundedRunner,
-    HookCheck, ProbeMemo,
+    check_hook, check_shell_pins, find_duplicate_hooks, install_hook, install_message,
+    mailbox_opt_in, remove_owned_duplicate_hooks, BoundedRunner, DuplicateHooks, HookCheck,
+    ProbeMemo,
 };
 use fgos_distribution::bin_cache::refresh_global_bin_cache;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
@@ -40,6 +41,7 @@ pub const ROWS: &[&str] = &[
     "agy-hook-wired",
     "omp-hook-wired",
     "pi-hook-wired",
+    "agent-hooks-not-duplicated",
     "agent-shell-pinned",
     "agy-permissions-configured",
     "curl-available",
@@ -61,6 +63,7 @@ pub const FIXES: &[&str] = &[
     "agy-hook-wired",
     "omp-hook-wired",
     "pi-hook-wired",
+    "agent-hooks-not-duplicated",
     "bin-discovery-cache",
 ];
 
@@ -128,6 +131,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 id if cli_of_hook_row(id).is_some() => {
                     agent_hook_row(root, cli_of_hook_row(id).unwrap(), &env, &memo)
                 }
+                "agent-hooks-not-duplicated" => duplicate_hooks_row(root),
                 "agent-shell-pinned" => shell_pinned_row(root, &env),
                 "agy-permissions-configured" => agy_permissions_row(&env),
                 "curl-available" => curl_row(&env),
@@ -163,6 +167,7 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
             id if cli_of_hook_row(id).is_some() => {
                 agent_hook_fix(root, id, cli_of_hook_row(id).unwrap())
             }
+            "agent-hooks-not-duplicated" => duplicate_hooks_fix(root, id),
             "bin-discovery-cache" => bin_cache_fix(id, &env),
             other => unreachable!("packaging group asked for fix {other}"),
         })
@@ -303,6 +308,67 @@ fn agent_hook_fix(root: &Path, id: &str, cli: &str) -> FixResult {
     match install_hook(root, cli, &|key| std::env::var(key).ok()) {
         Ok(result) => said(id, install_message(cli, &result)),
         Err(failure) => FixResult::done(id, false, failure.to_string()),
+    }
+}
+
+/// Hook registrations repeated under one event: fgOS's own extra copies fail the row (the fix removes them); copies
+/// that belong to another tool only warn, since fgOS edits only the entries it wrote.
+fn duplicate_hooks_row(root: &Path) -> RowOutcome {
+    if let Some(refusal) = project_root_refusal(root) {
+        return judged(false, refusal);
+    }
+    match find_duplicate_hooks(root) {
+        Err(failure) => judged(false, failure.to_string()),
+        Ok(found) if !found.owned.is_empty() => judged(
+            false,
+            format!(
+                "fgOS hook registered more than once: {}{}",
+                found.owned.join("; "),
+                foreign_tail(&found)
+            ),
+        ),
+        Ok(found) if !found.foreign.is_empty() => judged(
+            true,
+            format!(
+                "warning: hooks of another tool are registered more than once (fgOS leaves them; remove the extra copies by hand or run that tool's own repair): {}",
+                found.foreign.join("; ")
+            ),
+        ),
+        Ok(_) => judged(true, "no hook is registered twice under one event"),
+    }
+}
+
+fn foreign_tail(found: &DuplicateHooks) -> String {
+    if found.foreign.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; another tool's, left for you to remove: {}",
+            found.foreign.join("; ")
+        )
+    }
+}
+
+fn duplicate_hooks_fix(root: &Path, id: &str) -> FixResult {
+    if let Some(refusal) = project_root_refusal(root) {
+        return FixResult::done(id, false, refusal);
+    }
+    match remove_owned_duplicate_hooks(root) {
+        Err(failure) => FixResult::done(id, false, failure.to_string()),
+        Ok(done) => {
+            let removed = if done.owned.is_empty() {
+                "no fgOS hook was registered twice".to_owned()
+            } else {
+                format!("removed the extra copies of: {}", done.owned.join("; "))
+            };
+            let backup = if done.backups.is_empty() {
+                String::new()
+            } else {
+                let names: Vec<String> = done.backups.iter().map(|p| p.display().to_string()).collect();
+                format!("; backup: {}", names.join(", "))
+            };
+            said(id, format!("{removed}{backup}{}", foreign_tail(&done)))
+        }
     }
 }
 
@@ -490,6 +556,54 @@ mod tests {
         let (passed, warned) = said_by(shell_rc_row(&env));
         assert!(passed && warned.starts_with("warning:"), "{warned}");
         assert!(warned.contains(&gone.display().to_string()), "{warned}");
+    }
+
+    #[test]
+    fn a_duplicated_fgos_hook_fails_the_row_a_foreign_duplicate_only_warns_and_the_fix_removes_only_fgos_copies() {
+        // The scan and removal judgments are owned by the lib test in `agent_hooks.rs`; this proves the doctor
+        // row's pass/warn/fail wording and that the fix names the backup and lists the foreign copy it left.
+        let fixture = crate::wiring::doctor::testkit::Fixture::new("duplicate-hooks-row");
+        let root = fixture.temp.clone();
+        let ours = fgos_distribution::agent_hooks::hook_rows(
+            &root,
+            fgos_distribution::agent_hooks::mailbox_hook_timeout_sec().unwrap(),
+        )
+        .into_iter()
+        .find(|row| row.cli == "claude" && row.kind == "dispatch-decide")
+        .unwrap()
+        .command;
+        let hook = |command: &str| serde_json::json!({"type": "command", "command": command});
+        let theirs = "node other-tool-guard.cjs";
+        let write = |config: serde_json::Value| {
+            let path = root.join(".claude").join("settings.json");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, serde_json::to_string_pretty(&config).unwrap()).unwrap();
+        };
+        write(serde_json::json!({"hooks": {"UserPromptSubmit": [
+            {"matcher": "*", "hooks": [hook(theirs), hook(theirs)]},
+        ]}}));
+        let (passed, warned) = said_by(duplicate_hooks_row(&root));
+        assert!(passed && warned.starts_with("warning:"), "{warned}");
+        assert!(warned.contains(theirs), "{warned}");
+
+        write(serde_json::json!({"hooks": {
+            "PreToolUse": [
+                {"matcher": "Agent", "hooks": [hook(&ours)]},
+                {"matcher": "Agent", "hooks": [hook(&ours)]},
+            ],
+            "UserPromptSubmit": [{"matcher": "*", "hooks": [hook(theirs), hook(theirs)]}],
+        }}));
+        let (passed, failed) = said_by(duplicate_hooks_row(&root));
+        assert!(!passed && failed.contains("fgOS hook registered more than once"), "{failed}");
+        assert!(failed.contains(theirs), "{failed}");
+
+        let fixed = duplicate_hooks_fix(&root, "agent-hooks-not-duplicated");
+        let message = fixed.message.unwrap();
+        assert!(message.contains("removed the extra copies of"), "{message}");
+        assert!(message.contains("backup:") && message.contains("settings.json"), "{message}");
+        assert!(message.contains("left for you to remove") && message.contains(theirs), "{message}");
+        let (passed, after) = said_by(duplicate_hooks_row(&root));
+        assert!(passed && after.starts_with("warning:"), "{after}");
     }
 
     #[cfg(unix)]

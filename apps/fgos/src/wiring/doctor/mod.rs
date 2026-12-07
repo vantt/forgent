@@ -265,6 +265,16 @@ fn would_run(root: &Path, id: &str) -> String {
                 files.join(", ")
             )
         }
+        None if id == "agent-hooks-not-duplicated" => {
+            let files: Vec<String> = fgos_distribution::agent_hooks::duplicate_hook_files(root)
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect();
+            format!(
+                "would run; would write, only where an fgOS extra copy is found (the old file is copied beside it first): {}",
+                files.join(", ")
+            )
+        }
         None => "would run; the files it writes are known only when it runs".to_owned(),
     }
 }
