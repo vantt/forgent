@@ -19,3 +19,5 @@ After fgctl upgrade --from <local release> in the main checkout, git status show
 # Notes
 
 Related: p-qejablaj6w (release run applies the checked tree and keeps the pin byte-identical) covers the fgos release run path, not the manual fgctl upgrade --from path; p-yd5xulzrqm (owner housekeeping: restore the pin) is undone by this cause. Suggested by lead:SUPERVISOR under the A2/A3 stabilization group.
+
+2026-12-07 (supervisor): dd43f091f2 fixed only the plain `fgctl upgrade --from <path>` path. Two writers of the tracked pin remain, found on main at 01ab020e9b by planner head:planner-p-izacbgl3ou (its withdrawn plan plans/261207-1726-clear-landing-and-release-blockages keeps the facts): `fgctl repair` (packages/distribution/rust/src/init.rs:2185-2196) and an upgrade from a `file://` source (packages/distribution/rust/src/fetch.rs:227-245). Do not close this row citing dd43f091f2 alone; the Done when holds only when all three paths leave .fgos/distribution.json unchanged.
