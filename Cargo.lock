@@ -946,6 +946,7 @@ dependencies = [
 name = "fgos-run-result"
 version = "0.2.0"
 dependencies = [
+ "fgos-durable-file",
  "fgos-host-runtime",
  "fgos-observe",
  "fgos-process",
