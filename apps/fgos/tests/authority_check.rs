@@ -132,8 +132,12 @@ fn run(project: &Path, args: &[&str], stdin: Option<&str>) -> Output {
         .args(args)
         .env_remove("FGOS_CONFINED")
         .env_remove("FGOS_HEAD_REQUEST_SOCKET")
-        // The machine state a recording reads and writes stays inside the throwaway project.
-        .env("FGOS_STATE_HOME", project.join(".state-home"))
+        // The machine state a recording reads and writes stays inside the throwaway project (a linked checkout
+        // of it, named `<project>.linked`, shares it).
+        .env(
+            "FGOS_STATE_HOME",
+            project.with_extension("").join(".state-home"),
+        )
         .current_dir(project)
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -392,9 +396,37 @@ fn recording_a_whole_tree_run_appends_one_score_event_to_the_projects_store_and_
     assert_eq!(third["score"]["firstMeasure"], false);
     assert_eq!(third["score"]["rises"], serde_json::json!([]));
 
+    // A linked checkout of the project (where a release check runs) records into the project's store: it sees the
+    // scores recorded from the project and the next run from the project sees the one recorded here.
+    let linked = project.with_extension("linked");
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            linked.to_str().unwrap(),
+        ],
+    );
+    // The release door gives a check checkout the tip's committed .fgos; this project keeps its config untracked.
+    fs::create_dir_all(linked.join(".fgos")).unwrap();
+    fs::copy(
+        project.join(".fgos/config.yaml"),
+        linked.join(".fgos/config.yaml"),
+    )
+    .unwrap();
+    let from_linked = data(&run(&linked, &["--all", "--record", "--json"], None));
+    assert_eq!(from_linked["score"]["firstMeasure"], false, "{from_linked}");
+    assert!(
+        linked.join(".git").is_file(),
+        "the linked checkout has no store of its own"
+    );
+
     // Without --record nothing is written and the run keeps its own verdict.
     let before = fs::read_dir(event_dir(&project)).unwrap().count();
     assert_eq!(run(&project, &["--all"], None).status.code(), Some(0));
     assert_eq!(fs::read_dir(event_dir(&project)).unwrap().count(), before);
+    let _ = fs::remove_dir_all(&linked);
     let _ = fs::remove_dir_all(&project);
 }
