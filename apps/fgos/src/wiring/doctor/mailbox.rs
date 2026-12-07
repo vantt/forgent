@@ -8,7 +8,8 @@ use crate::wiring::mailbox_verbs;
 use fgos_distribution::agent_hooks::{mailbox_opt_in, refused_config_name, MailboxOptIn};
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome};
 use fgos_distribution::timer::{
-    check_managed_timer, fix_managed_timer, Check, Fix, Schedule, TimerEnv,
+    check_managed_timer, fix_managed_timer, remove_managed_timer, stranded_units, Check, Fix,
+    Schedule, TimerEnv,
 };
 use serde_json::Value;
 use std::path::Path;
@@ -18,8 +19,14 @@ pub const ROWS: &[&str] = &[
     "mailbox-sync-timer",
     "account-probe-timer",
     "watcher-timer",
+    "stranded-timer-units",
 ];
-pub const FIXES: &[&str] = &["mailbox-sync-timer", "account-probe-timer", "watcher-timer"];
+pub const FIXES: &[&str] = &[
+    "mailbox-sync-timer",
+    "account-probe-timer",
+    "watcher-timer",
+    "stranded-timer-units",
+];
 
 pub const GROUP: Rows = Rows {
     rows: ROWS,
@@ -36,6 +43,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "mailbox-sync-timer" => timer_row(Schedule::MailboxSync, root),
                 "account-probe-timer" => timer_row(Schedule::AccountProbe, root),
                 "watcher-timer" => timer_row(Schedule::WatcherTick, root),
+                "stranded-timer-units" => stranded_row(),
                 other => unreachable!("mailbox group asked for row {other}"),
             })
         })
@@ -48,6 +56,7 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
             "mailbox-sync-timer" => timer_fix(id, Schedule::MailboxSync, root),
             "account-probe-timer" => timer_fix(id, Schedule::AccountProbe, root),
             "watcher-timer" => timer_fix(id, Schedule::WatcherTick, root),
+            "stranded-timer-units" => stranded_fix(id),
             other => unreachable!("mailbox group asked for fix {other}"),
         })
         .collect()
@@ -91,6 +100,56 @@ fn timer_fix(id: &str, schedule: Schedule, root: &Path) -> FixResult {
             message: Some(message),
         },
         Err(failure) => FixResult::done(id, false, failure),
+    }
+}
+
+/// Owned timer units whose project directory is gone: the row fails naming them, the fix removes each through
+/// the same door a project that turned its schedule off uses.
+fn stranded_row() -> RowOutcome {
+    let Some(env) = TimerEnv::system() else {
+        return judged(
+            false,
+            "no home directory is known, so the managed timers cannot be read".to_owned(),
+        );
+    };
+    let stranded = stranded_units(&env);
+    if stranded.is_empty() {
+        return judged(true, "no managed timer names a missing project".to_owned());
+    }
+    let names: Vec<String> = stranded
+        .iter()
+        .map(|u| format!("{} for {}", u.schedule.id(), u.project_root.display()))
+        .collect();
+    judged(
+        false,
+        format!(
+            "{} managed timer(s) name a project directory that is gone: {} (fgos doctor --fix removes them; only files with the fgos-managed marker are touched)",
+            names.len(),
+            names.join(", ")
+        ),
+    )
+}
+
+fn stranded_fix(id: &str) -> FixResult {
+    let Some(env) = TimerEnv::system() else {
+        return FixResult::done(
+            id,
+            false,
+            "no home directory is known, so the managed timers cannot be written",
+        );
+    };
+    let stranded = stranded_units(&env);
+    if stranded.is_empty() {
+        return FixResult::done(id, false, "skipped: no managed timer names a missing project");
+    }
+    let messages: Vec<String> = stranded
+        .iter()
+        .map(|u| remove_managed_timer(u.schedule, &u.project_root, &env).message)
+        .collect();
+    FixResult {
+        id: id.to_owned(),
+        changed: None,
+        message: Some(messages.join("; ")),
     }
 }
 
@@ -368,6 +427,7 @@ mod tests {
                 "mailbox-sync-timer",
                 "account-probe-timer",
                 "watcher-timer",
+                "stranded-timer-units",
             ]
             .contains(&id)
         };

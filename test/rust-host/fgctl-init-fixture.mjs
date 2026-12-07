@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { globalConfigPath, writeGlobalConfig } from '../helpers/config-fixture.mjs';
+import { globalConfigPath, projectConfigExists, writeGlobalConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { releaseBinaryPath } from '../../src/util/release-binary-path.mjs';
 import { releaseTargetForHost } from '../../src/util/release-targets.mjs';
@@ -154,7 +154,15 @@ function seedModels(stateHome) {
   link(MACHINE_MODELS, target);
 }
 
+// A scratch clone onboarded by an init must arm no OS timer: the machine's own config can turn the watcher and
+// cross-machine mail on, and a unit armed for a directory the test removes keeps waking heads afterwards.
+function pinTimersOff(cwd) {
+  if (!cwd || projectConfigExists(cwd)) return;
+  writeProjectConfig(cwd, { watcher: { enabled: false }, mailbox: { crossMachine: { enabled: false } } });
+}
+
 export function runFgctlRaw(args, { cwd, stateHome, env = {} } = {}) {
+  if (args[0] === 'init') pinTimersOff(cwd);
   seedModels(stateHome);
   const runEnv = {
     ...withoutActiveRelease(process.env),
