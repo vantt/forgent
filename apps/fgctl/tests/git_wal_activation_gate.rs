@@ -30,7 +30,7 @@ fn quiesce_scan_route_with_a_malformed_process_table_is_unavailable() {
     assert_eq!(out.status.code(), Some(12));
     fs::remove_dir_all(&dir).unwrap();
 }
-const OS: &str =if cfg!(windows) { "windows" } else { "linux" };
+const OS: &str = if cfg!(windows) { "windows" } else { "linux" };
 /// The manifest entry is the same on every platform; the workspace shim execs it.
 const HOST_ENTRY: &str = "bin/fgos";
 /// A Windows release also stages the same bytes as `bin/fgos.exe`, as the real build does.
