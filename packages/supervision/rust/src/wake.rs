@@ -77,6 +77,22 @@ pub trait StopSession {
     fn activity(&self, persona: &str, name: &str) -> Activity;
     /// `Err` carries the host's code.
     fn stop(&self, persona: &str, name: &str) -> Result<(), String>;
+    /// Whether the host confirmed the head's request socket dead (or its host scope gone): it can never answer a
+    /// request again. `false` when the host cannot tell; an adapter that cannot confirm keeps the default.
+    fn socket_confirmed_dead(&self, _persona: &str, _name: &str) -> bool {
+        false
+    }
+}
+
+/// A head the wake may stop: between turns, or one whose socket the host confirmed dead while its activity could not
+/// be read (a dead socket leaves no pane to read). A `Busy` head is never stopped, dead socket or not: an in-progress
+/// land must finish.
+fn stoppable(stop: &dyn StopSession, persona: &str, name: &str) -> bool {
+    match stop.activity(persona, name) {
+        Activity::Idle => true,
+        Activity::Unknown => stop.socket_confirmed_dead(persona, name),
+        Activity::Busy | Activity::LoggedOut => false,
+    }
 }
 
 /// The plans the supervisor could start, over the portfolio reader.
@@ -354,7 +370,7 @@ pub fn stop_stuck(ports: &Ports, trigger: Trigger) -> StuckOutcome {
         _ => return StuckOutcome::NotLive,
     }
     let name = supervisor_name(&project.handle);
-    if ports.stop.activity("supervisor", &name) != Activity::Idle {
+    if !stoppable(ports.stop, "supervisor", &name) {
         return StuckOutcome::Kept;
     }
     if let Err(code) = ports.stop.stop("supervisor", &name) {
@@ -394,7 +410,7 @@ pub fn is_short_lead_role(role: &str) -> bool {
 
 /// Stop the planners and leads whose work is finished: the planner of a discussion whose plan has
 /// landed (`draft` or `ready`), and the lead of a `done` plan. Only a live head of this project
-/// that is `Idle` is stopped; `Busy`, `Unknown` and a failed stop leave it for the next wake. Never
+/// that is `Idle` (or whose socket the host confirmed dead) is stopped; `Busy`, `Unknown` and a failed stop leave it for the next wake. Never
 /// blocks the start decision.
 fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[String]) {
     let Some(project) = ports.project.project() else {
@@ -437,7 +453,7 @@ fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[Strin
             Holder::Live { project_id } if project_id == project.id => {}
             _ => continue,
         }
-        if ports.stop.activity(&persona, &name) != Activity::Idle {
+        if !stoppable(ports.stop, &persona, &name) {
             continue;
         }
         // The span names the stopped head, not the trigger row; a refusal is recorded with its code.
@@ -688,10 +704,8 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
             // A supervisor between turns, or one whose login is gone, will never read the events that
             // arrived after its drain: replace it. A just-started head gets the start grace first.
             let name = supervisor_name(&project.handle);
-            let finished = matches!(
-                ports.stop.activity("supervisor", &name),
-                Activity::Idle | Activity::LoggedOut
-            );
+            let finished = stoppable(ports.stop, "supervisor", &name)
+                || ports.stop.activity("supervisor", &name) == Activity::LoggedOut;
             let starting = state
                 .last_attempt
                 .is_some_and(|last| now - last < s.active_interval_sec * s.overdue_factor);
