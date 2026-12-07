@@ -29,11 +29,15 @@ Evidence, in order of the call:
 - The contenders are the two heads' own registering calls: each holds the lock for a write plus fsync (spec cites up to 135 ms p95 on ext4 under load, `limits.v1.json` line for `mailbox.verbs.lockWaitMs`), longer than the 100 ms the second call waits.
 - `fed3427ece` raised `hook.lockWaitMs` to 5000 in the pair's config (`test/scripts/mailbox-live-confined.test.mjs:404`). That hides the cause by waiting longer in the test only; the hook in production still loses a first registration to a 100 ms skip.
 
-Fix (outside scope): in `packages/mailbox/rust/store/src/hook/shell.rs`, when the hold returns `RecordError::LockBusy`, read the snapshot the way the unlocked no-work check does (`shell.rs:~335-350`); if this writer has no binding, take the lock for the registration with `input.hook.verbs.lock_wait_ms` (2000, the wait `send` and `inbox` already use for the same reason, spec `:575`) instead of skipping. A head that is already registered keeps the 100 ms skip. This is not a longer global wait: the 100 ms budget stays for every call that can safely skip, and only the call that loses a head's registration outwaits it. The owning proof is a Rust test beside `packages/mailbox/rust/store/tests/record_contention.rs:365` (a hold with a held lock for an unregistered head registers it; for a registered head it still skips). After that lands, remove `PAIR_CONFIG` and its comment from the pair test so the proof runs on the shipped config.
+Fix (done): in `packages/mailbox/rust/store/src/hook/shell.rs` (`drive`), before the hold, the shell reads the snapshot without the lock (`Record::read_existing`, the existing unlocked reader). A writer with no binding, or no record yet, takes the lock with `input.hook.verbs.lock_wait_ms` (2000, the existing key `send` and `inbox` use); a bound head keeps `hook.lock_wait_ms` (100) and may still skip its drain. No retry loop and no new key; the whole call stays under the hook's own 8000 ms budget. An unreadable snapshot keeps the short wait, since the hold reports that error itself.
 
-I did not edit the mailbox test: removing the 5000 ms config before the hook fix would make the flake return.
+Proof: `packages/mailbox/rust/store/tests/record_contention.rs`, `an_unbound_heads_hook_call_waits_past_the_hook_wait_for_the_lock_and_still_registers`. A child holds the lock; the shell's first hook call for an unbound head runs in a thread; the test keeps the lock for four times `hook.lockWaitMs`, releases it, and asserts the call wrote state, registered the head (two bindings). On the old `shell.rs` the call gives up at 100 ms, writes nothing and `registered` is `None`, so the test fails. The bound-head short wait is already proven by `a_hold_that_cannot_get_the_lock_within_the_wait_cap_changes_nothing` and the hook-shell lock-contention case.
 
-The lead must run (outside the seat, with a host and a working bwrap, after the hook fix lands):
+The 5000 ms `PAIR_CONFIG` of `fed3427ece` is removed from `test/scripts/mailbox-live-confined.test.mjs`; the pair test now runs on the shipped config.
+
+Not run in this seat: cargo is not permitted here, so the new test and the old-shell failure were not executed.
+
+The lead must run (outside the seat, with a host and a working bwrap):
 1. `node --test test/scripts/mailbox-live-confined.test.mjs` — the pair test must run, not skip.
 2. Under load, repeated: `for i in $(seq 1 20); do node --test --test-name-pattern="two heads in two sandboxes" test/scripts/mailbox-live-confined.test.mjs || break; done`, with the shipped 100 ms config (PAIR_CONFIG removed).
 3. `cargo test -p fgos-mailbox-store --test record_contention` for the new hook-registration case.
