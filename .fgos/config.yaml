@@ -392,11 +392,14 @@ land:
       - fgos/agents/**
 # @fgos:doc The project watcher: a no-LLM timer tick that runs detection definitions and records each raised event once.
 watcher:
+  # @fgos:doc Consecutive idle periods before a session-idle row is raised. Minimum: 0. Maximum: 1000. Default: 0.
+  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] five idle periods so a head between two tool calls does not wake the supervisor, but a lead idle for an hour does
+  sessionIdleLimit: 5
   # @fgos:doc The action per row kind.
   actions:
     # @fgos:doc The action for this row kind. Values: wake-supervisor | start-review | notify | none.
-    # @fgos:why [3199073] watcher tune: actions.session-idle=none
-    session-idle: none
+    # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] the 2026-11-22 tuning to none was a one-day measurement for the heads stability plan; with it left on, two idle leads sat an hour each (2026-12-07) because the watcher recorded no row and woke nobody
+    session-idle: wake-supervisor
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
@@ -419,12 +422,12 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner decision q-dhhezn67em: release checks are the full test suite
+  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] npm test runs with TMPDIR=/var/tmp/r on the disk because /tmp is a tmpfs with a user quota of about 12.25 GiB that the full suite fills (EDQUOT -122 at 12546 MB, proven 2026-12-07); cargo test keeps /tmp/r because fgos-git's 10k-op WAL test fsyncs 5.3 ms each on the disk and the step then passes its time limit (release check c-1749), while cargo's temp use stays small
   checks:
     - - env
       - -u
       - FGOS_STATE_ROOT
-      - TMPDIR=/tmp/r
+      - TMPDIR=/var/tmp/r
       - npm
       - test
       - --
@@ -436,6 +439,14 @@ release:
       - cargo
       - test
       - --workspace
+    - - npm
+      - run
+      - fgos:dev
+      - --
+      - authority
+      - check
+      - --all
+      - --record
   # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   apply:
@@ -454,3 +465,8 @@ release:
   # @fgos:doc Whether the release can be undone by the rollback command; an irreversible release never applies by itself. Default: false.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   reversible: true
+# @fgos:doc Where a project keeps its component authority model.
+authority:
+  # @fgos:doc Project-relative directory holding the component authority model (layers, components, doors, contracts). A value under .fgos/ is joined through the invocation-root door's .fgos directory, so a linked worktree of the project finds the same model; any other value is joined to the project tree. Default: .fgos/authority/model.
+  # @fgos:why [dced8440-8f79-472c-94c9-4ebfd50d2600] D7 of the component-authority active gate: this repository keeps its model in the tree, so the model directory is configuration, not a repository special case
+  modelDir: packages/component-authority/model
