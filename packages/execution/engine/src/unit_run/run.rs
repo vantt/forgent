@@ -270,6 +270,24 @@ fn settle_admission<H: UnitRunHost>(
     }
 }
 
+/// Whether the options ask to resume an earlier unit run.
+fn is_resume(options: &Value) -> bool {
+    options.get("resumeUnitRunId").is_some_and(|v| !v.is_null())
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::is_resume;
+    use serde_json::json;
+
+    #[test]
+    fn a_run_that_names_a_unit_run_to_resume_is_a_resume() {
+        assert!(is_resume(&json!({ "resumeUnitRunId": "unit-run-1-aa" })));
+        assert!(!is_resume(&json!({ "resumeUnitRunId": null })));
+        assert!(!is_resume(&json!({})));
+    }
+}
+
 fn run_unit_body<H: UnitRunHost + Sync>(
     options: &Value,
     host: &H,
@@ -293,8 +311,9 @@ fn run_unit_body<H: UnitRunHost + Sync>(
     let main_root = text(options.get("repoRoot"))
         .map(|r| std::path::absolute(r).unwrap_or_else(|_| PathBuf::from(r)))
         .or_else(|| roots.as_ref().ok().map(|r| r.main_checkout_root.clone()));
-    // Private homes of earlier runs whose pane has closed hold a login copy: reclaimed, best effort.
-    if let Some(root) = &main_root {
+    // Private homes of earlier runs whose pane has closed hold a login copy: reclaimed, best effort. A resume
+    // skips the sweep: it also prunes old settled run directories, and the run being resumed may be one of them.
+    if let Some(root) = main_root.as_ref().filter(|_| !is_resume(options)) {
         host.sweep_attempts(&host.fgos_dir(root).join("assignments"));
     }
     let roots = roots?;

@@ -494,6 +494,10 @@
    "diskFreeFloorGb"
   ],
   [
+   "cleanup",
+   "runRetentionDays"
+  ],
+  [
    "dispatch"
   ],
   [

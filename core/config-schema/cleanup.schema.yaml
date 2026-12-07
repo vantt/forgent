@@ -26,3 +26,7 @@ properties:
     description: Size budget in GiB of the seat's shared build target (.fgos/runtime/seat/cargo-target); trimmed the same way as the land target; 0 sets no budget.
     type: integer
     minimum: 0
+  runRetentionDays:
+    description: Days a settled (completed or failed) unit run directory under .fgos/assignments is kept after its newest attempt closed, before the daily attempt sweep removes it; a run whose unit run id, assignment id or attempt run id a tracked file under plans/ names is always kept; 0 keeps every run.
+    type: integer
+    minimum: 0

@@ -13,7 +13,8 @@
    "landTargetBudgetGb": 60,
    "releaseTargetBudgetGb": 60,
    "seatTargetBudgetGb": 20,
-   "diskFreeFloorGb": 20
+   "diskFreeFloorGb": 20,
+   "runRetentionDays": 14
   },
   "workerSlots": {
    "ceiling": 4
