@@ -62,13 +62,21 @@ mod tests {
 
     #[test]
     fn an_installed_script_runs_and_leaves_no_staging_file() {
-        let dir = std::env::temp_dir().join(format!("fgos-test-support-{}", std::process::id()));
+        struct RemoveOnDrop(std::path::PathBuf);
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let guard = RemoveOnDrop(
+            std::env::temp_dir().join(format!("fgos-test-support-{}", std::process::id())),
+        );
+        let dir = &guard.0;
         let script = dir.join("nested/probe");
         install_script(&script, b"#!/bin/sh\nprintf ok\n");
         let out = std::process::Command::new(&script).output().unwrap();
         assert_eq!(out.stdout, b"ok");
         assert!(!dir.join("nested/probe.src").exists());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

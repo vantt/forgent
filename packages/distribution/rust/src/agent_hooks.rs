@@ -2164,8 +2164,9 @@ fn probe_once(
 pub(crate) mod test_runner {
     use super::*;
 
-    /// A runner for tests that start a script written a moment earlier: another test's fork can still hold the
-    /// script's write descriptor, and the kernel then refuses the start as "text file busy" (ETXTBSY, 26).
+    /// The pin runner under test: an install writes the pin's script itself and starts it a moment later, so another
+    /// test's fork can still hold the script's write descriptor and the kernel refuses the start as "text file busy"
+    /// (ETXTBSY, 26). Scripts a test writes itself are installed with `install_script` and need no retry.
     pub(crate) struct RetryOnBusy;
 
     impl ProcessRunner for RetryOnBusy {
@@ -2719,12 +2720,10 @@ mod tests {
             let bin = base.join("bin");
             std::fs::create_dir_all(&bin).unwrap();
             let bash = bin.join("bash");
-            std::fs::write(&bash, "#!/bin/sh\necho 'GNU bash, version 5.test'\n").unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&bash, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            fgos_process::test_support::install_script(
+                &bash,
+                b"#!/bin/sh\necho 'GNU bash, version 5.test'\n",
+            );
             Fixture { base, root, home }
         }
 
@@ -2781,12 +2780,7 @@ mod tests {
                 return;
             }
             std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
-            std::fs::write(&shim, "#!/bin/sh\nexit 0\n").unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            fgos_process::test_support::install_script(&shim, b"#!/bin/sh\nexit 0\n");
         }
 
         fn env(&self) -> impl Fn(&str) -> Option<String> + '_ {
@@ -2907,7 +2901,7 @@ mod tests {
         let env = fx.env();
         fx.lay(case["before"].as_object().unwrap());
         let process_env = fx.process_env();
-        let runner = test_runner::RetryOnBusy;
+        let runner = BoundedRunner;
         if case["kind"].as_str() != Some("uninstall-only") {
             let installed = install_hook(&fx.root, cli, &env).unwrap();
             let want = &case["install"];
@@ -3004,7 +2998,7 @@ mod tests {
         let fx = Fixture::new("questions-rows", "project");
         let env = fx.env();
         let process_env = fx.process_env();
-        let runner = test_runner::RetryOnBusy;
+        let runner = BoundedRunner;
         install_hook(&fx.root, "claude", &env).unwrap();
         fx.with_shim(true);
         let check = |fx: &Fixture| {
@@ -3414,11 +3408,10 @@ mod tests {
         assert_eq!(doc["permissions"]["allow"][0], "Bash(ls)");
         // a value naming a bash that still runs is another's choice and stays
         let other = fx.base.join("other-bash");
-        std::fs::write(&other, "#!/bin/sh\necho 'GNU bash, version 5.other'\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(
+            &other,
+            b"#!/bin/sh\necho 'GNU bash, version 5.other'\n",
+        );
         let mut doc = settings_local(&fx);
         doc["env"]["CLAUDE_CODE_SHELL"] = Value::String(other.to_string_lossy().into_owned());
         std::fs::write(
@@ -3437,11 +3430,7 @@ mod tests {
         );
         // a value naming a program that is no bash, or a relative path, stays for the person to fix
         let zsh = fx.base.join("zsh");
-        std::fs::write(&zsh, "#!/bin/sh\necho 'zsh 5.9'\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&zsh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(&zsh, b"#!/bin/sh\necho 'zsh 5.9'\n");
         for value in [zsh.to_string_lossy().into_owned(), "bash".to_owned()] {
             let mut doc = settings_local(&fx);
             doc["env"]["CLAUDE_CODE_SHELL"] = Value::String(value.clone());
@@ -3460,8 +3449,7 @@ mod tests {
                 settings_local(&fx)["env"]["CLAUDE_CODE_SHELL"],
                 value.as_str()
             );
-            let row =
-                check_shell_pins(&fx.root, &pin_env(&fx), &test_runner::RetryOnBusy, &the_fix);
+            let row = check_shell_pins(&fx.root, &pin_env(&fx), &BoundedRunner, &the_fix);
             assert!(
                 !row.passed && row.message.contains("repair it by hand"),
                 "{}",
@@ -3560,7 +3548,7 @@ mod tests {
     fn the_shell_pin_row_fails_for_an_absent_gone_or_non_bash_pin_and_when_no_bash_is_on_path() {
         let fx = Fixture::new("pin-check", "project");
         let env = fx.env();
-        let runner = test_runner::RetryOnBusy;
+        let runner = BoundedRunner;
         let penv = pin_env(&fx);
         // nothing installed: claude is always wired and has no pin
         let absent = check_shell_pins(&fx.root, &penv, &runner, &the_fix);
@@ -3604,11 +3592,7 @@ mod tests {
         assert!(gone.message.contains("no bash on PATH"), "{}", gone.message);
         // the pin names an executable that is not bash
         let zsh = fx.base.join("zsh");
-        std::fs::write(&zsh, "#!/bin/sh\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&zsh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(&zsh, b"#!/bin/sh\n");
         std::fs::write(
             fx.root.join(".claude").join("settings.local.json"),
             serde_json::json!({"env": {"CLAUDE_CODE_SHELL": zsh.to_string_lossy()}}).to_string(),
@@ -3622,19 +3606,16 @@ mod tests {
     /// The shim a hook test runs: it records its arguments in `calls` beside the project and exits with `code`.
     #[cfg(unix)]
     fn recording_shim(fx: &Fixture, code: i32, stderr: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let shim = project_shim_path(&fx.root);
-        std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
         let calls = fx.base.join("calls");
-        std::fs::write(
+        fgos_process::test_support::install_script(
             &shim,
             format!(
                 "#!/bin/sh\necho \"$*\" >> '{}'\ncat >/dev/null\necho '{stderr}' >&2\nexit {code}\n",
                 calls.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         shim
     }
 
