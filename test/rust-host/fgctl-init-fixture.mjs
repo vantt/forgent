@@ -178,6 +178,12 @@ function seedModels(stateHome) {
 // A scratch clone onboarded by an init must arm no OS timer: the machine's own config can turn cross-machine mail
 // on, and a unit armed for a directory the test removes keeps waking heads afterwards. The watcher is pinned off in
 // the run's global config (pinGlobalConfig); this pins the mail in the clone's project config.
+/** Pins what an `fgctl init` run arms off, for a test that spawns fgctl itself instead of going through runFgctl. */
+export function pinInitTimers({ cwd, home }) {
+  pinTimersOff(cwd);
+  pinGlobalConfig(home);
+}
+
 function pinTimersOff(cwd) {
   if (!cwd || projectConfigExists(cwd)) return;
   writeProjectConfig(cwd, { mailbox: { crossMachine: { enabled: false } } });
