@@ -29,6 +29,7 @@ import { lexSource } from './lib/js-source-lexer.mjs';
 import { spec as specReporter, tap as tapReporter } from 'node:test/reporters';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
+import { readMachineConfig } from '../src/config/facade.mjs';
 import { loadNativeAddon, nativeDoor } from '../src/native/door.mjs';
 import { judge, scan, selfRecord } from '../src/native/process-identity.mjs';
 import { processesInside, stopProcessesInside } from '../src/native/stop-processes-inside.mjs';
@@ -203,6 +204,50 @@ export function vanishedCases(files, cwd, countsLog, forwardedArgs = [], read = 
     if (!dynamic && reported < declared) vanished.push({ file, declared, reported });
   }
   return vanished;
+}
+
+/**
+ * The effective `release.gate.memoryPercent` (global-only, so the machine config answers), read through the config door;
+ * null when the config cannot be read, in which case the run is uncapped rather than capped at a number invented here.
+ */
+export function configuredMemoryPercent(read = readMachineConfig) {
+  try {
+    const percent = read({ sections: ['release'] })?.value?.release?.gate?.memoryPercent;
+    return Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : null;
+  } catch {
+    return null;
+  }
+}
+
+let testScopeCounter = 0;
+
+let userScopeProbe;
+/**
+ * The absolute `systemd-run` path when a systemd user manager can make a scope here (proved once by making a trivial
+ * one), else null. The same decision the release gate takes for its steps.
+ */
+export function userScopeRunner(env = process.env) {
+  if (process.platform !== 'linux' || !env.XDG_RUNTIME_DIR) return null;
+  if (userScopeProbe !== undefined) return userScopeProbe;
+  userScopeProbe = null;
+  for (const dir of (env.PATH || '').split(path.delimiter)) {
+    const candidate = path.join(dir || '.', 'systemd-run');
+    if (!path.isAbsolute(candidate) || !fs.existsSync(candidate)) continue;
+    const probe = spawnSync(candidate, ['--user', '--scope', '--collect', '--quiet', `--unit=fgos-test-probe-${process.pid}`, '--', 'true'], { env, stdio: 'ignore', timeout: 10_000 });
+    if (probe.status === 0) userScopeProbe = candidate;
+    break;
+  }
+  return userScopeProbe;
+}
+
+/**
+ * The command a test run starts: `node --test ...` inside its own transient scope capped at `percent` of RAM when
+ * `systemdRun` is given, so an out-of-memory kill ends that scope, never the user manager and its timers; else the
+ * plain command.
+ */
+export function cappedRunCommand(execPath, argv, { systemdRun = null, percent = null, unit = `fgos-test-${process.pid}-${testScopeCounter++}` } = {}) {
+  if (!systemdRun || percent === null) return [execPath, argv];
+  return [systemdRun, ['--user', '--scope', '--collect', '--quiet', `--unit=${unit}`, '-p', 'OOMPolicy=continue', '-p', `MemoryMax=${percent}%`, '--expand-environment=no', '--', execPath, ...argv]];
 }
 
 export function buildTestArgv(files, forwardedArgs = []) {
@@ -707,6 +752,11 @@ export function runSelectedTests(files, {
   stopInside = stopProcessesInside,
   // Starts the per-file time limit; a seam for a watchdog that cannot start.
   startWatchdog = startFileWatchdog,
+  // The systemd-run that caps the run's memory (probed with the env the run uses); only a real spawnSync starts a real
+  // scope. A seam for a fake one, or null for none.
+  systemdRun = undefined,
+  // Percent of RAM the run may hold: release.gate.memoryPercent. A seam; null runs uncapped.
+  memoryPercent = undefined,
 } = {}) {
   const relFiles = files.map((file) => path.relative(cwd, file));
   const stray = strayFgosAbove(env.TMPDIR || os.tmpdir());
@@ -718,6 +768,8 @@ export function runSelectedTests(files, {
     };
   }
   const childEnv = buildTestEnv(env);
+  const runner = systemdRun !== undefined ? systemdRun : spawn === spawnSync ? userScopeRunner(childEnv) : null;
+  const percent = memoryPercent !== undefined ? memoryPercent : runner ? configuredMemoryPercent() : null;
   let runTemp = null;
   try {
     const tempRoot = childEnv.TMPDIR || os.tmpdir();
@@ -784,7 +836,8 @@ export function runSelectedTests(files, {
     } else {
       const started = Date.now();
       const cpuBefore = waitedCpuSeconds();
-      const spawnResult = spawn(execPath, buildTestArgv(relFiles, forwardedArgs), { cwd, env: childEnv, stdio });
+      const [command, commandArgs] = cappedRunCommand(execPath, buildTestArgv(relFiles, forwardedArgs), { systemdRun: runner, percent });
+      const spawnResult = spawn(command, commandArgs, { cwd, env: childEnv, stdio });
       const cpuAfter = waitedCpuSeconds();
       spawned = true;
       spawnFailed = Boolean(spawnResult.error);

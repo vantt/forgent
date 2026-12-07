@@ -2235,9 +2235,12 @@ fn gate_step_scope() -> Option<(PathBuf, PathBuf)> {
 }
 
 /// A gate step's argv: wrapped in its own transient scope `fgos-gate-<request id>-<step>` (through the one scope
-/// command builder, no memory cap) when `systemd_run` is given, else unchanged.
+/// command builder, `MemoryMax` at `memory_percent` of the machine's RAM, none when it is `None`) when `systemd_run`
+/// is given, else unchanged. An out-of-memory kill then ends the step's scope, never `user@<uid>.service` and its
+/// timers.
 fn gate_step_argv(
     systemd_run: Option<&Path>,
+    memory_percent: Option<u64>,
     request_id: &str,
     step: usize,
     command: Vec<String>,
@@ -2252,7 +2255,9 @@ fn gate_step_argv(
     crate::controller::scope::build_scope_command_expanding(
         &systemd_run.to_string_lossy(),
         &unit,
-        None,
+        memory_percent
+            .map(|percent| format!("{percent}%"))
+            .as_deref(),
         false,
         &command,
     )
@@ -2403,6 +2408,7 @@ impl HostRelease {
         argv.extend(args.iter().cloned());
         let argv = gate_step_argv(
             scope.as_ref().map(|(systemd_run, _)| systemd_run.as_path()),
+            self.gate_memory_percent(),
             &self.request.id,
             GATE_STEP_COUNTER.fetch_add(1, Ordering::Relaxed),
             argv,
@@ -2499,6 +2505,17 @@ impl HostRelease {
                 .max(1),
             gate["waitSec"].as_u64().unwrap_or(GATE_WAIT_SEC_DEFAULT),
         )
+    }
+
+    /// `release.gate.memoryPercent` (1 to 100) out of config show, which carries the standard's default; `None`
+    /// (the gate step runs without `MemoryMax`) when the config cannot be read or the value is out of range.
+    fn gate_memory_percent(&self) -> Option<u64> {
+        let answer = self
+            .host_json(&["config", "show", "--path", "release", "--json"])
+            .unwrap_or(Value::Null);
+        answer["value"]["gate"]["memoryPercent"]
+            .as_u64()
+            .filter(|percent| (1..=100).contains(percent))
     }
 
     /// One seat of the machine's gate pool, held by the returned lane until it drops. A full pool after the
@@ -4494,10 +4511,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_gate_step_gets_its_own_uncapped_scope_only_when_a_user_manager_is_reachable() {
+    fn a_gate_step_gets_its_own_memory_capped_scope_only_when_a_user_manager_is_reachable() {
         let step = vec!["cargo".to_string(), "test".to_string()];
         let argv = gate_step_argv(
             Some(Path::new("/usr/bin/systemd-run")),
+            Some(60),
             "cmd_1/x",
             3,
             step.clone(),
@@ -4505,11 +4523,23 @@ mod tests {
         assert_eq!(argv[0], "/usr/bin/systemd-run");
         assert!(argv.contains(&"--unit=fgos-gate-cmd_1_x-3".to_string()));
         assert!(argv.contains(&"--scope".to_string()));
-        assert!(!argv.iter().any(|a| a.starts_with("MemoryMax")));
+        let cap = argv.iter().position(|a| a == "MemoryMax=60%").unwrap();
+        assert_eq!(argv[cap - 1], "-p");
         let sep = argv.iter().position(|a| a == "--").unwrap();
         assert_eq!(argv[sep - 1], "--expand-environment=no");
         assert_eq!(argv[sep + 1..], step[..]);
-        assert_eq!(gate_step_argv(None, "cmd_1", 0, step.clone()), step);
+        assert_eq!(
+            gate_step_argv(None, Some(60), "cmd_1", 0, step.clone()),
+            step
+        );
+        let uncapped = gate_step_argv(
+            Some(Path::new("/usr/bin/systemd-run")),
+            None,
+            "cmd_1",
+            0,
+            step.clone(),
+        );
+        assert!(!uncapped.iter().any(|a| a.starts_with("MemoryMax")));
     }
 
     #[test]
