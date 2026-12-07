@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -18,6 +19,7 @@ import {
   PROJECTION_LEDGER_RELATIVE_PATH,
   EFFECTIVE_RULES_RELATIVE_PATH,
   readEffectiveRules,
+  spliceManagedProjection,
 } from '../../src/setup/instruction-projections.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -285,6 +287,47 @@ test('this repository\'s tracked instruction projections are current', () => {
     : inspected.problems.filter((problem) => !problem.startsWith(inspected.computed.ledgerRelativePath));
   assert.deepEqual(problems, [], 'run `npm run build:skills` and commit the regenerated projections');
   assert.equal(inspected.materialized, true, 'the repository tracks its managed AGENTS.md block');
+});
+
+function git(repoRoot, args) {
+  const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8' });
+  assert.equal(result.status, 0, `git ${args.join(' ')} failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+// In a linked worktree every tracked .fgos file is skip-worktree, so the working-tree copy is not what
+// gets committed; the staged blob is. In the main checkout the working tree is the judged copy.
+function isLinkedWorktree(repoRoot) {
+  const gitDir = path.resolve(repoRoot, git(repoRoot, ['rev-parse', '--git-dir']));
+  const commonDir = path.resolve(repoRoot, git(repoRoot, ['rev-parse', '--git-common-dir']));
+  return gitDir !== commonDir;
+}
+
+function stagedFile(repoRoot, relativePath) {
+  const result = spawnSync('git', ['-C', repoRoot, 'show', `:${relativePath}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return result.status === 0 ? result.stdout : undefined;
+}
+
+test('in a linked worktree the staged projection files equal a fresh render, not the unchanging working-tree copy', (t) => {
+  if (!isLinkedWorktree(REPO_ROOT)) {
+    t.skip('main checkout: the working tree is judged by the test above');
+    return;
+  }
+  const { computed } = inspectInstructionProjection(REPO_ROOT);
+  const stagedAgents = stagedFile(REPO_ROOT, computed.destinationRelativePath);
+  assert.notEqual(stagedAgents, undefined, `${computed.destinationRelativePath} is not tracked`);
+  assert.equal(
+    spliceManagedProjection(stagedAgents, computed.projectionContent, computed.destinationRelativePath),
+    stagedAgents,
+    'staged AGENTS.md managed block differs from a fresh render; run `npm run build:skills` and `git add` it',
+  );
+  const stagedRules = stagedFile(REPO_ROOT, computed.effectiveSetRelativePath);
+  assert.notEqual(stagedRules, undefined, `${computed.effectiveSetRelativePath} is not tracked`);
+  assert.equal(
+    stagedRules,
+    computed.effectiveSetContent,
+    'staged compiled rule set differs from a fresh render; regenerate it and `git add` it',
+  );
 });
 
 test('materializeInstructionProjection refuses malformed managed markers instead of overwriting user content', () => {
