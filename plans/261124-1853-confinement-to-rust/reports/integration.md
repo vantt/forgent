@@ -11,14 +11,18 @@ Branch `confinement-to-rust/main`, pushed for fg-server2 to land. The land and r
 | 4 pid namespace | Branch 3: a peers head cannot run under `--unshare-pid` (pid 2 vs host liveness, SO_PEERCRED); grant unchanged, `p-oqs75qwyco` stays open. | `cage-pid-namespace-spike.md` (code reading and bwrap reproduction, not an end-to-end Claude Code run) |
 | 5 | changelog.d fragment; regenerated the `component-boundary` view. | commits on the branch |
 
-## Test results on this machine (honest)
-- Green: `cargo test -p fgos-execution-engine --test confinement_policy --test confinement_driver --test confinement_request` (24, 33, 11); `fgos --test authority` (7); architecture, mutation-census, mailbox-live-confined and credential tests (via `scripts/run-tests.mjs`).
-- `cargo test --workspace --no-fail-fast`: 4 failures remain, none traced to this change.
+## Test results on this machine (compared with main)
+- Green: `cargo test -p fgos-execution-engine --test confinement_policy --test confinement_driver --test confinement_request` (24, 33, 11); `fgos --test authority` (7); architecture, mutation-census, mailbox-live-confined and credential tests.
+- `cargo test --workspace --no-fail-fast`: the four remaining failures are not from this change.
   - `dispatch_explain_lays_out_the_binding...` fails identically on main (`pool-unusable` vs `no-account-available`).
-  - `session_rotation_hook ... hand_opened` fails because a linked worktree has no `.fgos` (skip-worktree).
-  - `release_check_and_release_run_that_panic_in_live_supervisor...` (head_request.rs) fails when run alone; NOT compared with main.
-  - the fourth, `a_build_that_succeeds...` (gateway_control), is a "Text file busy" race that passes alone.
-- `npm test`: NOT green here (90 failures with an exported `CARGO_TARGET_DIR`, 156 without). Failures concentrate in `test/rust-host/*` (fgctl, release tree, help routes, "Cargo did not report a compiled native addon"). `fgctl-stage.test.mjs` fails 14/14 on main too, so that group is environmental. The remaining groups (`test/state/*`, `test/e2e/runner-loop`, `test/runner/*`) were not compared with main: the run-tests harness later stopped loading its `.fgos` write witness on both checkouts. So `npm test` is unproven for this branch.
+  - `release_check_and_release_run_that_panic_in_live_supervisor...` (head_request.rs) fails on main too.
+  - `session_rotation_hook ... hand_opened` needs `.fgos`, which a linked worktree lacks (skip-worktree).
+  - `a_build_that_succeeds...` (gateway_control) is a "Text file busy" race and passes alone.
+- `npm test` (full run: 156 failures, 6685 tests) compared failure by failure:
+  - The 15 non-`rust-host` files that failed in the full run all pass when run alone (386 of 386): contention in the full run, not a defect.
+  - The 12 `test/rust-host/*` files fail 83 of 89 here and 85 of 89 on main; every test that fails here also fails on main (`comm` of the two failure lists, nothing only in the worktree). `fgctl-stage` fails 14 of 14 on main. This is the machine the plan notes as having stuck gates.
+- Exported `CARGO_TARGET_DIR` breaks the release-tree tests (they expect the default Cargo output); run them without it.
+- Conclusion: no failure traced to this change; criterion 3 is still to be confirmed green on fg-server2, where `rust-host` can run.
 
 ## For fg-server2 before land
 1. `cargo test --workspace` and `npm test` on the integrated branch; compare any failure with main.
