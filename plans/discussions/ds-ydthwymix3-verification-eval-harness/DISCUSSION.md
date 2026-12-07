@@ -67,6 +67,8 @@ record v2 và `fgos run`), Q2 `q-q6mbuw7qgb` = A (cửa sản phẩm, nạp ba n
 hẹp). Câu trả lời đã chuyển cho secretary (mailbox `fc4a7e90d279f1f5`) để ghi vào store; shaper ack khi chúng tới store.
 Đã mint VE-D1..VE-D9 (§4). Hình chốt ở §6, hạng mục ở §7, hand-off ở đầu file. Không còn câu hỏi owner nào mở.
 
+**Mở lại 2026-12-07 (hội đồng đánh giá lại).** Owner nêu lại mục đích của hệ thống (VE-D10) và đặt ràng buộc code mới viết bằng Rust (VE-D11), rồi yêu cầu hội đồng kiểm tra tính đúng đắn của mục tiêu và thiết kế trước khi plan chạy. VE-D1..VE-D9 vẫn đứng; kết quả hội đồng ở §8, các sửa đổi đề nghị là VE-D12; owner xác nhận ngày 2026-12-07 (câu trả lời §8.7).
+
 ## 2. Mục tiêu & đề bài
 
 Owner (2026-12-01, qua secretary, backlog p-wrohrsasnp) muốn hành vi của harness fgOS — head, routing, land, release,
@@ -117,6 +119,13 @@ có trần và được ghi sổ.
 | VE-D7 | Mỗi trial chạy từ môi trường sạch, case và phần chấm nằm ngoài tầm đọc/ghi của agent bị eval; bộ eval freeze trước khi chạy; mọi lần chạy model thật ghi vào ledger có trần | V12, vòng 2–7 | 2026-12-01 |
 | VE-D8 | Đo độ ổn định bằng pass^k cho regression, pass@k cho capability; judge phải qua bộ eval-verifier (false pass / false reject) trước khi được tin | V13, V14, vòng 2–7 | 2026-12-01 |
 | VE-D9 | Không lấy engine ngoài (Inspect AI, promptfoo, DeepEval, Harbor) làm lõi: chúng tự chạy agent và tự lưu log (cửa thứ hai, store song song). Mượn mô hình và từ vựng; project dùng chúng như checker `command`; adapter nhập log và Harbor để sau | V21, vòng 6–7 | 2026-12-01 |
+| VE-D10 | Mục đích: engine/harness là bộ công cụ dùng chung để các component khác khai báo và tạo bộ eval và verify cho chính mình; nhất quán về phương pháp nên dễ quản lý và chỉnh luật; thách thức là tính dùng lại và công cụ cung cấp cho component khác; quan trọng nhất là đánh giá được hoạt động của skill, agent và instruction | owner, chat | 2026-12-07 |
+| VE-D11 | Code mới của plan phải viết bằng Rust (nguyên tắc thiết kế 4); phase 4 và 6 viết bằng Node phải sửa | owner, chat | 2026-12-07 |
+| VE-D12 | Các sửa đổi trong phạm vi của hội đồng ở §8.3 (chủ thể gồm skill, agent, instruction; bằng chứng dùng lại; tiêu chí đo skill thật là core; kiểm tra suite đổi cùng diff; `inconclusive` do hạ tầng không chặn; bề mặt thư viện Rust và tài liệu; thứ tự phase mới) | hội đồng 3/3 ghế; owner xác nhận 2026-12-07 (câu 1A, §8.7) | 2026-12-07 |
+| VE-D13 | Phase 5 (judge và hiệu chuẩn) rời plan này thành plan riêng, làm sau phase 6; thứ tự phase của plan này là 1, 2 và 3, 4, 7, 6. Gate chỉ chặn bằng ca tất định (VE-D3) nên không cần judge | owner, câu 2A | 2026-12-07 |
+| VE-D14 | Không duyệt trước lớp Node mỏng. Nếu kiểm tra thêm cho thấy một trial bắt buộc có Workflow case thì quay lại hỏi owner; không có code Node mới khi chưa duyệt | owner, câu 3A | 2026-12-07 |
+| VE-D15 | Bốn ý chưa làm: finding `eval-uncovered`, ghi nhớ kết quả theo digest, kích hoạt hiệu chuẩn lại judge, cơ chế thật thay prose trong skill (gate vẫn là kiểm soát mềm, ghi vào Risks). Điểm judge lưu cùng phiên bản model và rubric (thuộc plan của phase 5) | owner, câu 4A-7A | 2026-12-07 |
+| VE-D16 | Mở lại plan này sau khi plan component-authority-active-gate land; phase 1 và 2 chỉ chạm crate Execution nên không va chạm | owner, câu 8A | 2026-12-07 |
 
 ## 5. Q&A log
 
@@ -391,3 +400,82 @@ Một plan; các task dưới đây là ứng viên phase, planner quyết đị
   chuyển `mailbox-behaviour` sang engine chung (acceptance 9, 10).
 - **D-IDs:** VE-D1, VE-D8. **Anh em:** cuối cùng; nguồn case: friction `verify-miss`, run `exec_failed`.
 - **Verify nháp:** chạy suite trong trần quota, điểm có trong `fgos metrics query`.
+
+## 8. Đánh giá lại của hội đồng (2026-12-07)
+
+### 8.1 Cách chạy và giới hạn
+
+Owner yêu cầu hội đồng thống nhất về tính đúng đắn của mục tiêu và của thiết kế trước khi plan chạy. Hội đồng Delphi của repo
+(`wf-run-1796625913018-d8dcd24a`, ba ghế) thất bại hai lần ở bước đầu vì token đăng nhập của tài khoản hết hạn
+(`login-expires-before-seat-timeout`), nên theo lời owner hội đồng chạy bằng ba ghế Claude phụ, mỗi ghế một tư thế: kiểm tra
+giả định, vòng phản hồi, giao hàng và bảo trì. Vòng 1 mù nhau; vòng 2 mỗi ghế đọc bản tổng hợp ẩn danh rồi trả lời. Giới hạn:
+chạy trong một phiên, không qua `fgos workflow` nên không có record run; ba ghế cùng họ model nên độc lập kém một panel nhiều
+provider; hai ghế chưa đọc thân hàm hoặc các phase 1, 2, 3, 5, 8.
+
+### 8.2 Kết luận
+
+- **Mục tiêu thống nhất (3/3):** một bộ công cụ verify và eval dùng chung, viết bằng Rust, để các component khác tự khai báo
+  check và suite bằng dữ liệu theo một phương pháp nhất quán; kết quả chính là đo được hoạt động của skill, agent và
+  instruction, với `fgos-routing` là bằng chứng đầu tiên. Mục đích của owner đúng và mạnh hơn cách §2 và `plan.md` đã viết.
+- **Lập trường (3/3): "đúng nhưng cần sửa"**, độ tin cậy 75%, 78%, 80%. Kiến trúc lõi (một cửa verify, sáu kind cố định, verdict
+  bốn trạng thái, record v2, không engine thứ hai) giữ nguyên.
+- **Ba chỗ sai hoặc thiếu so với mục đích:** phase 4 và 6 viết bằng Node; chủ thể đánh giá chỉ phủ skill và rule; tính dùng lại và việc
+  đo một skill thật chưa có proof ở mức `core`.
+
+### 8.3 Sửa đổi trong phạm vi mục đích của owner (VE-D12, owner xác nhận 2026-12-07)
+
+1. **Chủ thể.** `subjects[]` nhận skill, định nghĩa agent (persona, seat, executor) và instruction; `subjectRev` định nghĩa cho từng loại;
+   baseline `no-skill` tổng quát thành "chủ thể bị rút" cho từng loại.
+2. **Dùng lại có proof.** Tiêu chí core: một component thứ hai, khác loại, khai báo suite bằng dữ liệu thuần và chạy qua
+   `fgos eval` mà không sửa engine.
+3. **Đo skill thật là core.** Tiêu chí 9 (suite `fgos-routing`) lên `[core]` ở bản nhỏ (vài ca, ít nhất một `shouldTrigger: false`,
+   một lần chạy có baseline); mở rộng lên 10-20 ca vẫn `[debt-ok]`.
+4. **Tính toàn vẹn của gate.** Diff đổi suite, contract hoặc grader cùng lúc với chủ thể là finding chặn, chỉ owner bác được
+   (cùng ý VE-D7); `inconclusive` do hạ tầng không bao giờ là finding chặn, tái dùng cách phân loại hạ tầng mà cửa unit đã có.
+5. **Bề mặt dùng chung và tài liệu.** Plan nêu các điểm vào thư viện Rust mà component khác gọi (loader, cửa verify, hàm chấm điểm,
+   hàm gate) và một đoạn spec kèm ví dụ "cách khai báo suite cho component của bạn".
+6. **Rust.** Phase 4 và 6 viết lại bằng Rust; lõi (freeze, digest, trần, chọn theo `--affected-by`, chấm điểm, gate) là hàm thuần.
+7. **Phase 1.** Đóng hai điểm treo của park-note (đưa `discover.rs` lên crate dùng chung, drift `architecture-map.md`) trước khi mở phase 2 và 3.
+8. **Thứ tự phase.** 1, rồi 2 và 3 song song, rồi 4, rồi 7 (suite thật), rồi 6 (gate); phase 5 (judge) đặt sau. Lý do: gate chưa có suite thật thì không có gì để chặn,
+   và theo VE-D3 gate chỉ chặn bằng ca tất định nên không cần judge để hoạt động.
+
+### 8.4 Ý tưởng cần owner chọn (RUL104: không thêm khi chưa chọn; kết quả chọn ở §8.7)
+
+| Ý tưởng | Vấn đề và bằng chứng | Lợi ích | Phiếu |
+|---|---|---|---|
+| Tách phase 5 (judge) thành plan riêng | Judge đắt và rủi ro nhất; gate không cần nó (VE-D3); land door đang nghẽn (chưa đo thông lượng). Đổi hình đã chốt nên cần owner | Plan nhỏ hơn, suite và gate tới sớm hơn | 1 khuyến nghị, 2 chấp nhận được |
+| Finding `eval-uncovered` (không chặn) | Gate im lặng khi chủ thể đổi mà không có suite, nhìn giống "an toàn"; chưa có sự cố cụ thể (giả thuyết) | Cho thấy chủ thể nào chưa được đo | 2 ghế coi là tính năng mới, 1 ghế coi là trong phạm vi |
+| Ghi nhớ kết quả theo (digest suite, `subjectRev`, revision model) | Hệ thống nghẽn, mỗi lần đổi chạy tới ca x k x seat lần; chưa đo mức tiết kiệm | Tiết kiệm hạn mức và thời gian | 3/3 tính năng mới |
+| Hiệu chuẩn lại judge khi model hoặc rubric đổi | Điểm judge trôi; mức tối thiểu trong phạm vi là lưu revision model và rubric cùng điểm | Số đo judge đáng tin | 3/3 tính năng mới (chỉ liên quan khi phase 5 còn trong plan) |
+| Cơ chế thật thay prose trong skill lead và validating | Thay đổi không đi qua lead hoặc validating bỏ qua gate; VE-D3 cố ý để gate ngoài `release check`, nên đổi quyết định đã chốt | Gate không bị bỏ qua âm thầm | 3/3 tính năng mới |
+
+### 8.5 Đã kiểm trong code
+
+- Phase 1, 2, 3, 5 là Rust; phase 4 (`src/workflow/eval/**`, `test/workflow/eval/**`, `test/e2e/eval-runner.test.mjs`) và phase 6 (`src/workflow/eval/gate.mjs`) là Node;
+  `src/workflow/eval/` chưa tồn tại.
+- Bộ sắp xếp Workflow là `src/workflow/runner.mjs` (Node); cửa chạy unit là Rust (`packages/execution/engine/src/unit_run/`).
+- `start.rs` (dòng 596-660): cửa unit chỉ nhận một case (`port.admit`) khi tuỳ chọn có `caseRef`; không có `caseRef` thì chạy như run độc lập, và
+  một run độc lập có ghi worktree cần `unbound` khẳng định. Vậy mỗi trial có thể chạy qua `run_unit` mà không cần Workflow case,
+  runner Rust tự giữ trần `cases x k x seat` trước ca đầu tiên, và phương án toàn Rust khả thi. Chưa đọc hết `start.rs`.
+
+### 8.6 Chưa giải quyết
+
+- Một run độc lập có được tính vào ledger trần hạn mức như VE-D7 yêu cầu không (chưa xác minh); nếu không, phải cho runner mở case qua cổng admission.
+- Ngôn ngữ truy vấn của Observe có diễn đạt được pass^k không (đã là điểm chứng minh của phase 3).
+- `subjectRev` cho agent và instruction chưa có thiết kế (instruction được render từ nhiều nguồn).
+- Nếu việc xác minh trên cho thấy bắt buộc có case, một lớp Node mỏng chỉ mở case là ngoại lệ duy nhất chấp nhận được, cần owner duyệt bằng văn bản
+  và hạn xoá gắn với việc chuyển S6b.
+
+### 8.7 Câu trả lời của owner (2026-12-07, trong chat: "1A 2A 3A 4A 5A 6A 7A 8A 9A")
+
+| Câu | Nội dung | Trả lời | Hệ quả |
+|---|---|---|---|
+| 1 | Xác nhận 8 sửa đổi trong phạm vi (VE-D12) | A | Có hiệu lực khi plan mở lại; thắng văn bản cũ khi mâu thuẫn |
+| 2 | Vị trí phase 5 (judge) | A | Tách thành plan riêng sau phase 6 (VE-D13); tiêu chí 8 đi cùng; secretary mở dòng backlog cho plan đó |
+| 3 | Nếu trial bắt buộc có Workflow case | A | Quay lại hỏi owner, không duyệt trước Node (VE-D14) |
+| 4 | Finding `eval-uncovered` | A | Chưa làm |
+| 5 | Ghi nhớ kết quả theo digest | A | Chưa làm |
+| 6 | Hiệu chuẩn lại judge khi model hoặc rubric đổi | A | Chỉ lưu phiên bản model và rubric cùng điểm judge, trong plan của phase 5 |
+| 7 | Cơ chế thật thay prose của gate | A | Giữ nguyên; ghi vào Risks rằng gate là kiểm soát mềm |
+| 8 | Khi nào mở lại plan | A | Sau khi active-gate land (VE-D16) |
+| 9 | Nhánh ghi chép | A | Commit trên nhánh `verification-eval-engine/council-review`, nhờ fg-server2 land như thay đổi tài liệu |
