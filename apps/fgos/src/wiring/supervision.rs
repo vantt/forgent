@@ -3783,6 +3783,7 @@ fn run_land(
         "landedPaths": landed.landed_paths,
         "retries": landed.retries,
         "gatesRun": landed.gates_run,
+        "gateReports": landed.gate_reports,
         "worktreesRemoved": landed.worktrees_removed,
         "worktreesKept": landed.worktrees_kept.iter().map(|k| json!({
             "path": k.path,

@@ -934,6 +934,48 @@ fn a_tests_gate_receives_the_test_paths_and_an_unknown_test_is_refused() {
 }
 
 #[test]
+fn a_base_gate_receives_the_trunk_tip_for_a_branch_land_and_a_paths_land() {
+    let f = Fixture::new();
+    let out_file = f.temp.join("base.out");
+    let cfg = config(vec![gate(&format!(
+        "printf '%s\\n' {{base}} > {}",
+        out_file.display()
+    ))]);
+    f.topic("topic", &[("a", "incoming\n")]);
+    let tip = f.local_tip();
+    f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(fs::read_to_string(&out_file).unwrap().trim(), tip);
+
+    let tip = f.local_tip();
+    fs::write(f.main.join("p.txt"), "paths\n").unwrap();
+    f.land(&paths(&["p.txt"]), &cfg).unwrap();
+    assert_eq!(fs::read_to_string(&out_file).unwrap().trim(), tip);
+}
+
+#[test]
+fn gate_report_lines_reach_the_outcome_in_order_and_a_failing_gate_still_refuses() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let cfg = config(vec![
+        gate("echo 'land-report: first'; echo noise"),
+        gate("echo 'land-report: second'"),
+    ]);
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(
+        out.gate_reports,
+        vec!["first".to_string(), "second".to_string()]
+    );
+
+    f.topic("topic2", &[("b", "incoming\n")]);
+    let cfg = config(vec![gate(
+        "echo 'land-report: lost'; echo broke >&2; exit 1",
+    )]);
+    let refusal = f.land(&branch("topic2"), &cfg).unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(refusal.detail.contains("broke"));
+}
+
+#[test]
 fn a_paths_land_whose_gate_gets_plans_fails_when_handed_the_plan() {
     let f = Fixture::new();
     let plan_dir = f.main.join("plans").join("my-plan");
@@ -3329,6 +3371,7 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         landed_paths: vec!["file-fail.txt".to_string()],
         retries: 0,
         gates_run: vec!["true".to_string()],
+        gate_reports: Vec::new(),
         worktrees_removed: Vec::new(),
         worktrees_kept: Vec::new(),
         worktree_list_error: None,
@@ -3735,6 +3778,7 @@ fn blank_outcome() -> LandOutcome {
         landed_paths: vec![],
         retries: 0,
         gates_run: vec![],
+        gate_reports: vec![],
         worktrees_removed: vec![],
         worktrees_kept: vec![],
         worktree_list_error: None,

@@ -54,6 +54,11 @@ pub struct LandCommand {
     /// path under it, excluding `plans/backlog`, `plans/discussions`, `plans/reports` and
     /// `plans/handoffs`). A gate whose run text contains `{plans}` is skipped when the qualifying
     /// plan-dir set is empty.
+    ///
+    /// Gates also support `{base}`, the trunk commit the candidate is built on (the target tip the
+    /// land merges onto, for a branch land and a paths land alike), shell-quoted. A gate may print a
+    /// line starting with `land-report: `; those lines are collected in order into
+    /// `LandOutcome.gate_reports`.
     pub tests: Vec<String>,
     /// The caller's plan footprint, given for a lead. Judges only what a branch carries
     /// (`land-outside-footprint`, not the main-checkout dirty scope); a paths land may not change
@@ -105,8 +110,9 @@ impl WidenLedger {
 
 #[derive(Debug, Clone)]
 pub struct Gate {
-    /// Command line to run. Supports `{tests}` and `{plans}` (`--plan '<dir>'` pairs, gate skipped
-    /// when empty).
+    /// Command line to run. Supports `{tests}`, `{plans}` (`--plan '<dir>'` pairs, gate skipped
+    /// when empty) and `{base}` (the trunk commit the candidate is built on). A gate's output line
+    /// starting with `land-report: ` is returned in the land outcome.
     pub run: String,
     /// Path globs; empty means the gate always runs.
     pub when: Vec<String>,
@@ -138,6 +144,8 @@ pub struct LandOutcome {
     pub landed_paths: Vec<String>,
     pub retries: u32,
     pub gates_run: Vec<String>,
+    /// The text after `land-report: ` of every gate output line that starts with it, in gate order.
+    pub gate_reports: Vec<String>,
     pub worktrees_removed: Vec<String>,
     pub worktrees_kept: Vec<KeptWorktree>,
     pub worktree_list_error: Option<String>,
@@ -881,8 +889,17 @@ enum Attempt {
 /// The gates one attempt passed, and the trunk it passed them on.
 struct Gated {
     target: Oid,
-    gates_run: Vec<String>,
+    passed: GatesPassed,
 }
+
+/// What passing the gates produced: the gates that ran and the report lines they printed.
+#[derive(Debug, Clone, Default)]
+struct GatesPassed {
+    run: Vec<String>,
+    reports: Vec<String>,
+}
+
+const GATE_REPORT_PREFIX: &str = "land-report: ";
 
 impl Lander<'_> {
     fn id(&self) -> String {
@@ -1369,9 +1386,11 @@ impl Lander<'_> {
         cwd: &Path,
         changed: &[String],
         tests: &[String],
-        gates_run: &mut Vec<String>,
+        base: &Oid,
+        passed: &mut GatesPassed,
         id: &str,
     ) -> Result<(), LandRefusal> {
+        let quoted_base = shell_quote(base.as_str());
         let quoted = tests
             .iter()
             .map(|t| shell_quote(t))
@@ -1400,9 +1419,16 @@ impl Lander<'_> {
             let command = gate
                 .run
                 .replace("{tests}", &quoted)
-                .replace("{plans}", &quoted_plans);
-            self.run_logged(cwd, &command, &gate.run, id, "land-gate-failed")?;
-            gates_run.push(gate.run.clone());
+                .replace("{plans}", &quoted_plans)
+                .replace("{base}", &quoted_base);
+            let output = self.run_logged(cwd, &command, &gate.run, id, "land-gate-failed")?;
+            passed.reports.extend(
+                output
+                    .lines()
+                    .filter_map(|l| l.strip_prefix(GATE_REPORT_PREFIX))
+                    .map(str::to_owned),
+            );
+            passed.run.push(gate.run.clone());
         }
         Ok(())
     }
@@ -1419,7 +1445,7 @@ impl Lander<'_> {
         shown: &str,
         id: &str,
         code: &str,
-    ) -> Result<(), LandRefusal> {
+    ) -> Result<String, LandRefusal> {
         let partial = self.log_path(id, ".partial");
         let open = || -> std::io::Result<File> {
             std::fs::create_dir_all(self.ports.log_dir)?;
@@ -1445,9 +1471,12 @@ impl Lander<'_> {
             .run(cwd, &run, &file)
             .map_err(|e| refuse(code, format!("{shown}: {e}")))?;
         if ok {
-            // A command that passed leaves no log; only the failing one is kept.
+            // A command that passed leaves no log; only the failing one is kept. Its output is returned.
+            let output = std::fs::read(&partial)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
             let _ = std::fs::remove_file(&partial);
-            return Ok(());
+            return Ok(output);
         }
         let _ = keep_log_end(&partial);
         let sealed = self.log_path(id, "");
@@ -1829,18 +1858,19 @@ impl Lander<'_> {
         self.require_plan_marker_kept(target, &candidate_oid)?;
         let changed = self.changed_paths(target, &candidate_oid)?;
         self.check_tests(&candidate.worktree, &command.tests)?;
-        let gates_run = match reused {
+        let passed = match reused {
             Some(passed) => passed,
             None => {
-                let mut gates_run = Vec::new();
+                let mut passed = GatesPassed::default();
                 self.run_gates(
                     &candidate.worktree,
                     &changed,
                     &command.tests,
-                    &mut gates_run,
+                    target,
+                    &mut passed,
                     session_id,
                 )?;
-                gates_run
+                passed
             }
         };
         // A gate that changed tracked or staged candidate bytes means the gated tree is not the
@@ -1855,7 +1885,7 @@ impl Lander<'_> {
             Ok(false) => {
                 return Ok(Attempt::RemoteMoved(Some(Gated {
                     target: target.clone(),
-                    gates_run,
+                    passed,
                 })))
             }
             Err(refusal) if is_unknown_outcome(&refusal) => {
@@ -1885,7 +1915,11 @@ impl Lander<'_> {
             }
             Err(refusal) => return Err(self.unsettled(live, refusal)),
         }
-        let digest = Sha256::digest(format!("{}\n{}", candidate.candidate, gates_run.join("\n")));
+        let digest = Sha256::digest(format!(
+            "{}\n{}",
+            candidate.candidate,
+            passed.run.join("\n")
+        ));
         let evidence = LandEvidence {
             source: candidate.source.clone(),
             target: candidate.target.clone(),
@@ -1941,7 +1975,8 @@ impl Lander<'_> {
             main_sha: main.as_str().into(),
             landed_paths: changed,
             retries,
-            gates_run,
+            gates_run: passed.run,
+            gate_reports: passed.reports,
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
@@ -1995,7 +2030,7 @@ impl Lander<'_> {
         &self,
         gated: Option<&Gated>,
         target: &Oid,
-    ) -> Result<Option<Vec<String>>, LandRefusal> {
+    ) -> Result<Option<GatesPassed>, LandRefusal> {
         let Some(gated) = gated else { return Ok(None) };
         let moved = self.changed_paths(&gated.target, target)?;
         if let Some(regen) = &self.config.regenerate {
@@ -2016,7 +2051,7 @@ impl Lander<'_> {
                 return Ok(None);
             }
         }
-        Ok(Some(gated.gates_run.clone()))
+        Ok(Some(gated.passed.clone()))
     }
 
     fn merge_base(&self, target: &Oid, source: &Oid) -> Result<Oid, LandRefusal> {
@@ -3386,12 +3421,13 @@ impl Lander<'_> {
             }
         }
         baseline.dirty = others;
-        let mut gates_run = Vec::new();
+        let mut passed = GatesPassed::default();
         self.run_gates(
             p.repo.trusted_main_root(),
             writes,
             &command.tests,
-            &mut gates_run,
+            tip,
+            &mut passed,
             &self.id(),
         )?;
         let commit_id = self.id();
@@ -3528,7 +3564,8 @@ impl Lander<'_> {
             main_sha: commit.as_str().into(),
             landed_paths: result.files,
             retries,
-            gates_run,
+            gates_run: passed.run,
+            gate_reports: passed.reports,
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
             worktree_list_error: None,
