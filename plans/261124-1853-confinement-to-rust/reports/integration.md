@@ -22,6 +22,7 @@ Branch `confinement-to-rust/main`, pushed for fg-server2 to land. The land and r
   - The 15 non-`rust-host` files that failed in the full run all pass when run alone (386 of 386): contention in the full run, not a defect.
   - The 12 `test/rust-host/*` files fail 83 of 89 here and 85 of 89 on main; every test that fails here also fails on main (`comm` of the two failure lists, nothing only in the worktree). `fgctl-stage` fails 14 of 14 on main. This is the machine the plan notes as having stuck gates.
 - Exported `CARGO_TARGET_DIR` breaks the release-tree tests (they expect the default Cargo output); run them without it.
+- Hypothesis tested (owner chose it 2026-12-07): `rust-host` needs the Cargo output inside the checkout. With `CARGO_TARGET_DIR=<worktree>/target` the 12-file group passed 86 of 89 on its first run (2 failures were `ETXTBSY` "text file busy" races on `target/release/fgos`; 1 is the skipped `cmd.exe` test). Two reruns of the same command passed only 3 of 89 and `fgctl-stage` alone failed 14 of 14 ("Refusing to stage release tree inside checkout directory"), so the result is real but not repeatable on this machine. Treat the in-checkout target directory as necessary and not sufficient here.
 - Conclusion: no failure traced to this change; criterion 3 is still to be confirmed green on fg-server2, where `rust-host` can run.
 
 ## For fg-server2 before land
