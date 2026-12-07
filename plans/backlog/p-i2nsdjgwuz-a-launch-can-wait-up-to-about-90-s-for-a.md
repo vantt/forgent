@@ -1,7 +1,7 @@
 ---
 id: p-i2nsdjgwuz
 title: A launch can wait up to about 90 s for a credential renewal before its agent starts
-status: proposed
+status: done
 priority: P2
 area: execution-core
 created: 2026-11-21
@@ -18,3 +18,5 @@ Measured on a real panel whose account token is in its window (time from lease t
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): landed in 57ec4ec2eb; refresh_ahead already answers fresh outside-window before any account lock when the login outlives seat timeout + probe + margin, so a launch outside that window never waits on another seat's renewal; the owning test in packages/execution/engine/tests/credentials.rs proves it with a busy lock. A flat launch window with background renewal was tried and dropped in review (it clashed with the seat-timeout life check and raced the login copy).

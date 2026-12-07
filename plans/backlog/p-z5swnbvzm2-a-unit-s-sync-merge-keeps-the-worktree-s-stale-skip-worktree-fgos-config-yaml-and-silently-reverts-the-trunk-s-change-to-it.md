@@ -1,7 +1,7 @@
 ---
 id: p-z5swnbvzm2
 title: A unit's --sync merge keeps the worktree's stale skip-worktree .fgos/config.yaml and silently reverts the trunk's change to it
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-12-01
@@ -19,3 +19,5 @@ A --sync merge in a worker worktree takes the trunk's version of every tracked .
 # Notes
 
 Reported by the lead of plan 261201-1240-land-judges-only-what-it-writes. Workaround used: a fresh worktree from the trunk tip (fgos worktree create --base origin/main) instead of --sync.
+
+Plan 261205-1653 (2026-12-07): landed in e135932a71; scoped_commit_sync.rs and docs/platform/git/spec.md.

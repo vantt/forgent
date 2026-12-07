@@ -1,7 +1,7 @@
 ---
 id: p-yfpixqfmdq
 title: Decide what `fgctl` does with a release that predates the `git-wal-v1` addon (Packaging, owner decision)
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-11-12
@@ -18,3 +18,5 @@ Rolling a machine back to a Git-addon-less release has one documented, tested pa
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): landed in 835aa5612a; the old-release refusal names its next step.

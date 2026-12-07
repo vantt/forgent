@@ -2,6 +2,8 @@
 
 Scope note (2026-12-06, lead): handing the apply step the checked tree needs the protected `release.apply` recipe changed (`fgctl upgrade` takes only a staged release as source, and neither the project root nor the check checkout is one). Per this plan, that half stopped and went to the owner as `q-k3mfipgecd`, answered 2026-12-06: A, the release run stages the checked tree and `release.apply` takes it as `--from`. That runs as its own unit after phase 10 (both write `head_request.rs`); the recipe key change itself is the owner's argv (`fgos config patch`), since heads cannot patch protected keys. Until then the sourceless-upgrade refusal is not landed, because with today's recipe it would refuse every release run. The rest of this phase lands: fgctl usage exit 4, a not-ready fgctl rollback read as rolled back, the old-release refusal naming its next step.
 
+Owner answer 2026-12-07: q-vvqehavlt2 A. The owner runs the hand activation of a release built from main, then sets release.stage with fgos config patch plans/261205-1653-stabilize-unit-runs-release-and-heads/reports/release-stage-patch.yaml (argv in reports/lead-261207-1055-closing.md). The live proof of p-qejablaj6w follows that.
+
 Capability: `code:implement`. Rows: `p-qejablaj6w`, `p-xagoeec2i4`, `p-yfpixqfmdq`.
 
 ## Facts

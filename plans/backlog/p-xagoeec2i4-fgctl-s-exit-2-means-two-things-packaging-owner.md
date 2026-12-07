@@ -1,7 +1,7 @@
 ---
 id: p-xagoeec2i4
 title: "`fgctl`'s exit 2 means two things (Packaging, owner decision after the release)"
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-11-21
@@ -18,3 +18,5 @@ One meaning per exit code across `fgctl` and `fgos`, or a recorded reason to kee
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): landed in 835aa5612a; fgctl usage exits 4, "activated but not ready" stays 2.
