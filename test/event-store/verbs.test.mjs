@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { fixture, append, installFetchMapping, hostEvents } from './phase07-fixture.mjs';
 import { rebuildStoreUseCase } from '../../src/verbs/events/rebuild.mjs';
 import { eventStoreConfig, readEventStoreConfig } from '../../src/event-store/index.mjs';
@@ -32,6 +33,11 @@ test('status reports every incident the doctor pointer counts: unsealed age, orp
   assert.ok(hostEvents(f, ['status']).streams.find(s => s.stream === 'project').oldestUnsealedAgeSec >= 3601);
   fs.mkdirSync(path.join(f.repo, '.git/fgos/events/branch:gone'));
   assert.deepEqual(hostEvents(f, ['status']).orphanBranches, ['branch:gone']);
+  // A seal or sync child of an earlier call retires a diagnostic record whose closed segments are gone and whose ref the
+  // receipt already covers (the seal path's revalidation). The record this test plants must therefore not race a child
+  // already running: under a temp root that is not the machine's /tmp the child's work outlives the call that started
+  // it. Wait for those children to finish, then plant the record, so the status below reads what the test wrote.
+  waitForSealChildrenOf(f.repo);
   fs.writeFileSync(path.join(f.repo, '.git/fgos/events/project/integrity.json'), JSON.stringify({ code: 'event-store-ref-moved', ranges: [] }));
   assert.equal(hostEvents(f, ['status']).integrityErrors.length, 1);
   // A peer pushed a ref whose commit is no sealed history (no seal.json).
