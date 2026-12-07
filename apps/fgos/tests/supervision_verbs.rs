@@ -718,7 +718,17 @@ fn claim_args<'a>(planner: &'a str) -> [&'a str; 7] {
 
 /// What `internal claim-planner` printed, and whether it exited zero.
 fn claim_answer(scene: &Scene, planner: &str) -> (bool, Value) {
-    let out = scene.run(&claim_args(planner));
+    claim_answer_within(scene, planner, None)
+}
+
+/// As `claim_answer`, with the per-step merge-slot wait budget passed as `--wait-ms` (none: the door's own ceiling).
+fn claim_answer_within(scene: &Scene, planner: &str, wait_ms: Option<u64>) -> (bool, Value) {
+    let budget = wait_ms.map(|ms| ms.to_string());
+    let mut argv: Vec<&str> = claim_args(planner).to_vec();
+    if let Some(ms) = budget.as_deref() {
+        argv.extend(["--wait-ms", ms]);
+    }
+    let out = scene.run(&argv);
     let line = String::from_utf8_lossy(&out.stdout);
     let value = serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
     (out.status.success(), value)
@@ -766,8 +776,8 @@ fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_by
     let path = settle_claimable_discussion(&scene);
     let remote = scene.root.join("remote.git");
     let settled_at = claim_commits(&remote, &path);
-    // A branch land holds the merge slot through a slow gate; the claim must give up inside its wait budget
-    // instead of waiting on the slot until the request that runs it is killed.
+    // A branch land holds the merge slot through a slow gate; the claim, given a short budget, must give up inside
+    // that budget instead of waiting on the slot until the holder is done.
     let project = scene.project();
     git(&project, &["checkout", "-q", "-b", "topic"]);
     fs::write(project.join("src.txt"), "topic\n").unwrap();
@@ -787,7 +797,7 @@ fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_by
         .unwrap();
     std::thread::sleep(std::time::Duration::from_secs(3));
     let started = std::time::Instant::now();
-    let (ok, answer) = claim_answer(&scene, "head:planner-a");
+    let (ok, answer) = claim_answer_within(&scene, "head:planner-a", Some(2_000));
     let waited = started.elapsed();
     assert!(!ok, "{answer}");
     assert!(
@@ -807,6 +817,42 @@ fn a_claim_that_finds_the_merge_slot_held_past_its_budget_is_refused_with_the_by
         "the checkout holds the bytes it started with"
     );
     assert_eq!(claim_commits(&remote, &path), settled_at, "no claim commit");
+    let _ = holder.wait();
+}
+
+#[test]
+fn a_claim_that_finds_the_merge_slot_held_waits_for_it_within_its_budget_and_publishes_the_claim() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_claim_that_finds_the_merge_slot_held_waits_for_it_within_its_budget_and_publishes_the_claim: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("claim-wait", WATCHER_CONFIG);
+    let path = settle_claimable_discussion(&scene);
+    let remote = scene.root.join("remote.git");
+    let project = scene.project();
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("src.txt"), "topic\n").unwrap();
+    git(&project, &["add", "src.txt"]);
+    git(&project, &["commit", "-q", "-m", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace("run: \"true\"", "run: \"sleep 6\""),
+    )
+    .unwrap();
+    let mut holder = scene
+        .command(&["land", "topic", "--json"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    // The slot frees well inside the budget: the claim waits for it and then publishes.
+    let (ok, answer) = claim_answer_within(&scene, "head:planner-a", Some(60_000));
+    assert!(ok, "{answer}");
+    assert_eq!(answer["claim"], "claimed");
+    let origin = git(&remote, &["show", &format!("main:{path}")]);
+    assert!(origin.contains("planner: head:planner-a\n"), "{origin}");
     let _ = holder.wait();
 }
 

@@ -19,7 +19,7 @@ import { HEAD_REQUEST_SOCKET_ENV } from './head-grants.mjs';
 import { headPersonas } from './head-grants.mjs';
 import { HEAD_ANSWERED_VERB, HEAD_LAND_VERB, HEAD_METRICS_RECORD_VERB, HEAD_QUESTIONS_ACK_VERB, HEAD_QUESTIONS_ANSWER_VERB, HEAD_QUESTIONS_ASK_VERB, HEAD_QUESTIONS_CANCEL_VERB, HEAD_REQUEST_RESULT_VERB, HEAD_RESTORE_VERB, HEAD_ROTATE_VERB, HEAD_RUN_VERB, HEAD_START_VERB, HEAD_STOP_VERB, HEAD_SUPERVISOR_DONE_VERB, HEAD_WORKTREE_CREATE_VERB, HEAD_FGOS_VERB, MAX_REQUEST_BYTES, PROTOCOL, requestHead, requestHeadRotate, requestHeadStart } from './head-request-client.mjs';
 import { assertHeadArgs, checkRequest, headRoleOf, lineageDirOf, resolveOrphan, startHeadSession } from './head-start.mjs';
-import { HeadPlanError, discussionBranchOf, discussionOfHead, isPlanHeadName, planOfHead } from './head-plan.mjs';
+import { HeadPlanError, discussionBranchOf, discussionOfHead, isPlanHeadName, planOfHead, taskOfHead } from './head-plan.mjs';
 import { listHeads } from './head-list.mjs';
 import { stopHeadSession } from './head-stop.mjs';
 import { activeReleaseEntry, envForRelease, spawnDetachedCli } from '../util/spawn-detached-fgos.mjs';
@@ -307,6 +307,15 @@ function startTicket({ id, verb, argv, envelope, projectRoot, ports }) {
   const current = readTicketFile(file);
   if (identity && current?.state === 'running' && !current.runner) writeTicket(file, { ...current, runner: identity });
   return { ticket: id, state: 'running' };
+}
+
+/** Whether a `session start` is a planner that claims a discussion or a backlog row before launch (a draft plan, a shaper and every other persona claim nothing). A task that does not resolve is the inline start's refusal to give. */
+async function claimsItem({ persona, name, beside, projectRoot, ports }) {
+  if (persona !== 'planner' || typeof name !== 'string' || beside) return false;
+  try {
+    const task = await (ports.taskOfHead ?? ((root, p, n) => taskOfHead(root, p, n, { planOfHead: ports.planOfHead })))(projectRoot, persona, name);
+    return task?.kind === 'discussion' || task?.kind === 'backlog';
+  } catch { return false; }
 }
 
 async function landVerb({ args, envelope, projectRoot, id, ports }) {
@@ -735,6 +744,12 @@ export async function runHeadRequest({ runDir, request, requestHostBin }, ports 
         exactKeys(args, ['persona', 'name', 'beside', 'forQuestion']);
         if (args.beside !== undefined && typeof args.beside !== 'string') throw badArgs('beside must be a string');
         if (args.forQuestion !== undefined && typeof args.forQuestion !== 'string') throw badArgs('forQuestion must be a string');
+        if (await claimsItem({ persona: args.persona, name: args.name, beside: args.beside, projectRoot, ports })) {
+          // The claim waits for the merge slot as long as a land does, which no request route lives that long: the start is a ticket.
+          const argv = ['session', 'start', args.persona, '--name', args.name, ...(args.forQuestion ? ['--for-question', args.forQuestion] : []), '--json'];
+          data = startTicket({ id: request.id, verb: HEAD_START_VERB, argv, envelope, projectRoot, ports });
+          break;
+        }
         data = await startHeadSession({ persona: args.persona, name: args.name, beside: args.beside ?? null, forQuestion: args.forQuestion ?? null, projectRoot }, {
           rotationHolds: (lineage) => rotationHolds({ projectRoot, ...lineage }), ...ports,
         });

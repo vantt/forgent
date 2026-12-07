@@ -1029,11 +1029,6 @@ impl wake::Admission for HostAdmission {
 
 /// Lock-wait budget of a plan admission's publish (a confined supervisor's request is killed after 60 s).
 const ADMISSION_WAIT_MS: u64 = 30_000;
-/// Lock-wait budget of a planner claim. `session start planner` runs through the head request socket, killed after
-/// 60 s (VERB_TIMEOUT in packages/run-supervisor/rust/src/head_request.rs), and the launch after the claim waits up
-/// to 45 s; the claim's merge-slot and checkout waits (at most four of them, one per git step) must fit the rest, so
-/// a busy slot ends in an ordinary refusal with the bytes restored, never a killed child.
-const CLAIM_WAIT_MS: u64 = 3_000;
 
 /// A backlog row id: `p-` and ten base32 characters.
 fn is_row_id(id: &str) -> bool {
@@ -1057,7 +1052,7 @@ fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
     }
 }
 
-/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: writes `planner`
+/// `fgos internal claim-planner (--discussion <dir> | --row <id>) --planner <head name> [--wait-ms <n>] --json`: writes `planner`
 /// and `host` into the settled discussion's, or the proposed backlog row's, frontmatter on origin (readiness comes
 /// from `portfolio::PLANNER_INPUTS`) before the planner head is placed. Prints one JSON line:
 /// `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>"}` (exit 1). A claim that lost the race to another
@@ -1069,12 +1064,17 @@ pub fn claim_planner(args: &[String]) -> i32 {
     };
     let refuse = |code: &str| say(json!({ "code": code }), 1);
     let (mut dir, mut row, mut planner) = (None, None, None);
+    let mut wait_ms = fgos_holder_lock::BUSY_CEILING_MS;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--discussion" => dir = it.next().cloned(),
             "--row" => row = it.next().cloned(),
             "--planner" => planner = it.next().cloned(),
+            "--wait-ms" => match it.next().and_then(|v| v.parse::<u64>().ok()) {
+                Some(ms) => wait_ms = ms,
+                None => return refuse("claim-usage"),
+            },
             "--json" => {}
             _ => return refuse("claim-usage"),
         }
@@ -1117,7 +1117,7 @@ pub fn claim_planner(args: &[String]) -> i32 {
         // not fatal by itself (the edit below catches up again), but when the row file is then missing the
         // catch-up's refusal is the honest answer, not row-not-found.
         let caught =
-            super::session_write_publish::catch_up_main_within(&main, &writer(), CLAIM_WAIT_MS);
+            super::session_write_publish::catch_up_main_within(&main, &writer(), wait_ms);
         match backlog_row_path(&main, &item) {
             Ok(path) => path,
             Err(code) => {
@@ -1141,7 +1141,7 @@ pub fn claim_planner(args: &[String]) -> i32 {
         &path,
         "planner",
         &actor,
-        CLAIM_WAIT_MS,
+        wait_ms,
         |original| match portfolio::planner_claim(original, &planner, &machine, input) {
             portfolio::PlannerClaim::Claim => {
                 portfolio::claimed_planner_text(original, &planner, &machine, input).map(Some)
