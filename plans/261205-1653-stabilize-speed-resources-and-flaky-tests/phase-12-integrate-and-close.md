@@ -32,3 +32,17 @@ The release check is green; every row in `source` shows its new status on main.
 ## Rollback
 
 Revert the integration merge; row edits revert with their commit.
+
+## Carried in from earlier phases (lead, 2026-12-07)
+
+A confined seat could not run these, so the integrated unconfined run must (results go in the closing report):
+
+- Phase 6: `node --test test/setup/instruction-projections.test.mjs` in the integration worktree passes; with one line of
+  the AGENTS.md managed block changed and staged, the linked-worktree test fails (restore after); in the main checkout it
+  skips. `node --test test/scripts/mailbox-live-confined.test.mjs` runs the "two heads in two sandboxes" test (not
+  skipped) and passes 20 runs in a row under load on the shipped 100 ms config.
+- Phase 8: `node --test test/scripts/run-tests.test.mjs` passes.
+- Phase 11, row p-5d2e1c9a: one `test/rust-host` run under `umask 002` and one under `022`; a seat refuses any command
+  that sets a umask. p-gjurdvd6a7, p-tgzw6xmsru and p-x2ta6ba5aj read from this phase's release check.
+- Phase 5: the gc case of `test/rust-host/fgctl-upgrade.test.mjs` keeps its hidden-argv sensitivity as named debt
+  (q-utf5q4rzfn A); p-k4tf5aerpc stays open.

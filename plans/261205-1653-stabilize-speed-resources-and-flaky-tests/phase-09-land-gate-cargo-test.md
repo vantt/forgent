@@ -1,5 +1,7 @@
 # Phase 9: A land that breaks a Rust test is refused
 
+Parked: the code landed (74d0aece41); the approved host step, the land.gates entry `cargo test {crates}` in .fgos/config.yaml (q-ki6mjsjhzi A), is the owner's own write from their terminal (q-u2iwvx2cct A); p-sejldapfcy stays open until it lands; lifts: q-u2iwvx2cct
+
 Capability: `code:implement`. Row: `p-sejldapfcy`. Depends on phase 8 (`.fgos/config.yaml`). Owner answered
 q-4xaqvkcthy A on 2026-12-05 (protected `land` key).
 
