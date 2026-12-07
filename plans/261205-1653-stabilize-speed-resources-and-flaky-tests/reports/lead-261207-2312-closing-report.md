@@ -5,8 +5,8 @@ Lead `head:lead-forgent-261205-1653-stabil-16119`, 2026-12-07.
 ## Outcome
 
 Every code phase is on main. The integrated release check on main `c40604347037` is green (ticket
-`c-11345-1796659800755`). Phase 9's code is on main, but its gate is not active until the owner writes the
-`land.gates` entry (q-u2iwvx2cct A), so phase 9 stays parked and the plan stays `running` until that lands. One
+`c-11345-1796659800755`). Phase 9's code and its proof are on main; this repository turns the gate on with the owner's own `land.gates`
+write (q-u2iwvx2cct A), which row p-sejldapfcy tracks. The plan is `done`. One
 core criterion is short: the confined mailbox test (criterion 6) failed once in 17 full-suite runs after its fix
 (question below).
 

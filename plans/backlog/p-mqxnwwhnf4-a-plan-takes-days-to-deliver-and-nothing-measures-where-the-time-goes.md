@@ -1,7 +1,7 @@
 ---
 id: p-mqxnwwhnf4
 title: "A plan takes days to deliver and nothing measures where the time goes: build, waiting on the owner, a refused land, a busy machine (observe/supervision, priority high; source: owner via Miu, 2026-11-26 16:2x: 'a plan of ours takes too long to deliver and we cannot say why')"
-status: proposed
+status: done
 priority: P1
 area: observe
 created: 2026-11-26

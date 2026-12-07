@@ -1,7 +1,7 @@
 ---
 id: p-x2ta6ba5aj
 title: "Flaky distribution test: `holder_lock_gate_passes_on_a_local_mount_with_the_real_git` fails a wall-clock budget near 1 s on shared CI runners (packaging-distribution, priority medium; source: lead:WINCUSTODY, 2026-11-21)"
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-11-21

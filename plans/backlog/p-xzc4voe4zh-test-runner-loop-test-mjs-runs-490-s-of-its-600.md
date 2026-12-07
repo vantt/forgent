@@ -1,7 +1,7 @@
 ---
 id: p-xzc4voe4zh
 title: "`test/runner/loop.test.mjs` runs 490 s of its 600 s file limit even alone (tests, priority medium)"
-status: proposed
+status: done
 priority: P2
 area: runner
 created: 2026-11-15

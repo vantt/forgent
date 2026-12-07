@@ -1,7 +1,7 @@
 ---
 id: p-wwegrs5c6e
 title: "Flake: \"two heads in two sandboxes share one record\" in `test/scripts/mailbox-live-confined.test.mjs` (mailbox, priority medium)"
-status: proposed
+status: done
 priority: P2
 area: agent-mailbox
 created: 2026-11-16

@@ -1,6 +1,5 @@
 # Phase 12: Integrate, gate, close the rows
 
-Parked: release check c-1749 (main 4eba2dd068, TMPDIR=/var/tmp/r) is green on npm test but cargo test --workspace hit the 30-minute step limit inside fgos-git's 10,000-operation WAL test (environment: 5.3 ms per fsync on disk, about 0 on tmpfs); owner asked to put the cargo step back on /tmp/r; lifts: q-nlnb3a7zf6
 
 Capability: `code:test`. Depends on phases 1-11.
 
@@ -71,3 +70,10 @@ A confined seat could not run these, so the integrated unconfined run must (resu
   writes, 2.66 s) and about 0 on tmpfs, and the cargo step finished in time on /tmp/r before. Owner question
   q-nlnb3a7zf6 (A: cargo step on /tmp/r, npm stays on disk) replaces q-lfb33ox4qv, which is moot since 19796baf0b.
   Phase 9 stays parked on the owner's own `land.gates` write (q-u2iwvx2cct, acked, not yet in `.fgos/config.yaml`).
+- 2026-12-08: q-nlnb3a7zf6 cancelled (the cargo step is back on /tmp/r, d74ba089a3). Release check c-3064 on
+  bcccc470f7: cargo green, npm red only on the merge-gate no-wait wall-clock bound (p-3s3x2sjk7e), fixed in
+  c406043470 (footprint widened, criterion 12). Release check c-11345 on c406043470: green (npm 6670 pass, 0 fail;
+  cargo 5457 passed; authority green). Closing report `reports/lead-261207-2312-closing-report.md`; rows and the
+  changelog fragment landed from branch p12e. Phase 9 closed on its landed test; p-sejldapfcy waits for the owner's
+  `land.gates` write. Criterion 6 partly met; q-cgrf5wfwr6 asks whether to reopen phase 6 (default: keep
+  p-wwegrs5c6e open).

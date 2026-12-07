@@ -1,7 +1,7 @@
 ---
 id: p-mepuhdcxuy
 title: Four copies of an ETXTBSY-retrying test runner (tests, priority low; needs OPC review; RUL11 (consolidate tangled boundaries and explicit contracts within scope))
-status: proposed
+status: done
 priority: P3
 area: unplaced
 created: 2026-11-21

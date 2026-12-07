@@ -1,7 +1,7 @@
 ---
 id: p-vev2ruylen
 title: The run scan still reads run.json, unit.json, receipt.json and stdout.log without a size cap, so the doctor's 5 s worst case is bounded only for result.json
-status: proposed
+status: done
 priority: P3
 area: run-result
 created: 2026-12-03

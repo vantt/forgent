@@ -1,7 +1,7 @@
 ---
 id: p-7kxvzimrbp
 title: "`bin/fgos.mjs` loads 211 project modules for every call, `--help` included (Host surface, performance, priority low)"
-status: proposed
+status: done
 priority: P3
 area: host-surface
 created: 2026-11-21
