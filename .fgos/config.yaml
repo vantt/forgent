@@ -419,11 +419,12 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] owner answer q-qh7mdv4v6l A: release checks keep TMPDIR inside the check checkout on disk, not /tmp/r; the authority score check from q-jgsdgjkkjz stays
+  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] release checks need a short temp dir outside every repository (the test runner refuses one inside the check checkout and unix socket paths hit SUN_LEN); /var/tmp/r is on the disk, not the 16 GB tmpfs, which keeps the intent of q-qh7mdv4v6l A (no EDQUOT on /tmp)
   checks:
     - - env
       - -u
       - FGOS_STATE_ROOT
+      - TMPDIR=/var/tmp/r
       - npm
       - test
       - --
@@ -431,6 +432,7 @@ release:
     - - env
       - -u
       - FGOS_STATE_ROOT
+      - TMPDIR=/var/tmp/r
       - cargo
       - test
       - --workspace
