@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Confinement to Rust: the role's own work runs inside the cage, a peers head keeps its own pid namespace, and the Node confinement twins are ported and deleted"
-status: draft
+status: ready
 priority: P1
 blockedBy:
   - 261122-2108-delete-dead-node-execution-closure
@@ -20,17 +20,21 @@ footprint:
   - test/runner/confinement-registry-fixture.helper.mjs
   - packages/component-authority/model/doors/process-facts-proc.yaml
   - packages/git/contracts/mutation-census.v1.json
+  - packages/component-authority/model/doors/execution-s-node-seam.yaml
+  - test/runner/provider-credential-renewal.test.mjs
+  - test/runner/provider-per-cli-credential-sources.test.mjs
+  - test/runner/credential-store.test.mjs
+  - test/run-supervisor/bwrap-driver.test.mjs
+  - test/config/facade.test.mjs
+  - test/golden-recorders/confinement-driver.recorder.mjs
+  - test/node-files-baseline.txt
   - docs/platform/agent-confinement/spec.md
-  - CHANGELOG.md
+  - changelog.d/**
 source:
   - plans/discussions/ds-4qpcunq7n7-confinement-to-rust/DISCUSSION.md
-  - p-fsg6aolefe
   - p-oqs75qwyco
-  - p-ndortdckid
-  - p-ia2v33b54u
-  - p-btxvtb34u3
 created: 2026-11-24
-host: fg-server-sqs7es
+host: fg-server2-jdp2bv
 ---
 
 # Confinement to Rust
@@ -126,7 +130,20 @@ the Rust confinement tree; the two share no path. Phase 3 edits the Rust policy 
 peer-sessions binding after phase 3 (they share `policy/resolver.rs` and the spec, so they are serial). Phase 5 alone
 writes `CHANGELOG.md`.
 
-Order against other plans: `261122-2108` (draft) owns `src/runner/dispatch/**` and several
+Backlog drift: rows `p-ndortdckid`, `p-ia2v33b54u` and `p-btxvtb34u3` (friction, Miu mail, `questions answer`) are `done` on main
+through other plans, so phase 3 re-proves them rather than fixing them, and its real remaining cause is whatever phase 1
+still finds failing for the declared verify commands (`npm test`: npm cache and `TMPDIR`; cargo gates already run since
+the toolchain-cache resource). `p-fsg6aolefe` is marked done while this plan is not; the supervisor reconciles the row.
+
+Review 2026-12-07 (`reports/review-261207-plan-drift.md`): blockers 2108 and 1433 are `done`; no `src/` file imports the
+three Node twins any more (`session-attempt.mjs` and `effective-execution-contract.mjs` no longer reference them), but
+test files, two door yaml files, the golden recorder and `test/node-files-baseline.txt` still do, so the footprint above
+now lists them. User-visible change goes in one `changelog.d/` file, never `CHANGELOG.md`. Phases 1, 4 (spike) and 5 (after
+table) need a live confined head on an activated release; run from a worktree they are recorded with the evidence a
+local bwrap reproduction gives, and the live rows are handed to the owner (fg-server2) with exact commands. Nothing
+lands here: the branch is pushed and fg-server2 lands it.
+
+Order against other plans (historical): `261122-2108` (draft) owns `src/runner/dispatch/**` and several
 `test/runner/dispatch-confinement-*` files; this plan is `blockedBy` it and starts only once it is `done`, so the port
 sees only live code. If 2108's result leaves a live caller of the three files outside this footprint, the lead of
 phase 2 stops and asks the supervisor rather than widening the footprint itself. `261124-0004` no longer names any
