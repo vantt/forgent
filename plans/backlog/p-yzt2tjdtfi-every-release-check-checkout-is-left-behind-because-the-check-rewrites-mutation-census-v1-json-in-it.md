@@ -1,7 +1,7 @@
 ---
 id: p-yzt2tjdtfi
 title: Every release-check checkout is left behind because the check rewrites mutation-census.v1.json in it
-status: proposed
+status: done
 priority: P2
 area: packaging-distribution
 created: 2026-12-03
@@ -19,3 +19,5 @@ A release check leaves no checkout behind when its only change is the census it 
 # Notes
 
 Seen by the supervisor while closing plan 261203-0800. Related: p-avjhx3gxas (census conflicts on lands).
+
+Plan 261205-1653 (2026-12-07): landed in 3162c89b15; a check checkout is removed after its run with the land.regenerate files restored first.

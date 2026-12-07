@@ -33,8 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { prepareBwrapSync } from '../../src/runner/dispatch/confinement/drivers/bwrap.mjs';
-import { resolveConfinementResources } from '../../src/runner/dispatch/confinement/resources.mjs';
+import { prepareConfinementInHost } from '../../src/native/execution-door.mjs';
 import { DEFAULT_REFRESH_AHEAD_MIN_THRESHOLD_MS, readCredentialExpiry } from '../../src/runner/dispatch/provider-credential-renewal.mjs';
 import { invokeHost } from '../../src/util/host-bin.mjs';
 import { observe } from '../../src/native/process-identity.mjs';
@@ -336,7 +335,7 @@ export function materializeAccountLogin({ cli, home, credential, provider = ACCO
 }
 
 /**
- * Prepares run `runId` under `base` through the bwrap driver: the run directory (or the
+ * Prepares run `runId` under `base` through the Rust bwrap driver (host op `prepare-confinement`): the run directory (or the
  * shared `workspace`) as a writable workspace grant, a private home inside it (the driver copies `login`'s file
  * there when given: `{cli, home, account}`), the masks after the driver's base flags, the
  * base read-only, and `readOnly` paths bound read-only last. Returns the argv and env to
@@ -351,7 +350,7 @@ export function prepareConfinedRun({ base, runId, command, args = [], env = {}, 
   if (workspace && !(inside(workspace, base) && isDir(workspace))) throw new ConfinedLaunchError(`a shared workspace must be an existing directory under ${base}`);
   fs.mkdirSync(paths.ws, { recursive: true });
   const context = { cwd: paths.ws, repoRoot: paths.workspace, attestationStoreDir: path.join(base, 'attestations') };
-  const resources = resolveConfinementResources({
+  const resolve = {
     dispatchId: runId,
     context,
     grants: [{ resource: 'workspace', access: 'write' }, { resource: 'private-home', access: 'write' }],
@@ -359,7 +358,7 @@ export function prepareConfinedRun({ base, runId, command, args = [], env = {}, 
     // `base` holds every run of this harness and is bound read-only by the masks below, so it is not masked as
     // a root of private homes: runs share their mailbox record through it.
     confinementRoots: [],
-  });
+  };
   const spec = login ? LOGINS[login.cli] : null;
   if (login && !spec) throw new ConfinedLaunchError(`no login rule for ${login.cli}`);
   const request = {
@@ -373,7 +372,7 @@ export function prepareConfinedRun({ base, runId, command, args = [], env = {}, 
     ...(spec ? { providerCapacity: { provider: login.cli, accountId: login.account ?? login.cli, credentialSource: spec.source(login.home) } } : {}),
     context,
   };
-  const prepared = prepareBwrapSync({ resources }, request, { id: 'bwrap', config: { executable: BWRAP } });
+  const prepared = prepareConfinementInHost(resolve, request, { id: 'bwrap', config: { executable: BWRAP } });
   const argv = [...prepared.invocation.args];
   const afterBase = argv.indexOf('--as-pid-1') + 1;
   const separator = argv.indexOf('--');

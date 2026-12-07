@@ -1,7 +1,7 @@
 ---
 id: p-pkznweczr4
 title: A retried unit commit with no settled run result silently excludes every inherited in-scope file
-status: proposed
+status: done
 priority: P2
 area: execution-core
 created: 2026-12-05
@@ -19,3 +19,5 @@ A retried commit with no settled runResult and a non-empty preExistingInScope re
 # Notes
 
 Only the path where the earlier commit already failed reaches this; a still-pending commit reuses its request.
+
+Plan 261205-1653 (2026-12-07): landed in a6b200fdab; tests/unit_run.rs proves a retried commit with inherited files and no settled result is refused PRE_EXISTING_DIRT_UNRECORDED.

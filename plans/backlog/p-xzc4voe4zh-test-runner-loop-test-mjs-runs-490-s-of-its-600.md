@@ -18,3 +18,5 @@ loop.test.mjs is split or its slow cases are cut so a lone run takes well under 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Supervisor, 2026-12-08 00:25: reopened. Plan 261205-1653 closed this row on the toolchain half only. In release run c-3840904-1796662049165 on main c406043470 (npm test, TMPDIR=/var/tmp/r, concurrency 6) the file ran 603 s and was SIGKILLed at the 600 s limit (not ok 238). The split/cut half of Done when is not met.

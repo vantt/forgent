@@ -1,7 +1,7 @@
 ---
 id: p-qetjbjkmwr
 title: "An out-of-memory kill takes down the user systemd manager and with it the watcher and mailbox timers (supervision; source: owner, 2026-11-25)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-11-25

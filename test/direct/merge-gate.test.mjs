@@ -9,6 +9,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { prepareActivatedGitFixture } from '../helpers/git-fixture.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
+import { DEFAULT_LOCK_WAIT_MS } from '../../src/runner/merge.mjs';
 
 const execGit = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
@@ -371,7 +372,7 @@ test('approve --no-wait with the trunk\'s merge slot held fails at once naming t
         return true;
       },
     );
-    assert.ok(Date.now() - started < 5000, 'a no-wait refusal must not wait');
+    assert.ok(Date.now() - started < DEFAULT_LOCK_WAIT_MS / 2, 'a no-wait refusal must not wait for the merge slot');
     assert.equal(listWork(fgosDir).work['tsk-nowait'].status, 'awaiting-approval');
   } finally {
     holder.child.kill('SIGKILL');

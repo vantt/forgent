@@ -63,7 +63,7 @@ import { nativeError } from '../git/native.mjs';
  * for short git operations or one verify run, so a minute covers the usual contention without hanging
  * a CLI call against a holder that never lets go. The kernel locks wait for real (`acquire({ waitMs })`
  * polls until the holder releases or the budget is spent), so there is no retry loop here. */
-const DEFAULT_LOCK_WAIT_MS = 60 * 1000;
+export const DEFAULT_LOCK_WAIT_MS = 60 * 1000;
 
 /**
  * The invariant-check commands of the project at `repoRoot` (`invariantChecks.commands`). The door reads

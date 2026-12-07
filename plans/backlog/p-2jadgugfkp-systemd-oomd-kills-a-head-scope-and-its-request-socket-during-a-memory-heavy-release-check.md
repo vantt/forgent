@@ -1,7 +1,7 @@
 ---
 id: p-2jadgugfkp
 title: systemd-oomd kills a head scope and its request socket during a memory-heavy release check
-status: proposed
+status: done
 priority: P1
 area: runner
 created: 2026-12-02

@@ -1,7 +1,7 @@
 ---
 id: p-6ewcirmom5
 title: No CI job repeats the suite to catch intermittent races (CI, priority medium; owner 2026-11-13)
-status: proposed
+status: done
 priority: P2
 area: unplaced
 created: 2026-11-13

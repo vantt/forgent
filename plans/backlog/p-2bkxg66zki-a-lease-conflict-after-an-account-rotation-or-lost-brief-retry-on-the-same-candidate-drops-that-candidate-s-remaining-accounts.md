@@ -1,7 +1,7 @@
 ---
 id: p-2bkxg66zki
 title: A lease conflict after an account rotation or lost-brief retry on the same candidate drops that candidate's remaining accounts
-status: proposed
+status: done
 priority: P2
 area: execution-core
 created: 2026-12-05
@@ -19,3 +19,5 @@ A lease conflict after a same-candidate rotation or lost-brief retry still offer
 # Notes
 
 Evidence: unit run unit-run-1796442089977-890b1fe9 (the live failure the fix closes); review notes in plans/261204-1134-tiers-0-8-late-rows/reports/phase-17-fix-a-report.md.
+
+Plan 261205-1653 (2026-12-07): landed in a6b200fdab; a lease conflict after a same-candidate rotation rebinds to that candidate's remaining healthy account (tests/unit_run.rs).

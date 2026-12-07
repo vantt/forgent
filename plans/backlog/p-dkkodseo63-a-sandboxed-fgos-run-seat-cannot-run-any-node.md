@@ -1,7 +1,7 @@
 ---
 id: p-dkkodseo63
 title: "A sandboxed `fgos run` seat cannot run any Node test, so a solo seat cannot verify Node work (runner, priority high; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)"
-status: proposed
+status: done
 priority: P1
 area: agent-confinement
 created: 2026-11-17
@@ -18,3 +18,5 @@ A solo seat in a linked worktree can run `node --test` on a test that loads the 
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): cause proven in plans/261205-1653-stabilize-unit-runs-release-and-heads/reports/phase-08-sandbox-node-tests.md; owner answer q-447cqc3vz5 A: the cage stays as is, Node and cargo tests run outside it (land gate, fgos release check). p-or42hivv6m is merged into this row.

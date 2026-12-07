@@ -9,13 +9,13 @@ Capability: `code:test`.
 
 ## Footprint
 
-`CHANGELOG.md`, `plans/261124-1853-confinement-to-rust/reports/integration.md`.
+`changelog.d/` (one new file), `plans/261124-1853-confinement-to-rust/reports/integration.md`.
 
 ## Steps
 
 1. On the integrated tree run `npm test` and `cargo test --workspace`; fix regressions through the owning phase's
    files, never by weakening a test.
-2. Add under `## [Unreleased]` in `CHANGELOG.md`: confined heads run the project's declared verify commands; a peers
+2. Add one file under `changelog.d/` (scheme in `changelog.d/README.md`): confined heads run the project's declared verify commands; a peers
    head keeps its own pid namespace (only if phase 4 took branch 2).
 3. After the owner builds and activates the release, run in a confined supervisor and secretary: the live probe as it
    is, the declared verify commands, `friction record`, mail send and `questions answer` from Miu, and Miu reaching a
@@ -35,4 +35,4 @@ Pass: both green; the after table has no failed row the plan claims to fix.
 
 ## Rollback
 
-Revert the CHANGELOG lines; the reports stay as history.
+Delete the changelog.d file; the reports stay as history.

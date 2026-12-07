@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Stabilize speed, resources and flaky tests: capped reads and runs, one busy-retry helper, a spawn that cannot lose its error, a measured capacity gate, CI that catches races, and the measurements the owner needs"
 description: "Plan A2 of the owner's order of 2026-12-05 16:39: sections 4 and 5 of the open-backlog sweep, plus p-sejldapfcy moved from A1. Every row was checked open on main at 36ef70b11e; rows already fixed are closed with evidence; rows only a measurement can settle get one read-only report."
-status: running
+status: done
 base: e8146331d755282b7ca4fb21eccda257ebd12852
 priority: P1
 blockedBy: []
@@ -190,6 +190,11 @@ footprint:
   - packages/execution/contracts/execution-routes/execution-routes.v1.json
   - docs/platform/run-supervisor/spec.md
   - packages/run-supervisor/contracts/head-request.v1.json
+  - test/event-store/verbs.test.mjs
+  - test/event-store/phase07-fixture.mjs
+  - test/direct/merge-gate.test.mjs
+  - src/runner/merge.mjs
+  - plans/backlog/p-kocmvdgak7-*.md
 lead: head:lead-forgent-261205-1653-stabil-16119
 host: fg-server2-jdp2bv
 ---
@@ -391,10 +396,10 @@ the closing report puts the move to the owner as an addition (RUL104).
 | 6 | [Two tests that pass falsely or flake get their cause fixed](phase-06-projections-and-mailbox-tests.md) | 15 | test/setup/instruction-projections.test.mjs, test/scripts/mailbox-live-confined.test.mjs, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-06-tests.md, `packages/mailbox/rust/store/src/hook/shell.rs`, `packages/mailbox/rust/store/tests/record_contention.rs` | 4 | done |
 | 7 | [Heads and workers start only while the machine has room](phase-07-measured-capacity-floors.md) | 3, 13 | packages/process/rust/src/platform/linux.rs, packages/process/rust/src/facts.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/controller_launch.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md, `packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json`, `apps/fgos/src/wiring/supervision.rs`, `packages/execution/engine/tests/assignment_runner.rs`, `packages/execution/engine/tests/transport_round.rs`, `apps/fgos/tests/windows_cwd_lease_owner.rs`, `apps/fgos/src/wiring/unit_run_host/tests/session_attempt.rs`, `changelog.d/261206-1000-capacity-floors.md`, `packages/component-authority/model/doors/process-facts-proc.yaml` | 2 | done |
 | 8 | [Heavy runs get a memory cap and a disk temp dir](phase-08-heavy-run-memory-and-temp.md) | 4, 14 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, scripts/run-tests.mjs, test/scripts/run-tests.test.mjs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml, .fgos/config.yaml | 2 | done |
-| 9 | [A land that breaks a Rust test is refused](phase-09-land-gate-cargo-test.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, .fgos/config.yaml | 3 | parked |
+| 9 | [A land that breaks a Rust test is refused](phase-09-land-gate-cargo-test.md) | 8 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, .fgos/config.yaml | 3 | done |
 | 10 | [Settled run directories are pruned](phase-10-run-directory-retention.md) | 13, 7, 15 | packages/run-supervisor/rust/src/controller/sweep.rs, packages/run-supervisor/rust/tests/controller_sweep.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml, `packages/execution/engine/src/unit_run/machine_reads.rs`, `packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json`, `changelog.d/261206-0930-settled-run-directories-pruned.md`, `packages/execution/rust/src/record_facts.rs`, `apps/fgos/src/wiring/execution_routes.rs`, `packages/execution/engine/src/unit_run/run.rs`, `packages/execution/rust/tests/record_facts.rs`, `test/rust-host/execution-door-route.test.mjs`, `packages/execution/engine/src/unit_run/host.rs`, `apps/fgos/src/wiring/unit_run_host/host.rs`, `apps/fgos/src/wiring/unit_run_host/machine.rs`, `packages/execution/contracts/execution-routes/execution-routes.v1.json` | 4 | done |
 | 11 | [Measure what the owner decides on](phase-11-measurements.md) | - | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-11-measurements.md | 1 | done |
-| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/**, `docs/platform/run-supervisor/spec.md`, `packages/run-supervisor/contracts/head-request.v1.json`, `packages/run-supervisor/rust/src/head_request.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `core/config-standard/release.yaml` | 5 | parked |
+| 12 | [Integrate, gate, close the rows](phase-12-integrate-and-close.md) | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 | plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/**, changelog.d/**, plans/backlog/**, `docs/platform/run-supervisor/spec.md`, `packages/run-supervisor/contracts/head-request.v1.json`, `packages/run-supervisor/rust/src/head_request.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `core/config-standard/release.yaml`, `test/event-store/verbs.test.mjs`, `test/event-store/phase07-fixture.mjs`, `packages/execution/engine/tests/confinement_policy.rs`, `test/scripts/mailbox-live-confined.test.mjs`, `test/direct/merge-gate.test.mjs`, `src/runner/merge.mjs`, `plans/backlog/p-kocmvdgak7-*.md` | 5 | done |
 
 Phases 13, 14 and 16 run first (the owner's run-first lines) in wave 1, beside phases 2-6 and 11, with which they share
 no file. Phase 15 follows phase 13, which budgets the seat target. Phase 1 follows phase 14 (`cli_tests.rs`), phase 10

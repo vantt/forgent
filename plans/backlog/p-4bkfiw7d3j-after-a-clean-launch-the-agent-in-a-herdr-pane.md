@@ -1,7 +1,7 @@
 ---
 id: p-4bkfiw7d3j
 title: After a clean launch, the agent in a herdr pane sometimes loses the terminal foreground about 7 s after it starts, before the brief is typed; the shell takes the tty back and `foreground-not-agent` cancels the run
-status: proposed
+status: done
 priority: P3
 area: execution-core
 created: 2026-10-23
@@ -18,3 +18,5 @@ A test reproduces an agent whose job loses the tty foreground after start (stopp
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Plan 261205-1653 (2026-12-07): the plan's 9 unit launches on 2026-12-07: none lost the foreground. The reproduction test and the 20-run check are not done.

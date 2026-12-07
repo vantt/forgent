@@ -173,9 +173,6 @@ src/runner/dispatch/assignment-layout.mjs
 src/runner/dispatch/confinement/attestation-store.mjs
 src/runner/dispatch/confinement/authority.mjs
 src/runner/dispatch/confinement/cleanup.mjs
-src/runner/dispatch/confinement/drivers/bwrap.mjs
-src/runner/dispatch/confinement/resources.mjs
-src/runner/dispatch/confinement/workspace-paths.mjs
 src/runner/dispatch/llm-accounts.mjs
 src/runner/dispatch/provider-adapter.mjs
 src/runner/dispatch/provider-capacity.mjs

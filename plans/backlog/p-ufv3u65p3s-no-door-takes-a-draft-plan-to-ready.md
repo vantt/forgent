@@ -1,7 +1,7 @@
 ---
 id: p-ufv3u65p3s
 title: "No door takes an existing draft plan to ready: a planner head binds only to a discussion, so the supervisor cannot act on an order to push drafts (supervision, priority P1; source: head:supervisor-forgent, help event e68bd7baa379cb01, 2026-11-29)"
-status: proposed
+status: done
 priority: P1
 area: session-host
 created: 2026-11-29
@@ -18,3 +18,5 @@ One door starts the head that validates an existing draft plan and lands it as `
 # Notes
 
 Evidence: `plans/reports/supervisor-261129-0242-wake-drain.md`.
+
+Plan 261205-1653 (2026-12-07): landed in 8632d54eae; a planner head whose name matches no discussion binds to a draft plan of that name.

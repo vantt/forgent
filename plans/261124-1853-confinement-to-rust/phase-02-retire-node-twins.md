@@ -1,6 +1,6 @@
 # Phase 2: Port and delete the Node confinement twins
 
-Capability: `code:implement`. Starts only after `261122-2108-delete-dead-node-execution-closure` is `done`.
+Capability: `code:implement`. `261122-2108` is `done`; no `src/` caller of the three files remains, but tests, door yaml, recorder and baseline still do (see plan.md review note) and move or retire in this phase.
 
 ## Inputs
 
