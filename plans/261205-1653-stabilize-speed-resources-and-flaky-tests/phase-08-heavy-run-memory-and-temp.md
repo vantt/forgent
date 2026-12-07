@@ -1,8 +1,5 @@
 # Phase 8: Heavy runs get a memory cap and a disk temp dir
 
-Parked: the code landed (7bed540227); the approved host step, dropping TMPDIR=/tmp/r from release.checks in .fgos/config.yaml (q-csrnafjhki A), is the owner's own write from their terminal (q-u2iwvx2cct A); p-q7rjys3wgu stays open until it lands; lifts: q-u2iwvx2cct
-
-
 Capability: `code:implement`. Rows: `p-qetjbjkmwr`, `p-q7rjys3wgu`. Depends on phase 4 (`head_request.rs` tests) and phase 14 (`scripts/run-tests.mjs`, whose per-run temp root this phase moves to disk).
 Owner answered q-qh7mdv4v6l A on 2026-12-05 (protected `release` key).
 
