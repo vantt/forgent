@@ -1,7 +1,7 @@
 ---
 id: p-glsrogszi7
 title: "The component-authority model directory is hard-coded (MODEL_DIR in rust/src/model.rs:15), so in any other project component authority is always inactive; read it from the project's own configuration (component-authority, priority P2; source: ds-zfqskcns7j, owner via Miu, 2026-11-28)"
-status: proposed
+status: done
 priority: P2
 area: component-authority
 created: 2026-11-28
@@ -20,3 +20,5 @@ created: 2026-11-28
 # Notes
 
 Linked with the row for other projects using component authority (this is its first dependency).
+
+2026-12-07 (secretary, owner confirmed): done by plan 261205-2102-component-authority-active-gate, landed at fec1020de7 (closing report in that plan's reports/). What is still open after the next release is activated is row p-xpd3c42wr7.

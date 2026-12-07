@@ -546,8 +546,8 @@ export const COMMAND_REGISTRY = [
   }),
   withSubcommands({
     name: 'authority',
-    invoke: "fgos authority <locate \"<sentence>\" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]>",
-    description: "Find the components, doors and contracts of the component authority model that match a description of the work, print the model, add or update a model row, or render its ownership views into the platform docs. Each component row is a decision scope and may carry a decisions field naming where its decision narrative lives (default: its spec). Run locate before writing a function, module or decision, so new code lands under the row that owns it; run declare when no row owns it.",
+    invoke: "fgos authority <locate \"<sentence>\" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]|check --all [--record]|--diff <base>|--plan [--input <file|->]>",
+    description: "Find the components, doors and contracts of the component authority model that match a description of the work, print the model, add or update a model row, render its ownership views into the platform docs, or check the layering rules of the model over a tree, a change or a plan. Each component row is a decision scope and may carry a decisions field naming where its decision narrative lives (default: its spec). Run locate before writing a function, module or decision, so new code lands under the row that owns it; run declare when no row owns it.",
     subcommands: {
       locate: {
         description: "Rank the model rows that match a sentence: an exact canonical name first, then an alias, then overlap with the row's meaning. Vietnamese diacritics are folded.",
@@ -607,20 +607,41 @@ export const COMMAND_REGISTRY = [
           'fgos authority render --preview-holder .fgos/runtime/tmp/holder-preview.md',
         ],
       },
+      check: {
+        description: "Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project's event store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations with their open backlog rows, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.",
+        parameters: {
+          type: 'object',
+          properties: {
+            all: { type: 'boolean', description: 'Judge every covered file of the working tree.' },
+            record: { type: 'boolean', description: 'With --all: append the score to the project event store and compare it with the previous one; exits 0 whatever the counts.' },
+            diff: { type: 'string', description: 'Judge the working tree against the tree at this commit (any revision git resolves).' },
+            plan: { type: 'boolean', description: 'Judge the placement rows of a plan, read from --input or stdin.' },
+            input: { type: 'string', description: 'With --plan: the file holding the rows as a JSON array, or - for stdin (the default).' },
+          },
+          required: [],
+        },
+        examples: [
+          'fgos authority check --all --json',
+          'fgos authority check --all --record',
+          'fgos authority check --diff origin/main',
+          'fgos authority check --plan --input plan-rows.json --json',
+        ],
+      },
     },
     examples: [
       "fgos authority locate \"atomic file write\" --json",
       "fgos authority model --json",
       "fgos authority declare --kind door --row door.json",
       "fgos authority render --check",
+      "fgos authority check --diff origin/main",
     ],
     guide: {
-      changes: "locate and model read the model files (packages/component-authority/model/ in the fgOS repository, .fgos/authority/model/ in every other project) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing).",
+      changes: "locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing, except that --all --record appends one authority.score-measured event to the project's event store.",
       prerequisites: "None: where the project has no model, locate and model answer authority: inactive. render needs a checkout that holds the component authority model.",
       exitCodes: [
         "0 answered, with zero or more matches, or inactive where there is no model; declare wrote its row; render wrote the views or found no drift",
         "4 refused: unknown sub-command, option or a missing sentence, kind or row",
-        "1 failed: a model file is missing or invalid, declare refused the row by name, or render --check found drift",
+        "1 failed: a model file is missing or invalid, declare refused the row by name, render --check found drift, or check found a new violation, a new exceptions line it refuses, a placement it returns, or a file with no single owner",
       ],
       next: "Write the new code under the owning row, or declare a new row when none owns it.",
     },

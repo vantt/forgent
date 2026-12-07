@@ -780,7 +780,30 @@ vector của chúng dùng đường dẫn cố định không tồn tại nên g
 `261124-1853-confinement-to-rust` xoá chúng; cửa sống của cơ chế này là
 `packages/execution/engine/src/confinement/policy/resolver.rs`.
 
-### 9.5 Build directory của head — một thư mục cargo ghi được cho mỗi role
+### 9.5 Seat target — build ra đĩa dùng chung, không ra `/tmp` của lồng
+
+Mỗi launch bị confine có `/tmp` tmpfs riêng nằm trong RAM; cargo của một seat không ghi được land target
+nên rơi về một target dưới `/tmp` đó (2026-12-06: 14 GB, OOM killer giết một lần release check).
+
+Resolver thêm resource `seat-cargo-target` cho **seat assignment có grant `workspace` ghi được**: bind
+`<fgosDir>/runtime/seat/cargo-target` (`.fgos/runtime/seat/cargo-target` của project) đọc-ghi và đặt
+`CARGO_TARGET_DIR` về đó. Biến của resource thắng biến của invocation, nên một `CARGO_TARGET_DIR` dưới
+`/tmp` bị thay; kết quả ghi giá trị bị thay ở trường `replaces`. Resource xếp cuối cùng để mask nào phía
+trên cũng không phủ được target, và bị bỏ qua nếu `.fgos` nằm trong một machine-private root. Phần còn lại
+của lồng vẫn chỉ đọc.
+
+- Cài đặt `runner.confinement.seatTarget` (mặc định `true`, owner chọn B' ở `q-447cqc3vz5`) tắt resource.
+- **Land target không bao giờ vào lồng.** Output build của worker bị confine không được lọt vào target mà land
+  gate và release check tin. Seat target dùng chung giữa các seat nên build được tái dùng; ngân sách và
+  dọn do `cleanup.seatTargetBudgetGb` và `cleanup.diskFreeFloorGb` giữ.
+- `point_cargo_at_seat_target` (`packages/execution/checkout/src/provision.rs`) trỏ `.cargo/config.toml`
+  của unit worktree vào cùng target, nên cargo chạy trong lồng và cargo chạy bởi host chia một thư mục.
+- Cùng cài đặt `seatTarget` thêm resource `seat-host-binary`: host binary (`FGOS_HOST_BIN` của host, không có thì
+  executable đang chạy) bind **chỉ đọc** ở đường dẫn của nó và đặt `FGOS_HOST_BIN`, để Node test trong worktree
+  nạp native door qua dev-host. Không cần đổi `bwrap.rs`. Chưa chạy live trong lồng; xem báo cáo
+  `plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md`.
+
+### 9.6 Build directory của head — một thư mục cargo ghi được cho mỗi role
 
 Lệnh verify mà head tự chạy (`cargo test --workspace`; `npm test` build node addon bằng cargo) cần một cây build ghi
 được. `.cargo/config.toml` (tracked) đặt `target-dir` vào `.fgos/runtime/land/cargo-target` của checkout chính, còn
@@ -939,5 +962,5 @@ Nguồn duy nhất của grant theo persona là `GRANTS` trong `src/session-host
 - `src/runner/dispatch/herdr-round.mjs`: enforcement session/home hiện tại. (retired; last at `85760c6f2`)
 - `src/setup/registrations.mjs`: doctor checks liên quan.
 - `.fgos/config.json`: các invocation bwrap (cli-spawn và herdr-spawn) khai `confinement.backend`; invocation confine có account khai thêm `credentialStore` (§13.1).
-- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `head-cargo-target` (build directory cargo ghi được của mỗi role head, §9.5) và resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
+- `packages/execution/engine/src/confinement/policy/resolver.rs`: resource `head-cargo-target` (build directory cargo ghi được của mỗi role head, §9.6), resource `seat-cargo-target` và `seat-host-binary` (seat target dùng chung và host binary của dev-host, §9.5) và resource `toolchain-cache` — cargo home, rustup home và ort cache (`<home>/.cache/ort.pyke.io`) của chủ máy, chỉ đọc, kèm `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_NET_OFFLINE`, `GIT_TERMINAL_PROMPT`, `ORT_LIB_PATH` (§9.4).
 - `docs/platform/runner/contracts/routing-handoff.md`: worktree containment không phải sandbox.

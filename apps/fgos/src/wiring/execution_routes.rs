@@ -22,7 +22,8 @@
 //!   runs nothing. Result `{ admission?, verified?, warnings? }`.
 //! * `verify`: `{ command, cwd, timeoutMs? }`: the verify command without custody (`runVerify`). Result `verified`.
 //! * `sweep-attempts`: `{ assignmentsRoot }`: adopt every open attempt there, then remove the orphan attempt
-//!   sockets (`sweepAttempts`). Result `{ adopt, adoptError }`.
+//!   sockets (`sweepAttempts`), then remove the settled unit runs the retention rule releases (at most once a day).
+//!   Result `{ adopt, adoptError, pruned: [{ unitRunId, dir, bytes }] }`.
 //! * `cancel`: `{ runDir, signal }`: publish the attempt's cancel request (`requestCancel`). Result
 //!   `{ requested }`.
 //! * `end-dead-attempt`: `{ runDir, cause? }`: on an explicit session stop, end the attempt whose run supervisor
@@ -524,7 +525,18 @@ fn sweep_attempts(request: &Value) -> Result<Value, String> {
             .map(|(dir, verdict)| verdict.line(dir))
             .collect::<Vec<_>>()
     });
-    Ok(json!({ "adopt": adopt, "adoptError": swept.adopt_error }))
+    let pruned: Vec<Value> = swept
+        .pruned
+        .iter()
+        .map(|run| {
+            json!({
+                "unitRunId": run.unit_run_id,
+                "dir": run.run_dir.to_string_lossy(),
+                "bytes": run.bytes,
+            })
+        })
+        .collect();
+    Ok(json!({ "adopt": adopt, "adoptError": swept.adopt_error, "pruned": pruned }))
 }
 
 /// The runs still marked running whose dispatch process is gone: each one's verdict as a reader that cannot probe

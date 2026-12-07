@@ -16,3 +16,13 @@ properties:
     minimum: 1000
     maximum: 9999
     x-fgos-scope: both
+  memoryFreeFloorMb:
+    description: "Free-memory floor in MiB (MemAvailable of the machine): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor; the counts (maxLeads, workerSlots.ceiling) stay upper bounds. 0 sets no floor; a machine that cannot read its memory is never held."
+    type: integer
+    minimum: 0
+    x-fgos-scope: both
+  diskFreeFloorGb:
+    description: "Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held."
+    type: integer
+    minimum: 0
+    x-fgos-scope: both

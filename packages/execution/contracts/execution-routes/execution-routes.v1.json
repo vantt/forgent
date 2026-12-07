@@ -31,7 +31,7 @@
     },
     "sweep-attempts": {
       "payload": { "assignmentsRoot": "string" },
-      "result": { "adopt": "the adopt verdict lines ({ v, protocol, attemptDir, state, outcome?, pendingStep?, reason? }) or null", "adoptError": "string|null" }
+      "result": { "adopt": "the adopt verdict lines ({ v, protocol, attemptDir, state, outcome?, pendingStep?, reason? }) or null", "adoptError": "string|null", "pruned": "string[]: the unit run ids the retention pass removed, empty when it did not run" }
     },
     "cancel": {
       "payload": { "runDir": "string", "signal": "string, e.g. session-stop" },

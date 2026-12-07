@@ -7,7 +7,7 @@ patterns:
   - "[\"'`]/proc/"
 allowed:
   - path: packages/process/rust/src/platform/linux.rs
-    count: 35
+    count: 37
   - path: packages/process/rust/src/containment/linux.rs
     count: 6
   - path: packages/holder-lock/rust/src/driver/flock.rs

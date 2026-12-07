@@ -48,6 +48,7 @@ impl ResourceResolver for PolicyResolver {
                         .then(|| launch["session"]["role"].as_str().map(str::to_owned))
                         .flatten()
                 },
+                launch_cargo_target_dir: ctx("launchCargoTargetDir"),
             },
             grants: input["grants"]
                 .as_array()

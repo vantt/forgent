@@ -2235,9 +2235,12 @@ fn gate_step_scope() -> Option<(PathBuf, PathBuf)> {
 }
 
 /// A gate step's argv: wrapped in its own transient scope `fgos-gate-<request id>-<step>` (through the one scope
-/// command builder, no memory cap) when `systemd_run` is given, else unchanged.
+/// command builder, `MemoryMax` at `memory_percent` of the machine's RAM, none when it is `None`) when `systemd_run`
+/// is given, else unchanged. An out-of-memory kill then ends the step's scope, never `user@<uid>.service` and its
+/// timers.
 fn gate_step_argv(
     systemd_run: Option<&Path>,
+    memory_percent: Option<u64>,
     request_id: &str,
     step: usize,
     command: Vec<String>,
@@ -2252,7 +2255,9 @@ fn gate_step_argv(
     crate::controller::scope::build_scope_command_expanding(
         &systemd_run.to_string_lossy(),
         &unit,
-        None,
+        memory_percent
+            .map(|percent| format!("{percent}%"))
+            .as_deref(),
         false,
         &command,
     )
@@ -2357,11 +2362,13 @@ impl HostRelease {
     /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
     /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
     /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
+    /// `extra_env` is set last, over every variable above (the stage directory, the apply's source).
     fn recipe_command(
         &self,
         program: &str,
         args: &[String],
         dir: Option<&Path>,
+        extra_env: &[(String, String)],
     ) -> io::Result<(Command, std::fs::File)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
@@ -2401,6 +2408,7 @@ impl HostRelease {
         argv.extend(args.iter().cloned());
         let argv = gate_step_argv(
             scope.as_ref().map(|(systemd_run, _)| systemd_run.as_path()),
+            self.gate_memory_percent(),
             &self.request.id,
             GATE_STEP_COUNTER.fetch_add(1, Ordering::Relaxed),
             argv,
@@ -2437,6 +2445,7 @@ impl HostRelease {
                 cmd.env("DBUS_SESSION_BUS_ADDRESS", bus);
             }
         }
+        cmd.envs(extra_env.iter().map(|(key, value)| (key, value)));
         cmd.current_dir(dir.unwrap_or(&self.cfg.cwd));
         // SAFETY: prctl and dup2 are async-signal-safe; dup2 runs after the pipes are set up, so the log replaces
         // them, and the child dies with the supervisor that started it.
@@ -2496,6 +2505,17 @@ impl HostRelease {
                 .max(1),
             gate["waitSec"].as_u64().unwrap_or(GATE_WAIT_SEC_DEFAULT),
         )
+    }
+
+    /// `release.gate.memoryPercent` (1 to 100) out of config show, which carries the standard's default; `None`
+    /// (the gate step runs without `MemoryMax`) when the config cannot be read or the value is out of range.
+    fn gate_memory_percent(&self) -> Option<u64> {
+        let answer = self
+            .host_json(&["config", "show", "--path", "release", "--json"])
+            .unwrap_or(Value::Null);
+        answer["value"]["gate"]["memoryPercent"]
+            .as_u64()
+            .filter(|percent| (1..=100).contains(percent))
     }
 
     /// One seat of the machine's gate pool, held by the returned lane until it drops. A full pool after the
@@ -3211,7 +3231,51 @@ pub fn reap_release_checkouts(
     for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
         reap_root(project_root, root, remove, &mut report);
     }
+    reap_stage_dirs(project_root, linked_roots, &mut report);
     report
+}
+
+/// Removes the leftover `stage-*` directories under `<project root>/.fgos/runtime/release/` whose run is no longer
+/// live: a directory stays only while a `release run` ticket of some root (the project's or a linked worktree's) is
+/// `running` and its runner is not proven dead, the same rule the checkouts follow. A run that was killed leaves its
+/// stage directory behind because its guard never ran. When a ticket folder cannot be read the pass removes nothing,
+/// since a live run could not be told apart.
+fn reap_stage_dirs(project_root: &Path, linked_roots: &[PathBuf], report: &mut ReapReport) {
+    let parent = project_root.join(STAGE_PARENT);
+    let Ok(entries) = sorted_dir_entries(&parent) else {
+        return;
+    };
+    let mut scan = ReapReport::default();
+    let mut live: Vec<std::ffi::OsString> = Vec::new();
+    for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
+        for ticket in scan_release_tickets(root, &mut scan) {
+            let running = ticket.value.get("state").and_then(Value::as_str) == Some("running");
+            if ticket.verb == RELEASE_VERB && running && !ticket.dead_runner {
+                if let Some(name) = stage_dir_path(project_root, &ticket.id).file_name() {
+                    live.push(name.to_os_string());
+                }
+            }
+        }
+    }
+    if !scan.errors.is_empty() {
+        return;
+    }
+    for entry in entries {
+        let name = entry.file_name();
+        if !entry.file_type().is_ok_and(|ft| ft.is_dir())
+            || !name.to_string_lossy().starts_with("stage-")
+            || live.contains(&name)
+        {
+            continue;
+        }
+        match std::fs::remove_dir_all(entry.path()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => report
+                .errors
+                .push(format!("{}: {e}", entry.path().display())),
+        }
+    }
 }
 
 /// One root's pass: the release tickets stored under `root` and the `release-check-*` checkouts next to `root`
@@ -3523,11 +3587,51 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
     }
 
     fn run(&self, argv: &[String], dir: Option<&Path>) -> Result<i32, String> {
+        fgos_session_host::release::ReleasePorts::run_with_env(self, argv, dir, &[])
+    }
+
+    fn make_stage_dir(&self) -> Result<PathBuf, String> {
+        let dir = stage_dir_path(&self.cfg.cwd, &self.request.id);
+        let parent = dir.parent().expect("the stage directory has a parent");
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("the stage directory's parent was not made: {e}"))?;
+        // A directory left by an earlier run of the same id is never reused: the stage starts empty.
+        fgos_session_host::release::ReleasePorts::remove_stage_dir(self, &dir);
+        std::fs::create_dir(&dir)
+            .map_err(|e| format!("the stage directory {} was not made: {e}", dir.display()))?;
+        Ok(dir)
+    }
+
+    fn remove_stage_dir(&self, path: &Path) {
+        // Only a directory this module names for a run is removed, never a path the caller hands in.
+        let parent = self.cfg.cwd.join(STAGE_PARENT);
+        if path.parent() != Some(parent.as_path()) {
+            return;
+        }
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => fgos_session_host::release::ReleasePorts::log(
+                self,
+                &format!(
+                    "the stage directory {} was not removed: {e}",
+                    path.display()
+                ),
+            ),
+        }
+    }
+
+    fn run_with_env(
+        &self,
+        argv: &[String],
+        dir: Option<&Path>,
+        env: &[(String, String)],
+    ) -> Result<i32, String> {
         let Some((program, args)) = argv.split_first() else {
             return Err("an empty argv".to_string());
         };
         let (command, _log) = self
-            .recipe_command(program, args, dir)
+            .recipe_command(program, args, dir, env)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(output)) => Ok(output.status.code().unwrap_or(-1)),
@@ -3615,6 +3719,24 @@ fn write_ticket(file: &Path, ticket: &Value, exclusive: bool) -> io::Result<()> 
         Ok(_) => Ok(()),
         Err(e) => Err(io::Error::new(e.source.kind(), e.to_string())),
     }
+}
+
+/// Where the stage directories of release runs live, under the project root.
+const STAGE_PARENT: &str = ".fgos/runtime/release";
+
+/// The stage directory of the release run `id`: one per run, outside every check checkout.
+fn stage_dir_path(root: &Path, id: &str) -> PathBuf {
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    root.join(STAGE_PARENT).join(format!("stage-{safe}"))
 }
 
 /// The release rule's own record under the project root: the trunk commit the last release put in place and the step
@@ -4389,10 +4511,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_gate_step_gets_its_own_uncapped_scope_only_when_a_user_manager_is_reachable() {
+    fn a_gate_step_gets_its_own_memory_capped_scope_only_when_a_user_manager_is_reachable() {
         let step = vec!["cargo".to_string(), "test".to_string()];
         let argv = gate_step_argv(
             Some(Path::new("/usr/bin/systemd-run")),
+            Some(60),
             "cmd_1/x",
             3,
             step.clone(),
@@ -4400,11 +4523,23 @@ mod tests {
         assert_eq!(argv[0], "/usr/bin/systemd-run");
         assert!(argv.contains(&"--unit=fgos-gate-cmd_1_x-3".to_string()));
         assert!(argv.contains(&"--scope".to_string()));
-        assert!(!argv.iter().any(|a| a.starts_with("MemoryMax")));
+        let cap = argv.iter().position(|a| a == "MemoryMax=60%").unwrap();
+        assert_eq!(argv[cap - 1], "-p");
         let sep = argv.iter().position(|a| a == "--").unwrap();
         assert_eq!(argv[sep - 1], "--expand-environment=no");
         assert_eq!(argv[sep + 1..], step[..]);
-        assert_eq!(gate_step_argv(None, "cmd_1", 0, step.clone()), step);
+        assert_eq!(
+            gate_step_argv(None, Some(60), "cmd_1", 0, step.clone()),
+            step
+        );
+        let uncapped = gate_step_argv(
+            Some(Path::new("/usr/bin/systemd-run")),
+            None,
+            "cmd_1",
+            0,
+            step.clone(),
+        );
+        assert!(!uncapped.iter().any(|a| a.starts_with("MemoryMax")));
     }
 
     #[test]

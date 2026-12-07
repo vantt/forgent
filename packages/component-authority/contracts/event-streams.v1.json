@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "types": [
+    {
+      "type": "authority.score-measured",
+      "domain": "authority",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    }
+  ]
+}

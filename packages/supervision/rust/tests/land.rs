@@ -933,6 +933,116 @@ fn a_tests_gate_receives_the_test_paths_and_an_unknown_test_is_refused() {
     assert_eq!(f.land(&cmd, &cfg).unwrap_err().code, "land-test-unknown");
 }
 
+fn crates_gate_config(out_file: &Path, pass: bool) -> LandConfig {
+    let exit = if pass {
+        ""
+    } else {
+        "; echo 'test red' >&2; exit 1"
+    };
+    config(vec![gate_when(
+        &format!("printf '%s\\n' {{crates}} > {}{exit}", out_file.display()),
+        &["**/*.rs", "**/Cargo.toml"],
+    )])
+}
+
+#[test]
+fn a_land_changing_one_crate_renders_its_package_name_from_its_manifest() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[
+            (
+                "crates/dir-name/Cargo.toml",
+                "[package]\nname = \"real-name\"\nversion = \"0.1.0\"\n",
+            ),
+            ("crates/dir-name/src/lib.rs", "// a\n"),
+            ("crates/dir-name/src/nested/mod.rs", "// b\n"),
+            ("docs/note.md", "text\n"),
+        ],
+    );
+    let out_file = f.temp.join("crates.out");
+    f.land(&branch("topic"), &crates_gate_config(&out_file, true))
+        .unwrap();
+    assert_eq!(fs::read_to_string(out_file).unwrap(), "-p\nreal-name\n");
+}
+
+#[test]
+fn a_red_crate_test_refuses_the_land_and_publishes_nothing() {
+    let f = Fixture::new();
+    f.topic(
+        "topic",
+        &[
+            ("red/Cargo.toml", "[package]\nname = \"red\"\n"),
+            ("red/src/lib.rs", "// a\n"),
+        ],
+    );
+    let remote_before = f.remote_tip();
+    let out_file = f.temp.join("crates.out");
+    let refusal = f
+        .land(&branch("topic"), &crates_gate_config(&out_file, false))
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(refusal.detail.contains("test red"));
+    assert_eq!(f.remote_tip(), remote_before);
+}
+
+#[test]
+fn a_land_with_no_rust_change_runs_no_crate_gate() {
+    let f = Fixture::new();
+    f.topic("topic", &[("docs/note.md", "text\n")]);
+    let out_file = f.temp.join("crates.out");
+    // No `when`, so only the empty crate list can skip it.
+    let cfg = config(vec![gate(&format!(
+        "printf '%s\\n' {{crates}} > {}",
+        out_file.display()
+    ))]);
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert!(!out_file.exists());
+    assert!(out.gates_run.is_empty());
+}
+
+#[test]
+fn a_base_gate_receives_the_trunk_tip_for_a_branch_land_and_a_paths_land() {
+    let f = Fixture::new();
+    let out_file = f.temp.join("base.out");
+    let cfg = config(vec![gate(&format!(
+        "printf '%s\\n' {{base}} > {}",
+        out_file.display()
+    ))]);
+    f.topic("topic", &[("a", "incoming\n")]);
+    let tip = f.local_tip();
+    f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(fs::read_to_string(&out_file).unwrap().trim(), tip);
+
+    let tip = f.local_tip();
+    fs::write(f.main.join("p.txt"), "paths\n").unwrap();
+    f.land(&paths(&["p.txt"]), &cfg).unwrap();
+    assert_eq!(fs::read_to_string(&out_file).unwrap().trim(), tip);
+}
+
+#[test]
+fn gate_report_lines_reach_the_outcome_in_order_and_a_failing_gate_still_refuses() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let cfg = config(vec![
+        gate("echo 'land-report: first'; echo noise"),
+        gate("echo 'land-report: second'"),
+    ]);
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(
+        out.gate_reports,
+        vec!["first".to_string(), "second".to_string()]
+    );
+
+    f.topic("topic2", &[("b", "incoming\n")]);
+    let cfg = config(vec![gate(
+        "echo 'land-report: lost'; echo broke >&2; exit 1",
+    )]);
+    let refusal = f.land(&branch("topic2"), &cfg).unwrap_err();
+    assert_eq!(refusal.code, "land-gate-failed");
+    assert!(refusal.detail.contains("broke"));
+}
+
 #[test]
 fn a_paths_land_whose_gate_gets_plans_fails_when_handed_the_plan() {
     let f = Fixture::new();
@@ -3329,6 +3439,7 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         landed_paths: vec!["file-fail.txt".to_string()],
         retries: 0,
         gates_run: vec!["true".to_string()],
+        gate_reports: Vec::new(),
         worktrees_removed: Vec::new(),
         worktrees_kept: Vec::new(),
         worktree_list_error: None,
@@ -3735,6 +3846,7 @@ fn blank_outcome() -> LandOutcome {
         landed_paths: vec![],
         retries: 0,
         gates_run: vec![],
+        gate_reports: vec![],
         worktrees_removed: vec![],
         worktrees_kept: vec![],
         worktree_list_error: None,

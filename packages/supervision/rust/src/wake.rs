@@ -135,6 +135,11 @@ pub trait Admission {
     fn origin_floor(&self) -> Result<Option<String>, String> {
         Ok(None)
     }
+    /// Why this machine has no room for another lead now: the measured free memory or disk against its floor,
+    /// naming both; `None` when both floors are met or a fact is unknown.
+    fn capacity_hold(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The last start attempt and the consecutive failures since the last success.
@@ -585,6 +590,8 @@ fn admit_ready(
             "held-max-leads".to_owned()
         } else if capacity.free_lanes <= reserved_lanes {
             "held-no-lane".to_owned()
+        } else if let Some(hold) = ports.admission.capacity_hold() {
+            hold
         } else if collisions(&plans, &project.handle)
             .iter()
             .any(|(a, b)| a == &plans[i].dir || b == &plans[i].dir)

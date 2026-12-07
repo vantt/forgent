@@ -7,6 +7,7 @@
 // the CLI verb wiring (`fgos decision-index[--check]`).
 
 import '../helpers/process-tmp-root.mjs';
+import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -243,10 +244,8 @@ test('narrativeHolderResolver: reads components through the host by id, canonica
   fs.writeFileSync(path.join(repoRoot, 'docs', 'platform', 'questions', 'spec.md'), '# questions\n');
   const modelDir = path.join(repoRoot, 'packages', 'component-authority', 'model');
   fs.mkdirSync(path.join(modelDir, 'doors'), { recursive: true });
-  // The host reads a root as the fgOS repository only when it carries this contract.
-  const contractsDir = path.join(repoRoot, 'packages', 'component-authority', 'contracts');
-  fs.mkdirSync(contractsDir, { recursive: true });
-  fs.copyFileSync(path.resolve(__dirname, '../../packages/component-authority/contracts/model.v1.json'), path.join(contractsDir, 'model.v1.json'));
+  // The host finds the model where the project's configuration says.
+  writeRawProjectConfig(repoRoot, '# @fgos:v1\nauthority:\n  modelDir: packages/component-authority/model\n');
   fs.writeFileSync(path.join(modelDir, 'layers.yaml'), [
     'layerings: []', 'domains: []', 'coverage:', '  roots: []', '  ignore: []', '',
   ].join('\n'));

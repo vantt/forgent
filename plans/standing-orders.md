@@ -2,6 +2,25 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+## 2026-12-07 10:40: clear the merge-slot, landing and release blockages first, then one rc, then split the plans across the two machines
+
+Owner order, relayed by lead:SUPERVISOR (mail 8ef4d0b5, fccd5ca7, c30ad644) and confirmed to the secretary by the owner in chat (option A). Owner's words, 09:47: "cứ một cái làm xong là thêm một thứ về tắt nghẽn được giải tỏa, sự ổn định và tốc độ được tăng thêm, tính năng có thể đợi sau." Reason: the host lost every head at 2026-12-06 about 10:27 and both running plans made no commit for about 23 hours.
+
+**Order.**
+1. Tier 1 first, so the merge slot, landing and release stop blocking: speed phase 17, unit-runs phase 10, and one small plan for `p-6rrwwlke77`, `p-nr4c6h5oz2`, `p-3rqqbow2zp`, `p-b74au44z64`, `p-mkhfs6wwbx` and the rest of `p-yiowsownsw` (check its overlap with speed phase 17).
+2. Then one rc release built on fg-server2 (`fgos release check` green on a clean worktree first, pin file restored), staged to the other machine with fgctl, same digest.
+3. Then plans are split across the two machines and each machine's share is planned. The priority order stays blockage, then stability, then speed. Stability means (a) gathering the scattered small faults and finishing them for good, and (b) the harness: `261205-2102-component-authority-active-gate` early, plus `261201-2353-verification-eval-engine`; other harness plans only when evidence says so. Features wait. The cap of two running plans stays.
+
+**Machine split now (owner, about 10:30).** fg-server2 (`host: fg-server2-jdp2bv`): land, release, unit-runs, speed and the small blockage plan. fg-server (`host: fg-server-sqs7es`): `261205-2102-component-authority-active-gate`, then `harden-next-round` or `confinement-to-rust` when they become ready. `261201-2353` gets no host and waits behind unit-runs and speed, never in parallel with them. Final per-plan hosts are set after the rc exists.
+
+**Done with this entry.** Plan 2102 got `host: fg-server-sqs7es`, lost its `blockedBy` on the speed plan, and phases 2 and 7 are parked (they share `land.rs` and `.fgos/config.yaml` with speed phases 8 and 9; lifts: the speed plan reaching done). Phases 1, 3, 4, 5 and 6 can run at once.
+
+**Added 2026-12-07 15:2x (owner, in chat: fg-server is working on it).** `261124-1853-confinement-to-rust` belongs to fg-server (`host: fg-server-sqs7es`), set while it is still a draft. `harden-next-round` is not moved (it overlaps `component-authority/model`). Plan `261205-2102-component-authority-active-gate` is closed (done, landed at `fec1020de7`).
+
+**Caveat.** fg-server is unverified: no recent proof it runs fgOS or which release. If its supervisor has not admitted 2102 within about 30 minutes of this land, flip 2102's host back to fg-server2 and tell lead:SUPERVISOR.
+
+**To undo.** Delete this entry and set 2102's host back to `fg-server2-jdp2bv`; the earlier orders apply again.
+
 ## 2026-12-06 07:27: reduce blockage, stabilize and speed up first; plan A2 no longer waits for A1
 
 Owner order, relayed by lead:SUPERVISOR and recorded here by the secretary. Owner's words: "ưu tiên giảm nghẽn, ổn định và cải thiện tốc độ trước, cả đêm mà 1 plan chạy không xong thì đúng là vấn đề."

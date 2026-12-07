@@ -601,6 +601,10 @@ impl BwrapDriver {
         {
             put(&mut context, "launchPath", path);
         }
+        // The launch's own `CARGO_TARGET_DIR`, which a seat target may replace; never the host process's.
+        if let Some(target) = js::at(invocation, &["env", "CARGO_TARGET_DIR"]).cloned() {
+            put(&mut context, "launchCargoTargetDir", target);
+        }
         json!({
             "dispatchId": request.get("dispatchId").cloned().unwrap_or(Value::Null),
             "cargoHome": (self.env)("CARGO_HOME"),

@@ -1,7 +1,7 @@
 ---
 id: p-xfydaawll4
 title: The gemini model table names only Hydrogen with effort suffixes, but agy now offers Gemini 4 Neon, Carbon, Hydrogen and Orchestrator; update it to what agy accepts (runner, priority high)
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04
@@ -25,3 +25,5 @@ Owner test 2026-12-04 13:5x with account tetcu72: `agy --model gemini-4-hydrogen
 Owner test 2026-12-04 14:0x: an invalid name (`--model gemini-4-xyz`) is refused by agy with the list of available models, so `gemini-4-hydrogen-high` and `gemini-4-hydrogen` are genuinely valid and a stale model name is ruled out as the cause of the failed route. agy lists exactly: Gemini 4 Neon (Low, Medium, High, XHigh); Gemini 4 Carbon (Low, Medium, High; no XHigh); Gemini 4 Hydrogen (Low, Medium, High, XHigh); Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon). Left to do: place Neon, Carbon and the three Orchestrator models in the tier ladder or name them as left out, and decide whether effort moves to the effort flag.
 
 Open: the Gemini model ladder is an owner pick (reports/phase-16-run-reliability.md fix list); both Gemini pools are quarantined on quota until 2026-12-08.
+
+Plan 261205-1653 (2026-12-07): landed in 2fff80fdaf, same as p-fgi5l7xhzn.

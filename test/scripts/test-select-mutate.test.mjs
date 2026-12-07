@@ -6,8 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { removeWorktree } from '../../src/runner/worktree.mjs';
+import { activationFilePath } from '../../src/util/host-bin-path.mjs';
+import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
-import { classifyMutant, classifyOneMutant, relatedFilesForRule, runNightlyMutations, runRelatedCaptured as realRunRelated, symlinkSharedDirs, headCheckouts, mutationRunsParent, createMutationRunDir } from '../../scripts/test-select-mutate.mjs';
+import { classifyMutant, classifyOneMutant, relatedFilesForRule, runNightlyMutations, runRelatedCaptured as realRunRelated, symlinkSharedDirs, headCheckouts, placeFreshCloneFence, mutationRunsParent, createMutationRunDir } from '../../scripts/test-select-mutate.mjs';
 
 test('symlinkSharedDirs: symlinks node_modules always, target only when the repo root has one', () => {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'symlink-shared-repo-'));
@@ -467,4 +469,37 @@ test('runNightlyMutations: the full-suite baseline runs once on a clean HEAD and
   assert.equal(worktreesAdded.filter((n) => n.startsWith('baseline-')).length, 1, 'one baseline worktree for the whole run');
   assert.equal(fullRunDirs.filter((n) => n.startsWith('baseline-')).length, 1, 'the baseline full suite runs exactly once');
   assert.equal(fullRunDirs.length, 3, 'baseline + one full run per surviving mutant');
+});
+
+test('placeFreshCloneFence: fences only a fresh main clone, never a linked worktree, a fenced checkout or an activated checkout', () => {
+  const fence = (repo) => path.join(repo, '.fgos/locks/activation.lock');
+  const freshClone = () => {
+    const repo = fs.realpathSync(makeFixtureDir('fresh-clone-fence-'));
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo });
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'seed'], { cwd: repo });
+    return repo;
+  };
+
+  const activated = freshClone();
+  fs.mkdirSync(path.dirname(activationFilePath(activated)), { recursive: true });
+  fs.writeFileSync(activationFilePath(activated), '{}');
+  assert.equal(placeFreshCloneFence(activated), false);
+  assert.equal(fs.existsSync(fence(activated)), false);
+
+  const fenced = freshClone();
+  fs.mkdirSync(fence(fenced), { recursive: true });
+  assert.equal(placeFreshCloneFence(fenced), false);
+
+  const main = freshClone();
+  const linked = path.join(main, '..', `${path.basename(main)}-linked`);
+  execFileSync('git', ['worktree', 'add', '-q', '--detach', linked], { cwd: main });
+  assert.equal(placeFreshCloneFence(fs.realpathSync(linked)), false);
+  assert.equal(fs.existsSync(fence(linked)), false);
+  fs.rmSync(linked, { recursive: true, force: true });
+
+  const fresh = freshClone();
+  assert.equal(placeFreshCloneFence(fresh), true);
+  assert.equal(fs.existsSync(fence(fresh)), true);
 });

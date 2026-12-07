@@ -52,6 +52,9 @@ pub struct ResolvedResource {
     pub machine_private: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confinement_root: Option<bool>,
+    /// A launch value this resource's `env` replaced, so the result names the replacement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
 }
 
 /// One grant of the effective policy.
@@ -79,6 +82,8 @@ pub struct ResolveContext {
     /// A head session's role: the name its own cargo build directory is keyed by (a role outlives every attempt of it). `None` for
     /// every launch that is not a head session.
     pub head_key: Option<String>,
+    /// The `CARGO_TARGET_DIR` of the launch's own environment.
+    pub launch_cargo_target_dir: Option<String>,
 }
 
 /// Everything a resolution reads: the grants, the launch context and every machine fact, passed in.
@@ -147,6 +152,7 @@ fn mount(
         env: None,
         machine_private: None,
         confinement_root: None,
+        replaces: None,
     }
 }
 
@@ -164,6 +170,7 @@ fn hidden(root: &str, machine_private: bool, confinement_root: bool) -> Resolved
         env: None,
         machine_private: machine_private.then_some(true),
         confinement_root: confinement_root.then_some(true),
+        replaces: None,
     }
 }
 
@@ -472,6 +479,121 @@ fn single_ort_lib_dir(cache: &str) -> Option<String> {
         .filter(|lib| is_inside_root(lib, cache))
         .collect();
     (found.len() == 1).then(|| found.remove(0))
+}
+
+/// The seat's shared cargo target below the `.fgos` directory: `fgos_git::SEAT_CARGO_TARGET` without its `.fgos/` lead.
+fn seat_target_under_fgos() -> &'static str {
+    fgos_git::SEAT_CARGO_TARGET
+        .strip_prefix(".fgos/")
+        .unwrap_or(fgos_git::SEAT_CARGO_TARGET)
+}
+
+/// Whether a confined write seat gets the shared on-disk build target: `runner.confinement.seatTarget`, on unless the
+/// effective config says `false`.
+fn seat_target_enabled(fgos_dir: &str) -> bool {
+    let Some(root) = Path::new(fgos_dir).parent() else {
+        return true;
+    };
+    // An unreadable config keeps the default (on): the target is a cache and the cage stays read-only elsewhere.
+    let snapshot = fgos_config::machine::project_snapshot(root, |key| std::env::var(key).ok());
+    !matches!(
+        snapshot
+            .ok()
+            .and_then(|s| s.value.pointer("/runner/confinement/seatTarget").cloned()),
+        Some(Value::Bool(false))
+    )
+}
+
+/// The launch's `CARGO_TARGET_DIR` when it lies under the cage's private `/tmp`, which the seat target replaces.
+fn replaced_tmp_target(launch_value: Option<&str>) -> Option<String> {
+    launch_value
+        .filter(|v| Path::new(v).is_absolute() && is_inside_root(v, "/tmp"))
+        .map(str::to_string)
+}
+
+/// The shared on-disk cargo target of a seat that may write a worktree: bound read-write and named as
+/// `CARGO_TARGET_DIR`, so a build never lands in the cage's private `/tmp`. The cage stays read-only elsewhere, and
+/// the land target is never bound, so a confined worker's outputs stay out of the target land gates trust. A launch
+/// `CARGO_TARGET_DIR` under `/tmp` is replaced and the resource names the value it replaced.
+fn seat_target_resource(
+    input: &ResolveInput,
+    machine_private: &[String],
+) -> Option<ResolvedResource> {
+    // Only an assignment seat: a launch that is not one keeps the cage it had.
+    let writes = input.context.assignment_launch_context
+        && grant_of(&input.grants, "workspace")
+            .is_some_and(|g| matches!(g.access.as_str(), "write" | "read-write"));
+    let fgos_dir = input
+        .context
+        .fgos_dir
+        .as_deref()
+        .filter(|d| !d.is_empty())?;
+    if !writes || !seat_target_enabled(fgos_dir) {
+        return None;
+    }
+    let real_fgos = real_dir(fgos_dir)?;
+    // Never expose a hidden root: an `.fgos` inside a machine-private root keeps the seat out of it.
+    if machine_private
+        .iter()
+        .any(|root| is_inside_root(&real_fgos, root))
+    {
+        return None;
+    }
+    let target = ensure_real_dir(
+        &real_fgos,
+        seat_target_under_fgos(),
+        0o755,
+        "seat-cargo-target",
+    )
+    .ok()?;
+    let mut res = mount(
+        "seat-cargo-target",
+        format!("seat-cargo-target:{target}"),
+        &target,
+        "none",
+        "read-write",
+    );
+    res.env = Some(BTreeMap::from([(
+        "CARGO_TARGET_DIR".to_string(),
+        target.clone(),
+    )]));
+    // The launch's own `CARGO_TARGET_DIR` is the value being replaced, never the host process's.
+    res.replaces = replaced_tmp_target(input.context.launch_cargo_target_dir.as_deref());
+    Some(res)
+}
+
+/// The host binary a seat's dev-host route runs through, read-only, named as `FGOS_HOST_BIN`: a Node test in a linked
+/// worktree loads its native doors only through that host (`FGOS_HOST_BIN` of the host process, else the running
+/// executable). The binary is bound at its own path so a mask over its directory cannot hide it; it is never writable.
+fn seat_host_binary_resource(machine_private: &[String]) -> Option<ResolvedResource> {
+    let declared = std::env::var("FGOS_HOST_BIN")
+        .ok()
+        .filter(|v| Path::new(v).is_absolute())
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+        })?;
+    let real = real_or_null(&declared)
+        .filter(|r| fs::metadata(r).map(|m| m.is_file()).unwrap_or(false))?;
+    if machine_private
+        .iter()
+        .any(|root| is_inside_root(&real, root))
+    {
+        return None;
+    }
+    let mut res = mount(
+        "seat-host-binary",
+        format!("seat-host-binary:{real}"),
+        &real,
+        "none",
+        "read",
+    );
+    res.env = Some(BTreeMap::from([(
+        "FGOS_HOST_BIN".to_string(),
+        real.clone(),
+    )]));
+    Some(res)
 }
 
 /// The owner's toolchain cache mounts: the cargo home, the rustup home and ONNX Runtime's prebuilt binary cache, each
@@ -936,5 +1058,28 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
         ));
     }
 
+    // Last, so no hidden-root mask above can cover the writable target.
+    if let Some(target) = seat_target_resource(input, &machine_private) {
+        resolved.push(target);
+        resolved.extend(seat_host_binary_resource(&machine_private));
+    }
+
     Ok(resolved)
+}
+
+#[cfg(test)]
+mod seat_target_tests {
+    use super::replaced_tmp_target;
+
+    // No other test proves this: the integration tests cannot set the launch environment without racing each other.
+    #[test]
+    fn only_an_absolute_launch_target_under_tmp_is_named_as_replaced() {
+        assert_eq!(
+            replaced_tmp_target(Some("/tmp/stray/target")).as_deref(),
+            Some("/tmp/stray/target")
+        );
+        assert_eq!(replaced_tmp_target(Some("/var/target")), None);
+        assert_eq!(replaced_tmp_target(Some("relative/target")), None);
+        assert_eq!(replaced_tmp_target(None), None);
+    }
 }

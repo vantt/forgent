@@ -51,6 +51,17 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
             Call::new(cli_args).parsed().flag("input")
                 == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
         }
+        // `authority check --plan` carries the placement rows on stdin unless `--input <file>` names a file.
+        "authority.locate" => {
+            use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
+            let call = Call::new(cli_args);
+            call.sub_word() == Some("check")
+                && call.parsed().flag("plan").is_some()
+                && match call.parsed().flag("input") {
+                    None => true,
+                    Some(flag) => flag == &FlagValue::One(FlagScalar::Str("-".to_owned())),
+                }
+        }
         _ => false,
     }
 }
@@ -550,7 +561,16 @@ fn main() {
     }
     service.register_provider(Arc::new(wiring::portfolio::BacklogAddProvider::new(
         wiring::portfolio::BacklogAddEnv {
-            publisher: wiring::session_write_publish::publisher(),
+            // A call the request forwarder runs for a head carries the head role in its environment; the forwarder
+            // kills it after its verb budget, so it keeps the publisher's short catch-up and gets a clean
+            // merge-slot-busy instead of a kill mid-publish. A plain CLI caller waits the land door's ceiling.
+            publisher: if std::env::var_os(fgos_run_supervisor::head_request::HEAD_ROLE_ENV)
+                .is_some()
+            {
+                wiring::session_write_publish::publisher()
+            } else {
+                wiring::session_write_publish::publisher_waiting(fgos_holder_lock::BUSY_CEILING_MS)
+            },
             near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
                 payload_root: active_payload_root,
                 model_dir: fgos_distribution::store::machine_model_root(),

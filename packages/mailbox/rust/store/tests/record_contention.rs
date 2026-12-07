@@ -393,3 +393,100 @@ fn a_hold_that_cannot_get_the_lock_within_the_wait_cap_changes_nothing() {
     assert!(state.binding(&rec::key("head-parent")).is_none());
     assert_eq!(state.bindings().count(), 2);
 }
+
+/// A head's first hook call through the shell: the head is a real `sleep`
+/// process whose ancestry names the Claude Code hook shell.
+fn first_hook_call(fgos_dir: &std::path::Path) -> fgos_mailbox::hook::shell::ShellOutcome {
+    use fgos_mailbox::adapters::TestedClis;
+    use fgos_mailbox::head::Ancestry;
+    use fgos_mailbox::hook::shell::{run, Resolved, ShellInput, WriteGate};
+    use fgos_mailbox::hook::{Adapter, HeadFacts, HookEvent};
+    use fgos_mailbox_core::WriterKey;
+    use fgos_process::facts::identity_of;
+    use fgos_process::ProcId;
+
+    let mut head = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let head_record = identity_of(ProcId(head.id())).unwrap().to_record();
+    let shell = std::fs::canonicalize("/bin/sh").unwrap();
+    let caller = Ancestry {
+        parent: identity_of(ProcId(std::process::id())).unwrap().to_record(),
+        parent_relation: fgos_process::facts::relation_of(ProcId(std::process::id())).unwrap(),
+        parent_exe: Some(shell),
+        parent_argv0: Some("/bin/sh".to_string()),
+        parent_comm: Some("sh".to_string()),
+        grandparent: Some(head_record.clone()),
+    };
+    let value = common::fixture(Adapter::Claude, common::files::POST_TOOL_USE);
+    let writer = WriterKey::new(value["session_id"].as_str().unwrap()).unwrap();
+    let stdin = serde_json::to_vec(&value).unwrap();
+    let limits = common::limits();
+    let hook = common::hook_limits();
+    let facts = HeadFacts {
+        record: head_record,
+        own_suffix: None,
+        cli_session: None,
+    };
+    let resolve = move |_: &[u8], _: &Ancestry| {
+        Ok(Resolved {
+            writer: writer.clone(),
+            head: facts.clone(),
+        })
+    };
+    let ancestry = move || Some(caller.clone());
+    let clock = || T0;
+    let input = ShellInput {
+        adapter: Adapter::Claude,
+        event: HookEvent::PostToolUse,
+        project: "forgent",
+        fgos_dir,
+        limits: &limits,
+        hook: &hook,
+        tested: TestedClis::embedded(),
+        clock: &clock,
+        ancestry: &ancestry,
+        resolve: &resolve,
+        handle_of: &|_, _, _| None,
+        gate: WriteGate::new(),
+    };
+    let outcome = run(input, &mut &stdin[..], &mut Vec::new());
+    let _ = head.kill();
+    let _ = head.wait();
+    outcome
+}
+
+#[test]
+fn an_unbound_heads_hook_call_waits_past_the_hook_wait_for_the_lock_and_still_registers() {
+    let fgos = TempFgos::new("register-waits");
+    let record = fgos.record();
+    let hook_wait = common::hook_limits().hook.lock_wait_ms;
+    let mut holder = rec::spawn("hold-at-locked", &fgos, "holder");
+    rec::wait_for(&mut holder, &fgos.scratch().join("holder.ready"));
+
+    let fgos_dir = record.paths().fgos_dir().to_path_buf();
+    let (outcome, elapsed) = std::thread::scope(|scope| {
+        let call = scope.spawn(|| {
+            let started = std::time::Instant::now();
+            let outcome = first_hook_call(&fgos_dir);
+            (outcome, started.elapsed())
+        });
+        // The lock stays held well past the hook's own wait.
+        std::thread::sleep(std::time::Duration::from_millis(hook_wait * 4));
+        rec::release(&mut holder);
+        call.join().unwrap()
+    });
+    assert!(rec::wait_exit(&mut holder).success());
+
+    assert!(
+        elapsed > std::time::Duration::from_millis(hook_wait),
+        "the call returned in {elapsed:?}, so it did not wait past the {hook_wait} ms hook wait"
+    );
+
+    assert!(outcome.state_written, "the registering call wrote nothing");
+    assert!(outcome
+        .bound
+        .is_some_and(|bound| bound.registered.is_some()));
+    assert_eq!(rec::read_state(&record).bindings().count(), 2);
+}

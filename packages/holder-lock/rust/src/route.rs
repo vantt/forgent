@@ -43,7 +43,7 @@ fn protocol_of(route: &str) -> u64 {
 }
 
 /// Every flag a route reads: each keeps all its uses so a route can refuse a repeat.
-const ROUTE_FLAGS: [&str; 16] = [
+const ROUTE_FLAGS: [&str; 17] = [
     "--borrowed-check",
     "--shared-try-path",
     "--shared-try",
@@ -59,6 +59,7 @@ const ROUTE_FLAGS: [&str; 16] = [
     "--root",
     "--dir",
     "--exclude-pid",
+    "--process-table",
     "--workspace-only",
 ];
 
@@ -553,7 +554,7 @@ fn lock_borrow_vectors(parsed: &ParsedArgs) -> i32 {
 fn quiesce_scan(parsed: &ParsedArgs) -> i32 {
     let flags = match Flags::parse(
         parsed,
-        &["--root", "--dir", "--exclude-pid"],
+        &["--root", "--dir", "--exclude-pid", "--process-table"],
         &["--workspace-only"],
     ) {
         Ok(flags) => flags,
@@ -594,7 +595,14 @@ fn quiesce_scan(parsed: &ParsedArgs) -> i32 {
             }
         }
     }
-    quiesce::scan(&roots, &dirs, &exclude, flags.has("--workspace-only"))
+    let table = flags.values("--process-table").into_iter().next();
+    quiesce::scan(
+        &roots,
+        &dirs,
+        &exclude,
+        flags.has("--workspace-only"),
+        table.as_deref().map(Path::new),
+    )
 }
 
 mod quiesce {
@@ -603,7 +611,8 @@ mod quiesce {
     fn emit(result: Option<&str>, fields: Value, code: i32) -> i32 {
         emit_as(SCAN_PROTOCOL, result, fields, code)
     }
-    use fgos_process::facts::{scan as scan_processes, ProcView, Scan, ScanFilter};
+    use fgos_process::facts::{scan as scan_processes, ProcTuple, ProcView, Scan, ScanFilter};
+    use fgos_process::ProcId;
     use std::collections::HashMap;
     use std::time::Duration;
 
@@ -881,13 +890,116 @@ mod quiesce {
         })
     }
 
+    /// The process-table port: the caller's table file when it names one,
+    /// else the live `/proc` (or Windows) scan. A named table that is missing
+    /// or malformed is an error, never an empty (clean) table.
+    fn read_table(table: Option<&Path>, filter: &ScanFilter) -> Result<Scan, String> {
+        let Some(path) = table else {
+            return Ok(scan_processes(filter));
+        };
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("process table {} is unreadable: {e}", path.display()))?;
+        parse_table(&text).map(Scan::Views)
+    }
+
+    /// A table is a JSON array of `{ "pid", "startTime"?, "exe"?, "argv"?,
+    /// "cwd"?, "effectiveUid"?, "unreadable"? }`; an absent or null field is
+    /// one the scan could not read, as in a live scan.
+    fn parse_table(text: &str) -> Result<Vec<ProcView>, String> {
+        let bad = |why: &str| format!("process table is malformed: {why}");
+        let rows: Value = serde_json::from_str(text).map_err(|e| bad(&e.to_string()))?;
+        let rows = rows.as_array().ok_or_else(|| bad("not an array"))?;
+        rows.iter()
+            .map(|row| {
+                let pid = row["pid"]
+                    .as_u64()
+                    .and_then(|p| u32::try_from(p).ok())
+                    .ok_or_else(|| bad("a row has no pid"))?;
+                let text_of = |key: &str| -> Result<Option<String>, String> {
+                    match &row[key] {
+                        Value::Null => Ok(None),
+                        Value::String(text) => Ok(Some(text.clone())),
+                        _ => Err(bad(&format!("{key} is not a string"))),
+                    }
+                };
+                let number_of = |key: &str| -> Result<Option<u32>, String> {
+                    match &row[key] {
+                        Value::Null => Ok(None),
+                        value => value
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .map(Some)
+                            .ok_or_else(|| bad(&format!("{key} is not an unsigned integer"))),
+                    }
+                };
+                let argv = match &row["argv"] {
+                    Value::Null => None,
+                    Value::Array(items) => Some(
+                        items
+                            .iter()
+                            .map(|a| a.as_str().map(str::to_string))
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or_else(|| bad("argv holds a non-string"))?,
+                    ),
+                    _ => return Err(bad("argv is not an array")),
+                };
+                let cwd = text_of("cwd")?.map(PathBuf::from);
+                let exe = text_of("exe")?.map(PathBuf::from);
+                let start_time = match &row["startTime"] {
+                    Value::Null => None,
+                    Value::String(text) => Some(text.clone()),
+                    Value::Number(n) if n.is_u64() => Some(n.to_string()),
+                    _ => return Err(bad("startTime is not a string or unsigned integer")),
+                };
+                let effective_uid = number_of("effectiveUid")?;
+                let mut unreadable: Vec<String> = match &row["unreadable"] {
+                    Value::Null => Vec::new(),
+                    Value::Array(items) => items
+                        .iter()
+                        .map(|u| u.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| bad("unreadable holds a non-string"))?,
+                    _ => return Err(bad("unreadable is not an array")),
+                };
+                // A field the table leaves out is one the scan could not read,
+                // named as the live scan names it.
+                for (name, absent) in [
+                    ("cwd", cwd.is_none()),
+                    ("cmdline", argv.is_none()),
+                    ("exe", exe.is_none()),
+                ] {
+                    if absent && !unreadable.iter().any(|u| u == name) {
+                        unreadable.push(name.to_string());
+                    }
+                }
+                Ok(ProcView {
+                    effective_uid,
+                    pid: ProcId(pid),
+                    tuple: start_time.map(|start_time| ProcTuple {
+                        host: String::new(),
+                        boot_id: None,
+                        pid_ns: "none".to_string(),
+                        pid: ProcId(pid),
+                        start_time,
+                    }),
+                    exe,
+                    cmdline: argv,
+                    cwd,
+                    env_subset: Default::default(),
+                    unreadable,
+                })
+            })
+            .collect()
+    }
+
     pub(super) fn scan(
         roots: &[PathBuf],
         linked: &[PathBuf],
         exclude: &[u32],
         workspace_only: bool,
+        table: Option<&Path>,
     ) -> i32 {
-        if !cfg!(any(target_os = "linux", windows)) {
+        if table.is_none() && !cfg!(any(target_os = "linux", windows)) {
             return emit(
                 Some("unavailable"),
                 json!({ "processes": [], "unreadable": 0, "detail": "process scan is only implemented on Linux and Windows; a person confirms no fgOS process is left" }),
@@ -896,7 +1008,8 @@ mod quiesce {
         }
         // Inside a PID namespace (a sandbox) every process outside it is
         // invisible: a scan from there could only ever look clean.
-        if cfg!(target_os = "linux") && !fgos_process::facts::pid_ns().is_initial {
+        if table.is_none() && cfg!(target_os = "linux") && !fgos_process::facts::pid_ns().is_initial
+        {
             return emit(
                 Some("unavailable"),
                 json!({ "processes": [], "unreadable": 0, "detail": "the scan runs inside a PID namespace that hides the host's processes; run it from the host" }),
@@ -911,9 +1024,16 @@ mod quiesce {
             env_keys: Vec::new(),
             include_self: false,
         };
-        let views = match scan_processes(&filter) {
-            Scan::Views(views) => views,
-            Scan::Unsupported => {
+        let views = match read_table(table, &filter) {
+            Ok(Scan::Views(views)) => views,
+            Err(detail) => {
+                return emit(
+                    Some("unavailable"),
+                    json!({ "processes": [], "unreadable": 0, "detail": detail }),
+                    EXIT_UNAVAILABLE,
+                )
+            }
+            Ok(Scan::Unsupported) => {
                 return emit(
                     Some("unavailable"),
                     json!({ "processes": [], "unreadable": 0, "detail": "process scan unsupported here" }),
@@ -1004,6 +1124,73 @@ mod quiesce {
 
         fn argv(parts: &[&str]) -> Vec<String> {
             parts.iter().map(|p| p.to_string()).collect()
+        }
+
+        #[test]
+        fn a_named_process_table_is_read_and_a_bad_one_fails_closed() {
+            use super::{counts_as_unreadable, read_table};
+            use fgos_process::facts::{Scan, ScanFilter};
+            let filter = ScanFilter {
+                env_keys: Vec::new(),
+                include_self: false,
+            };
+            let dir =
+                std::env::temp_dir().join(format!("fgos-quiesce-table-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let write = |name: &str, body: &str| {
+                let path = dir.join(name);
+                std::fs::write(&path, body).unwrap();
+                path
+            };
+            let good = write(
+                "good.json",
+                r#"[{"pid":7,"startTime":"1","argv":["fgos","x"],"cwd":"/w"},{"pid":9,"unreadable":["cwd"]}]"#,
+            );
+            match read_table(Some(&good), &filter).unwrap() {
+                Scan::Views(views) => {
+                    assert_eq!(views.len(), 2);
+                    assert_eq!(views[0].pid, ProcId(7));
+                    assert_eq!(views[0].cmdline, Some(argv(&["fgos", "x"])));
+                    assert_eq!(views[0].cwd, Some(PathBuf::from("/w")));
+                    assert_eq!(views[1].cmdline, None);
+                    assert_eq!(
+                        views[1].unreadable,
+                        vec!["cwd".to_string(), "cmdline".to_string(), "exe".to_string()]
+                    );
+                }
+                _ => panic!("a named table yields its own views"),
+            }
+            assert!(read_table(Some(&dir.join("missing.json")), &filter).is_err());
+            let sparse = write(
+                "sparse.json",
+                r#"[{"pid":5,"argv":["node","bin/fgos.mjs"]}]"#,
+            );
+            match read_table(Some(&sparse), &filter).unwrap() {
+                Scan::Views(views) => {
+                    assert_eq!(
+                        views[0].unreadable,
+                        vec!["cwd".to_string(), "exe".to_string()]
+                    );
+                    assert!(counts_as_unreadable(&views[0], false, true));
+                }
+                _ => panic!("a named table yields its own views"),
+            }
+            for (name, body) in [
+                ("notjson.json", "{"),
+                ("object.json", "{}"),
+                ("nopid.json", r#"[{"argv":[]}]"#),
+                ("badargv.json", r#"[{"pid":1,"argv":[1]}]"#),
+                ("badunreadable.json", r#"[{"pid":1,"unreadable":"cwd"}]"#),
+                ("badunreadableitem.json", r#"[{"pid":1,"unreadable":[1]}]"#),
+                ("badcwd.json", r#"[{"pid":1,"cwd":3}]"#),
+                ("badexe.json", r#"[{"pid":1,"exe":[]}]"#),
+                ("badstart.json", r#"[{"pid":1,"startTime":-1}]"#),
+                ("baduid.json", r#"[{"pid":1,"effectiveUid":"0"}]"#),
+            ] {
+                let path = write(name, body);
+                assert!(read_table(Some(&path), &filter).is_err(), "{name}");
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
         }
 
         #[cfg(unix)]

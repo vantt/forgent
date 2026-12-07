@@ -112,6 +112,11 @@ pub trait UnitRunHost {
     fn fgos_dir(&self, main_root: &Path) -> PathBuf;
     /// Reclaim the private homes of earlier runs whose pane has closed (best effort).
     fn sweep_attempts(&self, assignments_root: &Path);
+    /// `sweep_attempts` for a run resuming `keep_unit_run_id`: adopts as usual, but its prune of settled unit
+    /// runs leaves that one in place. A host without a prune pass needs no override.
+    fn sweep_attempts_keeping(&self, assignments_root: &Path, _keep_unit_run_id: Option<&str>) {
+        self.sweep_attempts(assignments_root);
+    }
     /// The committed runner config of a project (`loadRunnerConfigForDir`).
     fn load_runner_config(&self, main_root: &Path) -> Result<Value, RunUnitError>;
     fn herdr_present(&self) -> bool;

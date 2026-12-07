@@ -406,6 +406,94 @@ pub fn disk_space(path: &std::path::Path) -> Option<DiskSpace> {
     }
 }
 
+/// Memory the machine can hand out without swapping (`MemAvailable`), in bytes. `None` where this platform has
+/// no reader: "unknown", which never holds anything.
+pub fn memory_available_bytes() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::memory_available_bytes()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * MIB;
+
+/// Why a start must wait, from measured facts and floors: the first floor not met, naming the measured value and
+/// the floor. A fact that is unknown, or a floor of 0, never holds. Pure, so one rule serves every door.
+pub fn capacity_hold_from(
+    memory_available: Option<u64>,
+    memory_floor_mb: u64,
+    disk_free: Option<u64>,
+    disk_floor_gb: u64,
+) -> Option<String> {
+    if let Some(available) = memory_available {
+        if memory_floor_mb > 0 && available < memory_floor_mb.saturating_mul(MIB) {
+            return Some(format!(
+                "held-low-memory: {} MiB available, floor {} MiB",
+                available / MIB,
+                memory_floor_mb
+            ));
+        }
+    }
+    if let Some(free) = disk_free {
+        if disk_floor_gb > 0 && free < disk_floor_gb.saturating_mul(GIB) {
+            return Some(format!(
+                "held-low-disk: {} GiB free, floor {} GiB",
+                free / GIB,
+                disk_floor_gb
+            ));
+        }
+    }
+    None
+}
+
+/// [`capacity_hold_from`] over this machine's facts now: memory, and the disk holding `path`.
+pub fn capacity_hold(
+    path: &std::path::Path,
+    memory_floor_mb: u64,
+    disk_floor_gb: u64,
+) -> Option<String> {
+    capacity_hold_from(
+        memory_available_bytes(),
+        memory_floor_mb,
+        disk_space(path).map(|d| d.free_bytes),
+        disk_floor_gb,
+    )
+}
+
+#[cfg(test)]
+mod capacity_hold_tests {
+    use super::*;
+
+    #[test]
+    fn a_floor_not_met_holds_naming_the_measured_value_and_the_floor() {
+        let low_mem = capacity_hold_from(Some(512 * MIB), 2048, Some(100 * GIB), 20);
+        assert_eq!(
+            low_mem.as_deref(),
+            Some("held-low-memory: 512 MiB available, floor 2048 MiB")
+        );
+        let low_disk = capacity_hold_from(Some(8192 * MIB), 2048, Some(5 * GIB), 20);
+        assert_eq!(
+            low_disk.as_deref(),
+            Some("held-low-disk: 5 GiB free, floor 20 GiB")
+        );
+    }
+
+    #[test]
+    fn unknown_facts_and_zero_floors_and_met_floors_never_hold() {
+        assert_eq!(capacity_hold_from(None, 2048, None, 20), None);
+        assert_eq!(capacity_hold_from(Some(0), 0, Some(0), 0), None);
+        assert_eq!(
+            capacity_hold_from(Some(4096 * MIB), 2048, Some(50 * GIB), 20),
+            None
+        );
+    }
+}
+
 /// Paths some process has bound a unix socket to (Linux: the kernel socket table). `None` where there is no
 /// such table, so nothing can be judged from it. Probing by connecting is no substitute: a listener may take
 /// the first connection for itself.

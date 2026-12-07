@@ -1,6 +1,7 @@
 # Phase 6: Two tests that pass falsely or flake get their cause fixed
 
-Capability: `code:implement`. Rows: `p-2ti4sg4kph`, `p-wwegrs5c6e`.
+Capability: `code:implement`. Rows: `p-2ti4sg4kph`, `p-wwegrs5c6e`. Depends on phase 15: a write seat had no host
+binary, so the rule-compiling and mailbox tests could not run there (run of 2026-12-07, outcome blocked).
 
 ## Facts
 

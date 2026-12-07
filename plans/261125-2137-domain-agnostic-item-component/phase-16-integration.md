@@ -1,6 +1,6 @@
 # Phase 16: Integration
 
-Status: ready. Capability: code:test. Criteria: 6, 13, and the check of every other criterion.
+Status: ready. Capability: code:test. Criteria: 6, 13, 17 (named debt), and the check of every other criterion.
 
 ## Inputs
 - Every phase branch; plan.md acceptance criteria.
@@ -13,6 +13,7 @@ Status: ready. Capability: code:test. Criteria: 6, 13, and the check of every ot
 2. Run `npm run build:skills` once if phase 10's skill edit is not yet rendered (phase 11 parked or landed first).
 3. Run `npm test` and `cargo test --workspace`.
 4. Bench criterion 6: for each of `ready`, `order`, `what-if <id>`, `stale-blocked`, 10 warm runs of `fgos backlog query ... --json` end to end over the portfolio at measurement time; write the command, every timing and the medians to `reports/query-bench.md`. A median over 100 ms fails the phase.
+5a. (D2) Record criterion 17 as named debt with its measuring command (`git log origin/main --first-parent --since=<release date> --name-only`, classed as ds-aj3jnoasai §3 row 19) and the earliest date it can be measured.
 5. Walk each acceptance criterion and name its proof (test name, file or report) in `reports/integration.md`.
 6. Run `fgos release check --worktree <path>` (host step).
 

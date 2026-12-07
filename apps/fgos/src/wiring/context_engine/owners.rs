@@ -8,7 +8,7 @@ use std::path::Path;
 use fgos_agent_context_engine::check::OwnerRegistry;
 use fgos_component_authority::Model;
 
-use crate::wiring::authority::model_dir;
+use crate::wiring::authority_model_dir::model_dir;
 
 /// The component and domain ids of the model of one project.
 pub struct ModelOwners(BTreeSet<String>);

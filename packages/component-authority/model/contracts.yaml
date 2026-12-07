@@ -234,6 +234,15 @@
   evidence:
     - packages/agent-protocol/contracts/fixtures/**
   status: live
+- id: component-authority/event-streams.v1
+  canonical: component-authority/event-streams.v1
+  aliases: []
+  meaning: Machine-readable contract file event-streams.v1.json owned under packages/component-authority/contracts/; it registers the authority.score-measured event type.
+  provider: component-authority
+  consumers: []
+  path: packages/component-authority/contracts/event-streams.v1.json
+  evidence: []
+  status: live
 - id: component-authority/model.v1
   canonical: component-authority/model.v1
   aliases: []

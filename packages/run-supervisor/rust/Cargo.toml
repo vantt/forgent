@@ -34,6 +34,9 @@ default = ["supervise"]
 lease = []
 supervise = ["lease", "dep:fgos-host-runtime", "fgos-identity/directory", "dep:fgos-agent-protocol", "dep:fgos-terminal-control", "dep:fgos-session-host", "dep:fgos-config", "dep:fgos-git", "dep:fgos-write-scope"]
 
+[dev-dependencies]
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 

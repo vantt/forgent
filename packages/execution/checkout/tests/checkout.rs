@@ -3,6 +3,7 @@
 mod common;
 use common::{git, Fixture};
 use fgos_checkout::{create, record, remove, resync, ErrorKind, Provision, ResyncRequest};
+use fgos_git::SEAT_CARGO_TARGET;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -117,17 +118,17 @@ fn build_target_of(path: &Path) -> String {
 }
 
 #[test]
-fn worktrees_made_through_the_door_build_into_the_one_land_target_and_stay_clean() {
+fn worktrees_made_through_the_door_build_into_the_one_seat_target_and_stay_clean() {
     let f = Fixture::new();
-    let land = f
+    let seat = f
         .repo
-        .join(fgos_git::LAND_CARGO_TARGET)
+        .join(SEAT_CARGO_TARGET)
         .to_string_lossy()
         .into_owned();
     let first = create(&f.request("first", Provision::Full)).unwrap();
     let second = create(&f.request("second", Provision::Full)).unwrap();
-    assert_eq!(build_target_of(&first.handle.path), land);
-    assert_eq!(build_target_of(&second.handle.path), land);
+    assert_eq!(build_target_of(&first.handle.path), seat);
+    assert_eq!(build_target_of(&second.handle.path), seat);
     for created in [&first, &second] {
         assert_eq!(
             git(&created.handle.path, &["status", "--porcelain"]),
@@ -142,7 +143,7 @@ fn worktrees_made_through_the_door_build_into_the_one_land_target_and_stay_clean
 }
 
 #[test]
-fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_land_target_and_stays_clean() {
+fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_seat_target_and_stays_clean() {
     let f = Fixture::new();
     let made = fgos_checkout::create_worktree(&fgos_checkout::WorkCreate {
         ctx: fgos_checkout::Context {
@@ -159,7 +160,7 @@ fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_land_target_and_st
     .unwrap();
     assert_eq!(
         build_target_of(&made.path),
-        f.repo.join(fgos_git::LAND_CARGO_TARGET).to_string_lossy()
+        f.repo.join(SEAT_CARGO_TARGET).to_string_lossy()
     );
     assert_eq!(git(&made.path, &["status", "--porcelain"]), "");
     let rec = record_of(&f, &made.path).unwrap();
@@ -167,7 +168,7 @@ fn a_unit_worktree_made_by_the_work_door_also_builds_into_the_land_target_and_st
 }
 
 #[test]
-fn a_tracked_cargo_config_gains_the_land_target_and_stays_clean() {
+fn a_tracked_cargo_config_gains_the_seat_target_and_stays_clean() {
     let f = Fixture::new();
     fs::create_dir_all(f.repo.join(".cargo")).unwrap();
     fs::write(
@@ -181,7 +182,7 @@ fn a_tracked_cargo_config_gains_the_land_target_and_stays_clean() {
     let path = &created.handle.path;
     assert_eq!(
         build_target_of(path),
-        f.repo.join(fgos_git::LAND_CARGO_TARGET).to_string_lossy()
+        f.repo.join(SEAT_CARGO_TARGET).to_string_lossy()
     );
     assert!(fs::read_to_string(path.join(".cargo/config.toml"))
         .unwrap()

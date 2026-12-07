@@ -985,6 +985,10 @@ impl wake::Admission for HostAdmission {
         origin_floor(&self.root)
     }
 
+    fn capacity_hold(&self) -> Option<String> {
+        fgos_run_supervisor::controller::launch::worker_start_hold(&self.root)
+    }
+
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), wake::AdmitRefusal> {
         let main = fgos_git::main_checkout_root(&self.root)
             .map_err(|_| "land-root-unreadable".to_owned())?
@@ -2627,40 +2631,12 @@ struct KeeperHistorySnapshot {
 }
 impl KeeperHistory {
     fn snapshot(&self) -> Result<KeeperHistorySnapshot, String> {
-        use fgos_event_store::{
-            cursor::Cursor,
-            identity::StoreIdentity,
-            layout::StreamId,
-            read::{read, ReadRequest},
-        };
+        use fgos_event_store::layout::StreamId;
         let clone = super::event_store_clone::open(&self.root)
             .map_err(|e| e.detail)?
             .ok_or("event-store-no-repository")?;
-        let origin = if clone.layout.store().exists() {
-            StoreIdentity::open(&clone.layout, &clone.machine)
-                .map_err(|e| e.to_string())?
-                .store_id
-        } else {
-            String::new()
-        };
-        let (driver, repo) = GitDriver::open_at(&self.root)
-            .map_err(|e| e.cause)?
-            .ok_or("not-a-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
-        let result = read(
-            &driver,
-            &repo,
-            ReadRequest {
-                machine: &clone.machine,
-                layout: &clone.layout,
-                origin: &origin,
-                streams: &[stream],
-                cursor: &Cursor::default(),
-                folded: &[],
-                project: true,
-            },
-        )
-        .map_err(|e| e.to_string())?;
+        let result = clone.read_stream(&stream)?;
         if !result.skipped_mirrors.is_empty()
             || !result.deferred.is_empty()
             || !result.missing.is_empty()
@@ -2706,42 +2682,26 @@ impl keeper::History for KeeperHistory {
         self.snapshot().map(|s| s.decisions)
     }
     fn record(&self, decision: &keeper::Decision) -> Result<(), String> {
-        use fgos_event_store::{
-            append::{append, AppendRequest, EventInput},
-            layout::StreamId,
-            registry::Registry,
-        };
+        use super::event_store_clone::AppendFault;
+        use fgos_event_store::{append::EventInput, layout::StreamId};
         let clone = super::event_store_clone::open(&self.root)
             .map_err(|e| e.detail)?
             .ok_or("event-store-no-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
-        let registry = Registry::shipped().map_err(|e| e.to_string())?;
-        for _ in 0..8 {
-            let cover = self.snapshot()?.cover;
-            let events = [EventInput {
-                event_type: decision.event_type().into(),
-                schema_version: 1,
-                payload: serde_json::to_value(decision).map_err(|e| e.to_string())?,
-                ts: iso_of(now_secs()),
-            }];
-            match append(
-                &clone.layout,
-                &registry,
-                AppendRequest {
-                    stream: &stream,
-                    events: &events,
-                    cursor: &cover,
-                    writer: &writer(),
-                    machine: &clone.machine,
-                    held_ranks: &[],
-                },
-            ) {
-                Ok(_) => return Ok(()),
-                Err(e) if e.code == fgos_event_store::errors::ErrorCode::StaleCursor => continue,
-                Err(e) => return Err(e.to_string()),
-            }
-        }
-        Err("keeper-history-stale".into())
+        clone
+            .append_after_read(&stream, &writer(), 8, || {
+                let event = EventInput {
+                    event_type: decision.event_type().into(),
+                    schema_version: 1,
+                    payload: serde_json::to_value(decision).map_err(|e| e.to_string())?,
+                    ts: iso_of(now_secs()),
+                };
+                Ok((self.snapshot()?.cover, event, ()))
+            })
+            .map_err(|fault| match fault {
+                AppendFault::Stale => "keeper-history-stale".to_owned(),
+                AppendFault::Refused(why) => why,
+            })
     }
 }
 
@@ -3419,6 +3379,27 @@ impl fgos_observe::RecordSource for ReviewSource {
     }
 }
 
+/// Why decide says nothing can bind: its blocked reason, else its first reason code. An executor that
+/// can bind, and a decision that could not be made, are both `None`, so a review is never withheld on a guess.
+fn unbindable_cause_of(
+    decided: &Result<fgos_execution::decide::DecideAnswer, String>,
+) -> Option<String> {
+    let answer = decided.as_ref().ok()?;
+    if answer.mechanism != "unavailable" || !answer.configured {
+        return None;
+    }
+    match &answer.blocked_reason {
+        Some(Some(reason)) => Some(reason.clone()),
+        _ => Some(
+            answer
+                .reason_codes
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "unavailable".to_owned()),
+        ),
+    }
+}
+
 struct HostReview {
     root: PathBuf,
     payload_root: PayloadRoot,
@@ -3464,6 +3445,12 @@ impl watcher::Review for HostReview {
         let run_timeout = config_int(&self.root, "runner.timeoutMs", 900_000) / 1000;
         let ticks = idle * config_int(&self.root, "watcher.overdueFactor", 3);
         run_timeout.max(ticks) + idle
+    }
+
+    fn unbindable_cause(&self) -> Option<String> {
+        unbindable_cause_of(&super::dispatch_decide::decide_purpose(
+            &self.root, "review",
+        ))
     }
 
     fn start(&self, started_at: i64) -> Result<(), String> {
@@ -3783,6 +3770,7 @@ fn run_land(
         "landedPaths": landed.landed_paths,
         "retries": landed.retries,
         "gatesRun": landed.gates_run,
+        "gateReports": landed.gate_reports,
         "worktreesRemoved": landed.worktrees_removed,
         "worktreesKept": landed.worktrees_kept.iter().map(|k| json!({
             "path": k.path,
@@ -4945,6 +4933,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_review_is_held_with_decides_cause_only_when_decide_says_nothing_can_bind() {
+        use fgos_execution::decide::DecideAnswer;
+        let answer = |mechanism: &'static str,
+                      configured: bool,
+                      blocked: Option<Option<String>>| DecideAnswer {
+            mechanism,
+            agent_type: None,
+            mcp_tool: None,
+            command: None,
+            stale: false,
+            providers: None,
+            configured,
+            reason_codes: vec!["seat-binding.refused".into()],
+            blocked_reason: blocked,
+            executor_id: None,
+            binding: None,
+        };
+        let refused = answer(
+            "unavailable",
+            true,
+            Some(Some(
+                "all-accounts-quarantined: every account is quarantined".into(),
+            )),
+        );
+        assert_eq!(
+            unbindable_cause_of(&Ok(refused)).as_deref(),
+            Some("all-accounts-quarantined: every account is quarantined")
+        );
+        let bare = answer("unavailable", true, None);
+        assert_eq!(
+            unbindable_cause_of(&Ok(bare)).as_deref(),
+            Some("seat-binding.refused")
+        );
+        for (mechanism, configured) in [
+            ("unavailable", false),
+            ("in-process", true),
+            ("out-of-process", true),
+        ] {
+            assert_eq!(
+                unbindable_cause_of(&Ok(answer(mechanism, configured, None))),
+                None
+            );
+        }
+        assert_eq!(unbindable_cause_of(&Err("config-parse".into())), None);
     }
 
     #[test]

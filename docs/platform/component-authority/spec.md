@@ -38,7 +38,7 @@ Component Authority is the platform component that answers "who owns what" acros
 
 ### Owns
 
-- The single machine-readable structural model located at `packages/component-authority/model/`.
+- The single machine-readable structural model, in the directory the project's `authority.modelDir` config key names (this repository: `packages/component-authority/model/`; default for every other project: `.fgos/authority/model/`).
 - The structural model schema in `packages/component-authority/contracts/model.v1.json`.
 - The structure of fgOS: who owns what (components, subcomponents, doors, contract index, file-to-component coverage) and the four layerings that rank every component.
 - The `locate` and `declare` doors for discovering and registering structural authority.
@@ -257,13 +257,13 @@ Component Authority is invoked across the system lifecycle:
 2. **Planning**: During plan creation, every new capability, function, or module must map via `locate` to an existing authority row, or include a `declare` step. Any plan overlapping an existing component must explicitly name the survivor. Plan review gates reject plans lacking this mapping.
 3. **Implementation**: Implementers call `locate` before writing helper utilities, replacing ad-hoc prose searches in `domains/coding/skills/fgos-coding-implement/SKILL.md`.
 4. **Land gate and `npm test`**: Deterministic checks validate the structural model:
-   - Each layering's rules hold, per rule kind, on the values the model declares. A new rule runs first in report mode, counting violations per layering; each violation is either a wrong model value, fixed in the model, or a real one, recorded as a named `exceptions` line with a reason. The rule blocks only once its count is zero. Step A changes data and checks only, never the code the rules measure.
+   - Each layering's rules hold, per rule kind, on the values the model declares, judged by one command, `fgos authority check`, with the same code at three points. At land, `--diff <base>` refuses an import edge the diff adds (present at head, absent at base) that breaks any rule of any layering, including a rule that still has old violations; an old violating edge on a touched file is only reported, and no baseline file or list of known violations exists. A new `exceptions` line needs a `reason` and the backlog row that will remove it, or it is refused; a valid one is listed in the land outcome. At plan review, `--plan` returns a layering value that is invalid or contradicts ring and stack, and an expected edge that breaks a rule. At release, `--all --record` scans the whole repository, records one measure event, says which count rose since the previous one and lists the worst components with the backlog row that fixes each. A file whose language has no reader is reported `unchecked`, never green. A violation that is old stays a named `exceptions` line or a backlog row; only a wrong model value is fixed in the model.
    - Guarded doors are respected (matching primitive invocations and aliases, never plain keyword blacklists).
    - Every file under `coverage.roots` maps to exactly one component.
    - Every contract has exactly one provider component and an existing file.
 5. **Periodic review**: Automated reviews reconcile the model with codebase evolution.
 
-**Step B (future, not built).** The dependency-edge rules move into one Rust command, `fgos authority check`: the edge readers are rewritten in Rust behind the port of section 2.3; the land door runs it on the files of the diff and a full scan runs by hand or in CI; the architecture tests that duplicate it are deleted in the same change; a file whose language has no reader is reported `unchecked` with its count, never green; content guards stay in tests. Until it lands the checks stay in `test/architecture.test.mjs`.
+**Step B (built).** The dependency-edge rules are one Rust command, `fgos authority check`: the edge readers are written in Rust behind the port of section 2.3; the land door runs it on the diff (`land.gates`, `--diff {base}`) and the release check runs the full scan; the architecture tests that duplicated it are deleted; a file whose language has no reader is reported `unchecked` with its count, never green; content guards (doors, config one-door guards, Work-shaped input, Workflow step literals) stay in `test/architecture.test.mjs`. The model directory is the project's configured `authority.modelDir`, so the gate runs in a project other than fgOS.
 
 ## 5. Generated views and retired ledgers
 
@@ -305,6 +305,12 @@ With the establishment of Component Authority, previous disparate ownership ledg
 14. Four owners, one job each: structure here, rules in ACE (pointing here, never the reverse), decision history in D-ADR records, documentation as renders only.
 
 ## 7. Lịch sử quyết định
+
+### Cổng kiến trúc chủ động: `authority check` chặn cạnh mới ở land, bỏ baseline
+
+- **Ngày**: 2026-12-07
+- **Nguồn**: [discussion ds-qboehybkhj](../../../plans/discussions/ds-qboehybkhj-component-authority-active-gate/DISCUSSION.md); plan [261205-2102-component-authority-active-gate](../../../plans/261205-2102-component-authority-active-gate/plan.md); chủ dự án trả lời q-ibpo55wijp (A)
+- **Nội dung**: Quyết định chặn cạnh mới từ diff thay câu trả lời q-rvwbfgqkyh (A) ("một luật còn vi phạm chỉ báo cáo, guard tay cũ vẫn chặn"). Mọi luật của mọi layering chặn cạnh import mà diff thêm vào; cạnh cũ chỉ được báo cáo; không có baseline; một dòng `exceptions` mới phải có `reason` và backlog row sẽ gỡ nó. Guard tay trùng lặp trong `test/architecture.test.mjs` bị xoá cùng đợt bật cổng; 26 file từng bị giữ giá trị để guard tay không đỏ nay mang giá trị thật (adapter ở `infra`, verb và việc nối tiếp ở `use-case`), không còn lý do nào nhắc q-rvwbfgqkyh.
 
 ### Decision kind được gộp vào hàng component
 
@@ -364,7 +370,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 - **Ngày**: 2026-11-24
 - **Lời chủ dự án**: câu trả lời phương án A cho việc plan contract bắt buộc có Authority map.
 - **Nguồn**: `plans/261121-2110-component-authority-doors/plan.md`
-- **Nội dung**: `declare` là đường ghi duy nhất vào mô hình của một project: kiểm tra trước, rồi ghi YAML qua các cửa YAML và durable-file. `locate` và `model` trả `authority: inactive` (exit 0) ở project chưa có mô hình. Mô hình nằm ở `packages/component-authority/model/` trong repo fgOS và ở `.fgos/authority/model/` ở project khác. Thành phần mới luôn cần một câu hỏi chủ dự án đã được trả lời. Plan contract thêm mục **Authority map**: mỗi quyết định, hàm hoặc module mới ánh xạ tới một hàng của mô hình hoặc tới một `declare`, và plan chồng lên thứ đã có phải nêu bên sống sót. `scripts/plan-contract-check.mjs` kiểm tra mục này với plan `draft`/`ready` tạo từ 2026-11-24 trở đi, nên các plan cũ vẫn land được. Các skill planning, implement, validating, shaping và tài liệu gọi `locate` trước khi viết và `declare` khi tạo.
+- **Nội dung**: `declare` là đường ghi duy nhất vào mô hình của một project: kiểm tra trước, rồi ghi YAML qua các cửa YAML và durable-file. `locate` và `model` trả `authority: inactive` (exit 0) ở project chưa có mô hình. Mô hình nằm ở thư mục mà khoá cấu hình `authority.modelDir` chỉ ra (mặc định `.fgos/authority/model/`; repo fgOS đặt `packages/component-authority/model/`); một giá trị dưới `.fgos/` đi qua thư mục `.fgos` của main checkout nên worktree liên kết thấy cùng mô hình. Thành phần mới luôn cần một câu hỏi chủ dự án đã được trả lời. Plan contract thêm mục **Authority map**: mỗi quyết định, hàm hoặc module mới ánh xạ tới một hàng của mô hình hoặc tới một `declare`, và plan chồng lên thứ đã có phải nêu bên sống sót. `scripts/plan-contract-check.mjs` kiểm tra mục này với plan `draft`/`ready` tạo từ 2026-11-24 trở đi, nên các plan cũ vẫn land được. Các skill planning, implement, validating, shaping và tài liệu gọi `locate` trước khi viết và `declare` khi tạo.
 
 ### Quyết định 7 — Mỗi hàng cửa đóng bằng cách xoá bản cũ; nợ có tên là ngoại lệ duy nhất
 

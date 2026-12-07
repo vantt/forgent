@@ -129,6 +129,44 @@ Names chosen here (VE-D2 left them to the planner):
    hard-gate case below its declared pass^k is a blocking finding that cannot be self-dismissed without the owner;
    a judge score never blocks (VE-D3).
 
+## Council review (2026-12-07)
+
+Reopened by the owner: before the plan runs, a council re-checks that its purpose and design are right. Record, method and limits:
+`plans/discussions/ds-ydthwymix3-verification-eval-harness/DISCUSSION.md` section 8 (three seats, two rounds, 3 of 3 "right but needs
+amendments"). The plan stays `draft` until the active-gate plan lands; the amendments below were confirmed by the owner on 2026-12-07 (VE-D12; answers in DISCUSSION section 8.7).
+
+**Purpose (owner, VE-D10; council agreed):** one shared verify and eval toolkit, written in Rust, that other components use to declare
+their own checks and suites as data with one consistent method, so rules are easy to manage and adjust; its main result is that it
+can judge the behaviour of skills, agents and instructions, with `fgos-routing` the first proof.
+
+**Amendments in scope of that purpose** (apply when the plan reopens; where they contradict the text below, they win):
+
+1. **Rust (VE-D11).** Phases 4 and 6 are rewritten in Rust: runner core (freeze and digest, ceiling, `--affected-by` selection,
+   scoring) and gate as pure functions with their verbs. The Node paths `src/workflow/eval/` (all files), `test/workflow/eval/` (all files),
+   `test/e2e/eval-runner.test.mjs`, `src/workflow/eval/gate.mjs` and the `node --test` lines leave the footprint. Checked: the unit
+   door admits a Workflow case only when the options carry `caseRef` (`packages/execution/engine/src/unit_run/start.rs`), so a trial
+   can run through it without a case and the runner holds the ceiling itself. A Node adapter is allowed only if a later check shows a
+   trial cannot run without a case, and then only as an owner-approved exception with an expiry tied to the Workflow port.
+2. **Subjects.** `subjects[]` accepts skill, agent definition (persona, seat, executor) and instruction; `subjectRev` is defined per
+   kind; the `no-skill` baseline becomes "subject withheld" per kind.
+3. **Reuse proof:** criterion 12 below.
+4. **Real skill measured:** criterion 9 below.
+5. **Gate integrity:** criterion 13 below. A suite, contract or grader changed together with its subject is a blocking finding for the
+   owner; infrastructure-caused `inconclusive` is never blocking (reuse the infrastructure classification the unit door already has; to verify).
+6. **Library surface and docs:** criterion 14 below.
+7. **Phase 1 closes the two park-note points** (lift `discover.rs` into the shared crate; `architecture-map.md` drift) before phases 2 and 3 open.
+8. **Order:** 1, then 2 and 3 in parallel, then 4, then 7, then 6. Phase 5 (judge and calibration) leaves this plan for its own plan after phase 6 (VE-D13); criterion 8 moves with it, phases 6 and 8 no longer depend on it, and the secretary opens its backlog row.
+
+**Owner choices on the ideas (2026-12-07; RUL104: nothing was added to this plan except the phase 5 split):** phase 5 split chosen; the other four are not added now; the judge score will store the model and rubric revision (in the phase 5 plan).
+
+| Idea | Problem and evidence | Benefit |
+|---|---|---|
+| Split phase 5 (judge) into its own plan | Judge is the costliest and riskiest phase; the gate needs only deterministic cases (VE-D3); the land door is congested (throughput not measured). Changes the settled shape | Smaller plan, suite and gate arrive sooner |
+| `eval-uncovered` finding (non-blocking) | A gate that says nothing when a subject has no suite looks like "safe"; hypothesis, no incident yet | Shows which subjects are unmeasured |
+| Memoize results by suite digest, `subjectRev`, model revision | System is congested and one change launches up to cases x k x seat runs; saving not measured | Quota and time |
+| Recalibrate the judge when model or rubric changes | Judge scores drift; minimum in scope is storing the model and rubric revision with the score | Trustworthy judge numbers |
+| Enforcement beyond skill text | A change that does not pass through lead or validating skips the gate; VE-D3 keeps the gate out of `release check`, so this reverses a settled decision | The gate cannot be skipped silently |
+
 ## Acceptance criteria
 
 1. [core] Check contract and eval suite schemas load from the release payload and the project's `.fgos/`, refuse a
@@ -161,15 +199,22 @@ Names chosen here (VE-D2 left them to the planner):
 8. [core] The `judge` kind grades each rubric dimension in its own read-only seat, answers `unknown` as
    `inconclusive`, and the suite `core/eval/suites/judge-calibration/` (outputs with known right and wrong labels)
    reports false pass and false reject for at least one judge through the `verifier-confusion` definition
-   (`cargo test -p fgos-execution-engine --test checks`; host step "judge calibration run"). Phase 5.
-9. [debt-ok] A first regression suite of 10-20 cases from real failures for `fgos-routing`
-   (`core/eval/suites/fgos-routing-regression/`), with at least one `shouldTrigger: false` case and a
-   `--baseline no-skill` run, scored in `fgos metrics query` (host step "first suite run"). Phase 7.
+   (`cargo test -p fgos-execution-engine --test checks`; host step "judge calibration run"). Phase 5. Moved with phase 5 to its own plan (owner, 2026-12-07); not part of this plan's done.
+9. [core] A first regression suite for `fgos-routing` (`core/eval/suites/fgos-routing-regression/`) of a few cases from real
+   failures, with at least one `shouldTrigger: false` case and a baseline run that withholds the subject, scored in
+   `fgos metrics query` (host step "first suite run"). Phase 7. Growing it to 10-20 cases is [debt-ok].
 10. [debt-ok] `test/live/mailbox-behaviour` runs on the shared engine (freeze, ceiling, pin); whatever does not move
     in this plan becomes a backlog row naming the remaining private pieces (L10). Phase 7.
 11. [core] `npm test` and `cargo test --workspace` green on the integrated tree; every new behaviour has exactly one
     owning proof, and each retired test names its successor in the phase report (`fgos release check --worktree
     <integration worktree>`). Phase 8.
+12. [core] A second component of a different kind than `fgos-routing` declares a suite and its contract as data only, and
+    `fgos eval` runs it with no change to engine code; one owning proof (a fixture suite of that component). Council amendment 3.
+13. [core] A diff that changes a suite, contract or grader together with its subject yields a blocking finding that only the owner
+    can dismiss; an `inconclusive` caused by infrastructure never yields a blocking finding. Council amendment 5. Phase 6.
+14. [core] The plan names the Rust entry points other components call (loader, verify door, scoring function, gate function) in its
+    Authority map, and the component spec carries a paragraph with an example of declaring a suite for one's own component.
+    Council amendment 6.
 
 ## Non-goals
 
@@ -206,16 +251,19 @@ no owner question needed); no new component or decision kind.
 
 ## Phases
 
+> Council review 2026-12-07: the footprints of phases 4 and 6 below name Node paths and are superseded by amendment 1; the planner
+> re-declares them for Rust crates placed at the tier `layers.yaml` allows. Order and the place of phase 5 follow the amendments above.
+
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Check contract and eval suite schemas](phase-01-check-contract-and-suite-schemas.md) | - | packages/execution/contracts/check-contract.v1.json, packages/execution/contracts/eval-suite.v1.json, packages/execution/contracts/fixtures/check-contract/**, packages/execution/rust/src/check_contract/**, packages/execution/rust/src/lib.rs, packages/execution/rust/tests/check_contract.rs, packages/component-authority/model/contracts.yaml, changelog.d/261201-2353-check-contract.md | 1 | ready |
 | 2 | [Verify door runs typed checks](phase-02-verify-door-runs-checks.md) | 1 | packages/execution/engine/src/checks/**, packages/execution/engine/src/lib.rs, packages/execution/engine/src/unit_run/verify.rs, packages/execution/engine/src/unit_run/run.rs, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/tests/checks.rs, packages/execution/rust/src/loops/verify.rs, packages/execution/rust/tests/core_loops.rs, packages/git/node-addon/src/execution.rs, src/runner/goal-check.mjs, src/runner/merge.mjs, src/runner/loop.mjs, src/workflow/case-gate.mjs, test/runner/goal-check.test.mjs, test/runner/merge.test.mjs, test/runner/loop.test.mjs, test/workflow/case-gate.test.mjs, docs/platform/runner/contracts/unit-run-result.md, changelog.d/261201-2353-verify-door-runs-checks.md | 2 | ready |
 | 3 | [Eval results on record v2 and definitions](phase-03-eval-records-and-definitions.md) | 1 | packages/observe/**, core/eval/observe/**, packages/component-authority/model/contracts.yaml, docs/platform/observe/spec.md, docs/how-to/compare-discussion-setups-with-metrics-eval.md, changelog.d/261201-2353-eval-records-on-record-v2.md | 2 | ready |
 | 4 | [Eval runner and the fgos eval verb](phase-04-eval-runner.md) | 2, 3 | src/workflow/eval/**, test/workflow/eval/**, test/e2e/eval-runner.test.mjs, core/config-standard/eval.yaml, core/config-schema/eval.schema.yaml, packages/execution/engine/src/confinement/policy/**, packages/execution/engine/tests/confinement_policy.rs, apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-route-annotations.json, packages/host-runtime/rust/src/catalog.rs, src/cli/command-registry.mjs, test/rust-host/command-routes.test.mjs, test/cli/subcommand-flag-drift.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/component-authority/model/doors/eval-run.yaml, docs/platform/workflow/spec.md, changelog.d/261201-2353-eval-run.md | 3 | ready |
-| 5 | [Judge checker and its calibration suite](phase-05-judge-and-calibration.md) | 4 | packages/execution/engine/src/checks/judge.rs, packages/execution/engine/tests/checks_judge.rs, core/eval/suites/judge-calibration/**, core/eval/checks/judge-calibration.json, changelog.d/261201-2353-judge-checker.md | 4 | ready |
-| 6 | [Hard gate in lead and validating](phase-06-hard-gate-wiring.md) | 4, 5 | src/workflow/eval/gate.mjs, test/workflow/eval/gate.test.mjs, core/skills/fgos-lead/SKILL.md, domains/coding/skills/fgos-coding-validating/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, changelog.d/261201-2353-eval-hard-gate.md | 5 | ready |
+| 5 | [Judge checker and its calibration suite](phase-05-judge-and-calibration.md) | 4 | packages/execution/engine/src/checks/judge.rs, packages/execution/engine/tests/checks_judge.rs, core/eval/suites/judge-calibration/**, core/eval/checks/judge-calibration.json, changelog.d/261201-2353-judge-checker.md | 4 | withdrawn |
+| 6 | [Hard gate in lead and validating](phase-06-hard-gate-wiring.md) | 4, 7 | src/workflow/eval/gate.mjs, test/workflow/eval/gate.test.mjs, core/skills/fgos-lead/SKILL.md, domains/coding/skills/fgos-coding-validating/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, changelog.d/261201-2353-eval-hard-gate.md | 5 | ready |
 | 7 | [First skill suite and mailbox-behaviour onto the engine](phase-07-first-suite-and-mailbox.md) | 4 | core/eval/suites/fgos-routing-regression/**, core/eval/checks/fgos-routing.json, test/live/mailbox-behaviour.live.mjs, test/live/mailbox-behaviour/**, scripts/lib/mailbox-behaviour-*.mjs | 4 | ready |
-| 8 | [Integrate and gate](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261201-2353-verification-eval-engine/reports/** | 6 | ready |
+| 8 | [Integrate and gate](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 6, 7 | plans/261201-2353-verification-eval-engine/reports/** | 6 | ready |
 
 Phase 1 is alone in wave 1 because phases 2 and 3 both read its schema and phase 3 also writes
 `packages/component-authority/model/contracts.yaml`. Phases 2 and 3 share no file and run at once. Phase 4 needs the
@@ -247,7 +295,11 @@ Standing rule.
 
 ### Beyond the rule
 
-None. The model spend of the two eval runs is bounded by the ceiling the discussion approved in principle (VE-D7);
+Council review 2026-12-07: a Node adapter that only opens a Workflow case would be a new-code exception to the owner's Rust rule; it
+is allowed only if the check in amendment 1 shows it is unavoidable, and then it needs the owner's written approval and an expiry.
+The owner answered the council questions in chat on 2026-12-07 (all nine answers A; DISCUSSION section 8.7), so no owner question is open and no thin Node adapter is pre-approved: if a trial turns out to need a case, the plan asks the owner first (VE-D14).
+
+Before the council review: The model spend of the two eval runs is bounded by the ceiling the discussion approved in principle (VE-D7);
 the confinement change only hides more from a worker; the declares are a contract and a door, which need no owner
 question; no component, decision kind, locked law or irreversible step.
 
@@ -264,6 +316,12 @@ the shaper; the store still listed them open when this plan was written, which t
 
 ## Risks and rollback
 
+- **The gate is a soft control (owner choice, 2026-12-07).** It runs because the lead and validating skill text tells the agent to run it; a
+  change that does not pass through those two skills skips it. VE-D3 keeps the gate out of `release check`; reversing that is not part of this plan.
+- **A standalone trial may not count against the quota ledger (council, unverified).** If a run with no case is not counted by the
+  ceiling ledger VE-D7 requires, the runner must open a case through the admission port instead; verify before phase 4.
+- **`subjectRev` for agent and instruction is undesigned (council).** An instruction is rendered from several sources; the revision must
+  be defined per kind before criterion 12 can be proved.
 - **Query language may not express pass^k (phase 3).** pass^k needs "all k trials of a case passed" grouped by case,
   then a rate over cases. Proof point for validating: phase 3 first writes the definition against the existing
   aggregates; if it cannot, it adds one generic group aggregate (`all`/`any` over a boolean field) to

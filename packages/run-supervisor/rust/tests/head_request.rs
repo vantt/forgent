@@ -465,7 +465,7 @@ fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the
     let release = project.join("state/releases").join(digest_of("4"));
     fs::create_dir_all(release.join("bin")).unwrap();
     let host = release.join("bin/fgos");
-    fs::copy(support::supervisor::internal_harness(), &host).unwrap();
+    fgos_process::test_support::install_executable(&support::supervisor::internal_harness(), &host);
     let payload = release.join("libexec/legacy-node");
     fs::create_dir_all(payload.join("src/session-host")).unwrap();
     fs::write(payload.join("src/session-host/head-request.mjs"), "console.log(JSON.stringify({result:'done',data:{release:'new',host:process.env.FGOS_HEAD_REQUEST_HOST_BIN}}));").unwrap();
@@ -495,18 +495,7 @@ fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the
             cmd.arg("finalize-home");
         }
         cmd.args(["--protocol", "1", "--run-dir"]).arg(&project);
-        // The host was just copied: a child another test thread forks at that moment can still hold the copy's
-        // write descriptor, and exec then answers ETXTBSY until it closes.
-        let mut tries = 0;
-        loop {
-            match cmd.output() {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
-                    tries += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                }
-                other => break other.unwrap(),
-            }
-        }
+        cmd.output().unwrap()
     };
     let request = run("head-request");
     assert!(
@@ -1222,8 +1211,8 @@ fn one_release_runs_at_a_time_through_a_kernel_lock_the_death_of_its_holder_free
 #[test]
 fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed_probe() {
     // The check records, outside its checkout, where it ran and what it inherited.
-    let check = r#"pwd -P > "$OUT/check-cwd"; printf '%s' "$TMPDIR" > "$OUT/check-tmpdir"; printf '%s' "${FGOS_STATE_ROOT-absent}" > "$OUT/check-state-root"; cat .fgos/release-check-sentinel > "$OUT/check-sentinel""#;
-    let recipe = json!({"reversible": true, "checks": [["sh", "-c", check]], "apply": ["touch", "applied"], "probe": ["false"], "rollback": ["touch", "rolled-back"]});
+    let check = r#"pwd -P > "$OUT/check-cwd"; printf '%s' "$TMPDIR" > "$OUT/check-tmpdir"; printf '%s' "${FGOS_STATE_ROOT-absent}" > "$OUT/check-state-root"; cat .fgos/release-check-sentinel > "$OUT/check-sentinel"; cg=$(sed -n 's/^0:://p' /proc/self/cgroup); printf '%s' "$cg" > "$OUT/check-cgroup"; cat "/sys/fs/cgroup$cg/memory.max" > "$OUT/check-memory-max" 2>/dev/null; true"#;
+    let recipe = json!({"reversible": true, "gate": {"memoryPercent": 60}, "checks": [["sh", "-c", check]], "apply": ["touch", "applied"], "probe": ["false"], "rollback": ["touch", "rolled-back"]});
     let body = release_host(&recipe, "free");
     let served = serve_config(
         "release",
@@ -1319,6 +1308,36 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
         fs::read_to_string(served.dir.join("check-state-root")).unwrap(),
         "absent"
     );
+    // Where a user systemd manager made the step a scope of its own, that scope holds at most 60% of the machine's
+    // RAM. A step only keeps a scope it inherited when the step could not make one: this test process already runs
+    // inside an outer `fgos-gate-` scope, so the check's cgroup carries that name while its memory.max is whatever
+    // the scope's maker set (usually `max`). The cap is therefore required only where the step's cgroup differs from
+    // this process's own — the same field `check-cgroup` holds, the `0::` path of `/proc/self/cgroup`.
+    let cgroup = fs::read_to_string(served.dir.join("check-cgroup")).unwrap();
+    let own_cgroup = fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let own_cgroup = own_cgroup
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .unwrap_or_default()
+        .trim();
+    if cgroup.contains("fgos-gate-") && cgroup.trim() != own_cgroup {
+        let cap: u64 = fs::read_to_string(served.dir.join("check-memory-max"))
+            .unwrap()
+            .trim()
+            .parse()
+            .expect("the gate step's scope has a numeric memory.max");
+        let total_kib: u64 = fs::read_to_string("/proc/meminfo")
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("MemTotal:"))
+            .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+            .unwrap();
+        let expected = total_kib * 1024 * 60 / 100;
+        assert!(
+            cap.abs_diff(expected) <= expected / 50,
+            "memory.max {cap} is not 60% of RAM ({expected})"
+        );
+    }
     assert_eq!(
         fs::read_to_string(served.dir.join("check-sentinel")).unwrap(),
         "committed-bytes"
@@ -2045,6 +2064,101 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     let _ = fs::remove_dir_all(&expected_checkout);
 }
 
+#[test]
+fn release_run_stages_the_checked_tree_and_the_apply_takes_it_as_its_source() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf staged > \"$FGOS_RELEASE_STAGE_DIR/tree-file\"; printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; pwd -P > \"$OUT/stage-cwd\""]],
+        "apply": ["sh", "-c", "printf '%s' \"$FGCTL_FROM\" > \"$OUT/apply-from\"; printf '%s' \"$FGOS_RELEASE_RUN\" > \"$OUT/apply-run\"; cat \"$FGCTL_FROM/tree-file\" > \"$OUT/apply-tree\""],
+        "rollback": ["true"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    // The stage ran in the check checkout, and its directory lies outside it, under the project's runtime state.
+    let ran_in = fs::read_to_string(served.dir.join("stage-cwd")).unwrap();
+    assert!(ran_in.trim().ends_with("release-check-stg1"), "{ran_in}");
+    assert!(
+        Path::new(&stage_dir).starts_with(served.dir.join(".fgos/runtime")),
+        "{stage_dir}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-from")).unwrap(),
+        stage_dir
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-run")).unwrap(),
+        "1"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-tree")).unwrap(),
+        "staged"
+    );
+    assert!(
+        !Path::new(&stage_dir).exists(),
+        "the stage directory was not removed"
+    );
+}
+
+#[test]
+fn a_failing_stage_command_ends_the_run_before_apply_and_leaves_no_stage_directory() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; exit 3"]],
+        "apply": ["touch", "applied"],
+        "rollback": ["touch", "rolled-back"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage-red",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg2", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg2.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "checks-failed", "{settled}");
+    assert!(!served.dir.join("applied").exists());
+    assert!(!served.dir.join("rolled-back").exists());
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    assert!(!Path::new(&stage_dir).exists());
+}
+
 fn spawn_live_runner() -> (std::process::Child, Value) {
     let child = std::process::Command::new("sleep")
         .arg("60")
@@ -2206,6 +2320,29 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         }),
     );
 
+    // 4b. Stage directories: one left by the dead run (removed), one of the live run (kept), one of a run with no
+    // ticket (removed).
+    let stage_parent = served.dir.join(".fgos/runtime/release");
+    let dead_stage = stage_parent.join("stage-dead1");
+    let orphan_stage = stage_parent.join("stage-no-ticket");
+    let live_stage = stage_parent.join("stage-live2");
+    for dir in [&dead_stage, &orphan_stage, &live_stage] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("tree-file"), "staged").unwrap();
+    }
+    write_ticket_json(
+        &served.dir,
+        "lead-live",
+        "live2",
+        &json!({
+            "id": "live2",
+            "verb": "release run",
+            "state": "running",
+            "runner": live_runner,
+            "startedAt": iso_hours_ago(0)
+        }),
+    );
+
     // 5. Checkout with no readable ticket: named in log and left alone.
     let unreadable_checkout = checkouts.join("release-check-chk-unreadable");
     add_detached_worktree(&served.dir, &unreadable_checkout, &main_tip);
@@ -2278,6 +2415,18 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         "unreadable ticket checkout must be left alone"
     );
     assert!(kept_fresh.exists(), "fresh kept checkout must stay for 24h");
+    assert!(
+        !dead_stage.exists(),
+        "the stage directory of a dead run must be reaped"
+    );
+    assert!(
+        !orphan_stage.exists(),
+        "a stage directory with no running release ticket must be reaped"
+    );
+    assert!(
+        live_stage.exists(),
+        "the stage directory of a live run must never be touched"
+    );
 
     for file in [&dead_ticket_file, &dead_no_checkout_file] {
         let updated: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
@@ -2850,8 +2999,6 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
     // 2. Live supervisor `release run` panicking after checks made and removed the checkout:
     // settles `failed` / `runner-panicked`, names the panic payload, writes `endedAt`,
     // leaves no checkout, and frees both the gate seat and the release lock on unwind.
-    let run_calls = Arc::new(AtomicU32::new(0));
-    let run_calls_port = run_calls.clone();
     let run_served = serve_config(
         "run-panic",
         &body,
@@ -2861,10 +3008,29 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
         Duration::from_secs(5),
         move |mut cfg| {
             let host = PathBuf::from(&cfg.host_bin);
+            let project_name = cfg
+                .project_root
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            let run_checkout = cfg
+                .project_root
+                .parent()
+                .unwrap()
+                .join(format!("{project_name}-worktrees/release-check-run-panic"));
+            let checkout_seen = AtomicBool::new(false);
+            let fired = AtomicBool::new(false);
             cfg.request_host_bin = Some(Box::new(move || {
-                // Calls 0..=4: gate_settings, recipe, land_in_progress, make_check_checkout, remove_check_checkout.
-                // Call 5: ask_owner (inside release::run after checkout is cleaned up).
-                if run_calls_port.fetch_add(1, Ordering::SeqCst) == 5 {
+                // The number of host calls before the checkout is removed is not fixed (gate settings,
+                // recipe, land state, regenerated-file restore, ...). Panic once, on the first host call
+                // made after the check checkout has existed and is gone again: that is ask_owner, inside
+                // release::run after the checkout is cleaned up. Later runs must not panic again.
+                if run_checkout.exists() {
+                    checkout_seen.store(true, Ordering::SeqCst);
+                } else if checkout_seen.load(Ordering::SeqCst)
+                    && !fired.swap(true, Ordering::SeqCst)
+                {
                     panic!("release runner exploded inside live supervisor");
                 }
                 Ok(host.clone())

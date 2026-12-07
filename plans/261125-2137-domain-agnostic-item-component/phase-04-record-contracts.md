@@ -1,6 +1,6 @@
 # Phase 4: Record contracts v2
 
-Status: ready. Capability: code:implement. Decisions: D9-D20, D24, D27, D28, D35; A5, A6, A8.
+Status: ready. Capability: code:implement. Decisions: D9-D20, D24, D27, D28, D35; A5, A6, A8; D2 of ds-aj3jnoasai.
 
 ## Inputs
 - `plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md` §6 (the record, write door, status design 3.1-3.9) and D27.
@@ -16,7 +16,8 @@ Status: ready. Capability: code:implement. Decisions: D9-D20, D24, D27, D28, D35
 3. Write `work-item-events.v1.json`: one event kind per fact family (created, status set, stage/step set, layer-c set, link added/removed, goal list set, ceiling set, imported), each carrying writer identity, base version, idempotency key.
 4. Write `work-item-refusals.v1.json`: reason codes (`stale-base-version`, `replayed-key`, `transition-not-allowed`, `unknown-item`, `unknown-layer-c`, `stage-not-derivable`, `cycle`, `hand-written-stage`, `both-sides-changed`).
 5. Move `discussion.schema.v1.json` unchanged to the new folder; delete `packages/portfolio/` (no runtime reader, checked by `rg` on 2026-12-05).
-6. Repoint the `portfolio/*` rows in `contracts.yaml` to `work-item/*` paths, provider `work-item`.
+6. (D2) Artifact facts: add to the vocabulary the plan statuses (`draft`, `ready`, `running`, `done`, `withdrawn`), the phase-row statuses (the same plus `parked` with reason and lifter) and the discussion statuses, each addressed as `plan:<dir>`, `plan:<dir>#phase-<id>` or `discussion:<ds-id>`; add event kinds `artifact status set`, `artifact claim set` (`lead`/`planner`, `host`, `base`) and `artifact claim released`; add refusals `held-other-machine`, `held-claimed`, `claim-not-held`. Add to the item schema the rendered plan and discussion frontmatter fields as store-owned.
+7. Repoint the `portfolio/*` rows in `contracts.yaml` to `work-item/*` paths, provider `work-item`.
 
 ## Verify
 Every new JSON file parses and validates against draft 2020-12 (`node -e` with the repo's schema validator); `node --test test/architecture.test.mjs` passes; `rg -n "packages/portfolio"` outside `plans/` finds nothing.

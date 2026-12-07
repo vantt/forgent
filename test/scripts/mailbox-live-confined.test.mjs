@@ -87,9 +87,11 @@ const ALLOW = () => [codexRelease(), path.dirname(path.dirname(process.execPath)
  * One base (under /tmp) with a private release of the host under test, a planted login home (scratch
  * bytes, never a real login), a planted secret, a planted host file and a sibling run.
  */
-function world() {
-  // Under /tmp, as the live base is: the driver's private /tmp hides it unless bound back.
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mbx-confined-'));
+function world({ root = os.tmpdir() } = {}) {
+  // Under /tmp, as the live base is: the driver's private /tmp hides it unless bound back. A test that
+  // runs under TMPDIR follows it; a test whose sandboxes must see the base the way a live run does it
+  // passes root '/tmp'.
+  const base = fs.mkdtempSync(path.join(root, 'mbx-confined-'));
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host && fs.existsSync(host), 'the test runner names the host binary under test (FGOS_HOST_BIN)');
   const release = path.join(base, 'release');
@@ -390,18 +392,14 @@ test('a login copy the sweep cannot set aside, because one is set aside there al
 
 test('two heads in two sandboxes share one record, and each receives the other\'s frame', async (t) => {
   if (!HAS_WORKING_BWRAP) return t.skip('working bwrap backend not available');
-  const w = world();
+  // The two confined heads share the workspace under the base the driver binds back into its private
+  // /tmp; under any other TMPDIR (a release check runs with TMPDIR on disk) the heads never both register.
+  const w = world({ root: '/tmp' });
   const workspace = path.join(w.base, 'pair');
   fs.mkdirSync(workspace);
   const ws = path.join(workspace, 'ws');
   const installation = path.join(ws, '.fgos', 'installation');
   const prompt = (me, peer) => `1. Run: ls\n2. Run: until [ -f go.txt ]; do sleep 0.2; done; fgos mailbox send --to "$(cat peer-${me}.txt)" -- "MBX-FROM-${me}"; touch sent-${me}.txt\n3. Run: until [ -f sent-${peer}.txt ]; do sleep 0.2; done\n`;
-  // Each head makes one hook call before it waits, and that call registers it. A hook that finds the mailbox
-  // lock held longer than its wait skips its drain until its next call, which neither head makes before the other
-  // is registered; with the shipped 100 ms, a registering hold that outlasts it on a slow disk loses the head for
-  // good. The wait is this project's own setting here, so the proof covers two heads sharing a record and not the
-  // hook's skip budget, which the hook's own proofs own.
-  const PAIR_CONFIG = { mailbox: { enabled: true, hook: { lockWaitMs: 5000 } } };
   const runs = {};
   const ended = new Set();
   const end = async (me) => {
@@ -412,7 +410,7 @@ test('two heads in two sandboxes share one record, and each receives the other\'
     const runId = `run-pair-${me}`;
     const settings = path.join(w.base, 'settings', `${runId}.json`);
     const prepared = prepareConfinedRun({ base: w.base, runId, workspace, command: process.execPath, args: [STUB, 'claude', '-p', '--settings', settings, prompt(me, peer)], env: baseEnv({ PATH: `${path.join(installation, 'bin')}:${process.env.PATH}` }), masks: w.masks, readOnly: [installation] });
-    if (me === 'A') layOutRunProject(prepared.paths, { cli: 'claude', release: w.release, shim: shim(), config: PAIR_CONFIG });
+    if (me === 'A') layOutRunProject(prepared.paths, { cli: 'claude', release: w.release, shim: shim() });
     else fs.copyFileSync(path.join(w.base, 'settings', 'run-pair-A.json'), settings);
     runs[me] = startConfinedRun(prepared);
     runs[me].prepared = prepared;

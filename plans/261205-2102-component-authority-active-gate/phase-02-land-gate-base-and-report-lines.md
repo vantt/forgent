@@ -1,5 +1,7 @@
 # Phase 2: Land gates get the base commit and carry report lines into the outcome
 
+Landed with the whole plan branch at fec1020de7; it was parked behind the speed plan's overlapping phases while another machine built it.
+
 Capability: `code:implement`. Decisions: D1 (compare base with head), D4 (the land outcome lists a new valid
 `exceptions` line).
 

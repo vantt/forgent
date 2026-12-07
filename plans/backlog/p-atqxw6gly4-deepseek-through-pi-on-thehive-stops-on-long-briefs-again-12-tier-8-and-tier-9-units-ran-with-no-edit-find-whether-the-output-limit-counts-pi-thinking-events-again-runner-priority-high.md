@@ -1,7 +1,7 @@
 ---
 id: p-atqxw6gly4
 title: "Deepseek through pi on thehive stops on long briefs again: 12 tier-8 and tier-9 units ran with no edit; find whether the output limit counts pi thinking events again (runner, priority high)"
-status: proposed
+status: done
 priority: P1
 area: unplaced
 created: 2026-12-04
@@ -21,3 +21,5 @@ The cause is named with evidence from the failed unit runs (the output limit, a 
 Owner order 2026-12-04: use claude first now (q-ndntnkx57f option A) and investigate at the same time. Start from p-3jtwwzchjl: its Why says to check whether this is the same cause before opening a second item.
 
 Phase 17 fixes landed at 7c5e531e23 and f25bdca28e; one long brief passed on deepseek (unit-run-1796439921225-95b2f71d, 32 m) but three later long briefs timed out at the 35-minute deadline on deepseek/thehive (unit-run-1796442089977-890b1fe9 twice, unit-run-1796446344153-0e7469df), so claude stays first for code:implement and the row stays open.
+
+Plan 261205-1653 (2026-12-07): the reorder clause is half met: code:implement runs claude first (ce8a0f00dc), but code:test and code:refactor still try gemini then deepseek; deepseek settled 5 ok of 63 since 2026-12-05 07:47Z.

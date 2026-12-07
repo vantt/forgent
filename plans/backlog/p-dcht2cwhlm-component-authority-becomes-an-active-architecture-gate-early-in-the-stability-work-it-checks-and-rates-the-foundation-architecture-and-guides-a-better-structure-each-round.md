@@ -1,7 +1,7 @@
 ---
 id: p-dcht2cwhlm
 title: "Component authority becomes an active architecture gate early in the stability work: it checks and rates the foundation architecture and guides a better structure each round"
-status: proposed
+status: done
 priority: P1
 area: component-authority
 created: 2026-12-05
@@ -19,3 +19,5 @@ A settled discussion fixes what the gate checks, when it runs (at plan admission
 # Notes
 
 Owner order recorded in plans/standing-orders.md (2026-12-05). The secretary opens a shaper for the discussion and asks the supervisor to place the resulting plan early in the stability order.
+
+2026-12-07 (secretary, owner confirmed): done by plan 261205-2102-component-authority-active-gate, landed at fec1020de7 (closing report in that plan's reports/). What is still open after the next release is activated is row p-xpd3c42wr7.

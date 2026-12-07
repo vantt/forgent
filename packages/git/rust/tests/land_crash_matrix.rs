@@ -970,6 +970,12 @@ fn another_writer_abandons_pre_attempt_but_only_owner_cleans_candidate() {
         .unwrap();
     let candidate = session.candidate().unwrap().worktree.clone();
     drop(session);
+    // A record that names no pid leaves the writer unjudged: another writer's land refuses it.
+    let record = wal::writer_process_path(f.repo.common_dir(), "abandoned").unwrap();
+    let mut facts: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    facts.as_object_mut().unwrap().remove("pid");
+    fs::write(&record, serde_json::to_vec(&facts).unwrap()).unwrap();
+    // (The refusal code is proved by `a_land_whose_prior_pre_attempt_chain_belongs_to_an_unjudged_writer_still_refuses`.)
     assert!(f
         .driver
         .prepare_land(

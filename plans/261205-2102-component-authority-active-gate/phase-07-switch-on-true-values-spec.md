@@ -1,5 +1,7 @@
 # Phase 7: Switch the land gate on, true values, delete the Node twins, spec
 
+Landed with the whole plan branch at fec1020de7; it was parked behind the speed plan's overlapping phases while another machine built it.
+
 Capability: `code:implement`. Decisions: D1, D3, D4; CAS-D24 (2); L10. The `land.gates` entry is covered by the
 owner's answer q-ibpo55wijp A.
 
