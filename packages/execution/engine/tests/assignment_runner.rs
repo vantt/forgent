@@ -628,6 +628,64 @@ impl CredentialRenewal for Renewals {
     }
 }
 
+/// A renewal that knows how long the login has left; records the waiting renewals and the background ones apart.
+struct TimedRenewals {
+    left_ms: f64,
+    waited: RefCell<u32>,
+    background: RefCell<u32>,
+}
+impl CredentialRenewal for TimedRenewals {
+    fn renew(&self, _ask: &RenewAsk<'_>) -> Result<Option<Value>, String> {
+        *self.waited.borrow_mut() += 1;
+        Ok(Some(
+            json!({ "status": "renewed", "reason": "near-expiry" }),
+        ))
+    }
+    fn expires_in_ms(&self, _ask: &RenewAsk<'_>) -> Option<f64> {
+        Some(self.left_ms)
+    }
+    fn renew_without_waiting(&self, _ask: &RenewAsk<'_>) {
+        *self.background.borrow_mut() += 1;
+    }
+}
+
+#[test]
+fn a_launch_waits_for_renewal_only_when_the_login_expires_inside_the_launch_window() {
+    let cfg = lease_cfg();
+    let launch = |left_ms: f64| {
+        let renewals = TimedRenewals {
+            left_ms,
+            waited: RefCell::new(0),
+            background: RefCell::new(0),
+        };
+        let out = renew_leased_login(
+            &selected(),
+            Some(&renewals),
+            &cfg,
+            "multi",
+            Some("two"),
+            Some("confined"),
+            Some(Path::new("/rt")),
+            None,
+        );
+        let counts = (*renewals.waited.borrow(), *renewals.background.borrow());
+        (out["refreshAhead"].clone(), counts)
+    };
+    let (outcome, counts) = launch(LAUNCH_RENEWAL_WINDOW_MS + 1.0);
+    assert_eq!(
+        counts,
+        (0, 1),
+        "a token valid past the window does not hold the launch"
+    );
+    assert_eq!(
+        outcome,
+        json!([{ "cli": "claude", "status": "fresh", "reason": "outside-launch-window" }])
+    );
+    let (outcome, counts) = launch(LAUNCH_RENEWAL_WINDOW_MS - 1.0);
+    assert_eq!(counts, (1, 0), "a token near expiry waits for the renewal");
+    assert_eq!(outcome[0]["status"], json!("renewed"));
+}
+
 fn selected() -> Value {
     json!({
         "status": "selected", "provider": "openai", "accountId": "a1",

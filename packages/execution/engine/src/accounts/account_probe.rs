@@ -461,6 +461,28 @@ pub fn direct_row(
             _ => "other",
         }
     };
+    // A leg that did not come out ok always says why: the call's own reason, else the provider's signal, else the
+    // exit code, else a fixed code saying the call reported none.
+    let why = if outcome == "ok" {
+        result.get("reason").cloned().unwrap_or(Value::Null)
+    } else {
+        let signal = result
+            .get("providerSignal")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty());
+        let exit = result.get("exitCode").filter(|c| !c.is_null()).map(|c| {
+            format!(
+                "exit-{}",
+                c.as_i64().map_or_else(|| c.to_string(), |n| n.to_string())
+            )
+        });
+        json!(reason
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .or_else(|| signal.map(str::to_owned))
+            .or(exit)
+            .unwrap_or_else(|| "no-failure-reported".to_owned()))
+    };
     let evidence = result
         .get("detail")
         .cloned()
@@ -473,7 +495,7 @@ pub fn direct_row(
     json!({
         "leg": "direct", "cli": cli, "store": store_home, "model": model, "modelSource": model_source,
         "outcome": outcome,
-        "reason": result.get("reason").cloned().unwrap_or(Value::Null),
+        "reason": why,
         "providerSignal": result.get("providerSignal").cloned().unwrap_or(Value::Null),
         "exitCode": result.get("exitCode").cloned().unwrap_or(Value::Null),
         "evidence": evidence,

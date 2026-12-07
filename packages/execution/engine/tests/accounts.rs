@@ -15,7 +15,7 @@ use fgos_agent_protocol::direct::reset_window_ms as parse_quota_reset_window_ms;
 use fgos_execution::accounts::provider_account_inventory;
 use fgos_execution::ports::{Backend, Machine};
 use fgos_execution_engine::accounts::account_probe::{
-    account_invocations, account_probe_verdict, classify_account_probe, probe_contract,
+    account_invocations, account_probe_verdict, classify_account_probe, direct_row, probe_contract,
     probe_model_for, with_probe_binding, ProbeRun,
 };
 use fgos_execution_engine::accounts::credential::{
@@ -1441,6 +1441,27 @@ fn rotation_and_the_walk_state_follow_the_attempt_chain_as_node_read_it() {
         walk_state_of(&Value::Null, "producer", "1", "a1"),
         v["walkStateNoUnit"]
     );
+}
+
+#[test]
+fn a_direct_leg_that_is_not_ok_always_carries_a_reason() {
+    let reason = |result: Value| {
+        direct_row(Some("claude"), None, None, "default", &result, 5)["reason"].clone()
+    };
+    assert_eq!(
+        reason(json!({ "ok": false, "reason": "login" })),
+        json!("login")
+    );
+    assert_eq!(
+        reason(json!({ "ok": false, "providerSignal": "overloaded", "exitCode": 1 })),
+        json!("overloaded")
+    );
+    assert_eq!(
+        reason(json!({ "ok": false, "exitCode": 2 })),
+        json!("exit-2")
+    );
+    assert_eq!(reason(json!({ "ok": false })), json!("no-failure-reported"));
+    assert_eq!(reason(json!({ "ok": true })), Value::Null);
 }
 
 // ---- a quarantine that leaves by itself --------------------------------------------------------------------------------
