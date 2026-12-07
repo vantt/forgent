@@ -9,6 +9,7 @@ pub use restore::{RestorePreview, RestoreRequest, RestoreResult};
 mod land;
 pub use land::{
     LandCandidate, LandEvidence, LandFile, LandRequest, LandSession, LAND_CARGO_TARGET,
+    SEAT_CARGO_TARGET,
 };
 pub mod incidents;
 mod inspect;
