@@ -67,7 +67,7 @@ Result: no Node behaviour was missing in the Rust twin. Four Rust proofs were mi
 - `driver/bwrap.rs` re-exports `DEFAULT_SEAT_TIMEOUT_MS`, `MAILBOX_RECORD_RESOURCE`, `PEER_SESSIONS_RESOURCE` from `policy` instead of defining a second copy (one door).
 - Four new tests, listed above, in `confinement_driver.rs` and `confinement_policy.rs`. Nothing weakened.
 
-## 5. Decision: a thin execution op for the live mailbox harness (RUL104 flag, owner to confirm)
+## 5. Decision: a thin execution op for the live mailbox harness (RUL104: owner confirmed 2026-12-07)
 
 Date 2026-12-07, taken by the coordinator after this report's first version named the blocker. `scripts/lib/mailbox-live-confined.mjs` (proof `test/scripts/mailbox-live-confined.test.mjs`, 9 tests under real bwrap, used by every confined live mailbox suite) built its bwrap argv with the Node twins, and no Node door reached the Rust driver's prepare. Options were (a) a thin op over the existing prepare, or (b) retiring the harness. Taken: (a).
 
@@ -75,6 +75,6 @@ Date 2026-12-07, taken by the coordinator after this report's first version name
 - Node side: `executionOpSync` and `prepareConfinementInHost` in `src/native/execution-door.mjs`. The call is synchronous because the harness is; it shares the answer judging (`judgeAnswer`, `resultOf`) with the asynchronous `executionOp`, so there is one framing reader. The addon cannot carry it: it never links the engine (door "the Node addon never links the Execution engine").
 - Proof: `prepare_confinement_op_tests` in `execution_routes.rs` (one op test); the existing 19 tests of `test/scripts/mailbox-live-confined.test.mjs` now run through it under real bwrap and pass.
 - Cost of being wrong: the op is one function and one contract entry; reverting it means reverting this commit and restoring the three Node files from history.
-- **RUL104: the owner confirms the op.** It is a new verb on an existing route, added only because a live caller needed it.
+- **RUL104: the owner confirmed the op on 2026-12-07.** It is a new verb on an existing route, added only because a live caller needed it.
 
 Deleted in this step: the three twins, `confinement-policy.recorder.mjs`. Updated: both door yaml files (the `drivers/bwrap.mjs` allowance in `process-facts-proc.yaml` is gone; the seam row counts the sync spawn and names the harness as a caller; the Node-closure row lowers the harness count to 1), `mutation-census.v1.json`, `bwrap.v1.json` note, `test/node-files-baseline.txt`, the citation-drift baseline and the spec pointers (`agent-confinement`, `config`, `agent-mailbox`, `runner`).
