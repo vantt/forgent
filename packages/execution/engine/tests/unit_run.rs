@@ -1242,6 +1242,23 @@ mod run_loop_vectors {
             json!([timed_out]),
             "the rebind names the candidate that already ran: {second:#}"
         );
+        // The conflicted candidate reached its conflict by rotating accounts: its first account's attempt is not
+        // tried, so its remaining healthy accounts stay on offer.
+        let first_account = json!({ "executor": "pi", "invocation": "cli", "transport": "stdio", "pool": "p1", "leaseAccount": "a0" });
+        let third = answer(
+            &[
+                json!({ "binding": timed_out, "outcome": "execution-failure", "endedWithoutReport": true }),
+                json!({ "binding": first_account, "outcome": "provider-limit" }),
+                json!({ "binding": conflicted, "outcome": "provider-limit", "leaseConflict": true,
+                    "fallbackFrom": { "kind": "account-rotation" } }),
+            ],
+            2,
+        );
+        assert_eq!(
+            third["rebind"]["tried"],
+            json!([timed_out]),
+            "the conflicted candidate's own earlier account is not tried: {third:#}"
+        );
     }
 
     #[test]
@@ -1622,6 +1639,8 @@ mod run_loop {
         agent: Box<Agent>,
         dispatched: Mutex<Vec<String>>,
         created: Mutex<Vec<String>>,
+        /// The runner config each bind was handed, in bind order.
+        bound_runners: Mutex<Vec<Value>>,
         /// What every bind reports having read; `None` is a bind that read no account state.
         account_read: Option<AccountRead>,
         bind_fn: Option<Box<Binder>>,
@@ -1654,6 +1673,7 @@ mod run_loop {
                 agent,
                 dispatched: Mutex::default(),
                 created: Mutex::default(),
+                bound_runners: Mutex::default(),
                 account_read: None,
                 bind_fn: None,
                 receipts: false,
@@ -1803,11 +1823,12 @@ mod run_loop {
         fn bind(
             &self,
             ask: &Value,
-            _: &Value,
+            runner: &Value,
             _: &Value,
             _: &Value,
             walk: &Value,
         ) -> Result<BoundSeat, RunUnitError> {
+            self.bound_runners.lock().unwrap().push(runner.clone());
             let binding = match &self.bind_fn {
                 Some(f) => f(ask, walk),
                 None => {
@@ -1912,6 +1933,90 @@ mod run_loop {
         let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
         fs::write(tree.join("b.txt"), "b\n").unwrap();
         passed(&["b.txt"])
+    }
+
+    #[test]
+    fn every_bind_reads_the_runner_config_with_its_legacy_default_executor_mounted() {
+        let repo = Repo::new();
+        let mut host: Host<'_, Port> = Host::new(
+            &repo,
+            None,
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(|_| passed(&[])),
+        );
+        host.cfg["executor"] = json!({ "command": "legacy-agent", "args": ["--run"] });
+        let result = run_unit(&host.options(reading_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let runners = host.bound_runners.lock().unwrap();
+        assert!(!runners.is_empty());
+        // Decide and execute read the config through the same default, so a bind names the executors they name.
+        let decided = fgos_execution::executor_model::with_default_executor(&host.cfg);
+        for runner in runners.iter() {
+            assert_eq!(runner["executors"], decided["executors"], "{runner:#}");
+            let invocations = runner["executors"]["claude"]["invocations"]
+                .as_array()
+                .unwrap_or_else(|| panic!("the default executor is not mounted: {runner:#}"));
+            assert!(
+                invocations.iter().any(|i| i["id"] == "legacy-agent-cli"),
+                "{runner:#}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_resumed_commit_with_inherited_files_and_no_settled_round_refuses_by_name_and_commits_nothing(
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = Repo::new();
+        let snapshot = repo.temp.join("unit-at-commit.json");
+        let hook = repo.main.join(".git/hooks/pre-commit");
+        fs::write(
+            &hook,
+            format!(
+                "#!/bin/sh\nfor f in {}/.fgos/assignments/*/unit.json; do cp \"$f\" {}; done\n",
+                repo.main.display(),
+                snapshot.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let host = Host::new(
+            &repo,
+            Some(Port::free()),
+            json!({ "loop": "solo", "params": {} }),
+            Box::new(producer_writes_only_b),
+        );
+        let first = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(first["results"][0]["commit"]["status"], "committed");
+        // The controller died mid-commit on a round that began with `b.txt` already dirty in scope.
+        let mut at_commit: Value = serde_json::from_slice(&fs::read(&snapshot).unwrap()).unwrap();
+        at_commit["bindings"]["producer/1"][0]["preExistingInScope"] = json!(["b.txt"]);
+        let id = first["unitRunId"].as_str().unwrap();
+        fs::write(
+            repo.main
+                .join(".fgos/assignments")
+                .join(id)
+                .join("unit.json"),
+            at_commit.to_string(),
+        )
+        .unwrap();
+        fs::remove_file(&hook).unwrap();
+        let head = git(&repo.tree, &["rev-parse", "HEAD"]);
+        let mut options = host.options(writing_unit());
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = json!(id);
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_ne!(resumed["outcome"], "pass", "{resumed:#}");
+        let refused = &resumed["results"][0]["refused"];
+        assert_eq!(
+            refused["reason"], "pre-existing-dirt-unrecorded",
+            "{resumed:#}"
+        );
+        assert!(
+            refused["detail"].as_str().unwrap().contains("b.txt"),
+            "{resumed:#}"
+        );
+        assert_eq!(git(&repo.tree, &["rev-parse", "HEAD"]), head, "no commit");
     }
 
     #[test]
