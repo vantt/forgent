@@ -306,10 +306,20 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new(spec: &Value) -> Self {
+    /// A fixture under the process's temp directory (`std::env::temp_dir`, so `TMPDIR`). A vector whose expected
+    /// answer names a root that depends on where the fixture sits builds its own root with [`Fixture::at_root`].
+    fn in_temp_dir(spec: &Value) -> Self {
+        Self::at_root(&std::env::temp_dir(), spec)
+    }
+
+    /// A fixture built under `placement`. Only for a vector whose recorded answer is about the placement itself:
+    /// `herdr socket directory that is /tmp is refused` names `/tmp` as the broad root holding the fixture's home,
+    /// so the fixture has to live under `/tmp` whatever `TMPDIR` says, or the resolver would correctly name the
+    /// temp root instead and the case would answer differently on every machine.
+    fn at_root(placement: &Path, spec: &Value) -> Self {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("cp-vec-{}-{unique}", std::process::id()));
+        let dir = placement.join(format!("cp-vec-{}-{unique}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let root = fs::canonicalize(&dir)
@@ -528,7 +538,13 @@ fn machine_private_roots_hide_every_listed_root_that_exists_and_refuse_the_unsaf
     let file = vectors("resources.v1.json");
     let mut report = Report::default();
     for case in cases(&file, "machinePrivateRoots") {
-        let fixture = Fixture::new(&case["fixture"]);
+        let fixture = if case["input"]["herdrSocketPath"] == "/tmp/herdr.sock" {
+            // `herdr socket directory that is /tmp is refused`: the recorded answer names `/tmp` as the broad root
+            // holding the fixture's home, which is true only when the fixture itself is under `/tmp`.
+            Fixture::at_root(Path::new("/tmp"), &case["fixture"])
+        } else {
+            Fixture::in_temp_dir(&case["fixture"])
+        };
         let input = fixture.subst(&case["input"]);
         let result = resolve_machine_private_roots(&machine_input(&fixture, &input))
             .map(|roots| json!(roots));
@@ -547,7 +563,7 @@ fn runtime_directory_to_mask_is_xdg_else_the_users_own_0700_systemd_directory() 
     let file = vectors("resources.v1.json");
     let mut report = Report::default();
     for case in cases(&file, "runtimeDirForMask") {
-        let fixture = Fixture::new(&case["fixture"]);
+        let fixture = Fixture::in_temp_dir(&case["fixture"]);
         let input = fixture.subst(&case["input"]);
         let xdg = input["env"]["XDG_RUNTIME_DIR"].as_str().map(str::to_string);
         let uid = input["uid"].as_u64().map(|u| u as u32);
@@ -577,7 +593,7 @@ fn blind_hidden_roots_list_only_the_roots_that_exist_and_need_a_state_directory(
     let file = vectors("resources.v1.json");
     let mut report = Report::default();
     for case in cases(&file, "blindHiddenRoots") {
-        let fixture = Fixture::new(&case["fixture"]);
+        let fixture = Fixture::in_temp_dir(&case["fixture"]);
         let input = fixture.subst(&case["input"]);
         let config = &input["backendConfig"];
         let temp = opt(config, "privateHomeRoot")
@@ -597,7 +613,7 @@ fn blind_launch_creates_the_mailbox_directory_owner_only_and_leaves_what_it_cann
     let file = vectors("resources.v1.json");
     let mut report = Report::default();
     for case in cases(&file, "createBlindRoots") {
-        let fixture = Fixture::new(&case["fixture"]);
+        let fixture = Fixture::in_temp_dir(&case["fixture"]);
         let input = fixture.subst(&case["input"]);
         let outcome = create_blind_roots_when_missing(input["fgosDir"].as_str().unwrap());
         let expected = fixture.subst(case);
@@ -612,7 +628,7 @@ fn a_grant_target_must_stay_inside_its_declared_root_through_links_and_dot_dot()
     let file = vectors("resources.v1.json");
     let mut report = Report::default();
     for case in cases(&file, "canonicalizeSubpath") {
-        let fixture = Fixture::new(&case["fixture"]);
+        let fixture = Fixture::in_temp_dir(&case["fixture"]);
         let args = fixture.subst(&case["input"]["args"]);
         let target = args[0].as_str().unwrap_or("");
         let root = args[1].as_str().unwrap_or("");
@@ -646,7 +662,7 @@ fn containment_treats_a_root_and_its_children_as_inside_and_a_name_prefix_as_out
 fn workspace_git_metadata_is_the_checkouts_own_git_directory_or_nothing() {
     let file = vectors("resources.v1.json");
     for case in cases(&file, "gitMetadata") {
-        let fixture = Fixture::new(&json!({ "dirs": ["repo"] }));
+        let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["repo"] }));
         match case["layout"].as_str().unwrap() {
             "checkout" => make_dirs(&fixture.at("repo/.git"), 0o755),
             "linked-worktree" => {
@@ -681,7 +697,7 @@ fn workspace_git_metadata_is_the_checkouts_own_git_directory_or_nothing() {
 fn workspace_git_metadata_refuses_a_git_file_the_main_checkout_does_not_register() {
     // Node asks the Git port, which trusts a `.git` file only when the main checkout's registration names it back;
     // a forged one must refuse rather than point the grant at the directory it names.
-    let fixture = Fixture::new(&json!({ "dirs": ["repo", "elsewhere"] }));
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["repo", "elsewhere"] }));
     fs::write(
         fixture.at("repo/.git"),
         format!("gitdir: {}/elsewhere\n", fixture.root),
@@ -764,7 +780,7 @@ fn resolver_turns_each_grant_into_the_resources_node_resolved_and_refuses_the_sa
     let template = mailbox_lock_template();
     let mut report = Report::default();
     for case in cases(&file, "resolveResources") {
-        let fixture = Fixture::new(&case["fixture"]);
+        let fixture = Fixture::in_temp_dir(&case["fixture"]);
         let input = fixture.subst(&case["input"]);
         let result = resolve_confinement_resources(&resolve_input(&fixture, &input, &template))
             .map(|r| serde_json::to_value(r).unwrap());
@@ -804,7 +820,7 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     let env_of = |r: &ResolvedResource| serde_json::to_value(&r.env).unwrap();
 
     // Both directories under the home: two read-only mounts on their real paths, with the four variables.
-    let fixture = Fixture::new(&json!({ "dirs": ["home/.cargo", "home/.rustup"] }));
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["home/.cargo", "home/.rustup"] }));
     let home = format!("{}/home", fixture.root);
     let found = toolchain(&fixture, json!({}));
     assert_eq!(found.len(), 2, "{found:?}");
@@ -833,7 +849,7 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     );
 
     // An absolute CARGO_HOME wins over <home>/.cargo; a relative one is ignored.
-    let fixture = Fixture::new(&json!({ "dirs": ["home/.cargo", "elsewhere/cargo"] }));
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["home/.cargo", "elsewhere/cargo"] }));
     let elsewhere = format!("{}/elsewhere/cargo", fixture.root);
     let found = toolchain(&fixture, json!({ "cargoHome": elsewhere }));
     assert_eq!(found.len(), 1);
@@ -846,11 +862,12 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     );
 
     // A missing directory, or one that is a file, gives no resource and no variable.
-    let fixture = Fixture::new(&json!({ "dirs": ["home"], "files": { "home/.rustup": "x" } }));
+    let fixture =
+        Fixture::in_temp_dir(&json!({ "dirs": ["home"], "files": { "home/.rustup": "x" } }));
     assert!(toolchain(&fixture, json!({})).is_empty());
 
     // A cache inside a machine-private root or a confinement root is never bound.
-    let fixture = Fixture::new(&json!({
+    let fixture = Fixture::in_temp_dir(&json!({
         "dirs": ["home/.fgos/private/cargo", "conf/rustup"],
     }));
     let found = toolchain(
@@ -866,7 +883,7 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     // Exactly one ort prebuilt lib directory under <home>/.cache/ort.pyke.io/dfbin/<triple>/<hash>: the cache is bound
     // read-only on its own path and ORT_LIB_PATH names that lib directory, because ort-sys reads CARGO_NET_OFFLINE as
     // "skip download" and never links the binary it already unpacked.
-    let fixture = Fixture::new(&json!({
+    let fixture = Fixture::in_temp_dir(&json!({
         "dirs": ["home/.cache/ort.pyke.io/dfbin/x86_64-unknown-linux-gnu/5c5f3a1f"],
     }));
     let ort_cache = format!("{}/home/.cache/ort.pyke.io", fixture.root);
@@ -883,14 +900,14 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     assert_eq!(env_of(&found[0]), json!({ "ORT_LIB_PATH": ort_lib }));
 
     // Two lib directories, or no cache directory at all: no ort mount and no ORT_LIB_PATH.
-    let fixture = Fixture::new(&json!({
+    let fixture = Fixture::in_temp_dir(&json!({
         "dirs": [
             "home/.cache/ort.pyke.io/dfbin/x86_64-unknown-linux-gnu/5c5f3a1f",
             "home/.cache/ort.pyke.io/dfbin/aarch64-unknown-linux-gnu/9d2b7c04",
         ],
     }));
     assert!(toolchain(&fixture, json!({})).is_empty());
-    let fixture = Fixture::new(&json!({ "dirs": ["home/.cargo"] }));
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["home/.cargo"] }));
     let found = toolchain(&fixture, json!({}));
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found.iter().all(|r| r.identity != "toolchain-cache:ort"));
@@ -904,7 +921,7 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
 fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never_binds_the_land_target(
 ) {
     let template = mailbox_lock_template();
-    let fixture = Fixture::new(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["main/.fgos", "main/work"] }));
     let fgos = format!("{}/main/.fgos", fixture.root);
     let seat = |access: &str| {
         let input = json!({
@@ -968,7 +985,7 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
 #[test]
 fn a_write_seat_gets_the_host_binary_bind_and_host_bin_when_the_setting_is_on_and_none_when_off() {
     let template = mailbox_lock_template();
-    let fixture = Fixture::new(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["main/.fgos", "main/work"] }));
     let fgos = format!("{}/main/.fgos", fixture.root);
     let seat = || {
         let input = json!({
