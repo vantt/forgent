@@ -346,21 +346,7 @@ pub struct RenewAsk<'a> {
 pub trait CredentialRenewal {
     /// `{ status, reason }` of the renewal; `None` when it answered nothing.
     fn renew(&self, ask: &RenewAsk<'_>) -> Result<Option<Value>, String>;
-
-    /// Milliseconds until the login the ask names expires; `None` when that cannot be read, which makes a launch wait
-    /// for the renewal as it always did.
-    fn expires_in_ms(&self, _ask: &RenewAsk<'_>) -> Option<f64> {
-        None
-    }
-
-    /// Renew a login the launch does not wait for: it runs on its own, so the launch never holds the account lock
-    /// for it. The default renews nothing; a renewal that can outlive the call overrides it.
-    fn renew_without_waiting(&self, _ask: &RenewAsk<'_>) {}
 }
-
-/// A launch waits for a login's renewal only when the login expires within this window; a login valid past it
-/// launches at once with the token it has, and its renewal does not hold the launch.
-pub const LAUNCH_RENEWAL_WINDOW_MS: f64 = 120_000.0;
 
 fn is_confined(entry: Option<&Value>) -> bool {
     entry
@@ -432,24 +418,14 @@ pub fn renew_leased_login(
         .unwrap_or(crate::confinement::policy::DEFAULT_SEAT_TIMEOUT_MS);
     let mut outcomes = Vec::new();
     for source in sources {
-        let ask = RenewAsk {
+        let outcome = renewal.renew(&RenewAsk {
             provider,
             account_id,
             credential_source: source,
             runtime_dir: &credential_runtime_dir,
             seat_timeout_ms,
-        };
+        });
         let cli = source.get("cli").cloned().unwrap_or(Value::Null);
-        if renewal
-            .expires_in_ms(&ask)
-            .is_some_and(|left| left >= LAUNCH_RENEWAL_WINDOW_MS)
-        {
-            renewal.renew_without_waiting(&ask);
-            outcomes
-                .push(json!({ "cli": cli, "status": "fresh", "reason": "outside-launch-window" }));
-            continue;
-        }
-        let outcome = renewal.renew(&ask);
         match &outcome {
             Ok(Some(renewed)) => outcomes.push(json!({
                 "cli": cli,

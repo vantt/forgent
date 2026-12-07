@@ -1443,6 +1443,7 @@ fn rotation_and_the_walk_state_follow_the_attempt_chain_as_node_read_it() {
     );
 }
 
+/// A leg that is not ok says why: the call's own reason first, then the provider's signal, then the exit code.
 #[test]
 fn a_direct_leg_that_is_not_ok_always_carries_a_reason() {
     let reason = |result: Value| {
@@ -1458,6 +1459,10 @@ fn a_direct_leg_that_is_not_ok_always_carries_a_reason() {
     );
     assert_eq!(
         reason(json!({ "ok": false, "exitCode": 2 })),
+        json!("exit-2")
+    );
+    assert_eq!(
+        reason(json!({ "ok": false, "exitCode": "2" })),
         json!("exit-2")
     );
     assert_eq!(reason(json!({ "ok": false })), json!("no-failure-reported"));

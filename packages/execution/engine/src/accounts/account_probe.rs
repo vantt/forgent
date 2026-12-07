@@ -442,6 +442,26 @@ pub fn with_probe_binding(assignment: &Value, executor_id: &str, invocation_id: 
     out
 }
 
+/// The code that says why a harness leg did not come out `ok`: the run's own failure code; else the classifier's
+/// matched rule; else the run's failure cause; else a fixed code saying the run reported none. It never repeats
+/// the outcome, which the row carries on its own. An `ok` leg has no reason.
+pub fn reason_code(
+    outcome: &Value,
+    failure_code: Option<&str>,
+    matched_rule: Option<&str>,
+    cause: Option<&str>,
+) -> Option<String> {
+    if outcome == &json!("ok") {
+        return None;
+    }
+    let reason = [failure_code, matched_rule, cause]
+        .into_iter()
+        .flatten()
+        .find(|text| !text.is_empty())
+        .unwrap_or("no-failure-reported");
+    Some(reason.to_owned())
+}
+
 /// What the direct leg's call answered, as a row: `ok`, `auth`, `quota`, `other`, `no-probe`.
 pub fn direct_row(
     cli: Option<&str>,
@@ -461,27 +481,24 @@ pub fn direct_row(
             _ => "other",
         }
     };
-    // A leg that did not come out ok always says why: the call's own reason, else the provider's signal, else the
-    // exit code, else a fixed code saying the call reported none.
+    // A leg that did not come out ok always says why: the call's own reason first, then the provider's signal, then
+    // the exit code, else a fixed code saying the call reported none.
     let why = if outcome == "ok" {
         result.get("reason").cloned().unwrap_or(Value::Null)
     } else {
-        let signal = result
-            .get("providerSignal")
-            .and_then(Value::as_str)
-            .filter(|t| !t.is_empty());
+        let signal = result.get("providerSignal").and_then(Value::as_str);
         let exit = result.get("exitCode").filter(|c| !c.is_null()).map(|c| {
             format!(
                 "exit-{}",
-                c.as_i64().map_or_else(|| c.to_string(), |n| n.to_string())
+                c.as_str().map_or_else(|| c.to_string(), str::to_owned)
             )
         });
-        json!(reason
-            .filter(|t| !t.is_empty())
-            .map(str::to_owned)
-            .or_else(|| signal.map(str::to_owned))
-            .or(exit)
-            .unwrap_or_else(|| "no-failure-reported".to_owned()))
+        json!(reason_code(
+            &json!(outcome),
+            reason,
+            signal,
+            exit.as_deref()
+        ))
     };
     let evidence = result
         .get("detail")
