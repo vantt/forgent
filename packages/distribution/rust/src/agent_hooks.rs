@@ -1261,6 +1261,10 @@ fn install_group_row(config: &mut Map<String, Value>, row: &HookRow) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct InstallResult {
     pub wired: bool,
+    /// Whether this install wrote a file (a hook file or a shell pin); false when everything was already in place.
+    /// Not part of the recorded result shape.
+    #[serde(skip)]
+    pub written: bool,
     /// `Some("malformed")` when an existing file was skipped.
     pub skipped_existing: Option<&'static str>,
     /// The line naming a refused mailbox opt-in.
@@ -1338,6 +1342,7 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
     }
     Ok(InstallResult {
         wired: true,
+        written: changed,
         mailbox: mailbox_notice(&rows, cli, &opt_in),
         backups,
         ..InstallResult::default()
@@ -1383,6 +1388,7 @@ pub fn install_extension_hook(
         .collect();
     Ok(InstallResult {
         wired: true,
+        written: true,
         mailbox,
         backups,
         ..InstallResult::default()
@@ -1397,7 +1403,11 @@ pub fn install_hook(root: &Path, cli: &str, env: Env) -> Result<InstallResult, A
     };
     // A skipped hook file (outside the project, malformed) leaves the CLI's project settings alone too.
     if result.wired {
-        result.shell_pin = install_shell_pin(root, cli, env, &mut result.backups)?;
+        let pin = install_shell_pin(root, cli, env, &mut result.backups)?;
+        result.written |= pin
+            .as_deref()
+            .is_some_and(|line| line.starts_with("shell pin set:"));
+        result.shell_pin = pin;
     }
     Ok(result)
 }
@@ -3354,6 +3364,16 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "{\n  \"a\": 1,\n  oops\n}"
         );
+    }
+
+    #[test]
+    fn an_install_reports_a_write_only_when_it_changed_a_file_and_not_on_a_repeat() {
+        let fx = Fixture::new("written", "project");
+        let lookup = fx.env();
+        let first = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        assert!(first.wired && first.written);
+        let again = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        assert!(again.wired && !again.written);
     }
 
     #[cfg(unix)]

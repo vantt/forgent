@@ -306,7 +306,7 @@ fn agent_hook_fix(root: &Path, id: &str, cli: &str) -> FixResult {
         return FixResult::done(id, false, refusal);
     }
     match install_hook(root, cli, &|key| std::env::var(key).ok()) {
-        Ok(result) => FixResult::done(id, result.wired, install_message(cli, &result)),
+        Ok(result) => FixResult::done(id, result.written, install_message(cli, &result)),
         Err(failure) => FixResult::done(id, false, failure.to_string()),
     }
 }
