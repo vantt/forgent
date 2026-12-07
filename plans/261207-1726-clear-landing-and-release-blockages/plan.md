@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Clear six landing and release blockages: a lead's land carries its widened footprint and survives its plan going done, dead-runner tickets settle, the merge-slot waiters wait, bench timers stay out of systemd, fgctl repair keeps the pin"
-status: ready
+status: withdrawn
 priority: P1
 blockedBy: []
 host: fg-server2-jdp2bv
@@ -68,6 +68,13 @@ footprint:
 ---
 
 # Clear six landing and release blockages
+
+**Withdrawn 2026-12-07 17:37, minutes after it went ready, before admission.** The settled discussion
+`plans/discussions/ds-gkn2smvs5h-speed-stability-umbrella/DISCUSSION.md` (§3 row 7, §7) already decided that no
+separate plan is written for `p-izacbgl3ou`. Its rows go into plan `261207-1719-speed-stability-umbrella` (M1.1, M1.2,
+M2.1, M2.2), the umbrella closes `p-izacbgl3ou`, and `p-mkhfs6wwbx` goes to plan `261205-1709` phase 1 (§3 rows 9 and
+25). This plan was written from the backlog row before the umbrella landed, and it would duplicate that work. Its
+phase files keep the file:line facts gathered on main at `01ab020e9b`, and the umbrella's phases may reuse them.
 
 This is the Tier 1 small plan named in the standing order of 2026-12-07 10:40 (`plans/standing-orders.md`): six rows
 that keep the merge slot, landing and release blocked. It is bound to row `p-izacbgl3ou`. `host` is fg-server2 because
