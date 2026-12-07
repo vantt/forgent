@@ -55,8 +55,9 @@ export function unlinkSharedDirs(worktreePath) {
 /**
  * The Git door checks the activation fence in the repository's main checkout, and the fixture writes the machine
  * id into the repository's shared git config, so the fixture is placed only when the repository is itself a main
- * checkout (a `.git` directory) that holds no fence: a fresh CI clone. A linked worktree, or any activated
- * checkout, is never touched.
+ * checkout (a `.git` directory) that holds no fence and no activation record: a fresh CI clone, where both are
+ * gitignored and so absent. A linked worktree, or any activated checkout (even one that lost its fence, which
+ * `fgctl upgrade` repairs), is never touched.
  */
 export function placeFreshCloneFence(repoRoot) {
   const dirs = repositoryDirs(repoRoot);
@@ -64,6 +65,7 @@ export function placeFreshCloneFence(repoRoot) {
   const mainRoot = path.dirname(dirs.commonDir);
   if (fs.realpathSync(repoRoot) !== mainRoot) return false;
   if (fs.existsSync(path.join(mainRoot, '.fgos/locks/activation.lock'))) return false;
+  if (fs.existsSync(path.join(mainRoot, '.fgos/installation/activation.json'))) return false;
   prepareActivatedGitFixture(mainRoot);
   return true;
 }
