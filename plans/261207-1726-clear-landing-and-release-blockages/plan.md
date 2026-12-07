@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Clear six landing and release blockages: a lead's land carries its widened footprint and survives its plan going done, dead-runner tickets settle, the merge-slot waiters wait, bench timers stay out of systemd, fgctl repair keeps the pin"
-status: draft
+status: ready
 priority: P1
 blockedBy: []
 host: fg-server2-jdp2bv
