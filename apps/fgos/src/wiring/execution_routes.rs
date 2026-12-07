@@ -42,6 +42,10 @@
 //!   `{ runtimeDir, statePath, auditPath }`.
 //! * `quarantine-account`: `{ provider, accountId, reasonCode, until?, resetKnown?, kind?, runtimeDir? }`: quarantine
 //!   an account in the lease state, under its lock. Result `{ quarantine }`.
+//! * `prepare-confinement`: `{ resolve, request, backend? }`: the bwrap driver's own preparation, without a launch:
+//!   `resolve` (the resolver input of `PolicyResolver`) gives the resources, the driver prepares `request` over them.
+//!   Result `{ invocation, claims, bwrapPrefix, agentArgv, launchDigest, providerCapacity, credentialWriteBack }`.
+//!   For the Node live mailbox harness, which spawns the sandbox itself.
 //!
 //! A `run-unit` process is the unit run's controller for its caller, which keeps stdin open until it read the
 //! answer. Once the request arrived, end of stdin means the caller is gone. Where the attempt's locks were lent to
@@ -81,7 +85,7 @@ pub const EXIT_VERSION_MISMATCH: i32 = 3;
 pub const EXIT_INVALID_REQUEST: i32 = 65;
 
 /// The operations this route serves, in the contract's order.
-pub const OPS: [&str; 13] = [
+pub const OPS: [&str; 14] = [
     "run-unit",
     "launch-session",
     "custody",
@@ -95,6 +99,7 @@ pub const OPS: [&str; 13] = [
     "bind-head-seat",
     "provider-capacity-paths",
     "quarantine-account",
+    "prepare-confinement",
 ];
 
 /// Run the route with the args after `execution`; returns the exit code.
@@ -251,6 +256,7 @@ pub fn run(
         "bind-head-seat" => bind_head_seat(&request),
         "provider-capacity-paths" => provider_capacity_paths(&request),
         "quarantine-account" => quarantine_account(&request),
+        "prepare-confinement" => prepare_confinement(&request),
         _ => cancel(&request),
     };
     match answered {
@@ -654,6 +660,36 @@ fn bind_head_seat(request: &Value) -> Result<Value, String> {
     })
 }
 
+/// The bwrap driver's preparation of `request` over the resources `resolve` names, run as `launch-session` runs it
+/// but starting nothing: the argv and env a caller spawns itself.
+fn prepare_confinement(request: &Value) -> Result<Value, String> {
+    use fgos_execution_engine::confinement::cleanup::probes::PolicyResolver;
+    use fgos_execution_engine::confinement::driver::{BackendDriver, ResourceResolver};
+    let object = |key: &str| {
+        request
+            .get(key)
+            .filter(|value| value.is_object())
+            .ok_or_else(|| format!("{key} must be an object"))
+    };
+    let (resolve, launch) = (object("resolve")?, object("request")?);
+    let backend = request.get("backend").cloned().unwrap_or_else(|| json!({}));
+    let resources = PolicyResolver
+        .resolve(resolve)
+        .map_err(|e| e.message)?;
+    let prepared = super::unit_run_host::execution::bwrap_driver()
+        .prepare(&json!({ "coverage": {}, "resources": resources }), launch, &backend)
+        .map_err(|e| e.message)?;
+    Ok(json!({
+        "invocation": prepared.invocation,
+        "claims": prepared.claims,
+        "bwrapPrefix": prepared.bwrap_prefix,
+        "agentArgv": prepared.agent_argv,
+        "launchDigest": prepared.launch_digest,
+        "providerCapacity": prepared.provider_capacity,
+        "credentialWriteBack": prepared.credential_write_back,
+    }))
+}
+
 /// Where the lease state lives (`providerCapacityStatePaths`): the state file and the audit log beside it.
 fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
     with_accounts(request, fgos_holder_lock::lock_root(), |accounts| {
@@ -799,5 +835,44 @@ mod lease_state_op_tests {
         assert!(quarantine_account(&json!({ "provider": "alpha" })).is_err());
         assert!(bind_head_seat(&json!({ "runnerConfig": {} })).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod prepare_confinement_op_tests {
+    use super::*;
+
+    #[test]
+    fn the_prepare_op_returns_the_drivers_argv_over_the_resolved_resources_and_starts_nothing() {
+        let dir = std::env::temp_dir().join(format!("fgos-prepare-op-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ws = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+        let asked = json!({
+            "resolve": {
+                "dispatchId": "d-op",
+                "context": { "cwd": ws, "repoRoot": ws },
+                "grants": [{ "resource": "workspace", "access": "write" }],
+                "backendConfig": {},
+            },
+            "request": { "dispatchId": "d-op", "invocation": { "command": "agent-cli", "args": ["--x"], "env": {} } },
+            "backend": { "config": { "executable": "/opt/bwrap" } },
+        });
+        let answer = prepare_confinement(&asked).unwrap();
+        assert_eq!(answer["invocation"]["command"], "/opt/bwrap");
+        let args: Vec<&str> = answer["invocation"]["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert!(args.windows(3).any(|w| w == ["--bind", ws.as_str(), ws.as_str()]), "{args:?}");
+        assert_eq!(args[args.len() - 2], "agent-cli");
+        assert!(answer["bwrapPrefix"].is_null(), "no attempt, no prefix");
+        for key in ["resolve", "request"] {
+            let mut bad = asked.clone();
+            bad[key] = json!("x");
+            assert_eq!(prepare_confinement(&bad).unwrap_err(), format!("{key} must be an object"));
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

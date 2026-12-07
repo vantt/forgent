@@ -66,6 +66,10 @@
     "quarantine-account": {
       "payload": { "provider": "string", "accountId": "string", "reasonCode": "string", "until": "string?: ISO time", "resetKnown": "boolean?", "kind": "string?: temporary by default", "detail": "any?", "runtimeDir": "string?: the machine's when absent" },
       "result": { "quarantine": "the quarantine written into the account's lease state, under the state lock" }
+    },
+    "prepare-confinement": {
+      "payload": { "resolve": "object: the resolver input (dispatchId, context, grants, backendConfig, ...) whose resources the driver mounts", "request": "object: the confinement request (dispatchId, invocation, context, ...)", "backend": "object?: { config: { executable? } }" },
+      "result": { "invocation": "the request's invocation with the backend command, the sandbox argv and the resolved env", "claims": "object", "bwrapPrefix": "string[]|null: a supervised attempt only", "agentArgv": "string[]|null", "launchDigest": "string|null", "providerCapacity": "object|null", "credentialWriteBack": "object|null" }
     }
   }
 }
