@@ -270,21 +270,24 @@ fn settle_admission<H: UnitRunHost>(
     }
 }
 
-/// Whether the options ask to resume an earlier unit run.
-fn is_resume(options: &Value) -> bool {
-    options.get("resumeUnitRunId").is_some_and(|v| !v.is_null())
+/// The unit run the options ask to resume, if any: the sweep before the run keeps it out of its prune pass.
+fn resume_id(options: &Value) -> Option<&str> {
+    options.get("resumeUnitRunId").and_then(Value::as_str)
 }
 
 #[cfg(test)]
 mod resume_tests {
-    use super::is_resume;
+    use super::resume_id;
     use serde_json::json;
 
     #[test]
-    fn a_run_that_names_a_unit_run_to_resume_is_a_resume() {
-        assert!(is_resume(&json!({ "resumeUnitRunId": "unit-run-1-aa" })));
-        assert!(!is_resume(&json!({ "resumeUnitRunId": null })));
-        assert!(!is_resume(&json!({})));
+    fn a_resume_names_its_unit_run_so_the_sweep_keeps_it() {
+        assert_eq!(
+            resume_id(&json!({ "resumeUnitRunId": "unit-run-1-aa" })),
+            Some("unit-run-1-aa")
+        );
+        assert_eq!(resume_id(&json!({ "resumeUnitRunId": null })), None);
+        assert_eq!(resume_id(&json!({})), None);
     }
 }
 
@@ -311,10 +314,11 @@ fn run_unit_body<H: UnitRunHost + Sync>(
     let main_root = text(options.get("repoRoot"))
         .map(|r| std::path::absolute(r).unwrap_or_else(|_| PathBuf::from(r)))
         .or_else(|| roots.as_ref().ok().map(|r| r.main_checkout_root.clone()));
-    // Private homes of earlier runs whose pane has closed hold a login copy: reclaimed, best effort. A resume
-    // skips the sweep: it also prunes old settled run directories, and the run being resumed may be one of them.
-    if let Some(root) = main_root.as_ref().filter(|_| !is_resume(options)) {
-        host.sweep_attempts(&host.fgos_dir(root).join("assignments"));
+    // Orphaned attempts are adopted and private homes of earlier runs whose pane has closed are reclaimed, best
+    // effort. A resume sweeps too (it depends on the adopt), but its prune of old settled run directories leaves
+    // the run being resumed.
+    if let Some(root) = main_root.as_ref() {
+        host.sweep_attempts_keeping(&host.fgos_dir(root).join("assignments"), resume_id(options));
     }
     let roots = roots?;
     let main_root = main_root.unwrap_or_else(|| roots.main_checkout_root.clone());

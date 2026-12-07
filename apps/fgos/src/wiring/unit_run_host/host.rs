@@ -262,6 +262,9 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
     fn sweep_attempts(&self, assignments_root: &Path) {
         machine::sweep_attempts(assignments_root);
     }
+    fn sweep_attempts_keeping(&self, assignments_root: &Path, keep_unit_run_id: Option<&str>) {
+        machine::sweep_attempts_keeping(assignments_root, keep_unit_run_id);
+    }
     fn load_runner_config(&self, main_root: &Path) -> Result<Value, RunUnitError> {
         let (config, origins) = machine::load_runner_config_with_origins(main_root)?;
         if let Ok(mut held) = self.origins.lock() {
