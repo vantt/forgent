@@ -465,7 +465,10 @@ fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the
     let release = project.join("state/releases").join(digest_of("4"));
     fs::create_dir_all(release.join("bin")).unwrap();
     let host = release.join("bin/fgos");
-    fs::copy(support::supervisor::internal_harness(), &host).unwrap();
+    fgos_process::test_support::install_executable(
+        &support::supervisor::internal_harness(),
+        &host,
+    );
     let payload = release.join("libexec/legacy-node");
     fs::create_dir_all(payload.join("src/session-host")).unwrap();
     fs::write(payload.join("src/session-host/head-request.mjs"), "console.log(JSON.stringify({result:'done',data:{release:'new',host:process.env.FGOS_HEAD_REQUEST_HOST_BIN}}));").unwrap();
@@ -495,18 +498,7 @@ fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the
             cmd.arg("finalize-home");
         }
         cmd.args(["--protocol", "1", "--run-dir"]).arg(&project);
-        // The host was just copied: a child another test thread forks at that moment can still hold the copy's
-        // write descriptor, and exec then answers ETXTBSY until it closes.
-        let mut tries = 0;
-        loop {
-            match cmd.output() {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
-                    tries += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                }
-                other => break other.unwrap(),
-            }
-        }
+        cmd.output().unwrap()
     };
     let request = run("head-request");
     assert!(

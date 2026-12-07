@@ -58,6 +58,7 @@ fgos-process = { path = "../../packages/process/rust" }
 libc = { workspace = true }
 
 [dev-dependencies]
+fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }

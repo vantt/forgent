@@ -2178,15 +2178,9 @@ pub(crate) mod test_runner {
             input: Option<&[u8]>,
             timeout: Duration,
         ) -> io::Result<fgos_process::spawn::Outcome> {
-            for _ in 0..50 {
-                match BoundedRunner.run(program, args, env, cwd, input, timeout) {
-                    Err(e) if e.raw_os_error() == Some(26) => {
-                        std::thread::sleep(Duration::from_millis(20))
-                    }
-                    other => return other,
-                }
-            }
-            BoundedRunner.run(program, args, env, cwd, input, timeout)
+            fgos_process::test_support::retry_on_busy(|| {
+                BoundedRunner.run(program, args, env, cwd, input, timeout)
+            })
         }
     }
 }

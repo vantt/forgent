@@ -135,10 +135,7 @@ fn recover_as_owner(f: &Fixture, extra: &[&str]) -> Answer {
 /// The call from under a process the kernel names `claude`: a copy of the shell, which runs fgos as its child.
 fn recover_under_agent(f: &Fixture, extra: &[&str]) -> Answer {
     let agent = f.temp.join("claude");
-    // Written under another name and renamed into place, so the executed path was never opened for writing.
-    let staging = f.temp.join("claude.tmp");
-    fs::copy("/bin/sh", &staging).unwrap();
-    fs::rename(&staging, &agent).unwrap();
+    fgos_process::test_support::install_executable(&fs::canonicalize("/bin/sh").unwrap(), &agent);
     let mut shell = Command::new(&agent);
     as_own_writer(&mut shell, f)
         .arg("-c")
@@ -147,18 +144,7 @@ fn recover_under_agent(f: &Fixture, extra: &[&str]) -> Answer {
         .arg(fgos_bin())
         .args(["git", "recover", "--json"])
         .args(extra);
-    // A parallel test thread can fork while the copy's write handle is still open, so that child holds the file
-    // writable and exec fails with ETXTBSY until the child execs; the file is ready, so retry briefly.
-    let mut tries = 0;
-    let out = loop {
-        match shell.output() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 20 => {
-                tries += 1;
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            other => break other.unwrap(),
-        }
-    };
+    let out = shell.output().unwrap();
     parse(&out.stdout, &out.stderr, out.status.code().unwrap_or(-1))
 }
 

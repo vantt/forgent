@@ -414,18 +414,10 @@ mod tests {
             input: Option<&[u8]>,
             timeout: std::time::Duration,
         ) -> io::Result<fgos_process::spawn::Outcome> {
-            for _ in 0..100 {
-                match fgos_distribution::agent_hooks::BoundedRunner
+            fgos_process::test_support::retry_on_busy(|| {
+                fgos_distribution::agent_hooks::BoundedRunner
                     .run(program, args, env, cwd, input, timeout)
-                {
-                    Err(error) if error.raw_os_error() == Some(26) => {
-                        std::thread::sleep(std::time::Duration::from_millis(20));
-                    }
-                    other => return other,
-                }
-            }
-            fgos_distribution::agent_hooks::BoundedRunner
-                .run(program, args, env, cwd, input, timeout)
+            })
         }
     }
 

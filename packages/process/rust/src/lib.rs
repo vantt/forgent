@@ -19,6 +19,8 @@ pub mod path;
 pub mod platform;
 pub mod random;
 pub mod spawn;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 
 pub use platform::ProcessPlatform;
 
