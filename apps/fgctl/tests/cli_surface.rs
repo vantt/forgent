@@ -135,6 +135,56 @@ fn help_names_the_exit_codes_the_table_gives_to_not_ready_and_an_unreadable_pin(
 }
 
 #[test]
+fn upgrade_inside_a_release_run_with_no_source_is_refused_before_any_download() {
+    let dir = Scratch::new("release-run-upgrade");
+    let conflict = {
+        let table: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../packages/host-runtime/contracts/exit-codes.v1.json"
+        ))
+        .unwrap();
+        table["categories"]["conflict"].as_i64().unwrap() as i32
+    };
+    let run = |extra: &[(&str, &str)]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fgctl"));
+        command
+            .args(["upgrade"])
+            .current_dir(dir.path())
+            .env("HOME", dir.path())
+            .env("XDG_STATE_HOME", dir.path().join("state"))
+            .env("FGOS_STATE_ROOT", dir.path().join("state").join("fgos"))
+            .env("FGOS_RELEASE_RUN", "1")
+            .env_remove("FGCTL_FROM")
+            .env_remove("FGCTL_VERSION")
+            .env("FGCTL_ASSET_BASE_URL", "http://127.0.0.1:9");
+        for (name, value) in extra {
+            command.env(name, value);
+        }
+        command.output().expect("spawn fgctl")
+    };
+
+    let refused = run(&[("FGCTL_VERSION", "v1.2.3")]);
+    assert_eq!(
+        refused.status.code(),
+        Some(conflict),
+        "{}",
+        text(&refused.stderr)
+    );
+    let stderr = text(&refused.stderr);
+    assert!(stderr.contains("release-run-needs-source"), "{stderr}");
+    assert!(stderr.contains("release.stage"), "{stderr}");
+    assert!(!stderr.contains("downloading"), "{stderr}");
+    assert!(refused.stdout.is_empty(), "{}", text(&refused.stdout));
+
+    // A named source passes the refusal; here it then stops at the missing workspace.
+    let named = run(&[("FGCTL_FROM", "/nonexistent-release-tree")]);
+    assert!(
+        !text(&named.stderr).contains("release-run-needs-source"),
+        "{}",
+        text(&named.stderr)
+    );
+}
+
+#[test]
 fn unknown_verb_exits_four_and_suggests_the_closest_verb() {
     let dir = Scratch::new("unknown-verb");
     let out = fgctl(dir.path(), &["upgrde"]);

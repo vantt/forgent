@@ -143,6 +143,18 @@ impl ReleasePorts for Fixture {
         }
         Ok(i32::from(self.failing.contains(&line.as_str())))
     }
+    fn run_with_env(
+        &self,
+        argv: &[String],
+        dir: Option<&Path>,
+        _env: &[(String, String)],
+    ) -> Result<i32, String> {
+        self.run(argv, dir)
+    }
+    fn make_stage_dir(&self) -> Result<PathBuf, String> {
+        Ok(PathBuf::from("/stage"))
+    }
+    fn remove_stage_dir(&self, _path: &Path) {}
     fn ask_owner(&self, apply: &[String]) -> Result<String, String> {
         self.asked.borrow_mut().push(apply.join(" "));
         if self.ask_fails {
@@ -591,6 +603,8 @@ fn a_malformed_recipe_is_refused_by_name() {
         json!({"reversible": true, "apply": ["a"]}),
         json!({"apply": ["a"], "shell": "x"}),
         json!({"checks": [[]]}),
+        json!({"reversible": false, "stage": [["tar"]], "apply": ["a"]}),
+        json!({"stage": [["tar"]]}),
     ] {
         assert_eq!(
             run(&Fixture::with(recipe), RunOptions::default())

@@ -1,6 +1,7 @@
 //! The release rule: what `release run` does with a project's recipe (`release.*` config keys), in order, and nothing
 //! about what the recipe runs. The recipe is project data: `reversible` (boolean, default false), `checks` (argv
-//! lists), `apply`, `probe`, `rollback` (argv lists). An unset `apply` means the project declares no release.
+//! lists), `stage` (argv lists run in the check checkout after the checks), `apply`, `probe`, `rollback` (argv
+//! lists). An unset `apply` means the project declares no release.
 //!
 //! Every external call (the config read, the git and lock reads, the release record, running an argv, the owner
 //! question and the report) is behind [`ReleasePorts`], so the proof drives fixtures; the run supervisor owns the
@@ -15,6 +16,8 @@ use std::path::{Path, PathBuf};
 pub struct Recipe {
     pub reversible: bool,
     pub checks: Vec<Vec<String>>,
+    /// Commands run in the check checkout once every check passed, to put the checked tree where `apply` takes it.
+    pub stage: Vec<Vec<String>>,
     pub apply: Option<Vec<String>>,
     pub probe: Option<Vec<String>>,
     pub rollback: Option<Vec<String>>,
@@ -36,8 +39,8 @@ fn argv_of(value: &Value, key: &str) -> Result<Vec<String>, String> {
 }
 
 impl Recipe {
-    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the five, a wrong
-    /// type, or `reversible` without a `rollback` is refused with the reason.
+    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the six, a wrong
+    /// type, `reversible` without a `rollback`, or a `stage` without `reversible`, is refused with the reason.
     pub fn from_value(value: &Value) -> Result<Recipe, String> {
         let empty = Map::new();
         let object = match value {
@@ -62,6 +65,12 @@ impl Recipe {
                         recipe.checks.push(argv_of(entry, "checks")?);
                     }
                 }
+                "stage" => {
+                    let list = value.as_array().ok_or("release.stage must be a list")?;
+                    for entry in list {
+                        recipe.stage.push(argv_of(entry, "stage")?);
+                    }
+                }
                 "apply" => recipe.apply = Some(argv_of(value, "apply")?),
                 "probe" => recipe.probe = Some(argv_of(value, "probe")?),
                 "rollback" => recipe.rollback = Some(argv_of(value, "rollback")?),
@@ -71,6 +80,9 @@ impl Recipe {
         if recipe.reversible && recipe.rollback.is_none() {
             return Err("release.reversible is true but release.rollback is not set".into());
         }
+        if !recipe.reversible && !recipe.stage.is_empty() {
+            return Err("release.stage needs a reversible release: an irreversible release is applied by the owner, so nothing is staged for it".into());
+        }
         Ok(recipe)
     }
 }
@@ -79,7 +91,14 @@ impl Recipe {
 /// provenance, ...}`): in its `value`, the first object that holds a recipe key, with a leaf given as `{value: x}`
 /// (a value with its provenance) reduced to `x`. `Null` when the answer holds no recipe key.
 pub fn release_subtree(answer: &Value) -> Value {
-    const KEYS: [&str; 5] = ["reversible", "checks", "apply", "probe", "rollback"];
+    const KEYS: [&str; 6] = [
+        "reversible",
+        "checks",
+        "stage",
+        "apply",
+        "probe",
+        "rollback",
+    ];
     fn leaf(value: &Value) -> Value {
         match value {
             Value::Object(object) if object.contains_key("value") => leaf(&object["value"]),
@@ -203,6 +222,17 @@ pub trait ReleasePorts: CheckoutPorts {
     /// Runs one argv (no shell) and returns its exit code: in `dir` when given (a check's checkout), else from the
     /// project root.
     fn run(&self, argv: &[String], dir: Option<&Path>) -> Result<i32, String>;
+    /// [`ReleasePorts::run`] with `env` (name, value) added to the argv's environment after everything else.
+    fn run_with_env(
+        &self,
+        argv: &[String],
+        dir: Option<&Path>,
+        env: &[(String, String)],
+    ) -> Result<i32, String>;
+    /// Makes the empty directory a run's stage commands write the tree to, outside the check checkout, one per run.
+    fn make_stage_dir(&self) -> Result<PathBuf, String>;
+    /// Removes the directory `make_stage_dir` made. Called once the run ends, however it ended.
+    fn remove_stage_dir(&self, path: &Path);
     /// Files the owner question carrying the exact apply argv; returns its id.
     fn ask_owner(&self, apply: &[String]) -> Result<String, String>;
     /// Writes one report line to the owner (information, not a choice).
@@ -354,6 +384,27 @@ impl RunReport {
     }
 }
 
+/// Removes the stage directory when the run ends, on every exit.
+struct StageDirGuard<'a> {
+    ports: &'a dyn ReleasePorts,
+    dir: Option<PathBuf>,
+}
+
+impl Drop for StageDirGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(dir) = self.dir.take() {
+            self.ports.remove_stage_dir(&dir);
+        }
+    }
+}
+
+/// The variable the apply step always carries: `fgctl upgrade` then takes no source but the one it names.
+pub const RELEASE_RUN_ENV: &str = "FGOS_RELEASE_RUN";
+/// Names the directory a stage command writes the checked tree to.
+pub const STAGE_DIR_ENV: &str = "FGOS_RELEASE_STAGE_DIR";
+/// Names the source `fgctl upgrade` applies.
+pub const UPGRADE_SOURCE_ENV: &str = "FGCTL_FROM";
+
 struct CheckoutGuard<'a> {
     ports: &'a dyn CheckoutPorts,
     checkout: Option<PathBuf>,
@@ -467,16 +518,21 @@ fn mark(ports: &dyn ReleasePorts, marked: &mut bool, step: &str) -> Result<(), O
 }
 
 /// Runs every check in a checkout of `tip` made for them and removed after them on every exit (unless `keep_checkout`
-/// is true). `Some` is the outcome that ends the run (nothing is made when there are no checks). A removal that fails
+/// is true), then the `stage` commands (when `stage_dir` is given) in the same checkout, each with
+/// `FGOS_RELEASE_STAGE_DIR` set. `Some` is the outcome that ends the run (nothing is made when there is nothing to
+/// run; a failed stage command ends the run the way a failed check does). A removal that fails
 /// is reported and logged; the outcome stands.
 fn run_checks(
     ports: &dyn ReleasePorts,
     checks: &[Vec<String>],
+    stage: &[Vec<String>],
+    stage_dir: Option<&Path>,
     tip: &str,
     keep_checkout: bool,
     kept_checkout: &mut Option<PathBuf>,
 ) -> Option<Outcome> {
-    if checks.is_empty() {
+    let stage = if stage_dir.is_some() { stage } else { &[] };
+    if checks.is_empty() && stage.is_empty() {
         return None;
     }
     let checkout = match ports.make_check_checkout(tip) {
@@ -488,9 +544,26 @@ fn run_checks(
     }
     let guard = CheckoutGuard::new(ports, checkout.clone(), tip, keep_checkout);
     let mut ended = None;
-    for check in checks {
+    let stage_env: Vec<(String, String)> = stage_dir
+        .map(|dir| {
+            vec![(
+                STAGE_DIR_ENV.to_string(),
+                dir.to_string_lossy().into_owned(),
+            )]
+        })
+        .unwrap_or_default();
+    let commands = checks
+        .iter()
+        .map(|argv| (argv, false))
+        .chain(stage.iter().map(|argv| (argv, true)));
+    for (check, staging) in commands {
         let from = ports.log_len();
-        match ports.run(check, Some(guard.path())) {
+        let ran = if staging {
+            ports.run_with_env(check, Some(guard.path()), &stage_env)
+        } else {
+            ports.run(check, Some(guard.path()))
+        };
+        match ran {
             Ok(0) => {}
             Ok(exit) => {
                 let (log, failing) = red_evidence(ports, from);
@@ -504,7 +577,11 @@ fn run_checks(
             }
             Err(why) => {
                 ended = Some(failed(
-                    "check-not-run",
+                    if staging {
+                        "stage-not-run"
+                    } else {
+                        "check-not-run"
+                    },
                     format!("{}: {why}", line_of(check)),
                 ));
                 break;
@@ -547,7 +624,28 @@ fn steps(
     if let Err(outcome) = land_check(ports) {
         return outcome;
     }
-    if let Some(outcome) = run_checks(ports, &recipe.checks, &tip, keep_checkout, kept_checkout) {
+    // Staging only serves an apply this run goes on to run; an irreversible release stops at the owner's question.
+    let stage_dir = if recipe.reversible && !recipe.stage.is_empty() {
+        match ports.make_stage_dir() {
+            Ok(dir) => Some(dir),
+            Err(why) => return failed("stage-dir-failed", why),
+        }
+    } else {
+        None
+    };
+    let _stage_guard = StageDirGuard {
+        ports,
+        dir: stage_dir.clone(),
+    };
+    if let Some(outcome) = run_checks(
+        ports,
+        &recipe.checks,
+        &recipe.stage,
+        stage_dir.as_deref(),
+        &tip,
+        keep_checkout,
+        kept_checkout,
+    ) {
         return outcome;
     }
     if !recipe.reversible {
@@ -581,7 +679,14 @@ fn steps(
     if let Err(outcome) = mark(ports, marked, "applying") {
         return outcome;
     }
-    match ports.run(&apply, None) {
+    let mut apply_env = vec![(RELEASE_RUN_ENV.to_string(), "1".to_string())];
+    if let Some(dir) = &stage_dir {
+        apply_env.push((
+            UPGRADE_SOURCE_ENV.to_string(),
+            dir.to_string_lossy().into_owned(),
+        ));
+    }
+    match ports.run_with_env(&apply, None, &apply_env) {
         Ok(0) => {}
         Ok(exit) => return undo(format!("apply exited {exit}")),
         Err(why) => return undo(format!("apply did not run: {why}")),
