@@ -87,3 +87,23 @@ Second finding (time, not memory): the git group spends 63 to 83 s in `Wal::scan
 `.git/fgos/git/compacted` (631 MB). `scan` validates every ledger file (`compacted()` read, hex decode, digest) and is
 called from `hook_wired` (`hooks_provenance`), `fetch_mapping_provenance` and the journal row, so one doctor run
 validates the ledger several times. Also in `packages/git/rust/src/wal.rs`, outside this footprint.
+
+## Fix and measurement (event-store pair list, 2026-12-07)
+
+Fix: `order_retained` takes a `concurrent_pairs` flag; `read::read_without_concurrent_pairs` (new thin entry over
+`read_from`) passes `false` and `diagnostics::status` calls it, so status builds no pair list. `read`,
+`read_with_view`, `read_checkpointed`, `order::order` and `fold_history` pass `true`, so the `events read` answer
+(`ReadResult.concurrent`, memo, node addon) is unchanged. Not changed (outside this unit's footprint):
+`checkpoint.rs:192` seal path calls `fold_history` and still builds the list although it reads only
+`events/deferred/missing`; it can use the same flag.
+
+Proof: `a_status_read_builds_no_concurrent_pair_list_and_answers_the_rest_like_a_full_read` in
+`packages/event-store/rust/tests/reader_review_regressions.rs` (two origins of 20 events: full read lists pairs, status read
+has none, sequence/deferred/missing equal). `cargo test -p fgos-event-store`: 206 passed, 0 failed;
+`cargo test -p fgos --bin fgos event` 35 passed, `... doctor` 199 passed.
+
+Measure: host built with `CARGO_TARGET_DIR=/home/vantt/.cache/fgos-target-evstore`, run directly with the three
+`FGOS_*` variables: `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 timeout 600 <host> doctor --json`
+-> peak RSS 703 744 kB (0.70 GB), wall 2:12.7, exit code 0 (before: killed at the 4 GB cap). The four `event-store-*`
+rows pass. `data.ok` is false only for rows that need the Node payload or hooks (the hand-staged manifest paths
+escape the checkout, "Node rows bridge failed"), a harness artifact unrelated to memory.

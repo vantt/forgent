@@ -472,6 +472,16 @@ pub fn read(
 ) -> Result<ReadResult, Error> {
     read_with_view(port, repo, req, None, None)
 }
+/// A read for a caller that never looks at `ReadResult::concurrent` (store
+/// status): the same answer in every other field, with the quadratic concurrent
+/// pair list left empty instead of built and thrown away.
+pub fn read_without_concurrent_pairs(
+    port: &dyn Inspect,
+    repo: &RepoHandle,
+    req: ReadRequest<'_>,
+) -> Result<ReadResult, Error> {
+    read_from(port, repo, &req, None, None, None, false)
+}
 /// Reuse only exact envelopes from a previously verified consumer view.
 /// Changed input still undergoes ordinary validation; Git facts never reuse.
 pub fn read_with_view(
@@ -481,7 +491,7 @@ pub fn read_with_view(
     view: Option<&VerifiedView>,
     memo: Option<Memoized<'_>>,
 ) -> Result<ReadResult, Error> {
-    read_from(port, repo, &req, view, None, memo)
+    read_from(port, repo, &req, view, None, memo, true)
 }
 
 /// A read that continues from the checkpoint file when the caller holds no
@@ -509,7 +519,7 @@ pub fn read_checkpointed(
     }
     let mut result = None;
     if let Some(found) = &retained {
-        match read_from(port, repo, &req, view, Some(found), memo) {
+        match read_from(port, repo, &req, view, Some(found), memo, true) {
             Ok(read) => {
                 report.continued = true;
                 result = Some(read);
@@ -520,7 +530,7 @@ pub fn read_checkpointed(
     }
     let mut result = match result {
         Some(read) => read,
-        None => read_from(port, repo, &req, view, None, memo)?,
+        None => read_from(port, repo, &req, view, None, memo, true)?,
     };
     // A checkpoint is worth writing when this read certified commits that the
     // history it started from did not; local-only changes are re-read cheaply.
@@ -552,10 +562,19 @@ pub fn read_checkpointed(
 /// holds: events of the query's streams, plus any other stream's events up to
 /// what a `store.promote` claims, contiguous and causally ordered.
 pub(crate) fn fold_history(
+    union: Vec<Envelope>,
+    query: &BTreeSet<String>,
+    project: bool,
+    view: Option<&VerifiedView>,
+) -> Result<crate::order::Ordered, Error> {
+    fold_history_with(union, query, project, view, true)
+}
+fn fold_history_with(
     mut union: Vec<Envelope>,
     query: &BTreeSet<String>,
     project: bool,
     view: Option<&VerifiedView>,
+    concurrent_pairs: bool,
 ) -> Result<crate::order::Ordered, Error> {
     let mut promoted: BTreeMap<String, u64> = BTreeMap::new();
     if project {
@@ -580,7 +599,7 @@ pub(crate) fn fold_history(
                 .is_some_and(|high| e.seq <= *high)
     });
     walk::check_contiguous(&union, &Positions::new())?;
-    order_retained(&union, &Positions::new(), project, view)
+    order_retained(&union, &Positions::new(), project, view, concurrent_pairs)
 }
 
 fn holds_history(req: &ReadRequest<'_>, query: &BTreeSet<String>) -> bool {
@@ -631,6 +650,7 @@ fn read_from(
     view: Option<&VerifiedView>,
     retained: Option<&Retained>,
     memo: Option<Memoized<'_>>,
+    concurrent_pairs: bool,
 ) -> Result<ReadResult, Error> {
     let mut local = Vec::new();
     for stream in req.streams {
@@ -796,7 +816,7 @@ fn read_from(
     let mut union = retained_events.to_vec();
     union.extend(local.iter().cloned());
     union.extend(walked.events.iter().cloned());
-    let ordered = fold_history(union, &query, req.project, view)?;
+    let ordered = fold_history_with(union, &query, req.project, view, concurrent_pairs)?;
     let mut cursor = Cursor {
         certified: certificates,
         streams: query,

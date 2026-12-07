@@ -4,7 +4,7 @@ use fgos_event_store::{
     cursor::Cursor,
     envelope::Scope,
     layout::StreamId,
-    read::{read, reconcile_durable_history, ReadRequest},
+    read::{read, read_without_concurrent_pairs, reconcile_durable_history, ReadRequest},
     walk,
 };
 use fgos_git::*;
@@ -797,4 +797,46 @@ fn a_tampered_mirror_of_the_own_machine_fails_a_clone_with_no_own_ref() {
     plant_foreign_mirror(&f, "test-aa", &bad);
     let error = try_read(&f, &Cursor::default(), &[]).unwrap_err();
     assert_eq!(error.code.as_str(), "event-store-ref-tampered", "{error}");
+}
+
+#[test]
+fn a_status_read_builds_no_concurrent_pair_list_and_answers_the_rest_like_a_full_read() {
+    let f = Fixture::new();
+    let mut h = f.handle();
+    let p = f.port(&mut h, "refs/fgos/events/test-aa");
+    // Two origins that never saw each other: every a-event is concurrent with every b-event.
+    let a_events: Vec<_> = (1..=20).map(|seq| event('a', seq, 1)).collect();
+    let b_events: Vec<_> = (1..=20).map(|seq| event('b', seq, 2)).collect();
+    let first = seal(&p, &f.repo, vec![], &a_events, "test-aa");
+    let tip = seal(&p, &f.repo, vec![first], &b_events, "test-aa");
+    publish(
+        &p,
+        &f.repo,
+        "refs/fgos/events/test-aa",
+        None,
+        tip,
+        "two-origins",
+    );
+    let streams = [StreamId::parse("project").unwrap()];
+    let empty = Cursor::default();
+    let request = || ReadRequest {
+        layout: &f.layout,
+        origin: "cccccccccccccccccccccccccccccccc",
+        machine: "test-aa",
+        streams: &streams,
+        cursor: &empty,
+        folded: &[],
+        project: true,
+    };
+    let full = read(&f.driver, &f.repo, request()).unwrap();
+    let status = read_without_concurrent_pairs(&f.driver, &f.repo, request()).unwrap();
+    assert!(
+        !full.concurrent.is_empty(),
+        "the events read still lists the concurrent pairs"
+    );
+    assert!(status.concurrent.is_empty());
+    assert_eq!(status.sequence, full.sequence);
+    assert_eq!(status.deferred, full.deferred);
+    assert_eq!(status.missing, full.missing);
+    assert_eq!(status.skipped_mirrors.len(), full.skipped_mirrors.len());
 }

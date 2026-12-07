@@ -36,13 +36,14 @@ fn dependencies(e: &Envelope) -> Vec<Position> {
 /// `base` is trusted previously emitted coverage. Project placement contracts
 /// promoted events into their promote node; other branch events stay hidden.
 pub fn order(input: &[Envelope], base: &Positions, project: bool) -> Result<Ordered, Error> {
-    order_retained(input, base, project, None)
+    order_retained(input, base, project, None, true)
 }
 pub(crate) fn order_retained(
     input: &[Envelope],
     base: &Positions,
     project: bool,
     view: Option<&VerifiedView>,
+    concurrent_pairs: bool,
 ) -> Result<Ordered, Error> {
     let verified: BTreeMap<_, _> = view
         .into_iter()
@@ -162,6 +163,11 @@ pub(crate) fn order_retained(
         missing,
         concurrent: Vec::new(),
     };
+    // The pair list is quadratic in the events; a caller that never reads it
+    // (store status) asks for none and `concurrent` stays empty.
+    if !concurrent_pairs {
+        return Ok(result);
+    }
     let mut prior: BTreeMap<String, BTreeMap<u64, &Envelope>> = BTreeMap::new();
     for b in &result.events {
         let own = stream_key(b);
