@@ -3187,6 +3187,7 @@ fn stop_runner_session(runner: &Value) -> Result<(), String> {
 /// is never touched. `args.id` limits the read to that ticket. A dead release ticket goes through the release reap
 /// (the one settle, plus its checkout's removal); every other verb is settled in place.
 fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
+    flush_unstored_final_tickets(&*cfg.log);
     let Ok(name) = head_role_name(cfg) else {
         return;
     };
@@ -3770,6 +3771,58 @@ fn write_ticket(file: &Path, ticket: &Value, exclusive: bool) -> io::Result<()> 
     }
 }
 
+/// Settled tickets whose final write failed (a full disk), by ticket file, still held by the supervisor that ran
+/// them. A live runner's `running` ticket is never judged dead, so without this the run's own answer is lost and
+/// the ticket reads `running` for as long as the supervisor lives.
+static UNSTORED_FINAL_TICKETS: Mutex<BTreeMap<PathBuf, Value>> = Mutex::new(BTreeMap::new());
+
+/// How many times, and how far apart, the final write of a settled ticket is tried before it is parked.
+const FINAL_WRITE_TRIES: u32 = 3;
+const FINAL_WRITE_PAUSE: Duration = Duration::from_millis(100);
+
+/// Stores the settled `ticket` of a run that has ended. A failed write is tried again a few times (a full disk
+/// often frees within moments); a ticket that still cannot be stored is parked in memory and written by the next
+/// `request result` read ([`flush_unstored_final_tickets`]), so the run's answer reaches the head instead of the
+/// ticket staying `running`. Answers whether the ticket reached the store.
+pub fn store_final_ticket(file: &Path, ticket: &Value, log: &dyn Fn(&str)) -> bool {
+    for attempt in 1..=FINAL_WRITE_TRIES {
+        match write_ticket(file, ticket, false) {
+            Ok(()) => return true,
+            Err(e) => {
+                log(&format!(
+                    "head-request final ticket {} (try {attempt}): {e}",
+                    file.display()
+                ));
+                if attempt < FINAL_WRITE_TRIES {
+                    std::thread::sleep(FINAL_WRITE_PAUSE);
+                }
+            }
+        }
+    }
+    if let Ok(mut parked) = UNSTORED_FINAL_TICKETS.lock() {
+        parked.insert(file.to_path_buf(), ticket.clone());
+    }
+    false
+}
+
+/// Writes every parked final ticket that can be stored now and drops it from the park; one that still cannot be
+/// stored stays parked. Called before a ticket read settles anything.
+pub fn flush_unstored_final_tickets(log: &dyn Fn(&str)) {
+    let Ok(mut parked) = UNSTORED_FINAL_TICKETS.lock() else {
+        return;
+    };
+    parked.retain(|file, ticket| match write_ticket(file, ticket, false) {
+        Ok(()) => false,
+        Err(e) => {
+            log(&format!(
+                "head-request parked final ticket {}: {e}",
+                file.display()
+            ));
+            true
+        }
+    });
+}
+
 /// Where the stage directories of release runs live, under the project root.
 const STAGE_PARENT: &str = ".fgos/runtime/release";
 
@@ -4008,9 +4061,7 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     );
                 }
             }
-            if let Err(e) = write_ticket(&file, &ticket, false) {
-                (log.log)(&format!("head-request {id} release ticket: {e}"));
-            }
+            store_final_ticket(&file, &ticket, &*log.log);
         });
     if let Err(e) = spawned {
         return Outcome::Refused {
@@ -4154,13 +4205,7 @@ fn wait_busy(
                     ticket["message"] = json!(format!("the retry panicked: {why}"));
                 }
             }
-            if let Err(e) = write_ticket(&file, &ticket, false) {
-                (cfg.log)(&format!("head-request busy ticket: {e}"));
-                // One retry: the settled ticket is the only thing that ends the head's wait.
-                if let Err(again) = write_ticket(&file, &ticket, false) {
-                    (cfg.log)(&format!("head-request busy ticket: {again}"));
-                }
-            }
+            store_final_ticket(&file, &ticket, &*cfg.log);
         });
     if let Err(e) = spawned {
         let mut failed = failure_ticket;
@@ -4387,9 +4432,7 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
                     );
                 }
             }
-            if let Err(e) = write_ticket(&file, &ticket, false) {
-                (log.log)(&format!("head-request {id} release check ticket: {e}"));
-            }
+            store_final_ticket(&file, &ticket, &*log.log);
         });
     if let Err(e) = spawned {
         return Outcome::Refused {
