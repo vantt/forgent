@@ -34,3 +34,56 @@ PATH shim that appends a line per start then execs the real binary.
 `shared_directory_row` had one caller (`judge_rows` in the same file) and one test; no other file references it
 (`rg shared_directory_row`). `shared::read_view` itself is unchanged; its other callers (identity provider) already
 pass the state root. No contract outside `doctor/identity.rs` changed. GitNexus not consulted; rg cross-check only.
+
+## Culprit named (row bisect, 2026-12-07)
+
+Method: the doctor judges its groups in order (`GROUPS` in `apps/fgos/src/wiring/doctor/mod.rs`). A temporary per-group
+log of wall time and `VmRSS` (reverted, not committed) ran the built host directly under
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`, and `gdb` as the parent (SIGINT at the moment RSS
+passed 1.5 GB) took the stack. Note: `npm run fgos:dev` is not a fair vehicle on this machine, its launcher copies
+the 500 MB host and 260 MB addon twice and thrashes the full swap before doctor starts; the host binary was run directly
+with the three `FGOS_*` variables the launcher sets.
+
+| Group | Wall | RSS after |
+|---|---|---|
+| config | 0.3 s | 63 MB |
+| confinement | 1.8 s | 75 MB |
+| documentation | 9.9 s (cold cache) | 81 MB |
+| git (`node-version-and-git` ... `git-incidents`) | 63 to 83 s | 100 MB |
+| event-store | killed by the 4 GB cap, RSS 106 MB then 1.1 GB then 2.4 GB within 2 s | 4 GB |
+| execution | 4.3 s | 102 MB |
+| holder-lock | 0.2 s | 102 MB |
+| identity | 21.6 s | 156 MB |
+| mailbox, observe, packaging, run-supervisor, session-host, terminal | 0.3 to 4 s each | 390 MB |
+
+**Culprit: the row `event-store-machine-id`** (the first row that needs the event-store status; `event-store-incidents`
+reuses the same memoised value). Stack at the jump:
+`event_store::machine_id` -> `Context::status` -> `fgos_event_store::diagnostics::status`
+(`packages/event-store/rust/src/diagnostics.rs:146`, a full `read::read` of the project streams with `project: true`)
+-> `read::fold_history` (`read.rs:583`) -> `order::order_retained` (`order.rs:178`):
+
+```rust
+result.concurrent.push((a.h.clone(), b.h.clone()));
+```
+
+`order_retained` builds the list of every concurrent pair of events across streams: for each event it walks all earlier
+events of every other stream and clones two hash strings per pair. The list is quadratic in the number of events and,
+on this machine's store (22 k attestations, hundreds of thousands of events across `refs/fgos/events/*`), reaches
+GBs in seconds. `diagnostics::status` never reads `ReadResult.concurrent` (it reads `deferred`, `missing` and
+`skipped_mirrors`), so the whole list is thrown away. The other readers of `concurrent` are the `events read` answer
+(`read.rs:28,109,160,190,881`).
+
+This is outside the footprint of this unit (`packages/event-store/rust/src/order.rs` and `read.rs`, shared with every
+`fgos events` verb), so no fix was made here and no doctor-side workaround exists: the row has no way to ask `status`
+for a read without the pairs. Proposed fix, for the owner of the event-store crate: make the concurrent-pair list
+lazy or opt-in (a `ReadRequest` flag the `events read` verb sets and `diagnostics::status` does not), or count pairs
+instead of materialising them. Owning proof: a test in `packages/event-store/rust/tests/` that reads a fixture with two
+streams of N events each and asserts the status path allocates no pair list.
+
+Control: with the event-store group skipped (temporary, reverted), the same `fgos doctor --json` exits 0 in 140 s wall
+at 390 MB peak. So criterion 1's memory part is unmet only because of that one row.
+
+Second finding (time, not memory): the git group spends 63 to 83 s in `Wal::scan` over 158 987 compacted-ledger files in
+`.git/fgos/git/compacted` (631 MB). `scan` validates every ledger file (`compacted()` read, hex decode, digest) and is
+called from `hook_wired` (`hooks_provenance`), `fetch_mapping_provenance` and the journal row, so one doctor run
+validates the ledger several times. Also in `packages/git/rust/src/wal.rs`, outside this footprint.
