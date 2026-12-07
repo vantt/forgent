@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "a591fa49cc50c6827b7a9e6c9286450d348ece971a171b0d453631a64da28041",
+  "payloadDigest": "a9dccfc87811fdb3aada469a82fabd8de73f145028d12ca5ddf530c53ca9a301",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -963,7 +963,7 @@
     "packages/mailbox/rust/store/src/hook/mod.rs": "564f2c8fa8f880b480b04340c7f19b07e7a61dd67c4866d99a819a56d888f222",
     "packages/mailbox/rust/store/src/hook/outcome_log.rs": "db7fa596c21a51dd641d0714e1d007e455e14b3b34920e784cb38696c5e8de5b",
     "packages/mailbox/rust/store/src/hook/resolve.rs": "7b9968a17d22aec277865815bcbd1392b238f1c9978e5dac4594e3af7f08fbae",
-    "packages/mailbox/rust/store/src/hook/shell.rs": "87dacf7a2d4933d7bc9e3a43696240d77d477d922e7018c287a36bdd79ca79e9",
+    "packages/mailbox/rust/store/src/hook/shell.rs": "8e3d78e390f010cd843c5372060bc2e9c6eaf1473834cf450cfda45f8f2dbd21",
     "packages/mailbox/rust/store/src/lib.rs": "168a22d982494903bb11318dfc99d6a02d12e5cf2d09f732ca80fae6e43c2765",
     "packages/mailbox/rust/store/src/limits.rs": "2e24dd6ee58b3b9986b7a45ed7975f29fa63a1ff02b53ca6624b5e8f4361275b",
     "packages/mailbox/rust/store/src/nudge.rs": "feb829368e090edb9fb6630c4a25f3f0d091b5e3bde68cf05a64b8e86b24c8b5",
@@ -990,7 +990,7 @@
     "packages/mailbox/rust/store/tests/nudge_typed.rs": "a9f82a463a182b0a47ed087a404cde3206ac7ce9bf41f148273651a8c170ee09",
     "packages/mailbox/rust/store/tests/record_bodies.rs": "e086f3765180784e6d7abde53e02652048877bcee9b4b46bddf800f6d0f47db5",
     "packages/mailbox/rust/store/tests/record_ceiling.rs": "e5355b37228ed24c94b81606869061611984c9477f4686124f1a27a680c9e00b",
-    "packages/mailbox/rust/store/tests/record_contention.rs": "f8afef3cca7e7c67f30ba6faadaa1f363c66b7d8d687f01a6c83f4967180c267",
+    "packages/mailbox/rust/store/tests/record_contention.rs": "288a8141114cefdc7ca7448bc4981380fd7fda7bb17df2b53975faa29ac7fad8",
     "packages/mailbox/rust/store/tests/record_crash.rs": "7cea9afb1f5cc1acd4c5340b9902308699d74cb8cb35d4a2520773f4fae81fab",
     "packages/mailbox/rust/store/tests/record_ingest.rs": "5f84c2b6c8f3b600ba706da70bf6edc6c34016971fba79d0925a7fd19d97cc88",
     "packages/mailbox/rust/store/tests/record_prune.rs": "72ae0203f2840ed402c12e0fa84f720d3443d0f36382af8896822de670fbd4ba",
