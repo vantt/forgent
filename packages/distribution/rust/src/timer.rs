@@ -1411,8 +1411,6 @@ mod tests {
         w.with(Some(PathBuf::from(BIN)), body)
     }
 
-    // Only the Unix-only unit tests use it.
-    #[cfg_attr(not(unix), allow(dead_code))]
     fn schedule_by_name(name: &str) -> Schedule {
         Schedule::ALL
             .into_iter()
@@ -1795,8 +1793,6 @@ mod tests {
             .contains("refuses PATH"));
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_watcher_unit_runs_the_tick_with_the_head_start_environment_and_keeps_a_started_head_alive(
     ) {
@@ -2030,8 +2026,6 @@ mod tests {
         assert!(check.message.contains("(disabled)"));
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_timer_names_the_activated_release_and_never_the_project_shim() {
         for schedule in Schedule::ALL {
@@ -2044,6 +2038,7 @@ mod tests {
                 .join("fgos");
             std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
             std::fs::write(&shim, "#!/bin/sh\n").unwrap();
+            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2211,8 +2206,6 @@ mod tests {
         assert!(!w.units().exists(), "nothing was written");
     }
 
-    // Systemd units and launchd plists are written for Unix hosts from host paths; a Windows host has no timer.
-    #[cfg(unix)]
     #[test]
     fn the_launchd_enable_boots_out_then_bootstraps_the_plist_in_the_user_domain() {
         let w = World::new();
@@ -2241,7 +2234,8 @@ mod tests {
         assert!(fix.fixed, "{}", fix.message);
         let plist = w
             .home
-            .join("Library/LaunchAgents")
+            .join("Library")
+            .join("LaunchAgents")
             .join(format!("dev.fgos.{stem}.plist"));
         assert!(plist.exists());
         let calls = calls.borrow();

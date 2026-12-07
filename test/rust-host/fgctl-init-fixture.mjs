@@ -128,10 +128,31 @@ function modelSource() {
   return localModelSource;
 }
 
-// Writes the model source into the run's global config unless the run's HOME already holds one.
-function pinModelSource(home) {
-  if (!home || fs.existsSync(globalConfigPath(home))) return;
-  writeGlobalConfig(home, { docLocate: { modelSource: modelSource() } });
+// The run's global config as a plain object: `{}` when absent, `null` when it is not the JSON this fixture writes.
+function readGlobalConfig(home) {
+  const file = globalConfigPath(home);
+  if (!fs.existsSync(file)) return {};
+  try {
+    const body = fs.readFileSync(file, 'utf8').split('\n').filter((line) => !line.startsWith('#')).join('\n');
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+}
+
+// Pins the model source and turns the watcher off in the run's global config (`watcher.enabled` is global-only, so
+// a project config cannot carry it). A config the run's HOME already holds is merged, never overwritten, and a
+// value it already sets stays; one this fixture cannot read is left alone.
+function pinGlobalConfig(home) {
+  if (!home) return;
+  const current = readGlobalConfig(home);
+  if (current === null) return;
+  const pinned = {
+    ...current,
+    docLocate: { modelSource: modelSource(), ...current.docLocate },
+    watcher: { enabled: false, ...current.watcher },
+  };
+  writeGlobalConfig(home, pinned);
 }
 
 function seedModels(stateHome) {
@@ -154,11 +175,12 @@ function seedModels(stateHome) {
   link(MACHINE_MODELS, target);
 }
 
-// A scratch clone onboarded by an init must arm no OS timer: the machine's own config can turn the watcher and
-// cross-machine mail on, and a unit armed for a directory the test removes keeps waking heads afterwards.
+// A scratch clone onboarded by an init must arm no OS timer: the machine's own config can turn cross-machine mail
+// on, and a unit armed for a directory the test removes keeps waking heads afterwards. The watcher is pinned off in
+// the run's global config (pinGlobalConfig); this pins the mail in the clone's project config.
 function pinTimersOff(cwd) {
   if (!cwd || projectConfigExists(cwd)) return;
-  writeProjectConfig(cwd, { watcher: { enabled: false }, mailbox: { crossMachine: { enabled: false } } });
+  writeProjectConfig(cwd, { mailbox: { crossMachine: { enabled: false } } });
 }
 
 export function runFgctlRaw(args, { cwd, stateHome, env = {} } = {}) {
@@ -169,7 +191,7 @@ export function runFgctlRaw(args, { cwd, stateHome, env = {} } = {}) {
     FGOS_STATE_HOME: stateHome,
     ...env,
   };
-  pinModelSource(runEnv.HOME);
+  pinGlobalConfig(runEnv.HOME);
   return spawnSync(FGCTL_BIN, args, {
     cwd,
     env: runEnv,

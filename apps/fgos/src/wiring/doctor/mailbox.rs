@@ -43,7 +43,14 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "mailbox-sync-timer" => timer_row(Schedule::MailboxSync, root),
                 "account-probe-timer" => timer_row(Schedule::AccountProbe, root),
                 "watcher-timer" => timer_row(Schedule::WatcherTick, root),
-                "stranded-timer-units" => stranded_row(),
+                "stranded-timer-units" => match TimerEnv::system() {
+                    Some(env) => stranded_row(&env),
+                    None => judged(
+                        false,
+                        "no home directory is known, so the managed timers cannot be read"
+                            .to_owned(),
+                    ),
+                },
                 other => unreachable!("mailbox group asked for row {other}"),
             })
         })
@@ -56,7 +63,14 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
             "mailbox-sync-timer" => timer_fix(id, Schedule::MailboxSync, root),
             "account-probe-timer" => timer_fix(id, Schedule::AccountProbe, root),
             "watcher-timer" => timer_fix(id, Schedule::WatcherTick, root),
-            "stranded-timer-units" => stranded_fix(id),
+            "stranded-timer-units" => match TimerEnv::system() {
+                Some(env) => stranded_fix(id, &env),
+                None => FixResult::done(
+                    id,
+                    false,
+                    "no home directory is known, so the managed timers cannot be written",
+                ),
+            },
             other => unreachable!("mailbox group asked for fix {other}"),
         })
         .collect()
@@ -105,14 +119,8 @@ fn timer_fix(id: &str, schedule: Schedule, root: &Path) -> FixResult {
 
 /// Owned timer units whose project directory is gone: the row fails naming them, the fix removes each through
 /// the same door a project that turned its schedule off uses.
-fn stranded_row() -> RowOutcome {
-    let Some(env) = TimerEnv::system() else {
-        return judged(
-            false,
-            "no home directory is known, so the managed timers cannot be read".to_owned(),
-        );
-    };
-    let stranded = stranded_units(&env);
+fn stranded_row(env: &TimerEnv) -> RowOutcome {
+    let stranded = stranded_units(env);
     if stranded.is_empty() {
         return judged(true, "no managed timer names a missing project".to_owned());
     }
@@ -120,31 +128,25 @@ fn stranded_row() -> RowOutcome {
         .iter()
         .map(|u| format!("{} for {}", u.schedule.id(), u.project_root.display()))
         .collect();
+    // A warning, not a failure: a stranded unit belongs to no project, so it must not fail every project's doctor.
     judged(
-        false,
+        true,
         format!(
-            "{} managed timer(s) name a project directory that is gone: {} (fgos doctor --fix removes them; only files with the fgos-managed marker are touched)",
+            "warning: {} managed timer(s) name a project directory that is gone: {} (fgos doctor --fix removes them; only files with the fgos-managed marker are touched)",
             names.len(),
             names.join(", ")
         ),
     )
 }
 
-fn stranded_fix(id: &str) -> FixResult {
-    let Some(env) = TimerEnv::system() else {
-        return FixResult::done(
-            id,
-            false,
-            "no home directory is known, so the managed timers cannot be written",
-        );
-    };
-    let stranded = stranded_units(&env);
+fn stranded_fix(id: &str, env: &TimerEnv) -> FixResult {
+    let stranded = stranded_units(env);
     if stranded.is_empty() {
         return FixResult::done(id, false, "skipped: no managed timer names a missing project");
     }
     let messages: Vec<String> = stranded
         .iter()
-        .map(|u| remove_managed_timer(u.schedule, &u.project_root, &env).message)
+        .map(|u| remove_managed_timer(u.schedule, &u.project_root, env).message)
         .collect();
     FixResult {
         id: id.to_owned(),
@@ -404,6 +406,54 @@ mod tests {
             bare.ends_with("; record: ok (0 head(s), 0 pending)"),
             "{bare}"
         );
+    }
+
+    #[test]
+    fn an_owned_timer_unit_whose_project_directory_is_gone_is_reported_as_a_warning_and_removed_by_the_fix(
+    ) {
+        use fgos_distribution::timer::{fix_with, Found, Host};
+        use std::path::PathBuf;
+        let home = std::env::temp_dir().join(format!("fgos-doctor-stranded-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let host = Host {
+            platform: "linux".to_owned(),
+            home: home.clone(),
+            uid: 501,
+            xdg_config_home: Some(home.join("cfg").to_string_lossy().into_owned()),
+            tool_dirs: Vec::new(),
+            herdr_env: Vec::new(),
+        };
+        let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
+        let bin = |_: &Path| Some(PathBuf::from("/opt/fgos/bin/fgos"));
+        let config = |_: &Path| Ok(None);
+        let env = TimerEnv {
+            host,
+            config: &config,
+            host_bin: &bin,
+            run: &run,
+        };
+        let gone = PathBuf::from("/fgos-test-no-such-project/doctor");
+        let found = Some(Found {
+            interval_sec: 300,
+            remote: None,
+        });
+        assert!(fix_with(Schedule::WatcherTick, &gone, found, &env).fixed);
+
+        let RowOutcome::Judged(row) = stranded_row(&env) else {
+            panic!("the stranded row is judged in process");
+        };
+        assert!(row.passed, "a stranded unit warns and never fails");
+        let text = row.message.unwrap();
+        assert!(text.starts_with("warning: 1 managed timer(s)"), "{text}");
+        assert!(text.contains("/fgos-test-no-such-project/doctor"), "{text}");
+
+        let fixed = stranded_fix("stranded-timer-units", &env);
+        assert!(fixed.message.unwrap().contains("removed"), "the fix removes the unit");
+        let RowOutcome::Judged(after) = stranded_row(&env) else {
+            panic!("judged");
+        };
+        assert!(after.message.unwrap().starts_with("no managed timer"));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

@@ -440,7 +440,7 @@
     },
     {
       "id": "stranded-timer-units",
-      "description": "managed timers: an fgOS timer unit on this machine whose project directory no longer exists keeps waking a project nobody can turn off; the fix removes only units carrying an fgOS marker and named for the missing directory",
+      "description": "managed timers: an fgOS timer unit on this machine whose project directory no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes only units carrying an fgOS marker and named for the missing directory",
       "owner": "rust:packaging"
     },
     {
