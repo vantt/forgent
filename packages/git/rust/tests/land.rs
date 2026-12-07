@@ -1689,3 +1689,85 @@ fn a_land_whose_read_tree_fails_is_reported_recovery_required_not_reconciled() {
         "the ref moved"
     );
 }
+
+fn no_gate_leftovers(f: &Fixture) {
+    let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(left, 0, "no candidate directory remains");
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    assert!(
+        wal::Wal::open(&f.repo)
+            .unwrap()
+            .active(wal::WAL_SCAN_BOUND)
+            .unwrap()
+            .is_empty(),
+        "no WAL chain remains"
+    );
+}
+
+// Why no existing test proves it: every land candidate was built under the target's merge slot,
+// so no test could build one while another writer holds that slot or check it leaves no chain.
+#[test]
+fn gate_candidate_needs_no_slot_and_leaves_no_chain() {
+    let f = Fixture::new();
+    let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
+    let slot = f.driver.acquire_merge_slot(&f.repo, &dest, 0).unwrap();
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", "gate-one")
+        .unwrap();
+    assert!(gate
+        .worktree
+        .starts_with(f.main.join(".fgos/runtime/git-candidates")));
+    assert_eq!(gate.source, f.request.source);
+    assert_eq!(gate.target, f.request.target);
+    assert_eq!(
+        git(&gate.worktree, &["rev-parse", "HEAD"]),
+        gate.candidate,
+        "the candidate is checked out for the gates"
+    );
+    assert_eq!(
+        git(&gate.worktree, &["rev-parse", "HEAD^{tree}"]),
+        gate.tree
+    );
+    let tree = gate.tree.clone();
+    drop(gate);
+    drop(slot);
+    no_gate_leftovers(&f);
+    let s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            "same-merge",
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    assert_eq!(
+        s.candidate().unwrap().tree,
+        tree,
+        "the gate saw the tree a land builds"
+    );
+}
+
+// Why no existing test proves it: the undeclared-conflict refusal was only observed through
+// `prepare_land`; the unslotted builder must refuse the same way and clean up its worktree.
+#[test]
+fn gate_candidate_refuses_an_undeclared_conflict() {
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "target disagrees\n").unwrap();
+    git(&f.main, &["commit", "-qam", "target disagreement"]);
+    let mut request = f.request.clone();
+    request.target = git(&f.main, &["rev-parse", "HEAD"]);
+    let error = f
+        .driver
+        .gate_candidate(&f.repo, &request, "fixture", "gate-conflict")
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, "land-conflict-aborted");
+    no_gate_leftovers(&f);
+}
