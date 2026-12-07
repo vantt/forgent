@@ -4,6 +4,7 @@
 //! `fgos-yaml-doc` into typed rows, `locate` ranks rows against a sentence describing work and `render` writes
 //! the generated blocks of the platform docs.
 
+pub mod check;
 pub mod declare;
 pub mod locate;
 pub mod model;
