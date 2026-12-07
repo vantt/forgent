@@ -170,6 +170,7 @@ fn a_local_build_upgrade_never_writes_the_pin_whether_it_is_present_or_absent() 
     let with_pin = workspace_with_activation(&base, "with-pin", Some(committed));
     let without_pin = workspace_with_activation(&base, "without-pin", None);
 
+    let file_url = format!("file://{}", build.display());
     for ws in [&with_pin, &without_pin] {
         // The closing tail runs the new release's shim; this fixture build is
         // not a runnable fgOS, so only what was written before it is asserted.
@@ -198,5 +199,61 @@ fn a_local_build_upgrade_never_writes_the_pin_whether_it_is_present_or_absent() 
         !without_pin.join(".fgos/distribution.json").exists(),
         "a local upgrade created a pin"
     );
+
+    // `--from file://<dir>` is a local build too: same policy, pin untouched.
+    let via_url = workspace_with_activation(&base, "via-file-url", Some(committed));
+    let inputs = fgos_distribution::fetch::SourceInputs {
+        from_flag: Some(file_url),
+        ..Default::default()
+    };
+    let _ = fgos_distribution::init::upgrade_workspace_resolving(
+        &via_url,
+        &inputs,
+        &fgos_distribution::fetch::DownloadEndpoint::default(),
+    );
+    let activation = activation_of_ws(&via_url);
+    assert_ne!(activation["artifactDigest"], json!("sha256:older"));
+    assert_eq!(
+        activation["pinOverrideReason"],
+        json!(fgos_distribution::init::LOCAL_BUILD_UPGRADE_REASON)
+    );
+    assert_eq!(
+        std::fs::read(via_url.join(".fgos/distribution.json")).unwrap(),
+        committed,
+        "a file:// upgrade rewrote the committed pin"
+    );
+
+    // Repair back to the previous local build keeps the pin and the reason.
+    // Point the activation at a later release whose previous one is the staged build.
+    let build_digest = activation_of_ws(&with_pin)["artifactDigest"].clone();
+    let mut later = activation_of_ws(&with_pin);
+    later["artifactDigest"] = json!("sha256:later");
+    later["previousArtifactDigest"] = build_digest.clone();
+    later["pinOverrideReason"] = Value::Null;
+    std::fs::write(
+        with_pin.join(".fgos/installation/activation.json"),
+        serde_json::to_vec_pretty(&later).unwrap(),
+    )
+    .unwrap();
+    let _ = fgos_distribution::init::repair_workspace(&with_pin);
+    let repaired = activation_of_ws(&with_pin);
+    assert_eq!(
+        repaired["artifactDigest"], build_digest,
+        "repair did not run"
+    );
+    assert_eq!(
+        repaired["pinOverrideReason"],
+        json!(fgos_distribution::init::LOCAL_BUILD_UPGRADE_REASON)
+    );
+    assert_eq!(
+        std::fs::read(with_pin.join(".fgos/distribution.json")).unwrap(),
+        committed,
+        "a repair to a local build rewrote the committed pin"
+    );
     let _ = std::fs::remove_dir_all(&base);
+}
+
+fn activation_of_ws(ws: &std::path::Path) -> Value {
+    serde_json::from_slice(&std::fs::read(ws.join(".fgos/installation/activation.json")).unwrap())
+        .unwrap()
 }
