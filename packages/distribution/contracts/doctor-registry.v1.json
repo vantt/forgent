@@ -81,6 +81,7 @@
       "agy-hook-wired",
       "omp-hook-wired",
       "pi-hook-wired",
+      "agent-hooks-not-duplicated",
       "agent-shell-pinned",
       "agy-permissions-configured",
       "curl-available",
@@ -157,6 +158,7 @@
       "agy-hook-wired",
       "omp-hook-wired",
       "pi-hook-wired",
+      "agent-hooks-not-duplicated",
       "bin-discovery-cache",
       "confinement-backend-registry-readable",
       "confinement-orphaned-resources-reaped",
@@ -278,6 +280,11 @@
     {
       "id": "pi-hook-wired",
       "description": ".pi/extensions/fgos-hooks.ts in-process extension enforces fgos dispatch decide, the decision-question template and the main-checkout delete guard",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "agent-hooks-not-duplicated",
+      "description": "no hook registration of the project's Claude Code and Codex hook files repeats under one event with the same matcher; fails for an extra copy of an fgOS hook (the fix removes it, keeping one, after copying the file beside it); warns, never fails, for another tool's duplicates, which fgOS reports and never edits",
       "owner": "rust:packaging"
     },
     {
@@ -816,6 +823,10 @@
         "pi-hook-wired",
         "agent-shell-pinned"
       ]
+    },
+    {
+      "id": "agent-hooks-not-duplicated",
+      "owner": "rust:packaging"
     },
     {
       "id": "lock-dirs",

@@ -13,8 +13,9 @@ use fgos_distribution::agent_config::{
     claude_user_settings, program_on_path,
 };
 use fgos_distribution::agent_hooks::{
-    check_hook, check_shell_pins, install_hook, install_message, mailbox_opt_in, BoundedRunner,
-    HookCheck, ProbeMemo,
+    check_hook, check_shell_pins, find_duplicate_hooks, install_hook, install_message,
+    mailbox_opt_in, remove_owned_duplicate_hooks, BoundedRunner, DuplicateHooks, HookCheck,
+    ProbeMemo,
 };
 use fgos_distribution::bin_cache::refresh_global_bin_cache;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult};
@@ -40,6 +41,7 @@ pub const ROWS: &[&str] = &[
     "agy-hook-wired",
     "omp-hook-wired",
     "pi-hook-wired",
+    "agent-hooks-not-duplicated",
     "agent-shell-pinned",
     "agy-permissions-configured",
     "curl-available",
@@ -61,6 +63,7 @@ pub const FIXES: &[&str] = &[
     "agy-hook-wired",
     "omp-hook-wired",
     "pi-hook-wired",
+    "agent-hooks-not-duplicated",
     "bin-discovery-cache",
 ];
 
@@ -128,6 +131,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 id if cli_of_hook_row(id).is_some() => {
                     agent_hook_row(root, cli_of_hook_row(id).unwrap(), &env, &memo)
                 }
+                "agent-hooks-not-duplicated" => duplicate_hooks_row(root),
                 "agent-shell-pinned" => shell_pinned_row(root, &env),
                 "agy-permissions-configured" => agy_permissions_row(&env),
                 "curl-available" => curl_row(&env),
@@ -163,6 +167,7 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
             id if cli_of_hook_row(id).is_some() => {
                 agent_hook_fix(root, id, cli_of_hook_row(id).unwrap())
             }
+            "agent-hooks-not-duplicated" => duplicate_hooks_fix(root, id),
             "bin-discovery-cache" => bin_cache_fix(id, &env),
             other => unreachable!("packaging group asked for fix {other}"),
         })
@@ -303,6 +308,67 @@ fn agent_hook_fix(root: &Path, id: &str, cli: &str) -> FixResult {
     match install_hook(root, cli, &|key| std::env::var(key).ok()) {
         Ok(result) => said(id, install_message(cli, &result)),
         Err(failure) => FixResult::done(id, false, failure.to_string()),
+    }
+}
+
+/// Hook registrations repeated under one event: fgOS's own extra copies fail the row (the fix removes them); copies
+/// that belong to another tool only warn, since fgOS edits only the entries it wrote.
+fn duplicate_hooks_row(root: &Path) -> RowOutcome {
+    if let Some(refusal) = project_root_refusal(root) {
+        return judged(false, refusal);
+    }
+    match find_duplicate_hooks(root) {
+        Err(failure) => judged(false, failure.to_string()),
+        Ok(found) if !found.owned.is_empty() => judged(
+            false,
+            format!(
+                "fgOS hook registered more than once: {}{}",
+                found.owned.join("; "),
+                foreign_tail(&found)
+            ),
+        ),
+        Ok(found) if !found.foreign.is_empty() => judged(
+            true,
+            format!(
+                "warning: hooks of another tool are registered more than once (fgOS leaves them; remove the extra copies by hand or run that tool's own repair): {}",
+                found.foreign.join("; ")
+            ),
+        ),
+        Ok(_) => judged(true, "no hook is registered twice under one event"),
+    }
+}
+
+fn foreign_tail(found: &DuplicateHooks) -> String {
+    if found.foreign.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; another tool's, left for you to remove: {}",
+            found.foreign.join("; ")
+        )
+    }
+}
+
+fn duplicate_hooks_fix(root: &Path, id: &str) -> FixResult {
+    if let Some(refusal) = project_root_refusal(root) {
+        return FixResult::done(id, false, refusal);
+    }
+    match remove_owned_duplicate_hooks(root) {
+        Err(failure) => FixResult::done(id, false, failure.to_string()),
+        Ok(done) => {
+            let removed = if done.owned.is_empty() {
+                "no fgOS hook was registered twice".to_owned()
+            } else {
+                format!("removed the extra copies of: {}", done.owned.join("; "))
+            };
+            let backup = if done.backups.is_empty() {
+                String::new()
+            } else {
+                let names: Vec<String> = done.backups.iter().map(|p| p.display().to_string()).collect();
+                format!("; backup: {}", names.join(", "))
+            };
+            said(id, format!("{removed}{backup}{}", foreign_tail(&done)))
+        }
     }
 }
 
