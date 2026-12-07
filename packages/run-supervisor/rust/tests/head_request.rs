@@ -1308,9 +1308,19 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
         fs::read_to_string(served.dir.join("check-state-root")).unwrap(),
         "absent"
     );
-    // Where a user systemd manager made the step's scope, the scope holds at most 60% of the machine's RAM.
+    // Where a user systemd manager made the step a scope of its own, that scope holds at most 60% of the machine's
+    // RAM. A step only keeps a scope it inherited when the step could not make one: this test process already runs
+    // inside an outer `fgos-gate-` scope, so the check's cgroup carries that name while its memory.max is whatever
+    // the scope's maker set (usually `max`). The cap is therefore required only where the step's cgroup differs from
+    // this process's own — the same field `check-cgroup` holds, the `0::` path of `/proc/self/cgroup`.
     let cgroup = fs::read_to_string(served.dir.join("check-cgroup")).unwrap();
-    if cgroup.contains("fgos-gate-") {
+    let own_cgroup = fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let own_cgroup = own_cgroup
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .unwrap_or_default()
+        .trim();
+    if cgroup.contains("fgos-gate-") && cgroup.trim() != own_cgroup {
         let cap: u64 = fs::read_to_string(served.dir.join("check-memory-max"))
             .unwrap()
             .trim()
