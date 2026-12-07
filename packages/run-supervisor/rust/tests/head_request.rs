@@ -3001,14 +3001,17 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
                 .unwrap()
                 .join(format!("{project_name}-worktrees/release-check-run-panic"));
             let checkout_seen = AtomicBool::new(false);
+            let fired = AtomicBool::new(false);
             cfg.request_host_bin = Some(Box::new(move || {
                 // The number of host calls before the checkout is removed is not fixed (gate settings,
-                // recipe, land state, regenerated-file restore, ...). Panic on the first host call made
-                // after the check checkout has existed and is gone again: that is ask_owner, inside
-                // release::run after the checkout is cleaned up.
+                // recipe, land state, regenerated-file restore, ...). Panic once, on the first host call
+                // made after the check checkout has existed and is gone again: that is ask_owner, inside
+                // release::run after the checkout is cleaned up. Later runs must not panic again.
                 if run_checkout.exists() {
                     checkout_seen.store(true, Ordering::SeqCst);
-                } else if checkout_seen.load(Ordering::SeqCst) {
+                } else if checkout_seen.load(Ordering::SeqCst)
+                    && !fired.swap(true, Ordering::SeqCst)
+                {
                     panic!("release runner exploded inside live supervisor");
                 }
                 Ok(host.clone())
