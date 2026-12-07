@@ -34,8 +34,7 @@ smaller nits) were fixed in later commits.
   (`committed-config-render.test.mjs`, fixed in `b23addd4e1`, `architecture` 87/87). The two remaining cargo failures were
   baselined on a clean checkout of the branch base `11398db701`: `dispatch_explain_…` (`pool-unusable`) fails there too;
   `release_run_answers_…` (`memory.max` not numeric) fails at the base and passes on current `origin/main`, where
-  `bb77928f94` fixed its fixture, so the merge resolves it. `closing-block.test.mjs` failed in the full run and was not
-  re-run alone. No release check or CI run happened. fg-server2 must still run `cargo test --workspace`, `npm test` and
+  `bb77928f94` fixed its fixture, so the merge resolves it. `closing-block.test.mjs` failed in the full run and passes 8/8 when run alone. No release check or CI run happened. fg-server2 must still run `cargo test --workspace`, `npm test` and
   `fgos release check --worktree <path>` with a fresh `CARGO_TARGET_DIR` and a clean `/tmp`.
 - **Doctor time (criterion 12, debt-ok):** 140 s on a dev build against a 12 s target. Named debt: `Wal::scan` over
   about 159 000 compacted ledger files (git group, 63 to 83 s), identity group 22 s. Measured in `m2-doctor-time.md`.
