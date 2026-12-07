@@ -180,6 +180,10 @@ fn evaluate(vector: &Value) -> Option<Value> {
             Ok(_) => json!({ "ok": true }),
             Err(refusal) => refused(refusal.error),
         },
+        "validateWarnings" => match check_runner_config(runner, "vector runner") {
+            Ok(warnings) => json!(warnings),
+            Err(refusal) => refused(refusal.error),
+        },
         "toolProviders" => Value::Array(
             tool_providers(
                 runner,

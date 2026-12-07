@@ -280,7 +280,7 @@
    "fact": "decide",
    "runner": {"capabilities":{"execute":{"prefer":"vec-ghost"}}},
    "args": {"needsSoul":true},
-   "expect": {"error":{"name":"RunnerConfigError","message":"runner config (vector runner capabilities.execute) \"prefer\" names \"vec-ghost\" but no such executor is registered."}}
+   "expect": {"error":{"name":"RunnerConfigError","code":"config-runner-invalid","message":"runner config (vector runner capabilities.execute) \"prefer\" names \"vec-ghost\" but no such executor is registered."}}
   },
   {
    "name": "configRoot: from the main checkout the main checkout's config is read",
