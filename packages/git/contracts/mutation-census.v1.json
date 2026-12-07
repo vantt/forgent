@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "6df224c2a7b0657efc06bd2eec24ccfc90c8e774fca1fd32fda8b63a3d6e971f",
+  "payloadDigest": "dd2361883510f8fc300382dbdb1c98b626845b517fdde6431a26e92d7338380c",
   "files": {
     ".githooks/pre-commit": "d8422a4ae9940f3a245a465483cfdbe73a679b66447de11ab034c312c2d4a77f",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1450,7 +1450,7 @@
     "scripts/test-proof-inventory.mjs": "fb8d24de073f628cd1cea540af8d39b55ec55d4199543ddf9cb062941a243e70",
     "scripts/test-select-compare.mjs": "45ec5c8f1b192430431127a06133376cd5e5d2a50f8e6865472c1ae341ae1329",
     "scripts/test-select-coverage-map.mjs": "6a7c9f81054e102e3c03f3287b4edd4d1b7bccf4594defd783ea978a26b106b3",
-    "scripts/test-select-mutate.mjs": "e09005bb78829a890d5720773a938efac91bdd2c8fc1c421c4959ca8566e556c",
+    "scripts/test-select-mutate.mjs": "fb9de2fe2345d5cb9418aaae76defdc15b4cd5deeca7187936fd4c1efc8f3dd5",
     "scripts/test-select-promote-report.mjs": "d5bb99bbe7a6c02ccafe29b2fa632471a424eeef454e17003631021445c81bd0",
     "scripts/test-select-promote.mjs": "a0da23143e4dfb674a89f419b87a70b84af33f874507e635467f2bc5dbc6b2fe",
     "scripts/test-select-run-plan.mjs": "94789b3167a55ee33a18ea3a3abd4ac87fa1c06601356d6ae0fe9f864fa49984",
