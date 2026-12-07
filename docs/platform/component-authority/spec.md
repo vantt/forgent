@@ -309,8 +309,8 @@ With the establishment of Component Authority, previous disparate ownership ledg
 ### Cổng kiến trúc chủ động: `authority check` chặn cạnh mới ở land, bỏ baseline
 
 - **Ngày**: 2026-12-07
-- **Nguồn**: [discussion ds-qboehybkhj](../../../plans/discussions/ds-qboehybkhj-component-authority-active-gate/DISCUSSION.md) (D1); plan [261205-2102-component-authority-active-gate](../../../plans/261205-2102-component-authority-active-gate/plan.md); chủ dự án trả lời q-ibpo55wijp (A)
-- **Nội dung**: D1 thay câu trả lời q-rvwbfgqkyh (A) ("một luật còn vi phạm chỉ báo cáo, guard tay cũ vẫn chặn"). Mọi luật của mọi layering chặn cạnh import mà diff thêm vào; cạnh cũ chỉ được báo cáo; không có baseline; một dòng `exceptions` mới phải có `reason` và backlog row sẽ gỡ nó. Guard tay trùng lặp trong `test/architecture.test.mjs` bị xoá cùng đợt bật cổng; 26 file từng bị giữ giá trị để guard tay không đỏ nay mang giá trị thật (adapter ở `infra`, verb và việc nối tiếp ở `use-case`), không còn lý do nào nhắc q-rvwbfgqkyh.
+- **Nguồn**: [discussion ds-qboehybkhj](../../../plans/discussions/ds-qboehybkhj-component-authority-active-gate/DISCUSSION.md); plan [261205-2102-component-authority-active-gate](../../../plans/261205-2102-component-authority-active-gate/plan.md); chủ dự án trả lời q-ibpo55wijp (A)
+- **Nội dung**: Quyết định chặn cạnh mới từ diff thay câu trả lời q-rvwbfgqkyh (A) ("một luật còn vi phạm chỉ báo cáo, guard tay cũ vẫn chặn"). Mọi luật của mọi layering chặn cạnh import mà diff thêm vào; cạnh cũ chỉ được báo cáo; không có baseline; một dòng `exceptions` mới phải có `reason` và backlog row sẽ gỡ nó. Guard tay trùng lặp trong `test/architecture.test.mjs` bị xoá cùng đợt bật cổng; 26 file từng bị giữ giá trị để guard tay không đỏ nay mang giá trị thật (adapter ở `infra`, verb và việc nối tiếp ở `use-case`), không còn lý do nào nhắc q-rvwbfgqkyh.
 
 ### Decision kind được gộp vào hàng component
 

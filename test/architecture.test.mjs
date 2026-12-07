@@ -2269,7 +2269,7 @@ export function checkNodeFileList(listed, tracked) {
 
 /** The tracked `.mjs` files of src/ and scripts/ under `dir`: git's index, never the working tree, so an untracked scratch file never counts. */
 function trackedSourceFiles(dir = root) {
-  return execFileSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8' })
+  return execFileSync('git', ['ls-files', '-z', '--', 'src', 'scripts'], { cwd: dir, encoding: 'utf8' })
     .split('\0')
     .filter((file) => /^(?:src|scripts)\/.*\.mjs$/.test(file));
 }
