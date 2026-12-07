@@ -1,0 +1,6 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc Where a project keeps its component authority model.
+authority:
+  # @fgos:doc Project-relative directory holding the component authority model (layers, components, doors, contracts). A value under .fgos/ is joined through the invocation-root door's .fgos directory, so a linked worktree of the project finds the same model; any other value is joined to the project tree. Default: .fgos/authority/model.
+  modelDir: .fgos/authority/model

@@ -38,7 +38,7 @@ Component Authority is the platform component that answers "who owns what" acros
 
 ### Owns
 
-- The single machine-readable structural model located at `packages/component-authority/model/`.
+- The single machine-readable structural model, in the directory the project's `authority.modelDir` config key names (this repository: `packages/component-authority/model/`; default for every other project: `.fgos/authority/model/`).
 - The structural model schema in `packages/component-authority/contracts/model.v1.json`.
 - The structure of fgOS: who owns what (components, subcomponents, doors, contract index, file-to-component coverage) and the four layerings that rank every component.
 - The `locate` and `declare` doors for discovering and registering structural authority.
@@ -364,7 +364,7 @@ With the establishment of Component Authority, previous disparate ownership ledg
 - **Ngày**: 2026-11-24
 - **Lời chủ dự án**: câu trả lời phương án A cho việc plan contract bắt buộc có Authority map.
 - **Nguồn**: `plans/261121-2110-component-authority-doors/plan.md`
-- **Nội dung**: `declare` là đường ghi duy nhất vào mô hình của một project: kiểm tra trước, rồi ghi YAML qua các cửa YAML và durable-file. `locate` và `model` trả `authority: inactive` (exit 0) ở project chưa có mô hình. Mô hình nằm ở `packages/component-authority/model/` trong repo fgOS và ở `.fgos/authority/model/` ở project khác. Thành phần mới luôn cần một câu hỏi chủ dự án đã được trả lời. Plan contract thêm mục **Authority map**: mỗi quyết định, hàm hoặc module mới ánh xạ tới một hàng của mô hình hoặc tới một `declare`, và plan chồng lên thứ đã có phải nêu bên sống sót. `scripts/plan-contract-check.mjs` kiểm tra mục này với plan `draft`/`ready` tạo từ 2026-11-24 trở đi, nên các plan cũ vẫn land được. Các skill planning, implement, validating, shaping và tài liệu gọi `locate` trước khi viết và `declare` khi tạo.
+- **Nội dung**: `declare` là đường ghi duy nhất vào mô hình của một project: kiểm tra trước, rồi ghi YAML qua các cửa YAML và durable-file. `locate` và `model` trả `authority: inactive` (exit 0) ở project chưa có mô hình. Mô hình nằm ở thư mục mà khoá cấu hình `authority.modelDir` chỉ ra (mặc định `.fgos/authority/model/`; repo fgOS đặt `packages/component-authority/model/`); một giá trị dưới `.fgos/` đi qua thư mục `.fgos` của main checkout nên worktree liên kết thấy cùng mô hình. Thành phần mới luôn cần một câu hỏi chủ dự án đã được trả lời. Plan contract thêm mục **Authority map**: mỗi quyết định, hàm hoặc module mới ánh xạ tới một hàng của mô hình hoặc tới một `declare`, và plan chồng lên thứ đã có phải nêu bên sống sót. `scripts/plan-contract-check.mjs` kiểm tra mục này với plan `draft`/`ready` tạo từ 2026-11-24 trở đi, nên các plan cũ vẫn land được. Các skill planning, implement, validating, shaping và tài liệu gọi `locate` trước khi viết và `declare` khi tạo.
 
 ### Quyết định 7 — Mỗi hàng cửa đóng bằng cách xoá bản cũ; nợ có tên là ngoại lệ duy nhất
 

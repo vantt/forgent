@@ -4,21 +4,20 @@
 //! of the component authority model that match a description of the work, the whole loaded model, a new, moved or updated
 //! row written into it, and the generated ownership views of the platform docs. The model, the ranking, the
 //! write path and the renderer are `fgos_component_authority`; this module projects the call, picks the model
-//! directory of the project the call is aimed at (one rule, `model_dir`) and wires the owner question store.
+//! directory of the project the call is aimed at (one rule, `authority_model_dir::model_dir`) and wires the owner question store.
 //! `locate` and `model` answer read-only, and answer `authority: "inactive"` where the project has no model;
 //! `declare` writes the model's YAML (`--update` changes an existing component row) and, in the fgOS repository,
 //! re-renders the views in the same call; `render` writes the views unless `--check` asks only for drift.
 
+use super::authority_model_dir::model_dir;
 use crate::routing::Call;
 use fgos_component_authority::render::{
     build_holder_view_preview, check_views, write_views, ViewRef,
 };
 use fgos_component_authority::{
-    declare, locate, Approvals, DeclareRequest, Kind, Model, QuestionState, MODEL_DIR,
+    declare, locate, Approvals, DeclareRequest, Kind, Model, QuestionState,
 };
-use fgos_git::invocation_root::{
-    read_repo_facts, resolve_invocation_root, RepoFacts, RootPolicy, RootRequest,
-};
+use fgos_git::invocation_root::{read_repo_facts, RepoFacts};
 use fgos_host_runtime::{
     ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
@@ -37,11 +36,8 @@ pub const OPERATION_ID: &str = "authority.locate";
 /// The sub-commands `fgos authority` serves.
 pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["locate", "model", "declare", "render"];
 
-/// The component's own contract: a root that carries it is the fgOS repository, which keeps its model in the tree.
+/// The component's own contract: a root that carries it holds the documents the generated views live in.
 const OWN_CONTRACT: &str = "packages/component-authority/contracts/model.v1.json";
-
-/// Where a project other than the fgOS repository keeps its model, below its `.fgos` directory.
-const PROJECT_MODEL: &str = "authority/model";
 
 /// How many matches an answer carries when `--limit` is not given.
 const DEFAULT_LIMIT: usize = 10;
@@ -230,31 +226,10 @@ fn project_declare(call: &Call, root: PathBuf, tree: PathBuf) -> Result<Authorit
     })
 }
 
-fn is_own_repo(tree: &Path) -> bool {
+/// Whether the project carries the generated views' documents, which `declare` then re-renders in the same call:
+/// the root holds the component's own contract.
+fn carries_views(tree: &Path) -> bool {
     tree.join(OWN_CONTRACT).is_file()
-}
-
-/// The directory of the model of the project at `root`, by one rule: the fgOS repository (its root carries the
-/// component's own contract) keeps `packages/component-authority/model/`; every other project keeps
-/// `.fgos/authority/model/`, joined through the invocation-root door's `.fgos` directory.
-pub fn model_dir(root: &Path) -> Result<PathBuf, String> {
-    if is_own_repo(root) {
-        return Ok(root.join(MODEL_DIR));
-    }
-    let dir = root
-        .to_str()
-        .ok_or_else(|| format!("{}: the project path is not UTF-8", root.display()))?;
-    let found = resolve_invocation_root(&RootRequest {
-        cwd: root,
-        dir: Some(dir),
-        // `authority` declares store none, so the root door never applies its locking policy to it; `dir` names the
-        // project here and this only resolves where its model lives. What guards `authority declare` against a
-        // directory with no project is the host's `project_root` refusal (the door's `no project here`).
-        policy: RootPolicy::CallerTree,
-        home: None,
-    })
-    .map_err(|refusal| refusal.message)?;
-    Ok(found.fgos_dir.join(PROJECT_MODEL))
 }
 
 /// The question store, read as `declare`'s owner-answer check.
@@ -336,8 +311,8 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                     "createdModel": declared.created_model,
                 },
             });
-            if is_own_repo(&request.tree) {
-                let report = write_views(&request.tree).map_err(|error| {
+            if carries_views(&request.tree) {
+                let report = write_views(&request.tree, &dir).map_err(|error| {
                     format!(
                         "the row was written to {} and the views were not: {error}\nrepair with `fgos authority render`.",
                         files.join(", ")
@@ -393,7 +368,8 @@ fn render(
     preview_holder: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     if let Some(target) = preview_holder {
-        let content = build_holder_view_preview(root).map_err(|error| error.to_string())?;
+        let content = build_holder_view_preview(root, &model_dir(root)?)
+            .map_err(|error| error.to_string())?;
         let path = root.join(target);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -403,7 +379,7 @@ fn render(
         return Ok(json!({ "root": root, "preview": target }));
     }
     if check {
-        let drift = check_views(root).map_err(|error| error.to_string())?;
+        let drift = check_views(root, &model_dir(root)?).map_err(|error| error.to_string())?;
         if drift.is_empty() {
             return Ok(json!({ "root": root, "drift": [] }));
         }
@@ -421,7 +397,7 @@ fn render(
             lines.join("\n")
         ));
     }
-    let report = write_views(root).map_err(|error| error.to_string())?;
+    let report = write_views(root, &model_dir(root)?).map_err(|error| error.to_string())?;
     Ok(json!({
         "root": root,
         "written": view_refs(&report.written),
@@ -589,23 +565,41 @@ mod tests {
     }
 
     #[test]
-    fn the_fgos_repository_keeps_its_model_in_the_tree_and_every_other_project_under_dot_fgos() {
-        let own = std::env::temp_dir().join(format!("fgos-model-dir-own-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&own);
-        let contract = own.join(OWN_CONTRACT);
-        std::fs::create_dir_all(contract.parent().unwrap()).unwrap();
-        std::fs::write(&contract, "{}").unwrap();
-        assert_eq!(model_dir(&own).unwrap(), own.join(MODEL_DIR));
-        let _ = std::fs::remove_dir_all(&own);
+    fn the_model_directory_is_the_configured_one_under_dot_fgos_by_default_and_in_the_tree_when_configured(
+    ) {
+        let scratch = |name: &str| {
+            let dir =
+                std::env::temp_dir().join(format!("fgos-model-dir-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join(".fgos")).unwrap();
+            dir
+        };
 
-        let other =
-            std::env::temp_dir().join(format!("fgos-model-dir-other-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&other);
-        std::fs::create_dir_all(other.join(".fgos")).unwrap();
-        let dir = model_dir(&other).unwrap();
+        let default = scratch("default");
+        let dir = model_dir(&default).unwrap();
         assert!(dir.ends_with(".fgos/authority/model"), "{}", dir.display());
-        assert!(!dir.starts_with(other.join(MODEL_DIR)));
-        let _ = std::fs::remove_dir_all(&other);
+        let _ = std::fs::remove_dir_all(&default);
+
+        let in_tree = scratch("in-tree");
+        std::fs::write(
+            in_tree.join(".fgos/config.yaml"),
+            "# @fgos:v1\nauthority:\n  modelDir: docs/architecture-model\n",
+        )
+        .unwrap();
+        assert_eq!(
+            model_dir(&in_tree).unwrap(),
+            in_tree.join("docs/architecture-model")
+        );
+        let _ = std::fs::remove_dir_all(&in_tree);
+
+        let escaping = scratch("escaping");
+        std::fs::write(
+            escaping.join(".fgos/config.yaml"),
+            "# @fgos:v1\nauthority:\n  modelDir: ../elsewhere\n",
+        )
+        .unwrap();
+        assert!(model_dir(&escaping).is_err());
+        let _ = std::fs::remove_dir_all(&escaping);
     }
 
     #[test]
@@ -648,6 +642,12 @@ mod tests {
             &checkout.join("packages/component-authority/model"),
             &root.join("packages/component-authority/model"),
         );
+        std::fs::create_dir_all(root.join(".fgos")).unwrap();
+        std::fs::write(
+            root.join(".fgos/config.yaml"),
+            "# @fgos:v1\nauthority:\n  modelDir: packages/component-authority/model\n",
+        )
+        .unwrap();
         for file in [
             OWN_CONTRACT,
             "docs/platform/component-boundary.md",

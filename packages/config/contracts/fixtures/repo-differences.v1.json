@@ -478,6 +478,9 @@
  ],
  "standard-only": [
   [
+   "authority"
+  ],
+  [
    "cleanup",
    "landTargetBudgetGb"
   ],
