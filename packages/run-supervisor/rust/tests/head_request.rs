@@ -1555,11 +1555,11 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
 ) {
     let recipe = json!({
         "reversible": false,
-        "checks": [["sh", "-c", "echo changed >> \"$(cat \"$OUT/target\")\""]],
+        "checks": [["sh", "-c", "for f in $(cat \"$OUT/target\"); do echo changed >> \"$f\"; done; chmod -x dir/a/run.sh 2>/dev/null || true"]],
         "apply": ["touch", "applied"]
     });
     let regen = envelope(
-        &json!({"path": "land.regenerate.files", "present": true, "value": [{"value": "gen.json"}]}),
+        &json!({"path": "land.regenerate.files", "present": true, "value": [{"value": "gen.json"}, {"value": "dir/**"}]}),
     );
     // The stand-in door refuses a checkout whose tracked files differ, like the real one, and records what it saw.
     let body = release_host(&recipe, "free")
@@ -1596,7 +1596,25 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
     commit_in(&served.dir);
     fs::write(served.dir.join("gen.json"), "{}\n").unwrap();
     fs::write(served.dir.join("other.txt"), "x\n").unwrap();
-    git(&served.dir, &["add", "gen.json", "other.txt"]);
+    fs::create_dir_all(served.dir.join("dir/a")).unwrap();
+    fs::create_dir_all(served.dir.join("dir/b/c")).unwrap();
+    fs::write(served.dir.join("dir/a/run.sh"), "#!/bin/sh\n").unwrap();
+    fs::set_permissions(
+        served.dir.join("dir/a/run.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    fs::write(served.dir.join("dir/b/c/data.txt"), "data\n").unwrap();
+    git(
+        &served.dir,
+        &[
+            "add",
+            "gen.json",
+            "other.txt",
+            "dir/a/run.sh",
+            "dir/b/c/data.txt",
+        ],
+    );
     git(&served.dir, &["commit", "-q", "-m", "tracked"]);
     let worktree = PathBuf::from(format!("{}-wt", served.dir.display()));
     let _ = fs::remove_dir_all(&worktree);
@@ -1645,6 +1663,39 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
     assert!(
         !checkout_of("regen").exists(),
         "the checkout was not removed"
+    );
+
+    // A directory entry restores every file under it, nested ones too, with the executable bit; a changed file
+    // outside the declared set stays changed, so the checkout is kept.
+    let settled = ask("tree", "dir/a/run.sh dir/b/c/data.txt other.txt");
+    let note = settled["result"]["note"]
+        .as_str()
+        .expect("the kept checkout is named");
+    assert!(
+        note.contains(checkout_of("tree").to_str().unwrap()),
+        "{note}"
+    );
+    let kept = checkout_of("tree");
+    assert_eq!(
+        fs::read_to_string(kept.join("dir/b/c/data.txt")).unwrap(),
+        "data\n"
+    );
+    assert_eq!(
+        fs::read_to_string(kept.join("dir/a/run.sh")).unwrap(),
+        "#!/bin/sh\n"
+    );
+    assert_eq!(
+        fs::metadata(kept.join("dir/a/run.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111,
+        0o111,
+        "the executable bit is restored"
+    );
+    assert_eq!(
+        fs::read_to_string(kept.join("other.txt")).unwrap(),
+        "x\nchanged\n"
     );
 
     // A check that rewrites any other tracked file leaves the checkout dirty: kept, and named.

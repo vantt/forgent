@@ -1192,41 +1192,13 @@ const RESTORE_MAX_BLOB_BYTES: usize = 8 * 1024 * 1024;
 const RESTORE_PAGE: usize = 4096;
 const RESTORE_READ_BATCH: usize = 256;
 
-/// Whether the repo-relative `path` is one the declared glob `pattern` names: `*` stays inside one path segment
-/// (a segment may carry one `*`), a `**` segment spans any number of segments.
-fn declared_glob_matches(pattern: &str, path: &str) -> bool {
-    fn segments(pattern: &[&str], path: &[&str]) -> bool {
-        match pattern.split_first() {
-            None => path.is_empty(),
-            Some((&"**", rest)) => {
-                segments(rest, path) || (!path.is_empty() && segments(pattern, &path[1..]))
-            }
-            Some((head, rest)) => match path.split_first() {
-                Some((first, tail)) => segment(head, first) && segments(rest, tail),
-                None => false,
-            },
-        }
-    }
-    fn segment(pattern: &str, text: &str) -> bool {
-        match pattern.split_once('*') {
-            None => pattern == text,
-            Some((prefix, suffix)) => {
-                text.len() >= prefix.len() + suffix.len()
-                    && text.starts_with(prefix)
-                    && text.ends_with(suffix)
-            }
-        }
-    }
-    let pattern: Vec<&str> = pattern.split('/').collect();
-    let path: Vec<&str> = path.split('/').collect();
-    segments(&pattern, &path)
-}
-
-/// Puts every file the declared `globs` name back to its bytes at the checkout's `HEAD`, read through the Git port,
-/// and writes only the files whose bytes differ. A path outside the declared set is never read or written, and a
-/// file `HEAD` does not hold is left alone.
-fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<(), String> {
+/// Puts every file the declared `globs` name back to its bytes and executable bit at the checkout's `HEAD`, read
+/// through the Git port, and writes only what differs. Entries are matched by the write-scope matcher the land door
+/// uses for the same list. A path outside the declared set is never read or written, a file `HEAD` does not hold is
+/// left alone, and a symlink or other non-file entry is never written. Returns the notes of what was skipped.
+fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<Vec<String>, String> {
     use fgos_git::{HeadFact, Inspect, ObjectType, PathValue};
+    let mut notes: Vec<String> = Vec::new();
     let (driver, repo) = fgos_git::GitDriver::open_at(checkout)
         .map_err(|e| format!("git did not run: {e:?}"))?
         .ok_or_else(|| "the checkout is not a git repository".to_string())?;
@@ -1235,10 +1207,17 @@ fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<(), Strin
         .map_err(|e| format!("HEAD was not resolved: {e:?}"))?
     {
         HeadFact::Attached { commit, .. } | HeadFact::Detached { commit } => commit,
-        HeadFact::Unborn { .. } => return Ok(()),
+        HeadFact::Unborn { .. } => return Ok(notes),
     };
-    let mut wanted: Vec<Vec<u8>> = Vec::new();
+    let mut wanted: Vec<(Vec<u8>, u32)> = Vec::new();
     for glob in globs {
+        let scope = std::slice::from_ref(glob);
+        if let Err(why) = fgos_write_scope::matches_including_store(b"probe", scope) {
+            notes.push(format!(
+                "the entry {glob} is invalid and was skipped: {why}"
+            ));
+            continue;
+        }
         let prefix = glob.split('*').next().unwrap_or_default();
         let mut cursor = None;
         loop {
@@ -1246,11 +1225,17 @@ fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<(), Strin
                 .list_tree(&repo, &commit, prefix.as_bytes(), cursor, RESTORE_PAGE)
                 .map_err(|e| format!("HEAD's tree was not listed: {e:?}"))?;
             for entry in page.entries {
-                let named = entry.kind == ObjectType::Blob
-                    && std::str::from_utf8(&entry.path)
-                        .is_ok_and(|path| declared_glob_matches(glob, path));
-                if named && !wanted.contains(&entry.path) {
-                    wanted.push(entry.path);
+                if !fgos_write_scope::matches_including_store(&entry.path, scope).unwrap_or(false) {
+                    continue;
+                }
+                if entry.kind != ObjectType::Blob || entry.mode == 0o120000 {
+                    notes.push(format!(
+                        "{} is not a regular file at HEAD (mode {:o}) and was left",
+                        String::from_utf8_lossy(&entry.path),
+                        entry.mode
+                    ));
+                } else if !wanted.iter().any(|(path, _)| *path == entry.path) {
+                    wanted.push((entry.path, entry.mode));
                 }
             }
             cursor = page.next_cursor;
@@ -1261,11 +1246,16 @@ fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<(), Strin
     }
     let mut failed: Vec<String> = Vec::new();
     for batch in wanted.chunks(RESTORE_READ_BATCH) {
+        let paths: Vec<Vec<u8>> = batch.iter().map(|(path, _)| path.clone()).collect();
         let reads = driver
-            .read_paths_at(&repo, &commit, batch, RESTORE_MAX_BLOB_BYTES)
+            .read_paths_at(&repo, &commit, &paths, RESTORE_MAX_BLOB_BYTES)
             .map_err(|e| format!("HEAD's files were not read: {e:?}"))?;
         for read in reads {
             let name = String::from_utf8_lossy(&read.path).into_owned();
+            let executable = batch
+                .iter()
+                .find(|(path, _)| *path == read.path)
+                .is_some_and(|(_, mode)| *mode == 0o100755);
             let PathValue::Blob(bytes) = read.value else {
                 failed.push(name);
                 continue;
@@ -1275,23 +1265,43 @@ fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<(), Strin
                 failed.push(name);
                 continue;
             }
-            if std::fs::read(&target).is_ok_and(|now| now == bytes) {
-                continue;
+            if !std::fs::read(&target).is_ok_and(|now| now == bytes) {
+                let written = target
+                    .parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| std::fs::write(&target, &bytes));
+                if written.is_err() {
+                    failed.push(name);
+                    continue;
+                }
             }
-            let written = target
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&target, &bytes));
-            if written.is_err() {
+            if set_executable_bit(&target, executable).is_err() {
                 failed.push(name);
             }
         }
     }
     if failed.is_empty() {
-        Ok(())
+        Ok(notes)
     } else {
         Err(format!("not restored: {}", failed.join(", ")))
     }
+}
+
+/// Gives the file the executable bits (`want`) or takes them away, touching the mode only when it differs.
+#[cfg(unix)]
+fn set_executable_bit(path: &Path, want: bool) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(path)?.permissions().mode();
+    let next = if want { mode | 0o111 } else { mode & !0o111 };
+    if next == mode {
+        return Ok(());
+    }
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(next))
+}
+
+#[cfg(not(unix))]
+fn set_executable_bit(_path: &Path, _want: bool) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Writes `original` back over the granted file `rel`, reached through the same no-symlink check as the write; a
@@ -2295,14 +2305,19 @@ impl HostRelease {
         if files.is_empty() {
             return;
         }
-        if let Err(why) = restore_declared_files(checkout, &files) {
-            fgos_session_host::release::ReleasePorts::log(
+        match restore_declared_files(checkout, &files) {
+            Ok(notes) => {
+                for note in notes {
+                    fgos_session_host::release::ReleasePorts::log(self, &note);
+                }
+            }
+            Err(why) => fgos_session_host::release::ReleasePorts::log(
                 self,
                 &format!(
                     "the regenerated files were not restored in {}: {why}",
                     checkout.display()
                 ),
-            );
+            ),
         }
     }
 
