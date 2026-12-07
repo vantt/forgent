@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { removeWorktree } from '../../src/runner/worktree.mjs';
+import { activationFilePath } from '../../src/util/host-bin-path.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { classifyMutant, classifyOneMutant, relatedFilesForRule, runNightlyMutations, runRelatedCaptured as realRunRelated, symlinkSharedDirs, headCheckouts, placeFreshCloneFence, mutationRunsParent, createMutationRunDir } from '../../scripts/test-select-mutate.mjs';
@@ -482,8 +483,8 @@ test('placeFreshCloneFence: fences only a fresh main clone, never a linked workt
   };
 
   const activated = freshClone();
-  fs.mkdirSync(path.join(activated, '.fgos/installation'), { recursive: true });
-  fs.writeFileSync(path.join(activated, '.fgos/installation/activation.json'), '{}');
+  fs.mkdirSync(path.dirname(activationFilePath(activated)), { recursive: true });
+  fs.writeFileSync(activationFilePath(activated), '{}');
   assert.equal(placeFreshCloneFence(activated), false);
   assert.equal(fs.existsSync(fence(activated)), false);
 

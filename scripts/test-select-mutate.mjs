@@ -9,6 +9,7 @@ import { REPO_ROOT, buildTestArgv, buildTestEnv } from './run-tests.mjs';
 import { ensureGitAddon, gitAddonRoot } from './lib/git-addon-stage.mjs';
 import { getFailedTestsFromJunit } from './test-select-compare.mjs';
 import { createVerifyCheckout, removeWorktree } from '../src/runner/worktree.mjs';
+import { activationFilePath } from '../src/util/host-bin-path.mjs';
 import { repositoryDirs } from './lib/git-dir-layout.mjs';
 import { ensureScriptAddon } from './lib/git-ports.mjs';
 import { prepareActivatedGitFixture } from '../test/helpers/git-fixture.mjs';
@@ -65,7 +66,7 @@ export function placeFreshCloneFence(repoRoot) {
   const mainRoot = path.dirname(dirs.commonDir);
   if (fs.realpathSync(repoRoot) !== mainRoot) return false;
   if (fs.existsSync(path.join(mainRoot, '.fgos/locks/activation.lock'))) return false;
-  if (fs.existsSync(path.join(mainRoot, '.fgos/installation/activation.json'))) return false;
+  if (fs.existsSync(activationFilePath(mainRoot))) return false;
   prepareActivatedGitFixture(mainRoot);
   return true;
 }
