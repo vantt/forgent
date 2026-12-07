@@ -121,49 +121,49 @@
       reason: "the CLI's argv parser; it has no dependency, so it sits at the native tier with the kernel"
     - path: src/cli/verb-exit.mjs
       hexagon: use-case
-      reason: "the exit code a verb's own result asks for, read from Execution's outcome table; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the exit code a verb's own result asks for, read from Execution's outcome table"
     - path: src/verbs/events/
       hexagon: use-case
       reason: "the events verbs sequence event-store reads and rebuilds for the CLI, so they are use cases rather than entry points"
     - path: src/verbs/events/context.mjs
       hexagon: use-case
-      reason: "builds the events verbs' context from the event-store facts, config and prepared store; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "builds the events verbs' context from the event-store facts, config and prepared store"
     - path: src/verbs/merge/approve.mjs
       hexagon: use-case
-      reason: "the merge approve verb: lands a runner item's branch into its target through Land, or re-runs a pull-door item's own verify on the current tree; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge approve verb: lands a runner item's branch into its target through Land, or re-runs a pull-door item's own verify on the current tree"
     - path: src/verbs/merge/catchup.mjs
       hexagon: use-case
-      reason: "the merge catchup verb: bounces a parked item by merging its parent or target tip into its branch; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge catchup verb: bounces a parked item by merging its parent or target tip into its branch"
     - path: src/verbs/merge/iron-law-level.mjs
       hexagon: use-case
-      reason: "the merge iron-law level judgement: reads the ask or warn level and records the skip at warn, shared by the merge verbs that gate on the Iron Law; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge iron-law level judgement: reads the ask or warn level and records the skip at warn, shared by the merge verbs that gate on the Iron Law"
     - path: src/verbs/merge/merge.mjs
       hexagon: use-case
-      reason: "the merge list and merge next verbs: a pure read that ranks which proposed items are ready to merge now; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge list and merge next verbs: a pure read that ranks which proposed items are ready to merge now"
     - path: src/verbs/merge/promote-to-component.mjs
       hexagon: use-case
-      reason: "the merge promote-to-component verb: takes a caller's list of sibling items, resolves or creates the shared root and retargets each item onto it; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge promote-to-component verb: takes a caller's list of sibling items, resolves or creates the shared root and retargets each item onto it"
     - path: src/verbs/merge/reject.mjs
       hexagon: use-case
-      reason: "the merge reject verb: moves a proposed item back with the owner's reason; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge reject verb: moves a proposed item back with the owner's reason"
     - path: src/verbs/merge/review.mjs
       hexagon: use-case
-      reason: "the merge review verb: a pure read that shows a proposed item's diff from its runner branch or pull-door range; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge review verb: a pure read that shows a proposed item's diff from its runner branch or pull-door range"
     - path: src/verbs/merge/sync-root.mjs
       hexagon: use-case
-      reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status"
     - path: src/verbs/state/edit.mjs
       hexagon: use-case
-      reason: "the state edit verb: patches a work item's fields and records decisions through the state store; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the state edit verb: patches a work item's fields and records decisions through the state store"
     - path: src/verbs/state/move.mjs
       hexagon: use-case
-      reason: "the state move verb: moves a work item to a new status, checking its branch against the trunk through git; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the state move verb: moves a work item to a new status, checking its branch against the trunk through git"
     - path: src/verbs/state/read.mjs
       hexagon: use-case
-      reason: "the state read verbs: list, graph metrics, what-if and stale advisories read from the state store and the native execution door; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the state read verbs: list, graph metrics, what-if and stale advisories read from the state store and the native execution door"
     - path: src/verbs/state/step.mjs
       hexagon: use-case
-      reason: "the state step verbs: resolve discovery and plan, choose the stage operation through the runner's operation choice and advance a work item's step; the value is held at use-case because the blocking one-way guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the host-surface row in reports/measure-layerings-after.md"
+      reason: "the state step verbs: resolve discovery and plan, choose the stage operation through the runner's operation choice and advance a work item's step"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -866,9 +866,6 @@
     - src/native/
     - packages/process/rust/
   exceptions:
-    - path: src/native/door.mjs
-      hexagon: kernel
-      reason: "loads the native addon, which is infra by what it does; the value is held at kernel because the blocking one-way import guard in test/architecture.test.mjs stays under owner answer q-rvwbfgqkyh (A), and the code fix is the process row in reports/measure-layerings-after.md"
     - path: src/native/dispatch-depth.mjs
       hexagon: kernel
       reason: "reads how deep in a chain of dispatches this process runs without loading anything, so bin/fgos.mjs can ask it on every verb; pure, no I/O"
@@ -906,29 +903,29 @@
       hexagon: infra
       reason: "a client of the host binary's start-context door, through host-bin"
     - path: src/util/capped-jsonl-log.mjs
-      hexagon: kernel
-      reason: "appends to a size-capped JSONL log through temp files on disk (file work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "appends to a size-capped JSONL log through temp files on disk (file work); it does this work itself, so it is an adapter"
     - path: src/util/host-bin-path.mjs
-      hexagon: kernel
-      reason: "resolves the active host binary path by reading the filesystem (file work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "resolves the active host binary path by reading the filesystem (file work); it does this work itself, so it is an adapter"
     - path: src/util/identity-mint.mjs
-      hexagon: kernel
-      reason: "mints identities through the session-identity door and reads files (native and file work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "mints identities through the session-identity door and reads files (native and file work); it does this work itself, so it is an adapter"
     - path: src/util/payload-root.mjs
-      hexagon: kernel
-      reason: "locates the running payload's root by reading the filesystem (file work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "locates the running payload's root by reading the filesystem (file work); it does this work itself, so it is an adapter"
     - path: src/util/refuse-symlink.mjs
-      hexagon: kernel
-      reason: "refuses a path that is a symlink by inspecting it with the filesystem (file work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "refuses a path that is a symlink by inspecting it with the filesystem (file work); it does this work itself, so it is an adapter"
     - path: src/util/session-identity.mjs
-      hexagon: kernel
-      reason: "resolves the writer identity through the native door (native work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "resolves the writer identity through the native door (native work); it does this work itself, so it is an adapter"
     - path: src/util/spawn-detached-fgos.mjs
-      hexagon: kernel
-      reason: "spawns a detached fgos child process (process work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "spawns a detached fgos child process (process work); it does this work itself, so it is an adapter"
     - path: src/util/yaml.mjs
-      hexagon: kernel
-      reason: "parses and writes YAML through the native yaml door (native work); the value is held at kernel because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the platform-foundations row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "parses and writes YAML through the native yaml door (native work); it does this work itself, so it is an adapter"
   owns:
     - pure foundation utilities
     - common path and text helpers
@@ -1102,14 +1099,14 @@
       orchestration-ring: launcher
       reason: launches one chosen work item through the execution and workflow doors
     - path: src/runner/main-checkout-activity.mjs
-      hexagon: use-case
-      reason: "the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); the value is held at use-case because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the runner row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter"
     - path: src/runner/promote-preflight.mjs
-      hexagon: use-case
-      reason: "read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly (process work through git); the value is held at use-case because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the runner row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "read-only judgement whether it is safe to retarget a work item's branch onto another branch; it reads git state directly (process work through git); it does this work itself, so it is an adapter"
     - path: src/runner/worker-log.mjs
-      hexagon: use-case
-      reason: "the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); the value is held at use-case because the blocking one-way import guard stays under owner answer q-rvwbfgqkyh (A), and the code fix is the runner row in reports/measure-layerings-after.md"
+      hexagon: infra
+      reason: "the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); it does this work itself, so it is an adapter"
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
