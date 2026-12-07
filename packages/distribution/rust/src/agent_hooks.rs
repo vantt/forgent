@@ -1047,11 +1047,41 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), AgentHooksError> {
     Ok(())
 }
 
-fn write_json_pretty(path: &Path, value: &Value) -> Result<(), AgentHooksError> {
+fn json_pretty_bytes(path: &Path, value: &Value) -> Result<Vec<u8>, AgentHooksError> {
     let mut text =
         serde_json::to_string_pretty(value).map_err(|e| io_err(path)(io::Error::other(e)))?;
     text.push('\n');
-    write_file(path, text.as_bytes())
+    Ok(text.into_bytes())
+}
+
+fn write_json_pretty(path: &Path, value: &Value) -> Result<(), AgentHooksError> {
+    write_file(path, &json_pretty_bytes(path, value)?)
+}
+
+/// Copies the file at `path` to a timestamped sibling (`<name>.fgos-backup-<unix seconds>`, with `-N` when that
+/// name is taken) before a rewrite. Nothing is copied when there is no file or the rewrite changes no byte.
+fn backup_beside(path: &Path, new_bytes: &[u8]) -> Result<Option<PathBuf>, AgentHooksError> {
+    let target = write_target(path);
+    match std::fs::read(&target) {
+        Ok(old) if old != new_bytes => {}
+        _ => return Ok(None),
+    }
+    fgos_config::repair::copy_beside(&target)
+        .map(Some)
+        .map_err(io_err(&target))
+}
+
+fn write_file_backed(path: &Path, bytes: &[u8]) -> Result<Option<PathBuf>, AgentHooksError> {
+    let backup = backup_beside(path, bytes)?;
+    write_file(path, bytes)?;
+    Ok(backup)
+}
+
+fn write_json_pretty_backed(
+    path: &Path,
+    value: &Value,
+) -> Result<Option<PathBuf>, AgentHooksError> {
+    write_file_backed(path, &json_pretty_bytes(path, value)?)
 }
 
 fn hooks_of(entry: &Value) -> Option<&Vec<Value>> {
@@ -1227,7 +1257,7 @@ fn install_group_row(config: &mut Map<String, Value>, row: &HookRow) -> bool {
 // ---------------------------------------------------------------------------------------------------------
 
 /// What an install of one CLI's hooks did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallResult {
     pub wired: bool,
@@ -1239,6 +1269,14 @@ pub struct InstallResult {
     /// What the install did about the CLI's shell pin; `None` for a CLI that cannot pin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell_pin: Option<String>,
+    /// Where a skipped malformed file fails to parse, as `file:line:column`.
+    /// Not part of the recorded result shape: it only words the fix message.
+    #[serde(skip)]
+    pub malformed_at: Option<String>,
+    /// The copies made of files this install rewrote, each beside its original. Not part of the recorded result
+    /// shape: it only words the fix message.
+    #[serde(skip)]
+    pub backups: Vec<PathBuf>,
 }
 
 fn table(root: &Path) -> Result<Vec<HookRow>, AgentHooksError> {
@@ -1259,10 +1297,8 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
     let path = join_parts(root, spec.file);
     if leaves_project(root, spec.file)? {
         return Ok(InstallResult {
-            wired: false,
             skipped_existing: Some(OUTSIDE_PROJECT),
-            mailbox: None,
-            shell_pin: None,
+            ..InstallResult::default()
         });
     }
     let mut config = match read_json(&path)? {
@@ -1270,10 +1306,9 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
         Read::Object(map) => map,
         Read::Malformed | Read::Array(_) => {
             return Ok(InstallResult {
-                wired: false,
                 skipped_existing: Some("malformed"),
-                mailbox: None,
-                shell_pin: None,
+                malformed_at: parse_failure_at(&path),
+                ..InstallResult::default()
             })
         }
     };
@@ -1297,14 +1332,15 @@ fn install_rows(root: &Path, cli: &str, env: Env) -> Result<InstallResult, Agent
             }
         }
     }
+    let mut backups = Vec::new();
     if changed {
-        write_json_pretty(&path, &Value::Object(config))?;
+        backups.extend(write_json_pretty_backed(&path, &Value::Object(config))?);
     }
     Ok(InstallResult {
         wired: true,
-        skipped_existing: None,
         mailbox: mailbox_notice(&rows, cli, &opt_in),
-        shell_pin: None,
+        backups,
+        ..InstallResult::default()
     })
 }
 
@@ -1328,10 +1364,8 @@ pub fn install_extension_hook(
     let path = extension_path(root, cli);
     if leaves_project(root, &[&format!(".{cli}"), "extensions", "fgos-hooks.ts"])? {
         return Ok(InstallResult {
-            wired: false,
             skipped_existing: Some(OUTSIDE_PROJECT),
-            mailbox: None,
-            shell_pin: None,
+            ..InstallResult::default()
         });
     }
     let opt_in = mailbox_opt_in(root, env)?;
@@ -1339,18 +1373,17 @@ pub fn install_extension_hook(
     if mailbox.is_some() && path.exists() {
         return Ok(InstallResult {
             wired: true,
-            skipped_existing: None,
             mailbox,
-            shell_pin: None,
+            ..InstallResult::default()
         });
     }
     let source = extension_source(root, cli, opt_in == MailboxOptIn::On)?;
-    write_file(&path, source.as_bytes())?;
+    let backups = write_file_backed(&path, source.as_bytes())?.into_iter().collect();
     Ok(InstallResult {
         wired: true,
-        skipped_existing: None,
         mailbox,
-        shell_pin: None,
+        backups,
+        ..InstallResult::default()
     })
 }
 
@@ -1362,9 +1395,41 @@ pub fn install_hook(root: &Path, cli: &str, env: Env) -> Result<InstallResult, A
     };
     // A skipped hook file (outside the project, malformed) leaves the CLI's project settings alone too.
     if result.wired {
-        result.shell_pin = install_shell_pin(root, cli, env)?;
+        result.shell_pin = install_shell_pin(root, cli, env, &mut result.backups)?;
     }
     Ok(result)
+}
+
+/// Where `path` fails to parse as JSON, as `file:line:column`; `None` when it parses (a root that is not an
+/// object) or cannot be read.
+pub fn parse_failure_at(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let error = serde_json::from_str::<Value>(&text).err()?;
+    Some(format!(
+        "{}:{}:{}",
+        path.display(),
+        error.line(),
+        error.column()
+    ))
+}
+
+/// The files `install_hook` for `cli` may write (the hook file and the CLI's shell-pin file), for a dry run that
+/// lists them without touching anything.
+pub fn install_write_targets(root: &Path, cli: &str) -> Vec<PathBuf> {
+    let mut targets = vec![match cli {
+        "omp" | "pi" => extension_path(root, cli),
+        _ => join_parts(root, hook_file(cli).file),
+    }];
+    if let Ok(site) = pin_site(cli) {
+        targets.push(join_parts(root, &site.files[0].parts()));
+    }
+    targets
+}
+
+fn backups_text(backups: &[PathBuf]) -> String {
+    let names: Vec<String> = backups.iter().map(|p| p.display().to_string()).collect();
+    format!("backup: {}", names.join(", "))
 }
 
 /// What a fix says of an install of `cli`'s hooks: what it wired and where, with the mailbox notice for the CLIs
@@ -1379,10 +1444,11 @@ pub fn install_message(cli: &str, result: &InstallResult) -> String {
         other => unreachable!("no hook of {other}"),
     };
     if !result.wired {
-        return format!(
-            "skipped: {}",
-            result.skipped_existing.unwrap_or("undefined")
-        );
+        let why = result.skipped_existing.unwrap_or("undefined");
+        return match &result.malformed_at {
+            Some(at) => format!("skipped: {why} (parse failure at {at})"),
+            None => format!("skipped: {why}"),
+        };
     }
     let wired = match result
         .mailbox
@@ -1392,9 +1458,14 @@ pub fn install_message(cli: &str, result: &InstallResult) -> String {
         Some(notice) => format!("wired {what}; {notice}"),
         None => format!("wired {what}"),
     };
-    match result.shell_pin.as_deref() {
+    let wired = match result.shell_pin.as_deref() {
         Some(pin) => format!("{wired}; {pin}"),
         None => wired,
+    };
+    if result.backups.is_empty() {
+        wired
+    } else {
+        format!("{wired}; {}", backups_text(&result.backups))
     }
 }
 
@@ -1619,7 +1690,12 @@ fn pin_runner() -> &'static dyn ProcessRunner {
 /// kept; an absent value, or one whose path is missing or not executable, is replaced; a value that names
 /// anything else (not a bash, a relative path) is left in place for the person to fix, and the doctor row
 /// fails on it. No other key is touched. `None` for a CLI that cannot pin.
-fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>, AgentHooksError> {
+fn install_shell_pin(
+    root: &Path,
+    cli: &str,
+    env: Env,
+    backups: &mut Vec<PathBuf>,
+) -> Result<Option<String>, AgentHooksError> {
     let Ok(site) = pin_site(cli) else {
         return Ok(None);
     };
@@ -1676,7 +1752,7 @@ fn install_shell_pin(root: &Path, cli: &str, env: Env) -> Result<Option<String>,
             config.insert(name.clone(), Value::String(bash.clone()));
         }
     }
-    write_json_pretty(&file, &Value::Object(config))?;
+    backups.extend(write_json_pretty_backed(&file, &Value::Object(config))?);
     Ok(Some(format!("shell pin set: {bash} in {}", home.label)))
 }
 
@@ -2284,7 +2360,13 @@ pub fn check_json_hooks(
         Read::Malformed | Read::Array(_) => {
             return Ok(verdict(
                 false,
-                format!("{} exists but is malformed JSON", spec.label),
+                match parse_failure_at(&path) {
+                    Some(at) => format!(
+                        "{} exists but is malformed JSON (parse failure at {at})",
+                        spec.label
+                    ),
+                    None => format!("{} exists but is malformed JSON", spec.label),
+                },
             ))
         }
     };
@@ -2752,7 +2834,9 @@ mod tests {
                         .unwrap()
                         .to_string_lossy()
                         .replace('\\', "/");
-                    if rel == ".git" || rel == ".fgos/installation" {
+                    // A rewrite keeps a copy of the old file beside it; the recorded trees predate that.
+                    if rel == ".git" || rel == ".fgos/installation" || rel.contains(".fgos-backup-")
+                    {
                         continue;
                     }
                     if path.is_dir() {
@@ -2811,6 +2895,16 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
             .collect()
+    }
+
+    /// The recorded check messages predate the parse location a malformed file's message now carries.
+    fn without_parse_location(mut check: Value) -> Value {
+        if let Some(message) = check["message"].as_str() {
+            if let Some(at) = message.find(" (parse failure at ") {
+                check["message"] = Value::String(message[..at].to_owned());
+            }
+        }
+        check
     }
 
     fn norm(value: Value, fx: &Fixture) -> Value {
@@ -2929,7 +3023,7 @@ mod tests {
             fx.with_shim(false);
             let no_shim = check_hook(&fx.root, cli, &env, &process_env, &runner, None).unwrap();
             assert_eq!(
-                serde_json::to_value(&no_shim).unwrap(),
+                without_parse_location(serde_json::to_value(&no_shim).unwrap()),
                 case["checkNoShim"],
                 "{id}: check without shim"
             );
@@ -2938,7 +3032,7 @@ mod tests {
                 fx.with_shim(true);
                 let with = check_hook(&fx.root, cli, &env, &process_env, &runner, None).unwrap();
                 assert_eq!(
-                    serde_json::to_value(&with).unwrap(),
+                    without_parse_location(serde_json::to_value(&with).unwrap()),
                     case["checkWithShim"],
                     "{id}: check with shim"
                 );
@@ -3034,6 +3128,39 @@ mod tests {
             assert_eq!(results[0].state, UninstallState::Symlink);
             assert_eq!(std::fs::read_to_string(&target).unwrap(), "{}");
         }
+    }
+
+    #[test]
+    fn an_install_that_rewrites_a_hook_file_keeps_a_named_copy_and_a_malformed_one_is_located() {
+        let fx = Fixture::new("backup", "project");
+        let lookup = fx.env();
+        let file = fx.root.join(".claude").join("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{\"mine\": 1}").unwrap();
+        let result = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        assert_eq!(result.backups.len(), 1);
+        let backup = &result.backups[0];
+        assert_eq!(backup.parent(), file.parent());
+        assert!(backup
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("settings.json.fgos-backup-"));
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "{\"mine\": 1}");
+        assert!(install_message("claude", &result).contains("backup: "));
+        // Nothing changes on a second run, so nothing is copied.
+        assert!(install_json_hooks(&fx.root, "claude", &lookup)
+            .unwrap()
+            .backups
+            .is_empty());
+        std::fs::write(&file, "{\n  \"a\": 1,\n  oops\n}").unwrap();
+        let skipped = install_json_hooks(&fx.root, "claude", &lookup).unwrap();
+        let at = skipped.malformed_at.expect("a parse failure is located");
+        assert!(at.ends_with("settings.json:3:3"), "{at}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "{\n  \"a\": 1,\n  oops\n}"
+        );
     }
 
     #[cfg(unix)]
@@ -3322,7 +3449,7 @@ mod tests {
             wired: true,
             skipped_existing: None,
             mailbox: mailbox.map(str::to_owned),
-            shell_pin: None,
+            ..InstallResult::default()
         };
         assert_eq!(
             install_message("claude", &wired(None)),
@@ -3355,10 +3482,25 @@ mod tests {
         let skipped = InstallResult {
             wired: false,
             skipped_existing: Some("malformed"),
-            mailbox: None,
-            shell_pin: None,
+            ..InstallResult::default()
         };
         assert_eq!(install_message("pi", &skipped), "skipped: malformed");
+        let located = InstallResult {
+            malformed_at: Some("/p/.pi/x.json:3:7".into()),
+            ..skipped
+        };
+        assert_eq!(
+            install_message("pi", &located),
+            "skipped: malformed (parse failure at /p/.pi/x.json:3:7)"
+        );
+        let backed_up = InstallResult {
+            backups: vec![PathBuf::from("/p/.claude/settings.json.fgos-backup-1")],
+            ..wired(None)
+        };
+        assert_eq!(
+            install_message("claude", &backed_up),
+            "wired Claude Code hooks in .claude/settings.json; backup: /p/.claude/settings.json.fgos-backup-1"
+        );
     }
 
     fn pin_env(fx: &Fixture) -> Vec<(String, String)> {
