@@ -2980,8 +2980,6 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
     // 2. Live supervisor `release run` panicking after checks made and removed the checkout:
     // settles `failed` / `runner-panicked`, names the panic payload, writes `endedAt`,
     // leaves no checkout, and frees both the gate seat and the release lock on unwind.
-    let run_calls = Arc::new(AtomicU32::new(0));
-    let run_calls_port = run_calls.clone();
     let run_served = serve_config(
         "run-panic",
         &body,
@@ -2991,10 +2989,26 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
         Duration::from_secs(5),
         move |mut cfg| {
             let host = PathBuf::from(&cfg.host_bin);
+            let project_name = cfg
+                .project_root
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            let run_checkout = cfg
+                .project_root
+                .parent()
+                .unwrap()
+                .join(format!("{project_name}-worktrees/release-check-run-panic"));
+            let checkout_seen = AtomicBool::new(false);
             cfg.request_host_bin = Some(Box::new(move || {
-                // Calls 0..=4: gate_settings, recipe, land_in_progress, make_check_checkout, remove_check_checkout.
-                // Call 5: ask_owner (inside release::run after checkout is cleaned up).
-                if run_calls_port.fetch_add(1, Ordering::SeqCst) == 5 {
+                // The number of host calls before the checkout is removed is not fixed (gate settings,
+                // recipe, land state, regenerated-file restore, ...). Panic on the first host call made
+                // after the check checkout has existed and is gone again: that is ask_owner, inside
+                // release::run after the checkout is cleaned up.
+                if run_checkout.exists() {
+                    checkout_seen.store(true, Ordering::SeqCst);
+                } else if checkout_seen.load(Ordering::SeqCst) {
                     panic!("release runner exploded inside live supervisor");
                 }
                 Ok(host.clone())
