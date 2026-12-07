@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Confinement to Rust: the role's own work runs inside the cage, a peers head keeps its own pid namespace, and the Node confinement twins are ported and deleted"
 status: running
-lead: head:lead-forgent-261124-1853-confin-59437
+lead: head:lead-forgent-261124-1853-confinemen
 priority: P1
 blockedBy:
   - 261122-2108-delete-dead-node-execution-closure
