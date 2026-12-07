@@ -73,7 +73,7 @@ const HOOK_ROWS: [(&str, &str); 5] = [
     ("pi", "pi-hook-wired"),
 ];
 
-fn cli_of_hook_row(id: &str) -> Option<&'static str> {
+pub(super) fn cli_of_hook_row(id: &str) -> Option<&'static str> {
     HOOK_ROWS
         .iter()
         .find(|(_, row)| *row == id)

@@ -253,15 +253,7 @@ pub struct NativeOwner<'a> {
 /// What a dry run says of one fix a Rust group owns: it would run, and which files it would write. The hook fixes
 /// name their hook file and shell-pin file; any other fix decides its own writes when it runs.
 fn would_run(root: &Path, id: &str) -> String {
-    let cli = match id {
-        "dispatch-decide-hook-wired" => Some("claude"),
-        "codex-hook-wired" => Some("codex"),
-        "agy-hook-wired" => Some("agy"),
-        "omp-hook-wired" => Some("omp"),
-        "pi-hook-wired" => Some("pi"),
-        _ => None,
-    };
-    match cli {
+    match packaging::cli_of_hook_row(id) {
         Some(cli) => {
             let files: Vec<String> =
                 fgos_distribution::agent_hooks::install_write_targets(root, cli)
