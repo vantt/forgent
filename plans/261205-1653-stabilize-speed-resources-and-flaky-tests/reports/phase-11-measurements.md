@@ -96,3 +96,49 @@ Addition for the owner: re-run steps 2 to 7 in a seat that may run `fgos`, compo
 main checkout's `.fgos`, on a quieter machine (load stayed 9 to 20 here). Problem: 7 of 9 rows are blocked by seat
 permissions, not by the work. Evidence: the refusals listed at the top. Benefit: the owner decides on numbers
 instead of on this report's gaps.
+
+## Measured by the lead, 2026-12-07 (main at `29d044d5fe`, activated release `sha256:f7184704…`)
+
+The lead's own seat may run `fgos` and read the main checkout's `.fgos`, so it took the rows the unit seat could not.
+Load average 8.4 to 9.7 for the timings below (30 GB RAM, about 24 GB available); spawn counts come from
+`strace -f -e trace=execve` and module counts from `strace -f -e trace=openat` (files ending `.mjs`/`.js`/`.cjs`).
+
+- **p-eiwz6yypdg** (`fgos doctor` / `fgos lock-status` against the 12 s target):
+  - `fgos doctor`: **56.4 s**, **13 441 process spawns**: 10 578 `ssh-keygen`, 2 655 `git`, 120 `fgos`, 20 `bwrap`,
+    11 `node`, 8 `herdr`. The `ssh-keygen` spawns are four fifths of the cost and the first thing to look at.
+  - `fgos lock-status`: **0.64 s**, 8 spawns (5 `git`, 2 `fgos`, 1 `bwrap`); meets the target.
+  - Disposition: **keep open**. `doctor` misses the 12 s target by 4.7 times; the evidence names the cause to chase.
+- **p-7kxvzimrbp** (payload start-up): `fgos --help` 0.006 s (served by the host); `node bin/fgos.mjs --help`
+  0.069 s (forwards to the host). A Node-served verb, `fgos workflow list`: **0.143 s**, 5 `node` spawns, **484 module
+  files opened**. Rust-served verbs for comparison: `fgos plans` 0.008 s, `fgos backlog list` 0.007 s, `fgos questions`
+  1.58 s (one `fgos` spawn; its time is store reads, not start-up). Disposition: **close**: help is the host's
+  and a payload verb starts in about 0.14 s; the 484 modules are an addition for the owner only if a verb is slow.
+- **p-mqxnwwhnf4** (where the last five done plans' time went): span from the first to the last `plan.md` commit
+  against the summed wall time of the plan's unit runs (from each `.fgos/assignments/*/unit-summary.json`, matched by
+  the plan path in the unit's brief):
+
+  | Plan | Span | Units | Unit hours | Infra-failed units | Blocked units |
+  |---|---|---|---|---|---|
+  | 261205-2203-planner-binds-to-backlog-row | 10.2 h | 11 | 0.4 | 1 | 0 |
+  | 261205-0611-stabilize-land-door-gate-and-reads | 22.3 h | 41 | 2.1 | 1 | 7 |
+  | 261204-1306-agent-shell-pinned-bash | 32.4 h | 35 | 3.3 | 3 | 6 |
+  | 261204-2320-stabilize-land-heads-units | 19.7 h | 28 | 2.8 | 4 | 0 |
+  | 261204-1134-tiers-0-8-late-rows | 26.1 h | 50 | 6.8 | 5 | 4 |
+
+  Unit work is 2 to 26 percent of each span (15.4 of 110.7 hours in all); the rest is lead and supervisor turns,
+  lands and gates, and owner waits, which this source cannot split further. One concrete waste seen on
+  2026-12-06 02:19 to 02:38: three lands of this plan and six of a sibling plan started within seconds and were
+  refused `land-abandoned-writer-mismatch`, `land-target-changed` and `resource-busy` (ticket files under
+  `.fgos/runtime/head-tickets/`), the case phase 17 fixes. Disposition: **keep open**: a split of the non-unit
+  time needs per-step timestamps the stores do not keep; addition for the owner below.
+- **p-tgzw6xmsru, p-x2ta6ba5aj** (full-suite pass counts): not measurable from records: release-check logs are not
+  kept under `.fgos/runtime/release/` (only `cargo-target`, `lock`, `reap`, `state.json`), and land-gate logs hold
+  only the Node gate files. Phase 12's integrated `fgos release check` records them. Disposition: **keep open** until
+  then.
+- **p-5d2e1c9a, p-gjurdvd6a7**: not taken this round; load reached 90 to 101 at 10:22 (other sessions' builds) and
+  a loaded number would not meet either done-when. Phase 12 takes the warm `npm test` and the umask runs on its
+  integrated tree.
+
+Addition for the owner (p-mqxnwwhnf4): problem: about 85 percent of a plan's wall time is outside unit runs and no
+store says where. Evidence: the table above. Benefit: one `startedAt`/`endedAt` pair per lead turn and per land wait
+would split it. Not built; owner's choice.
