@@ -1,13 +1,11 @@
 ---
 id: p-izacbgl3ou
 title: "One small plan that clears six landing and release blockages: paths land after a widen, last-phase land and close, dead-runner ticket, merge-slot wait, bench timers, fgctl pin"
-status: proposed
+status: done
 priority: P1
 area: supervision
 created: 2026-12-07
 createdBy: secretary:fgos-tmsv@fg-server2
-planner: head:planner-p-izacbgl3ou
-host: fg-server2-jdp2bv
 ---
 
 # Why
@@ -16,7 +14,14 @@ Owner order 2026-12-07 10:10 (relayed by lead:SUPERVISOR): clear the merge-slot,
 
 # Done when
 
-Rows p-6rrwwlke77, p-nr4c6h5oz2, p-3rqqbow2zp, p-b74au44z64, p-mkhfs6wwbx and p-yiowsownsw (checked for overlap with speed phase 17) are each closed by a landed fix with its own proof, or named as already covered by speed phase 17 or unit-runs phase 10.
+Closed 2026-12-07 without a plan of its own. Its plan 261207-1726-clear-landing-and-release-blockages was written and withdrawn at 17:36 because plan 261207-1719-speed-stability-umbrella (host fg-server-sqs7es) absorbs the six rows. The six rows stay open and close with the umbrella phases:
+
+- p-6rrwwlke77: a lead's paths land through the request route is refused land-outside-footprint for paths that supervisor widen added to its plan on main.
+- p-nr4c6h5oz2: a plan's last phase can land its code, row closes and plan close together.
+- p-3rqqbow2zp: a head ticket stays running after its runner died, and a head that lost its host scope keeps a live pane with a dead socket.
+- p-b74au44z64: a manual fgctl upgrade --from rewrites the tracked pin .fgos/distribution.json to an unpublished local digest.
+- p-mkhfs6wwbx: a bench test project installed a real watcher timer into systemd user, and it failed 166 times after its release was cleaned up.
+- p-yiowsownsw: fgos git recover, a planner's discussion claim and backlog add wait for the merge slot instead of refusing merge-slot-busy within seconds.
 
 # Notes
 
