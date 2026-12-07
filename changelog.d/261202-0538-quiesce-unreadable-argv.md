@@ -1,1 +1,0 @@
-- Changed: the stop-everything check (`quiesce-scan`) now counts a live same-user process whose argv is still empty after the settle window as unreadable, so it may ask a person to confirm where it used to say clean.
