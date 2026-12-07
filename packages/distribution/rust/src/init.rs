@@ -1775,10 +1775,7 @@ pub fn upgrade_workspace_resolving(
     // A release run applies the tree it checked: with no source named it never
     // falls through to a version, the pin or the newest download.
     let named = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty());
-    if std::env::var_os("FGOS_RELEASE_RUN").is_some_and(|v| !v.is_empty())
-        && !named(&inputs.from_flag)
-        && !named(&inputs.env_from)
-    {
+    if inputs.release_run && !named(&inputs.from_flag) && !named(&inputs.env_from) {
         return Err(InitError::ReleaseRunNeedsSource);
     }
 
@@ -2875,6 +2872,7 @@ mod tests {
             from_flag: Some("/some/staged/release".to_string()),
             env_from: None,
             env_version: None,
+            release_run: false,
         };
 
         let err = init_workspace_resolving(&nowhere, &local, &endpoint, Some("  ")).unwrap_err();
@@ -2888,16 +2886,19 @@ mod tests {
                 from_flag: None,
                 env_from: None,
                 env_version: Some("v1.2.3".to_string()),
+                release_run: false,
             },
             crate::fetch::SourceInputs {
                 from_flag: Some("https://example.invalid/fgos.tar.gz".to_string()),
                 env_from: None,
                 env_version: None,
+                release_run: false,
             },
             crate::fetch::SourceInputs {
                 from_flag: None,
                 env_from: None,
                 env_version: None,
+                release_run: false,
             },
         ] {
             let err = init_workspace_resolving(&nowhere, &inputs, &endpoint, Some("recovery"))

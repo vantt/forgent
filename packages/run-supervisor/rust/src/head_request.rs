@@ -3214,7 +3214,51 @@ pub fn reap_release_checkouts(
     for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
         reap_root(project_root, root, remove, &mut report);
     }
+    reap_stage_dirs(project_root, linked_roots, &mut report);
     report
+}
+
+/// Removes the leftover `stage-*` directories under `<project root>/.fgos/runtime/release/` whose run is no longer
+/// live: a directory stays only while a `release run` ticket of some root (the project's or a linked worktree's) is
+/// `running` and its runner is not proven dead, the same rule the checkouts follow. A run that was killed leaves its
+/// stage directory behind because its guard never ran. When a ticket folder cannot be read the pass removes nothing,
+/// since a live run could not be told apart.
+fn reap_stage_dirs(project_root: &Path, linked_roots: &[PathBuf], report: &mut ReapReport) {
+    let parent = project_root.join(STAGE_PARENT);
+    let Ok(entries) = sorted_dir_entries(&parent) else {
+        return;
+    };
+    let mut scan = ReapReport::default();
+    let mut live: Vec<std::ffi::OsString> = Vec::new();
+    for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
+        for ticket in scan_release_tickets(root, &mut scan) {
+            let running = ticket.value.get("state").and_then(Value::as_str) == Some("running");
+            if ticket.verb == RELEASE_VERB && running && !ticket.dead_runner {
+                if let Some(name) = stage_dir_path(project_root, &ticket.id).file_name() {
+                    live.push(name.to_os_string());
+                }
+            }
+        }
+    }
+    if !scan.errors.is_empty() {
+        return;
+    }
+    for entry in entries {
+        let name = entry.file_name();
+        if !entry.file_type().is_ok_and(|ft| ft.is_dir())
+            || !name.to_string_lossy().starts_with("stage-")
+            || live.contains(&name)
+        {
+            continue;
+        }
+        match std::fs::remove_dir_all(entry.path()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => report
+                .errors
+                .push(format!("{}: {e}", entry.path().display())),
+        }
+    }
 }
 
 /// One root's pass: the release tickets stored under `root` and the `release-check-*` checkouts next to `root`

@@ -40,7 +40,7 @@ fn argv_of(value: &Value, key: &str) -> Result<Vec<String>, String> {
 
 impl Recipe {
     /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the six, a wrong
-    /// type, or `reversible` without a `rollback` is refused with the reason.
+    /// type, `reversible` without a `rollback`, or a `stage` without `reversible`, is refused with the reason.
     pub fn from_value(value: &Value) -> Result<Recipe, String> {
         let empty = Map::new();
         let object = match value {
@@ -79,6 +79,9 @@ impl Recipe {
         }
         if recipe.reversible && recipe.rollback.is_none() {
             return Err("release.reversible is true but release.rollback is not set".into());
+        }
+        if !recipe.reversible && !recipe.stage.is_empty() {
+            return Err("release.stage needs a reversible release: an irreversible release is applied by the owner, so nothing is staged for it".into());
         }
         Ok(recipe)
     }

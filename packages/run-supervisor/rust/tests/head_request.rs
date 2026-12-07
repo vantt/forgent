@@ -2301,6 +2301,29 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         }),
     );
 
+    // 4b. Stage directories: one left by the dead run (removed), one of the live run (kept), one of a run with no
+    // ticket (removed).
+    let stage_parent = served.dir.join(".fgos/runtime/release");
+    let dead_stage = stage_parent.join("stage-dead1");
+    let orphan_stage = stage_parent.join("stage-no-ticket");
+    let live_stage = stage_parent.join("stage-live2");
+    for dir in [&dead_stage, &orphan_stage, &live_stage] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("tree-file"), "staged").unwrap();
+    }
+    write_ticket_json(
+        &served.dir,
+        "lead-live",
+        "live2",
+        &json!({
+            "id": "live2",
+            "verb": "release run",
+            "state": "running",
+            "runner": live_runner,
+            "startedAt": iso_hours_ago(0)
+        }),
+    );
+
     // 5. Checkout with no readable ticket: named in log and left alone.
     let unreadable_checkout = checkouts.join("release-check-chk-unreadable");
     add_detached_worktree(&served.dir, &unreadable_checkout, &main_tip);
@@ -2373,6 +2396,18 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         "unreadable ticket checkout must be left alone"
     );
     assert!(kept_fresh.exists(), "fresh kept checkout must stay for 24h");
+    assert!(
+        !dead_stage.exists(),
+        "the stage directory of a dead run must be reaped"
+    );
+    assert!(
+        !orphan_stage.exists(),
+        "a stage directory with no running release ticket must be reaped"
+    );
+    assert!(
+        live_stage.exists(),
+        "the stage directory of a live run must never be touched"
+    );
 
     for file in [&dead_ticket_file, &dead_no_checkout_file] {
         let updated: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();

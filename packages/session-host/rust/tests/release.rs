@@ -603,6 +603,8 @@ fn a_malformed_recipe_is_refused_by_name() {
         json!({"reversible": true, "apply": ["a"]}),
         json!({"apply": ["a"], "shell": "x"}),
         json!({"checks": [[]]}),
+        json!({"reversible": false, "stage": [["tar"]], "apply": ["a"]}),
+        json!({"stage": [["tar"]]}),
     ] {
         assert_eq!(
             run(&Fixture::with(recipe), RunOptions::default())
