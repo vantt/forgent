@@ -67,6 +67,8 @@ pub struct PrunedRun {
 pub struct AttemptReading {
     /// The attempt's own run id (`run.json`, else `result.json`); `None` when neither names one.
     pub run_id: Option<String>,
+    /// The `cmd_<ms>_<hex>` attempt id of its `envelope.json`; plans cite an attempt by it too.
+    pub attempt_id: Option<String>,
     /// The `at` time of its `closed.json`; `None` when it is not closed or the time cannot be read.
     pub closed_at_ms: Option<i64>,
 }
@@ -82,11 +84,21 @@ pub struct UnitRunReading {
 }
 
 impl UnitRunReading {
-    /// Every id a plan might cite this run by: the unit run, each assignment and each attempt run id.
+    /// The short `unit-run-<ms>` form of the unit run id, which plans cite without the hash.
+    pub fn short_id(&self) -> Option<&str> {
+        let rest = self.unit_run_id.strip_prefix("unit-run-")?;
+        let ms = rest.split('-').next().filter(|ms| !ms.is_empty())?;
+        Some(&self.unit_run_id[..("unit-run-".len() + ms.len())])
+    }
+
+    /// Every id a plan might cite this run by: the unit run (full and short form), each assignment and each
+    /// attempt (its run id and its `cmd_` attempt id).
     pub fn citable_ids(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.unit_run_id.as_str())
+            .chain(self.short_id())
             .chain(self.assignment_ids.iter().map(String::as_str))
             .chain(self.attempts.iter().filter_map(|a| a.run_id.as_deref()))
+            .chain(self.attempts.iter().filter_map(|a| a.attempt_id.as_deref()))
     }
 }
 
@@ -127,6 +139,15 @@ fn run_id_of(run_dir: &Path) -> Option<String> {
     })
 }
 
+fn attempt_id_of(run_dir: &Path) -> Option<String> {
+    let doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(run_dir.join("envelope.json")).ok()?).ok()?;
+    doc.get("attemptId")?
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
 fn closed_at_ms(run_dir: &Path) -> Option<i64> {
     let doc: serde_json::Value =
         serde_json::from_slice(&std::fs::read(run_dir.join("closed.json")).ok()?).ok()?;
@@ -164,6 +185,7 @@ pub fn read_unit_runs(
         }
         reading.attempts.push(AttemptReading {
             run_id: run_id_of(&entry.run_dir),
+            attempt_id: attempt_id_of(&entry.run_dir),
             closed_at_ms: closed_at_ms(&entry.run_dir),
         });
     }
@@ -175,30 +197,91 @@ pub fn read_unit_runs(
 /// segment and per run of segments, so a path such as `.fgos/assignments/<unit>/<seat>/1/runs/01` cites the unit
 /// run and the assignment. `None` when the tracked list cannot be read, so the caller keeps everything.
 pub fn ids_cited_by_plans(repo_root: &Path, wanted: &HashSet<String>) -> Option<HashSet<String>> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .args(["ls-files", "-z", "--", "plans"])
+    let git = || {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(repo_root);
+        for var in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY",
+        ] {
+            cmd.env_remove(var);
+        }
+        cmd
+    };
+    let listing = git()
+        .args(["ls-files", "-s", "-z", "--", "plans"])
         .output()
         .ok()
         .filter(|o| o.status.success())?;
+    // `<mode> <sha> <stage>\t<path>` per NUL-terminated entry; the blob ids are enough to read the content.
+    let mut shas: Vec<String> = Vec::new();
+    for entry in listing.stdout.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+        let Ok(entry) = std::str::from_utf8(entry) else {
+            continue;
+        };
+        let Some((meta, _path)) = entry.split_once('\t') else {
+            continue;
+        };
+        let mut parts = meta.split(' ');
+        if let (Some(mode), Some(sha)) = (parts.next(), parts.next()) {
+            if mode != "160000" && !shas.iter().any(|s| s == sha) {
+                shas.push(sha.to_string());
+            }
+        }
+    }
+    let mut child = git()
+        .args(["cat-file", "--batch"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        for sha in shas {
+            if writeln!(stdin, "{sha}").is_err() {
+                break;
+            }
+        }
+    });
+    let mut reader = std::io::BufReader::new(child.stdout.take()?);
     let mut cited = HashSet::new();
-    for rel in out.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-        if cited.len() == wanted.len() {
+    let mut clean = true;
+    loop {
+        use std::io::{BufRead, Read};
+        let mut header = String::new();
+        match reader.read_line(&mut header) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => {
+                clean = false;
+                break;
+            }
+        }
+        let fields: Vec<&str> = header.split_whitespace().collect();
+        let [_, kind, size] = fields[..] else {
+            continue;
+        };
+        let Ok(size) = size.parse::<usize>() else {
+            clean = false;
+            break;
+        };
+        let mut body = vec![0u8; size + 1];
+        if reader.read_exact(&mut body).is_err() {
+            clean = false;
             break;
         }
-        let Ok(rel) = std::str::from_utf8(rel) else {
-            continue;
-        };
-        let Ok(bytes) = std::fs::read(repo_root.join(rel)) else {
-            continue;
-        };
-        collect_cited(&String::from_utf8_lossy(&bytes), wanted, &mut cited);
+        if kind == "blob" && cited.len() < wanted.len() {
+            collect_cited(&String::from_utf8_lossy(&body[..size]), wanted, &mut cited);
+        }
     }
-    Some(cited)
+    let _ = writer.join();
+    let _ = child.wait();
+    clean.then_some(cited)
 }
 
 const MAX_TOKEN_SEGMENTS: usize = 16;

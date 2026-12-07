@@ -105,6 +105,7 @@ fn reading(settled: bool, attempts: Vec<(Option<&str>, Option<i64>)>) -> UnitRun
             .into_iter()
             .map(|(run_id, closed_at_ms)| AttemptReading {
                 run_id: run_id.map(String::from),
+                attempt_id: None,
                 closed_at_ms,
             })
             .collect(),
@@ -270,5 +271,50 @@ fn retention_keeps_every_run_when_plan_files_cannot_be_listed() {
         |_, _| true,
     );
     assert!(pruned.is_empty());
+    let _ = std::fs::remove_dir_all(repo);
+}
+
+#[test]
+fn a_plan_citing_the_short_unit_run_prefix_or_the_cmd_attempt_id_keeps_the_run_even_when_the_file_is_deleted_locally(
+) {
+    let repo = scratch("prune-forms");
+    let fgos = repo.join(".fgos");
+    git(&repo, &["init", "-q"]);
+    std::fs::create_dir_all(repo.join("plans")).unwrap();
+    std::fs::write(
+        repo.join("plans/short.md"),
+        "c-2053 / unit-run-1795397475407 passed",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("plans/attempt.md"),
+        "attempt `cmd_1795397999999_aabbccdd` closed.",
+    )
+    .unwrap();
+    git(&repo, &["add", "plans"]);
+    git(&repo, &["commit", "-qm", "plans"]);
+    // the tracked file is gone from the working tree: the index still holds what it cites
+    std::fs::remove_file(repo.join("plans/short.md")).unwrap();
+
+    let old = "2020-01-01T00:00:00.000Z";
+    let by_prefix = unit_run(&fgos, "unit-run-1795397475407-0a1b2c3d", "run-p", Some(old));
+    let by_cmd = unit_run(&fgos, "unit-run-1795000000000-0a1b2c3d", "run-q", Some(old));
+    std::fs::write(
+        by_cmd.join("producer/1/runs/01/envelope.json"),
+        r#"{"attemptId":"cmd_1795397999999_aabbccdd"}"#,
+    )
+    .unwrap();
+    let free = unit_run(&fgos, "unit-run-1794000000000-0a1b2c3d", "run-r", Some(old));
+
+    let pruned = prunable_unit_runs(
+        &fgos,
+        &repo,
+        Duration::from_secs(14 * 86_400),
+        1_800_000_000_000,
+        |_, _| true,
+    );
+    let ids: Vec<&str> = pruned.iter().map(|p| p.unit_run_id.as_str()).collect();
+    assert_eq!(ids, ["unit-run-1794000000000-0a1b2c3d"]);
+    assert!(by_prefix.exists() && by_cmd.exists() && free.exists());
     let _ = std::fs::remove_dir_all(repo);
 }

@@ -208,7 +208,12 @@ pub fn remove_unit_run_at(
     case_id: &str,
     unless: &[String],
 ) -> std::io::Result<Removal> {
-    match judge_unit_run_at(fgos_dir, unit_run_id, case_id, unless) {
+    remove_judged(judge_unit_run_at(fgos_dir, unit_run_id, case_id, unless))
+}
+
+/// The one deletion: the directory a verdict releases, nothing for any other verdict.
+fn remove_judged(verdict: Verdict) -> std::io::Result<Removal> {
+    match verdict {
         Verdict::Dir(dir) => {
             match std::fs::remove_dir_all(&dir) {
                 Ok(()) => {}
@@ -219,6 +224,44 @@ pub fn remove_unit_run_at(
         }
         other => Ok(Removal::Kept(other)),
     }
+}
+
+/// Delete a Unit run that names no workflow case (a plain `fgos run`), judged again now with every check but the
+/// case ones: a link, a missing record, a held controller, held custody or an unsettled state keeps it. A run that
+/// names a case is kept untouched (`names-a-case`): the case's own close owns it. Never follows a link.
+pub fn remove_caseless_unit_run_at(fgos_dir: &Path, unit_run_id: &str) -> std::io::Result<Removal> {
+    let mut standing = standing(fgos_dir, unit_run_id);
+    if let Standing::Directory(reads) = &mut standing {
+        let record = reads
+            .record_bytes
+            .as_deref()
+            .and_then(|b| serde_json::from_slice::<Value>(b).ok());
+        let names_case = record
+            .as_ref()
+            .and_then(|r| r.get("workflow"))
+            .and_then(|w| w.get("caseId"))
+            .is_some_and(|c| !c.is_null());
+        if names_case {
+            return Ok(Removal::Kept(Verdict::Keep {
+                reason: "names-a-case",
+                blocks: false,
+            }));
+        }
+        // The judgment asks the record for the case it names; a run with none is judged as the case "" by
+        // giving it that one field, so every other check applies exactly as for a run of a case.
+        if let Some(mut record) = record {
+            if let Some(object) = record.as_object_mut() {
+                object.insert("workflow".into(), serde_json::json!({ "caseId": "" }));
+                reads.record_bytes = serde_json::to_vec(&record).ok();
+            }
+        } else {
+            return Ok(Removal::Kept(Verdict::Keep {
+                reason: "unit-record-unreadable",
+                blocks: true,
+            }));
+        }
+    }
+    remove_judged(judge_unit_run(unit_run_id, "", &[], &standing))
 }
 
 /// The stored `unit-summary.json` text of a unit run directory, or `None` when there is none (`readStoredUnitSummary`).

@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fgos_execution::record_facts::{remove_unit_run_at, unit_state_at, Removal};
+use fgos_execution::record_facts::{remove_caseless_unit_run_at, unit_state_at, Removal};
 use fgos_execution::unit_record::AttemptState;
 use fgos_run_supervisor::controller::sweep::{prunable_unit_runs, PrunedRun, Swept};
 use serde_json::Value;
@@ -87,7 +87,7 @@ fn prune_settled_runs(assignments_root: &Path) -> Vec<PrunedRun> {
     let Some(retention) = run_retention(project_root) else {
         return Vec::new();
     };
-    if pass_is_recent(&stamp) {
+    if !claim_pass(&stamp) {
         return Vec::new();
     }
     let candidates = prunable_unit_runs(
@@ -104,34 +104,39 @@ fn prune_settled_runs(assignments_root: &Path) -> Vec<PrunedRun> {
             })
         },
     );
-    let pruned = candidates
+    // A run that names a workflow case is kept here: the case's own close judges it against the runs other cases
+    // name, a list this pass does not build.
+    candidates
         .into_iter()
         .filter(|run| {
-            let Some(case_id) = case_id_of(&run.run_dir) else {
-                return false;
-            };
             matches!(
-                remove_unit_run_at(fgos_dir, &run.unit_run_id, &case_id, &[]),
+                remove_caseless_unit_run_at(fgos_dir, &run.unit_run_id),
                 Ok(Removal::Removed)
             )
         })
-        .collect();
+        .collect()
+}
+
+/// Take the right to run this interval's pass: the stamp is created exclusively, so of two passes starting
+/// together only one gets it. A stamp older than the interval is replaced; a stamp that cannot be read or made
+/// says no.
+fn claim_pass(stamp: &Path) -> bool {
     if let Some(runtime) = stamp.parent() {
         let _ = std::fs::create_dir_all(runtime);
     }
-    let _ = std::fs::write(&stamp, b"");
-    pruned
-}
-
-/// The case a unit run's `unit.json` names (`workflow.caseId`), which `remove_unit_run_at` asks for.
-fn case_id_of(unit_dir: &Path) -> Option<String> {
-    let record: Value =
-        serde_json::from_slice(&std::fs::read(unit_dir.join("unit.json")).ok()?).ok()?;
-    record
-        .get("workflow")?
-        .get("caseId")?
-        .as_str()
-        .map(String::from)
+    let create = || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(stamp)
+    };
+    match create() {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            !pass_is_recent(stamp) && std::fs::remove_file(stamp).is_ok() && create().is_ok()
+        }
+        Err(_) => false,
+    }
 }
 
 #[cfg(test)]
@@ -160,6 +165,16 @@ mod tests {
         std::fs::write(dir.join(".fgos/config.yaml"), "cleanup: [unterminated").unwrap();
         // Whatever the machine's own config says, a project that cannot be read must not turn retention on.
         assert_eq!(run_retention(&dir), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_one_of_two_passes_claims_an_interval() {
+        let dir = std::env::temp_dir().join(format!("fgos-retention-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let stamp = dir.join("runtime").join("stamp");
+        assert!(claim_pass(&stamp));
+        assert!(!claim_pass(&stamp));
         let _ = std::fs::remove_dir_all(dir);
     }
 
