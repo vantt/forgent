@@ -419,7 +419,7 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] release checks need a short temp dir outside every repository (the test runner refuses one inside the check checkout and unix socket paths hit SUN_LEN); /var/tmp/r is on the disk, not the 16 GB tmpfs, which keeps the intent of q-qh7mdv4v6l A (no EDQUOT on /tmp)
+  # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] npm test runs with TMPDIR=/var/tmp/r on the disk because /tmp is a tmpfs with a user quota of about 12.25 GiB that the full suite fills (EDQUOT -122 at 12546 MB, proven 2026-12-07); cargo test keeps /tmp/r because fgos-git's 10k-op WAL test fsyncs 5.3 ms each on the disk and the step then passes its time limit (release check c-1749), while cargo's temp use stays small
   checks:
     - - env
       - -u
@@ -432,7 +432,7 @@ release:
     - - env
       - -u
       - FGOS_STATE_ROOT
-      - TMPDIR=/var/tmp/r
+      - TMPDIR=/tmp/r
       - cargo
       - test
       - --workspace
