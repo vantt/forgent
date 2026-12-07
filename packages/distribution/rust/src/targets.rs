@@ -8,9 +8,6 @@
 //! target by mistake costs disk, reaping an open lane's target by mistake costs a rebuild, so doubt keeps it).
 use std::path::{Path, PathBuf};
 
-/// The seat's shared cargo target, relative to the project root.
-pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
-
 /// What a listed directory is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {

@@ -176,6 +176,9 @@ properties:
         x-fgos-merge: tighten
         description: "When true every capability must declare its own confinement."
         type: boolean
+      seatTarget:
+        description: "When true a confined seat that may write a worktree builds into the shared on-disk seat target (.fgos/runtime/seat/cargo-target), bound read-write, instead of the cage's private /tmp, and gets the host binary read-only with FGOS_HOST_BIN for the dev-host route; the land target is never bound."
+        type: boolean
   supervisorScope:
     description: "Settings of the transient systemd user scope wrapping each run supervisor."
     type: object

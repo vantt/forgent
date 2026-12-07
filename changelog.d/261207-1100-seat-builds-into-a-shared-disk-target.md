@@ -1,0 +1,1 @@
+- Changed: a confined write seat now gets a writable on-disk cargo target (`.fgos/runtime/seat/cargo-target`) in place of the cage's private `/tmp`, and the host binary read-only as `FGOS_HOST_BIN`; unit worktrees build into that same seat target. The land target is never bound into a seat. Switch it off with `runner.confinement.seatTarget` (default `true`).

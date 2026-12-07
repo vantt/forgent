@@ -14,6 +14,10 @@ use std::{collections::BTreeMap, path::PathBuf};
 /// candidate or check checkout.
 pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
 
+/// The Cargo target a confined write seat and the unit worktrees it builds share, under the main checkout. The land
+/// target stays separate so a seat never writes where a land builds.
+pub const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
+
 /// Take lock `name`; a holder still there after `wait_ms` (Held or Timeout) is `busy_code`
 /// (Busy, retryable), any other lock error stays a refusal.
 fn acquire_or_busy(
