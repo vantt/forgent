@@ -1212,13 +1212,16 @@ fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<Vec<Strin
     let mut wanted: Vec<(Vec<u8>, u32)> = Vec::new();
     for glob in globs {
         let scope = std::slice::from_ref(glob);
-        if let Err(why) = fgos_write_scope::matches_including_store(b"probe", scope) {
-            notes.push(format!(
-                "the entry {glob} is invalid and was skipped: {why}"
-            ));
-            continue;
-        }
-        let prefix = glob.split('*').next().unwrap_or_default();
+        let canonical = match fgos_write_scope::canonicalize(glob) {
+            Ok(canonical) => canonical,
+            Err(why) => {
+                notes.push(format!(
+                    "the entry {glob} is invalid and was skipped: {why}"
+                ));
+                continue;
+            }
+        };
+        let prefix = canonical.split('*').next().unwrap_or_default();
         let mut cursor = None;
         loop {
             let page = driver
@@ -1226,6 +1229,9 @@ fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<Vec<Strin
                 .map_err(|e| format!("HEAD's tree was not listed: {e:?}"))?;
             for entry in page.entries {
                 if !fgos_write_scope::matches_including_store(&entry.path, scope).unwrap_or(false) {
+                    continue;
+                }
+                if entry.kind == ObjectType::Tree {
                     continue;
                 }
                 if entry.kind != ObjectType::Blob || entry.mode == 0o120000 {

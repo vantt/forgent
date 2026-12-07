@@ -1559,7 +1559,7 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
         "apply": ["touch", "applied"]
     });
     let regen = envelope(
-        &json!({"path": "land.regenerate.files", "present": true, "value": [{"value": "gen.json"}, {"value": "dir/**"}]}),
+        &json!({"path": "land.regenerate.files", "present": true, "value": [{"value": "./gen.json"}, {"value": "dir/**"}]}),
     );
     // The stand-in door refuses a checkout whose tracked files differ, like the real one, and records what it saw.
     let body = release_host(&recipe, "free")
@@ -1710,6 +1710,11 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
     );
     assert!(checkout_of("other").exists());
     let _ = fs::remove_dir_all(&worktree);
+    let log_lines = served.log.lock().unwrap().join("\n");
+    assert!(
+        !log_lines.contains("not a regular file"),
+        "a directory entry is not reported as left: {log_lines}"
+    );
 }
 
 /// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
