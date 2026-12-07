@@ -13,7 +13,20 @@ use serde_json::{json, Value};
 use super::super::session_attempt::{launch_session, SessionRequest};
 use super::run_unit::{hermetic, runner, stub_bin};
 use super::terminal::{FakeRoute, Seen};
-use super::{repo, Scratch};
+use super::{repo as bare_repo, Scratch};
+
+/// The scratch repository as a real project on whatever disk the temp directory sits on, which may be smaller than
+/// the shipped free-disk floor: its project config sets both capacity floors to 0.
+fn repo(scratch: &Scratch) -> (PathBuf, PathBuf) {
+    let (main, tree) = bare_repo(scratch);
+    std::fs::create_dir_all(main.join(".fgos")).unwrap();
+    std::fs::write(
+        main.join(".fgos/config.yaml"),
+        "# @fgos:v1\ncleanup:\n  diskFreeFloorGb: 0\nsupervisor:\n  memoryFreeFloorMb: 0\n",
+    )
+    .unwrap();
+    (main, tree)
+}
 
 #[test]
 fn a_head_session_is_launched_confined_in_its_pane_and_handed_to_a_supervisor_that_binds_it() {

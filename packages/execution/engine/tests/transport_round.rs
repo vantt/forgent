@@ -1039,6 +1039,13 @@ fn rig(tag: &str) -> Rig {
     let run_dir = dir.join(".fgos/assignments/u1/runs/01");
     std::fs::create_dir_all(&cwd).unwrap();
     std::fs::create_dir_all(&run_dir).unwrap();
+    // A project on whatever disk the temp directory sits on, which may be smaller than the shipped free-disk
+    // floor: its project config sets both capacity floors to 0, as a real project on a small disk would.
+    std::fs::write(
+        dir.join(".fgos/config.yaml"),
+        "# @fgos:v1\ncleanup:\n  diskFreeFloorGb: 0\nsupervisor:\n  memoryFreeFloorMb: 0\n",
+    )
+    .unwrap();
     Rig {
         dir,
         cwd,

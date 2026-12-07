@@ -38,6 +38,20 @@ fn scratch(tag: &str) -> common::Scratch {
     common::scratch("assignment-runner", tag)
 }
 
+/// A scratch project on whatever disk the temp directory sits on, which may be smaller than the shipped free-disk
+/// floor: its project config sets both capacity floors to 0, as a real project on a small disk would. Used by the
+/// tests that start a worker seat; the others must see no `.fgos` before the run creates it.
+fn project_scratch(tag: &str) -> common::Scratch {
+    let root = scratch(tag);
+    std::fs::create_dir_all(root.join(".fgos")).unwrap();
+    std::fs::write(
+        root.join(".fgos/config.yaml"),
+        "# @fgos:v1\ncleanup:\n  diskFreeFloorGb: 0\nsupervisor:\n  memoryFreeFloorMb: 0\n",
+    )
+    .unwrap();
+    root
+}
+
 /// A vector's `$ROOT` is the scratch directory the test rebuilds the same layout in.
 fn rooted(value: &Value, root: &Path) -> Value {
     serde_json::from_str(&value.to_string().replace("$ROOT", &root.to_string_lossy())).unwrap()
@@ -959,7 +973,7 @@ fn the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy
     use std::os::unix::fs::PermissionsExt;
 
     let _exec = SCRIPT_EXEC.lock().unwrap_or_else(|e| e.into_inner());
-    let root = scratch("handover");
+    let root = project_scratch("handover");
     let cwd = root.join("cwd");
     let run_dir = root.join(".fgos/assignments/u1/runs/01");
     std::fs::create_dir_all(&cwd).unwrap();
@@ -1550,7 +1564,7 @@ mod end_to_end {
     }
 
     fn rig_for(tag: &str, depth: f64, terminal: bool) -> (Ports, common::Scratch, PathBuf) {
-        let root = scratch(tag);
+        let root = project_scratch(tag);
         let agent = root.join("agent.sh");
         std::fs::write(
             &agent,
