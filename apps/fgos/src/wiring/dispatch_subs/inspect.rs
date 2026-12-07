@@ -3,7 +3,7 @@
 //! allocations that need a person, and the attention view of the whole project. Reads only: closing a slot stays
 //! with adopt, and the provider capacity is changed through `reconcile`.
 
-use super::observe::{probe_attempt, read_attempt_view, read_json};
+use super::observe::{probe_attempt, read_attempt_view, read_json_capped, JsonReadError};
 use super::{fgos_dir, validation, Answer, Answered, Flags, SubRequest};
 use crate::wiring::dispatch_decide::HostWorkspace;
 use crate::wiring::observe_query::HostRecordEnvironment;
@@ -96,7 +96,7 @@ pub(crate) fn with_attempt_view(
         .and_then(Value::as_str)
         .map(str::to_owned)
     else {
-        return inspected;
+        return with_over_cap_run(root, inspected);
     };
     let locations: Vec<PathBuf> = inspected
         .pointer("/subject/locations")
@@ -107,8 +107,10 @@ pub(crate) fn with_attempt_view(
         .map(PathBuf::from)
         .collect();
     for location in locations {
-        let Some(run) = read_json(&location.join("run.json")) else {
-            continue;
+        let run = match read_json_capped(&location.join("run.json")) {
+            Ok(run) => run,
+            Err(JsonReadError::TooLarge) => return mark_run_too_large(inspected, &location),
+            Err(_) => continue,
         };
         if run.get("runId").and_then(Value::as_str) == Some(run_id.as_str()) {
             let view = read_attempt_view(&location, &fgos_dir(root), probe);
@@ -117,6 +119,40 @@ pub(crate) fn with_attempt_view(
             }
             return inspected;
         }
+    }
+    inspected
+}
+
+/// An inspection that found no run by id: when the id names a run directory whose `run.json` is over the read
+/// cap, the run exists and is reported `too-large`, never as absent.
+fn with_over_cap_run(root: &Path, inspected: Value) -> Value {
+    let wanted = (inspected.pointer("/subject/kind").and_then(Value::as_str) == Some("run"))
+        .then(|| inspected.pointer("/subject/id").and_then(Value::as_str))
+        .flatten();
+    let found = wanted
+        .and_then(|id| {
+            fgos_run_supervisor::assignment_layout::find_run_dir(&fgos_dir(root), id).ok()
+        })
+        .flatten()
+        .filter(|dir| fgos_run_supervisor::assignment_layout::run_json_too_large(dir));
+    match found {
+        Some(dir) => mark_run_too_large(inspected, &dir),
+        None => inspected,
+    }
+}
+
+/// States on the inspection that the run at `location` has a `run.json` over the read cap.
+fn mark_run_too_large(mut inspected: Value, location: &Path) -> Value {
+    if let Value::Object(fields) = &mut inspected {
+        fields.insert("inspectionStatus".into(), json!("too-large"));
+        fields.insert(
+            "runRecord".into(),
+            json!({
+                "state": "too-large",
+                "path": location.join("run.json").display().to_string(),
+                "capBytes": fgos_durable_file::AGENT_FILE_READ_CAP,
+            }),
+        );
     }
     inspected
 }
