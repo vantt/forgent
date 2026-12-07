@@ -528,6 +528,23 @@
       }
     },
     {
+      "name": "composer-state-empty-idle-at-2.1.337",
+      "step": "composer-state",
+      "version": "2.1.337",
+      "source": "real frame of an idle head with an empty composer recorded at 2.1.337; the prompt character is followed by a non-breaking space",
+      "script": {
+        "frames": [
+          {
+            "at": 0,
+            "file": "idle-empty-2.1.337"
+          }
+        ]
+      },
+      "expect": {
+        "composerState": "empty"
+      }
+    },
+    {
       "name": "composer-state-not-empty-multiline-draft-cut-off-by-more-lines-marker-at-2.1.334",
       "step": "composer-state",
       "version": "2.1.334",

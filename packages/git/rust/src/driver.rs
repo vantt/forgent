@@ -1906,6 +1906,9 @@ impl GitDriver {
             PATH_LIMIT,
             Duration::from_secs(10),
         )?;
+        if !control.success && stderr_names_storage_error(&control.stderr) {
+            return Err(failure("git-floor-probe-io"));
+        }
         verdict.probes.push(FloorProbe {
             name: "no-lazy-fetch".into(),
             passed: suppressed && !control.success && fetch_marker.exists(),
@@ -1917,7 +1920,6 @@ impl GitDriver {
     }
 }
 
-/// Exclusive scratch creation: stale or pre-created names never get reused or removed by the probe.
 /// An I/O failure of the scratch filesystem (full, failing, read-only, unwritable, over quota): the
 /// probe's answer says nothing about Git and is never kept as the shared floor record.
 fn is_storage_error(e: &std::io::Error) -> bool {
@@ -1938,6 +1940,7 @@ fn stderr_names_storage_error(stderr: &[u8]) -> bool {
     .any(|needle| text.contains(needle))
 }
 
+/// Exclusive scratch creation: stale or pre-created names never get reused or removed by the probe.
 fn create_probe_directory(root: &Path, name: &str) -> std::io::Result<PathBuf> {
     use std::hash::{BuildHasher, Hasher};
     let mut dir = root.join(name);
@@ -3409,6 +3412,37 @@ mod tests {
                 .unwrap()
                 .supported
         );
+    }
+    /// The lazy-enabled control call of the no-lazy-fetch probe reads a full disk like every other probe call.
+    #[cfg(unix)]
+    #[test]
+    fn a_floor_probe_whose_lazy_fetch_control_hits_enospc_is_an_io_error_not_a_verdict() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = temp();
+        let real = String::from_utf8(
+            std::process::Command::new("sh")
+                .args(["-c", "command -v git"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        let wrapper = t.0.join("git-wrapper");
+        // The first cat-file runs in the probe directory (the suppressed read); the second is the control.
+        let script = format!(
+            "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = cat-file ]; then if [ -e seen-cat-file ]; then echo 'fatal: No space left on device' >&2; exit 128; fi; : > seen-cat-file; fi; done\nexec {} \"$@\"\n",
+            real.trim()
+        );
+        fs::write(&wrapper, script).unwrap();
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+        let state = t.0.join("state");
+        let driver = GitDriver::new(&state)
+            .unwrap()
+            .with_git_program(&wrapper)
+            .unwrap();
+        let error = driver.probe_floor().unwrap_err();
+        assert_eq!(error.cause, "git-floor-probe-io");
+        assert!(!state.join(FLOOR_RECORD).exists(), "no verdict stored");
     }
     #[test]
     fn storage_errors_are_never_a_persistent_verdict() {

@@ -88,7 +88,11 @@ pub trait StopSession {
 /// be read (a dead socket leaves no pane to read). A `Busy` head is never stopped, dead socket or not: an in-progress
 /// land must finish.
 fn stoppable(stop: &dyn StopSession, persona: &str, name: &str) -> bool {
-    match stop.activity(persona, name) {
+    stoppable_from(stop, stop.activity(persona, name), persona, name)
+}
+
+fn stoppable_from(stop: &dyn StopSession, activity: Activity, persona: &str, name: &str) -> bool {
+    match activity {
         Activity::Idle => true,
         Activity::Unknown => stop.socket_confirmed_dead(persona, name),
         Activity::Busy | Activity::LoggedOut => false,
@@ -704,8 +708,9 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
             // A supervisor between turns, or one whose login is gone, will never read the events that
             // arrived after its drain: replace it. A just-started head gets the start grace first.
             let name = supervisor_name(&project.handle);
-            let finished = stoppable(ports.stop, "supervisor", &name)
-                || ports.stop.activity("supervisor", &name) == Activity::LoggedOut;
+            let activity = ports.stop.activity("supervisor", &name);
+            let finished = activity == Activity::LoggedOut
+                || stoppable_from(ports.stop, activity, "supervisor", &name);
             let starting = state
                 .last_attempt
                 .is_some_and(|last| now - last < s.active_interval_sec * s.overdue_factor);
