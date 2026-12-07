@@ -4485,3 +4485,120 @@ fn a_failing_gate_that_leaves_untracked_files_leaves_no_candidate() {
     assert_eq!(fs::read_dir(&candidates).map(|d| d.count()).unwrap_or(0), 0);
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
 }
+
+/// Run `during` with a second writer that waits for the target's merge slot the moment a land holds it and,
+/// when it gets the slot, moves the target once (as any other land does under the slot). It gets the slot at the
+/// first instant the land releases it, so a land that releases the slot between two of its own steps loses the
+/// target there. A land that never releases the slot until it is done only meets that writer after it published.
+fn second_writer_takes_the_first_release<T>(f: &Fixture, during: impl FnOnce() -> T) -> T {
+    let name = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let writer = s.spawn(|| {
+            // Wait until a land holds the slot, then queue behind it.
+            while !done.load(Ordering::Relaxed) {
+                if f.env
+                    .driver
+                    .acquire_merge_slot(&f.env.repo, &name, 0)
+                    .is_err()
+                {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let Ok(slot) = f.env.driver.acquire_merge_slot(&f.env.repo, &name, 20_000) else {
+                return;
+            };
+            let tree = git(&f.main, &["rev-parse", "trunk^{tree}"]);
+            let tip = git(&f.main, &["rev-parse", "trunk"]);
+            let next = git(
+                &f.main,
+                &["commit-tree", &tree, "-p", &tip, "-m", "second writer"],
+            );
+            git(&f.main, &["update-ref", "refs/heads/trunk", &next, &tip]);
+            drop(slot);
+        });
+        let result = during();
+        done.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+        result
+    })
+}
+
+#[test]
+fn a_branch_land_that_adds_regenerated_files_never_releases_the_slot_between_its_steps() {
+    // Owns: the slotted step builds its merge result once, with the files settled outside the slot, so a
+    // waiting writer never gets the slot (and never moves the target) between the prepare and the publish of
+    // one attempt. The older regeneration tests only see the land finish; a release between two prepares
+    // also finishes it, after a lost race.
+    let f = Fixture::new();
+    f.topic("topic", &[("src.txt", "topic-src\n")]);
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "cp src.txt census.txt".into(),
+            files: vec!["census.txt".into()],
+            when: vec!["src.txt".into()],
+        }),
+    };
+    let out = second_writer_takes_the_first_release(&f, || f.land(&branch("topic"), &cfg).unwrap());
+    assert_eq!(
+        out.retries, 0,
+        "no attempt lost the target to the waiting writer"
+    );
+    let delivered = f.remote_tip();
+    assert_eq!(
+        git(&f.main, &["show", &format!("{delivered}:census.txt")]),
+        "topic-src"
+    );
+}
+
+#[test]
+fn a_gate_candidate_a_dead_land_left_is_freed_by_the_next_land() {
+    // Owns: the land door's closing step frees a gate candidate whose builder died mid-gate, which no chain
+    // records. The Git door owns the sweep itself; this proves the door calls it and reports it.
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    f.topic("other", &[("b", "other\n")]);
+    let request = fgos_git::LandRequest {
+        source: git(&f.main, &["rev-parse", "other"]),
+        target: git(&f.main, &["rev-parse", "trunk"]),
+        destination: "refs/heads/trunk".into(),
+        message: "scratch".into(),
+        squash: false,
+        footprint: None,
+        subtree: None,
+        files: vec![],
+    };
+    let scratch = f
+        .env
+        .driver
+        .gate_candidate(&f.env.repo, &request, "fixture", "dead-gate")
+        .unwrap();
+    let left = scratch.worktree.clone();
+    std::mem::forget(scratch);
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let dead_pid = child.id();
+    child.wait().unwrap();
+    let owners = f.main.join(".git/fgos/git/gate-owners");
+    let record = fs::read_dir(&owners)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    json["pid"] = dead_pid.into();
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    let out = f
+        .land(&branch("topic"), &config(vec![gate("true")]))
+        .unwrap();
+    assert!(!left.exists(), "the dead builder's candidate is gone");
+    assert!(
+        out.retained_note
+            .as_deref()
+            .is_some_and(|n| n.contains("freed gate candidates")),
+        "{:?}",
+        out.retained_note
+    );
+}

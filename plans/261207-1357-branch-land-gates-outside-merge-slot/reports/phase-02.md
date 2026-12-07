@@ -19,11 +19,8 @@
   (abandon, release, unsettled); a re-prepare gap is not counted. A paths land reports take-to-end.
 
 ## Decisions
-- Untracked leftovers. The Git door refuses to remove a worktree holding untracked, unignored files, and a gate
-  candidate has no WAL chain for recover to free it. `scrub_gate_worktree` runs `git clean -fdq` (no `-x`)
-  through the existing command runner, only for a registered linked worktree under `.fgos/runtime/git-candidates`
-  with untracked entries, before every drop (success, refusal, rebuild). Ignored bytes are discarded by the
-  Git removal itself. A gate output can never reach the landed tree: the slotted candidate is a fresh worktree
+- Untracked leftovers (replaced, see follow-ups: the Git door's own discard now cleans them; the supervision
+  `scrub_gate_worktree` and its runner-based `git clean` are gone). A gate output can never reach the landed tree: the slotted candidate is a fresh worktree
   merged from commits.
 - Candidate rebuilds (door files, regeneration) drop the old gate candidate first; each build uses a fresh id.
 - Retry counting: every `RemoteMoved` (rejected push, slotted `land-target-changed`, a non-reusable slotted
@@ -56,8 +53,36 @@ disabling the carry fails it with the stale `base` bytes), `moved_regeneration_i
   for plan criterion 5.
 - `fgos_git::GateCandidate` is not re-exported from `packages/git/rust/src/lib.rs`; the supervision code works
   with the inferred type. Exporting it is cosmetic.
-- A slotted `land-target-changed` during the fallback attempt still ends as `land-retries-exhausted` (as today);
-  "a land on one machine always finishes" is not strictly proven under constant local lands.
+- (superseded by the review follow-ups below.)
 - Timing asserts (`slot_held_ms` below a 2 s gate hold) could flake on a very loaded machine.
 - Phase 9 of 261205-1653 (cargo test gate) not applied; the same-file merge is for land time.
 - Not run: `npm test`, workspace-wide cargo tests, `fgos release check`.
+
+## Review follow-ups
+1. Re-prepare gaps removed (finding 1). Every attempt settles its merge-result files outside the slot in a gate
+   candidate (`plan_outside_slot`, modes Gate, Files, Carried): door files, settled widens, regeneration, or the
+   regenerated files an earlier attempt carried. `Gated` carries those `files`; a land on the same trunk and tip
+   prepares once with exactly them. `drive` re-prepares only when the slotted candidate shows a file those lack
+   (`already_in`), which the deterministic settle makes rare. A target moved by another writer before the slot is
+   held returns the new `Attempt::TargetMoved` (no gate lost): optimistic attempts count it as before; the
+   slot-first attempt re-reads the target without spending a retry, at most `MAX_REREADS` (16) times.
+   Proof: `a_branch_land_that_adds_regenerated_files_never_releases_the_slot_between_its_steps` (a second writer
+   queued on the slot moves the target the first instant the slot is free; mutation-checked: forcing the old
+   re-prepare makes the land refuse `land-target-ahead`). Not directly tested: the `TargetMoved` re-read loop of
+   the slot-first attempt (it needs a local ref move between that attempt's plan and its prepare).
+2. `git clean` hand-roll removed (finding 2). The Git port's `discard_gate_checkout` (reset to the target,
+   `git clean -ffdq`, worktree removal with ignored bytes discarded) runs through the driver, whose environment is
+   scrubbed of `GIT_*`; identity guards (linked worktree of this repository under `git-candidates`) match the
+   existing ignored-bytes discard. Proof: `gate_candidate_with_untracked_gate_output_is_removed_on_drop`,
+   `discarding_a_gate_candidate_never_acts_on_the_repository_the_environment_names` (child process with
+   `GIT_DIR`/`GIT_WORK_TREE` naming another repository; it stays untouched).
+3. Leaked `gc-*` candidates (finding 3, verified): nothing swept them (`rg git-candidates`/`gc-`: only creation
+   and the drop). Fixed: the builder writes a process record (`<common>/fgos/git/gate-owners/<dir>.json`);
+   `GitDriver::free_dead_gate_candidates` removes candidates whose builder the process-facts judge finds `Dead`
+   (the same judge a pending chain's writer uses); the supervision closing step calls it and reports in
+   `retainedNote`. Proof: `a_gate_candidate_whose_builder_died_is_freed_and_a_live_builders_is_not` (git),
+   `a_gate_candidate_a_dead_land_left_is_freed_by_the_next_land` (supervision). Open: `fgos git recover`
+   (`incidents.rs`, outside this change's files) does not call the sweep; documented in the Git spec.
+4. `slot_held_ms` now starts at the instant `prepare_land` took the slot (`LandSession::slot_taken`), so the
+   candidate build under the slot counts.
+5. Spec wording softened to what is proven (supervision spec, Lead to land).

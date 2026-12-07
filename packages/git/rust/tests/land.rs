@@ -1771,3 +1771,120 @@ fn gate_candidate_refuses_an_undeclared_conflict() {
     assert_eq!(error.cause, "land-conflict-aborted");
     no_gate_leftovers(&f);
 }
+
+// Why no existing test proves it: gate candidates were only dropped clean; a gate that leaves untracked
+// files must still end with the worktree removed, by the Git door and not by a hand-rolled clean.
+#[test]
+fn gate_candidate_with_untracked_gate_output_is_removed_on_drop() {
+    let f = Fixture::new();
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", "gate-junk")
+        .unwrap();
+    fs::write(gate.worktree.join("junk.tmp"), "x").unwrap();
+    fs::create_dir(gate.worktree.join("out")).unwrap();
+    fs::write(gate.worktree.join("out/x"), "x").unwrap();
+    drop(gate);
+    no_gate_leftovers(&f);
+}
+
+// Why no existing test proves it: a discard under an inherited GIT_DIR / GIT_WORK_TREE (a land started from
+// a git hook) must never act on that repository. The environment is set only inside a child process, so
+// no other test of this binary sees it.
+#[test]
+fn discarding_a_gate_candidate_never_acts_on_the_repository_the_environment_names() {
+    const OTHER: &str = "FGOS_GATE_ENV_OTHER";
+    if let Some(other) = std::env::var_os(OTHER) {
+        let f = Fixture::new();
+        let gate = f
+            .driver
+            .gate_candidate(&f.repo, &f.request, "fixture", "gate-env")
+            .unwrap();
+        fs::write(gate.worktree.join("junk.tmp"), "x").unwrap();
+        std::env::set_var("GIT_DIR", Path::new(&other).join(".git"));
+        std::env::set_var("GIT_WORK_TREE", &other);
+        drop(gate);
+        std::env::remove_var("GIT_DIR");
+        std::env::remove_var("GIT_WORK_TREE");
+        no_gate_leftovers(&f);
+        return;
+    }
+    let other = std::env::temp_dir().join(format!("fgos-gate-env-other-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&other);
+    fs::create_dir(&other).unwrap();
+    git(&other, &["init", "-q", "--initial-branch=trunk"]);
+    git(&other, &["config", "user.name", "Other"]);
+    git(&other, &["config", "user.email", "other@example.invalid"]);
+    fs::write(other.join("tracked"), "t\n").unwrap();
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-qm", "other"]);
+    fs::write(other.join("precious"), "keep\n").unwrap();
+    fs::write(other.join("tracked"), "edited\n").unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child.args([
+        "--exact",
+        "discarding_a_gate_candidate_never_acts_on_the_repository_the_environment_names",
+        "--test-threads=1",
+    ]);
+    child.env(OTHER, &other);
+    let out = child.output().unwrap();
+    let kept = (
+        fs::read_to_string(other.join("precious")).ok(),
+        fs::read_to_string(other.join("tracked")).ok(),
+    );
+    let _ = fs::remove_dir_all(&other);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        kept,
+        (Some("keep\n".into()), Some("edited\n".into())),
+        "the other repository is untouched"
+    );
+}
+
+// Why no existing test proves it: a crash or kill during a gate never runs the drop, and a gate candidate has
+// no recorded operation, so nothing could free it. The sweep frees it only once its builder is proven dead.
+#[test]
+fn a_gate_candidate_whose_builder_died_is_freed_and_a_live_builders_is_not() {
+    let f = Fixture::new();
+    let gate = f
+        .driver
+        .gate_candidate(&f.repo, &f.request, "fixture", "gate-crash")
+        .unwrap();
+    fs::write(gate.worktree.join("junk.tmp"), "x").unwrap();
+    let candidate = gate.worktree.clone();
+    // A kill never runs the drop.
+    std::mem::forget(gate);
+    let alive = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert!(alive.freed.is_empty() && alive.kept.is_empty(), "{alive:?}");
+    assert!(candidate.exists(), "the builder is this live process");
+    // The same record, naming a process that has exited.
+    let mut child = Command::new("true").spawn().unwrap();
+    let dead_pid = child.id();
+    child.wait().unwrap();
+    let owners = f.main.join(".git/fgos/git/gate-owners");
+    let record = fs::read_dir(&owners)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    json["pid"] = dead_pid.into();
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    let swept = f
+        .driver
+        .free_dead_gate_candidates(&f.repo, "fixture")
+        .unwrap();
+    assert_eq!(swept.freed.len(), 1, "{swept:?}");
+    assert!(swept.kept.is_empty(), "{swept:?}");
+    assert!(!record.exists(), "the owner record goes with it");
+    no_gate_leftovers(&f);
+}

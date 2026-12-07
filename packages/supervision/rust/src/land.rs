@@ -31,6 +31,8 @@ use std::time::{Duration, Instant};
 
 /// Failed fetch/push retries after the first attempt before `land-retries-exhausted`.
 const MAX_RETRIES: u32 = 3;
+/// Reads of a moved target by the slot-first attempt, which spends no retry.
+const MAX_REREADS: u32 = 16;
 /// Bytes of a failing command's output kept in a refusal.
 const TAIL_BYTES: usize = 4096;
 /// Lines of a failing command's output that name a failure, kept in a refusal.
@@ -593,18 +595,18 @@ pub fn delete_merged_branch(
     .delete_merged_branch(branch, target_branch, outcome);
 }
 
-/// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort.
-/// A listing that fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
+/// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), and the gate
+/// candidates a crashed or killed land left behind (their builder proven dead), best-effort. A listing that
+/// fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
 fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
     let dead = |writer: &str| (ports.writer_is_dead)(writer);
+    let mut parts = Vec::new();
     match ports
         .git
         .free_retained_land_chains(ports.repo, ports.writer, &dead)
     {
-        Err(cause) => Some(format!("freeing earlier candidates failed: {cause}")),
-        Ok(done) if done.freed.is_empty() && done.kept.is_empty() => None,
+        Err(cause) => parts.push(format!("freeing earlier candidates failed: {cause}")),
         Ok(done) => {
-            let mut parts = Vec::new();
             if !done.freed.is_empty() {
                 parts.push(format!("freed {}", done.freed.join(", ")));
             }
@@ -616,9 +618,31 @@ fn free_retained_candidates(ports: &LandPorts<'_>) -> Option<String> {
                     .collect();
                 parts.push(format!("kept {}", kept.join("; ")));
             }
-            Some(parts.join("; "))
         }
     }
+    match ports
+        .git
+        .free_dead_gate_candidates(ports.repo, ports.writer)
+    {
+        Err(e) => parts.push(format!(
+            "freeing earlier gate candidates failed: {}",
+            e.cause
+        )),
+        Ok(done) => {
+            if !done.freed.is_empty() {
+                parts.push(format!("freed gate candidates {}", done.freed.join(", ")));
+            }
+            if !done.kept.is_empty() {
+                let kept: Vec<String> = done
+                    .kept
+                    .iter()
+                    .map(|(name, cause)| format!("{name}: {cause}"))
+                    .collect();
+                parts.push(format!("kept gate candidates {}", kept.join("; ")));
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// Remove any worktree that had the landed branch checked out, or record why it was kept.
@@ -833,8 +857,8 @@ struct Lander<'a> {
     hold: SlotClock,
 }
 
-/// Time the merge slot is held: `start` when a prepare returned (the session now holds the slot), `stop`
-/// when that session is dropped. Segments add up, so a re-prepare's gap is not counted.
+/// Time the merge slot is held: `start` at the instant the prepare took the slot (so the candidate built
+/// under it counts), `stop` when that session is dropped. Segments add up, so a re-prepare's gap is not counted.
 #[derive(Default)]
 struct SlotClock {
     total: Cell<Duration>,
@@ -847,9 +871,9 @@ impl SlotClock {
         self.since.set(None);
     }
 
-    fn start(&self) {
+    fn start(&self, taken: Instant) {
         if self.since.get().is_none() {
-            self.since.set(Some(Instant::now()));
+            self.since.set(Some(taken));
         }
     }
 
@@ -999,6 +1023,9 @@ enum Attempt {
     /// The remote moved first. `Some` when this attempt had already passed its gates: the next attempt may reuse
     /// them if the trunk moves only outside every gate and the regeneration.
     RemoteMoved(Option<Gated>),
+    /// Another writer moved the target before this attempt's slotted step could build on it, so nothing was
+    /// pushed and no gate was lost. `Some` carries the gates this attempt had already passed.
+    TargetMoved(Option<Gated>),
 }
 
 /// The gates one attempt passed, and the trunk and branch tip it passed them on.
@@ -1009,6 +1036,31 @@ struct Gated {
     /// The files the regeneration changed on that trunk (a deletion has no bytes). A land that reuses these
     /// gates skips the regeneration, so it carries these into its own merge result.
     regenerated: Vec<LandFile>,
+    /// Every file the merge result was built with: the conflicts the generator settles, the door's own files and
+    /// the regenerated ones. A land on the same trunk and branch tip prepares with exactly these, in one prepare.
+    files: Vec<LandFile>,
+}
+
+/// What a branch attempt settles outside the merge slot, before its one slotted prepare.
+enum Outside<'a> {
+    /// The optimistic attempt: settle the files and run the gates.
+    Gate,
+    /// The attempt that gates under the slot still settles the files outside it.
+    Files,
+    /// The gates are reused on a trunk that moved outside every gate: settle the door's files and carry the files
+    /// the earlier regeneration produced.
+    Carried(&'a [LandFile]),
+}
+
+/// The files of the merge result, and the gates that passed when they were run.
+struct Planned {
+    files: Vec<LandFile>,
+    gated: Option<Gated>,
+}
+
+/// Whether every file of `extra` is already in `files` with the same bytes.
+fn already_in(files: &[LandFile], extra: &[LandFile]) -> bool {
+    extra.iter().all(|e| files.iter().any(|f| f == e))
 }
 
 /// What passing the gates produced: the gates that ran and the report lines they printed.
@@ -1619,6 +1671,7 @@ impl Lander<'_> {
     fn land_branch(&self, command: &LandCommand, branch: &str) -> Result<LandOutcome, LandRefusal> {
         let target = self.target_branch(command)?;
         let mut retries = 0;
+        let mut rereads = 0;
         let mut gated: Option<Gated> = None;
         loop {
             match self.branch_attempt(command, branch, &target, retries, gated.as_ref())? {
@@ -1627,13 +1680,26 @@ impl Lander<'_> {
                     self.delete_merged_branch(branch, &target, &mut outcome);
                     return Ok(outcome);
                 }
-                Attempt::RemoteMoved(_) if retries >= MAX_RETRIES => {
+                // The slot-first attempt loses nothing when another writer moves the target before it holds the
+                // slot: it reads the target again without spending a retry, a bounded number of times.
+                Attempt::TargetMoved(_) if retries >= MAX_RETRIES => {
+                    rereads += 1;
+                    if rereads > MAX_REREADS {
+                        return Err(refuse(
+                            "land-retries-exhausted",
+                            format!(
+                                "the target moved under {rereads} attempts to take the merge slot"
+                            ),
+                        ));
+                    }
+                }
+                Attempt::RemoteMoved(_) | Attempt::TargetMoved(_) if retries >= MAX_RETRIES => {
                     return Err(refuse(
                         "land-retries-exhausted",
                         format!("the remote moved on every one of {} attempts", retries + 1),
                     ))
                 }
-                Attempt::RemoteMoved(passed) => {
+                Attempt::RemoteMoved(passed) | Attempt::TargetMoved(passed) => {
                     retries += 1;
                     // An attempt that lost the race before its gates keeps what an earlier one passed.
                     if passed.is_some() {
@@ -1719,7 +1785,8 @@ impl Lander<'_> {
                 self.ports.slot_wait_ms,
             )
             .map_err(at("prepare"))?;
-        self.hold.start();
+        self.hold
+            .start(session.slot_taken().unwrap_or_else(Instant::now));
         Ok((session, id))
     }
 
@@ -1846,14 +1913,30 @@ impl Lander<'_> {
         }
 
         // Optimistic: gate on the tip just read, outside the merge slot, unless gates already passed on
-        // a trunk this one differs from only by paths no gate or regeneration names. The slot is then
-        // taken only to re-read the tip, re-merge, push and publish. The attempt after the last lost race
-        // is not optimistic: it takes the slot first and gates under it, so a land on one machine ends.
+        // a trunk this one differs from only by paths no gate or regeneration names. Every attempt settles the
+        // files of its merge result outside the slot too (door files, widens, regeneration), so the slotted step
+        // prepares once with all of them and never releases the slot to prepare again. The slot is then taken only
+        // to re-read the tip, re-merge, push and publish. The attempt after the last lost race gates under the slot
+        // it takes first, so a land on one machine ends.
         let optimistic = retries < MAX_RETRIES;
-        let fresh = if optimistic && self.reusable(gated, &source, &target)?.is_none() {
-            Some(self.gate_outside_slot(command, (&source, &target, &dest), files.clone())?)
-        } else {
-            None
+        let at = (&source, &target, dest.as_str());
+        let reuse = self.reusable(gated, &source, &target)?;
+        let mut fresh = None;
+        let files = match (gated, reuse.is_some()) {
+            (Some(g), true) if g.target == target => g.files.clone(),
+            (Some(g), true) => {
+                self.plan_outside_slot(command, at, files, Outside::Carried(&g.regenerated))?
+                    .files
+            }
+            _ if optimistic => {
+                let planned = self.plan_outside_slot(command, at, files, Outside::Gate)?;
+                fresh = planned.gated;
+                planned.files
+            }
+            _ => {
+                self.plan_outside_slot(command, at, files, Outside::Files)?
+                    .files
+            }
         };
         let gated = fresh.as_ref().or(gated);
         let prepared = match self.prepare(command, &source, &target, &dest, files.clone()) {
@@ -1861,7 +1944,7 @@ impl Lander<'_> {
             // Another land took the slot first and moved the target: start over from a fresh fetch,
             // keeping the gates this attempt passed for the retry to reuse or replace.
             Err(refusal) if refusal.code == "land-target-changed" => {
-                return Ok(Attempt::RemoteMoved(fresh))
+                return Ok(Attempt::TargetMoved(fresh))
             }
             Err(refusal) => return Err(refusal),
         };
@@ -1877,6 +1960,7 @@ impl Lander<'_> {
         // A lost race keeps the gates this attempt passed outside the slot.
         let attempt = match (attempt, fresh) {
             (Ok(Attempt::RemoteMoved(None)), Some(fresh)) => Ok(Attempt::RemoteMoved(Some(fresh))),
+            (Ok(Attempt::TargetMoved(None)), Some(fresh)) => Ok(Attempt::TargetMoved(Some(fresh))),
             (attempt, _) => attempt,
         };
         if let Some((session, id)) = live.take() {
@@ -1910,16 +1994,19 @@ impl Lander<'_> {
         name_recovery(refusal)
     }
 
-    /// Merge the branch onto `target`, regenerate and run the gates in an unslotted gate candidate, with no merge
-    /// slot held. What passes is the `Gated` the slotted step reuses when the trunk did not move under it in a
-    /// path any gate or the regeneration names. The candidate is scratch: a fresh worktree is merged again under
-    /// the slot, so nothing a gate leaves here reaches the landed tree.
-    fn gate_outside_slot(
+    /// Merge the branch onto `target` in an unslotted gate candidate, with no merge slot held, and settle the
+    /// files of the merge result: the door's own files, the settled widens and the regeneration (or the files an
+    /// earlier regeneration produced, for `Outside::Carried`). With `Outside::Gate` the gates run too, and what
+    /// passes is the `Gated` the slotted step reuses when the trunk did not move under it in a path any gate or the
+    /// regeneration names. The candidate is scratch: a fresh worktree is merged again under the slot, so nothing a
+    /// gate leaves here reaches the landed tree.
+    fn plan_outside_slot(
         &self,
         command: &LandCommand,
         (source, target, dest): (&Oid, &Oid, &str),
         mut files: Vec<LandFile>,
-    ) -> Result<Gated, LandRefusal> {
+        mode: Outside<'_>,
+    ) -> Result<Planned, LandRefusal> {
         let p = self.ports;
         let log_id = self.id();
         let build = |files: &[LandFile]| {
@@ -1952,14 +2039,11 @@ impl Lander<'_> {
         // A new candidate carrying `files`; the old one is scrubbed and removed first.
         macro_rules! rebuild {
             ($files:expr) => {{
-                if let Some(old) = gate.take() {
-                    self.scrub_gate_worktree(&old.worktree);
-                    drop(old);
-                }
+                drop(gate.take());
                 gate = Some(build($files)?);
             }};
         }
-        let passed = (|| -> Result<Gated, LandRefusal> {
+        let planned = (|| -> Result<Planned, LandRefusal> {
             let candidate = current!();
             let door_files = self.candidate_door_files(&candidate, target)?;
             if door_files.is_none() && self.ports.backlog_index.is_some() {
@@ -1977,9 +2061,16 @@ impl Lander<'_> {
             if !door_files.is_empty() {
                 files.retain(|f| !door_files.iter().any(|d| d.path == f.path));
                 files.extend(door_files);
-                rebuild!(&files);
+                if !matches!(mode, Outside::Carried(_)) {
+                    rebuild!(&files);
+                }
             }
             let mut regenerated_files = Vec::new();
+            if let Outside::Carried(carried) = mode {
+                files.retain(|f| !carried.iter().any(|r| r.path == f.path));
+                files.extend(carried.iter().cloned());
+                return Ok(Planned { files, gated: None });
+            }
             if let Some(regen) = &self.config.regenerate {
                 let candidate = current!();
                 let regenerates = if regen.when.is_empty() {
@@ -2005,6 +2096,9 @@ impl Lander<'_> {
                     }
                 }
             }
+            if matches!(mode, Outside::Files) {
+                return Ok(Planned { files, gated: None });
+            }
             let candidate = current!();
             let candidate_oid = oid_of(p.repo, &candidate.candidate)?;
             self.require_plan_marker_kept(target, &candidate_oid)?;
@@ -2021,62 +2115,20 @@ impl Lander<'_> {
             )?;
             // A gate that changed tracked or staged candidate bytes means the gated tree is not the candidate.
             self.require_clean_candidate(&candidate)?;
-            Ok(Gated {
-                target: target.clone(),
-                source: source.clone(),
-                passed,
-                regenerated: regenerated_files,
+            Ok(Planned {
+                gated: Some(Gated {
+                    target: target.clone(),
+                    source: source.clone(),
+                    passed,
+                    regenerated: regenerated_files,
+                    files: files.clone(),
+                }),
+                files,
             })
         })();
-        if let Some(done) = gate.take() {
-            self.scrub_gate_worktree(&done.worktree);
-            drop(done);
-        }
-        passed
-    }
-
-    /// Remove what a gate or the regeneration left untracked in an unslotted gate candidate, so that dropping
-    /// the candidate can remove its worktree: the Git door keeps a worktree holding untracked files, and a
-    /// gate candidate has no recorded operation for `fgos git recover` to free it later. Only a registered
-    /// linked worktree under the candidate directory is touched, only untracked files that are not ignored
-    /// (the removal discards ignored bytes itself), and a failure leaves them to that removal's own refusal.
-    fn scrub_gate_worktree(&self, worktree: &Path) {
-        let p = self.ports;
-        let root = p.repo.trusted_main_root();
-        if worktree == root || !worktree.starts_with(root.join(".fgos/runtime/git-candidates")) {
-            return;
-        }
-        let Ok(ResolveRepo::Repository(repo)) = p.git.resolve_repo(worktree, root) else {
-            return;
-        };
-        if repo.work_tree() != Some(worktree)
-            || repo.common_dir() != p.repo.common_dir()
-            || repo.git_dir() == p.repo.common_dir()
-        {
-            return;
-        }
-        let untracked = p
-            .git
-            .status(
-                &repo,
-                Untracked::All,
-                Submodules::Configured,
-                Ignored::Excluded,
-                None,
-                1,
-            )
-            .map(|page| !page.entries.is_empty())
-            .unwrap_or(false);
-        if untracked {
-            let id = self.id();
-            let _ = self.run_logged(
-                worktree,
-                "git clean -fdq",
-                "git clean -fdq",
-                &id,
-                "land-candidate-dirty",
-            );
-        }
+        // Dropping the candidate removes its worktree through the Git door, untracked gate output included.
+        drop(gate.take());
+        planned
     }
 
     /// Everything after prepare: regenerate, gate, push, publish. `live` holds the session until
@@ -2117,7 +2169,9 @@ impl Lander<'_> {
         let mut door_files = door_files.unwrap_or_default();
         let mut ledger = WidenLedger::default();
         door_files.extend(self.candidate_widen_files(command, &candidate, target, &mut ledger)?);
-        if !door_files.is_empty() {
+        // The files settled outside the slot are already in the merge result: only a file this candidate shows
+        // that they lack (the settle is deterministic, so it is rare) needs another prepare.
+        if !door_files.is_empty() && !already_in(&files, &door_files) {
             files.retain(|f| !door_files.iter().any(|d| d.path == f.path));
             files.extend(door_files);
             let (session, id) = live.take().ok_or_else(no_candidate)?;
@@ -2125,7 +2179,7 @@ impl Lander<'_> {
             *live = match self.prepare(command, source, target, dest, files.clone()) {
                 Ok(prepared) => Some(prepared),
                 Err(refusal) if refusal.code == "land-target-changed" => {
-                    return Ok(Attempt::RemoteMoved(None))
+                    return Ok(Attempt::TargetMoved(None))
                 }
                 Err(refusal) => return Err(refusal),
             };
@@ -2136,17 +2190,19 @@ impl Lander<'_> {
         if let (Some(gated), true) = (gated, reused.is_some()) {
             if !gated.regenerated.is_empty() {
                 regenerated_now = gated.regenerated.clone();
-                files.retain(|f| !regenerated_now.iter().any(|r| r.path == f.path));
-                files.extend(regenerated_now.clone());
-                let (session, id) = live.take().ok_or_else(no_candidate)?;
-                self.abandon(session, &id)?;
-                *live = match self.prepare(command, source, target, dest, files.clone()) {
-                    Ok(prepared) => Some(prepared),
-                    Err(refusal) if refusal.code == "land-target-changed" => {
-                        return Ok(Attempt::RemoteMoved(None))
-                    }
-                    Err(refusal) => return Err(refusal),
-                };
+                if !already_in(&files, &regenerated_now) {
+                    files.retain(|f| !regenerated_now.iter().any(|r| r.path == f.path));
+                    files.extend(regenerated_now.clone());
+                    let (session, id) = live.take().ok_or_else(no_candidate)?;
+                    self.abandon(session, &id)?;
+                    *live = match self.prepare(command, source, target, dest, files.clone()) {
+                        Ok(prepared) => Some(prepared),
+                        Err(refusal) if refusal.code == "land-target-changed" => {
+                            return Ok(Attempt::TargetMoved(None))
+                        }
+                        Err(refusal) => return Err(refusal),
+                    };
+                }
             }
         }
         let regenerates = match &self.config.regenerate {
@@ -2170,7 +2226,13 @@ impl Lander<'_> {
                 regenerated_now = regenerated;
                 let (session, id) = live.take().ok_or_else(no_candidate)?;
                 self.abandon(session, &id)?;
-                *live = Some(self.prepare(command, source, target, dest, files)?);
+                *live = match self.prepare(command, source, target, dest, files.clone()) {
+                    Ok(prepared) => Some(prepared),
+                    Err(refusal) if refusal.code == "land-target-changed" => {
+                        return Ok(Attempt::TargetMoved(None))
+                    }
+                    Err(refusal) => return Err(refusal),
+                };
                 let (session, id) = live.as_ref().ok_or_else(no_candidate)?;
                 let candidate = session.candidate().ok_or_else(no_candidate)?;
                 if self.regenerate(candidate, regen, id)?.is_some() {
@@ -2217,6 +2279,7 @@ impl Lander<'_> {
                     source: source.clone(),
                     passed,
                     regenerated: regenerated_now,
+                    files,
                 })))
             }
             Err(refusal) if is_unknown_outcome(&refusal) => {

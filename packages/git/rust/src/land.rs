@@ -185,6 +185,8 @@ pub struct LandCandidate {
 /// Dropping it releases only authority; candidate and WAL remain recovery evidence.
 pub struct LandSession {
     slot: LockScope<'static>,
+    /// When this session took the merge slot; `None` for a replayed session, which holds none.
+    slot_taken: Option<std::time::Instant>,
     candidate: Option<LandCandidate>,
     receipt: Option<Receipt>,
     request: LandRequest,
@@ -197,6 +199,10 @@ impl LandSession {
     pub fn receipt(&self) -> Option<&Receipt> {
         self.receipt.as_ref()
     }
+    /// The instant the merge slot was taken, before the candidate was built under it.
+    pub fn slot_taken(&self) -> Option<std::time::Instant> {
+        self.slot_taken
+    }
 }
 /// The candidate of `GitDriver::gate_candidate`: a merge of the source onto the target built
 /// without the merge slot, for a consumer to run its gates on. Dropping it removes the worktree
@@ -207,6 +213,8 @@ pub struct GateCandidate<'d> {
     path: PathBuf,
     writer: String,
     id: String,
+    /// The process record of the writer that built it, which `free_dead_gate_candidates` judges.
+    owner: PathBuf,
     pub worktree: PathBuf,
     pub source: String,
     pub target: String,
@@ -215,9 +223,25 @@ pub struct GateCandidate<'d> {
 }
 impl Drop for GateCandidate<'_> {
     fn drop(&mut self) {
-        // Best effort: a refusal leaves the registered worktree for `worktree` recovery to judge.
-        let _ = self.driver.discard_gate_candidate(self);
+        // Best effort: a refusal leaves the registered worktree, and its owner record, for
+        // `free_dead_gate_candidates` to remove once this process is gone.
+        if self.driver.discard_gate_candidate(self).is_ok() {
+            let _ = std::fs::remove_file(&self.owner);
+        }
     }
+}
+/// Where the owner record of the gate candidate in `directory` lives: beside the Git operation
+/// records, never inside the candidate checkout, so it cannot dirty the worktree.
+fn gate_owner_path(repo: &RepoHandle, directory: &str) -> PathBuf {
+    repo.common_dir()
+        .join("fgos/git/gate-owners")
+        .join(format!("{directory}.json"))
+}
+/// Gate candidates `free_dead_gate_candidates` freed, and the ones it kept with the cause.
+#[derive(Debug, Default)]
+pub struct GateCandidatesFreed {
+    pub freed: Vec<String>,
+    pub kept: Vec<(String, String)>,
 }
 /// A target's rank-20 merge slot held outside a Land, by a write that moves the same branch
 /// (a main-checkout commit and its push). While it lives no Land of that target can prepare,
@@ -516,6 +540,7 @@ impl GitDriver {
         let request_digest = wal::canonical_digest(&(req, writer))?;
         let mut session = LandSession {
             slot,
+            slot_taken: None,
             candidate: None,
             receipt: None,
             request: req.clone(),
@@ -559,6 +584,7 @@ impl GitDriver {
             wait_ms,
             "merge-slot-busy",
         )?;
+        session.slot_taken = Some(std::time::Instant::now());
         let observed = crate::refs::direct(self, repo, &destination)?;
         let mut pinned_request = req.clone();
         if pinned_request.target.is_empty() {
@@ -978,12 +1004,30 @@ impl GitDriver {
             &wal::OsFileSystem,
         );
         drop(admin);
+        // The proof a later sweep needs that this candidate's builder is gone (a crash or a kill
+        // never runs the drop). Without a readable record the sweep leaves the candidate alone.
+        let actual = worktree
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| directory.clone());
+        let owner = gate_owner_path(repo, &actual);
+        if let (Some(dir), Some(tuple)) = (owner.parent(), fgos_process::facts::self_identity()) {
+            let mut record = tuple.to_record().to_json();
+            // The tip the checkout is rewound to when a sweep discards it.
+            record["gateTarget"] = req.target.as_str().into();
+            if let (Ok(bytes), Ok(())) = (serde_json::to_vec(&record), std::fs::create_dir_all(dir))
+            {
+                let _ = fgos_durable_file::replace_durably(dir, &format!("{actual}.json"), &bytes);
+            }
+        }
         let mut gate = GateCandidate {
             driver: self,
             repo: operation_repo,
             path: worktree.path.clone(),
             writer: writer.into(),
             id: id.into(),
+            owner,
             worktree: worktree.path,
             source: req.source.clone(),
             target: req.target.clone(),
@@ -999,40 +1043,117 @@ impl GitDriver {
     /// Rewind a gate candidate's checkout to its target and remove the worktree, ignored bytes
     /// included. Runs under worktree-admin only: no merge slot is needed to discard scratch.
     fn discard_gate_candidate(&self, gate: &GateCandidate<'_>) -> Result<()> {
-        let repo = &gate.repo;
+        self.discard_gate_checkout(&gate.repo, &gate.path, &gate.target, &gate.writer, &gate.id)
+    }
+    /// The one discard of a gate candidate checkout, by the drop of its holder and by the sweep of a
+    /// dead holder's. Git runs through the driver (its environment never selects another repository):
+    /// the checkout goes back to `rewind_to`, what a gate left untracked is cleaned (the removal refuses
+    /// a checkout holding untracked, unignored files; ignored bytes it discards itself), and the
+    /// registered worktree is removed. Only a linked worktree of this repository is ever touched.
+    fn discard_gate_checkout(
+        &self,
+        repo: &RepoHandle,
+        path: &std::path::Path,
+        rewind_to: &str,
+        writer: &str,
+        id: &str,
+    ) -> Result<()> {
         let admin =
             crate::refs::acquire_worktree_admin(repo, vec![], fgos_holder_lock::Wait::Ms(5000))?;
-        let checkout = match self.resolve_repo(&gate.path, repo.trusted_main_root())? {
+        let checkout = match self.resolve_repo(path, repo.trusted_main_root())? {
             ResolveRepo::Repository(r) => self.checkout_repository(&r)?,
             _ => return Err(recovery("land-candidate-missing")),
         };
+        if path == repo.trusted_main_root()
+            || checkout.work_tree.as_deref() != Some(path)
+            || checkout.common_dir() != repo.common_dir()
+            || checkout.git_dir() == repo.common_dir()
+            || !path.starts_with(
+                repo.trusted_main_root()
+                    .join(".fgos/runtime/git-candidates"),
+            )
+        {
+            return Err(failure("worktree-identity-refused"));
+        }
         self.land_text(
             &checkout,
             &admin,
-            &["reset", "-q", "--hard", &gate.target],
+            &["reset", "-q", "--hard", rewind_to],
             &[],
         )?;
-        let handle = self.worktree_handle(repo, &gate.path)?;
+        self.land_text(&checkout, &admin, &["clean", "-ffdq"], &[])?;
+        let handle = self.worktree_handle(repo, path)?;
         let proof = WorktreeDelivery {
             expected_tip: handle.tip.clone(),
             delivered_to: handle.tip.clone(),
-            evidence_digest: wal::canonical_digest(&(&gate.id, "land-gate-discarded"))?,
+            evidence_digest: wal::canonical_digest(&(id, "land-gate-discarded"))?,
         };
         let removal_id = format!(
             "lr-{}",
-            wal::canonical_digest(&("land-gate-discarded", &gate.id))?
+            wal::canonical_digest(&("land-gate-discarded", id))?
         );
         let removed = self.remove_land_candidate(
             repo,
             held_named(&admin, "worktree-admin")?,
-            &gate.path,
+            path,
             &proof,
-            &gate.writer,
+            writer,
             &removal_id,
             None,
             IgnoredBytes::Discard,
         );
         removed.map(|_| ())
+    }
+    /// Remove the gate candidates whose builder is proven gone: a crash or a kill during a gate never
+    /// runs the drop, and a gate candidate has no recorded operation for `recover` to see. The proof is
+    /// the process record the builder left (the same process-facts judge a pending chain's writer is
+    /// held to); a candidate with a live builder, an unreadable record or no record is left alone.
+    /// Nothing here needs the merge slot.
+    pub fn free_dead_gate_candidates(
+        &self,
+        repo: &RepoHandle,
+        writer: &str,
+    ) -> Result<GateCandidatesFreed> {
+        let mut out = GateCandidatesFreed::default();
+        let parent = repo
+            .trusted_main_root()
+            .join(".fgos/runtime/git-candidates");
+        let entries = match std::fs::read_dir(&parent) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+            Err(e) => return Err(failure(e)),
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(failure)?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("gc-") && entry.file_type().map_err(failure)?.is_dir() {
+                names.push(name);
+            }
+        }
+        names.sort();
+        for name in names {
+            let owner = gate_owner_path(repo, &name);
+            let value = std::fs::read(&owner)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+            let Some(value) = value else { continue };
+            let record = fgos_process::facts::Record::from_json(&value);
+            let target = value["gateTarget"].as_str().map(str::to_owned);
+            let dead = record.pid.is_some()
+                && fgos_process::facts::judge_here(&record) == fgos_process::facts::Verdict::Dead;
+            let Some(target) = target.filter(|_| dead) else {
+                continue;
+            };
+            match self.discard_gate_checkout(repo, &parent.join(&name), &target, writer, &name) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&owner);
+                    out.freed.push(name);
+                }
+                Err(e) => out.kept.push((name, e.cause)),
+            }
+        }
+        Ok(out)
     }
     fn remove_failed_candidate(
         &self,
