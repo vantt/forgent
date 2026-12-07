@@ -1,5 +1,5 @@
 {
-  "note": "recorded from src/runner/dispatch/confinement/drivers/bwrap.mjs with XDG_RUNTIME_DIR=/run/user/1000; assess pins only the mismatches the driver itself makes, not the resolver's",
+  "note": "recorded from the Node bwrap driver (since deleted) with XDG_RUNTIME_DIR=/run/user/1000, now a fixed corpus owned by packages/execution/engine/tests/confinement_driver.rs; assess pins only the mismatches the driver itself makes, not the resolver's",
   "driver": {
     "type": "bwrap",
     "version": "local-bwrap-v1",

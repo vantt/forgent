@@ -15,9 +15,9 @@ Impact tool: GitNexus was not callable from this unit; every claim below comes f
 | `test/run-supervisor/bwrap-driver.test.mjs` | `prepareBwrapSync`, `computeLaunchDigest` | file deleted |
 | `test/config/facade.test.mjs` | `CONFINED_MARKER_ENV` | rewired to the driver contract JSON |
 | `test/golden-recorders/confinement-driver.recorder.mjs` | `drivers/bwrap.mjs` | bwrap section removed; attestation section stays (attestation-store.mjs is not in scope) |
-| `test/golden-recorders/confinement-policy.recorder.mjs` | `resources.mjs`, `workspace-paths.mjs` | **not yet changed**, see section 5 |
-| `scripts/lib/mailbox-live-confined.mjs` | `prepareBwrapSync`, `resolveConfinementResources` | **BLOCKER**, see section 5. Not in the plan's list; the 2026-12-07 review missed it |
-| Doors `execution-s-node-seam.yaml`, `process-facts-proc.yaml`; `mutation-census.v1.json`; `bwrap.v1.json` note; `test/node-files-baseline.txt` | path names | **not yet changed**, they follow the file deletion |
+| `test/golden-recorders/confinement-policy.recorder.mjs` | `resources.mjs`, `workspace-paths.mjs` | deleted (it recorded nothing live once the twins went); `policy.v1.json` and `resources.v1.json` are fixed corpora of `confinement_policy.rs`, README reworded |
+| `scripts/lib/mailbox-live-confined.mjs` | `prepareBwrapSync`, `resolveConfinementResources` | moved onto the new host op `prepare-confinement`, see section 5. Not in the plan's list; the 2026-12-07 review missed it |
+| Doors `execution-s-node-seam.yaml`, `process-facts-proc.yaml`; `mutation-census.v1.json`; `bwrap.v1.json` note; `test/node-files-baseline.txt` | path names | updated with the deletion (census regenerated with `node scripts/git-one-door-scan.mjs --write-census`) |
 | `apps/fgos/src/wiring/unit_run_host/execution.rs`, `policy/mod.rs` | comments only | text, no import |
 
 `cleanup.mjs`, `attestation-store.mjs`, `authority.mjs`: bwrap.mjs imports the first two, and resources.mjs the first; none of them imports one of the three twins, so they stay.
@@ -67,6 +67,14 @@ Result: no Node behaviour was missing in the Rust twin. Four Rust proofs were mi
 - `driver/bwrap.rs` re-exports `DEFAULT_SEAT_TIMEOUT_MS`, `MAILBOX_RECORD_RESOURCE`, `PEER_SESSIONS_RESOURCE` from `policy` instead of defining a second copy (one door).
 - Four new tests, listed above, in `confinement_driver.rs` and `confinement_policy.rs`. Nothing weakened.
 
-## 5. What is not done, and why
+## 5. Decision: a thin execution op for the live mailbox harness (RUL104 flag, owner to confirm)
 
-`scripts/lib/mailbox-live-confined.mjs` (627 lines, proof `test/scripts/mailbox-live-confined.test.mjs`, 9 tests under real bwrap, used by every confined live mailbox suite, `agent-mailbox/spec.md` section 11) calls `prepareBwrapSync` and `resolveConfinementResources` synchronously to build the bwrap argv it spawns. It is live and not dead, and no Node door reaches the Rust driver's prepare today (`execution-routes.v1.json` has `launch-session`, `run-unit` and others, not a prepare-only op). The phase decision says a caller moves to a door that exists today or is deleted with the twin; neither fits. The options are a new execution op that returns the prepared invocation (a new verb, RUL104 says the owner chooses) or retiring the confined mailbox harness and its safety proof (loses the V6 confined-run guarantee). Until that is settled the three files cannot be deleted, so the door allowances, `mutation-census.v1.json`, `test/node-files-baseline.txt`, `bwrap.v1.json` note and the policy recorder stay as they are.
+Date 2026-12-07, taken by the coordinator after this report's first version named the blocker. `scripts/lib/mailbox-live-confined.mjs` (proof `test/scripts/mailbox-live-confined.test.mjs`, 9 tests under real bwrap, used by every confined live mailbox suite) built its bwrap argv with the Node twins, and no Node door reached the Rust driver's prepare. Options were (a) a thin op over the existing prepare, or (b) retiring the harness. Taken: (a).
+
+- What it is: host execution op `prepare-confinement`, `{ resolve, request, backend? }` in, `{ invocation, claims, bwrapPrefix, agentArgv, launchDigest, providerCapacity, credentialWriteBack }` out (`apps/fgos/src/wiring/execution_routes.rs`, contract `execution-routes.v1.json`). It calls the existing `PolicyResolver` and `BwrapDriver::prepare` (now built by one function, `bwrap_driver()`, which `drivers()` also uses) and starts nothing. No new policy and no new behaviour.
+- Node side: `executionOpSync` and `prepareConfinementInHost` in `src/native/execution-door.mjs`. The call is synchronous because the harness is; it shares the answer judging (`judgeAnswer`, `resultOf`) with the asynchronous `executionOp`, so there is one framing reader. The addon cannot carry it: it never links the engine (door "the Node addon never links the Execution engine").
+- Proof: `prepare_confinement_op_tests` in `execution_routes.rs` (one op test); the existing 19 tests of `test/scripts/mailbox-live-confined.test.mjs` now run through it under real bwrap and pass.
+- Cost of being wrong: the op is one function and one contract entry; reverting it means reverting this commit and restoring the three Node files from history.
+- **RUL104: the owner confirms the op.** It is a new verb on an existing route, added only because a live caller needed it.
+
+Deleted in this step: the three twins, `confinement-policy.recorder.mjs`. Updated: both door yaml files (the `drivers/bwrap.mjs` allowance in `process-facts-proc.yaml` is gone; the seam row counts the sync spawn and names the harness as a caller; the Node-closure row lowers the harness count to 1), `mutation-census.v1.json`, `bwrap.v1.json` note, `test/node-files-baseline.txt`, the citation-drift baseline and the spec pointers (`agent-confinement`, `config`, `agent-mailbox`, `runner`).

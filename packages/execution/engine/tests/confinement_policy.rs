@@ -1,5 +1,5 @@
 //! Proof of the confinement policy module against the vectors the Node originals recorded
-//! (`packages/execution/contracts/confinement-policy/`, written by `test/golden-recorders/confinement-policy.recorder.mjs`).
+//! (`packages/execution/contracts/confinement-policy/`, a fixed corpus: its recorder and the Node modules it ran are deleted).
 //!
 //! One test per behaviour; each replays every recorded case of that behaviour and reports all that differ at once.
 //! Fixtures are built in a fresh temp directory and `$ROOT` in a vector stands for it.

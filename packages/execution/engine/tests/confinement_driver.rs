@@ -1,6 +1,6 @@
 //! The confinement driver: the registry, the attestation store and the bwrap driver, against the vectors recorded
-//! from the Node modules they port (`packages/execution/contracts/confinement-driver/`, recorded by
-//! `test/golden-recorders/confinement-driver.recorder.mjs`), plus the behaviour the vectors cannot hold: the
+//! from the Node modules they port (`packages/execution/contracts/confinement-driver/`; `attestation.v1.json` is
+//! still written by `test/golden-recorders/confinement-driver.recorder.mjs`, the bwrap and registry corpora are fixed), plus the behaviour the vectors cannot hold: the
 //! private home a launch allocates, the login copy through the credentials port, the refusals read off resolved
 //! resources, and the smoke test.
 
