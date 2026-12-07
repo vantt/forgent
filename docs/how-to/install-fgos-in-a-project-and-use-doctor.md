@@ -342,7 +342,7 @@ to refresh them.
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-122 rows, in the order the doctor runs them.
+123 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -456,6 +456,7 @@ to refresh them.
 | `identity-project-id` | this repository carries one project id in the tracked file .fgos/project.json, the same in every clone; absent only warns, and there is no fix: run `fgos identity project --init` once on one machine, commit, pull elsewhere | none registered |
 | `identity-shared-directory` | the shared directory of other machines' sessions, read from its cache (.fgos/cache/identity-directory.json): passes with the counts; warns on entries dropped for a bad signature or a changed key (naming the machine id), on entries of another project than this clone's, and on a machine handle two machines share; no fix, the owner decides | none registered |
 | `seat-binding-route` | the host Seat Binding runs answers ladder on the internal seat-binding route at protocol 2, the protocol the Node client speaks (its message names the protocol it sent) | none registered |
+| `models-served-by-cli` | read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure) | none registered |
 | `event-store-open-root` | Event Store open-root | none registered |
 | `event-store-machine-id` | Event Store machine-id | none registered |
 | `event-store-legacy-layout` | Event Store legacy-layout | none registered |

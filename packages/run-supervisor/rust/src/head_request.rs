@@ -99,6 +99,9 @@ pub const FGOS_VERB: &str = "fgos";
 /// The variable the host verb is run with to learn the head's own cwd, where the head's release tickets live (the
 /// host runs in the shared project root, which is not that cwd for a head in a linked worktree).
 pub const HEAD_CWD_ENV: &str = "FGOS_HEAD_CWD";
+/// The variable the host verb is run with to learn which head asked (`head:<persona>-<name>`), so a verb reads only
+/// that head's own ticket folder.
+pub const HEAD_ROLE_ENV: &str = "FGOS_HEAD_ROLE";
 /// The frame verb that asks what the table says about an argv without running it: `args` is `{argv: [string]}`, the
 /// answer `{decision, reason}`. Answered by the supervisor itself, from the same function that decides a real call.
 pub const CAN_I_VERB: &str = "can-i";
@@ -1183,6 +1186,130 @@ fn head_may_hold(root: &Path, rel: &str, content: &[u8]) -> bool {
     }
 }
 
+/// The most blob bytes one restored file may hold.
+const RESTORE_MAX_BLOB_BYTES: usize = 8 * 1024 * 1024;
+/// How many tree entries one listing page and how many files one blob read take.
+const RESTORE_PAGE: usize = 4096;
+const RESTORE_READ_BATCH: usize = 256;
+
+/// Puts every file the declared `globs` name back to its bytes and executable bit at the checkout's `HEAD`, read
+/// through the Git port, and writes only what differs. Entries are matched by the write-scope matcher the land door
+/// uses for the same list. A path outside the declared set is never read or written, a file `HEAD` does not hold is
+/// left alone, and a symlink or other non-file entry is never written. Returns the notes of what was skipped.
+fn restore_declared_files(checkout: &Path, globs: &[String]) -> Result<Vec<String>, String> {
+    use fgos_git::{HeadFact, Inspect, ObjectType, PathValue};
+    let mut notes: Vec<String> = Vec::new();
+    let (driver, repo) = fgos_git::GitDriver::open_at(checkout)
+        .map_err(|e| format!("git did not run: {e:?}"))?
+        .ok_or_else(|| "the checkout is not a git repository".to_string())?;
+    let commit = match driver
+        .resolve_head(&repo)
+        .map_err(|e| format!("HEAD was not resolved: {e:?}"))?
+    {
+        HeadFact::Attached { commit, .. } | HeadFact::Detached { commit } => commit,
+        HeadFact::Unborn { .. } => return Ok(notes),
+    };
+    let mut wanted: Vec<(Vec<u8>, u32)> = Vec::new();
+    for glob in globs {
+        let scope = std::slice::from_ref(glob);
+        let canonical = match fgos_write_scope::canonicalize(glob) {
+            Ok(canonical) => canonical,
+            Err(why) => {
+                notes.push(format!(
+                    "the entry {glob} is invalid and was skipped: {why}"
+                ));
+                continue;
+            }
+        };
+        let prefix = canonical.split('*').next().unwrap_or_default();
+        let mut cursor = None;
+        loop {
+            let page = driver
+                .list_tree(&repo, &commit, prefix.as_bytes(), cursor, RESTORE_PAGE)
+                .map_err(|e| format!("HEAD's tree was not listed: {e:?}"))?;
+            for entry in page.entries {
+                if !fgos_write_scope::matches_including_store(&entry.path, scope).unwrap_or(false) {
+                    continue;
+                }
+                if entry.kind == ObjectType::Tree {
+                    continue;
+                }
+                if entry.kind != ObjectType::Blob || entry.mode == 0o120000 {
+                    notes.push(format!(
+                        "{} is not a regular file at HEAD (mode {:o}) and was left",
+                        String::from_utf8_lossy(&entry.path),
+                        entry.mode
+                    ));
+                } else if !wanted.iter().any(|(path, _)| *path == entry.path) {
+                    wanted.push((entry.path, entry.mode));
+                }
+            }
+            cursor = page.next_cursor;
+            if page.complete || cursor.is_none() {
+                break;
+            }
+        }
+    }
+    let mut failed: Vec<String> = Vec::new();
+    for batch in wanted.chunks(RESTORE_READ_BATCH) {
+        let paths: Vec<Vec<u8>> = batch.iter().map(|(path, _)| path.clone()).collect();
+        let reads = driver
+            .read_paths_at(&repo, &commit, &paths, RESTORE_MAX_BLOB_BYTES)
+            .map_err(|e| format!("HEAD's files were not read: {e:?}"))?;
+        for read in reads {
+            let name = String::from_utf8_lossy(&read.path).into_owned();
+            let executable = batch
+                .iter()
+                .find(|(path, _)| *path == read.path)
+                .is_some_and(|(_, mode)| *mode == 0o100755);
+            let PathValue::Blob(bytes) = read.value else {
+                failed.push(name);
+                continue;
+            };
+            let target = checkout.join(&name);
+            if std::fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_symlink()) {
+                failed.push(name);
+                continue;
+            }
+            if !std::fs::read(&target).is_ok_and(|now| now == bytes) {
+                let written = target
+                    .parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| std::fs::write(&target, &bytes));
+                if written.is_err() {
+                    failed.push(name);
+                    continue;
+                }
+            }
+            if set_executable_bit(&target, executable).is_err() {
+                failed.push(name);
+            }
+        }
+    }
+    if failed.is_empty() {
+        Ok(notes)
+    } else {
+        Err(format!("not restored: {}", failed.join(", ")))
+    }
+}
+
+/// Gives the file the executable bits (`want`) or takes them away, touching the mode only when it differs.
+#[cfg(unix)]
+fn set_executable_bit(path: &Path, want: bool) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(path)?.permissions().mode();
+    let next = if want { mode | 0o111 } else { mode & !0o111 };
+    if next == mode {
+        return Ok(());
+    }
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(next))
+}
+
+#[cfg(not(unix))]
+fn set_executable_bit(_path: &Path, _want: bool) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Writes `original` back over the granted file `rel`, reached through the same no-symlink check as the write; a
 /// failure leaves the file for the dirty-path refusal to report.
 fn restore_original(root: &Path, rel: &str, original: &[u8]) {
@@ -2161,6 +2288,45 @@ impl HostRelease {
             .map_err(|e| format!("the release record was not written: {e}"))
     }
 
+    /// Puts the files `land.regenerate` declares back to their checked-out bytes in a check checkout, so running
+    /// the checks (which rewrite them) never leaves the checkout dirty for them alone. The declaration is read from
+    /// config; a file that cannot be restored is left, and the removal door then names the checkout dirty.
+    fn restore_regenerated(&self, checkout: &Path) {
+        let files = match self.host_json(&[
+            "config",
+            "show",
+            "--path",
+            "land.regenerate.files",
+            "--json",
+        ]) {
+            Ok(answer) => fgos_session_host::release::regenerate_files(&answer),
+            Err(why) => {
+                fgos_session_host::release::ReleasePorts::log(
+                    self,
+                    &format!("the regenerated files were not read from config: {why}"),
+                );
+                return;
+            }
+        };
+        if files.is_empty() {
+            return;
+        }
+        match restore_declared_files(checkout, &files) {
+            Ok(notes) => {
+                for note in notes {
+                    fgos_session_host::release::ReleasePorts::log(self, &note);
+                }
+            }
+            Err(why) => fgos_session_host::release::ReleasePorts::log(
+                self,
+                &format!(
+                    "the regenerated files were not restored in {}: {why}",
+                    checkout.display()
+                ),
+            ),
+        }
+    }
+
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -2191,11 +2357,13 @@ impl HostRelease {
     /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
     /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
     /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
+    /// `extra_env` is set last, over every variable above (the stage directory, the apply's source).
     fn recipe_command(
         &self,
         program: &str,
         args: &[String],
         dir: Option<&Path>,
+        extra_env: &[(String, String)],
     ) -> io::Result<(Command, std::fs::File)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
@@ -2271,6 +2439,7 @@ impl HostRelease {
                 cmd.env("DBUS_SESSION_BUS_ADDRESS", bus);
             }
         }
+        cmd.envs(extra_env.iter().map(|(key, value)| (key, value)));
         cmd.current_dir(dir.unwrap_or(&self.cfg.cwd));
         // SAFETY: prctl and dup2 are async-signal-safe; dup2 runs after the pipes are set up, so the log replaces
         // them, and the child dies with the supervisor that started it.
@@ -2569,6 +2738,45 @@ fn read_release_ticket(file: &Path) -> Option<ReleaseTicketEntry> {
         value: ticket,
         dead_runner,
     })
+}
+
+/// The id of a release-run ticket in the ticket folder `head` (see [`ticket_folder_of_role`]) of the project at
+/// `head_cwd` that is still running: its state is `running`, its runner is not proven dead, and the release lock
+/// the run holds for its whole life is held. A free lock means no run, whatever the ticket says (a failed final
+/// write leaves a `running` ticket behind), and a dead runner's ticket is the reaper's to settle; neither is a
+/// reason to wait. `None` when there is none. Reads only that head's own ticket folder, the one `request result`
+/// reads.
+pub fn running_release_ticket(head_cwd: &Path, head: &str) -> Option<String> {
+    let folder = head_cwd.join(".fgos/runtime/head-tickets").join(head);
+    let running = sorted_dir_entries(&folder)
+        .unwrap_or_default()
+        .into_iter()
+        .find_map(|file| {
+            let path = file.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                return None;
+            }
+            let ticket = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object)?;
+            let running = ticket.get("state").and_then(Value::as_str) == Some("running")
+                && ticket.get("verb").and_then(Value::as_str) == Some(RELEASE_VERB)
+                && ticket_runner_verdict(&ticket) != fgos_process::facts::Verdict::Dead;
+            running.then(|| {
+                let id = ticket.get("id").and_then(Value::as_str).map(String::from);
+                id.unwrap_or_else(|| {
+                    path.file_stem()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                })
+            })
+        })?;
+    // Taking the lock proves it free; the guard drops at once. A lock that cannot be judged proves no run.
+    match ReleaseLock::take(head_cwd) {
+        Ok(None) => Some(running),
+        Ok(Some(_)) | Err(_) => None,
+    }
 }
 
 /// The roots of every linked worktree of the project's repository other than the project root itself. A listing
@@ -3006,7 +3214,51 @@ pub fn reap_release_checkouts(
     for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
         reap_root(project_root, root, remove, &mut report);
     }
+    reap_stage_dirs(project_root, linked_roots, &mut report);
     report
+}
+
+/// Removes the leftover `stage-*` directories under `<project root>/.fgos/runtime/release/` whose run is no longer
+/// live: a directory stays only while a `release run` ticket of some root (the project's or a linked worktree's) is
+/// `running` and its runner is not proven dead, the same rule the checkouts follow. A run that was killed leaves its
+/// stage directory behind because its guard never ran. When a ticket folder cannot be read the pass removes nothing,
+/// since a live run could not be told apart.
+fn reap_stage_dirs(project_root: &Path, linked_roots: &[PathBuf], report: &mut ReapReport) {
+    let parent = project_root.join(STAGE_PARENT);
+    let Ok(entries) = sorted_dir_entries(&parent) else {
+        return;
+    };
+    let mut scan = ReapReport::default();
+    let mut live: Vec<std::ffi::OsString> = Vec::new();
+    for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
+        for ticket in scan_release_tickets(root, &mut scan) {
+            let running = ticket.value.get("state").and_then(Value::as_str) == Some("running");
+            if ticket.verb == RELEASE_VERB && running && !ticket.dead_runner {
+                if let Some(name) = stage_dir_path(project_root, &ticket.id).file_name() {
+                    live.push(name.to_os_string());
+                }
+            }
+        }
+    }
+    if !scan.errors.is_empty() {
+        return;
+    }
+    for entry in entries {
+        let name = entry.file_name();
+        if !entry.file_type().is_ok_and(|ft| ft.is_dir())
+            || !name.to_string_lossy().starts_with("stage-")
+            || live.contains(&name)
+        {
+            continue;
+        }
+        match std::fs::remove_dir_all(entry.path()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => report
+                .errors
+                .push(format!("{}: {e}", entry.path().display())),
+        }
+    }
 }
 
 /// One root's pass: the release tickets stored under `root` and the `release-check-*` checkouts next to `root`
@@ -3227,7 +3479,23 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
     }
 
     fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
+        self.restore_regenerated(path);
         remove_check_checkout(&|words| self.host_json(words).map(|_| ()), path, tip)
+    }
+
+    fn log_path(&self) -> Option<PathBuf> {
+        Some(self.log_file.clone())
+    }
+
+    fn log_len(&self) -> u64 {
+        std::fs::metadata(&self.log_file).map_or(0, |m| m.len())
+    }
+
+    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
+        use std::io::{Seek, SeekFrom};
+        let mut file = std::fs::File::open(&self.log_file).ok()?;
+        file.seek(SeekFrom::Start(from)).ok()?;
+        Some(Box::new(std::io::BufReader::new(file)))
     }
 }
 
@@ -3302,11 +3570,51 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
     }
 
     fn run(&self, argv: &[String], dir: Option<&Path>) -> Result<i32, String> {
+        fgos_session_host::release::ReleasePorts::run_with_env(self, argv, dir, &[])
+    }
+
+    fn make_stage_dir(&self) -> Result<PathBuf, String> {
+        let dir = stage_dir_path(&self.cfg.cwd, &self.request.id);
+        let parent = dir.parent().expect("the stage directory has a parent");
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("the stage directory's parent was not made: {e}"))?;
+        // A directory left by an earlier run of the same id is never reused: the stage starts empty.
+        fgos_session_host::release::ReleasePorts::remove_stage_dir(self, &dir);
+        std::fs::create_dir(&dir)
+            .map_err(|e| format!("the stage directory {} was not made: {e}", dir.display()))?;
+        Ok(dir)
+    }
+
+    fn remove_stage_dir(&self, path: &Path) {
+        // Only a directory this module names for a run is removed, never a path the caller hands in.
+        let parent = self.cfg.cwd.join(STAGE_PARENT);
+        if path.parent() != Some(parent.as_path()) {
+            return;
+        }
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => fgos_session_host::release::ReleasePorts::log(
+                self,
+                &format!(
+                    "the stage directory {} was not removed: {e}",
+                    path.display()
+                ),
+            ),
+        }
+    }
+
+    fn run_with_env(
+        &self,
+        argv: &[String],
+        dir: Option<&Path>,
+        env: &[(String, String)],
+    ) -> Result<i32, String> {
         let Some((program, args)) = argv.split_first() else {
             return Err("an empty argv".to_string());
         };
         let (command, _log) = self
-            .recipe_command(program, args, dir)
+            .recipe_command(program, args, dir, env)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(output)) => Ok(output.status.code().unwrap_or(-1)),
@@ -3394,6 +3702,24 @@ fn write_ticket(file: &Path, ticket: &Value, exclusive: bool) -> io::Result<()> 
         Ok(_) => Ok(()),
         Err(e) => Err(io::Error::new(e.source.kind(), e.to_string())),
     }
+}
+
+/// Where the stage directories of release runs live, under the project root.
+const STAGE_PARENT: &str = ".fgos/runtime/release";
+
+/// The stage directory of the release run `id`: one per run, outside every check checkout.
+fn stage_dir_path(root: &Path, id: &str) -> PathBuf {
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    root.join(STAGE_PARENT).join(format!("stage-{safe}"))
 }
 
 /// The release rule's own record under the project root: the trunk commit the last release put in place and the step
@@ -3783,18 +4109,20 @@ fn wait_busy(
 
 /// The name of the head the socket serves (the folder of its tickets), or the refusal when the role is not one.
 fn head_role_name(cfg: &Config) -> Result<&str, Outcome> {
-    let name = cfg.role.strip_prefix("head:").unwrap_or_default();
-    if name.is_empty()
-        || !name
+    ticket_folder_of_role(&cfg.role).ok_or_else(|| Outcome::Refused {
+        code: "verb-failed",
+        detail: Some("the role is not a head role".to_string()),
+    })
+}
+
+/// The ticket folder name of a head role (`head:<name>` gives `<name>`), `None` when the role is not a head role.
+pub fn ticket_folder_of_role(role: &str) -> Option<&str> {
+    let name = role.strip_prefix("head:").unwrap_or_default();
+    (!name.is_empty()
+        && name
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-    {
-        return Err(Outcome::Refused {
-            code: "verb-failed",
-            detail: Some("the role is not a head role".to_string()),
-        });
-    }
-    Ok(name)
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+    .then_some(name)
 }
 
 /// The directory a host verb runs from for a head working in `root`. A head in a linked worktree has its own
@@ -4054,6 +4382,7 @@ fn run_verb(
         .env_clear()
         .envs(cfg.env.iter())
         .env(HEAD_CWD_ENV, &cfg.cwd)
+        .env(HEAD_ROLE_ENV, &cfg.role)
         .current_dir(&root);
     if let Some(caller) = bound_caller {
         for name in ENV_ORDER {

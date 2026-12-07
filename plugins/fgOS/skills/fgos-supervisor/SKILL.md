@@ -39,7 +39,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 3. Inspect all running plans, even when the queue is empty; close and restart work as below. A `plan-done` or
    `lane-freed` event also fills the freed lane from the owner's order (standing order, below). Admission and hard caps
    belong to the wake door, not this session.
-4. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. Handle every
+4. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. `done` is refused while this head's own release run still runs; wait for that run to settle, then call it again. Handle every
    event first: mark handled what needs no further action. Except for the `session-idle` check below, a still-running
    ticket or lead is not a reason to stay or to leave the event open: the next wake reads `fgos request result` and the plan state. An idle open session is never
    woken again (nothing types into a live pane), so events queued behind it would be stranded. If `done` refuses,
@@ -85,7 +85,7 @@ the first step that is not is the next unplanned step. Then, from `fgos supervis
   already live under any name (the keeper names its own planner `planner-<handle>`, so a name you pick would not
   collide); treat `held-claimed` as that case. Otherwise start one on the step's item with
   `fgos session start planner --name <item>` (names match `^[a-z0-9-]{1,32}$`; `ds-<id>` resolves a discussion by
-  prefix, `p-<id>` a backlog row). The claim answers whether the item is a planner input; a refusal
+  prefix, `p-<id>` a backlog row). A planner name that matches a draft plan binds to that plan, which the planner then finishes instead of opening a new one. The claim answers whether the item is a planner input; a refusal
   (`row-not-ready`, `discussion-not-settled`) is when the `coordination-help` raise below applies, with the claim
   refusals and their one-raise rule in the "Settled discussion" section.
 - The step names no item a planner can bind to: first check that the order step is in force (an
@@ -97,6 +97,11 @@ the first step that is not is the next unplanned step. Then, from `fgos supervis
 - No step is unplanned (every step is planned, done, or superseded by a newer section): `standing-order-exhausted`.
   Start nothing and say so in your wake report. Invent no work; an order is only replaced by a newer section in that
   file.
+
+A plan that exists only as a `draft` (no settled discussion to plan from) is taken to ready by a planner started on the
+plan itself: `fgos session start planner --name <headName>` (`<handle>-<plan dir>`, cut by the headName rule). A planner name that matches no discussion binds to the
+one plan it names when that plan's status is `draft`; any other status or no match is refused as before. Run
+`fgos session list` first and start none when a planner for that plan is already live.
 
 You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
 chooses the step, the planner writes the plan, and the wake door admits it and starts its lead.

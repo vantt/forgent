@@ -871,17 +871,35 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             } else {
                 call.flags().positional.clone()
             };
+        // `--writes`, `--paths` and `--test` repeat: the shared parser keeps only the last use unless told so.
+        // Parsed from the same lossily decoded tokens `Call::new` reads.
+        let repeated = {
+            let tail: Vec<OsString> = cli_args
+                .iter()
+                .skip(1)
+                .map(|a| OsString::from(a.to_string_lossy().into_owned()))
+                .collect();
+            let flag_tokens = tail
+                .iter()
+                .position(|t| t == "--")
+                .map_or(&tail[..], |at| &tail[..at]);
+            fgos_host_runtime::cli_args::parse_args_repeating(
+                flag_tokens,
+                &["--writes", "--paths", "--test", "--path"],
+            )
+            .map_err(|e| format!("bad-args: {e:?}"))?
+        };
         let list = |flag: &str| -> Result<Option<Vec<String>>, String> {
-            let found = match call.flags().flag(flag) {
+            let found = match repeated.flag(flag) {
                 None => return Ok(None),
                 Some(FlagValue::One(FlagScalar::Str(t))) => vec![t.clone()],
                 Some(FlagValue::Many(items)) => items
                     .iter()
-                    .filter_map(|i| match i {
-                        FlagScalar::Str(t) => Some(t.clone()),
-                        FlagScalar::Bool => None,
+                    .map(|i| match i {
+                        FlagScalar::Str(t) => Ok(t.clone()),
+                        FlagScalar::Bool => Err(format!("--{flag} requires a value")),
                     })
-                    .collect(),
+                    .collect::<Result<Vec<_>, _>>()?,
                 Some(_) => return Err(format!("--{flag} requires a value")),
             };
             Ok(Some(
@@ -1035,27 +1053,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 };
                 args.insert("plan".to_owned(), json!(plan));
                 text(&mut args, "phase", "phase")?;
-                // `--path` repeats: the shared parser keeps only the last use unless told the flag repeats.
-                let repeated =
-                    fgos_host_runtime::cli_args::parse_args_repeating(&cli_args[1..], &["--path"])
-                        .map_err(|e| format!("bad-args: {e:?}"))?;
-                let paths: Vec<String> = match repeated.flag("path") {
-                    None => Vec::new(),
-                    Some(FlagValue::One(FlagScalar::Str(t))) => vec![t.clone()],
-                    Some(FlagValue::Many(items)) => items
-                        .iter()
-                        .filter_map(|i| match i {
-                            FlagScalar::Str(t) => Some(t.clone()),
-                            FlagScalar::Bool => None,
-                        })
-                        .collect(),
-                    Some(_) => return Err("bad-args: --path requires a value".to_owned()),
-                }
-                .iter()
-                .flat_map(|t| t.split(','))
-                .filter(|w| !w.is_empty())
-                .map(str::to_owned)
-                .collect();
+                let paths = list("path")?.unwrap_or_default();
                 args.insert("paths".to_owned(), json!(paths));
                 if let Some(criterion) = call.value("criterion")? {
                     let number: u64 = criterion.parse().map_err(|_| {
@@ -1827,6 +1825,39 @@ mod confined_tests {
                 args: json!({"plan": "p", "phase": "2", "paths": ["a.md", "b/c.md", "d.md"], "criterion": 3})
             }
         );
+    }
+
+    #[test]
+    fn a_repeated_writes_paths_or_test_flag_reaches_the_worker_whole() {
+        assert_eq!(
+            built(&["run", "p", "--writes", "a.md", "--writes", "b/c.md,d.md"]).args["writes"],
+            json!(["a.md", "b/c.md", "d.md"])
+        );
+        assert_eq!(
+            built(&[
+                "land",
+                "--paths",
+                "a.md",
+                "--paths",
+                "b.md",
+                "--message",
+                "docs: x"
+            ])
+            .args["paths"],
+            json!(["a.md", "b.md"])
+        );
+        assert_eq!(
+            built(&["land", "feature", "--test", "a.test", "--test", "b.test"]).args["tests"],
+            json!(["a.test", "b.test"])
+        );
+        for argv in [
+            &["run", "p", "--writes"][..],
+            &["run", "p", "--writes", "a.md", "--writes"][..],
+            &["supervisor", "widen", "p", "--path"][..],
+        ] {
+            let err = confined(argv).expect("a contract verb").unwrap_err();
+            assert!(err.contains("requires a value"), "{argv:?}: {err}");
+        }
     }
 
     #[test]

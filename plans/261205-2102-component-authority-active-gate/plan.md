@@ -5,7 +5,6 @@ status: ready
 priority: P1
 blockedBy:
   - 261205-0611-stabilize-land-door-gate-and-reads
-  - 261205-1653-stabilize-speed-resources-and-flaky-tests
 base: aaf6b266ae3f380c38a60362e4e8a8848bd90b69
 source:
   - plans/discussions/ds-qboehybkhj-component-authority-active-gate/DISCUSSION.md
@@ -57,6 +56,7 @@ footprint:
   - docs/platform/component-boundary.md
   - docs/platform/architecture-map.md
   - changelog.d/**
+host: fg-server-sqs7es
 ---
 
 # Component authority becomes an active architecture gate
@@ -150,12 +150,12 @@ acceptance 8's aliases fix that.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Model directory from project configuration through one door](phase-01-model-dir-from-config.md) | - | packages/component-authority/rust/src/model.rs, packages/component-authority/rust/src/lib.rs, packages/component-authority/rust/src/render.rs, packages/component-authority/rust/src/declare.rs, packages/component-authority/rust/tests/model_checks.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/src/wiring/authority_model_dir.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/context_engine/owners.rs, apps/fgos/tests/authority.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/portfolio_check.rs, apps/fgos/tests/session_write_publish.rs, apps/fgos/tests/migrate_portfolio.rs, apps/fgos/tests/doc_locate.rs, src/report/decision-index.mjs, test/report/decision-index.test.mjs, core/config-standard/authority.yaml, core/config-schema/authority.schema.yaml, .fgos/config.yaml | 1 | ready |
-| 2 | [Land gates get the base commit and carry report lines into the outcome](phase-02-land-gate-base-and-report-lines.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/land.yaml | 1 | ready |
+| 2 | [Land gates get the base commit and carry report lines into the outcome](phase-02-land-gate-base-and-report-lines.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/land.yaml | 1 | parked |
 | 3 | [Edge readers in Rust](phase-03-edge-readers-in-rust.md) | 1 | packages/component-authority/rust/src/lib.rs, packages/component-authority/rust/src/check/, packages/component-authority/rust/tests/check_edges.rs, packages/component-authority/rust/Cargo.toml | 2 | ready |
 | 4 | [Rules, exceptions and the check verb](phase-04-rules-and-check-verb.md) | 1, 3 | packages/component-authority/rust/src/check/rules.rs, packages/component-authority/rust/src/check/run.rs, packages/component-authority/rust/src/check/mod.rs, packages/component-authority/rust/tests/check_rules.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/src/routing.rs, apps/fgos/tests/authority_check.rs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, src/cli/command-registry.mjs | 3 | ready |
 | 5 | [Plan review calls check --plan](phase-05-plan-review-calls-check.md) | 4 | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md, .agents/skills/_shared/plan-contract.md, plugins/fgOS/skills/_shared/plan-contract.md | 4 | ready |
 | 6 | [Release scan records the score](phase-06-release-score-event.md) | 4 | packages/component-authority/rust/src/check/score.rs, packages/component-authority/rust/src/check/mod.rs, packages/component-authority/rust/tests/check_score.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/tests/authority_check.rs, .fgos/config.yaml | 4 | ready |
-| 7 | [Switch the land gate on, true values, delete the Node twins, spec](phase-07-switch-on-true-values-spec.md) | 2, 4 | .fgos/config.yaml, packages/component-authority/model/, test/architecture.test.mjs, scripts/lib/rust-source.mjs, scripts/lib/js-source-lexer.mjs, docs/platform/component-authority/spec.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md | 5 | ready |
+| 7 | [Switch the land gate on, true values, delete the Node twins, spec](phase-07-switch-on-true-values-spec.md) | 2, 4 | .fgos/config.yaml, packages/component-authority/model/, test/architecture.test.mjs, scripts/lib/rust-source.mjs, scripts/lib/js-source-lexer.mjs, docs/platform/component-authority/spec.md, docs/platform/component-boundary.md, docs/platform/architecture-map.md | 5 | parked |
 | 8 | [Integrate, prove a real refusal, gate, close](phase-08-integrate-and-gate.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261205-2102-component-authority-active-gate/reports/, changelog.d/ | 6 | ready |
 
 Waves were checked by hand against plan-contract §4: phase 1 and phase 3 share

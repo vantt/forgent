@@ -28,11 +28,10 @@ fn vectors(name: &str) -> Value {
     .unwrap()
 }
 
-fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-cc-{label}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
+mod common;
+
+fn scratch(label: &str) -> common::Scratch {
+    common::scratch("cc", label)
 }
 
 /// The sweep needs no process table for the vectors: nothing runs from a fixture tree. Liveness is the real one.

@@ -3185,27 +3185,21 @@ impl GitDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::invocation_root::test_support::{scratch, ScratchGuard};
     use std::process::Command;
-    struct Temp(PathBuf);
-    impl Temp {
-        fn new() -> Self {
-            // Under the guarded scratch root, so no store above TMPDIR becomes the project a fixture's walk finds.
-            let p = crate::invocation_root::test_support::scratch(&format!(
-                "git-driver-{}",
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            ));
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&p, fs::Permissions::from_mode(0o700)).unwrap();
-            }
-            Self(p)
+    /// An owner-only scratch dir, removed on drop. Under the guarded scratch root, so no store above TMPDIR
+    /// becomes the project a fixture's walk finds.
+    fn temp() -> ScratchGuard {
+        let p = scratch(&format!(
+            "git-driver-{}",
+            SERIAL.fetch_add(1, Ordering::Relaxed)
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&*p, fs::Permissions::from_mode(0o700)).unwrap();
         }
-    }
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+        p
     }
     /// A Git that stalls in its run step refuses by name within its deadline and says the stall was the run, not the
     /// prepare or spawn steps; a Git that answers in time finishes. Both drivers take their Git program per driver.
@@ -3213,8 +3207,8 @@ mod tests {
     #[test]
     fn a_stalled_git_run_refuses_git_timeout_naming_the_run_step_with_every_step_time() {
         use std::os::unix::fs::PermissionsExt;
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         let slow = dir.0.join("slow-git");
         fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
         fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
@@ -3267,7 +3261,7 @@ mod tests {
     }
     #[test]
     fn disk_reads_answer_the_root_and_the_head_commit_without_a_state_root() {
-        let repo = Temp::new();
+        let repo = temp();
         git(&repo.0, &["init", "-q", "--initial-branch=trunk"]);
         git(&repo.0, &["config", "user.name", "T"]);
         git(&repo.0, &["config", "user.email", "t@example.invalid"]);
@@ -3293,7 +3287,7 @@ mod tests {
         );
         let root = GitDriver::trusted_root_at(&repo.0).unwrap().unwrap();
         assert_eq!(root, fs::canonicalize(&repo.0).unwrap());
-        let outside = Temp::new();
+        let outside = temp();
         assert_eq!(GitDriver::head_commit_at(&outside.0).unwrap(), None);
         assert!(GitDriver::trusted_root_at(&outside.0).unwrap().is_none());
     }
@@ -3308,7 +3302,7 @@ mod tests {
                 fs::set_permissions(&self.0, self.1.clone()).unwrap();
             }
         }
-        let t = Temp::new();
+        let t = temp();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
         let restore = Restore(t.0.clone(), fs::metadata(&t.0).unwrap().permissions());
@@ -3337,7 +3331,7 @@ mod tests {
     /// Floor-record tests never exercise scratch-name collisions.
     #[test]
     fn probe_scratch_retries_a_precreated_name_without_touching_it() {
-        let t = Temp::new();
+        let t = temp();
         let occupied = t.0.join("probe");
         fs::create_dir(&occupied).unwrap();
         fs::write(occupied.join("keep"), "foreign").unwrap();
@@ -3358,7 +3352,7 @@ mod tests {
 
     #[test]
     fn floor_record_is_reused_only_for_the_same_key_and_consistent_verdict() {
-        let t = Temp::new();
+        let t = temp();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
         let verdict = GitFloorVerdict {
@@ -3424,7 +3418,7 @@ mod tests {
     fn a_floor_record_marks_a_custom_named_state_root_for_repair() {
         use std::os::unix::fs::PermissionsExt;
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        let t = Temp::new();
+        let t = temp();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
         let (verdict, _) = driver.probe_floor().unwrap();
@@ -3457,7 +3451,7 @@ mod tests {
     }
     #[test]
     fn two_floor_keys_coexist_and_a_build_stamp_change_alone_reuses_the_verdict() {
-        let t = Temp::new();
+        let t = temp();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
         let verdict = GitFloorVerdict {
@@ -3500,7 +3494,7 @@ mod tests {
     }
     #[test]
     fn floor_key_names_the_git_binary_and_config_identities_and_no_build_stamp() {
-        let t = Temp::new();
+        let t = temp();
         let driver = GitDriver::new(&t.0).unwrap();
         let key = driver.floor_key().expect("floor key");
         assert_eq!(key["git"], serde_json::json!(driver.git_program().unwrap()));
@@ -3521,7 +3515,7 @@ mod tests {
     }
     #[test]
     fn include_directives_disable_persistent_floor_reuse_even_when_inactive() {
-        let t = Temp::new();
+        let t = temp();
         git(&t.0, &["init", "--quiet"]);
         git(
             &t.0,
@@ -3590,9 +3584,9 @@ mod tests {
 
     #[test]
     fn the_trusted_root_of_a_linked_worktree_is_its_main_checkout_and_spawns_no_git() {
-        let state = Temp::new();
-        let dir = Temp::new();
-        let logs = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let logs = temp();
         git(&dir.0, &["init", "-q"]);
         git(
             &dir.0,
@@ -3635,9 +3629,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn checkout_stamp_rechecks_external_config_writes_between_children() {
-        let state = Temp::new();
-        let dir = Temp::new();
-        let logs = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let logs = temp();
         git(&dir.0, &["init", "-q"]);
         let mut driver = GitDriver::new(&state.0).unwrap();
         let log = log_git_children(&mut driver, &logs.0);
@@ -3714,8 +3708,8 @@ mod tests {
     // config written after another driver cached it, and keep its formats while nothing changed.
     #[test]
     fn a_shared_config_cache_never_hides_a_later_config_write_from_a_new_driver() {
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q", "--object-format=sha256"]);
         let first = GitDriver::new(&state.0).unwrap();
         assert_eq!(
@@ -3756,8 +3750,8 @@ mod tests {
     #[test]
     fn read_only_hash_object_does_not_install_bytes() {
         for format in ["sha1", "sha256"] {
-            let state = Temp::new();
-            let dir = Temp::new();
+            let state = temp();
+            let dir = temp();
             git(
                 &dir.0,
                 &["init", "-q", &format!("--object-format={format}")],
@@ -3780,8 +3774,8 @@ mod tests {
     #[cfg(unix)]
     fn publication_borrow_hash_object_binary_round_trip() {
         use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         // A real executable hook would fail the operation if hooks were enabled.
         let hook = dir.0.join(".git/hooks/reference-transaction");
@@ -3966,7 +3960,7 @@ mod tests {
     }
     #[test]
     fn floor_holds_when_the_state_root_has_a_space() {
-        let outer = Temp::new();
+        let outer = temp();
         let state = outer.0.join("state root");
         let driver = GitDriver::new(&state).unwrap();
         // The probe itself, not the process-wide verdict another test may have fixed already.
@@ -3976,14 +3970,14 @@ mod tests {
     }
     #[test]
     fn floor_and_all_repository_backends() {
-        let state = Temp::new();
+        let state = temp();
         let driver = GitDriver::new(&state.0).unwrap();
         let floor = driver.git_floor_verdict().unwrap();
         assert!(floor.supported, "{floor:?}");
         assert_eq!(floor.probes.len(), 4);
         for refs in ["files", "reftable"] {
             for format in ["sha1", "sha256"] {
-                let repo = Temp::new();
+                let repo = temp();
                 git(
                     &repo.0,
                     &[
@@ -4017,7 +4011,7 @@ mod tests {
                 );
             }
         }
-        let outside = Temp::new();
+        let outside = temp();
         assert!(matches!(
             driver.resolve_repo(&outside.0, &outside.0).unwrap(),
             ResolveRepo::NotARepository
@@ -4025,8 +4019,8 @@ mod tests {
     }
     #[test]
     fn config_preflight_reloads_and_names_every_command_key() {
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         let driver = GitDriver::new(&state.0).unwrap();
         let repo = resolve(&driver, &dir.0);
@@ -4068,9 +4062,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn command_keys_from_the_operators_global_config_are_accepted() {
-        let state = Temp::new();
-        let dir = Temp::new();
-        let home = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let home = temp();
         git(&dir.0, &["init", "-q"]);
         let global = home.0.join("gitconfig");
         fs::write(&global, "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n[credential]\n\thelper = store\n").unwrap();
@@ -4106,8 +4100,8 @@ mod tests {
     }
     #[test]
     fn layouts_preserve_missing_object_diagnostics_without_fetch() {
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         let driver = GitDriver::new(&state.0).unwrap();
         git(&dir.0, &["config", "remote.origin.promisor", "true"]);
@@ -4158,8 +4152,8 @@ mod tests {
         // The reads that turn a failed Git child into a cause each carry their own copy of the
         // promisor, alternates and shallow ladder; each read must name the layout's cause.
         let bogus = "1234567890123456789012345678901234567890";
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         fs::write(dir.0.join(".git/shallow"), format!("{bogus}\n")).unwrap();
         let driver = GitDriver::new(&state.0).unwrap();
@@ -4210,9 +4204,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_tree_listing_asks_the_object_kind_only_after_a_read_missed() {
-        let state = Temp::new();
-        let dir = Temp::new();
-        let logs = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let logs = temp();
         git(&dir.0, &["init", "-q"]);
         fs::create_dir(dir.0.join("d")).unwrap();
         fs::write(dir.0.join("d/f"), "f").unwrap();
@@ -4273,9 +4267,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_walk_reads_a_stop_it_reaches_in_the_batch_of_the_commit_naming_it() {
-        let state = Temp::new();
-        let dir = Temp::new();
-        let logs = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let logs = temp();
         git(&dir.0, &["init", "-q"]);
         for message in ["root", "stop", "tip"] {
             git(
@@ -4347,9 +4341,9 @@ mod tests {
     fn a_commit_write_checks_its_tree_and_parents_in_one_header_read() {
         use crate::{CommitInput, Identity, Publication, TreeEntry};
         use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
-        let state = Temp::new();
-        let dir = Temp::new();
-        let logs = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let logs = temp();
         git(&dir.0, &["init", "-q"]);
         let mut driver = GitDriver::new(&state.0).unwrap();
         let log = log_git_children(&mut driver, &logs.0);
@@ -4430,9 +4424,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_main_checkout_lists_its_transport_policy_once_per_config_stamp() {
-        let state = Temp::new();
-        let dir = Temp::new();
-        let logs = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let logs = temp();
         git(&dir.0, &["init", "-q"]);
         git(
             &dir.0,
@@ -4496,8 +4490,8 @@ mod tests {
         // The tree and path reads answer a missing object themselves: with alternates the object
         // may live elsewhere, so absence is an error; a shallow boundary alone cuts history, not
         // trees, so absence stays absence.
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         git(
             &dir.0,
@@ -4541,9 +4535,9 @@ mod tests {
     }
     #[test]
     fn linked_registration_and_fake_gitdir() {
-        let state = Temp::new();
-        let dir = Temp::new();
-        let linked = Temp::new();
+        let state = temp();
+        let dir = temp();
+        let linked = temp();
         git(&dir.0, &["init", "-q"]);
         git(
             &dir.0,
@@ -4572,7 +4566,7 @@ mod tests {
             repo.common_dir(),
             fs::canonicalize(dir.0.join(".git")).unwrap()
         );
-        let alien = Temp::new();
+        let alien = temp();
         assert_eq!(
             driver.resolve_repo(&alien.0, &dir.0).unwrap_err().cause,
             "untrusted-worktree"
@@ -4582,8 +4576,8 @@ mod tests {
     }
     #[test]
     fn output_ceiling_and_borrow_gate() {
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         let driver = GitDriver::new(&state.0).unwrap();
         let repo = resolve(&driver, &dir.0);
@@ -4656,7 +4650,7 @@ mod tests {
     }
     #[test]
     fn scrubbed_environment_cannot_supply_git_authority() {
-        let state = Temp::new();
+        let state = temp();
         let driver = GitDriver::new(&state.0).unwrap();
         let out = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "driver::tests::scrubbed_environment_child"])
@@ -4685,8 +4679,8 @@ mod tests {
         }
     }
     fn assert_c_locale(policies: &[Policy]) {
-        let state = Temp::new();
-        let repo_dir = Temp::new();
+        let state = temp();
+        let repo_dir = temp();
         git(&repo_dir.0, &["init", "-q"]);
         let driver = GitDriver::new(&state.0).unwrap();
         let repo = resolve(&driver, &repo_dir.0);
@@ -4743,12 +4737,12 @@ mod tests {
     }
     #[test]
     fn floor_is_shared_across_drivers_of_one_program_and_separate_per_program() {
-        let first_state = Temp::new();
-        let second_state = Temp::new();
+        let first_state = temp();
+        let second_state = temp();
         let first = GitDriver::new(&first_state.0).unwrap();
         let second = GitDriver::new(&second_state.0).unwrap();
-        let other_state = Temp::new();
-        let other_dir = Temp::new();
+        let other_state = temp();
+        let other_dir = temp();
         let real = first.git_program().unwrap().clone();
         let copy = other_dir.0.join("git-copy");
         fs::write(
@@ -4842,8 +4836,8 @@ mod tests {
     #[cfg(unix)]
     fn a_timed_out_contained_call_whose_domain_cannot_be_emptied_returns_containment_unproven_without_waiting(
     ) {
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         let mut driver = GitDriver::new(&state.0).unwrap();
         driver.containment = Box::new(UnemptiedDriver {
@@ -4875,8 +4869,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn a_contained_call_whose_root_exited_but_whose_domain_cannot_be_emptied_returns_containment_unproven(
     ) {
-        let state = Temp::new();
-        let dir = Temp::new();
+        let state = temp();
+        let dir = temp();
         git(&dir.0, &["init", "-q"]);
         let mut driver = GitDriver::new(&state.0).unwrap();
         // A process-group domain sees the background member the root leaves.
@@ -4906,9 +4900,9 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn submodule_filter_escapee_reported_as_containment_unproven_on_best_effort_containment() {
-        let state = Temp::new();
-        let super_dir = Temp::new();
-        let sub_src = Temp::new();
+        let state = temp();
+        let super_dir = temp();
+        let sub_src = temp();
 
         git(&super_dir.0, &["init", "-q", "-b", "main"]);
         git(&super_dir.0, &["config", "user.name", "Test"]);

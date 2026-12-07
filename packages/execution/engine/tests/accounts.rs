@@ -15,7 +15,7 @@ use fgos_agent_protocol::direct::reset_window_ms as parse_quota_reset_window_ms;
 use fgos_execution::accounts::provider_account_inventory;
 use fgos_execution::ports::{Backend, Machine};
 use fgos_execution_engine::accounts::account_probe::{
-    account_invocations, account_probe_verdict, classify_account_probe, probe_contract,
+    account_invocations, account_probe_verdict, classify_account_probe, direct_row, probe_contract,
     probe_model_for, with_probe_binding, ProbeRun,
 };
 use fgos_execution_engine::accounts::credential::{
@@ -34,7 +34,7 @@ use fgos_execution_engine::accounts::pin::{
 };
 use fgos_execution_engine::accounts::rotation::{
     credential_fault_pools, failed_accounts_of, inspect_account_rotation, kept_binding_of,
-    may_rotate_account, tried_bindings_of, walk_state_of, Rotation,
+    may_rotate_account, tried_bindings_of, tried_bindings_past_conflict, walk_state_of, Rotation,
 };
 use fgos_execution_engine::accounts::session_probe::{
     describe_session_keep, session_category, session_probe_invocation, SESSION_PROBE_CATEGORIES,
@@ -1308,6 +1308,61 @@ fn the_session_probe_reads_what_the_run_left_and_names_the_fix() {
 // ---- rotation and the walk ----------------------------------------------------------------------------------------------
 
 #[test]
+fn a_rebind_after_a_lease_conflict_leaves_the_conflicted_candidates_own_attempts_untried_live_and_on_replay(
+) {
+    let other =
+        json!({ "executor": "other", "invocation": "cli", "pool": "p2", "leaseAccount": "b1" });
+    let on = |account: &str| json!({ "executor": "pi", "invocation": "cli", "pool": "p1", "leaseAccount": account });
+    let attempts = json!([
+        { "assignmentId": "a0", "binding": other, "outcome": "execution-failure" },
+        { "assignmentId": "a1", "binding": on("x0"), "outcome": "provider-limit" },
+        { "assignmentId": "a2", "binding": on("x1"), "outcome": "provider-limit", "leaseConflict": true,
+          "fallbackFrom": { "kind": "account-rotation" } },
+        { "assignmentId": "a3", "binding": on("x2"), "fallbackFrom": { "kind": "lease-conflict" } },
+    ]);
+    let list = attempts.as_array().unwrap();
+    let live = tried_bindings_past_conflict(list, 2);
+    assert_eq!(
+        live,
+        vec![other.clone()],
+        "the conflicted candidate is not tried"
+    );
+    let unit = json!({ "bindings": { "producer/1": attempts } });
+    let walk = walk_state_of(&unit, "producer", "1", "a3");
+    assert_eq!(walk["tried"], json!(live), "a resume replays the live walk");
+}
+
+#[test]
+fn a_rebind_after_a_lease_conflict_onto_another_candidate_replays_the_live_walk() {
+    let other =
+        json!({ "executor": "other", "invocation": "cli", "pool": "p2", "leaseAccount": "b1" });
+    let third =
+        json!({ "executor": "third", "invocation": "cli", "pool": "p3", "leaseAccount": "c1" });
+    let on = |account: &str| json!({ "executor": "pi", "invocation": "cli", "pool": "p1", "leaseAccount": account });
+    let attempts = json!([
+        { "assignmentId": "a0", "binding": other, "outcome": "execution-failure" },
+        { "assignmentId": "a1", "binding": on("x0"), "outcome": "provider-limit" },
+        { "assignmentId": "a2", "binding": on("x1"), "outcome": "provider-limit", "leaseConflict": true,
+          "fallbackFrom": { "kind": "account-rotation" } },
+        { "assignmentId": "a3", "binding": third, "fallbackFrom": { "kind": "lease-conflict" } },
+    ]);
+    let list = attempts.as_array().unwrap();
+    let live = tried_bindings_past_conflict(list, 2);
+    assert_eq!(
+        live,
+        vec![other.clone()],
+        "the conflicted candidate is not tried"
+    );
+    let unit = json!({ "bindings": { "producer/1": attempts } });
+    let walk = walk_state_of(&unit, "producer", "1", "a3");
+    assert_eq!(
+        walk["tried"],
+        json!(live),
+        "a resume replays the live walk whichever candidate the rebind landed on"
+    );
+}
+
+#[test]
 fn rotation_and_the_walk_state_follow_the_attempt_chain_as_node_read_it() {
     let v = vector("rotation-walk.v1.json");
     let unit = &v["unit"];
@@ -1386,6 +1441,32 @@ fn rotation_and_the_walk_state_follow_the_attempt_chain_as_node_read_it() {
         walk_state_of(&Value::Null, "producer", "1", "a1"),
         v["walkStateNoUnit"]
     );
+}
+
+/// A leg that is not ok says why: the call's own reason first, then the provider's signal, then the exit code.
+#[test]
+fn a_direct_leg_that_is_not_ok_always_carries_a_reason() {
+    let reason = |result: Value| {
+        direct_row(Some("claude"), None, None, "default", &result, 5)["reason"].clone()
+    };
+    assert_eq!(
+        reason(json!({ "ok": false, "reason": "login" })),
+        json!("login")
+    );
+    assert_eq!(
+        reason(json!({ "ok": false, "providerSignal": "overloaded", "exitCode": 1 })),
+        json!("overloaded")
+    );
+    assert_eq!(
+        reason(json!({ "ok": false, "exitCode": 2 })),
+        json!("exit-2")
+    );
+    assert_eq!(
+        reason(json!({ "ok": false, "exitCode": "2" })),
+        json!("exit-2")
+    );
+    assert_eq!(reason(json!({ "ok": false })), json!("no-failure-reported"));
+    assert_eq!(reason(json!({ "ok": true })), Value::Null);
 }
 
 // ---- a quarantine that leaves by itself --------------------------------------------------------------------------------
