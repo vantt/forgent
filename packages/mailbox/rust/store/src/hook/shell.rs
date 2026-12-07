@@ -395,7 +395,19 @@ fn drive(
         }
     };
 
-    let wait = Wait::Ms(input.hook.hook.lock_wait_ms);
+    // Registering is a write that must happen, not a best-effort drain: a
+    // head with no binding yet waits for the lock as long as the verbs do,
+    // while a bound head's drain keeps the short hook wait and may skip.
+    let unbound = match Record::read_existing(input.fgos_dir, input.limits) {
+        Ok(None) => true,
+        Ok(Some(existing)) => existing.state.binding(&resolved.writer).is_none(),
+        Err(_) => false,
+    };
+    let wait = Wait::Ms(if unbound {
+        input.hook.verbs.lock_wait_ms
+    } else {
+        input.hook.hook.lock_wait_ms
+    });
     let call = HookCall {
         adapter: input.adapter,
         event: input.event,

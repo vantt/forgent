@@ -28,7 +28,12 @@ asked for. Depends on phase 13, which budgets the seat target.
 
 `packages/execution/engine/src/confinement/policy/resolver.rs`, `packages/execution/engine/tests/confinement_policy.rs`,
 `packages/execution/checkout/src/provision.rs`, `core/config-standard/runner.yaml`,
-`core/config-schema/runner.schema.yaml`, `docs/platform/agent-confinement/spec.md`.
+`core/config-schema/runner.schema.yaml`, `docs/platform/agent-confinement/spec.md`,
+`packages/config/contracts/fixtures/repo-differences.v1.json`, `packages/config/contracts/fixtures/registry-defaults.v1.json` (the new key is recorded there),
+`packages/git/rust/src/land.rs` (the seat target path is one constant beside `LAND_CARGO_TARGET`, imported by
+checkout, engine and distribution), `packages/execution/checkout/tests/checkout.rs`,
+`packages/distribution/rust/src/targets.rs`, `apps/fgos/src/wiring/worktree.rs`,
+`changelog.d/261207-1100-seat-builds-into-a-shared-disk-target.md`. Depends on phase 7 (fixtures order).
 
 ## Steps
 

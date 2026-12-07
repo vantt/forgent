@@ -1,0 +1,4 @@
+- set: release.stage
+  value:
+    - ["cargo", "build", "--release", "--workspace"]
+    - ["node", "scripts/build-rust-distribution.mjs"]

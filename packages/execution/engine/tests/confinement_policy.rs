@@ -707,6 +707,7 @@ fn resolve_input(fixture: &Fixture, input: &Value, lock_template: &str) -> Resol
             assignment_launch_context: context["assignmentLaunchContext"].as_bool() == Some(true),
             launch_command: opt(context, "launchCommand"),
             launch_path: opt(context, "launchPath"),
+            launch_cargo_target_dir: opt(context, "launchCargoTargetDir"),
         },
         grants: input["grants"]
             .as_array()
@@ -896,4 +897,117 @@ fn a_confined_launch_reads_the_owners_cargo_and_rustup_caches_read_only_and_runs
     assert!(found
         .iter()
         .all(|r| env_of(r).get("ORT_LIB_PATH").is_none()));
+}
+
+/// No existing test proves this: the seat target is a new resource of a write seat, never of a read-only one.
+#[test]
+fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never_binds_the_land_target(
+) {
+    let template = mailbox_lock_template();
+    let fixture = Fixture::new(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fgos = format!("{}/main/.fgos", fixture.root);
+    let seat = |access: &str| {
+        let input = json!({
+            "dispatchId": "d1",
+            "context": {
+                "fgosDir": fgos,
+                "repoRoot": format!("{}/main/work", fixture.root),
+                "assignmentLaunchContext": true,
+                "launchCargoTargetDir": "/tmp/stray/target",
+            },
+            "grants": [{ "resource": "workspace", "access": access }],
+            "homeDir": format!("{}/home", fixture.root),
+            "claudeSocketBase": format!("{}/sock", fixture.root),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
+    };
+    let wanted = format!("{fgos}/runtime/seat/cargo-target");
+
+    let found = seat("read-write");
+    let target: Vec<_> = found
+        .iter()
+        .filter(|r| r.resource == "seat-cargo-target")
+        .collect();
+    assert_eq!(target.len(), 1, "{found:?}");
+    assert_eq!(target[0].host_target.as_deref(), Some(&*wanted));
+    assert_eq!(
+        (target[0].delivery, target[0].access.as_str()),
+        ("mount", "read-write")
+    );
+    assert_eq!(
+        target[0].env.as_ref().unwrap().get("CARGO_TARGET_DIR"),
+        Some(&wanted)
+    );
+    assert!(Path::new(&wanted).is_dir());
+
+    // The land target is never bound, not even beside the seat target.
+    assert!(found.iter().all(|r| !r
+        .host_target
+        .as_deref()
+        .unwrap_or("")
+        .contains("land/cargo-target")));
+
+    // A read-only seat gets nothing.
+    assert!(seat("read")
+        .iter()
+        .all(|r| r.resource != "seat-cargo-target"));
+
+    // The resource's variable wins over the invocation's own, so a `/tmp` target the launch carried is replaced.
+    let resource_env = &target[0].env;
+    assert_eq!(
+        resource_env
+            .as_ref()
+            .and_then(|e| e.get("CARGO_TARGET_DIR")),
+        Some(&wanted)
+    );
+    assert_eq!(target[0].replaces.as_deref(), Some("/tmp/stray/target"));
+}
+
+/// No existing test proves this: the one `runner.confinement.seatTarget` setting gates both the seat target and the
+/// dev-host binary bind; a write seat gets the binary read-only with `FGOS_HOST_BIN`, a switched-off project gets none.
+#[test]
+fn a_write_seat_gets_the_host_binary_bind_and_host_bin_when_the_setting_is_on_and_none_when_off() {
+    let template = mailbox_lock_template();
+    let fixture = Fixture::new(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fgos = format!("{}/main/.fgos", fixture.root);
+    let seat = || {
+        let input = json!({
+            "dispatchId": "d1",
+            "context": { "fgosDir": fgos, "repoRoot": format!("{}/main/work", fixture.root), "assignmentLaunchContext": true },
+            "grants": [{ "resource": "workspace", "access": "read-write" }],
+            "homeDir": format!("{}/home", fixture.root),
+            "claudeSocketBase": format!("{}/sock", fixture.root),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
+    };
+    let host_binds = |found: &[ResolvedResource]| -> Vec<ResolvedResource> {
+        found
+            .iter()
+            .filter(|r| r.resource == "seat-host-binary")
+            .cloned()
+            .collect()
+    };
+
+    let on = seat();
+    let binds = host_binds(&on);
+    assert_eq!(binds.len(), 1, "{on:?}");
+    assert_eq!(
+        (binds[0].delivery, binds[0].access.as_str()),
+        ("mount", "read")
+    );
+    let bound = binds[0].host_target.clone().unwrap();
+    assert!(Path::new(&bound).is_file());
+    assert_eq!(
+        binds[0].env.as_ref().unwrap().get("FGOS_HOST_BIN"),
+        Some(&bound)
+    );
+
+    fs::write(
+        format!("{}/main/.fgos/config.yaml", fixture.root),
+        "runner:\n  confinement:\n    seatTarget: false\n",
+    )
+    .unwrap();
+    let off = seat();
+    assert!(host_binds(&off).is_empty(), "{off:?}");
+    assert!(off.iter().all(|r| r.resource != "seat-cargo-target"));
 }

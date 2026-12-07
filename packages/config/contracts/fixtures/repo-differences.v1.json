@@ -544,6 +544,11 @@
   ],
   [
    "runner",
+   "confinement",
+   "seatTarget"
+  ],
+  [
+   "runner",
    "supervisorScope"
   ],
   [

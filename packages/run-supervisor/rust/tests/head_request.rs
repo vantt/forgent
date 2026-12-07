@@ -2045,6 +2045,101 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     let _ = fs::remove_dir_all(&expected_checkout);
 }
 
+#[test]
+fn release_run_stages_the_checked_tree_and_the_apply_takes_it_as_its_source() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf staged > \"$FGOS_RELEASE_STAGE_DIR/tree-file\"; printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; pwd -P > \"$OUT/stage-cwd\""]],
+        "apply": ["sh", "-c", "printf '%s' \"$FGCTL_FROM\" > \"$OUT/apply-from\"; printf '%s' \"$FGOS_RELEASE_RUN\" > \"$OUT/apply-run\"; cat \"$FGCTL_FROM/tree-file\" > \"$OUT/apply-tree\""],
+        "rollback": ["true"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    // The stage ran in the check checkout, and its directory lies outside it, under the project's runtime state.
+    let ran_in = fs::read_to_string(served.dir.join("stage-cwd")).unwrap();
+    assert!(ran_in.trim().ends_with("release-check-stg1"), "{ran_in}");
+    assert!(
+        Path::new(&stage_dir).starts_with(served.dir.join(".fgos/runtime")),
+        "{stage_dir}"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-from")).unwrap(),
+        stage_dir
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-run")).unwrap(),
+        "1"
+    );
+    assert_eq!(
+        fs::read_to_string(served.dir.join("apply-tree")).unwrap(),
+        "staged"
+    );
+    assert!(
+        !Path::new(&stage_dir).exists(),
+        "the stage directory was not removed"
+    );
+}
+
+#[test]
+fn a_failing_stage_command_ends_the_run_before_apply_and_leaves_no_stage_directory() {
+    let recipe = json!({
+        "reversible": true,
+        "checks": [["true"]],
+        "stage": [["sh", "-c", "printf '%s' \"$FGOS_RELEASE_STAGE_DIR\" > \"$OUT/stage-dir\"; exit 3"]],
+        "apply": ["touch", "applied"],
+        "rollback": ["touch", "rolled-back"]
+    });
+    let body = release_host(&recipe, "free");
+    let served = serve_config(
+        "release-stage-red",
+        &body,
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_secs(5),
+        |cfg| cfg,
+    );
+    commit_in(&served.dir);
+    let reply = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "stg2", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(reply["result"], "done", "{reply}");
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/secretary-miu/stg2.json"),
+    );
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert_eq!(settled["code"], "checks-failed", "{settled}");
+    assert!(!served.dir.join("applied").exists());
+    assert!(!served.dir.join("rolled-back").exists());
+    let stage_dir = fs::read_to_string(served.dir.join("stage-dir")).unwrap();
+    assert!(!Path::new(&stage_dir).exists());
+}
+
 fn spawn_live_runner() -> (std::process::Child, Value) {
     let child = std::process::Command::new("sleep")
         .arg("60")
@@ -2206,6 +2301,29 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         }),
     );
 
+    // 4b. Stage directories: one left by the dead run (removed), one of the live run (kept), one of a run with no
+    // ticket (removed).
+    let stage_parent = served.dir.join(".fgos/runtime/release");
+    let dead_stage = stage_parent.join("stage-dead1");
+    let orphan_stage = stage_parent.join("stage-no-ticket");
+    let live_stage = stage_parent.join("stage-live2");
+    for dir in [&dead_stage, &orphan_stage, &live_stage] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("tree-file"), "staged").unwrap();
+    }
+    write_ticket_json(
+        &served.dir,
+        "lead-live",
+        "live2",
+        &json!({
+            "id": "live2",
+            "verb": "release run",
+            "state": "running",
+            "runner": live_runner,
+            "startedAt": iso_hours_ago(0)
+        }),
+    );
+
     // 5. Checkout with no readable ticket: named in log and left alone.
     let unreadable_checkout = checkouts.join("release-check-chk-unreadable");
     add_detached_worktree(&served.dir, &unreadable_checkout, &main_tip);
@@ -2278,6 +2396,18 @@ fn gate_start_reaps_settled_and_dead_checkouts_settles_dead_tickets_and_leaves_l
         "unreadable ticket checkout must be left alone"
     );
     assert!(kept_fresh.exists(), "fresh kept checkout must stay for 24h");
+    assert!(
+        !dead_stage.exists(),
+        "the stage directory of a dead run must be reaped"
+    );
+    assert!(
+        !orphan_stage.exists(),
+        "a stage directory with no running release ticket must be reaped"
+    );
+    assert!(
+        live_stage.exists(),
+        "the stage directory of a live run must never be touched"
+    );
 
     for file in [&dead_ticket_file, &dead_no_checkout_file] {
         let updated: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
@@ -2850,8 +2980,6 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
     // 2. Live supervisor `release run` panicking after checks made and removed the checkout:
     // settles `failed` / `runner-panicked`, names the panic payload, writes `endedAt`,
     // leaves no checkout, and frees both the gate seat and the release lock on unwind.
-    let run_calls = Arc::new(AtomicU32::new(0));
-    let run_calls_port = run_calls.clone();
     let run_served = serve_config(
         "run-panic",
         &body,
@@ -2861,10 +2989,29 @@ fn release_check_and_release_run_that_panic_in_live_supervisor_settle_runner_pan
         Duration::from_secs(5),
         move |mut cfg| {
             let host = PathBuf::from(&cfg.host_bin);
+            let project_name = cfg
+                .project_root
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            let run_checkout = cfg
+                .project_root
+                .parent()
+                .unwrap()
+                .join(format!("{project_name}-worktrees/release-check-run-panic"));
+            let checkout_seen = AtomicBool::new(false);
+            let fired = AtomicBool::new(false);
             cfg.request_host_bin = Some(Box::new(move || {
-                // Calls 0..=4: gate_settings, recipe, land_in_progress, make_check_checkout, remove_check_checkout.
-                // Call 5: ask_owner (inside release::run after checkout is cleaned up).
-                if run_calls_port.fetch_add(1, Ordering::SeqCst) == 5 {
+                // The number of host calls before the checkout is removed is not fixed (gate settings,
+                // recipe, land state, regenerated-file restore, ...). Panic once, on the first host call
+                // made after the check checkout has existed and is gone again: that is ask_owner, inside
+                // release::run after the checkout is cleaned up. Later runs must not panic again.
+                if run_checkout.exists() {
+                    checkout_seen.store(true, Ordering::SeqCst);
+                } else if checkout_seen.load(Ordering::SeqCst)
+                    && !fired.swap(true, Ordering::SeqCst)
+                {
                     panic!("release runner exploded inside live supervisor");
                 }
                 Ok(host.clone())

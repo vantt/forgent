@@ -334,11 +334,11 @@ fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
 /// `seatTarget` and `clamped`; `null` when no shared target exists.
 pub(crate) fn trim_land_target(main: &Path) -> Value {
     use fgos_distribution::targets::{
-        effective_budgets, in_use_by_process, trim_shared_to_budget_and_floor, SEAT_CARGO_TARGET,
+        effective_budgets, in_use_by_process, trim_shared_to_budget_and_floor,
     };
     let land = main.join(fgos_git::LAND_CARGO_TARGET);
     let release = main.join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET);
-    let seat = main.join(SEAT_CARGO_TARGET);
+    let seat = main.join(fgos_git::SEAT_CARGO_TARGET);
     let dirs = [&land, &release, &seat];
     if !dirs.iter().any(|dir| dir.is_dir()) {
         return Value::Null;
@@ -401,7 +401,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
         &worktrees,
         &land,
         &main.join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET),
-        &main.join(fgos_distribution::targets::SEAT_CARGO_TARGET),
+        &main.join(fgos_git::SEAT_CARGO_TARGET),
         &registered,
         &fgos_distribution::targets::in_use_by_process,
     );

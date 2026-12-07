@@ -253,9 +253,10 @@ export function buildRustDistribution(options = {}) {
  * Builds the addon into the release target and refuses unless cargo succeeded and reported the library that
  * will be shipped as a compiled artifact (cargo's own record, not file times: a fresh addon may predate the binary).
  */
-function buildNativeAddon(repoRoot, addonLibrary) {
+function buildNativeAddon(repoRoot, addonLibrary, env = process.env) {
   const result = spawnSync('cargo', ['build', '--locked', '--release', '-p', 'fgos-node-addon', '--message-format=json'], {
     cwd: repoRoot,
+    env,
     stdio: ['ignore', 'pipe', 'inherit'],
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
@@ -284,6 +285,7 @@ function stageReleaseTree({
   releaseVersion = null,
   stateSchemas = { read: ['1'], write: ['1'], migrations: [] },
   buildAddon = buildNativeAddon,
+  env = process.env,
 } = {}) {
   if (!outDir) {
     throw new Error('outDir is required (--out)');
@@ -300,7 +302,7 @@ function stageReleaseTree({
     throw new Error(`Refusing to stage release tree inside checkout directory: ${resolvedOut}`);
   }
 
-  const outputDir = releaseOutputDir(resolvedRepo);
+  const outputDir = releaseOutputDir(resolvedRepo, env);
   const releaseBin = releaseBinaryPath(outputDir, 'fgos');
   const addonLibrary = path.join(outputDir, nativeAddonLibraryName());
   if (!fs.existsSync(releaseBin)) {
@@ -312,7 +314,7 @@ function stageReleaseTree({
   }
   // The addon shipped must come from the tree being built: compile it into the same target as the binaries
   // (cargo's freshness check makes this a no-op when nothing changed); the builder refuses when cargo does not report it.
-  buildAddon(resolvedRepo, addonLibrary);
+  buildAddon(resolvedRepo, addonLibrary, env);
   if (!fs.existsSync(addonLibrary) || !fs.lstatSync(addonLibrary).isFile()) {
     throw new Error(`Compiled native addon not found at ${addonLibrary}`);
   }
@@ -556,8 +558,11 @@ if (process.argv[2] === READ_CHECKOUT && fileURLToPath(import.meta.url) === path
     }
   }
 
+  // A release run's stage command names the directory its apply takes the tree from.
+  if (!outDir && process.env.FGOS_RELEASE_STAGE_DIR) outDir = process.env.FGOS_RELEASE_STAGE_DIR;
+
   if (!outDir) {
-    console.error('Usage: node scripts/build-rust-distribution.mjs --out <output-directory>');
+    console.error('Usage: node scripts/build-rust-distribution.mjs --out <output-directory> (or set FGOS_RELEASE_STAGE_DIR)');
     process.exit(1);
   }
 

@@ -23,6 +23,8 @@ fgos-write-scope = { path = "../../write-scope" }
 fgos-run-supervisor = { path = "../../run-supervisor/rust", default-features = false, features = ["lease"] }
 # The Run Result readers and writer read the record shapes and the outcome derivation of the Run Result crate.
 fgos-run-result = { path = "../../run-result/rust" }
+# The run result read is capped through the one capped-read door.
+fgos-durable-file = { path = "../../durable-file/rust" }
 thiserror = { workspace = true }
 serde = { workspace = true }
 # preserve_order: the declared order of executors and accounts is part of what the facts mean (the account
