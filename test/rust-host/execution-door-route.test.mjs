@@ -26,7 +26,7 @@ after(() => {
 test('executionOp answers with the result of the host operation', async () => {
   assert.ok(process.env.FGOS_HOST_BIN, 'set FGOS_HOST_BIN to a host built from this checkout (run-tests does)');
   const result = await executionOp('sweep-attempts', { assignmentsRoot: scratch }, { cwd: scratch });
-  assert.deepEqual(result, { adopt: [], adoptError: null });
+  assert.deepEqual(result, { adopt: [], adoptError: null, pruned: [] });
   await assert.rejects(executionOp('sweep-attempts', {}, { cwd: scratch }), (err) => err instanceof ExecutionRouteError && err.code === 'invalid-request');
 });
 

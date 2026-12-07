@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+# Test helpers for files a test executes right after writing them; enable as a dev-dependency only.
+test-support = []
+
 [dependencies]
 serde_json = { workspace = true }
 

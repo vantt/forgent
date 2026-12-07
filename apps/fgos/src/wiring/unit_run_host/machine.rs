@@ -135,6 +135,16 @@ pub fn is_main_checkout(worktree: &Path) -> bool {
 /// directory under `assignments_root` that is not closed and finishes what a dead supervisor left, then the attempt
 /// sockets no supervisor holds are removed. Best effort: what adopt judged comes back (the `sweep-attempts`
 /// internal op reports it; a unit run ignores it).
+pub fn sweep_attempts_keeping(
+    assignments_root: &Path,
+    keep_unit_run_id: Option<&str>,
+) -> fgos_run_supervisor::controller::sweep::Swept {
+    fgos_execution_engine::unit_run::machine_reads::sweep_attempts_keeping(
+        assignments_root,
+        keep_unit_run_id,
+    )
+}
+
 pub fn sweep_attempts(assignments_root: &Path) -> fgos_run_supervisor::controller::sweep::Swept {
     fgos_execution_engine::unit_run::machine_reads::sweep_attempts(assignments_root)
 }

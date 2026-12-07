@@ -1,6 +1,5 @@
 # Phase 4: One busy-retry test helper
 
-Parked: its footprint overlaps open phases 9-10 of plan 261205-1653-stabilize-unit-runs-release-and-heads (head_request.rs, git_wal_activation_gate.rs); lifts: that plan reaching done.
 
 Capability: `code:implement`. Rows: `p-mepuhdcxuy`, `p-gzi4phphm5`.
 

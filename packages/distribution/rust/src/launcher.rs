@@ -306,17 +306,12 @@ mod tests {
 
     #[cfg(unix)]
     fn write_script_bytes(file: &Path, bytes: &[u8]) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(file, bytes).unwrap();
-        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(file, bytes);
     }
 
     #[cfg(unix)]
     fn write_script(file: &Path, text: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, text).unwrap();
-        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script_bytes(file, text.as_bytes());
     }
 
     #[cfg(not(unix))]
@@ -678,34 +673,22 @@ mod tests {
 
         /// The launcher sees PATH plus the variables named here: never this machine's HOME, state root or XDG.
         fn run(launcher: &Path, args: &[&str], cwd: &Path, extra: &[(&str, &str)]) -> Ran {
-            for _ in 0..50 {
-                let mut command = Command::new(launcher);
-                command
+            // Production code wrote the launcher, so another test's fork can still hold it open for writing.
+            let out = fgos_process::test_support::retry_on_busy(|| {
+                Command::new(launcher)
                     .args(args)
                     .current_dir(cwd)
                     .env_clear()
                     .env("PATH", std::env::var("PATH").unwrap_or_default())
-                    .envs(extra.iter().copied());
-                match command.output() {
-                    // the script the launcher execs can be busy for the same reason: retry
-                    Ok(out) if String::from_utf8_lossy(&out.stderr).contains("Text file busy") => {
-                        std::thread::sleep(std::time::Duration::from_millis(20))
-                    }
-                    Ok(out) => {
-                        return Ran {
-                            status: out.status.code().unwrap_or(-1),
-                            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-                        }
-                    }
-                    // a script written a moment ago can still be held open by another test's fork
-                    Err(e) if e.raw_os_error() == Some(26) => {
-                        std::thread::sleep(std::time::Duration::from_millis(20))
-                    }
-                    Err(e) => panic!("{e}"),
-                }
+                    .envs(extra.iter().copied())
+                    .output()
+            })
+            .unwrap();
+            Ran {
+                status: out.status.code().unwrap_or(-1),
+                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
             }
-            panic!("the launcher stayed busy");
         }
 
         fn put_release(state_root: &Path, dir_name: &str, name: &str) {
