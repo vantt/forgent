@@ -583,6 +583,11 @@ fn a_status_that_cannot_open_the_repository_answers_every_part_in_place_with_no_
 fn recovery_settles_pending_pre_attempt_land_of_dead_writer_and_clears_mismatch() {
     let f = Fixture::new();
     let _worktree = interrupt_land_as(&f, "dead-land", "dead-session");
+    // Only Identity can speak for this writer: its recorded process names no pid, so the process
+    // judge cannot call it alive or dead, and another writer's land refuses.
+    set_writer_process(&f, "dead-land", |v| {
+        v.as_object_mut().unwrap().remove("pid");
+    });
 
     // Note (N1): Pre-attempt Land is legitimately settleable by another writer without proof that
     // the writer is dead (it leaves no target ref changes and settles as AbandonedBeforeAttempt).
