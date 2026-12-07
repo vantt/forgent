@@ -1,6 +1,6 @@
 # Phase 12: Integrate, gate, close the rows
 
-Parked: the full gate needs release checks on a disk TMPDIR (owner answer q-qh7mdv4v6l A, criterion 8); main's recipe went back to TMPDIR=/tmp/r (2264b8adfd), which hits EDQUOT when two checks run (c-9755). The tests that broke under /var/tmp/r are fixed on main (11398db701, ac4293f99e); the protected recipe write back to /var/tmp/r is the supervisor's (event 572d6aae84e20631); lifts: supervisor
+Parked: release check c-1749 (main 4eba2dd068, TMPDIR=/var/tmp/r) is green on npm test but cargo test --workspace hit the 30-minute step limit inside fgos-git's 10,000-operation WAL test (environment: 5.3 ms per fsync on disk, about 0 on tmpfs); owner asked to put the cargo step back on /tmp/r; lifts: q-nlnb3a7zf6
 
 Capability: `code:test`. Depends on phases 1-11.
 
@@ -63,3 +63,11 @@ A confined seat could not run these, so the integrated unconfined run must (resu
   the next release check.
 - Next: after the recipe write, one `fgos release check` on a main worktree (not while another lead's check runs),
   then steps 2-5 (changelog, rows, closing report).
+- 2026-12-07 22:10: release check c-1749 on main 4eba2dd068 from worktree `-p12r` (the recipe back on /var/tmp/r, 19796baf0b):
+  npm test green (6697 tests, 6670 pass, 0 fail, 27 skipped; the EDQUOT is gone); authority check green;
+  `cargo test --workspace` timed out at `RELEASE_STEP_TIMEOUT` (30 min) with no failed test, while
+  `wal::tests::ten_thousand_terminal_operations_have_no_record_directories` (fgos-git) was still running. Verdict:
+  environment. The test's scratch root is `std::env::temp_dir()`, one fsync takes 5.3 ms on this disk (dd, 500 dsync
+  writes, 2.66 s) and about 0 on tmpfs, and the cargo step finished in time on /tmp/r before. Owner question
+  q-nlnb3a7zf6 (A: cargo step on /tmp/r, npm stays on disk) replaces q-lfb33ox4qv, which is moot since 19796baf0b.
+  Phase 9 stays parked on the owner's own `land.gates` write (q-u2iwvx2cct, acked, not yet in `.fgos/config.yaml`).

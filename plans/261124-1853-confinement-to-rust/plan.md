@@ -31,6 +31,19 @@ footprint:
   - test/node-files-baseline.txt
   - docs/platform/agent-confinement/spec.md
   - changelog.d/**
+  - apps/fgos/src/wiring/execution_routes.rs
+  - apps/fgos/src/wiring/unit_run_host/execution.rs
+  - docs/platform/agent-mailbox/spec.md
+  - docs/platform/component-boundary.md
+  - docs/platform/config/spec.md
+  - docs/platform/runner/spec.md
+  - packages/component-authority/model/doors/node-callers-reach-execution-only-through-its-seam-never-into-the-node-execution-closure.yaml
+  - packages/execution/contracts/confinement-policy/README.md
+  - packages/execution/contracts/execution-routes/execution-routes.v1.json
+  - scripts/check-decision-citation-drift.baseline.json
+  - scripts/lib/mailbox-live-confined.mjs
+  - src/native/execution-door.mjs
+  - test/golden-recorders/confinement-policy.recorder.mjs
 source:
   - plans/discussions/ds-4qpcunq7n7-confinement-to-rust/DISCUSSION.md
   - p-oqs75qwyco
@@ -120,7 +133,7 @@ it and keep the resource when moving the resolver.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Diagnose the cage on the active release](phase-01-cage-diagnosis.md) | - | plans/261124-1853-confinement-to-rust/reports/cage-diagnosis.md | 1 | draft |
-| 2 | [Port and delete the Node confinement twins](phase-02-retire-node-twins.md) | - | src/runner/dispatch/confinement/**, src/runner/dispatch/session-attempt.mjs, src/runner/dispatch/effective-execution-contract.mjs, test/runner/dispatch-confinement-*.test.mjs, test/runner/confinement-registry-fixture.helper.mjs, packages/execution/engine/src/confinement/**, packages/execution/engine/tests/confinement_policy.rs, packages/execution/engine/tests/confinement_driver.rs, packages/execution/engine/tests/confinement_request.rs, packages/execution/contracts/confinement-driver/bwrap.v1.json, packages/component-authority/model/doors/process-facts-proc.yaml, packages/git/contracts/mutation-census.v1.json, plans/261124-1853-confinement-to-rust/reports/node-twins.md | 1 | draft |
+| 2 | [Port and delete the Node confinement twins](phase-02-retire-node-twins.md) | - | src/runner/dispatch/confinement/**, src/runner/dispatch/session-attempt.mjs, src/runner/dispatch/effective-execution-contract.mjs, test/runner/dispatch-confinement-*.test.mjs, test/runner/confinement-registry-fixture.helper.mjs, packages/execution/engine/src/confinement/**, packages/execution/engine/tests/confinement_policy.rs, packages/execution/engine/tests/confinement_driver.rs, packages/execution/engine/tests/confinement_request.rs, packages/execution/contracts/confinement-driver/bwrap.v1.json, packages/component-authority/model/doors/process-facts-proc.yaml, packages/git/contracts/mutation-census.v1.json, plans/261124-1853-confinement-to-rust/reports/node-twins.md, `apps/fgos/src/wiring/execution_routes.rs`, `apps/fgos/src/wiring/unit_run_host/execution.rs`, `docs/platform/agent-mailbox/spec.md`, `docs/platform/component-boundary.md`, `docs/platform/config/spec.md`, `docs/platform/runner/spec.md`, `packages/component-authority/model/doors/node-callers-reach-execution-only-through-its-seam-never-into-the-node-execution-closure.yaml`, `packages/execution/contracts/confinement-policy/README.md`, `packages/execution/contracts/execution-routes/execution-routes.v1.json`, `scripts/check-decision-citation-drift.baseline.json`, `scripts/lib/mailbox-live-confined.mjs`, `src/native/execution-door.mjs`, `test/golden-recorders/confinement-policy.recorder.mjs` | 1 | draft |
 | 3 | [Cage: the role's own work runs inside (Rust)](phase-03-cage-loosen.md) | 1, 2 | packages/execution/engine/src/confinement/policy/**, packages/execution/engine/tests/confinement_policy.rs, docs/platform/agent-confinement/spec.md, plans/261124-1853-confinement-to-rust/reports/cage-loosen.md | 2 | draft |
 | 4 | [Cage: a peers head keeps its own pid namespace (Rust)](phase-04-cage-pid-namespace.md) | 3 | packages/execution/engine/src/confinement/**, packages/execution/engine/tests/confinement_driver.rs, packages/execution/engine/tests/confinement_policy.rs, packages/execution/engine/tests/confinement_request.rs, docs/platform/agent-confinement/spec.md, plans/261124-1853-confinement-to-rust/reports/cage-pid-namespace.md | 3 | draft |
 | 5 | [Integration, full suite and the after table](phase-05-integration.md) | 1, 2, 3, 4 | CHANGELOG.md, plans/261124-1853-confinement-to-rust/reports/integration.md | 4 | draft |
