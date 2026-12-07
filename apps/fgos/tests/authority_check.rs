@@ -334,6 +334,42 @@ fn a_plan_read_from_stdin_is_judged_and_a_project_without_a_model_has_nothing_to
     let _ = fs::remove_dir_all(&none);
 }
 
+#[test]
+fn a_linked_worktree_without_a_fgos_directory_reads_the_configured_model_from_the_main_checkout_and_refuses_a_new_edge(
+) {
+    let project = project();
+    let linked = project.with_extension("linked");
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            linked.to_str().unwrap(),
+        ],
+    );
+    // The worktree door strips `.fgos`: the project's config exists only in the main checkout.
+    assert!(!linked.join(".fgos").exists());
+    let dir = linked.to_str().unwrap();
+    let output = run(&linked, &["--diff", "HEAD~1", "--dir", dir, "--json"], None);
+    let _ = fs::remove_dir_all(&linked);
+    let _ = fs::remove_dir_all(&project);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report = data(&output);
+    assert_eq!(report["authority"], "active", "{report}");
+    assert!(
+        !statuses(&report, "new").is_empty(),
+        "the new edge is named: {report}"
+    );
+}
+
 /// The event store of a repository: a directory beside its objects, named by the store layout.
 fn event_dir(project: &Path) -> PathBuf {
     project
