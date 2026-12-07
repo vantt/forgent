@@ -550,7 +550,9 @@ fn main() {
     }
     service.register_provider(Arc::new(wiring::portfolio::BacklogAddProvider::new(
         wiring::portfolio::BacklogAddEnv {
-            publisher: wiring::session_write_publish::publisher(),
+            publisher: wiring::session_write_publish::publisher_waiting(
+                fgos_holder_lock::BUSY_CEILING_MS,
+            ),
             near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
                 payload_root: active_payload_root,
                 model_dir: fgos_distribution::store::machine_model_root(),
