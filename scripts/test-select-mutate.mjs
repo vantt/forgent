@@ -53,6 +53,22 @@ export function unlinkSharedDirs(worktreePath) {
 }
 
 /**
+ * The Git door checks the activation fence in the repository's main checkout, and the fixture writes the machine
+ * id into the repository's shared git config, so the fixture is placed only when the repository is itself a main
+ * checkout (a `.git` directory) that holds no fence: a fresh CI clone. A linked worktree, or any activated
+ * checkout, is never touched.
+ */
+export function placeFreshCloneFence(repoRoot) {
+  const dirs = repositoryDirs(repoRoot);
+  if (!dirs || dirs.gitDir !== dirs.commonDir || path.basename(dirs.commonDir) !== '.git') return false;
+  const mainRoot = path.dirname(dirs.commonDir);
+  if (fs.realpathSync(repoRoot) !== mainRoot) return false;
+  if (fs.existsSync(path.join(mainRoot, '.fgos/locks/activation.lock'))) return false;
+  prepareActivatedGitFixture(mainRoot);
+  return true;
+}
+
+/**
  * Throwaway detached checkouts of `repoRoot`'s HEAD through the runner's own verify
  * checkout door (Worktree port). Removal is guarded: a checkout that still
  * holds bytes the run left behind is preserved and reported, never forced.
@@ -60,7 +76,7 @@ export function unlinkSharedDirs(worktreePath) {
 export function headCheckouts(repoRoot = REPO_ROOT) {
   return {
     // A fresh CI checkout was never activated, so the Git door refuses every worktree write with git-fence-missing; place the same fence the test fixtures place (a no-op where one exists).
-    create: () => { ensureScriptAddon(); prepareActivatedGitFixture(repoRoot); return createVerifyCheckout(repoRoot, 'HEAD'); },
+    create: () => { ensureScriptAddon(); placeFreshCloneFence(repoRoot); return createVerifyCheckout(repoRoot, 'HEAD'); },
     remove: (worktreePath) => {
       unlinkSharedDirs(worktreePath);
       try { removeWorktree(repoRoot, worktreePath); }
