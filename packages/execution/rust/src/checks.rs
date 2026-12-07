@@ -675,7 +675,20 @@ pub fn executor_family_unique(runner: &Value) -> CheckResult {
         } else {
             format!(" -- {}", legacy.join("; "))
         };
-        let default_note = if runner.get("executor").is_some_and(Value::is_object) {
+        let command = runner
+            .get("executor")
+            .and_then(|default| default.get("command"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let program = command.rsplit('/').next().unwrap_or(command);
+        let mounted_in_shared = by_family
+            .iter()
+            .filter(|(_, ids)| ids.len() > 1)
+            .flat_map(|(_, ids)| ids.iter().copied())
+            .any(|id| id == "claude" || (!command.is_empty() && (id == command || id == program)));
+        let default_note = if runner.get("executor").is_some_and(Value::is_object)
+            && mounted_in_shared
+        {
             " -- the legacy runner.executor is mounted into the claude entry and the entry named by its command, so it adds a second executor of one family; replace runner.executor with an invocation of runner.executors.<id>.invocations"
         } else {
             ""
@@ -1557,6 +1570,20 @@ mod tests {
                 .contains("executor \"a\" still carries its own command/args")
                 && result.message.contains("runner.executors.a.invocations")
                 && result.message.contains("replace runner.executor"),
+            "{}",
+            result.message
+        );
+    }
+
+    #[test]
+    fn a_default_executor_unrelated_to_the_shared_family_adds_no_note() {
+        let runner = json!({"executor": {"command": "codex", "args": []}, "executors": {
+            "a": {"kind": "agent", "providerModel": "grok"},
+            "b": {"kind": "agent", "providerModel": "grok"}}});
+        let result = executor_family_unique(&runner);
+        assert!(!result.passed);
+        assert!(
+            !result.message.contains("runner.executor"),
             "{}",
             result.message
         );

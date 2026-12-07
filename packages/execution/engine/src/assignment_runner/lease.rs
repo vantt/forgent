@@ -350,7 +350,8 @@ pub trait CredentialRenewal {
 
 /// Whether this refresh-ahead outcome of an account's store is new to this run: a store whose renewal keeps ending
 /// the same way (`unexpected-shape` of a login file fgOS does not read) is reported once per account and run, not
-/// on every launch. A different outcome of the same store is reported again.
+/// on every launch. A different outcome of the same store is reported again, and an outcome that is not a skip (a
+/// renewal that failed or ran) is reported every time.
 pub fn first_refresh_ahead_report(
     provider: &str,
     account_id: &str,
@@ -358,6 +359,9 @@ pub fn first_refresh_ahead_report(
     status: Option<&str>,
     reason: Option<&str>,
 ) -> bool {
+    if status != Some("skipped") {
+        return true;
+    }
     static REPORTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let key = format!(
         "{provider}/{account_id}/{}/{}/{}",
