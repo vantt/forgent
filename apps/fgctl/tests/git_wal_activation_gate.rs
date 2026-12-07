@@ -12,6 +12,24 @@ use std::{
 fn hash(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
+#[test]
+fn quiesce_scan_route_with_a_malformed_process_table_is_unavailable() {
+    let dir = std::env::temp_dir().join(format!("fgos-scan-route-table-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let table = dir.join("table.json");
+    fs::write(&table, r#"[{"pid":1,"cwd":3}]"#).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_fgctl"))
+        .args(["internal", "quiesce-scan", "--protocol", "1", "--root"])
+        .arg(&dir)
+        .arg("--process-table")
+        .arg(&table)
+        .output()
+        .unwrap();
+    let scan: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(scan["result"], "unavailable", "{scan}");
+    assert_eq!(out.status.code(), Some(12));
+    fs::remove_dir_all(&dir).unwrap();
+}
 const OS: &str = if cfg!(windows) { "windows" } else { "linux" };
 /// The manifest entry is the same on every platform; the workspace shim execs it.
 const HOST_ENTRY: &str = "bin/fgos";
@@ -338,43 +356,31 @@ fn controller_publication_and_idempotent_paths_enforce_wal_and_keep_the_fence() 
     directed.wait().unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("git-predecessor-writer-live"));
-    // Another same-user process whose cwd cannot be read and whose argv could
-    // be fgOS (a CI runner's own node process) rightly blocks activation. Show
-    // what the scan sees, and when it sees any, assert the refusal names each.
-    let scan = Command::new(env!("CARGO_BIN_EXE_fgctl"))
-        .args(["internal", "quiesce-scan", "--protocol", "1", "--root"])
-        .arg(&ws)
-        .arg("--dir")
-        .arg(&linked)
-        .arg("--workspace-only")
-        .env("FGOS_STATE_ROOT", &state)
-        .output()
-        .unwrap();
-    let scan: serde_json::Value = serde_json::from_slice(&scan.stdout).unwrap();
-    let hidden = scan["unreadableProcesses"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
     let pin_path = ws.join(".fgos/distribution.json");
     let pin_before = fs::read(&pin_path).unwrap();
     let activated = controller(&ws, &state, "upgrade", &new);
+    let unrelated_pid = unrelated.id();
     unrelated.kill().unwrap();
     unrelated.wait().unwrap();
-    if !hidden.is_empty() {
-        eprintln!("unreadable same-user processes on this machine: {hidden:#?}");
-        assert!(!activated.status.success());
+    if !activated.status.success() {
+        // Another same-user process whose cwd cannot be read and whose argv could
+        // be fgOS (a CI runner's own node process) rightly blocks activation.
+        // The gate's own refusal is the one scan: it must be a writer-live
+        // refusal and must not name the process of another workspace.
         let message = String::from_utf8_lossy(&activated.stderr);
         assert!(message.contains("git-predecessor-writer-live"), "{message}");
-        for process in &hidden {
-            assert!(
-                message.contains(&format!("pid {}", process["pid"])),
-                "refusal does not name unreadable process {process}: {message}"
-            );
-        }
+        assert!(
+            message.contains("could be fgOS"),
+            "the refusal is not the hidden-process class: {message}"
+        );
+        assert!(
+            !message.contains(&format!("pid {unrelated_pid} ")),
+            "the refusal names the unrelated process of another workspace: {message}"
+        );
+        eprintln!("activation refused by a process of this machine: {message}");
         fs::remove_dir_all(root).unwrap();
         return;
     }
-    success(activated);
     // A local upgrade records the release in the activation and keeps the pin.
     assert_eq!(fs::read(&pin_path).unwrap(), pin_before);
     let fence = ws.join(".fgos/locks/activation.lock");

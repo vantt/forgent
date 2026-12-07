@@ -8,6 +8,7 @@
     "optional": [
       { "flag": "--root <path>", "repeatable": true, "meaning": "workspace root (main checkout) to scan for; at least one required" },
       { "flag": "--dir <path>", "repeatable": true, "meaning": "a linked worktree of the single --root, as the caller's Git listing names it; with more than one --root it is a usage error" },
+      { "flag": "--process-table <path>", "meaning": "a JSON file the caller names that replaces the live process table: an array of { pid, startTime?, exe?, argv?, cwd?, effectiveUid?, unreadable? }, a missing field being one the scan could not read. A missing, unreadable or malformed file is result unavailable (exit 12), never clean; the PID-namespace check does not apply because the table is the caller's. An argument of this internal route only: the git gate never passes it" },
       { "flag": "--exclude-pid N", "repeatable": true, "meaning": "pids that are not counted (the caller and its own ancestors)" }
     ]
   },
