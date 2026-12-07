@@ -512,7 +512,29 @@ test('a fresh clone of a project already on fgOS activates with fgctl init --fro
       env: { HOME: path.join(tempRoot, 'origin-home') },
     });
     assert.equal(first.status, 0, `init of the origin project must succeed: ${first.stderr}`);
-    // What the project shares with a clone is what git tracks; the machine-local state stays behind.
+    // What the project shares with a clone is what git tracks; the machine-local state stays behind. A real fgOS
+    // project carries these ignore entries; init writing them itself is a separate gap, so the test supplies them.
+    fs.writeFileSync(
+      path.join(origin, '.gitignore'),
+      [
+        '.fgos/cache/',
+        '.fgos/observe/records/',
+        '.fgos/logs/',
+        '.fgos/runtime/',
+        '.fgos/assignments/',
+        '.fgos/coordination/',
+        '.fgos/dispatch-runs/',
+        '.fgos/workflow-runs/',
+        '.fgos/sessions.json',
+        '.fgos/gateway.json',
+        '.fgos/*.lock',
+        '.fgos/*.token',
+        '.fgos/locks/',
+        '.fgos/installation/',
+        '.fgos/secrets.local.env',
+        '',
+      ].join('\n'),
+    );
     gitIn(origin, 'add', '-A');
     gitIn(origin, 'commit', '-m', 'project on fgOS', '--no-gpg-sign');
     gitIn(tempRoot, 'clone', origin, clone);

@@ -559,26 +559,6 @@ mod legacy {
     }
 }
 
-/// A project root no verb may act on as a project: the filesystem root, the person's home directory, or a directory
-/// that contains it. Refused as a missing precondition before anything is read, created or removed. Shared by
-/// `fgos init` and `fgos uninstall`, which each name themselves in `verb`.
-pub fn refuse_broad_root(
-    verb: &str,
-    root: &Path,
-    home: Option<&Path>,
-) -> Result<(), CategorisedRefusal> {
-    match fgos_distribution::uninstall::broad_root(root, home) {
-        Some(what) => Err(CategorisedRefusal::new(
-            "precondition",
-            format!(
-                "refusing to {verb} from {}: it is {what}; run {verb} inside a project",
-                root.display()
-            ),
-        )),
-        None => Ok(()),
-    }
-}
-
 /// One call end to end: a home to write the machine files under, a project root that is not a broad one, then the
 /// steps.
 pub fn serve(request: &InitRequest, steps: &dyn Steps) -> Result<Done, CategorisedRefusal> {
@@ -588,7 +568,7 @@ pub fn serve(request: &InitRequest, steps: &dyn Steps) -> Result<Done, Categoris
             fgos_config::machine::home_unset_message(),
         ));
     };
-    refuse_broad_root("init", &request.root, Some(&home))?;
+    super::broad_root::refuse_broad_root("init", &request.root, Some(&home))?;
     run(steps, &request.root)
 }
 
@@ -979,18 +959,4 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn init_refuses_the_filesystem_root_and_the_home_directory_but_not_a_project_under_it() {
-        let home = std::env::temp_dir().join("fgos-init-broad-home");
-        let project = home.join("work/project");
-        for (label, root) in [
-            ("filesystem root", Path::new(std::path::MAIN_SEPARATOR_STR)),
-            ("home", home.as_path()),
-        ] {
-            let refusal = refuse_broad_root("init", root, Some(&home)).unwrap_err();
-            assert_eq!(refusal.category, "precondition", "{label}");
-            assert_eq!(refusal.exit_code(), 2, "{label}");
-        }
-        assert!(refuse_broad_root("init", &project, Some(&home)).is_ok());
-    }
 }

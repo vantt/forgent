@@ -912,7 +912,7 @@ fn run(
 ) -> Result<Reversal, CategorisedRefusal> {
     let payload = payload_root();
     let home = fgos_config::machine::home_dir(|key| std::env::var(key).ok());
-    super::init::refuse_broad_root("uninstall", &request.root, home.as_deref())?;
+    super::broad_root::refuse_broad_root("uninstall", &request.root, home.as_deref())?;
     let (state_root, _) = fgos_holder_lock::state_root::state_root();
     let timers = TimerEnv::system();
     let stamp: String =
@@ -1001,7 +1001,6 @@ impl OperationProvider for UninstallProvider {
 
 #[cfg(test)]
 mod tests {
-    use super::super::init::refuse_broad_root;
     use super::*;
     use fgos_distribution::agent_hooks::install_all;
     use fgos_distribution::timer::{unit_stem, Host};
@@ -1573,32 +1572,6 @@ mod tests {
         let data = world.run(false).data;
         assert_eq!(data["shellRcSourceLinesFound"], serde_json::json!([]));
         assert!(data["shellRcRemovalInstructions"].is_null());
-    }
-
-    #[test]
-    fn a_root_that_is_the_filesystem_root_home_or_a_directory_holding_home_is_refused_before_anything_runs(
-    ) {
-        let world = World::new("broad");
-        let outer = world.base.join("outer");
-        let inner_home = outer.join("people/me");
-        std::fs::create_dir_all(inner_home.join("work/project")).unwrap();
-        let root = Path::new(std::path::MAIN_SEPARATOR_STR);
-        for (label, project, home) in [
-            ("filesystem root", root, Some(inner_home.as_path())),
-            ("home", inner_home.as_path(), Some(inner_home.as_path())),
-            (
-                "ancestor of home",
-                outer.as_path(),
-                Some(inner_home.as_path()),
-            ),
-        ] {
-            let refusal = refuse_broad_root("uninstall", project, home).unwrap_err();
-            assert_eq!(refusal.category, "precondition", "{label}");
-            assert_eq!(refusal.exit_code(), 2, "{label}");
-        }
-        let under_home = inner_home.join("work/project");
-        assert!(refuse_broad_root("uninstall", &under_home, Some(&inner_home)).is_ok());
-        assert!(refuse_broad_root("uninstall", &under_home, None).is_ok());
     }
 
     #[test]
