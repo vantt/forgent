@@ -64,7 +64,6 @@ host: fg-server-sqs7es
 source:
   - plans/discussions/ds-gkn2smvs5h-speed-stability-umbrella/DISCUSSION.md
   - p-2rrz76g6lv
-  - p-izacbgl3ou
 created: 2026-12-07
 ---
 
