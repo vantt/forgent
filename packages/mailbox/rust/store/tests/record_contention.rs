@@ -466,8 +466,12 @@ fn an_unbound_heads_hook_call_waits_past_the_hook_wait_for_the_lock_and_still_re
     rec::wait_for(&mut holder, &fgos.scratch().join("holder.ready"));
 
     let fgos_dir = record.paths().fgos_dir().to_path_buf();
-    let outcome = std::thread::scope(|scope| {
-        let call = scope.spawn(|| first_hook_call(&fgos_dir));
+    let (outcome, elapsed) = std::thread::scope(|scope| {
+        let call = scope.spawn(|| {
+            let started = std::time::Instant::now();
+            let outcome = first_hook_call(&fgos_dir);
+            (outcome, started.elapsed())
+        });
         // The lock stays held well past the hook's own wait.
         std::thread::sleep(std::time::Duration::from_millis(hook_wait * 4));
         rec::release(&mut holder);
@@ -475,7 +479,14 @@ fn an_unbound_heads_hook_call_waits_past_the_hook_wait_for_the_lock_and_still_re
     });
     assert!(rec::wait_exit(&mut holder).success());
 
+    assert!(
+        elapsed > std::time::Duration::from_millis(hook_wait),
+        "the call returned in {elapsed:?}, so it did not wait past the {hook_wait} ms hook wait"
+    );
+
     assert!(outcome.state_written, "the registering call wrote nothing");
-    assert!(outcome.bound.is_some_and(|bound| bound.registered.is_some()));
+    assert!(outcome
+        .bound
+        .is_some_and(|bound| bound.registered.is_some()));
     assert_eq!(rec::read_state(&record).bindings().count(), 2);
 }
