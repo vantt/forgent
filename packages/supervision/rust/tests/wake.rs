@@ -945,7 +945,7 @@ fn no_free_lane_holds_ready_plans_without_starting_the_supervisor() {
 }
 
 #[test]
-fn a_machine_below_its_memory_or_disk_floor_holds_every_ready_plan_naming_value_and_floor() {
+fn a_machine_below_its_memory_or_disk_floor_holds_every_ready_plan_and_admits_once_above_it() {
     let mut f = admission_fixture(4, 4);
     f.capacity_hold = Some("held-low-memory: 512 MiB available, floor 2048 MiB".into());
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
@@ -955,6 +955,13 @@ fn a_machine_below_its_memory_or_disk_floor_holds_every_ready_plan_naming_value_
     assert!(held
         .iter()
         .all(|(_, reason)| reason == "held-low-memory: 512 MiB available, floor 2048 MiB"));
+
+    // The same fixture with the measured value above the floor: the lead admission goes through.
+    let mut f = admission_fixture(4, 4);
+    f.capacity_hold = None;
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(f.admitted.borrow().len(), 2);
+    assert_eq!(f.started.borrow().len(), 2);
 }
 
 #[test]

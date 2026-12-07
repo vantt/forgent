@@ -613,7 +613,7 @@ pub fn read_launch_settings(project_root: &Path) -> Result<LaunchSettings, Confi
 }
 
 /// The two floors a start waits on, from the effective config: free memory in MiB (`supervisor.memoryFreeFloorMb`)
-/// and free disk in GiB (`cleanup.diskFreeFloorGb`, owned by cleanup and only read here). A key the config does
+/// and free disk in GiB (`supervisor.diskFreeFloorGb`, the start gate's own key, not cleanup's trim threshold). A key the config does
 /// not carry reads as 0, no floor.
 pub fn read_capacity_floors(project_root: &Path) -> Result<(u64, u64), ConfigReadError> {
     let snapshot = read_dispatch_config(Some(project_root), None)?;
@@ -627,7 +627,7 @@ pub fn read_capacity_floors(project_root: &Path) -> Result<(u64, u64), ConfigRea
     };
     Ok((
         floor("supervisor", "memoryFreeFloorMb"),
-        floor("cleanup", "diskFreeFloorGb"),
+        floor("supervisor", "diskFreeFloorGb"),
     ))
 }
 

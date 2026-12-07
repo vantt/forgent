@@ -34,14 +34,7 @@ fn scratch() -> PathBuf {
         "fgos-cwd-lease-owner-{}-{nanos}",
         std::process::id()
     ));
-    std::fs::create_dir_all(dir.join(".fgos")).unwrap();
-    // A project on whatever disk the temp directory sits on, which may be smaller than the shipped free-disk
-    // floor: its project config sets both capacity floors to 0, as a real project on a small disk would.
-    std::fs::write(
-        dir.join(".fgos/config.yaml"),
-        "# @fgos:v1\ncleanup:\n  diskFreeFloorGb: 0\nsupervisor:\n  memoryFreeFloorMb: 0\n",
-    )
-    .unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
