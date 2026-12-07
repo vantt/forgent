@@ -1211,7 +1211,7 @@ fn one_release_runs_at_a_time_through_a_kernel_lock_the_death_of_its_holder_free
 #[test]
 fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed_probe() {
     // The check records, outside its checkout, where it ran and what it inherited.
-    let check = r#"pwd -P > "$OUT/check-cwd"; printf '%s' "$TMPDIR" > "$OUT/check-tmpdir"; printf '%s' "${FGOS_STATE_ROOT-absent}" > "$OUT/check-state-root"; cat .fgos/release-check-sentinel > "$OUT/check-sentinel""#;
+    let check = r#"pwd -P > "$OUT/check-cwd"; printf '%s' "$TMPDIR" > "$OUT/check-tmpdir"; printf '%s' "${FGOS_STATE_ROOT-absent}" > "$OUT/check-state-root"; cat .fgos/release-check-sentinel > "$OUT/check-sentinel"; cg=$(sed -n 's/^0:://p' /proc/self/cgroup); printf '%s' "$cg" > "$OUT/check-cgroup"; cat "/sys/fs/cgroup$cg/memory.max" > "$OUT/check-memory-max" 2>/dev/null; true"#;
     let recipe = json!({"reversible": true, "checks": [["sh", "-c", check]], "apply": ["touch", "applied"], "probe": ["false"], "rollback": ["touch", "rolled-back"]});
     let body = release_host(&recipe, "free");
     let served = serve_config(
@@ -1308,6 +1308,26 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
         fs::read_to_string(served.dir.join("check-state-root")).unwrap(),
         "absent"
     );
+    // Where a user systemd manager made the step's scope, the scope holds at most 60% of the machine's RAM.
+    let cgroup = fs::read_to_string(served.dir.join("check-cgroup")).unwrap();
+    if cgroup.contains("fgos-gate-") {
+        let cap: u64 = fs::read_to_string(served.dir.join("check-memory-max"))
+            .unwrap()
+            .trim()
+            .parse()
+            .expect("the gate step's scope has a numeric memory.max");
+        let total_kib: u64 = fs::read_to_string("/proc/meminfo")
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("MemTotal:"))
+            .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+            .unwrap();
+        let expected = total_kib * 1024 * 60 / 100;
+        assert!(
+            cap.abs_diff(expected) <= expected / 50,
+            "memory.max {cap} is not 60% of RAM ({expected})"
+        );
+    }
     assert_eq!(
         fs::read_to_string(served.dir.join("check-sentinel")).unwrap(),
         "committed-bytes"

@@ -77,3 +77,9 @@ properties:
         type: integer
         minimum: 0
         x-fgos-scope: global-only
+      memoryPercent:
+        description: Percent of the machine's RAM one release gate step and one `npm test` child may hold in its own systemd scope where a user manager is reachable; past it that scope is killed, never `user@<uid>.service` and its timers. When the config cannot be read the `npm test` child runs uncapped.
+        type: integer
+        minimum: 1
+        maximum: 100
+        x-fgos-scope: global-only
