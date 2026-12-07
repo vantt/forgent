@@ -79,6 +79,8 @@ pub struct ResolveContext {
     pub assignment_launch_context: bool,
     pub launch_command: Option<String>,
     pub launch_path: Option<String>,
+    /// The `CARGO_TARGET_DIR` of the launch's own environment.
+    pub launch_cargo_target_dir: Option<String>,
 }
 
 /// Everything a resolution reads: the grants, the launch context and every machine fact, passed in.
@@ -476,8 +478,12 @@ fn single_ort_lib_dir(cache: &str) -> Option<String> {
     (found.len() == 1).then(|| found.remove(0))
 }
 
-/// The seat's shared cargo target below the `.fgos` directory (`.fgos/runtime/seat/cargo-target` of the project).
-const SEAT_TARGET_UNDER_FGOS: &str = "runtime/seat/cargo-target";
+/// The seat's shared cargo target below the `.fgos` directory: `fgos_git::SEAT_CARGO_TARGET` without its `.fgos/` lead.
+fn seat_target_under_fgos() -> &'static str {
+    fgos_git::SEAT_CARGO_TARGET
+        .strip_prefix(".fgos/")
+        .unwrap_or(fgos_git::SEAT_CARGO_TARGET)
+}
 
 /// Whether a confined write seat gets the shared on-disk build target: `runner.confinement.seatTarget`, on unless the
 /// effective config says `false`.
@@ -532,7 +538,7 @@ fn seat_target_resource(
     }
     let target = ensure_real_dir(
         &real_fgos,
-        SEAT_TARGET_UNDER_FGOS,
+        seat_target_under_fgos(),
         0o755,
         "seat-cargo-target",
     )
@@ -548,8 +554,8 @@ fn seat_target_resource(
         "CARGO_TARGET_DIR".to_string(),
         target.clone(),
     )]));
-    // The worker's base env comes from the host process, so its `CARGO_TARGET_DIR` is the value being replaced.
-    res.replaces = replaced_tmp_target(std::env::var("CARGO_TARGET_DIR").ok().as_deref());
+    // The launch's own `CARGO_TARGET_DIR` is the value being replaced, never the host process's.
+    res.replaces = replaced_tmp_target(input.context.launch_cargo_target_dir.as_deref());
     Some(res)
 }
 

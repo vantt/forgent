@@ -707,6 +707,7 @@ fn resolve_input(fixture: &Fixture, input: &Value, lock_template: &str) -> Resol
             assignment_launch_context: context["assignmentLaunchContext"].as_bool() == Some(true),
             launch_command: opt(context, "launchCommand"),
             launch_path: opt(context, "launchPath"),
+            launch_cargo_target_dir: opt(context, "launchCargoTargetDir"),
         },
         grants: input["grants"]
             .as_array()
@@ -908,7 +909,12 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
     let seat = |access: &str| {
         let input = json!({
             "dispatchId": "d1",
-            "context": { "fgosDir": fgos, "repoRoot": format!("{}/main/work", fixture.root), "assignmentLaunchContext": true },
+            "context": {
+                "fgosDir": fgos,
+                "repoRoot": format!("{}/main/work", fixture.root),
+                "assignmentLaunchContext": true,
+                "launchCargoTargetDir": "/tmp/stray/target",
+            },
             "grants": [{ "resource": "workspace", "access": access }],
             "homeDir": format!("{}/home", fixture.root),
             "claudeSocketBase": format!("{}/sock", fixture.root),
@@ -954,6 +960,7 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
             .and_then(|e| e.get("CARGO_TARGET_DIR")),
         Some(&wanted)
     );
+    assert_eq!(target[0].replaces.as_deref(), Some("/tmp/stray/target"));
 }
 
 /// No existing test proves this: the one `runner.confinement.seatTarget` setting gates both the seat target and the

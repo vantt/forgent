@@ -30,4 +30,4 @@ target is never bound.
 
 The dev-host route was not run in a confined round: this sandbox cannot start a nested one, so the binds follow A1's
 proof, not a fresh run. The live check is one `fgos run` on a Node phase with `--verify 'node --test <file>'`. It runs
-after a release with this change is activated, and its unit run id is added here then. Unit run id: _pending_.
+after a release with this change is activated, and its unit run id is added here then. Unit run id: run after land and release activation (lead).

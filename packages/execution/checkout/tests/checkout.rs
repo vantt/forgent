@@ -3,6 +3,7 @@
 mod common;
 use common::{git, Fixture};
 use fgos_checkout::{create, record, remove, resync, ErrorKind, Provision, ResyncRequest};
+use fgos_git::SEAT_CARGO_TARGET;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -115,9 +116,6 @@ fn build_target_of(path: &Path) -> String {
         .expect("the worktree's cargo config names a target");
     serde_json::from_str(line.split_once('=').unwrap().1.trim()).unwrap()
 }
-
-/// The seat's shared cargo target below the main checkout, which a confined seat binds read-write.
-const SEAT_CARGO_TARGET: &str = ".fgos/runtime/seat/cargo-target";
 
 #[test]
 fn worktrees_made_through_the_door_build_into_the_one_seat_target_and_stay_clean() {
